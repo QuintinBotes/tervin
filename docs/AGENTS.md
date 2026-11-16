@@ -55,8 +55,14 @@ this paragraph is exercised against a test peer speaking the protocol over a rea
 (`crates/agent-runtime/tests/codex_app_server.rs`); none of it has been observed on a real Codex
 turn yet, and the capability strip says partial for each.
 
-A resumed Thread is held open the same way, with `thread/resume` and the same policy, so it is
-gated as a new one is. When the binary does not answer as an app-server it runs on
+A resumed Thread is held open the same way and with the same policy, so it is gated as a new one
+is. Tervin first reads where the thread ran (`thread/read`): in that directory it is a
+`thread/resume`; anywhere else, such as a Task's fresh worktree, it is a `thread/fork`, so the
+earlier history stays with the earlier directory and the Thread continues as the fork, which its
+diagnostics name. A thread Codex cannot read is not resumed on a guess; the launch fails in
+Codex's words. Observed on codex-cli 0.169.0 after one real turn
+(`a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`); a thread that never had a turn
+cannot be resumed at all, because Codex wrote nothing for it. When the binary does not answer as an app-server it runs on
 `codex exec --json` instead, and the session's diagnostics say so. `codex exec --json` prints
 structured JSONL, so Tervin reads every message, command, file change and token count as data
 rather than scraping a screen. That makes it a strong integration for *reading*.
@@ -92,6 +98,34 @@ Three things the adapter is deliberately careful about:
 - **A declined command is a refusal, not a failure.** Codex's sandbox or approval policy
   stopped it, so it never ran, and the event credits Codex, not Tervin Rules, because
   claiming Tervin's gate fired when it did not would be the worst kind of wrong.
+
+## Muse Code
+
+**Not launchable yet, and Settings does not list it.** The adapter is built
+(`crates/agent-runtime/src/muse/`): it holds one `muse serve` per Thread over its stdio, starts
+every session in Muse's `promptUnmatched` mode so each stage no saved Muse rule allows is put to
+Tervin, and answers with Muse's own allow-once or deny choice. What it waits on is one fact
+nobody has observed: which of Muse's permission profiles asks Tervin before a stage runs. That
+shows only in a real model turn on your own Muse configuration, and a session started on Muse's
+default can start on `:unrestricted`, which asks nothing. Until it is observed every launch is
+refused, and Muse is registered with nothing.
+
+What it will do once it is, each held by a test against a peer that speaks Muse's protocol over
+a real pipe: a denied stage does not run and Muse is told why
+(`a_denied_shell_stage_never_runs_and_muse_is_told_why`); an allowance is for that stage once,
+never for the session (`an_allowed_stage_is_answered_approved_once_and_never_for_the_session`);
+an error Muse returns for an answer is recorded and never read as an allowance
+(`the_four_newer_approval_errors_are_recorded_and_none_is_read_as_an_allow`). A profile or a
+launch asking for another approval mode is refused with a sentence true of that mode, and so is
+a profile argument that turns off the sandbox, the durable session or the approval prompts.
+Every `muse` Tervin starts runs with `MUSE_NO_AUTO_UPDATE=1`, because the launcher otherwise
+checks for an update with `curl` on every invocation.
+
+Muse's models are not read when Settings opens, because reading them starts `muse serve`. They
+are read when you press **Read Muse's models**, which starts `muse serve --provider echo` with
+the update check off, asks it for its model list and closes it. Tervin has not observed whether
+`muse serve` makes network attempts or starts anything from your Muse configuration. The
+control belongs to the Settings row spec 009 draws and is not in the window yet.
 
 ## Agents you start yourself
 
@@ -472,6 +506,12 @@ can stop the session, but does not gate individual actions.
 
 **"Nothing to approve"**: a model endpoint. It cannot act.
 
+A **Muse** Thread, once one can be launched, starts as "installed but not consulted yet" and
+reads as gated only after Muse records a person's decision as the one Tervin sent, on the Muse
+schema Tervin was built against. A request Muse's own saved rules or its approval judge settle
+is shown as Muse's decision, "allowed by Muse's saved rules, not by Tervin", and never as
+Tervin's.
+
 A risk chip marked **"observed"** means Tervin classified the action but could not
 prevent it. That distinction is the whole point; nothing in the interface blurs it.
 
@@ -526,6 +566,15 @@ A **Codex** command request over its app-server waits the same way. Tervin sets 
 it, and whether Codex gives up on a request by itself has not been observed. Stop, or closing
 the Thread, answers an open request `cancel`: an answer nobody gave is never sent as an
 allowance.
+
+A **Muse** approval waits the same way: Muse starts no timer on it, and Tervin sends nothing
+until you answer. Quitting Tervin with one open decides nothing; the request stays parked in
+Muse's own session, and the row says "unanswered; parked in Muse session …". Muse's schema says
+a resumed session asks again; no session has shown that yet. A Muse **question** is different:
+one with a countdown settles as timed out if nobody engages with it, and that can happen while
+the window is closed, before its card is drawn, or while it is on screen and untouched. Tervin
+records that as **timed out, unanswered**, never as your answer and never as consent, and stops
+the countdown only when you first interact with the card.
 
 The **hook** cannot wait that long, and how long it can depends on the release. On Claude Code
 2.1.295 or later its timeout is sixty seconds and a hook that runs out blocks the call, so Tervin

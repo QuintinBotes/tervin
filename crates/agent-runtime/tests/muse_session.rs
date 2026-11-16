@@ -1,0 +1,1669 @@
+//! The Muse adapter, driven against a peer that speaks MSP over a real pipe.
+//!
+//! The peer is a Python program run as the `muse` binary. It answers the handshake and
+//! every command with the schema's shapes (research R5), sends the server messages a
+//! test scripts, and writes everything it received, and how it was started, to a log the
+//! test reads. Nothing is mocked at the transport. What the peer sends was not recorded
+//! from a real host for the approval and question paths, because no session has asked
+//! Tervin anything yet (spec 003 T002); `muse_echo.rs` drives the real host where an echo
+//! turn can.
+
+use agent_runtime::muse::MuseRuntime;
+use agent_runtime::runtime::{
+    AgentRuntime, ArbiterDecision, ArbiterRequest, Attachment, LaunchConfig, LaunchedSession,
+    PermissionArbiter, RuntimeError,
+};
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tervin_core::{EventPayload, TervinEvent, ThreadId};
+
+/// Long enough for a Python interpreter to start on a loaded machine.
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The profile these tests start sessions on. A name the peer accepts; which real profile
+/// gates is T002's question, and nothing here answers it.
+const PROFILE: &str = ":test-profile";
+
+const PEER: &str = r#"
+import json, os, sys, threading, time
+
+LOG = os.environ["PEER_LOG"]
+STEPS = json.loads(os.environ.get("PEER_STEPS", "[]"))
+OVERRIDES = json.loads(os.environ.get("PEER_OVERRIDES", "[]"))
+log_lock = threading.Lock()
+out_lock = threading.Lock()
+cond = threading.Condition()
+received = []
+
+def log(obj):
+    with log_lock:
+        with open(LOG, "a") as f:
+            f.write(json.dumps(obj) + "\n")
+
+log({"argv": sys.argv[1:], "cwd": os.getcwd(),
+     "env": {k: os.environ.get(k) for k in ("MUSE_NO_AUTO_UPDATE", "HOME")}})
+
+def send(msg):
+    with out_lock:
+        sys.stdout.write(json.dumps(msg) + "\n")
+        sys.stdout.flush()
+
+def answer(m, p):
+    if m == "initialize":
+        return {"serverInfo": {"name": "muse", "version": "1.4.20"},
+                "schema": {"version": 1, "fingerprint": os.environ.get("PEER_FINGERPRINT", "sha256:283b1b125dcc9172928fb5d6711a92a353796d030a7c186988ed527a13cf07f0")},
+                "grantedCapabilities": [], "sessionDurability": "durable",
+                "sandboxAvailability": "available"}
+    if m in ("session/start", "session/resume"):
+        result = {"session": {"sessionId": p.get("sessionId", "s-1"),
+                              "workspaceRoot": p.get("workspaceRoot", os.getcwd()),
+                              "modelId": None}, "viewCursor": "v0"}
+        if m == "session/resume":
+            result["pendingRequests"] = []
+        return result
+    if m == "turn/start":
+        return {"commandId": p["commandId"], "turnId": "t-1", "status": "accepted",
+                "disposition": "started", "startedNewTurn": True}
+    if m == "approval/decide":
+        # What the stage would do if it ran: only an approving choice runs it.
+        if p["choiceId"].startswith("approve"):
+            open("side-effect", "w").close()
+        return {"approvalId": p["approvalId"], "commandId": p["commandId"],
+                "status": "accepted", "terminal": True}
+    if m == "userInput/answer":
+        return {"commandId": p["commandId"], "status": "accepted", "userInputId": p["userInputId"]}
+    if m == "skill/list":
+        return {"skills": []}
+    if m == "hook/list":
+        return {"hooks": []}
+    return {}
+
+def count(method):
+    return sum(1 for r in received if r.get("method") == method)
+
+accepted = []
+
+def settlement(p):
+    return {"jsonrpc": "2.0", "method": "userInput/settled", "params": {
+        "sessionId": p["sessionId"], "userInputId": p["userInputId"], "outcome": "answered",
+        "answers": p["answers"], "decidedByCommandId": p["commandId"], "clarification": None,
+        "decidedAt": None, "reason": None, "sourceRange": "r", "viewCursor": "v8"}}
+
+def run_steps():
+    for step in STEPS:
+        if "send" in step:
+            send(step["send"])
+        elif "wait" in step:
+            with cond:
+                cond.wait_for(lambda: count(step["wait"]) >= step.get("count", 1), timeout=20)
+        elif "sleep" in step:
+            time.sleep(step["sleep"])
+        elif "exit" in step:
+            # The host gone mid-turn: stdout closes with nothing after the last line sent.
+            os._exit(step["exit"])
+    log({"steps": "done"})
+
+started = False
+for line in sys.stdin:
+    msg = json.loads(line)
+    log({"recv": msg})
+    m = msg.get("method")
+    if m is not None and "id" in msg:
+        # An override answers the first call of its method, or the `nth` when it names one.
+        nth = count(m) + 1
+        override = next((o for o in OVERRIDES if o["on"] == m and not o.get("used")
+                         and o.get("nth", nth) == nth), None)
+        if override is not None:
+            override["used"] = True
+            body = {"error": override["error"]} if "error" in override else {"result": override["result"]}
+            reply = dict({"jsonrpc": "2.0", "id": msg["id"]}, **body)
+        else:
+            reply = {"jsonrpc": "2.0", "id": msg["id"], "result": answer(m, msg.get("params") or {})}
+        if m == "userInput/answer" and override is None:
+            accepted.append(msg["params"])
+        # Muse settling a prompt with the first answer it accepted, once the PEER_SETTLE-th
+        # answer has arrived. A later answer crossed the settlement, which goes out first.
+        settle = (m == "userInput/answer" and accepted
+                  and nth == int(os.environ.get("PEER_SETTLE", "0")))
+        if settle and nth > 1:
+            send(settlement(accepted[0]))
+        send(reply)
+        if settle and nth == 1:
+            send(settlement(accepted[0]))
+        # Muse's own record of who decided, after a decision it accepted.
+        if m == "approval/decide" and os.environ.get("PEER_RESOLVE") and override is None:
+            p = msg["params"]
+            send({"jsonrpc": "2.0", "method": "approval/resolved", "params": {
+                "sessionId": p["sessionId"], "approvalId": p["approvalId"], "resolvedBy": "user",
+                "decidedByCommandId": os.environ.get("PEER_RESOLVE_AS", p["commandId"]),
+                "policyResult": "allow" if p["choiceId"].startswith("approve") else "deny",
+                "decision": "approved" if p["choiceId"].startswith("approve") else "denied",
+                "itemId": "i-1", "turnId": "t-1", "stageEvidence": [], "sourceRange": "r",
+                "viewCursor": "v9"}})
+    with cond:
+        received.append(msg)
+        cond.notify_all()
+    if m in ("session/start", "session/resume") and not started:
+        started = True
+        threading.Thread(target=run_steps, daemon=True).start()
+log({"eof": True})
+"#;
+
+/// A peer in its own directory, and the launch that runs it.
+struct Peer {
+    _dir: tempfile::TempDir,
+    log: PathBuf,
+}
+
+impl Peer {
+    fn new(steps: Value, overrides: Value) -> (Self, LaunchConfig) {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("peer.py");
+        std::fs::write(&script, PEER).unwrap();
+        let program = dir.path().join("muse");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\nexec /usr/bin/python3 -I '{}' \"$@\"\n",
+                script.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let workspace = dir.path().join("worktree");
+        std::fs::create_dir(&workspace).unwrap();
+        let log = dir.path().join("peer.log");
+        let mut config = LaunchConfig::new(ThreadId::new(), workspace.to_str().unwrap());
+        config.binary = Some(program.to_str().unwrap().to_string());
+        config.env = vec![
+            ("PEER_LOG".into(), log.to_str().unwrap().into()),
+            ("PEER_STEPS".into(), steps.to_string()),
+            ("PEER_OVERRIDES".into(), overrides.to_string()),
+        ];
+        (Self { _dir: dir, log }, config)
+    }
+
+    fn lines(&self) -> Vec<Value> {
+        std::fs::read_to_string(&self.log)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    fn started(&self) -> bool {
+        self.log.exists()
+    }
+
+    /// What the peer received, in order.
+    fn received(&self) -> Vec<Value> {
+        self.lines()
+            .into_iter()
+            .filter_map(|l| l.get("recv").cloned())
+            .collect()
+    }
+
+    fn calls(&self, method: &str) -> Vec<Value> {
+        self.received()
+            .into_iter()
+            .filter(|m| m["method"] == method)
+            .collect()
+    }
+
+    /// Wait until the peer has logged a line that satisfies `done`.
+    async fn until(&self, done: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        loop {
+            let lines = self.lines();
+            if done(&lines) {
+                return lines;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the peer never got there: {lines:#?}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+/// An arbiter that answers one way and keeps every request it was asked.
+#[derive(Default)]
+struct Arbiter {
+    answer: Option<ArbiterDecision>,
+    asked: Mutex<Vec<Value>>,
+}
+
+#[async_trait]
+impl PermissionArbiter for Arbiter {
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.asked.lock().unwrap().push(json!({
+            "runtime": request.runtime_id,
+            "tool": request.tool_name,
+            "input": request.input,
+            "wait": request.wait.map(|w| w.as_millis() as u64),
+            "human_once": request.answering == tervin_core::Answering::HumanOnce,
+        }));
+        match &self.answer {
+            Some(answer) => answer.clone(),
+            // Nobody answers: the request waits as long as the session does.
+            None => std::future::pending().await,
+        }
+    }
+}
+
+fn runtime(arbiter: Arc<Arbiter>) -> MuseRuntime {
+    MuseRuntime::new()
+        .with_arbiter(arbiter)
+        .with_gating_profile(PROFILE)
+}
+
+/// Events until one satisfies `done`, or the timeout.
+async fn events_until(
+    session: &mut LaunchedSession,
+    done: impl Fn(&TervinEvent) -> bool,
+) -> Vec<TervinEvent> {
+    let mut seen = Vec::new();
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while let Ok(Some(event)) = tokio::time::timeout_at(deadline, session.events.recv()).await {
+        let stop = done(&event);
+        seen.push(event);
+        if stop {
+            return seen;
+        }
+    }
+    panic!(
+        "the event never came: {:#?}",
+        seen.iter().map(|e| &e.summary).collect::<Vec<_>>()
+    );
+}
+
+// ------------------------------------------------------------------ the launch
+
+#[tokio::test]
+async fn the_child_is_serve_in_the_worktree_with_auto_update_off_and_home_kept() {
+    let (peer, config) = Peer::new(json!([]), json!([]));
+    let cwd = config.cwd.clone();
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    let start = &peer.lines()[0];
+    assert_eq!(start["argv"], json!(["serve"]));
+    assert_eq!(
+        std::fs::canonicalize(start["cwd"].as_str().unwrap()).unwrap(),
+        std::fs::canonicalize(&cwd).unwrap()
+    );
+    assert_eq!(start["env"]["MUSE_NO_AUTO_UPDATE"], "1");
+    assert_eq!(
+        start["env"]["HOME"],
+        std::env::var("HOME").unwrap(),
+        "HOME is the launcher's credential path"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_spawn_never_passes_a_disable_listen_or_no_session_log_flag() {
+    for flag in [
+        "--no-session-log",
+        "--listen",
+        "--disable-sandbox",
+        "--disable-shell=true",
+        "--trust-workspace",
+    ] {
+        let (peer, mut config) = Peer::new(json!([]), json!([]));
+        config.extra_args = vec![flag.to_string()];
+        let refused = runtime(Arc::default()).launch(config).await.err().unwrap();
+        assert!(refused.to_string().contains(flag), "{refused}");
+        assert!(
+            !peer.started(),
+            "{flag} was refused before anything was spawned"
+        );
+    }
+}
+
+#[tokio::test]
+async fn initialize_names_tervin_and_offers_user_input_dialogs() {
+    let (peer, config) = Peer::new(json!([]), json!([]));
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    let init = &peer.calls("initialize")[0]["params"];
+    assert_eq!(init["clientInfo"]["name"], "tervin");
+    assert_eq!(init["capabilities"]["userInputDialogs"], true);
+    assert_eq!(peer.calls("initialized").len(), 1);
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn session_start_carries_prompt_unmatched_and_an_explicit_profile() {
+    let (peer, mut config) = Peer::new(json!([]), json!([]));
+    config.model = Some("muse-spark-1.3".into());
+    let cwd = config.cwd.clone();
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    let start = &peer.calls("session/start")[0]["params"];
+    assert_eq!(start["approvalMode"], "promptUnmatched");
+    assert_eq!(start["permissionProfile"], PROFILE);
+    assert_eq!(start["workspaceRoot"], cwd.as_str());
+    assert_eq!(start["modelId"], "muse-spark-1.3");
+    let command = start["commandId"].as_str().unwrap();
+    assert_eq!(
+        uuid::Uuid::parse_str(command).unwrap().get_version_num(),
+        7,
+        "{command}"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_launch_is_refused_until_the_gating_profile_is_known() {
+    let (peer, config) = Peer::new(json!([]), json!([]));
+    let refused = MuseRuntime::new().launch(config).await.err().unwrap();
+    assert!(refused.to_string().contains("T002"), "{refused}");
+    assert!(
+        !peer.started(),
+        "nothing is spawned on the host's default profile"
+    );
+}
+
+#[tokio::test]
+async fn a_profile_or_tervin_file_naming_allow_all_on_request_or_deny_unmatched_is_refused_with_the_sentence(
+) {
+    // `permission_mode` is where a profile's or a launch's mode arrives
+    // (`commands.rs` takes the request's, else the profile's), so the launch is the one
+    // place every route passes.
+    for (mode, sentence) in [
+        ("allowAll", "Muse allowAll would run every stage without asking Tervin"),
+        ("onRequest", "Muse onRequest would let its own pre-filter pass stages without asking Tervin"),
+        (
+            "denyUnmatched",
+            "Muse denyUnmatched would refuse every stage no saved rule allows, without presenting it to Tervin",
+        ),
+    ] {
+        let (peer, mut config) = Peer::new(json!([]), json!([]));
+        config.permission_mode = Some(mode.into());
+        let refused = runtime(Arc::default()).launch(config).await.err().unwrap();
+        assert!(refused.to_string().contains(sentence), "{refused}");
+        assert!(!peer.started());
+    }
+}
+
+#[tokio::test]
+async fn a_prompt_is_sent_as_turn_start_and_queued_when_busy() {
+    let (peer, mut config) = Peer::new(json!([]), json!([]));
+    config.prompt = Some("hello".into());
+    config.effort = Some("low".into());
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    let turn = &peer.calls("turn/start")[0]["params"];
+    assert_eq!(turn["sessionId"], "s-1");
+    assert_eq!(turn["input"], json!([{"type": "text", "text": "hello"}]));
+    assert_eq!(turn["ifBusy"], "queue");
+    assert_eq!(
+        turn["reasoningEffort"], "low",
+        "the first turn carries the requested effort"
+    );
+    session
+        .session
+        .send_input("again".into(), Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(peer.calls("turn/start").len(), 2);
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_first_prompt_takes_its_attachments_as_a_later_one_does_and_keeps_its_effort() {
+    // Code review round 1, P2 6: a profiled launch with a prompt and a selection.
+    let selection = || {
+        vec![Attachment::Selection {
+            text: "error E0425".into(),
+        }]
+    };
+    let (peer, mut config) = Peer::new(json!([]), json!([]));
+    config.prompt = Some("Explain this".into());
+    config.attachments = selection();
+    config.effort = Some("low".into());
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    session
+        .session
+        .send_input("Explain this".into(), selection())
+        .await
+        .unwrap();
+    let turns = peer.calls("turn/start");
+    let first = &turns[0]["params"];
+    assert!(
+        first["input"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("error E0425"),
+        "{first}"
+    );
+    assert_eq!(
+        first["input"], turns[1]["params"]["input"],
+        "the same text a later prompt with the same attachment sends"
+    );
+    assert_eq!(first["reasoningEffort"], "low");
+    session.session.shutdown_and_wait().await.unwrap();
+
+    // An image is refused as `send_input` refuses it, and before anything is spawned.
+    let (peer, mut config) = Peer::new(json!([]), json!([]));
+    config.prompt = Some("What is on this screen?".into());
+    config.attachments = vec![Attachment::Image {
+        media_type: "image/png".into(),
+        data: "iVBORw0KGgo=".into(),
+    }];
+    let refused = runtime(Arc::default()).launch(config).await.err().unwrap();
+    assert!(
+        refused
+            .to_string()
+            .contains("an image attachment in a Muse Thread"),
+        "{refused}"
+    );
+    assert!(!peer.started());
+}
+
+#[tokio::test]
+async fn a_binary_that_is_not_there_is_not_installed_in_the_shared_words() {
+    let (_peer, mut config) = Peer::new(json!([]), json!([]));
+    config.binary = Some("/nonexistent/tervin-test/muse".into());
+    let refused = runtime(Arc::default()).launch(config).await.err().unwrap();
+    assert!(
+        matches!(refused, RuntimeError::NotInstalled { .. }),
+        "{refused:?}"
+    );
+}
+
+// ------------------------------------------------------------------ approvals
+
+/// An `approval/request` in the schema's shape (`ApprovalRequestParams`), with Muse's
+/// request id `id`, which is a string because nothing says Muse's are numbers.
+fn approval(id: &str, approval: &str, index: u64, subject: Value, choices: Value) -> Value {
+    json!({"send": {"jsonrpc": "2.0", "id": id, "method": "approval/request", "params": {
+        "sessionId": "s-1", "approvalId": approval, "itemId": "i-1", "turnId": "t-1",
+        "taskId": "k-1", "toolCallId": "c-1", "toolName": subject["kind"], "rawArgs": "{}",
+        "judgeEscalated": false, "protectedWrite": false, "sourceRange": "r", "viewCursor": "v1",
+        "currentRequirementId": {"approvalId": approval, "sourceIndex": index},
+        "subject": subject, "availableChoices": choices,
+    }}})
+}
+
+fn touch() -> Value {
+    json!({"kind": "shell", "command": "touch side-effect",
+           "stages": [{"argv": ["touch", "side-effect"], "argvComplete": true, "position": 1,
+                       "totalStages": 1, "resolution": "pending",
+                       "requirementId": {"approvalId": "a-1", "sourceIndex": 0}}]})
+}
+
+fn choices() -> Value {
+    json!([
+        {"choiceId": "approve-session", "decision": "approvedForSession", "scope": "session", "label": "Allow for this session"},
+        {"choiceId": "approve-once", "decision": "approved", "scope": "once", "label": "Allow once"},
+        {"choiceId": "deny-once", "decision": "denied", "scope": "once", "label": "Deny", "acceptsFeedback": true},
+    ])
+}
+
+fn arbiter(answer: ArbiterDecision) -> Arc<Arbiter> {
+    Arc::new(Arbiter {
+        answer: Some(answer),
+        ..Arbiter::default()
+    })
+}
+
+fn decided(events: &[TervinEvent]) -> Vec<&EventPayload> {
+    events
+        .iter()
+        .map(|e| &e.payload)
+        .filter(|p| {
+            matches!(
+                p,
+                EventPayload::PermissionGranted { .. } | EventPayload::PermissionDenied { .. }
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_denied_shell_stage_never_runs_and_muse_is_told_why() {
+    let steps =
+        json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let cwd = PathBuf::from(&config.cwd);
+    let gate = arbiter(ArbiterDecision::Deny {
+        reason: "a deny rule matched `touch`".into(),
+    });
+    let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionDenied { .. })
+    })
+    .await;
+
+    let received = peer.received();
+    let receipt = received
+        .iter()
+        .position(|m| m["id"] == "srv-1" && m.get("method").is_none())
+        .unwrap();
+    let decide = received
+        .iter()
+        .position(|m| m["method"] == "approval/decide")
+        .unwrap();
+    assert_eq!(
+        received[receipt]["result"],
+        json!({}),
+        "the receipt acknowledges presentation only"
+    );
+    assert!(receipt < decide, "the receipt is sent first");
+    let params = &received[decide]["params"];
+    assert_eq!(params["choiceId"], "deny-once");
+    assert_eq!(
+        params["requirementId"],
+        json!({"approvalId": "a-1", "sourceIndex": 0})
+    );
+    assert_eq!(params["feedback"], "a deny rule matched `touch`");
+    assert!(
+        !cwd.join("side-effect").exists(),
+        "the denied stage did not run"
+    );
+    assert!(matches!(
+        decided(&events)[..],
+        [EventPayload::PermissionDenied {
+            authority: tervin_core::events::DecisionAuthority::Tervin,
+            ..
+        }]
+    ));
+    let asked = gate.asked.lock().unwrap().clone();
+    assert_eq!(asked[0]["tool"], "shell");
+    assert_eq!(asked[0]["input"]["command"], "touch side-effect");
+    assert_eq!(
+        asked[0]["wait"],
+        Value::Null,
+        "Muse waits as long as the person takes"
+    );
+    assert_eq!(asked[0]["human_once"], true);
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_allowed_stage_is_answered_approved_once_and_never_for_the_session() {
+    let steps =
+        json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let cwd = PathBuf::from(&config.cwd);
+    let mut session = runtime(arbiter(ArbiterDecision::Allow))
+        .launch(config)
+        .await
+        .unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    let decide = &peer.calls("approval/decide")[0]["params"];
+    assert_eq!(decide["choiceId"], "approve-once");
+    assert!(decide.get("feedback").is_none());
+    assert!(cwd.join("side-effect").exists(), "the allowed stage ran");
+    assert!(matches!(
+        decided(&events)[..],
+        [EventPayload::PermissionGranted { scope, .. }] if scope == "once"
+    ));
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_non_terminal_answer_makes_the_next_request_for_the_same_approval_a_new_row() {
+    let steps = json!([
+        approval("srv-1", "a-1", 0, touch(), choices()),
+        {"wait": "approval/decide"},
+        approval("srv-2", "a-1", 1, touch(), choices()),
+        {"wait": "approval/decide", "count": 2},
+    ]);
+    let not_last = json!([{"on": "approval/decide", "result": {"approvalId": "a-1", "commandId": "x", "status": "accepted", "terminal": false}}]);
+    let (peer, config) = Peer::new(steps, not_last);
+    let gate = arbiter(ArbiterDecision::Allow);
+    let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+    let mut granted = 0;
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    granted += decided(&events).len();
+    let more = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    granted += decided(&more).len();
+    assert_eq!(granted, 2);
+    let rows: Vec<_> = events
+        .iter()
+        .chain(&more)
+        .filter_map(|e| match &e.payload {
+            EventPayload::PermissionRequested { request_id, .. } => Some(request_id.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 2);
+    assert_ne!(rows[0], rows[1], "the second stage is its own row");
+    assert_eq!(
+        gate.asked.lock().unwrap().len(),
+        2,
+        "each stage was put to the gate"
+    );
+    let decides = peer.calls("approval/decide");
+    assert_eq!(decides[0]["params"]["requirementId"]["sourceIndex"], 0);
+    assert_eq!(decides[1]["params"]["requirementId"]["sourceIndex"], 1);
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+/// Each error refused once, and what Tervin did about it.
+async fn refused_with(code: i64, name: &str, answer: ArbiterDecision) {
+    let steps = json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}, {"sleep": 0.3}]);
+    let error = json!([{"on": "approval/decide", "error": {"code": code, "message": name, "data": {"kind": name}}}]);
+    let (peer, config) = Peer::new(steps, error);
+    let cwd = PathBuf::from(&config.cwd);
+    let mut session = runtime(arbiter(answer)).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| e.summary.contains(&code.to_string())).await;
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    assert!(
+        events.last().unwrap().summary.contains(name),
+        "the row names the error: {}",
+        events.last().unwrap().summary
+    );
+    assert!(decided(&events).is_empty(), "{code} was read as a decision");
+    assert_eq!(peer.calls("approval/decide").len(), 1, "{code} was retried");
+    assert!(!cwd.join("side-effect").exists() || name == "never");
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_stale_requirement_id_and_an_unknown_approval_id_are_recorded_and_not_retried_as_an_allow(
+) {
+    refused_with(-32053, "approvalRequirementStale", ArbiterDecision::Allow).await;
+    refused_with(-32050, "approvalNotFound", ArbiterDecision::Allow).await;
+}
+
+#[tokio::test]
+async fn the_four_newer_approval_errors_are_recorded_and_none_is_read_as_an_allow() {
+    // -32058 is retryable by the schema; Tervin does not retry it, which leaves the stage
+    // parked in Muse, the closed direction.
+    for (code, name) in [
+        (-32051, "approvalAlreadyResolved"),
+        (-32054, "approvalReviewerUnavailable"),
+        (-32058, "approvalBrokerUnavailable"),
+        (-32059, "approvalResolving"),
+    ] {
+        refused_with(code, name, ArbiterDecision::Allow).await;
+    }
+}
+
+#[tokio::test]
+async fn every_subject_kind_reaches_the_arbiter_under_its_own_name_and_none_is_auto_approved() {
+    let kinds = [
+        json!({"kind": "fileAccess", "access": "write", "path": "src/lib.rs", "toolName": "write"}),
+        json!({"kind": "network", "host": "example.com", "port": 443, "toolName": "fetch"}),
+        json!({"kind": "unixSocket", "path": "/var/run/docker.sock", "toolName": "docker"}),
+        json!({"kind": "process", "access": "control", "target": "pid 4", "toolName": "kill"}),
+        json!({"kind": "tool", "toolName": "mcp__x__y"}),
+        json!({"kind": "computerUseTakeover", "toolName": "computer"}),
+        json!({"kind": "somethingNew", "toolName": "future"}),
+    ];
+    let steps: Vec<Value> = kinds
+        .iter()
+        .enumerate()
+        .map(|(i, subject)| {
+            approval(
+                &format!("srv-{i}"),
+                &format!("a-{i}"),
+                0,
+                subject.clone(),
+                choices(),
+            )
+        })
+        .chain([json!({"sleep": 0.3})])
+        .collect();
+    let (peer, config) = Peer::new(json!(steps), json!([]));
+    // Nobody answers: whatever reaches the gate waits.
+    let gate = Arc::new(Arbiter::default());
+    let session = runtime(gate.clone()).launch(config).await.unwrap();
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while gate.asked.lock().unwrap().len() < kinds.len() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{:?}",
+            gate.asked.lock().unwrap()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let asked = gate.asked.lock().unwrap().clone();
+    for (subject, request) in kinds.iter().zip(&asked) {
+        assert_eq!(request["tool"], subject["kind"]);
+        assert_eq!(
+            request["input"]["kind"], subject["kind"],
+            "the subject is kept whole"
+        );
+        assert_eq!(request["human_once"], true);
+    }
+    assert!(
+        peer.calls("approval/decide").is_empty(),
+        "nothing was answered without a person"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_subject_kind_the_schema_does_not_name_is_gated_high_and_its_whole_request_kept() {
+    // Code review round 1, P2 4, its request exactly: a kind outside the seven, with a
+    // body nothing in Tervin reads.
+    let request = json!({"send": {"jsonrpc": "2.0", "id": "srv-1", "method": "approval/request",
+        "params": {"sessionId": "s-1", "approvalId": "a-1",
+            "currentRequirementId": {"approvalId": "a-1", "sourceIndex": 0},
+            "availableChoices": [{"choiceId": "deny", "decision": "denied", "scope": "once"}],
+            "subject": {"kind": "futureOperation", "target": "x", "payload": "unread-body"}}}});
+    let (peer, config) = Peer::new(json!([request]), json!([]));
+    let gate = Arc::new(Arbiter::default());
+    let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+    let raws = session.session.take_raw_stream().unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionRequested { .. })
+    })
+    .await;
+    assert!(
+        matches!(
+            &events.last().unwrap().payload,
+            EventPayload::PermissionRequested { risk, interceptable: true, .. }
+                if risk.level == tervin_core::RiskLevel::High
+        ),
+        "still gated, and High"
+    );
+    let kept = events
+        .iter()
+        .find(|e| matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type.contains("futureOperation")))
+        .expect("the request is kept as unclassified");
+    let pointer = kept.raw.as_ref().expect("with its body").pointer.clone();
+    let mut raws = raws;
+    let body = std::iter::from_fn(|| raws.try_recv().ok())
+        .find(|(p, _)| *p == pointer)
+        .unwrap()
+        .1;
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["method"], "approval/request", "the whole request");
+    assert_eq!(body["params"]["subject"]["payload"], "unread-body");
+    assert_eq!(body["params"]["availableChoices"][0]["choiceId"], "deny");
+
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while gate.asked.lock().unwrap().is_empty() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the gate was never asked"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(gate.asked.lock().unwrap()[0]["tool"], "futureOperation");
+    assert!(peer.calls("approval/decide").is_empty());
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_protected_write_offers_only_allow_once_or_reject() {
+    let mut request = approval(
+        "srv-1",
+        "a-1",
+        0,
+        json!({"kind": "fileAccess", "access": "write", "path": ".git/config", "toolName": "write"}),
+        json!([
+            {"choiceId": "approve-once", "decision": "approved", "scope": "once", "label": "Allow once"},
+            {"choiceId": "deny-once", "decision": "denied", "scope": "once", "label": "Reject"},
+        ]),
+    );
+    request["send"]["params"]["protectedWrite"] = json!(true);
+    let (peer, config) = Peer::new(json!([request, {"wait": "approval/decide"}]), json!([]));
+    let gate = arbiter(ArbiterDecision::Allow);
+    let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    let asked = gate.asked.lock().unwrap()[0].clone();
+    assert_eq!(
+        asked["input"]["protectedWrite"], true,
+        "the sheet can say it guards a protected file"
+    );
+    assert_eq!(asked["human_once"], true, "a person answers it, once");
+    assert_eq!(
+        peer.calls("approval/decide")[0]["params"]["choiceId"],
+        "approve-once"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn quitting_with_a_request_pending_decides_nothing_and_says_it_is_parked() {
+    let steps = json!([approval("srv-1", "a-1", 0, touch(), choices())]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::new(Arbiter::default()))
+        .launch(config)
+        .await
+        .unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionRequested { .. })
+    })
+    .await;
+    session.session.shutdown().await.unwrap();
+    let parked = events_until(&mut session, |e| e.summary.contains("parked")).await;
+    assert_eq!(
+        parked.last().unwrap().summary,
+        "touch side-effect: unanswered; parked in Muse session s-1"
+    );
+    peer.until(|lines| lines.iter().any(|l| l["eof"] == true))
+        .await;
+    assert!(
+        peer.calls("approval/decide").is_empty(),
+        "nothing was decided at quit"
+    );
+}
+
+#[tokio::test]
+async fn the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide() {
+    use tervin_core::CapabilityLevel;
+    let steps =
+        json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}]);
+    let (_peer, mut config) = Peer::new(steps, json!([]));
+    config.env.push(("PEER_RESOLVE".into(), "1".into()));
+    let mut session = runtime(arbiter(ArbiterDecision::Allow))
+        .launch(config)
+        .await
+        .unwrap();
+    assert!(matches!(
+        session.session.capabilities().native_permission_bridge,
+        CapabilityLevel::Partial { .. }
+    ));
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while !matches!(
+        session.session.capabilities().native_permission_bridge,
+        CapabilityLevel::Supported
+    ) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the bridge never rose"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    session.session.shutdown_and_wait().await.unwrap();
+
+    // A resolution by a person through some other command is not Tervin's gate working.
+    let steps = json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}, {"sleep": 0.3}]);
+    let (peer, mut config) = Peer::new(steps, json!([]));
+    config.env.push(("PEER_RESOLVE".into(), "1".into()));
+    config
+        .env
+        .push(("PEER_RESOLVE_AS".into(), "someone-else".into()));
+    let mut session = runtime(arbiter(ArbiterDecision::Allow))
+        .launch(config)
+        .await
+        .unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(matches!(
+        session.session.capabilities().native_permission_bridge,
+        CapabilityLevel::Partial { .. }
+    ));
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_drifted_schema_keeps_the_bridge_partial_after_resolved_by_user() {
+    use tervin_core::CapabilityLevel;
+    let steps = json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}, {"sleep": 0.3}]);
+    let (peer, mut config) = Peer::new(steps, json!([]));
+    config.env.push(("PEER_RESOLVE".into(), "1".into()));
+    config.env.push((
+        "PEER_FINGERPRINT".into(),
+        format!("sha256:{}", "b".repeat(64)),
+    ));
+    let mut session = runtime(arbiter(ArbiterDecision::Allow))
+        .launch(config)
+        .await
+        .unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    match session.session.capabilities().native_permission_bridge {
+        CapabilityLevel::Partial { note } => assert!(note.contains("differs from"), "{note}"),
+        other => panic!("{other:?}"),
+    }
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+// ------------------------------------------------------------------ models
+
+#[tokio::test]
+async fn the_reported_model_is_the_one_session_model_changed_named() {
+    let changed = json!({"send": {"jsonrpc": "2.0", "method": "session/modelChanged", "params": {
+        "sessionId": "s-1", "modelId": "muse-ember-1.0", "providerId": "meta", "source": "client",
+        "sourceRange": "r", "viewCursor": "v2"}}});
+    let (peer, mut config) = Peer::new(json!([changed, {"sleep": 0.2}]), json!([]));
+    config.model = Some("muse-spark-1.3".into());
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while session.session.session_metadata().model.as_deref() != Some("muse-ember-1.0") {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{:?}",
+            session.session.session_metadata().model
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+// ------------------------------------------------------------------ resume
+
+#[tokio::test]
+async fn resume_sends_session_resume_with_history_auto() {
+    let (peer, config) = Peer::new(json!([]), json!([]));
+    let session = runtime(Arc::default()).resume("s-9", config).await.unwrap();
+    let resume = &peer.calls("session/resume")[0]["params"];
+    assert_eq!(resume["sessionId"], "s-9");
+    assert_eq!(resume["history"], "auto");
+    assert_eq!(resume["approvalMode"], "promptUnmatched");
+    assert_eq!(
+        resume["permissionProfile"], PROFILE,
+        "a resumed session is gated as a new one is"
+    );
+    assert!(peer.calls("session/start").is_empty());
+    assert_eq!(
+        session.session.session_metadata().resume_id.as_deref(),
+        Some("s-9")
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_pending_request_is_reissued_on_resume_and_reaches_the_sheet() {
+    // The schema: pending payloads "arrive as re-issued server-to-client requests right
+    // after a `session/resume` response" (`PendingRequestPointer`). Not yet seen from a
+    // real host (spec US2.6).
+    let reissued = approval("srv-7", "a-7", 0, touch(), choices());
+    let pointer = json!({"kind": "approval", "approvalId": "a-7", "viewCursor": "v1"});
+    let resumed = json!([{"on": "session/resume", "result": {
+        "session": {"sessionId": "s-9", "workspaceRoot": "/w", "modelId": null},
+        "viewCursor": "v3", "history": {"mode": "none"}, "pendingRequests": [pointer]}}]);
+    let (peer, config) = Peer::new(json!([reissued, {"wait": "approval/decide"}]), resumed);
+    let gate = arbiter(ArbiterDecision::Deny {
+        reason: "no".into(),
+    });
+    let mut session = runtime(gate.clone()).resume("s-9", config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionDenied { .. })
+    })
+    .await;
+    assert_eq!(
+        gate.asked.lock().unwrap().len(),
+        1,
+        "the parked request was put to the gate"
+    );
+    assert_eq!(
+        peer.calls("approval/decide")[0]["params"]["approvalId"],
+        "a-7"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_crashed_or_incomplete_last_turn_is_drawn_as_its_ending_and_never_as_completed() {
+    for reason in ["crash", "crash_inferred", "incomplete"] {
+        let resumed = json!([{"on": "session/resume", "result": {
+            "session": {"sessionId": "s-9", "workspaceRoot": "/w", "modelId": null},
+            "viewCursor": "v3", "history": {"mode": "none"}, "pendingRequests": [],
+            "lastTurn": {"terminal": "failed", "turnId": "t-0", "reason": reason}}}]);
+        let (_peer, config) = Peer::new(json!([]), resumed);
+        let mut session = runtime(Arc::default()).resume("s-9", config).await.unwrap();
+        let events = events_until(&mut session, |e| e.summary.contains("previous turn")).await;
+        let ending = events.last().unwrap();
+        assert!(ending.summary.contains(reason), "{}", ending.summary);
+        assert!(
+            !matches!(
+                ending.payload,
+                EventPayload::ThreadCompleted { .. }
+                    | EventPayload::ThreadState {
+                        state: tervin_core::ThreadState::Idle | tervin_core::ThreadState::Completed
+                    }
+            ),
+            "{reason} was drawn as a finished turn"
+        );
+        session.session.shutdown_and_wait().await.unwrap();
+    }
+}
+
+// ------------------------------------------------------------------ items
+
+/// Whole bodies of the `futureKind` rows among `events`, read back through their pointers.
+fn kept_unknown_items(
+    events: &[TervinEvent],
+    raws: &mut tokio::sync::mpsc::UnboundedReceiver<(String, String)>,
+) -> Vec<Value> {
+    let bodies: std::collections::HashMap<String, String> =
+        std::iter::from_fn(|| raws.try_recv().ok()).collect();
+    events
+        .iter()
+        .filter(|e| matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type == "muse/futureKind"))
+        .map(|e| serde_json::from_str(&bodies[&e.raw.as_ref().unwrap().pointer]).unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_unknown_item_is_kept_when_it_starts_though_the_host_is_gone_before_it_completes() {
+    // Code review round 1, P2 5: `i-1` starts and the host is gone before it completes.
+    let started = json!({"jsonrpc": "2.0", "method": "item/started",
+        "params": {"item": {"itemId": "i-1", "kind": "futureKind", "payload": "unread-body"}}});
+    let steps = json!([
+        // The launch's last call, so the exit below does not end the launch itself.
+        {"wait": "skill/list"},
+        {"sleep": 0.2},
+        {"send": started},
+        {"exit": 0},
+    ]);
+    let (_peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let mut raws = session.session.take_raw_stream().unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type == "muse/futureKind")
+    })
+    .await;
+    assert_eq!(kept_unknown_items(&events, &mut raws), [started]);
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn every_distinct_body_an_unknown_item_sends_is_kept_and_an_identical_repeat_adds_nothing() {
+    // Code review round 2, its P2's two lines exactly: a completion that carries what the
+    // start did not. The completion then arrives a second time, unchanged.
+    let started = json!({"jsonrpc": "2.0", "method": "item/started", "params": {"item":
+        {"itemId": "i-1", "kind": "futureKind", "revision": 1, "payload": "starting"}}});
+    let completed = json!({"jsonrpc": "2.0", "method": "item/completed", "params": {"item":
+        {"itemId": "i-1", "kind": "futureKind", "revision": 2, "payload": "completion-only-result"}}});
+    // Also kept as unclassified, and read after the repeat by the one reader, so anything
+    // the repeat made has arrived before it.
+    let after =
+        json!({"jsonrpc": "2.0", "method": "session/goalChanged", "params": {"goal": null}});
+    let steps =
+        json!([{"send": started}, {"send": completed}, {"send": completed}, {"send": after}]);
+    let (_peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let mut raws = session.session.take_raw_stream().unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type == "muse/session/goalChanged")
+    })
+    .await;
+    assert_eq!(
+        kept_unknown_items(&events, &mut raws),
+        [started, completed],
+        "both bodies, whole, and the repeat not a third"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+// ------------------------------------------------------------------ what Muse loaded
+
+#[tokio::test]
+async fn slash_commands_equal_the_skill_selectors() {
+    let skills = json!([{"on": "skill/list", "result": {"skills": [
+        {"selector": "plan", "displayName": "plan", "description": "d", "source": "bundled"},
+        {"selector": "threejs:threejs", "displayName": "threejs", "description": "d", "source": "plugin"},
+    ]}}]);
+    let (peer, config) = Peer::new(json!([]), skills);
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    assert_eq!(
+        peer.calls("skill/list")[0]["params"],
+        json!({"sessionId": "s-1"})
+    );
+    assert_eq!(
+        session.session.session_metadata().slash_commands,
+        ["plan", "threejs:threejs"]
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_skill_list_muse_refuses_leaves_the_session_running_and_says_so() {
+    let refused = json!([{"on": "skill/list", "error": {"code": -32603, "message": "catalogue unavailable"}}]);
+    let (_peer, config) = Peer::new(json!([]), refused);
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    assert!(session.session.session_metadata().slash_commands.is_empty());
+    assert!(session
+        .session
+        .diagnostics()
+        .iter()
+        .any(|d| d.message.contains("catalogue unavailable")));
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+// ------------------------------------------------------------------ questions
+
+/// A `userInput/request` in the schema's shape (`UserInputRequestParams`, research R8), not
+/// recorded from a real host: no real turn has asked one (T002).
+fn question(prompt: &str, questions: Value) -> Value {
+    json!({"send": {"jsonrpc": "2.0", "id": format!("srv-{prompt}"), "method": "userInput/request", "params": {
+        "sessionId": "s-1", "userInputId": prompt, "itemId": "i-q", "toolCallId": "c-q",
+        "toolName": "request_user_input", "turnId": "t-1", "viewCursor": "v4",
+        "autoResolutionMs": 30000, "questions": questions}}})
+}
+
+fn branch() -> Value {
+    json!([{"id": "q-1", "header": "Branch", "question": "Which branch should I use?",
+            "options": [{"label": "main"}, {"label": "dev", "description": "the dev line"}],
+            "selection": {"mode": "single"}}])
+}
+
+fn settled(prompt: &str, outcome: &str, by: Value, answers: Value) -> Value {
+    json!({"send": {"jsonrpc": "2.0", "method": "userInput/settled", "params": {
+        "sessionId": "s-1", "userInputId": prompt, "outcome": outcome, "answers": answers,
+        "decidedByCommandId": by, "clarification": null, "decidedAt": null, "reason": null,
+        "sourceRange": "r", "viewCursor": "v7"}}})
+}
+
+fn closed_or_answered(events: &[TervinEvent]) -> Vec<&EventPayload> {
+    events
+        .iter()
+        .map(|e| &e.payload)
+        .filter(|p| {
+            matches!(
+                p,
+                EventPayload::QuestionClosed { .. } | EventPayload::QuestionAnswered { .. }
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_user_input_request_is_question_asked_with_its_options() {
+    let (peer, config) = Peer::new(json!([question("u-1", branch())]), json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    match &events.last().unwrap().payload {
+        EventPayload::QuestionAsked {
+            question_id,
+            header,
+            question,
+            options,
+            selection,
+        } => {
+            assert_eq!(question_id, "u-1/q-1");
+            assert_eq!(header, "Branch");
+            assert_eq!(question, "Which branch should I use?");
+            assert_eq!(options, &["main", "dev"]);
+            assert_eq!(selection, "single");
+        }
+        other => panic!("{other:?}"),
+    }
+    // The peer logs the receipt when its reader reaches it, which can be after the event.
+    let lines = peer
+        .until(|lines| lines.iter().any(|l| l["recv"]["id"] == "srv-u-1"))
+        .await;
+    let receipt = lines.iter().find(|l| l["recv"]["id"] == "srv-u-1").unwrap();
+    assert_eq!(
+        receipt["recv"]["result"],
+        json!({}),
+        "the receipt acknowledges presentation only"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn engaged_is_sent_on_the_first_interaction_with_the_card_and_never_on_display() {
+    let (peer, config) = Peer::new(json!([question("u-1", branch())]), json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        peer.calls("userInput/engaged").is_empty(),
+        "delivery is not interaction"
+    );
+    session.session.question_engaged("u-1/q-1").await.unwrap();
+    session.session.question_engaged("u-1/q-1").await.unwrap();
+    peer.until(|lines| {
+        lines
+            .iter()
+            .any(|l| l["recv"]["method"] == "userInput/engaged")
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let engaged = peer.calls("userInput/engaged");
+    assert_eq!(engaged.len(), 1, "once per question");
+    assert_eq!(
+        engaged[0]["params"],
+        json!({"sessionId": "s-1", "userInputId": "u-1"})
+    );
+    assert!(
+        engaged[0].get("id").is_none(),
+        "a notification, with no reply to wait for"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_question_that_times_out_untouched_is_recorded_timed_out_unanswered() {
+    // Closed window, card not yet drawn, or drawn and untouched: at the session all three
+    // are a question nobody engaged with, and Muse settling it is not an answer.
+    let steps = json!([question("u-1", branch()), {"sleep": 0.2}, settled("u-1", "timedOut", Value::Null, json!([]))]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionClosed { .. })
+    })
+    .await;
+    assert!(matches!(
+        closed_or_answered(&events)[..],
+        [EventPayload::QuestionClosed { question_id, outcome }] if question_id == "u-1/q-1" && outcome == "timedOut"
+    ));
+    assert_eq!(
+        events.last().unwrap().summary,
+        "Which branch should I use?: timed out, unanswered"
+    );
+    assert!(peer.calls("userInput/answer").is_empty());
+    assert!(peer.calls("userInput/engaged").is_empty());
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn engagement_after_the_question_settled_writes_nothing() {
+    let steps = json!([
+        question("u-1", branch()),
+        settled("u-1", "timedOut", Value::Null, json!([]))
+    ]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionClosed { .. })
+    })
+    .await;
+    session.session.question_engaged("u-1/q-1").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(peer.calls("userInput/engaged").is_empty());
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_question_delivered_again_keeps_its_settlement_and_its_engagement() {
+    // Code review round 1, P2 2: the same request arrives again after `u-1` timed out, and
+    // again after the person engaged with `u-2`.
+    let steps = json!([
+        question("u-1", branch()),
+        settled("u-1", "timedOut", Value::Null, json!([])),
+        question("u-1", branch()),
+        question("u-2", branch()),
+        {"wait": "userInput/engaged"},
+        question("u-2", branch()),
+        {"sleep": 0.3},
+    ]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(&e.payload, EventPayload::QuestionAsked { question_id, .. } if question_id == "u-2/q-1")
+    })
+    .await;
+    let asked_u1 = events
+        .iter()
+        .filter(|e| matches!(&e.payload, EventPayload::QuestionAsked { question_id, .. } if question_id == "u-1/q-1"))
+        .count();
+    assert_eq!(asked_u1, 1, "a settled question is not asked again");
+    let refused = session
+        .session
+        .answer_question("u-1/q-1", vec!["dev".into()])
+        .await
+        .unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("timed out before it was answered"),
+        "{refused}"
+    );
+    assert!(
+        peer.calls("userInput/answer").is_empty(),
+        "the late answer was not sent"
+    );
+
+    session.session.question_engaged("u-2/q-1").await.unwrap();
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    session.session.question_engaged("u-2/q-1").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        peer.calls("userInput/engaged").len(),
+        1,
+        "once per prompt, however often it is delivered"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn engagement_with_a_question_the_prompt_never_asked_is_refused_and_disarms_nothing() {
+    // Code review round 1, P2 1: `u-1` asks only `q-1`, and the window names another.
+    let (peer, config) = Peer::new(json!([question("u-1", branch())]), json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    for unknown in ["u-1/nonexistent", "u-1", "u-9/q-1"] {
+        let refused = session.session.question_engaged(unknown).await.unwrap_err();
+        assert!(
+            refused.to_string().contains("Muse asked no such question"),
+            "{unknown}: {refused}"
+        );
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        peer.calls("userInput/engaged").is_empty(),
+        "nobody touched a question Muse asked, so its countdown stays armed"
+    );
+    // The prompt's one engagement is still there for the question it did ask.
+    session.session.question_engaged("u-1/q-1").await.unwrap();
+    peer.until(|lines| {
+        lines
+            .iter()
+            .any(|l| l["recv"]["method"] == "userInput/engaged")
+    })
+    .await;
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_answer_pressed_after_the_timeout_is_refused_and_never_recorded_as_the_answer() {
+    // Settled first, and seen: nothing is sent, and the sentence names the known ending.
+    for (outcome, said) in [
+        (
+            "timedOut",
+            "This question timed out before it was answered; Muse did not receive your answer.",
+        ),
+        (
+            "cancelled",
+            "This question was cancelled before it was answered; Muse did not receive your answer.",
+        ),
+    ] {
+        let steps = json!([
+            question("u-1", branch()),
+            settled("u-1", outcome, Value::Null, json!([]))
+        ]);
+        let (peer, config) = Peer::new(steps, json!([]));
+        let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+        events_until(&mut session, |e| {
+            matches!(e.payload, EventPayload::QuestionClosed { .. })
+        })
+        .await;
+        let refused = session
+            .session
+            .answer_question("u-1/q-1", vec!["dev".into()])
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains(said), "{refused}");
+        assert!(
+            peer.calls("userInput/answer").is_empty(),
+            "nothing was sent after the settlement"
+        );
+        session.session.shutdown_and_wait().await.unwrap();
+    }
+
+    // The press and the settlement cross: Muse refuses the answer, -32056.
+    let late = json!([{"on": "userInput/answer", "error": {"code": -32056, "message": "userInputAlreadySettled"}}]);
+    let (peer, config) = Peer::new(json!([question("u-1", branch()), {"sleep": 0.3}]), late);
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    let refused = session
+        .session
+        .answer_question("u-1/q-1", vec!["dev".into()])
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("This question was already settled before your answer arrived; Muse did not receive it."),
+        "{refused}"
+    );
+    assert_eq!(peer.calls("userInput/answer").len(), 1);
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    session.session.shutdown().await.unwrap();
+    let mut rest = Vec::new();
+    while let Ok(Some(event)) =
+        tokio::time::timeout(Duration::from_millis(200), session.events.recv()).await
+    {
+        rest.push(event);
+    }
+    assert!(
+        closed_or_answered(&rest).is_empty(),
+        "a refused answer is not recorded as one"
+    );
+}
+
+#[tokio::test]
+async fn a_settlement_tervin_did_not_answer_is_never_the_persons_answer() {
+    let theirs = json!([{"questionId": "q-1", "selectedLabel": "main"}]);
+    for (outcome, by) in [
+        ("answered", json!("another-client")),
+        ("cancelled", Value::Null),
+        ("deferredByPolicy", Value::Null),
+    ] {
+        let steps = json!([
+            question("u-1", branch()),
+            settled("u-1", outcome, by, theirs.clone())
+        ]);
+        let (_peer, config) = Peer::new(steps, json!([]));
+        let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+        let raws = session.session.take_raw_stream().unwrap();
+        let events = events_until(&mut session, |e| {
+            matches!(
+                e.payload,
+                EventPayload::QuestionClosed { .. } | EventPayload::QuestionAnswered { .. }
+            )
+        })
+        .await;
+        let closed = events.last().unwrap();
+        assert!(
+            matches!(&closed.payload, EventPayload::QuestionClosed { outcome: kept, .. } if kept == outcome),
+            "{outcome}: {:?}",
+            closed.payload
+        );
+        assert_eq!(
+            closed.summary,
+            format!(
+                "Which branch should I use?: {}, unanswered",
+                if outcome == "cancelled" {
+                    "cancelled"
+                } else {
+                    outcome
+                }
+            )
+        );
+        // Their answers are kept whole, behind the pointer, and never shown as the person's.
+        let pointer = closed
+            .raw
+            .as_ref()
+            .expect("the settlement is kept")
+            .pointer
+            .clone();
+        let mut raws = raws;
+        let body = std::iter::from_fn(|| raws.try_recv().ok())
+            .find(|(p, _)| *p == pointer)
+            .unwrap()
+            .1;
+        assert!(body.contains("\"selectedLabel\":\"main\""), "{body}");
+        session.session.shutdown_and_wait().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_answer_is_sent_as_user_input_answer_and_recorded_as_question_answered() {
+    let (peer, mut config) = Peer::new(json!([question("u-1", branch())]), json!([]));
+    config.env.push(("PEER_SETTLE".into(), "1".into()));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    session
+        .session
+        .answer_question("u-1/q-1", vec!["dev".into()])
+        .await
+        .unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAnswered { .. })
+    })
+    .await;
+    assert!(matches!(
+        &events.last().unwrap().payload,
+        EventPayload::QuestionAnswered { question_id, answers } if question_id == "u-1/q-1" && answers == &["dev"]
+    ));
+    let sent = &peer.calls("userInput/answer")[0]["params"];
+    assert_eq!(sent["sessionId"], "s-1");
+    assert_eq!(sent["userInputId"], "u-1");
+    assert_eq!(
+        sent["answers"],
+        json!([{"questionId": "q-1", "selectedLabel": "dev"}])
+    );
+    assert_eq!(
+        uuid::Uuid::parse_str(sent["commandId"].as_str().unwrap())
+            .unwrap()
+            .get_version_num(),
+        7
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_second_press_before_the_settlement_leaves_the_first_answer_credited_to_the_person() {
+    // Code review round 1, P2 3: two presses before Muse settles. Muse takes the first,
+    // settles with its command id, and refuses the second with -32056.
+    let second_refused = json!([{"on": "userInput/answer", "nth": 2,
+        "error": {"code": -32056, "message": "userInputAlreadySettled"}}]);
+    let (peer, mut config) = Peer::new(json!([question("u-1", branch())]), second_refused);
+    config.env.push(("PEER_SETTLE".into(), "2".into()));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    session
+        .session
+        .answer_question("u-1/q-1", vec!["dev".into()])
+        .await
+        .unwrap();
+    let second = session
+        .session
+        .answer_question("u-1/q-1", vec!["main".into()])
+        .await
+        .unwrap_err();
+    let events = events_until(&mut session, |e| {
+        matches!(
+            e.payload,
+            EventPayload::QuestionAnswered { .. } | EventPayload::QuestionClosed { .. }
+        )
+    })
+    .await;
+    assert!(
+        matches!(
+            closed_or_answered(&events)[..],
+            [EventPayload::QuestionAnswered { question_id, answers }]
+                if question_id == "u-1/q-1" && answers == &["dev"]
+        ),
+        "the answer Muse took is the person's: {:?}",
+        events.last().unwrap().summary
+    );
+    assert!(
+        second
+            .to_string()
+            .contains("This question was already answered; Muse did not take this answer."),
+        "{second}"
+    );
+    let sent = peer.calls("userInput/answer");
+    assert_eq!(sent.len(), 2);
+    assert_ne!(
+        sent[0]["params"]["commandId"],
+        sent[1]["params"]["commandId"]
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_prompt_of_two_questions_is_answered_once_both_are() {
+    let two = json!([
+        {"id": "q-1", "header": "Branch", "question": "Which branch?", "options": [{"label": "main"}, {"label": "dev"}], "selection": {"mode": "single"}},
+        {"id": "q-2", "header": "Checks", "question": "Which checks?", "options": [{"label": "lint"}, {"label": "test"}], "selection": {"mode": "multiple"}},
+    ]);
+    let (peer, mut config) = Peer::new(json!([question("u-2", two)]), json!([]));
+    config.env.push(("PEER_SETTLE".into(), "1".into()));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| matches!(&e.payload, EventPayload::QuestionAsked { question_id, .. } if question_id == "u-2/q-2")).await;
+    session
+        .session
+        .answer_question("u-2/q-1", vec!["main".into()])
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        peer.calls("userInput/answer").is_empty(),
+        "MSP answers every question of a prompt at once"
+    );
+    session
+        .session
+        .answer_question("u-2/q-2", vec!["lint".into(), "test".into()])
+        .await
+        .unwrap();
+    events_until(&mut session, |e| matches!(&e.payload, EventPayload::QuestionAnswered { question_id, .. } if question_id == "u-2/q-2")).await;
+    assert_eq!(
+        peer.calls("userInput/answer")[0]["params"]["answers"],
+        json!([{"questionId": "q-1", "selectedLabel": "main"}, {"questionId": "q-2", "selectedLabels": ["lint", "test"]}])
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_request_tervin_decided_is_not_called_parked_at_quit() {
+    // No `approval/resolved` follows here, as none may have arrived by the time a person
+    // quits: Muse's `terminal: true` on the decision is what ends Tervin's part.
+    let steps =
+        json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}]);
+    let (_peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(arbiter(ArbiterDecision::Allow))
+        .launch(config)
+        .await
+        .unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    session.session.shutdown().await.unwrap();
+    let mut rest = Vec::new();
+    while let Ok(Some(event)) =
+        tokio::time::timeout(Duration::from_millis(300), session.events.recv()).await
+    {
+        rest.push(event);
+    }
+    assert!(
+        !rest.iter().any(|e| e.summary.contains("parked")),
+        "{:?}",
+        rest.iter().map(|e| &e.summary).collect::<Vec<_>>()
+    );
+}
