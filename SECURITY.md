@@ -513,7 +513,8 @@ A plan is read the way it is written, through its directory held open and asked 
 a file that has become a link is not followed. A notebook's missing directories, `.tervin`
 itself included, are made one name at a time below the held project directory, never by path.
 Each one is recorded with its device and inode as soon as it is made, and is opened to go on
-only while it still has them. If the walk is refused at any point, the notebook's own name being
+only while it still has them; one whose device and inode cannot be read is not opened, and the
+walk is refused there. If the walk is refused at any point, the notebook's own name being
 a link included, or any directory it holds is outside the project's `.tervin/` by the end, not
 only the last, the save is refused and the directories that walk made are removed, deepest first,
 by name while empty and only where the name still has the recorded identity.

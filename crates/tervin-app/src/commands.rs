@@ -9841,7 +9841,9 @@ fn save_notebook(
 /// not only the last: `.tervin` can be renamed out of the project while it is held,
 /// everything made below it then goes with it, and the last can be moved back in alone.
 /// A directory the walk makes is opened only if it is still the one `fstatat` found
-/// there, so the walk never goes on through one put at that name in the meantime.
+/// there, so the walk never goes on through one put at that name in the meantime, and
+/// one whose identity `fstatat` cannot read is not opened at all: the walk is refused
+/// there, and that directory is accounted for like any other.
 ///
 /// Each directory the walk makes, `.tervin` itself included, is recorded the moment
 /// `mkdirat` succeeds, with the device and inode `fstatat` finds at that name straight
@@ -9963,7 +9965,20 @@ fn notebook_directory_inside_after(
                 interference(WalkMoment::Unrecorded);
                 let id = identity(&chain[parent], &name_c);
                 made_as = id.as_ref().ok().copied();
+                let unread = id.as_ref().err().map(ToString::to_string);
                 made.push((parent, name_c.clone(), at.clone(), id));
+                // With nothing to compare what is opened against, the walk cannot show it
+                // goes on through what it made, so it stops here, with the record kept.
+                if let Some(e) = unread {
+                    return Err(CommandError::new(
+                        "notebook_not_written",
+                        format!(
+                            "{} could not be identified after Tervin made it ({e}). Nothing \
+                             was written.",
+                            at.display()
+                        ),
+                    ));
+                }
                 interference(WalkMoment::Made);
             }
             let next = open(&chain[parent], &name_c, &at)?;
@@ -14841,6 +14856,55 @@ mod tests {
                 notebooks.display()
             )),
             "the directory Tervin made and lost is not reported: {refused:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_directory_made_that_cannot_be_identified_refuses_the_save_and_is_named() {
+        // Round 6's finding 11: `notebooks` is made and renamed out of the project before
+        // its identity is read, so the read fails, and another directory is made at its
+        // name before the walk opens it. With no identity to compare, the walk went on
+        // through that one and the save succeeded without a word about Tervin's.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        std::fs::create_dir(&tervin).unwrap();
+        let notebooks = tervin.join("notebooks");
+        let saved = outside.join("saved");
+
+        let refused = notebook_directory_inside_after(
+            &project,
+            &notebooks.join("plan.md"),
+            "notebooks/plan.md",
+            |moment| match moment {
+                WalkMoment::Unrecorded => std::fs::rename(&notebooks, &saved).unwrap(),
+                // The replacement, which a walk that refuses at the failed read never reaches.
+                WalkMoment::Made => std::fs::create_dir(&notebooks).unwrap(),
+                _ => {}
+            },
+        );
+
+        let refused = refused.expect_err(
+            "a walk on from a directory Tervin made and could not identify was accepted",
+        );
+        assert!(
+            saved.is_dir(),
+            "the directory Tervin made was looked for and removed"
+        );
+        assert!(
+            refused.message.contains(&format!(
+                "left these directories it had made, which may still exist: {} (it could not \
+                 be identified when it was made",
+                notebooks.display()
+            )),
+            "the directory Tervin made and could not identify is not named: {refused:?}"
+        );
+        assert!(
+            refused.message.contains("Nothing was written"),
+            "{refused:?}"
         );
     }
 
