@@ -496,7 +496,7 @@ this tree is in `docs/TESTING.md`.
 - [x] `docs/DESIGN.md` carries the Glow column, the motion table, the mark. done in phase 2, verified 2026-09-18: all three are present and machine-checked by `design-doc.test.ts` and `motion.test.ts`, which read the scales, the rungs, the motion table and every hex back out of the stylesheets and fail when either side moves.
 - [x] `CLAUDE.md` surface count, consent exceptions, status. done, 2026-09-18. The surface count moved with each surface as it was built, because `docs.claudemd.test.ts` reads it back. **The consent exceptions are unchanged and that is the finding**: phase 3 built a board that launches agents and added no new writer to a pane, because a launch composes a `LaunchConfig` and is not on that path. The status line now says what phase 3 left.
 
-## Spec 039: program status (OSC 7501), built 2026-11-15, not committed
+## Spec 039: program status (OSC 7501), built 2026-11-15 (`c474b93`), run in the window 2026-11-16
 
 Built from revision 0.4 of the Program Status Protocol, read on 2026-11-15 from the
 specification kitty 0.50.0's own page names; the grammar, the URLs and what follows from them
@@ -505,12 +505,36 @@ because discovering it later is the failure:
 
 - [ ] **No program has been observed emitting OSC 7501.** Every sequence in every test was
       printed by the test. "Observed from a real program" is unmade until one is seen. open.
-- [ ] **Not run in the real application** (T046). The host's one `emit` of
-      `pane://program-status` has no test of its own, as `pane://progress` has none: the parser
-      is driven through a real PTY and the interface through the real `App`, and the line
-      between them is unverified. The daemon on PATH has to be rebuilt first, because the
-      protocol number is now 4. Nothing was seen on a screen: the label, the ring, the `[>]`
-      mark, the alternate screen, `ssh`. open.
+- [x] **Run in the real application** (T046). done, 2026-11-16: `tests/e2e/program-status.e2e.ts`
+      drives the e2e build with a real zsh and a real vim, and crosses the host's one `emit` of
+      `pane://program-status`, which still has no unit test of its own; the journey failed
+      with that `emit` removed. Seen: each of the five states, printed with `printf`, drawn as
+      `<state> · reported by the program` on the pane head, the tab and the spoken name;
+      `idle`, `working` and `blocked` gone at the next prompt, `done` and `error` kept through it
+      and gone at `exit`; a `blocked` report made while the keyboard was in the other pane set
+      `data-wants-you`, drew `[>]` and its sentence on the tab, and ⌥⌘U (dispatched in the
+      page, not pressed through macOS) moved the focus line and the keyboard there; the same
+      inside vim's alternate screen, the bytes written by vim's own `echoraw()`.
+- [ ] **The ring does not paint.** Seen 2026-11-16 in the real window: with `data-wants-you`
+      set by a blocked report, a photograph showed no ring. `[data-pane][data-wants-you]` is an
+      inset `outline` (`base.css`), and the pane's `.terminal-surface` is `position: relative`
+      with an opaque background, so WebKit paints it over its parent's outline;
+      `elementsFromPoint` at the pane's edge returns the surface. Made `position: static` in the
+      page (with the outline moved 6px inward), the dashed amber ring appeared. The tab's `[>]`
+      mark paints. `[data-split] [data-pane][data-focused]` is drawn the same way and is likely
+      hidden the same way; not photographed on its own. This is spec 036's drawing, not 039's,
+      and is not fixed here. open.
+- [ ] **The pane head's label is elided at ordinary widths.** In a two-pane tab of a 1440px
+      window with both side panels open, the label showed 49 of its 263 pixels, `[>] b…`, so
+      the provenance words were whole on the tab and in the spoken name and not on the head.
+      The journey's log line says `(elided on screen)` while that holds. open.
+- [ ] **The daemon was not exercised with the new protocol in a window.** There is no `tervin`
+      on this machine's PATH, a login shell's included, so there was no installed daemon to
+      rebuild and `tervin daemon status` from PATH could not be read; the e2e window ran its
+      panes itself. The socket half is held by `every_state_the_protocol_defines_survives_the_socket`
+      in `terminal-core`. open.
+- [ ] **Not run over `ssh`.** Nothing listens on port 22 here (Remote Login is off), so
+      `ssh localhost` was refused before any prompt. open.
 - [ ] **The feature-detection query (`OSC 7501 ; ?`) is not answered.** A program that asks
       first and sends nothing without a reply will send Tervin no reports. An answer is a write
       to a program that may be on another host and needs its own plan and review. open.
