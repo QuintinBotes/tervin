@@ -46,6 +46,10 @@ same files on 2026-11-16.
 **After revision 5.** The coordinating session decided D35 and D36 (spec.md). R21 holds what revision
 6 observed for them; nothing in it was read from git's source that R20 had not already read.
 
+**After revision 6.** The coordinating session decided D37 (spec.md FR-036), which bounds D34's reason
+by where a line runs. R22 holds what revision 7 read in Tervin's own code for it: where each runtime
+runs a command, and which routes put a line into a pane's shell. Nothing in R22 was run.
+
 ## R1 What the tree does with git today
 
 | Thing | Where | What it does |
@@ -1009,3 +1013,51 @@ whose `crates/` tree is `9645c00`'s (`git rev-parse HEAD:crates` equals `9645c00
 `enable -f /tmp/x.so x`, `disable cd`, `unalias g`, `PS4='$(touch m)+ '`, `set -e; npm test` and
 `set -euo pipefail; npm test`; High for `options[globsubst]=on`, `aliases[main]=+main` and
 `galiases[main]=+main`.
+
+## R22 Where a line runs, and the routes into a persistent shell (D37)
+
+Read on 2026-11-16 in this branch's `crates/` and `ui/src`, which are `9645c00`'s; nothing here was
+run. D37 bounds D34's reason by where a line runs, so what it rests on is which processes a runtime
+starts a command in, and which routes put a line into a shell that outlives it.
+
+**Where each runtime's command runs, as far as Tervin's code shows it.** None of these is an
+observation that an `export` in one command is absent from the next; that is T031's.
+
+| Runtime | What Tervin's code shows | Left to T031 |
+|---|---|---|
+| Claude Code's Bash tool | Tervin sees the command in a hook request (`claude/hooks.rs`); the shell is the CLI's own | whether an export persists between calls (T027 (b) already asks it) |
+| Codex `exec` and app-server | the app-server asks about a command outside Codex's sandbox with `command`, `cwd` and `reason` (`codex/app_server.rs`, tool name `shell`); the shell is Codex's own | whether Codex runs each command in a fresh shell, in both modes |
+| ACP `terminal/create` | `handle_terminal_create` (`acp/mod.rs`) spawns `command` with `args` directly, with no shell, and classifies `display`, the two joined by `shell_words::join` | the observation itself; and see the `env` finding below |
+| Muse | Muse Code is an ACP agent (`muse acp`, in `tests/fixtures/acp_registry_2026-11-15.json`); its `terminal/create` is the row above, and any command it runs itself is in its own process | whether a command Muse runs itself keeps a shell between calls |
+
+**ACP's `env`, a finding for the owner.** `handle_terminal_create` reads an `env` list from the
+request and applies it to the spawned process (`.envs(env)`), and that list is on no line Tervin
+classifies: `display` is `command` and `args` only. So D37's first bullet, that within a line only
+FR-011's inert assignments can set state for git, does not hold for this route: an agent can ask
+for `git` with `push origin` and its own `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`
+or `HOME`, and the line rated is `git push origin`. Read, not observed; it predates 054.
+
+**Routes that put a line into a pane's shell, which persists.**
+
+| Route | What it does | Under D37 |
+|---|---|---|
+| typing at the prompt | the person's own line | the person's |
+| a picker, `SavedCommands`, the palette, a launch configuration | fills the prompt; the person presses Return (`steprunner.ts`'s header) | the person's |
+| `steprunner.ts` (a workflow, a notebook) | submits a sequence listed in full, after the person pressed Run | consented to |
+| a trigger's `run` (`triggers.ts`) | submits one command with nobody at the keyboard, through Tervin Rules; the trigger is the person's own setting, or a project's `.tervin/triggers.toml`, whose run waits for the `.tervin/` panel's answer, recorded over a digest so a changed file is asked again (`block-engine` `trigger.rs`; `SECURITY.md`) | consented to, as fixed text, once |
+| `tervin ctl send-text` without `--submit` | fills; every control character, `\r` and `\n` among them, is refused (`ctl.rs` `send_text`, `fill`) | the person's Return |
+| AppleScript | no `do script` or `write text`; `run workflow` opens `steprunner`'s consent surface (`macos.rs` `scripting`) | consented to |
+| Tervin's MCP server | two tools, `tervin_recent_runs` and `tervin_verify_ledger`, both reads (`mcp_server.rs`) | writes nothing to a pane |
+| `tervin ctl send-text --submit` | see below | **not covered** |
+
+**`tervin ctl send-text --submit`, a finding for the owner.** With Settings › Bridge › External
+control on (it ships off, `SECURITY.md` "Driving Tervin from outside it"), any process running as
+the user can connect to `ctl.sock`, and an agent's own tool calls run as the user. `send_text`
+evaluates the line with `ActionContext::external` through `RulesEngine::evaluate`, whose
+`Answering::Policy` lets step 5 of `evaluate_with` (`policy.rs`) answer a line that does not require
+confirmation with `Allow`, "No policy rule matched and the action is low risk.", and the line is then
+written to the pane with its return. Nobody is asked. So with that switch on, an earlier line in a
+pane can be neither the person's nor consented to, and D37's third bullet does not hold for that
+pane. Neither D12 nor FR-035 reaches `export XDG_CONFIG_HOME=…` or `export HOME=…` on a line of its
+own (`export FOO=1` was Low at `9645c00`, R21), and git reads its configuration through both
+(spec.md FR-010). Read, not observed.

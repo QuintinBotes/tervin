@@ -69,6 +69,13 @@ confirmed revision 5's readings of D29 and D31 and FR-009's reach. What that cha
 operand rule loses the name form (Design 3); `expand` gains a second check beside D12's, on every
 line, with one kept form of `set` (Design 2); Risks say what each costs.
 
+**Revision 7, after revision 6's questions.** The coordinating session confirmed revision 6's
+additions to D36 and round 3's (c), accepted `set -euo pipefail` into FR-035's kept form, and
+decided D37 (spec.md FR-036): D34's reason is claimed by where a line runs rather than for a list of
+variables, and the fresh-shell half only for a runtime T031 has observed. What that changes here:
+`set_keeps_only_control_flow` reads one more cluster (Design 2); D37 adds no code, only T031's
+observations and FR-027's wording; Risks say what it leaves to the owner.
+
 ## Technical Context
 
 **Language/Version**: Rust 1.82 MSRV, verified on rustc 1.100.0 on this machine.
@@ -586,6 +593,15 @@ that assert a git line's level are found and listed by T004 before anything chan
   on every line, so the reason reaches both kinds of line (Design 2). What stays outside it is a
   variable's value (`n`, `PS4`, `BASH_ENV`), which the reason never named. Revision 6's additions to
   D36's list were confirmed after revision 6, each only making a line ask.
+- **D37 is claimed only where it was observed.** FR-036 claims D34's reason across lines only for a
+  runtime that starts each command in a fresh shell, and T031 has observed that for none yet, so
+  until it does FR-027's wording names Claude Code's Bash tool, Codex, ACP `terminal/create` and
+  Muse as not yet checked. A runtime that keeps a shell between commands fails its T031 test, stays
+  named so, and is a question for its own adapter rather than a change to the tables. Two routes
+  outside D37 are the owner's and are not worked around here: `tervin ctl send-text --submit`,
+  which with External control on runs a Low line in a pane with nobody asked, and ACP
+  `terminal/create`'s `env`, which no classified line shows (research R22). T017 holds FR-027's pane
+  sentence until the owner answers the first.
 - **FR-035 asks on lines that run no git.** It is the one change in 054, beside D12, to how such a
   line is rated, and `set -a; npm test` and `set -x; npm test` are among what newly asks, while
   `set -euo pipefail; npm test` stays Low. T016's reviewed list

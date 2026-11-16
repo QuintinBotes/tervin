@@ -515,6 +515,26 @@ After revision 6 (by the coordinating session, which holds the architecture and 
   `GIT_WORK_TREE`, and `help` and `--help` ask (FR-019). Reason: round 4 found them conservative and
   sound, and their consequences (`git --no-replace-objects log` and `git help log` ask) are
   recorded in "Round 4's notes on the readings" above.
+- **D37 decided** (revision 6's variables-as-code item): D34 is scoped by where a line runs, rather
+  than by listing every variable a shell or git reads as code (spec.md FR-036). Reason: the
+  finding is `PS4`, `PROMPT_COMMAND`, `BASH_ENV`, `PAGER`, `EDITOR` and `VISUAL`, and the same shape
+  covers `PATH`, `HOME`, `XDG_CONFIG_HOME`, `ZDOTDIR`, `DYLD_*` and `GIT_*` outside the inert table
+  (git reads its configuration through `HOME` and `XDG_CONFIG_HOME`), so a list of names will not
+  close. Instead: within a line, FR-009 already allows only the inert assignments beside git, so a
+  line cannot set this state for its own git; across lines, state can carry only in a shell that
+  persists between commands, so D34's "state set before the line is the owner's" holds where each
+  command starts a fresh shell from the owner's login environment; in a persistent shell, which is
+  a Tervin pane, the earlier lines are the person's own or were each consented to. The fresh-shell
+  half is a promise bounded by an observation not yet made: T031 observes it per runtime with a
+  real test that an `export` in one call is not visible to the next (Claude Code's Bash tool, Codex
+  `exec` and app-server commands, ACP `terminal/create`, Muse), and until each is observed FR-027
+  names that runtime as not yet checked and does not claim the promise for it. The
+  variables-as-code issue joins #166 as tracked work outside 054's Low surface. D36 stays as built,
+  as protection for persistent shells. **Whether any route lets an agent type into a persistent
+  pane shell without the person's consent** was read in the code for D37 (research R22, read, not
+  observed): one does, `tervin ctl send-text --submit` with External control on, and D37 does not
+  cover it; a second route, ACP `terminal/create`'s `env`, falls outside D37's first point. Both
+  are put to the owner below rather than decided.
 
 **Unsettled after revision 6, and who owns each.** None is a round 4 finding left open, and each
 either only makes a line ask, decides no row, or rests on the state before the line that D34

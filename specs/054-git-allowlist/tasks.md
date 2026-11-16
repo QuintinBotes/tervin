@@ -92,6 +92,17 @@ protects.
     round 3's
     (c), the narrowing of git's own options (FR-004) and of FR-011, and `help` asking, which round 4
     found sound (T007's `git_s_own_options_are_read_exactly`).
+  - **Decided 2026-11-16 by the coordinating session after revision 6**, not put to the owner: D37
+    D34's reason is claimed by where a line runs, not for a list of variables a shell or git reads
+    as code (spec.md FR-036): within a line FR-009 allows only inert assignments; across lines state
+    carries only in a shell that persists, so the reason holds where each command starts fresh,
+    observed per runtime (T031) and claimed for none before; in a pane the earlier lines are the
+    person's or consented to. D36 stays as built; the variables join #166 (T021). FR-027's wording
+    names each runtime not yet observed (T017).
+  - **Put to the owner by revision 7, not decided:** `tervin ctl send-text --submit`, which with
+    External control on runs a Low line in a pane with nobody asked, and ACP `terminal/create`'s
+    `env`, which no classified line shows (spec.md FR-036; research R22; review-gate.md
+    "Unsettled").
   - **Confirmed 2026-11-16 by the coordinating session, after round 2** (not by the owner
     directly): D19's three readings. Configuration and what it runs are the owner's, as hooks are,
     which makes outcomes 1 to 3 conditional on configuration (FR-027's wording says so, T017);
@@ -678,7 +689,39 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
     `GIT_CONFIG_COUNT=1`; without `set -x`, neither; under `/bin/zsh -f -c`, only after
     `setopt promptsubst`. The premise for `-x` asking; it fails when a shell stops doing this.
 
-**Checkpoint**: every test above is written and seen failing, each failure noted on its task.
+### Where a line runs (D37)
+
+T031 was added after revision 6 with D37; the earlier IDs are unchanged. It changes no verdict: it
+is the observation FR-036 bounds D34's reason by, and its results decide FR-027's wording (T017).
+
+- [ ] T031 [P] [REVIEW] An `export` in one command is absent from the next, observed per runtime
+  (spec.md FR-036, D37; research R22). Each test drives the runtime's real command path, exports
+  `TERVIN_D37_PROBE=1` in one command, prints the variable in the next, and asserts it is empty;
+  each records here the runtime's version, the shell it used and the configuration it ran under,
+  and a runtime is named in FR-027 as checked only under that record. Each returns early, saying
+  so, when its binary or credentials are absent (CLAUDE.md's testing standard):
+  - Claude Code's Bash tool: T027's `a_variable_exported_in_one_bash_call_is_absent_from_the_next`
+    is this observation, gated by `TERVIN_LIVE_CLAUDE=1`; it is not written twice.
+  - `codex_exec_starts_each_command_in_a_fresh_shell` and
+    `codex_app_server_starts_each_command_in_a_fresh_shell`, gated by `TERVIN_LIVE_CODEX=1`: both
+    modes the adapter drives (`codex/runtime.rs`, `codex/app_server.rs`), since they need not share
+    a shell model.
+  - `acp_terminal_create_keeps_no_shell_between_commands`: a scripted ACP agent over a real pipe asks
+    for `/bin/sh -c 'export TERVIN_D37_PROBE=1'` and then `/bin/sh -c 'printf %s "$TERVIN_D37_PROBE"'`
+    through `terminal/create`, which `handle_terminal_create` spawns with no shell of its own. In
+    the same file, `acp_terminal_create_applies_an_env_no_classified_line_shows` records today's
+    behaviour for the owner's finding (FR-036): a request for `git status` with `env` naming
+    `GIT_CONFIG_COUNT` is classified as `git status` while the process sees the variable. It
+    asserts what happens now, says so in its name, and changes when the owner answers.
+  - `muse_starts_each_command_in_a_fresh_shell`, gated by `TERVIN_LIVE_MUSE=1`: Muse Code through
+    the ACP adapter, for a command it runs itself as well as one it asks for through
+    `terminal/create`.
+  A runtime whose test fails stays "not yet checked" in FR-027 with the failure recorded here; it
+  is not worked around.
+
+**Checkpoint**: every test above is written and seen failing, each failure noted on its task. T031's
+tests are observations rather than claims about new code, so each is recorded passing or failing
+rather than seen failing first.
 
 ---
 
@@ -765,7 +808,10 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
   compositional consequences round 3 named (P3 10), and the sentence about the shell's state before
   the line, which rests on D34 (confirmed after round 4), in spec.md FR-027's wording, with
   `AUTO_MERGE` in D23's list (D32), which the owner reads and may correct before it is committed
-  (D33's residual, which FR-027's note held the wording back for, is closed by D35). Find where the
+  (D33's residual, which FR-027's note held the wording back for, is closed by D35). The sentences
+  that rest on D37 name each runtime as T031 left it, checked only under the record its test
+  passed with and "not yet checked" otherwise; the pane sentence is not committed until the owner
+  has answered the `tervin ctl send-text --submit` finding (spec.md FR-027, FR-036). Find where the
   interface shows a git line's Low verdict (candidates seen: `ContextInspector.tsx`,
   `ThreadPanel.tsx`), name it here, and add the one sentence stating the exclusions there, in the
   owner's wording; if no surface shows a Low verdict for a git line, say so
@@ -800,12 +846,15 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
   the confirmed readings as the promise under review; the owner runs it and records it as the first review of the built change, numbered
   after the specification's last round.
 - [ ] T021 Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
-  and #166 with what 054 closed and what stays open (spec.md "Round 6, #165 and #166"); close neither
-  until the branch merges.
+  and #166 with what 054 closed and what stays open (spec.md "Round 6, #165 and #166"), and add to
+  #166 the variables-as-code rows D37 leaves there (`PS4`, `PROMPT_COMMAND`, `BASH_ENV`, `PAGER`,
+  `EDITOR`, `VISUAL`, `PATH`, `HOME`, `XDG_CONFIG_HOME`, `ZDOTDIR`, `DYLD_*`, `GIT_*` off FR-011's
+  table); close neither until the branch merges.
 
 ## Dependencies
 
 T001 and T002 first. T003 to T006 before Phase 3; T005 before any change to the reading. Phase 3
 (T007 to T010, T022 to T024, T029) before Phase 4. T011 and T012 before T013's wiring; T012 before
 T030; T013 before T014 and T025; T025 before T027; T026 after T013 and before T016; T030 before
-T016; T014 before T015 and T016. T016 before T019 and T021. T028 before T020.
+T016; T014 before T015 and T016. T016 before T019 and T021. T028 before T020. T031 before T017,
+whose wording it decides; T031's Claude Code row is T027's and is done with it.
