@@ -780,3 +780,95 @@ describe("session restore", () => {
     expect(restored.type).toBe("leaf");
   });
 });
+
+/**
+ * Every share a rebuilt tree holds is finite and strictly positive, and each split's sum to
+ * one (spec 051 review round 2, finding 30 and (b)6).
+ *
+ * Finite positive inputs were not enough: `[1e308, 1e308]` summed to Infinity and divided
+ * to `[0, 0]`, `[5e-324, 1e308]` divided to `[0, 1]`, and flattening a same-direction split
+ * multiplies shares, which can underflow. Driven through `deserialise`, the path every
+ * saved session and layout takes, because `normalise` is private.
+ */
+describe("a share is never zero, negative or infinite", () => {
+  /** A two-leaf row split whose `sizes` are written as `sizes`, as a file writes them. */
+  function two(sizes: string, first: string = '{"type":"leaf","paneId":"a"}'): string {
+    return `{"type":"split","direction":"row","sizes":${sizes},"children":[${first},{"type":"leaf","paneId":"z"}]}`;
+  }
+
+  /** Every split's shares, depth first. */
+  function shares(node: PaneNode): number[][] {
+    return node.type === "leaf" ? [] : [node.sizes, ...node.children.flatMap(shares)];
+  }
+
+  /** The claim, for every split in the tree. */
+  function assertUsable(node: PaneNode, input: string): void {
+    const all = shares(node);
+    expect(all.length, input).toBeGreaterThan(0);
+    for (const sizes of all) {
+      for (const share of sizes) {
+        expect(Number.isFinite(share), `${input}: ${sizes}`).toBe(true);
+        expect(share, `${input}: ${sizes}`).toBeGreaterThan(0);
+      }
+      expect(Math.abs(sizes.reduce((a, b) => a + b, 0) - 1), `${input}: ${sizes}`).toBeLessThan(1e-9);
+    }
+  }
+
+  function rebuilt(json: string): PaneNode {
+    const tree = deserialise(json, (id) => id);
+    if (!tree) throw new Error(`${json} did not rebuild`);
+    return tree;
+  }
+
+  it("two_shares_at_the_largest_double_keep_their_proportion_rather_than_dividing_to_zero", () => {
+    const tree = rebuilt(two("[1e308,1e308]"));
+    assertUsable(tree, "[1e308,1e308]");
+    expect(tree.type === "split" && tree.sizes).toEqual([0.5, 0.5]);
+
+    // Scaled, not merely rescued: unequal large shares keep their ratio.
+    // (3e308 would be past `Number.MAX_VALUE` and parse as Infinity.)
+    const uneven = rebuilt(two("[1e308,1.5e308]"));
+    assertUsable(uneven, "[1e308,1.5e308]");
+    expect(uneven.type === "split" && uneven.sizes[0]).toBeCloseTo(0.4, 12);
+  });
+
+  it("a_share_too_small_to_survive_division_lays_the_split_out_equally", () => {
+    // 5e-324 against 1e308 is a fraction no double can hold. Equal shares are the fallback,
+    // and they are asserted as the value, not only as "something positive".
+    const tree = rebuilt(two("[5e-324,1e308]"));
+    assertUsable(tree, "[5e-324,1e308]");
+    expect(tree.type === "split" && tree.sizes).toEqual([0.5, 0.5]);
+  });
+
+  it("a_share_that_is_negative_zero_or_infinite_lays_the_split_out_equally", () => {
+    // JSON cannot write a NaN; `1e400` is how a file writes Infinity.
+    for (const sizes of ["[-1,2]", "[0,1]", "[1e400,1]", '["x",1]', "[]", "null"]) {
+      const tree = rebuilt(two(sizes));
+      assertUsable(tree, sizes);
+      expect(tree.type === "split" && tree.sizes, sizes).toEqual([0.5, 0.5]);
+    }
+  });
+
+  it("flattening_a_nested_split_cannot_underflow_a_share_to_zero", () => {
+    // A same-direction split inside one whose own share is 1e-300: the products are 1e-600,
+    // which is zero as a double.
+    const inner = '{"type":"split","direction":"row","sizes":[1e-300,1],"children":[{"type":"leaf","paneId":"a"},{"type":"leaf","paneId":"b"}]}';
+    const tree = rebuilt(two("[1e-300,1]", inner));
+    expect(listPanes(tree)).toEqual(["a", "b", "z"]);
+    assertUsable(tree, "nested [1e-300,1]");
+
+    // Three levels, each multiplying the last.
+    const deeper = two("[1e-200,1]", two("[1e-200,1]", inner).replace('"paneId":"z"', '"paneId":"y"'));
+    const three = rebuilt(deeper);
+    expect(listPanes(three)).toEqual(["a", "b", "y", "z"]);
+    assertUsable(three, "three levels");
+  });
+
+  it("an_ordinary_tree_keeps_its_shares", () => {
+    // The fix is for shares no person drags to; a split saved at 30/70 reopens at 30/70.
+    const tree = rebuilt(two("[0.3,0.7]"));
+    expect(tree.type === "split" && tree.sizes[0]).toBeCloseTo(0.3, 12);
+    expect(tree.type === "split" && tree.sizes[1]).toBeCloseTo(0.7, 12);
+    assertUsable(tree, "[0.3,0.7]");
+  });
+});

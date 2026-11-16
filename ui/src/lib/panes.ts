@@ -591,13 +591,26 @@ function normalise(node: PaneNode): PaneNode {
   return { ...node, children, sizes: rebalance(sizes) };
 }
 
-/** Scale fractions so they sum to 1. */
+/**
+ * Scale shares so they sum to 1, every one finite and strictly positive.
+ *
+ * Shares past 1 are divided by the largest before they are summed: two near
+ * `Number.MAX_VALUE` sum to Infinity, and dividing by that made `[1e308, 1e308]` into
+ * `[0, 0]` (spec 051 review round 2, finding 30). Shares of 1 or less are summed as they
+ * are, so an ordinary tree's fractions keep their exact values. Any result that is not
+ * finite and positive (a negative, zero, NaN or infinite input, or a share too small to
+ * survive the division, as `[5e-324, 1e308]` is) lays the split out in equal shares rather
+ * than drawing a pane at zero width. `MIN_FRACTION` is not applied: it is a drag's clamp,
+ * and a small share from a file is drawn small rather than wrong.
+ */
 function rebalance(sizes: number[]): number[] {
-  const total = sizes.reduce((a, b) => a + b, 0);
-  if (total <= 0 || sizes.length === 0) {
-    return sizes.map(() => 1 / Math.max(sizes.length, 1));
-  }
-  return sizes.map((s) => s / total);
+  const equal = sizes.map(() => 1 / Math.max(sizes.length, 1));
+  const largest = sizes.reduce((max, s) => Math.max(max, s), -Infinity);
+  if (!(Number.isFinite(largest) && largest > 0)) return equal;
+  const scaled = largest > 1 ? sizes.map((s) => s / largest) : sizes;
+  const total = scaled.reduce((a, b) => a + b, 0);
+  const out = scaled.map((s) => s / total);
+  return out.every((s) => Number.isFinite(s) && s > 0) ? out : equal;
 }
 
 /** Serialise a tree for session restore. */
@@ -664,7 +677,9 @@ function fromShape(
         const built = rebuild(child);
         if (built) {
           children.push(built);
-          sizes.push(typeof rawSizes[index] === "number" ? rawSizes[index]! : 0.5);
+          // A share that is missing or not a number is NaN here, which `rebalance` answers
+          // by laying the whole split out equally, as it does a negative or infinite one.
+          sizes.push(typeof rawSizes[index] === "number" ? rawSizes[index]! : NaN);
         }
       });
 

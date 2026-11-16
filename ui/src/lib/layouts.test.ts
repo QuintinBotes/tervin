@@ -393,7 +393,10 @@ function fromCommitted(text: string, root: string, answers?: DirectoryAnswer[]):
  * Three failed against code that exists today, each a defect in the path local layouts and
  * session restore share: `planRestore` gives one pane to two tabs, `fromShape` keeps a share
  * that is negative or not a number, and `openLayout` drops a pane's name. None passed, so
- * none is a guard.
+ * none is a guard. The share test has since left this block: the shared normaliser was
+ * fixed after review round 2, and it runs below. Round 2 also asked for the pane and node
+ * bounds at their boundaries and counted across the file, which
+ * `the_pane_and_node_bounds_are_counted_across_the_whole_file_at_their_boundaries` adds.
  */
 describe.skip("A committed layout opens nothing it names to run (T040; fromCommitted is T041's, after review round 2)", () => {
   const ROOT = "/repos/shop";
@@ -658,6 +661,36 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
     expect(nodes.config).toBeNull();
   });
 
+  it("the_pane_and_node_bounds_are_counted_across_the_whole_file_at_their_boundaries", () => {
+    // Round 2, (b)4: a counter reset per tab would admit 33 one-pane tabs while the claim is
+    // that a file cannot open more than 32 panes. So each bound is held at its edge, with
+    // every tab under it alone and the file over it in total.
+    const tabsOf = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ title: `t${i}`, tree: JSON.stringify({ type: "leaf", paneId: `p${i}` }), activePaneId: `p${i}` }));
+    const panesOf = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, cwd: "" }));
+
+    const thirtyTwo = fromCommitted(committedText(panesOf(32), tabsOf(32)), ROOT);
+    expect(thirtyTwo.refused).toEqual([]);
+    expect(thirtyTwo.config).not.toBeNull();
+    const thirtyThree = fromCommitted(committedText(panesOf(33), tabsOf(33)), ROOT);
+    expect(thirtyThree.refused.length).toBeGreaterThan(0);
+    expect(thirtyThree.config).toBeNull();
+
+    // Nodes: two tabs, each one split over leaves naming one pane. 64 + 64 is 128; 64 + 65 is
+    // 129, with each tab alone well under the bound.
+    const wide = (leaves: number) =>
+      JSON.stringify({ type: "split", direction: "row", children: Array.from({ length: leaves }, () => ({ type: "leaf", paneId: "p" })) });
+    const twoTabs = (second: number) => [
+      { title: "a", tree: wide(63), activePaneId: "p" },
+      { title: "b", tree: wide(second), activePaneId: "p" },
+    ];
+    const at = fromCommitted(committedText([{ id: "p", cwd: "" }], twoTabs(63)), ROOT);
+    expect(at.refused).toEqual([]);
+    const over = fromCommitted(committedText([{ id: "p", cwd: "" }], twoTabs(64)), ROOT);
+    expect(over.refused.length).toBeGreaterThan(0);
+    expect(over.config).toBeNull();
+  });
+
   it("a_committed_panes_name_is_on_the_review_and_in_what_opens", () => {
     // Run B, (b)1.
     const review = fromCommitted(committedText([{ id: "p", name: "Logs", cwd: "" }]), ROOT);
@@ -680,10 +713,28 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
     expect(made.map((p) => p.name)).toEqual(["Logs"]);
   });
 
+});
+
+/**
+ * A share a layout's file writes is never drawn negative, zero or infinite (spec 051 review
+ * round 1, finding 30; round 2, (b)6).
+ *
+ * Moved out of T040's skipped block when the shared normaliser was fixed: it goes through
+ * `toTabs`, the path every launch configuration and saved session takes, which exists today.
+ * `panes.test.ts`, "a share is never zero, negative or infinite", holds the computation
+ * itself, overflow and underflow included. Seen failing first in T040's run: `fromShape`
+ * kept `-1` (2026-11-16).
+ */
+describe("a layout's shares are usable whatever the file writes", () => {
+  /** A launch configuration saved on this machine. */
+  function local(panes: SavedPane[], tabs: LaunchConfiguration["tabs"]): LaunchConfiguration {
+    return { version: SESSION_VERSION, savedAt: WHEN, id: "layout:local", name: "local", activeTabIndex: 0, panes, tabs };
+  }
+
   it("a_share_that_is_not_a_positive_fraction_is_taken_as_an_equal_one", () => {
     // Run B: `sizes: [-1, 2]` reached rendering as a negative share. JSON cannot write a NaN,
-    // and `1e400` is how a file writes Infinity.
-    for (const sizes of ["[-1,2]", "[1e400,1]"]) {
+    // and `1e400` is how a file writes Infinity. Round 2: `[1e308, 1e308]` divided to zero.
+    for (const sizes of ["[-1,2]", "[1e400,1]", "[0,1]", "[1e308,1e308]", "[5e-324,1e308]"]) {
       const tree = `{"type":"split","direction":"row","sizes":${sizes},"children":[{"type":"leaf","paneId":"p"},{"type":"leaf","paneId":"q"}]}`;
       const plan = toTabs(
         local([{ id: "p", title: "p", cwd: "/proj" }, { id: "q", title: "q", cwd: "/proj" }], [
@@ -694,10 +745,8 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
       );
       const root = plan.tabs[0]!.root;
       if (root.type !== "split") throw new Error(`${sizes}: the split did not survive`);
-      for (const share of root.sizes) {
-        expect(Number.isFinite(share), sizes).toBe(true);
-        expect(share, sizes).toBeGreaterThan(0);
-      }
+      // The fallback is equal shares, asserted as the value rather than as "positive".
+      expect(root.sizes, sizes).toEqual([0.5, 0.5]);
     }
   });
 });
