@@ -179,9 +179,49 @@ plan and a reviewed spec of its own. It would also give T008 the spawn-error pat
 
 ## Phase 16: Gates
 
-- [ ] T054 `cargo fmt`, `cargo clippy --workspace --all-targets`, and the NUL-byte sweep from `CLAUDE.md`, run with `bash`, over the changed files.
-- [ ] T055 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record the totals and the consistency tests each commit was bound by.
+- [x] T054 `cargo fmt`, `cargo clippy --workspace --all-targets`, and the NUL-byte sweep from `CLAUDE.md`, run with `bash`, over the changed files. **Run 2026-11-16, after T045:** `cargo +1.97.1 fmt --check` clean; `cargo clippy --workspace --all-targets` exits 0 with no lint, only the manifest warnings already on the branch (unused `tracing`, `thiserror` and `tervin-core` dependencies, `workspace.package.rust-version`); the NUL sweep, with `bash`, names only `ui/src/lib/markdown.test.ts`, the literal NUL CLAUDE.md lists.
+- [x] T055 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record the totals and the consistency tests each commit was bound by. **Run 2026-11-16.** After the merge of `origin/redesign-shadcn` and before anything was built: `cargo test --workspace --no-fail-fast` 2746 passed, 0 failed; `pnpm exec vitest run --maxWorkers=4` 367 files, 5066 passed, 26 skipped (T040's block); `pnpm typecheck` and `pnpm exec eslint ui/src tests/e2e --max-warnings 4` clean. After T041 to T045: `vitest` 368 files, 5117 passed, none skipped; `cargo test` 2746 passed, 0 failed (no Rust changed); typecheck and eslint clean. The whole e2e suite (`pnpm e2e`, `TAURI_WEBDRIVER_PORT=4455`): the first run failed three files, each on a behaviour this spec changed on purpose (⌘T is New tab, a new tab opens where the focused shell is, the key reference has new rows), fixed in `cbf40b4`; the run after it 15 of 15 files, 71 scenarios passing and 1 skipped (T034's, for the reason under T034). `pnpm screens`: 12 of 12 written; six differ from the committed pictures, every changed pixel on a turning spinner beside "Running", read pixel by pixel and looked at, so the committed pictures were kept. Bound by: `exports.reachable.test.ts` (T041 1/2), `surfaces.dom.test.tsx`'s sentence test with `workspace.reach.layout` (T041 2/2), the `docs*.test.ts` files (T044), the visual baselines (`cbf40b4`).
 - [ ] T056 Real window, the whole of it once: split where you are, move and resize by direction, every preset, a drag, a zoom with a waiting agent hidden, a project layout saved and reopened from a second clone, a Task's tab, a broadcast with an agent pane in the tab, and a committed layout that tries to run something. Write what was and was not seen, and update the Tervin column of spec.md's matrix with the test behind each cell (SC-006).
+
+---
+
+## What is still not observed (2026-11-16, after T041 to T045)
+
+Built and held by a test is not the same as seen working, and this list is the difference.
+
+- **The chords pressed through macOS** (T002). Every chord in plan.md's table is dispatched as a
+  DOM event by the harness, which never passes through macOS, an input source, AppKit's menu or
+  WKWebView's key handling. Whether any of them is taken before the page sees it needs a person,
+  or a tool posting operating-system key events, over a `cat -v` pane.
+- **A split into a directory that has gone** (T008). Stopped: the spawn succeeds in `$HOME` and
+  says nothing (T007), so there is no error path to build on, and making one is a host change that
+  needs its own plan and review.
+- **A Task's terminal in the real window** (T034). The scenario skips: the ACP fixture's profile
+  offers no model, and a launch needs one. The DOM tests are the evidence.
+- **`tervin ctl split`** (T043). Blocked on Q7.
+- **A remote pane split in the real window.** The sshd fixture is a Rust test fixture the e2e
+  harness does not start; jsdom holds the rule.
+- **A committed directory changed after Open's check.** Not closed, by design: `pty_spawn`
+  changes directory by path, so a link swapped in afterwards is followed and a directory removed
+  afterwards starts the shell in `$HOME`. The review and SECURITY.md promise only the last check;
+  closing it is the follow-up spec under "Outside this spec".
+- **A screen reader.** Nobody has listened to the zoomed pane's name, a move, a drop's keyboard
+  twin or the review's code-point marks with VoiceOver (docs/ACCESSIBILITY.md).
+- **The review screen against a design.** The design pack draws nothing for it and no `pnpm
+  screens` scenario opens it; it was looked at once, in a screenshot of the real window taken while
+  T042 ran (not committed), and the DOM and real-window tests hold its text and its spaces, not its
+  look. What that look showed: Open is at the foot of the list, reached by scrolling past every
+  pane, which nobody has decided is right or wrong.
+- **Two terminals carrying xterm's focus class after a directional focus** (found in T014): the
+  keyboard was in one pane, and whether a person sees two focused cursors was not looked at.
+- **T056, the real window once over the whole spec.** `tests/e2e/layouts.e2e.ts` covers a split
+  where you are (US1), focus and resize by direction (US2), every preset and a move (US5), a drag
+  onto every edge and a tab (US6) and a committed layout (US10). Not in the real window: a zoom with
+  a waiting agent hidden (US4), a project layout reopened from a second clone (US7), a Task's tab
+  (US8, T034) and a broadcast with an agent pane in the tab (US9). spec.md's parity matrix is not
+  updated with the test behind each cell (SC-006).
+- **Owner decisions.** Q2, Q3, Q5, Q6, Q7 and Q8 (T047, T048, T050 to T053) are unanswered; each
+  default is what is built.
 
 ---
 

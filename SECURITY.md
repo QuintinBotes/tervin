@@ -504,7 +504,7 @@ the repository root, which is a path too. The shell is then started by path, so 
 directory replaced by a link after that check is followed, and one removed after it starts the
 shell in your home directory without saying so. Closing that needs the spawn itself to take the
 checked directory, through the daemon too, and is a separate piece of work; the committed-layout
-review (spec 051, T041, not yet built) is to say the same thing on its own screen.
+review (spec 051, T041) says the same thing on its own screen, beside every directory it shows.
 
 **A hostile one is a fixture rather than a thought experiment.**
 `crates/block-engine/tests/fixtures/hostile-project/` commits every shape at once: a workflow
