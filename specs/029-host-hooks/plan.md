@@ -12,6 +12,24 @@ The `onFailure: "block"` behaviour for a failing (exit 1) hook was observed on c
 
 Two of those items contradict the tree in ways that change their design (worktree registry shape for US2 AS5; the append-only Ledger for US4's row and SC-007). Both are planned only as far as a decision task and are marked **BLOCKED** below. Three stories depend on specs not yet in the tree (001, 027, 003; 015 for the bell). Everything else is planned in full.
 
+## Re-plan, 2026-11-16
+
+Checked against the tree at `0c4f52c` (branch `wave-3-host-hooks`, cut from `origin/v3-p4-models`) and against the hosts installed here: claude 2.1.325, codex 0.169.0, muse 1.4.20; no Gemini, Cursor, Factory, Windsurf or Antigravity CLI is installed (research R13).
+
+**What landed since the plan.** US1's fail-closed half and its hold (T005, T007, T010, T012, T013, reviewed 2026-11-05). US7's three tasks (T056-T058) arrived with spec 039 (`c474b93`). Spec 027 is in the tree: `codex/app_server.rs` speaks the app-server, and `codex/normalize.rs` already lists Codex's own `hook/started`/`hook/completed` runs and credits a `blocked` one to Codex. Still absent: spec 001's gates, spec 003's Muse adapter, spec 015's bell test.
+
+**What the hosts changed.**
+
+- The 2026-11-05 review dropped `HoldExpiry`: an expired hold is a denial on every runtime, so the UI reads the length from `holds_until - created_at` and always says "denied". T008, T011 and the `on_expiry` half of T009 are obsolete. `Deferred` (US3) would bring back a second kind of expiry; it is designed under T002 if US3 goes ahead.
+- `onFailure` is ignored on `Stop`, `SubagentStop`, `TaskCompleted` and `TeammateIdle` (the binary's own text, R13). Writing it there is harmless; claiming fail-closed there would be false. A `TaskCompleted` refusal holds only while Tervin answers.
+- `init.plugins` lists four built-in plugins in every 2.1.325 session (R13), so US4's "non-empty" condition is always true. US4's sentence needs a rule (Q5) before it can say anything.
+- `WorktreeCreate` replaces git and the printed path becomes the session's directory; `WorktreeRemove` did not fire when a `-p` session ended (R13). Q1 gains Q7: who retires a worktree Claude asked for.
+- Codex accepts a hook through `-c hooks.<Event>=…` as a `sessionFlags` hook and lists it `untrusted` with a hash, and the app-server has no method to trust one (R13, T047). US5 no longer waits on spec 027; it waits on T048's review and on Q6.
+- Muse accepts `hooks` through `-c` (R13, T053). US6 still waits on spec 003.
+- A user's hook that times out under `onFailure: "block"` blocks, and the normalizer reports it as a failed hook (R13 item 7). New task T061, under review because it attributes a refusal.
+
+**How the 52 open tasks fall.** Built now, no review and no owner decision: T001a, T006, T009 (its remaining half), T014, T047, T053, T060. Obsolete: T008, T011. Waiting on the review in `review-gate.md` (T002): T003, T004, T015, T016, T018, T020, T021, T031 to T039, T042, T043, T048, T061, and everything after them. Waiting on an owner decision as well: T027 (Q1, Q7), T044 (Q2), US4's sentence (Q5), US5's worth (Q6). Waiting on a live model turn the owner runs: T001b, T024, T030, T040, T052. Waiting on another spec: T025, T026 (001), T054, T055 (003), T059 (015). 45 remain open, T001b and T061 among them.
+
 ## Technical Context
 
 **Language/Version**: Rust 1.82 MSRV (verified on 1.97.1), TypeScript with React 19 (`ui/`), Node 20+.
@@ -118,6 +136,12 @@ The spec has no `[NEEDS CLARIFICATION]` markers. Raised by planning against the 
 - **Q2 (BLOCKS US4 Ledger row, SC-007)**: the Ledger cannot turn an `enforced_deny` row into `observed`. Options: (a) defer writing a hook refusal's row until the turn ends or the `tool_result` arrives, which changes the "two moments" rule in `ledger.rs`; (b) append a second `Observed` row with `parent_id` naming the refusal (two rows, contradicts SC-007); (c) leave the row and draw the overrule from Thread events at read time (row stays `enforced_deny`, contradicts SC-007). Default: none chosen; the Ledger seal is Principle IV territory (T044).
 - **Q3**: below 2.1.295, does the hold stay 5 s / 3.5 s (Design authority "the design's own sentence, unchanged") or become 60 s / 58.5 s (FR-001 unconditional)? Default for planning: keep 5 s / 3.5 s below the gate so the design sentence stays true, and 60 s at or above it; the constant becomes a function of the version. Owner confirms.
 - **Q4**: after `defer` and a person's allow, the re-fired `PreToolUse` prints nothing and the runtime's own flow decides (spec US3 AS3). Whether that flow then reaches `can_use_tool` (which Tervin answers from the recorded decision) or the mode's default is unverified; T001 and T040 settle it.
+
+Raised by the 2026-11-16 re-plan (research R13):
+
+- **Q5 (BLOCKS US4's sentence and Ledger sub)**: every 2.1.325 session lists four built-in plugins (`path: "builtin"`, `source: "<name>@builtin"`). Options: (a) name only plugins whose `source` does not end in `@builtin`, which assumes a built-in never overrules a hook, unverified; (b) name every plugin and say a built-in is among them, which makes the sentence permanent; (c) drop the sentence until an overrule has been observed (US4 AS2's event is evidence; a plugin list is not). Default: none chosen.
+- **Q6 (BLOCKS US5's build, not its review)**: a Tervin hook passed with `-c` is `untrusted` until the user opens `codex` with the same flag and trusts it under `/hooks`; whether that trust survives to the next launch is unobserved, and the executable path, so the hash, differs between `pnpm app` and the built `.app`. Is a gate the user must arm by hand in another program worth building, beside 027's approvals, which need no arming? Default: build the review (T048) and decide after T047's trust-persistence question is answered by a person trying it once.
+- **Q7 (joins Q1)**: `WorktreeRemove` did not fire when a `-p -w` session ended, so a worktree Tervin cut through `WorktreeCreate` would be retired by Tervin or by nobody. Default: Tervin retires it at `thread_stop` exactly as `retire_worktree` does for its own, never with `--force`; decided with Q1.
 
 ## Project Structure
 

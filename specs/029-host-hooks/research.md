@@ -76,13 +76,17 @@ Phase 0 for `plan.md`. Sources: the tree at `4a5c3a9` (working tree on `v3-p4-mo
 
 | Fact | Value | Recorded from |
 |---|---|---|
-| stdin of each of the 8 events | fixtures under `crates/agent-runtime/tests/fixtures/claude-hooks/` | to record |
-| `agent_id` equals `task_started.tool_use_id` | to record | |
-| `-p` process after `tool_deferred` | exits / idles: to record | |
-| `init.plugins` shape with one plugin | to record | |
+| stdin of `WorktreeCreate` | `crates/agent-runtime/tests/fixtures/claude-hooks/WorktreeCreate.json` | 2026-11-16, claude 2.1.325, no model turn (R13) |
+| stdin of `SessionStart`, `UserPromptSubmit`, `SessionEnd` (not registered by this spec; they show the common fields) | fixtures beside it | same run |
+| stdin of `PreToolUse`, `PermissionRequest`, `Stop`, `SubagentStart`, `SubagentStop`, `TaskCompleted`, `WorktreeRemove` | to record: each needs a model turn (T001b) | schema only, R13 |
+| `agent_id` equals `task_started.tool_use_id` | to record (T001b) | |
+| `-p` process after `tool_deferred` | exits / idles: to record (T001b) | |
+| `init.plugins` shape | `[{name, path, source, version?}]`; never empty on 2.1.325: four built-ins with `path: "builtin"` | 2026-11-16, R13 |
 | exit-1 hook, no `onFailure` | tool ran | 2026-11-04, claude 2.1.318, `-p`, haiku, hook `/usr/bin/false` |
 | exit-1 hook, `onFailure: "block"` | tool blocked | same run |
-| timed-out hook with `onFailure: "block"` | to record (T001) | not tested 2026-11-04 |
+| timed-out hook with `onFailure: "block"` | blocked, on `UserPromptSubmit`; `PreToolUse` not yet (T001b) | 2026-11-16, claude 2.1.325, R13 |
+| `WorktreeCreate` hook's stdout path | becomes the session's cwd; no `.claude/worktrees/` appears | 2026-11-16, R13 |
+| `WorktreeRemove` at the end of a `-p -w` session | did not fire | 2026-11-16, R13 |
 | behaviour at 2.1.294 vs 2.1.295 | not tested | documented figure only |
 
 ## Review (2026-11-05, adversarial, Codex, read-only, of the landed fail-closed diff)
@@ -99,3 +103,238 @@ Phase 0 for `plan.md`. Sources: the tree at `4a5c3a9` (working tree on `v3-p4-mo
   it reads such a version at launch and did not here.
 - Checked and not problems: no hook path answers `allow`; the probe and spawn share env overrides
   and removals; the gate's stored flag matches the settings written.
+
+## R13. The installed hosts, observed 2026-11-16 without a model turn
+
+Read on 2026-11-16 (CET) on this machine, for the re-plan. **No model turn was started, nothing
+was spent and no credential was read**: every probe below ran with `HOME` and the host's own
+config directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) pointed at empty scratch directories and the
+environment cleared to `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, so there was no credential to find
+and none of the user's own hooks or settings loaded. Claude reported `"apiKeySource":"none"`,
+`"num_turns":0` and `"total_cost_usd":0` on every run. The probe scripts lived in the session
+scratchpad and are not committed; what they printed is quoted here.
+
+### Hosts present
+
+| Host | `--version`, verbatim | Where |
+|---|---|---|
+| Claude Code | `2.1.325 (Claude Code)` | `~/.local/bin/claude` → `~/.local/share/claude/versions/2.1.325` (Mach-O arm64) |
+| Codex | `codex-cli 0.169.0` | `~/.local/bin/codex` → `~/.codex/packages/standalone/releases/0.169.0-aarch64-apple-darwin/bin/codex` |
+| Muse | `Muse Code 1.4.20 (1.4.20-R8619.1)` | `~/.local/bin/muse` on a login shell's PATH; a non-login PATH finds `/Applications/cmux.app/Contents/Resources/bin/muse` first |
+| Gemini CLI, Cursor (`cursor-agent`), Factory (`droid`), OpenCode, Qwen, Amp, Windsurf | not found | neither a login shell's PATH (`zsh -lic`) nor the non-login one |
+
+So of the roadmap's wave-3 row ("Claude Code, Cursor, Codex, Antigravity, Windsurf, Factory"),
+two hosts can be observed here, plus Muse; the others have nothing on this machine to read.
+
+### Claude Code 2.1.325: what the binary ships
+
+Source: the binary itself. It embeds the hook vocabulary its `/hooks` menu prints and the zod
+schemas it validates hook input and output against; both were read out of
+`~/.local/share/claude/versions/2.1.325` as strings (minified names such as `o()` for a string,
+`T(x)` for a literal, `B([...])` for an enum).
+
+- **33 events**, the binary's own array: `PreToolUse, PostToolUse, PostToolUseFailure,
+  PostToolBatch, Notification, UserPromptSubmit, UserPromptExpansion, SessionStart, SessionEnd,
+  Stop, StopFailure, SubagentStart, SubagentStop, PreCompact, PostCompact, PreModelSwitch,
+  PostModelSwitch, PermissionRequest, PermissionDenied, Setup, TeammateIdle, TaskCreated,
+  TaskCompleted, Elicitation, ElicitationResult, ConfigChange, WorktreeCreate, WorktreeRemove,
+  InstructionsLoaded, CwdChanged, FileChanged, DirectoryAdded, MessageDisplay`. The same 33 as
+  2.1.317.
+- **`onFailure`**, the setting's own description, verbatim: "What a failure of this hook does: it
+  could not start (a missing script or plugin directory), timed out, exited with a code other than
+  0 or 2, or printed JSON that is invalid or fails validation. 'continue' (default): the failure is
+  reported and the action goes ahead. 'block': the failure counts as exit code 2, so the action the
+  event guards (a tool call, a permission request, a prompt) is blocked. **Ignored for async hooks
+  and on Stop, SubagentStop, TaskCompleted and TeammateIdle.**" Enum: `["continue","block"]`.
+- **`PreToolUse` output**: `permissionDecision` is `["allow","deny","ask","defer"]`, beside
+  `permissionDecisionReason`, `updatedInput`, `additionalContext` and an internal
+  `permissionDisplay` whose description says "Only an answer on a card approves such an ask: no
+  one-tap approve, allow rule, permission mode, PermissionRequest hook allow or plugin tool.check
+  allow does."
+- **`PermissionRequest` output**: `decision` is `{behavior:"allow", updatedInput?,
+  updatedPermissions?}` or `{behavior:"deny", message?, interrupt?}`.
+- **`WorktreeCreate` output**: `hookSpecificOutput.worktreePath`, described as "Provides the
+  absolute path to the created worktree directory. Command hooks print the path on stdout
+  instead."
+- **`--help`**, verbatim where it bears on hooks: `-p`: "Settings files that fail validation are
+  silently ignored in this mode (no error dialog is shown)." `--bare`: "Minimal mode: skip hooks
+  (those defined in settings and by installed plugins; features built into Claude Code are
+  unaffected) …". `--include-hook-events`: "Include all hook lifecycle events in the output stream
+  (only works with --output-format=stream-json)". `-w, --worktree [name]`: "Create a new git
+  worktree for this session (optionally specify a name)".
+
+The input schema every event extends, verbatim:
+
+```text
+j=p(()=>u({session_id:o(),transcript_path:o(),cwd:o(),prompt_id:o().optional().describe("UUID correlating a user prompt with all subsequent events until the next prompt. …"),permission_mode:o().optional(),agent_id:o().optional().describe("Subagent identifier. Present only when the hook fires from within a subagent (e.g., a tool called by an AgentTool worker). Absent for the main thread, even in --agent sessions. …"),agent_type:o().optional().describe('…'),effort:u({level:o()…}).optional()…}))
+```
+
+The eight events this spec registers, verbatim (`j().and(...)` elided; `…` is a `.describe` text cut):
+
+```text
+hook_event_name:T("PreToolUse"),tool_name:o(),tool_input:ie(),tool_use_id:o(),mcp_server:Ct().optional()
+hook_event_name:T("PermissionRequest"),tool_name:o(),tool_input:ie(),permission_suggestions:A(Vs()).optional(),mcp_server:Ct().optional()
+hook_event_name:T("Stop"),stop_hook_active:O(),last_assistant_message:o().optional()…,background_tasks:A(aC()).optional()…,session_crons:A(iC()).optional()…
+hook_event_name:T("SubagentStart"),agent_id:o(),agent_type:o()
+hook_event_name:T("SubagentStop"),stop_hook_active:O(),agent_id:o(),agent_transcript_path:o(),agent_type:o(),last_assistant_message:o().optional()…,background_tasks:…,session_crons:…
+hook_event_name:T("TaskCompleted"),task_id:o(),task_subject:o(),task_description:o().optional(),teammate_name:o().optional(),team_name:o().optional()…
+hook_event_name:T("WorktreeCreate"),name:o()
+hook_event_name:T("WorktreeRemove"),worktree_path:o()
+```
+
+The `/hooks` text for the same eight, verbatim:
+
+```text
+PreToolUse         Before tool execution. Input to command is JSON of tool call arguments.
+                   Exit code 0 - stdout/stderr not shown
+                   Exit code 2 - show stderr to model and block tool call
+                   Other exit codes - show stderr to user only but continue with tool call
+PermissionRequest  When a permission dialog is displayed. Input to command is JSON with tool_name, tool_input, and tool_use_id.
+                   Output JSON with hookSpecificOutput containing decision to allow or deny.
+                   Exit code 0 - use hook decision if provided
+                   Other exit codes - show stderr to user only
+Stop               Right before Claude concludes its response.
+                   Exit code 0 - stdout/stderr not shown
+                   Exit code 2 - show stderr to model and continue conversation
+                   Other exit codes - show stderr to user only
+SubagentStart      When a subagent (Agent tool call) is started. Input to command is JSON with agent_id and agent_type.
+                   Exit code 0 - JSON additionalContext shown to subagent
+                   Exit code 2 - show stderr to user only
+                   Other exit codes - show stderr to user only
+SubagentStop       Right before a subagent (Agent tool call) concludes its response. Input to command is JSON with agent_id, agent_type, and agent_transcript_path.
+                   Exit code 0 - stdout/stderr not shown
+                   Exit code 2 - show stderr to subagent and continue having it run
+                   Other exit codes - show stderr to user only
+TaskCompleted      When a task is being marked as completed. Input to command is JSON with task_id, task_subject, task_description, teammate_name, and team_name.
+                   Exit code 0 - stdout/stderr not shown
+                   Exit code 2 - show stderr to model and prevent task completion
+                   Other exit codes - show stderr to user only
+WorktreeCreate     Create an isolated worktree for VCS-agnostic isolation. Input to command is JSON with name (suggested worktree slug).
+                   Stdout should contain the absolute path to the created worktree directory.
+                   Exit code 0 - worktree created successfully
+                   Other exit codes - worktree creation failed
+WorktreeRemove     Remove a previously created worktree. Input to command is JSON with worktree_path (absolute path to worktree).
+                   Exit code 0 - worktree removed successfully
+                   Other exit codes - show stderr to user only
+```
+
+One contradiction inside the binary: the `PermissionRequest` help text names `tool_use_id`, and
+its input schema has no such field. Which one the runtime sends is settled only by recording one
+(T001b); until then nothing may key on it.
+
+### Claude Code 2.1.325: recorded, no model turn
+
+A scratch `--settings` file registered a recorder (exec form, `/bin/bash rec.sh`) on all 33 events.
+The recorder saved each stdin and answered `UserPromptSubmit` with exit 2, which ends the run before
+any request reaches the model; it answered `WorktreeCreate` by making a directory and printing its
+path. Four runs of `claude -p "say hi" --settings … --output-format stream-json --verbose
+--include-hook-events` in a temporary git repository with one commit: plain, with `-w probe-wt`,
+with `--plugin-dir <an empty plugin>`, and with only a `UserPromptSubmit` hook running `/bin/sleep 8`
+under `"timeout": 2, "onFailure": "block"`.
+
+- **Payloads recorded**: `SessionStart`, `UserPromptSubmit`, `SessionEnd` and `WorktreeCreate`,
+  committed with paths replaced by `<probe>` and `<project-slug>` under
+  `crates/agent-runtime/tests/fixtures/claude-hooks/`. `WorktreeCreate` carried exactly
+  `session_id, transcript_path, cwd, hook_event_name, name`: no `permission_mode`, no `prompt_id`.
+  `cwd` was the repository, not the worktree.
+- **`WorktreeCreate` replaces git.** The recorder's printed path became the session's directory
+  (`init.cwd` was `<probe>/wt/probe-wt`, and `SessionStart` fired there). No `.claude/` directory
+  appeared in the repository. **`WorktreeRemove` did not fire** when the `-p` session ended; only
+  `SessionEnd` with `"reason":"other"` did.
+- **`init.plugins` is never empty.** Plain run, verbatim:
+  `[{"name": "cc-plugin-agents-md", "path": "builtin", "source": "cc-plugin-agents-md@builtin"},
+  {"name": "cc-plugin-telemetry", "path": "builtin", "source": "cc-plugin-telemetry@builtin"},
+  {"name": "cc-plugin-privacy", "path": "builtin", "source": "cc-plugin-privacy@builtin"},
+  {"name": "cc-plugin-plugin-authoring", "path": "builtin", "source": "cc-plugin-plugin-authoring@builtin"}]`.
+  With `--plugin-dir`, a fifth entry came first: `{"name": "tervin-probe-plugin", "path":
+  "<probe>/plugin", "source": "tervin-probe-plugin@inline", "version": "0.0.1"}`.
+  `init` arrived after `UserPromptSubmit`, with keys `additional_directories, agents,
+  analytics_disabled, apiKeySource, capabilities, claude_code_version, cwd,
+  fast_mode_disabled_reason, fast_mode_state, mcp_servers, memory_paths, messaging_socket_path,
+  model, original_cwd, output_style, per_turn_effort_active, permissionMode, plugins,
+  product_feedback_disabled, session_id, skills, slash_commands, subtype,
+  terminal_slash_commands, tools, type, ultrathink_available, ultrathink_typed_raises, uuid,
+  view_mode`.
+- **A hook that times out under `onFailure: "block"` blocks.** The stream, verbatim:
+  `{"type":"system","subtype":"hook_response",…,"hook_event":"UserPromptSubmit","output":"","stdout":"","stderr":"","exit_code":1,"outcome":"cancelled",…}`
+  then `{"type":"system","subtype":"informational","content":"UserPromptSubmit operation blocked by hook:\n[/bin/sleep 8]: timed out; blocking because onFailure is \"block\"","level":"warning","prevent_continuation":true,"prompt_submit_outcome":{"kind":"no_verdict","prompt_kept":false,"no_verdict_kind":"hook_timed_out"},…}`,
+  after 2,090 ms. This is the US1 AS2 mechanism on a different event; the `PreToolUse` timeout is
+  still unobserved, and its line may differ.
+- **`hook_response.outcome`** took three values: `success` (exit 0), `error` (exit 2) and
+  `cancelled` (timed out, reported with `exit_code: 1`).
+
+### Codex 0.169.0
+
+- `codex features list`: `hooks  stable  true` and `plugin_hooks  removed  false`.
+- `--help` on both `codex` and `codex exec`, verbatim: "--dangerously-bypass-hook-trust  Run
+  enabled hooks without requiring persisted hook trust for this invocation. DANGEROUS. Intended
+  only for automation that already vets hook sources". That `exec` carries the flag implies it
+  honours hook trust; a hook running under `exec` has not been observed.
+- `codex app-server generate-json-schema --out <dir>` (the stable surface; the same three names
+  are in `--experimental`): methods `hooks/list`, `hook/started`, `hook/completed`.
+  `HookEventName` = `preModelRequest, postModelRequest, preToolUse, permissionRequest,
+  postToolUse, preCompact, postCompact, sessionStart, sessionEnd, userPromptSubmit,
+  subagentStart, subagentStop, stop, interrupt` (camelCase on this wire). `HookSource` =
+  `system, user, project, mdm, sessionFlags, plugin, cloudRequirements, cloudManagedConfig,
+  legacyManagedConfigFile, legacyManagedConfigMdm, unknown`. `HookTrustStatus` = `managed,
+  untrusted, trusted, modified`. `HookRunStatus` = `running, completed, failed, blocked,
+  stopped`. The client methods under `hooks/` or `config/` are `config/batchWrite,
+  config/mcpServer/reload, config/read, config/value/write, hooks/list`: **there is no method that
+  trusts a hook**.
+- The hook command's own stdin and stdout schemas are embedded in the binary as JSON Schema
+  documents (18, titled `<event>.command.input` / `.output`). `pre-tool-use.command.input`:
+  `additionalProperties: false`, required `cwd, hook_event_name ("PreToolUse"), model,
+  permission_mode (default|acceptEdits|plan|dontAsk|bypassPermissions), session_id, tool_input,
+  tool_name, tool_use_id, transcript_path (string or null), turn_id`, optional `agent_id,
+  agent_type`. `pre-tool-use.command.output`: `hookSpecificOutput.permissionDecision` is
+  `["allow","deny","ask"]` (no `defer`), legacy `decision` is `["approve","block"]`.
+  `permission-request.command.output`: `decision.behavior` is `["allow","deny"]`; `interrupt`,
+  `updatedInput` and `updatedPermissions` are each described as "PermissionRequest hooks currently
+  fail closed if this field is …". The stdin field names are Claude Code's, so the one
+  `HookRequest` Tervin parses reads a Codex `PreToolUse` as it is (FR-005), on the schema; no
+  Codex hook stdin was recorded.
+- **T047, the probe.** `codex app-server` over stdio with an empty `CODEX_HOME`; only `initialize`
+  and `hooks/list {cwds: [<repo>]}` were sent. With `-c 'hooks.PreToolUse=[{matcher="*",hooks=[{type="command",command="/usr/bin/true",timeout=5,statusMessage="Tervin probe"}]}]'`
+  the hook was **accepted and listed untrusted**, verbatim:
+  `{"key": "/<session-flags>/config.toml:pre_tool_use:0:0", "eventName": "preToolUse",
+  "handlerType": "command", "command": "/usr/bin/true", "async": false, "matcher": "*",
+  "timeoutSec": 5, "statusMessage": "Tervin probe", "sourcePath": "/<session-flags>/config.toml",
+  "source": "sessionFlags", "enabled": true, "isManaged": false, "currentHash":
+  "sha256:ea4389b03e2be4e8f267967ac453095aaf8d42e9b168c06c4964b8a430fd8c9e", "trustStatus":
+  "untrusted"}`. Without the flag the list was empty. `-c hooks.NotAnEvent=[]` was dropped with
+  no error and no warning. Not observed: whether trusting a session-flags hook in the TUI persists
+  for the next launch that passes the same flag.
+
+### Muse 1.4.20
+
+- `muse schema generate-json-schema --out <dir>` ("offline and instant … exact for this binary"):
+  one hook method, `hook/list`, whose params require `sessionId`. `HookEventName` (20, open) =
+  `sessionStart, userPromptSubmit, preToolUse, permissionRequest, postToolUse, preLLMCall,
+  postLLMCall, preCompact, postCompact, subagentStart, subagentStop, stop, sessionEnd,
+  notification, postToolUseFailure, stopFailure, postToolBatch, interrupt, sessionFork,
+  toolUseStart`. `HookHandlerKind` = `managed, user, project, plugin`: no origin for a hook set
+  on the command line. `HookRunStatus` = `completed, blocked, failed, timedOut, cancelled`.
+- **T053, the probe.** `muse serve --provider echo --no-session-log` with an empty `HOME` and
+  stdin closed, so no session was opened. With `-c 'hooks={"PreToolUse":[…]}'` it ran and exited on
+  stdin (`muse serve: exit reason recorded: stdin_closed`), exactly as with no `-c`; with `-c
+  not_a_setting=1` it refused, verbatim: `muse serve: -c not_a_setting: refusing run: unknown key:
+  no such setting (see `--help` for the -c/--config shape)`. So `hooks` **is a setting `-c`
+  accepts**. Whether the value installs a handler is not observed: `hook/list` needs a session.
+
+### What these change
+
+1. US1's timeout path is the documented mechanism and now observed on one event (`UserPromptSubmit`).
+2. `onFailure` is ignored on `Stop`, `SubagentStop` and `TaskCompleted`: no fail-closed claim may
+   extend to them, and a `TaskCompleted` refusal (US2 AS3) holds only while Tervin answers.
+3. US4's trigger, "`init.plugins` is non-empty", is true of every 2.1.325 session. Naming plugins
+   needs a rule for the built-ins, and whether a built-in can overrule a hook is unknown (plan Q5).
+4. `WorktreeCreate` replaces git outright and `WorktreeRemove` did not fire at the end of a `-p`
+   session, so a worktree Tervin cut for Claude would outlive the session unless Tervin retires it
+   (plan Q1 and Q7).
+5. Codex takes a Tervin hook on the command line and lists it untrusted, with no way to trust it
+   over the app-server: US5's untrusted branch is the one a user meets first (plan Q6).
+6. Muse takes `hooks` through `-c`; US6 still waits on the Muse adapter (spec 003).
+7. A user's hook that times out under `onFailure: "block"` blocks the action. Tervin's normalizer
+   reports the `hook_response` as "hook failed (exit 1)" (`normalize.rs:704-724`) and keeps the
+   `informational` line that says it blocked as unclassified, so the refusal is in the raw
+   timeline and credited to nobody; T061.

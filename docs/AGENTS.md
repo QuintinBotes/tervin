@@ -530,8 +530,8 @@ allowance.
 The **hook** cannot wait that long, and how long it can depends on the release. On Claude Code
 2.1.295 or later its timeout is sixty seconds and a hook that runs out blocks the call, so Tervin
 holds the call for fifty-eight and a half seconds: long enough to read the command at the sheet.
-On an older release the client gives up after five seconds and treats a hook that has not
-answered as a non-blocking error, which would let the call through, so Tervin holds it for three
+On an older release the runtime gives up on the hook after five seconds and treats a hook that has
+not answered as a non-blocking error, which would let the call through, so Tervin holds it for three
 and a half seconds and answers before that happens. When the hold runs out Tervin **denies the
 call** and the agent is told nobody answered in time. On an older release that denial has a
 second and a half to arrive; a machine slow enough to miss that lets the call through, because
@@ -555,9 +555,18 @@ other than 2 is non-blocking, so if Tervin is unreachable the action proceeds. E
 hook writes `This tool call was NOT checked against Tervin Rules` to stderr rather than
 failing quietly, and it appears in the agent's transcript.
 
-Tervin also never answers `allow` through a hook: only `deny` or `defer`. Turning the
-gate on can only add refusals; it can never turn something the runtime would have asked
-about into something it does silently.
+Tervin also never answers `allow` through a hook. It answers `deny`, or it says nothing,
+which the runtime reads as no opinion; it does not print `defer` either, which on a `-p` run
+parks the call and ends the agent's turn. Turning the gate on can only add refusals; it can
+never turn something the runtime would have asked about into something it does silently.
+
+The `can_use_tool` bridge does answer `allow`, and the two are different acts. A hook runs
+before anything else, so a hook's `allow` would skip the prompt the runtime would otherwise
+have put to a person (its deny and ask rules still apply). `can_use_tool` *is* that prompt:
+the runtime reaches it only after hooks, deny
+rules, the permission mode and allow rules have left the call undecided, or an ask rule sent it
+there, so answering it `allow` is a person answering the question the runtime asked, and it
+skips nothing a deny rule would have stopped.
 
 ## Your own hooks
 
