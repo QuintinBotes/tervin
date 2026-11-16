@@ -971,6 +971,9 @@ pub struct AppState {
     /// Owns the cleanup of containers whose removal was not confirmed, and names the
     /// records directory every release path reads (spec 008, A1).
     pub containers: Arc<crate::containers::Reaper>,
+    /// The last docker probe and every observation since start, in memory only: a launch
+    /// preview reads them and never asks docker itself (spec 008, T019).
+    pub isolation: RwLock<crate::work::LaunchIsolation>,
     pub git: GitService,
     /// Project file index, backing `@path` completion and file search.
     pub files: FileIndex,
@@ -1304,6 +1307,7 @@ impl AppState {
             launches: crate::work::Launches::default(),
             verdicts: tokio::sync::Mutex::new(()),
             containers: containers.clone(),
+            isolation: RwLock::default(),
             git: GitService::new(),
             files: FileIndex::new(),
             index_pending: Mutex::new(None),

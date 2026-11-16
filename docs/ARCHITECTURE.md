@@ -191,11 +191,11 @@ section 8.4, but that instruction is about `TaskStatus`, which belongs to the bo
 file is still being written, still being reviewed, approved, has work running under it, or is
 finished.
 
-`Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`, though phase 3 launches into
-only the first. `Container` and `Gvisor` are named now and refused at the point of launch with a
-sentence naming phase 4, rather than left out of the enum: a tier a launch preview cannot even
-describe is the same silent gap the honesty rule forbids everywhere else, worn as an omission
-instead of a disabled control.
+`Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`. A tier other than the first is
+offered only where `agent_runtime::isolation`'s probe found nothing in its way, and each segment
+that is not offered carries the probe's own sentence, rather than the tier being left out of the
+enum: a tier a launch preview cannot even describe is the same silent gap the honesty rule
+forbids everywhere else, worn as an omission instead of a disabled control.
 
 ## The board's table is SCF's plus three edges, and a column drops into one status
 
@@ -349,7 +349,11 @@ says that the agent started. Registration is shared with composer launches, incl
 Block bridging and confinement. The `thread://launched` event introduces managed Threads to
 the window before their events drain; agent Blocks still claim no Task of their own.
 
-Cost pricing and Container/gVisor isolation remain named phase 4 absences. The preview carries
+Cost pricing remains a named phase 4 absence. A container launch is composed once, at preview,
+into the `Plan` the preview retains: the mounts, the image id, the argv, the Task's tier, the
+placement's tier and the Ledger row's `isolation_detail` are all read from it, and the submit may
+refuse it (the tier no longer offered, the daemon behind the pinned socket another one, the image
+gone, the checkout resolving elsewhere) but never composes another. The preview carries
 `Located` itself and its own note, preserving an unproven installation as distinct from an
 observed absence. Prompt composition keeps the accepted default's field whitelist, never the
 Task body or implicit file attachments. Role rows currently have no role-file path, which the
@@ -904,7 +908,9 @@ paths. `LaunchConfig.isolation` says which tier a launch is, and the Claude adap
 leave the hook out and say so on the session until a `can_use_tool` arrives.
 
 A container limits what a process can reach. It is not a gate, and nothing draws it as one. The
-launch path in `tervin-app` does not call any of this yet and still refuses both tiers.
+Board launch in `tervin-app/src/work.rs` reads the probe `AppState` holds rather than asking docker
+at preview, and holds Container back for Claude profiles (`container_hold`) until a Claude in a
+container has been observed asking for permission through Tervin.
 
 ### A Task's port is a recorded number, and archive keeps it
 

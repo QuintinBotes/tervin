@@ -2612,7 +2612,9 @@ export interface ThreadWorktree {
  * has to be able to say which one is happening.
  */
 export type ThreadPlacement =
-  | { kind: "isolated"; worktree: ThreadWorktree }
+  /** `tier` is what the Thread was launched in: Worktree from the composer, and the
+   *  retained Plan's tier for a Board launch. Never a claim that a gate holds. */
+  | { kind: "isolated"; worktree: ThreadWorktree; tier: Isolation }
   | { kind: "shared"; path: string; reason: string };
 
 export interface ThreadStartResponse {
@@ -5469,6 +5471,23 @@ export interface LaunchRole {
 }
 
 /** All observations and all unavailable-option wording come from the host. */
+/** Mirrors `IsolationDetail` in `crates/tervin-app/src/work.rs`. */
+export interface IsolationDetail {
+  image: string;
+  digest: string;
+  /** The pinned socket and the daemon's ID; never a place. */
+  destination: string;
+  network: string;
+  agent: string;
+  agent_in_image: string | null;
+  git: string;
+  gate_note: string | null;
+  widened: string[];
+  /** Observed or configured, never "approved". */
+  level: CapabilityLevel;
+  evidence: { check: string; observed_at: string; destination: string } | null;
+}
+
 export interface LaunchPreview {
   preview_id: string;
   task_id: string;
@@ -5488,6 +5507,8 @@ export interface LaunchPreview {
   fetch_note: string;
   worktree: string;
   mounts: string[];
+  /** `null` for the worktree tier; derived from the retained Plan, as the argv is. */
+  isolation_detail: IsolationDetail | null;
   cost_basis: string;
   isolation_options: { value: Isolation; label: string; unmet: string | null }[];
   prompt: string;

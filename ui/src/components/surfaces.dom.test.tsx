@@ -318,7 +318,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: WORKTREE.cwd,
         }),
       },
@@ -362,7 +362,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: WORKTREE.cwd,
         }),
       },
@@ -382,7 +382,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: "/Users/dev/Projects/tervin",
         }),
       },
@@ -437,7 +437,7 @@ describe("asking for the project's tree instead of a worktree", () => {
   it("starts a Thread in a worktree of its own unless sharing was asked for", async () => {
     const start = vi
       .spyOn(api, "threadStart")
-      .mockResolvedValue(started({ kind: "isolated", worktree: WORKTREE }));
+      .mockResolvedValue(started({ kind: "isolated", worktree: WORKTREE, tier: "worktree" }));
 
     const { getByTestId } = compose("fix the parser");
     fireEvent.click(getByTestId("thread-send"));
@@ -478,7 +478,7 @@ describe("asking for the project's tree instead of a worktree", () => {
       "`notes/scratch.md` is not in this Thread's worktree, so it was attached from " +
       "the project directory instead.";
     vi.spyOn(api, "threadStart").mockResolvedValue(
-      started({ kind: "isolated", worktree: WORKTREE }, [notice]),
+      started({ kind: "isolated", worktree: WORKTREE, tier: "worktree" }, [notice]),
     );
 
     const { getByTestId } = compose("read @notes/scratch.md");

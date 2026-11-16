@@ -602,6 +602,26 @@ through the real scanner on a 100 KB line and on a line that matches, and assert
 inside two seconds. That guarantee belongs to the engine and not to Tervin, which is why the one
 place in the product using a *different* engine is in [Known gaps](#known-gaps).
 
+### An agent in a container
+
+**A container limits what a process can reach; Tervin Rules decide what an agent may run; neither
+is drawn as the other.** A Board launch may run its agent under the docker client, Container, or
+gVisor where docker reports `runsc`, with the worktree mounted read-write at its own path and no
+other host path, every capability dropped, a read-only root and no new privileges. That bounds what
+the agent's process can touch. It answers nothing the agent asks: the permission gate is still the
+runtime's, and the container is never shown as an approval. Container is not offered for a Claude
+Code profile until a Claude in a container has been observed asking for permission through
+Tervin, because Claude's hook gate is a settings file, a socket and Tervin's own executable, all
+host paths that do not reach inside.
+
+**Docker is reached through one local socket, and where its daemon runs is not checked.** The
+socket is the endpoint docker itself reports, accepted only as `unix://`, and every docker call for
+a launch is pinned to it, with the daemon's `ID` compared before the launch and before each
+removal. A profile's variables cross by name, `-e NAME`, so no value is in argv, the preview or the
+Ledger; the values reach whatever daemon answers on that socket, and Tervin does not establish
+where that is. The docker client, not Tervin's process, opens the socket, so the enumeration of
+where Tervin's own process reaches the network is unchanged.
+
 ### What the final sweep found
 
 A final pass re-read the code behind this document's claims rather than the claims themselves. Two

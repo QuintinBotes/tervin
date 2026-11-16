@@ -3903,7 +3903,12 @@ pub fn agents_save_profiles(
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ThreadPlacement {
     /// The Thread has a checkout to itself.
-    Isolated { worktree: ThreadWorktree },
+    /// `tier` is what the Thread was launched in: `Worktree` for the composer, and the
+    /// retained Plan's tier for a Board launch (spec 008, T032). Never a claim of a gate.
+    Isolated {
+        worktree: ThreadWorktree,
+        tier: tervin_core::Isolation,
+    },
     /// The Thread edits the directory it was given, alongside everything else there.
     Shared { path: PathBuf, reason: String },
 }
@@ -3912,14 +3917,14 @@ impl ThreadPlacement {
     /// The directory the agent is actually launched in.
     pub fn cwd(&self) -> &Path {
         match self {
-            Self::Isolated { worktree } => &worktree.cwd,
+            Self::Isolated { worktree, .. } => &worktree.cwd,
             Self::Shared { path, .. } => path,
         }
     }
 
     pub fn worktree(&self) -> Option<&ThreadWorktree> {
         match self {
-            Self::Isolated { worktree } => Some(worktree),
+            Self::Isolated { worktree, .. } => Some(worktree),
             Self::Shared { .. } => None,
         }
     }
@@ -4106,6 +4111,7 @@ pub fn place_thread(
             // only if `worktree list` reported none.
             branch: created.branch.unwrap_or(branch),
         },
+        tier: tervin_core::Isolation::Worktree,
     }
 }
 

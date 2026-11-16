@@ -53,6 +53,15 @@ const effortsFor = (profile: api.LaunchProfile | undefined, model: string | null
   return own.length > 0 ? own : (profile?.efforts ?? []);
 };
 
+/** Each distinct reason a tier is unmet, once, prefixed with the tiers it holds back. */
+function unmetReasons(options: api.LaunchPreview["isolation_options"]): string[] {
+  const byReason = new Map<string, string[]>();
+  for (const entry of options) {
+    if (entry.unmet) byReason.set(entry.unmet, [...(byReason.get(entry.unmet) ?? []), entry.label]);
+  }
+  return [...byReason].map(([reason, labels]) => `${labels.join(" and ")}: ${reason}`);
+}
+
 export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFailure }: LaunchModalProps) {
   const project = useWorkspace((s) => s.environment?.project_root ?? null);
   const switches = useWorkspace((s) => s.projectSwitches);
@@ -230,13 +239,13 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
         </div>
         <div className="launch-choice"><Field kind="text" label="Branch" value={draft.branch ?? preview.branch} onChange={(branch) => change({ branch })} spellCheck={false} /></div>
         <div className="launch-choice"><span>Isolation</span><Segmented value={draft.isolation ?? preview.isolation}
-          options={preview.isolation_options.map((entry) => ({ id: entry.value, label: entry.label, ...(entry.unmet ? { unmet: entry.unmet } : {}) }))}
+          options={preview.isolation_options.map((entry) => ({ id: entry.value, label: entry.label, ...(entry.unmet ? { unmet: "Unavailable" } : {}) }))}
           onChange={(isolation) => change({ isolation: isolation as api.Isolation })} />
-          {preview.isolation_options.some((entry) => entry.unmet) ? (
-            // The segments carry "Phase 4" because a segment cannot hold a sentence, and
-            // two of them held the same clipped one. The sentence belongs here, once.
-            <p className="glow-reason">Phase 4 adds Container and gVisor isolation; this build launches only in a worktree.</p>
-          ) : null}</div>
+          {unmetReasons(preview.isolation_options).map((line) => (
+            // A segment cannot hold a sentence, so the probe's own reason is said here,
+            // once per distinct reason, naming the tiers it holds back.
+            <p className="glow-reason" key={line}>{line}</p>
+          ))}</div>
         {profile?.conversational && <p className="meta">Conversational: this runtime writes no files.</p>}
         {profile && <p className="meta" data-located={profile.located?.kind}>
           {profile.runtime_id}

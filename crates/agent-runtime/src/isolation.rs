@@ -162,7 +162,7 @@ pub fn unpassable(path: &Path) -> Option<String> {
 
 /// `path` with its longest existing ancestor made canonical and the rest appended, so a
 /// location that does not exist yet is compared where it would be.
-fn canonical_through_ancestor(path: &Path) -> PathBuf {
+pub fn canonical_through_ancestor(path: &Path) -> PathBuf {
     let mut rest = Vec::new();
     let mut at = path;
     loop {
@@ -340,6 +340,9 @@ pub struct Plan {
     /// `--label` pairs, which the startup sweep reads to tell whose a container is.
     #[serde(default)]
     pub labels: Vec<(String, String)>,
+    /// The guest working directory, `-w`: a mounted path the preview showed, never derived
+    /// again from the launch's own `cwd` (008 round 2, `review-gate.md` item 3).
+    pub workdir: PathBuf,
 }
 
 impl Plan {
@@ -357,6 +360,7 @@ impl Plan {
             gid: unsafe { libc::getgid() },
             name: None,
             labels: Vec::new(),
+            workdir: PathBuf::from(CONTAINER_HOME),
         }
     }
 
@@ -407,6 +411,7 @@ impl Plan {
             gid: owner.gid(),
             name: None,
             labels: Vec::new(),
+            workdir: worktree.to_path_buf(),
         })
     }
 }
@@ -476,7 +481,7 @@ pub fn wrap(mut config: LaunchConfig, plan: &Plan) -> LaunchConfig {
     for name in names {
         pair("-e", name.to_string());
     }
-    pair("-w", config.cwd.clone());
+    pair("-w", plan.workdir.to_string_lossy().into_owned());
     args.push("--read-only".into());
     if plan.tier == Isolation::Gvisor {
         args.push("--runtime=runsc".into());
@@ -519,6 +524,9 @@ pub struct Probe {
     pub image: Option<Image>,
     /// The first line `<agent> --version` printed inside the image.
     pub agent_in_image: Option<String>,
+    /// The agent that line was read for: it is that agent's and no other's.
+    #[serde(default)]
+    pub agent: Option<String>,
     /// Never `Supported`: a probe reads configuration. [`observe`] is what upgrades it.
     pub container: CapabilityLevel,
     pub gvisor: CapabilityLevel,
@@ -546,6 +554,7 @@ impl Probe {
             requested_image,
             image,
             agent_in_image,
+            agent: None,
             container: CapabilityLevel::Unknown,
             gvisor: CapabilityLevel::Unknown,
             checked_at: chrono::Utc::now(),
@@ -594,7 +603,7 @@ fn level(probe: &Probe, tier: Isolation) -> CapabilityLevel {
         Some(said) => CapabilityLevel::partial(said),
         None => CapabilityLevel::partial(
             "docker answered and the image is present, which is configuration: no container \
-             has been observed holding its hardening on this machine since Tervin started",
+             has been observed holding its hardening through this socket since Tervin started",
         ),
     }
 }
@@ -668,6 +677,7 @@ fn version_run(plan: &Plan) -> (Plan, LaunchConfig) {
         .named("version", &uuid::Uuid::new_v4().simple().to_string());
     plan.mounts.clear();
     plan.network = Network::None;
+    plan.workdir = PathBuf::from(CONTAINER_HOME);
     let mut config = LaunchConfig::new(ThreadId::new(), CONTAINER_HOME);
     config.extra_args = vec!["--version".into()];
     let wrapped = wrap(config, &plan);
@@ -959,7 +969,7 @@ pub fn probe_with(
         let plan = Plan::for_probe(pinned.clone(), image.clone(), agent);
         read_version(&plan, step(deadline, RUN_LIMIT + REMOVE_LIMIT))
     });
-    Probe::from_parts(
+    let mut probe = Probe::from_parts(
         docker,
         Some(daemon),
         runtimes,
@@ -967,7 +977,9 @@ pub fn probe_with(
         image,
         agent_in_image,
     )
-    .at(Ok(socket))
+    .at(Ok(socket));
+    probe.agent = agent.map(String::from);
+    probe
 }
 
 /// What one observation saw, when, and about what. Evidence about the moment it names,
@@ -1037,6 +1049,7 @@ fn observe_run(plan: &Plan, scratch: &Path) -> (Plan, LaunchConfig) {
         .clone()
         .named("observe", &uuid::Uuid::new_v4().simple().to_string());
     plan.mounts = vec![Mount::same_path(scratch, Mode::Rw)];
+    plan.workdir = scratch.to_path_buf();
     plan.agent = "sh".into();
     let mut config = LaunchConfig::new(ThreadId::new(), scratch.to_string_lossy());
     config.extra_args = vec![
@@ -1117,6 +1130,13 @@ pub fn container_hold(runtime_id: &str, binary: &str) -> Option<&'static str> {
     (held_runtime.contains(&runtime_id)
         || ["claude", crate::acp::CLAUDE_ACP_RUNTIME_ID].contains(&name))
     .then_some(CLAUDE_HELD_BACK)
+}
+
+/// What the permission gate does inside a container for `runtime_id`, when that differs
+/// from outside: Claude Code's hook gate does not reach in (T025). Unreachable while
+/// [`container_hold`] holds Claude back, and written so lifting it does not reopen this.
+pub fn gate_note(runtime_id: &str) -> Option<&'static str> {
+    (runtime_id == crate::claude::RUNTIME_ID).then_some(crate::claude::CONTAINER_GATE_NOTE)
 }
 
 // ------------------------------------------------- a launch's container (A1 as decided)
@@ -1803,6 +1823,7 @@ mod tests {
             gid: 20,
             name: None,
             labels: Vec::new(),
+            workdir: "/w/thread".into(),
         }
     }
 
@@ -1983,6 +2004,15 @@ mod tests {
             "type=bind,source=/w/thread,target=/w/thread"
         ));
         assert!(has_pair(&args, "-w", "/w/thread"));
+    }
+
+    #[test]
+    fn the_working_directory_is_the_plans_and_never_the_configs() {
+        let mut plan = plan(Isolation::Container);
+        plan.workdir = "/w/thread/project".into();
+        let args = wrap(LaunchConfig::new(ThreadId::new(), "/elsewhere"), &plan).extra_args;
+        assert!(has_pair(&args, "-w", "/w/thread/project"), "{args:?}");
+        assert!(!args.iter().any(|a| a == "/elsewhere"), "{args:?}");
     }
 
     #[test]

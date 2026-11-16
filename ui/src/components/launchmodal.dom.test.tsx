@@ -11,6 +11,7 @@ const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   roles: [{ id: "implementer", name: "Implementer", colour: "#888888", default_mode: "single_agent" }],
   profile_id: "claude", model: "model-a", effort: null, role_id: "implementer", isolation: "worktree", branch: "task/parser", base_branch: "main", base_sha: "abc123", base_choices: ["main", "develop"], fetch_note: "Fetched origin.", worktree: "/repo/.worktrees/task-parser", mounts: ["/repo/.worktrees/task-parser"], cost_basis: "Prices are not available until phase 4.",
   isolation_options: [{ value: "worktree", label: "Worktree", unmet: null }, { value: "container", label: "Container", unmet: "Container isolation is phase 4." }, { value: "gvisor", label: "gVisor", unmet: "gVisor isolation is phase 4." }],
+  isolation_detail: null,
   prompt: "Implement the parser from the approved Spec.", launch_unmet: null, approval_note: "Merge approval is required; changing this is not implemented.", ...over,
 });
 function deferred<T>() { let resolve!: (value:T)=>void; const promise=new Promise<T>((r)=>{resolve=r;}); return {promise,resolve}; }
@@ -28,7 +29,9 @@ it("waits_150ms_before_fetching_and_names_the_host_commit_prompt_and_absences", 
   expect(screen.getByRole("dialog").textContent).toContain("/bin/claude");
   expect(screen.getByRole("dialog").textContent).toContain("Prices are not available until phase 4.");
   expect(screen.getByRole("dialog").textContent).toContain(preview().prompt);
-  expect(screen.getByRole("tab",{name:/Container/}).textContent).toContain("phase 4");
+  // The segment's face cannot hold a sentence; the preview's own reason is said once beside it.
+  expect(screen.getByRole("tab",{name:/Container/}).textContent).toContain("Unavailable");
+  expect(screen.getByRole("dialog").textContent).toContain("Container: Container isolation is phase 4.");
   expect(screen.getByRole("button",{name:"Launch agent"}).className).toContain("is-primary");
 });
 

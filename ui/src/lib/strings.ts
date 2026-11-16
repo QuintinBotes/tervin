@@ -815,6 +815,10 @@ export const STRINGS = {
   "agents.duration.none.why":
     "Nothing was observed on this Thread, so there are no two ends to measure between. A Thread read back from the database has no events until it is opened.",
   "agents.isolation.worktree": "Worktree",
+  // The tier a Board launch ran in, from the placement's own field. A word for where the
+  // agent runs, never for whether anything it asks is gated.
+  "agents.isolation.container": "Container",
+  "agents.isolation.gvisor": "gVisor",
   "agents.isolation.shared": "Shared",
   // The word for a column whose value nobody observed. One key for the two columns that
   // can be unobserved, because they are the same claim about two different facts, and a

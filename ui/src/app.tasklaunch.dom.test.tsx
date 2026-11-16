@@ -24,6 +24,7 @@ function launched(): api.ThreadLaunched {
     cwd: CWD,
     placement: {
       kind: "isolated",
+      tier: "worktree" as const,
       worktree: { path: CWD, cwd: CWD, repo: "/project", branch: "tervin/TERV-12" },
     },
     attachment_notices: [],

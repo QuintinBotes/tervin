@@ -355,11 +355,15 @@ token moved. `Tervin.dc.html` was identical again.
       `--entrypoint`, `--mount` and a pinned `--host`; the bounded, pinned probe; the hardened,
       named and removed short containers; the record, the client's kernel identity, the launch
       guard and the four adapters' removal on reap; `tervin-app/src/containers.rs`'s quarantine,
-      reaper and startup sweep. Not built: T019 (container launches stay refused, with T020 and
-      T032), `isolation_probe` and the defaults (T033 to T037), the gVisor path (T029, T030), the
-      window (T021, T026, T031, T035, T040, deferred to spec 048).
+      reaper and startup sweep. T019 with T020 and T032 (2026-11-16): a Board launch composes and
+      retains one `Plan` at preview, refuses it at submit or runs it exactly, writes the container
+      record before the spawn and the outcome after, and records the tier on the Task, the
+      placement and the Ledger row; Container is held back for Claude profiles. Not built:
+      `isolation_probe` and the defaults (T033 to T037), so nothing in the window sets the probe a
+      preview reads yet; the window's rows (T021, T026, T035, T040, deferred to spec 048).
 - [ ] docker and runsc discovery through `binaries`; Settings Isolation defaults with image and mounts. open.
-- [ ] Mounts recorded in the Ledger row. open.
+- [x] Mounts recorded in the Ledger row. done 2026-11-16 (spec 008 T019): `intent` carries
+      `mounts` and, for a container launch, the preview's own `isolation_detail`.
 - [x] `models.rs` provider to runtime table and its test. done 2026-11-16 (spec 009 T001,
       `4e91de2`; the request in T010, `7c6dd17`).
 - [x] Provider keys, Test connection, the Local row listing discovered endpoints. done
@@ -388,7 +392,19 @@ token moved. `Tervin.dc.html` was identical again.
       `reaped_is_published_only_after_the_container_is_gone`,
       `a_dropped_launch_stops_and_reaps_its_client_before_removing_the_container`, the two in
       `isolation_gate.rs`, and `a_client_that_outlived_its_tervin_is_stopped_before_the_container_is_removed`
-      in `tervin-app/tests/container_records.rs`. Not run: the workspace suite with docker absent
+      in `tervin-app/tests/container_records.rs`; and with T019, in `tervin-app/tests/task_launch.rs`,
+      `the_ledger_row_records_the_same_detail_the_preview_showed`,
+      `no_environment_value_reaches_the_preview_or_the_ledger_row`,
+      `a_probe_read_after_the_preview_does_not_change_what_the_launch_runs`,
+      `the_task_the_placement_and_the_ledger_row_carry_the_retained_plans_tier`,
+      `a_plan_that_can_no_longer_run_is_refused_at_submit_and_never_replaced`,
+      `a_worktree_owned_by_another_user_than_the_plan_names_is_refused`,
+      `the_guest_working_directory_is_the_one_the_preview_mounted_when_the_worktrees_directory_is_a_link`,
+      `a_worktree_that_resolves_elsewhere_than_the_preview_mounted_is_refused_and_nothing_starts`,
+      `a_record_is_written_before_the_client_is_spawned_and_removed_only_after_a_confirmed_cleanup`
+      and `a_launch_whose_container_cannot_be_removed_keeps_its_worktree_claim_and_branch` (each
+      passes the submit-time check against the real daemon; none starts an agent, the `start`
+      closure stands for the runtime). Not run: the workspace suite with docker absent
       from PATH (SC-006's second half); any gVisor container (`runsc` is not registered here);
       a real Claude in a container (T027).
 

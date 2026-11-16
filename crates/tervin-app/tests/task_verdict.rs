@@ -198,6 +198,7 @@ async fn a_returned_task_can_be_launched_again_with_its_review_note_in_the_conse
         &f.git,
         &preview,
         &fixture_options(),
+        &Default::default(),
         |config| {
             assert!(config
                 .prompt
@@ -785,6 +786,7 @@ async fn a_rejected_partial_launch_keeps_the_checkout_its_thread_still_owns() {
         &f.git,
         &preview,
         &fixture_options(),
+        &Default::default(),
         |_| {
             work::move_task(
                 &f.board,
@@ -850,6 +852,7 @@ fn preview_for(f: &Fixture, task: &Task) -> work::PreparedLaunch {
             profile_id: Some("fixture".into()),
             ..Default::default()
         },
+        &Default::default(),
     )
     .unwrap()
 }
@@ -1104,6 +1107,7 @@ fn assert_admitted_lifecycle(kind: &str) {
                 profile_id: Some("fixture".into()),
                 ..Default::default()
             },
+            &Default::default(),
         )
         .unwrap();
         assert!(
@@ -1118,6 +1122,7 @@ fn assert_admitted_lifecycle(kind: &str) {
             &f.git,
             &preview,
             &options[runtime.runtime_id()],
+            &Default::default(),
             |config| {
                 executor.block_on(runtime.launch(config)).map_err(|e| {
                     tervin_app::commands::CommandError {
@@ -1483,6 +1488,7 @@ async fn a_failed_task_launch_deletes_the_refs_its_runtime_left() {
         &f.git,
         &preview,
         &fixture_options(),
+        &Default::default(),
         |config| {
             checkpoint(
                 &f,

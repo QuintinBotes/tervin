@@ -1778,6 +1778,7 @@ impl Store {
     }
 
     /// Record launch facts without writing a stale body, criteria or archive back.
+    /// `isolation` is the tier the launch was wrapped in, never a draft's (spec 008, T020).
     /// The transition and these fields commit together; the durable claim remains
     /// when this fails, so a running agent cannot be duplicated by retrying.
     pub fn finish_task_launch(
@@ -1787,6 +1788,7 @@ impl Store {
         branch: &str,
         worktree: &str,
         role: Option<&RoleId>,
+        isolation: Isolation,
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1813,7 +1815,7 @@ impl Store {
         }
         let at = Utc::now();
         tx.execute("UPDATE tasks SET branch = ?2, worktree = ?3, role_id = ?4, isolation = ?5, status = ?6, updated_at = ?7 WHERE id = ?1",
-            params![id.as_str(), branch, worktree, role.map(RoleId::as_str), wire(Isolation::Worktree)?, TaskStatus::InProgress.as_str(), rfc3339(&at)])?;
+            params![id.as_str(), branch, worktree, role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at)])?;
         if current.status != TaskStatus::InProgress {
             insert_transition(
                 &tx,
@@ -3521,13 +3523,45 @@ mod tests {
             .expect("filed claimed task");
         open_pr_for(&store, &claimed);
         let error = store
-            .finish_task_launch(&claimed.id, &thread, "agent/task", "/tmp/agent-task", None)
+            .finish_task_launch(
+                &claimed.id,
+                &thread,
+                "agent/task",
+                "/tmp/agent-task",
+                None,
+                Isolation::Worktree,
+            )
             .expect_err("launch completion must not move review to in progress")
             .to_string();
         assert!(error.contains("verdict bar"), "{error}");
         assert_eq!(
             store.task(&claimed.id).expect("read").expect("task"),
             claimed
+        );
+    }
+
+    #[test]
+    fn a_container_launch_is_recorded_on_the_task_as_a_container_launch() {
+        let (_dir, store) = store();
+        let thread = ThreadId::new();
+        let mut task = a_task("T-TIER", TaskStatus::ReadyForAgent);
+        task.thread_id = Some(thread.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let launched = store
+            .finish_task_launch(
+                &task.id,
+                &thread,
+                "task/t-tier",
+                "/tmp/t-tier",
+                None,
+                Isolation::Container,
+            )
+            .expect("the launch completes");
+        assert_eq!(launched.isolation, Isolation::Container);
+        assert_eq!(
+            store.task(&task.id).expect("read").expect("task").isolation,
+            Isolation::Container,
+            "the stored row is what the next reader sees"
         );
     }
 
