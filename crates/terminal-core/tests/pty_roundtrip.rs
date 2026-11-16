@@ -267,6 +267,33 @@ fn a_line_ending_in_ctrl_o_runs_in_a_real_zsh_without_a_return() {
     );
 }
 
+#[test]
+fn a_recalled_paste_ending_in_a_carriage_return_runs_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // The evidence behind Paste History's refusal, held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_recalled_paste_holding_a_carriage_return_types_nothing_says_why_and_stays_open` on
+    // this same text, the one pane-writes review round 1 recalled. A paste's own gate
+    // counts U+000A and nothing else, so this was one line to it, and with bracketed paste
+    // off it reached the PTY whole. U+000D is what the Return key sends.
+    let recalled = "printf 'RAN%s' -FROM-HISTORY-\r";
+    assert!(!recalled.contains('\n'), "the entry carries a line feed");
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &["bindkey -e\n", recalled],
+        |text| plain(text).contains("RAN-FROM-HISTORY-"),
+    );
+    assert!(
+        collected.plain().contains("RAN-FROM-HISTORY-"),
+        "a recalled line ending in a carriage return did not run:\n{}",
+        collected.plain()
+    );
+}
+
 /// The bytes the completion menu wrote before pane-writes review round 1 for one line and
 /// one candidate, written to a real zsh after `prefix`, and Return; what the shell printed.
 ///
@@ -326,8 +353,7 @@ fn one_erase_per_printable_ascii_character_stays_inside_the_word_in_a_real_zsh()
     }
     // The case `writeToPane` still erases: a word of printable ASCII, one DEL per
     // character. Three for `abc`, and the space before it is still there.
-    let Some(text) = line_after_erases("print -r -- KE''PT abc", "\x7f\x7f\x7fX", "KEPT X")
-    else {
+    let Some(text) = line_after_erases("print -r -- KE''PT abc", "\x7f\x7f\x7fX", "KEPT X") else {
         return;
     };
     assert!(

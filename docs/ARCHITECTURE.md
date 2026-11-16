@@ -2871,7 +2871,9 @@ text, only for a word of printable ASCII, the one text every line editor in ever
 character per DEL. Past that it refuses rather than guess a count, because a count taken in UTF-16
 units erased the space before an emoji in a real zsh, measured in the same file. The two writers
 that may send a carriage return go through `submitToPane`: this one, and a `terminal.sendText`
-binding whose author wrote the carriage return into it.
+binding whose author wrote the carriage return into it. Paste History recalls through the pane's
+own paste rather than `writeToPane`, and holds an entry to the same test of the text first
+(`paneTextRefusal`), because a paste's gate counts line feeds and nothing else.
 A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
 with the installer; judge a new surface by the argument above rather than by precedent.
 

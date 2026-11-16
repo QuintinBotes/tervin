@@ -589,6 +589,30 @@ describe("a picker opened over another surface shows the pane it filled", () => 
 });
 
 /**
+ * Pane-writes review round 1, finding 1: Paste History reached the PTY without the text
+ * test every other picker passes.
+ *
+ * One line by `pasteNeedsConfirmation`'s count, because only a trailing U+000A is
+ * stripped and only U+000A is counted, with bracketed paste off: the U+000D at the end is
+ * a Return. `a_recalled_paste_ending_in_a_carriage_return_runs_in_a_real_zsh` in
+ * `crates/terminal-core/tests/pty_roundtrip.rs` runs this text in a real zsh.
+ */
+describe("a recalled paste is held to the picker's rule", () => {
+  it("a_recalled_paste_holding_a_carriage_return_types_nothing_says_why_and_stays_open", async () => {
+    recordPaste("printf 'RAN%s' -FROM-HISTORY-\r");
+    focusOnPane({ pasteHistoryOpen: true });
+    await mountPane(<PasteHistory key="paste" />);
+    await screen.findByTestId("paste-history-result");
+
+    fireEvent.keyDown(screen.getByTestId("paste-history-input"), { key: "Enter" });
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.notOneLine"));
+    expect(useWorkspace.getState().pasteHistoryOpen).toBe(true);
+  });
+});
+
+/**
  * T101: the Ledger's "fill" is offered exactly when the pane would take the text.
  *
  * Its own copy of the rule knew the line-break half and not the control-character half,

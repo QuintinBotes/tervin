@@ -1916,13 +1916,12 @@ function deliverPaste(fromPaneId: string, text: string): void {
 /**
  * Put text into a pane the way a paste made in it would go, gate included.
  *
- * The paste-history picker recalls arbitrary text somebody copied, and multi-line entries
- * are the ordinary case — `onPaste` records what was pasted before the gate runs, so a
- * paste the user cancelled is in the list precisely because they meant to come back for
- * it. Written to the PTY directly, as this used to be, that text reached the shell with
- * no bracketed-paste framing and no confirmation, and a shell runs each line as it
- * arrives: "Enter fills the pane; it does not run", printed on the picker's own footer,
- * was false for exactly the entries most worth recalling.
+ * Two callers. The pane's own menu, whose Paste is a paste. And the paste-history picker,
+ * which first holds an entry to {@link paneTextRefusal}, because the gate here counts `\n`
+ * and nothing else: an entry ending in `\r`, with bracketed paste off, was one line to it
+ * and a Return to the shell (pane-writes review round 1, finding 1). What reaches this
+ * from the picker is one line with no control character in it, framed the way the pane's
+ * program asked for and confirmed at the length ⌘V would confirm.
  *
  * Says which of the three things happened, because a caller that closes an overlay over
  * the pane needs to tell "it is in the pane" from "the pane is asking about it" from
