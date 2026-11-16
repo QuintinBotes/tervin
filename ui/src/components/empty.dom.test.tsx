@@ -568,7 +568,7 @@ const SITES: Site[] = [
     because: "A failed ledger read is not an empty ledger, so it is read again on request and the host's words are drawn under it.",
   },
   {
-    file: "surfaces/usage/UsageSurface.tsx", says: "Nothing has run on this machine yet",
+    file: "surfaces/usage/UsageSurface.tsx", says: "No runs are recorded in this machine's ledger",
     testId: "usage-gates-empty", kind: "list", routes: [{ chord: "pane.new" }],
   },
   // Overview's two sites stood here until spec 048 phase 2 removed the surface.
