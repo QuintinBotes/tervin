@@ -576,7 +576,7 @@ pub fn run_briefly(
 /// [`run_briefly`], for a caller that has to know whether the command *succeeded*.
 ///
 /// The two shapes are one implementation because the timeout is the hard part and a
-/// second copy of it is a second place for the pipe-drain deadlock above to come back.
+/// second copy of it is a second place for the pipe-drain deadlock in [`run_bounded`] to come back.
 ///
 /// The distinction exists because [`run_briefly`]'s own callers genuinely do not need
 /// it — a login shell that printed a PATH has answered the question whatever it exited
@@ -590,45 +590,105 @@ pub fn run_briefly_for_status(
     command: &mut std::process::Command,
     limit: std::time::Duration,
 ) -> Option<(std::process::ExitStatus, Vec<u8>)> {
+    run_bounded(command, limit, u64::MAX).ok()
+}
+
+/// Why [`run_bounded`] has no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunFailure {
+    /// The program could not be started, with the system's reason.
+    NotStarted(String),
+    /// It ran past its time and was killed, or its output did not end in time after it
+    /// exited.
+    TimedOut,
+    /// It printed more than `limit` bytes; the read stopped there and it was killed.
+    Overflow { limit: u64 },
+}
+
+/// Run a command with a bound on its time and on the standard output Tervin holds.
+///
+/// The output bound is enforced by the read, not checked after it: the drain reads
+/// through `take(max_bytes + 1)`, and one byte past the bound ends the read, kills the
+/// child and answers `Overflow`. A check after collecting bounds nothing, because the
+/// collecting is the allocation, and a child that never stops printing (`yes`, or a
+/// manifest's `[package.metadata]` repeated by `cargo metadata`) would otherwise be held
+/// whole until the deadline. `u64::MAX` is no bound, which is [`run_briefly_for_status`].
+///
+/// Standard error is discarded; a caller that needs to know whether the command
+/// succeeded reads the status.
+pub fn run_bounded(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+    max_bytes: u64,
+) -> Result<(std::process::ExitStatus, Vec<u8>), RunFailure> {
     let mut child = command
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .ok()?;
+        .map_err(|e| RunFailure::NotStarted(e.to_string()))?;
+    let stop = |child: &mut std::process::Child, failure: RunFailure| {
+        let _ = child.kill();
+        let _ = child.wait();
+        Err(failure)
+    };
 
     // Drain the pipe on another thread. A child that fills the pipe buffer blocks
     // until someone reads it, so waiting for exit without draining would be waiting
     // for a child that is itself waiting for us.
-    let mut pipe = child.stdout.take()?;
+    let Some(pipe) = child.stdout.take() else {
+        return stop(
+            &mut child,
+            RunFailure::NotStarted("no standard output".to_string()),
+        );
+    };
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut buf = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
+        let _ = std::io::Read::read_to_end(
+            &mut std::io::Read::take(pipe, max_bytes.saturating_add(1)),
+            &mut buf,
+        );
         let _ = tx.send(buf);
     });
+    let past = |buf: &Vec<u8>| buf.len() as u64 > max_bytes;
 
     let deadline = std::time::Instant::now() + limit;
+    let mut drained: Option<Vec<u8>> = None;
     let status = loop {
+        // Read while it runs, so a child still printing past the bound is stopped now
+        // rather than at the deadline.
+        if drained.is_none() {
+            if let Ok(buf) = rx.try_recv() {
+                if past(&buf) {
+                    return stop(&mut child, RunFailure::Overflow { limit: max_bytes });
+                }
+                drained = Some(buf);
+            }
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
             // Out of time, or a child that cannot be waited on at all. Kill it either
-            // way: whatever the rc files are still doing, nobody is waiting for it now.
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
+            // way: whatever it is still doing, nobody is waiting for it now.
+            _ => return stop(&mut child, RunFailure::TimedOut),
         }
     };
 
     // A second `limit`, so the worst case here is twice it. The exit is not the end of the
     // output: a grandchild that inherited the pipe holds it open past its parent, which is
     // exactly what a version-manager shim that backgrounds work does, and the reader thread
-    // ends at EOF rather than at the exit.
-    rx.recv_timeout(limit).ok().map(|stdout| (status, stdout))
+    // ends at EOF rather than at the exit. A reader that died without sending is folded in
+    // here too: either way no output arrived to answer with.
+    let stdout = match drained {
+        Some(buf) => buf,
+        None => rx.recv_timeout(limit).map_err(|_| RunFailure::TimedOut)?,
+    };
+    if past(&stdout) {
+        return Err(RunFailure::Overflow { limit: max_bytes });
+    }
+    Ok((status, stdout))
 }
 
 #[cfg(test)]
@@ -1241,6 +1301,58 @@ mod tests {
         assert!(
             waited < LOOKUP_DEADLINE + LOOKUP_POLL + slack,
             "waited {waited:?} behind a probe in flight"
+        );
+    }
+
+    #[test]
+    fn a_child_that_prints_past_the_bound_is_stopped_while_it_is_still_printing() {
+        // `yes` never exits, so the only way to an answer before the deadline is a read
+        // that stopped at the bound: collecting to the end and checking afterwards would
+        // run the whole thirty seconds and come back timed out.
+        let Some(yes) = ["/usr/bin/yes", "/bin/yes"]
+            .into_iter()
+            .find(|p| Path::new(p).exists())
+        else {
+            return;
+        };
+        let limit = Duration::from_secs(30);
+        let started = std::time::Instant::now();
+        let answer = run_bounded(&mut std::process::Command::new(yes), limit, 64 * 1024);
+        assert_eq!(answer, Err(RunFailure::Overflow { limit: 64 * 1024 }));
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "took {:?}: the read did not stop at the bound",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_child_within_the_bound_is_answered_with_its_status_and_output() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "printf 'within'; exit 3"]);
+        let (status, stdout) =
+            run_bounded(&mut command, Duration::from_secs(10), 6).expect("an answer");
+        assert_eq!(status.code(), Some(3));
+        assert_eq!(stdout, b"within", "exactly the bound is within it");
+    }
+
+    #[test]
+    fn a_child_that_outlives_the_deadline_is_killed_and_reported_as_timed_out() {
+        if !Path::new("/bin/sleep").exists() {
+            return;
+        }
+        let mut command = std::process::Command::new("/bin/sleep");
+        command.arg("30");
+        let started = std::time::Instant::now();
+        let answer = run_bounded(&mut command, Duration::from_millis(200), 1024);
+        assert_eq!(answer, Err(RunFailure::TimedOut));
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "took {:?}: the child was waited for rather than killed",
+            started.elapsed()
         );
     }
 
