@@ -7135,6 +7135,78 @@ mod tests {
         );
     }
 
+    /// T019's measurement, not a check: `cargo test -p tervin-work --release --lib --
+    /// --ignored --nocapture times_the_insights_reads`. Ignored because a timing is a reading
+    /// of one machine, and `docs/PERFORMANCE.md` records the one that was taken.
+    #[test]
+    #[ignore = "a measurement for docs/PERFORMANCE.md, run by hand"]
+    fn times_the_insights_reads_at_one_and_ten_thousand_rows() {
+        let (since, now) = window();
+        for rows in [1_000_i64, 10_000] {
+            let (_dir, store) = store();
+            let template = filed_in(&store, "/proj", "T-0");
+            // One Task per row, each with one verdict and one gate, a third of them still
+            // open; written in one transaction, because ten thousand writer calls would time
+            // the fsyncs rather than build the file.
+            store
+                .conn
+                .lock()
+                .execute_batch(&format!(
+                    "BEGIN;
+                     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows})
+                     INSERT INTO tasks (id, project_root, key, title, body, status,
+                                        execution_mode, isolation, created_at, updated_at)
+                     SELECT 'task-' || i, project_root, 'T-' || i, title, body, status,
+                            execution_mode, isolation, created_at, updated_at
+                       FROM n, tasks WHERE tasks.id = '{template}';
+                     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows})
+                     INSERT INTO verdicts (id, task_id, verdict, note, actor_kind, actor_name, created_at)
+                     SELECT 'vd-' || i, 'task-' || i,
+                            CASE i % 3 WHEN 0 THEN 'approve' WHEN 1 THEN 'send_back' ELSE 'reject' END,
+                            'a reason', 'person', 'you', '2026-11-10T09:00:00+00:00'
+                       FROM n;
+                     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows})
+                     INSERT INTO gate_requests (id, kind, task_id, summary, deadline_kind,
+                                                requested_at, answered_at, answer)
+                     SELECT 'gate-' || i, 'pr', 'task-' || i, 'Review', 'nothing_waiting',
+                            '2026-11-10T09:00:00+00:00',
+                            CASE WHEN i % 3 = 0 THEN NULL
+                                 ELSE strftime('%Y-%m-%dT%H:%M:%SZ', '2026-11-10 09:00:00',
+                                               '+' || (i % 3600) || ' seconds') END,
+                            CASE WHEN i % 3 = 0 THEN NULL ELSE 'approve' END
+                       FROM n;
+                     COMMIT;",
+                    template = template.id.as_str()
+                ))
+                .expect("the rows");
+            let time = |read: &dyn Fn()| {
+                let mut runs: Vec<std::time::Duration> = (0..7)
+                    .map(|_| {
+                        let started = std::time::Instant::now();
+                        read();
+                        started.elapsed()
+                    })
+                    .collect();
+                runs.sort();
+                (runs[0], runs[3], runs[6])
+            };
+            let verdicts = time(&|| {
+                let counts = store.verdict_counts("/proj", since, now).expect("counted");
+                assert_eq!(
+                    counts.approve + counts.send_back + counts.reject,
+                    rows as u32
+                );
+            });
+            let gates = time(&|| {
+                let waits = store.gate_waits("/proj", since, now).expect("counted");
+                assert_eq!(waits.requests, rows as u32);
+            });
+            println!(
+                "{rows} rows: verdict_counts min/median/max {verdicts:?}; gate_waits {gates:?}"
+            );
+        }
+    }
+
     #[test]
     fn an_unscoped_row_with_malformed_fields_is_only_unscoped() {
         let (_dir, store) = store();

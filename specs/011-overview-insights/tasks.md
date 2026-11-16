@@ -74,7 +74,8 @@ None stops Phase 3. Each states the default the other tasks build.
 
 ## Phase 6: Polish
 
-- [ ] T019 [P] `docs/PERFORMANCE.md`: `insights_series` at 1,000 and 10,000 rows each of `verdicts` and `gate_requests` in a real board file, or the row says it was not measured. No frame budget is claimed either way.
+- [x] T019 [P] `docs/PERFORMANCE.md`: `insights_series` at 1,000 and 10,000 rows each of `verdicts` and `gate_requests` in a real board file, or the row says it was not measured. No frame budget is claimed either way.
+  Measured by `times_the_insights_reads_at_one_and_ten_thousand_rows` (ignored, run by hand in release): medians of 0.53 and 0.44 ms at 1,000 rows, 6.4 and 5.6 ms at 10,000, on a machine at load average 96. Not measured, and said so: other projects' rows in the file, the window's side, contention, an idle machine.
 - [ ] T020 [P] `docs/superpowers/TODO.md`: Usage done with what it draws and what it does not; 048 T113's "Usage" line answered; the two follow-up notes in `review-gate.md` recorded as open work. Warden requirements for Usage's claims.
 - [ ] T021 The NUL-byte sweep with `bash`, then the gates from the full runs only.
 

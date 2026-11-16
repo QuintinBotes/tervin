@@ -2150,3 +2150,58 @@ double-hold without form B's renderer cost. **Nothing here measures that variant
 - **Whether `term.clear()` is even the right instrument.** It is the only public call that
   removes scrollback, and it removes all of it. A form C that shipped would need something
   narrower, and nothing here establishes that such a thing exists.
+
+## Usage's board reads (`insights_series`)
+
+Spec 011's one command reads two things from the board with no cap: every verdict on the open
+project's Tasks and every Task that records no project (`Store::verdict_counts`), and every gate
+row on the machine (`Store::gate_waits`, which has no index on `requested_at` or `spec_id` and
+takes no schema change to get one). Both hold the board's connection lock while they run, so
+another board command waits behind them; the command runs on the blocking pool, so the window
+does not. `review-gate.md` said this would be measured or said not to be. It was measured, on
+16 November 2026.
+
+### How it was measured
+
+`times_the_insights_reads_at_one_and_ten_thousand_rows` in `crates/tervin-work/src/store.rs`,
+ignored by default and run by hand:
+
+```sh
+cargo test -p tervin-work --release --lib -- --ignored --nocapture times_the_insights_reads
+```
+
+A real board file in a temporary directory, built by the store's own `open` and migration. One
+Task filed through `create_task`, then, in one SQL transaction on the same connection, N Tasks
+copied from it, one verdict and one gate per Task (a third of the gates open, the rest
+answered between 0 and 59 minutes later), all in the open project and inside the window. Each
+read is taken seven times on the same file and each run asserts that it counted all N rows.
+Release profile, Rust 1.97.1, `rusqlite` 0.40.1 with bundled SQLite, at `da67dd0`. Apple M1
+Max, macOS 27.2.1, two runs a minute apart.
+
+### The readings
+
+Minimum, median and maximum of seven, per read. The two runs agreed on the minimum and the
+median; the maxima are the second run's, and the first run's are in brackets.
+
+| Rows of each | `verdict_counts` | `gate_waits` |
+|---|---|---|
+| 1,000 | 0.52, 0.53, 0.60 ms (1.06) | 0.43, 0.44, 0.46 ms (0.80) |
+| 10,000 | 6.3, 6.4, 117.6 ms (8.8) | 5.3, 5.6, 55.5 ms (63.0) |
+
+Linear in the rows, about 0.6 µs per verdict and 0.55 µs per gate, which is the parse of each
+selected time in Rust rather than the SQL. **The maxima are the machine, not the read**: the
+load average was 96 while these ran, because other agents were building in other checkouts, and
+a single run of seven landing on a busy core is what a 117 ms maximum beside a 6.4 ms median
+looks like. A board a person has filled by hand holds far fewer than 10,000 of either.
+
+### What none of this covers
+
+- **Other projects' rows.** Every row here is the open project's. The gate read scans every gate
+  on the machine and drops other projects' in SQL; how much that costs when most of the file is
+  somebody else's board was not measured.
+- **The window's side.** The time from the click to the figures on screen, the IPC round trip
+  and the render, was not taken. No frame budget is claimed.
+- **Contention.** What a board write waiting behind a 10,000-row read feels like was not
+  measured; the lock is held for the read's duration above, no longer.
+- **An idle machine.** Both runs were on a loaded one, so the medians are an upper estimate of
+  what this read costs alone, and nothing here says by how much.
