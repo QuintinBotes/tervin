@@ -1,0 +1,271 @@
+# Research: git as an allowlist, read against git 2.54.0 and the tree on 2026-11-16
+
+Branch `spec-054-git-allowlist` from `origin/v3-p4-models` at `9645c00`. Line numbers in Tervin's
+files are as read on 2026-11-16 and will move; a builder re-reads by symbol. Line numbers in git's
+files are at the tag `v2.54.0` and do not move.
+
+## R1 What the tree does with git today
+
+| Thing | Where | What it does |
+|---|---|---|
+| Git's subcommand | `Segment::git_subcommand`, `classify.rs` | First word that is not one of six options taking a value (`GIT_OPTIONS_WITH_VALUE`) and does not begin with `-`. A redirection word is taken for the subcommand (round 6 finding 3). |
+| Unread checks for git | the `"git"` arm of `expand_one` | An expansion in the subcommand; an expansion in a flag-like word of one of 14 subcommands (`GIT_FLAGS_READ`); configuration keys that run a program (`git_key_runs_a_program`); any configuration given to one of the 14; `GIT_CONFIG*` set on the line; 14 program variables (`GIT_PROGRAM_VARIABLES`). Each is `execution.unread`, High, in `Expanded::opaque`. |
+| Destructive findings | the git block of `classify_segment` | `push` force, lease and delete; `reset --hard`; `clean`; discards in `checkout`, `switch`, `restore`, `rm`, `worktree`; `branch -D`; branch overwrite; `update-ref`; `stash drop`/`clear`; `reflog expire`/`delete`; `gc --prune=`/`prune`; `rebase`; `filter-branch`. |
+| Option matching | `long_option`, `short_option`, `long_in` | `long_option` accepts any prefix of more than two characters, unique or not; `short_option` reads clusters and stops at given value letters. No table says which options take values, which is round 6 finding 5. |
+| Names written on the line | `names_written`, `computed_here`, `Expanded::named` | Collected from segments after `parse_segment` has dropped assignment-only segments the line does not expand (round 6 finding 2); `${name[0]:=…}` and `${name::=…}` are not recognised (finding 1). |
+| The floor | `assess`; `legacy/classify_c1a352a.rs` | Max of the current reading and the reading at `c1a352a`. The old reading's git rules are `push` force and lease, `reset --hard`, `clean` with `f`/`x`/`d`, `rebase` without a continuation, `filter-branch`, and `-c` keys containing `command` or ending `editor`, `pager`, `askpass`, or starting `alias.`. |
+| Coverage | `covers_everything_that_runs`, `policy.rs` | An allow rule must match, every segment must be covered, `expand_line(action).fully_read()` must hold, and the same must hold under the `c1a352a` reading (`commands_at_c1a352a`, `programs_at_c1a352a`). Requires approval and deny rules are not held to it. |
+| Default ask rules | `default_rules`, `policy.rs` | Three regexes over raw text for force push, hard reset and clean, unchanged since revision 4 of the policy plan (`2026-11-14-037-policy-follows-the-classifier.md`, round 4 GO). |
+| Guided | `explain.rs` | Reason of the most dangerous command, or a `KNOWN` clause for `git status`, `diff`, `log`, `add` when the line has no reason, one command, no flags and no assignment prefix. `a_command_the_classifier_cannot_describe_gets_no_sentence` lists `git push origin :main` and `git branch -d old-work`. |
+| Callers outside the crate | `crates/tervin-app/src/commands.rs` | Calls `rules_engine::classify` and `inspect`; tests there assert `git push --force origin main` is enforceable. `Segment` is re-exported from `lib.rs` and constructed only inside `classify.rs`. |
+
+Tests in `classify.rs` that assert a git line's level and that 054 changes, by name, are listed in
+[plan.md](plan.md) "Tests whose claims change".
+
+## R2 The pinned version and how it was read
+
+- **Version.** This machine runs `git version 2.54.0 (Apple Git-157)` at `/usr/bin/git`, the only git
+  on its `PATH`. Round 6 cited the same tag. The tables are pinned to **2.54.0**.
+- **Source.** Fetched on 2026-11-16 from `https://raw.githubusercontent.com/git/git/v2.54.0/<path>`
+  into a scratch directory and read there: `git.c`, `parse-options.c`, `revision.c`, `diff.c`,
+  `refspec.c`, `refs.c`, `pager.c`, `Makefile`, `builtin/{checkout,push,fetch,grep,log,branch,stash,rm,clean,reset}.c`,
+  `Documentation/{git,git-push,git-checkout,git-check-ref-format,git-config,gitcli,diff-options}.adoc`,
+  `Documentation/config/core.adoc`. Cited below as `<path>:<line>`; the web form is
+  `https://github.com/git/git/blob/v2.54.0/<path>#L<line>`.
+- **The binary's own tables.** In a scratch repository (`git init`, one empty commit):
+  `git --list-cmds=builtins` lists **147** builtins and `--list-cmds=main` **174** commands with the
+  externals; `git <subcommand> --git-completion-helper-all` prints every long option in a
+  subcommand's `parse_options` table, hidden ones included, for 70 subcommands (R8); `git <subcommand> -h`
+  prints the usage with the short letters and which options take a value. The completion helper is
+  the table bash completion reads, generated from the same `struct option` arrays the parser uses,
+  which is why it is the source for FR-026 rather than the manual pages.
+
+## R3 Git's own options
+
+`git.c:157` `handle_options` reads every word before the subcommand with `strcmp` and `skip_prefix`:
+no abbreviation. `--help`, `-h`, `--version`, `-v` end the options (`:171-173`). `--exec-path`
+prints the path and exits, `--exec-path=<path>` sets where git runs its subcommands from
+(`:178-185`). Then `--html-path`, `--man-path`, `--info-path` (print and exit, `:186-197`), `-p`,
+`--paginate`, `-P`, `--no-pager` (`:198-201`), `--no-lazy-fetch` (`:204`), `--no-replace-objects`
+(`:209`), `--git-dir` and `--git-dir=` (`:214-224`), `--namespace` and `=` (`:228-238`),
+`--work-tree` and `=` (`:242-252`), `--bare` (`:256`), `-c` (`:264`), `--config-env` and `=`
+(`:272-280`), `--literal-pathspecs`, `--glob-pathspecs`, `--noglob-pathspecs`, `--icase-pathspecs`
+(`:282-298`), `--no-optional-locks` (`:302`), `-C` (`:312`), `--list-cmds=` (`:325`),
+`--attr-source` and `=` (`:338-348`), `--no-advice` (`:353`); anything else is "unknown option"
+(`:358`). `-c` takes the next word; the attached `-c<key>=<value>` is the form round 2 found git
+reads too (`-calias.wipe=…`), recorded in `git_configuration_is_asked_about_wherever_it_stands_on_the_line`.
+
+## R4 Three option parsers, and which of them abbreviate
+
+1. **Git's own options**: exact, R3.
+2. **`parse_options` builtins** (`push`, `fetch`, `commit`, `branch`, `checkout`, `restore`, `clone`,
+   `reset`, `rm`, `clean` and most others). `parse-options.c:519-594` `parse_long_opt` returns an
+   exact match at once (`:555-561`), otherwise records each option the word is a prefix of
+   (`:563-566`), including a negated form when the word is a prefix of `no-` (`:568-571`), treats two
+   recorded options as ambiguous unless they are in one alias group (`:497-517`, `is_alias`
+   `:471-490`), errors on ambiguity (`:578-587`) and otherwise takes the one abbreviation
+   (`:588-592`). `--no-no-` has its own handling (`:526-550`). `GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS`
+   turns abbreviation off (`:574-576`, `:1190`), a test switch. `Documentation/gitcli.adoc:107-113`
+   and `:188-196` document abbreviation and warn that a later option can make a prefix ambiguous.
+3. **Revision and diff options** (`log`, `show`, `diff`, `rev-list`, `diff-tree`, and `stash list`/`show`
+   through them). `revision.c:2316` `handle_revision_opt` compares words by hand, and hands what it
+   does not know to `diff_opt_parse` (`revision.c:2701`), which runs `parse_options` with
+   `PARSE_OPT_KEEP_UNKNOWN_OPT` (`diff.c:6295-6306`). `register_abbrev` returns at once under that
+   flag (`parse-options.c:502-503`), so **no revision or diff option can be abbreviated**. Their
+   table is `diff.c`'s `parseopts` (captured through `git diff --git-completion-helper-all`, 99
+   options) plus the hand-parsed words in `revision.c:2316-2757` and `handle_revision_pseudo_opt`
+   (`:2758`), which no helper prints. **That second list was not extracted here**; T003 does it.
+
+Observed with 2.54.0 in the scratch repository (each line run once; "accepted" means git went on
+past option parsing):
+
+| Command | Result |
+|---|---|
+| `git status --shor` | accepted as `--short` |
+| `git status --sh` | `error: ambiguous option: sh (could be --short or --show-stash)` |
+| `git push --forc` | `error: ambiguous option: forc (could be --force-with-lease or --force-if-includes)` |
+| `git push --mirr` | accepted (stopped at "No configured push destination") |
+| `git reset --har` | accepted: `HEAD is now at …`, a hard reset |
+| `git checkout --forc main` | accepted |
+| `git commit --am --no-edit --dry-run` | accepted as `--amend` |
+| `git branch --de x`, `git restore --stag x` | accepted (stopped at the missing branch or path) |
+| `git clone --conf core.x=y /nonexistent dst` | accepted (stopped at the missing repository) |
+| `git log --onel -1`, `git log -1 --outp=o1.txt`, `git log -1 --ext-d`, `git log -1 --pa` | `fatal: unrecognized argument` |
+| `git diff --ext-d` | `error: invalid option: --ext-d` |
+| `git log -1 --output=o2.txt` | wrote `o2.txt` |
+
+So an exact-match reader agrees with git about every revision and diff option, and is stricter than
+git about every abbreviation a `parse_options` builtin accepts. Copying the abbreviation rule would
+mean copying `:497-594`, alias groups and the `no-` cases included, per subcommand table; D3's
+default does not.
+
+## R5 `git checkout` with one operand
+
+`builtin/checkout.c:1340-1497` `parse_branchname_arg`. With no `--` and one argument (case 3,
+`:1365-1386`): `-` becomes `@{-1}` (`:1421-1422`); if the word resolves as a revision
+(`repo_get_oid_mb`, `:1424`) it is a branch switch or a detached checkout, **even when a file of
+that name exists** (`:1480-1488`, the comment "Do not complain the most common case"). If it does not
+resolve, git tries a remote-tracking branch of that name (`:1433-1461`), and failing that returns
+without consuming it (`:1463-1467`), so the word becomes a pathspec and the file is overwritten from
+the index. With `<name> --` and nothing after, a word that is not a revision dies "invalid
+reference" (`:1464-1465`). `Documentation/gitcli.adoc:102-105` advises the `--` for that reason.
+
+So the whole question is whether the word resolves when the command runs, which is a fact about the
+repository at that moment and not about the text.
+
+## R6 Environment git reads
+
+`Documentation/git.adoc` documents the variables, among them `GIT_INDEX_FILE` (`:507`),
+`GIT_OBJECT_DIRECTORY` (`:518`), `GIT_ALTERNATE_OBJECT_DIRECTORIES` (`:524`), `GIT_DIR` (`:537`),
+`GIT_WORK_TREE` (`:543`), `GIT_NAMESPACE` (`:548`), `GIT_CEILING_DIRECTORIES` (`:552`),
+`GIT_COMMON_DIR` (`:577`), the author and committer identity (`:605-629`), `GIT_EXTERNAL_DIFF`
+(`:645`), `GIT_PAGER` (`:696`), `GIT_EDITOR` (`:706`), `GIT_SEQUENCE_EDITOR` (`:712`), `GIT_SSH` and
+`GIT_SSH_COMMAND` (`:718-719`), `GIT_ASKPASS` (`:751`), `GIT_TERMINAL_PROMPT` (`:758`),
+`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM` (`:762-772`), `GIT_FLUSH` (`:780`),
+the `GIT_TRACE*` family (`:791-918`, which write to a file a value names), `GIT_ALLOW_PROTOCOL` and
+`GIT_PROTOCOL_FROM_USER` (`:986-993`, which can allow `ext::`), `GIT_OPTIONAL_LOCKS` (`:1021`),
+`GIT_REDIRECT_STDIN`/`STDOUT`/`STDERR` (`:1029-1031`), `GIT_ADVICE` (`:1056`). Every one begins
+`GIT_`, which is why FR-010 counts the prefix rather than a list. Outside the prefix:
+
+- `PAGER`, `EDITOR`, `VISUAL`: git's fallbacks for its pager and editor (the existing
+  `GIT_PROGRAM_VARIABLES` comment, and `git.adoc` at `GIT_PAGER` and `GIT_EDITOR`).
+- `LESS`, `LV`: git exports `LESS=FRX` and `LV=-c` to its pager when they are unset
+  (`Makefile:366-369`, `:2418` `PAGER_ENV`); `less` reads `LESS` for options and `LESSOPEN`/`LESSCLOSE`
+  for preprocessor commands.
+- `HOME`, `XDG_CONFIG_HOME`: where the global configuration file is read from
+  (`Documentation/git-config.adoc:378-382`), and so where an alias, a pager or a hook path can come
+  from.
+- `PATH`: where git looks for `git-<name>` when a name is not built in (R10), and for `ssh`.
+- `SSH_ASKPASS`: in `GIT_PROGRAM_VARIABLES` today, kept.
+
+## R7 What a ref name may begin with
+
+`refs.c:173-191` lists what a ref name component may not contain: `.` at the start, `..`, control
+characters, `:`, `?`, `[`, `\`, `^`, `~`, space, tab, `*` outside a pattern, a trailing `/` or
+`.lock`, `@{`. **`+` is not among them.** A branch name may not begin with `-` (`refs.c:761-781`
+`check_branch_ref`, `:776`), nor a tag (`:783-786`), but a ref component in general may
+(`Documentation/git-check-ref-format.adoc:84-87`).
+
+Observed: `git branch +plus` created a branch named `+plus`. `git branch -- -dash` was refused;
+`git update-ref refs/heads/-dash HEAD` then `git switch -- -dash` left
+`git rev-parse --abbrev-ref HEAD` and `git branch --show-current` printing `-dash`.
+
+So the output of a command that prints a branch name can begin with `+` (a forced refspec) or `-`
+(an option). A substitution such as `"$(git branch --show-current)"` in a push refspec cannot be
+read as safe. Object names (`git merge-base`, `git rev-parse <rev>` printing hex) are a different
+case, which is D13.
+
+## R8 The option tables
+
+Captured with `git <subcommand> --git-completion-helper-all` from 2.54.0 on 2026-11-16. Positive
+spellings only; every option shown is negatable with `--no-` unless its table marks it otherwise,
+and the capture holds the negations. Short letters are in each `git <subcommand> -h`. `log` and
+`show` print only their own options here (R4: the revision and diff options are parsed elsewhere).
+
+| Subcommand | Count | Long options |
+|---|---|---|
+| `add` | 23 | `--dry-run` `--verbose` `--interactive` `--patch` `--auto-advance` `--unified=` `--inter-hunk-context=` `--edit` `--force` `--update` `--renormalize` `--intent-to-add` `--all` `--ignore-removal` `--refresh` `--ignore-errors` `--ignore-missing` `--sparse` `--chmod=` `--warn-embedded-repo` `--pathspec-from-file=` `--pathspec-file-nul` `--no-dry-run` |
+| `commit` | 42 | `--quiet` `--verbose` `--file=` `--author=` `--date=` `--message=` `--reedit-message=` `--reuse-message=` `--fixup=` `--squash=` `--reset-author` `--trailer=` `--signoff` `--template=` `--edit` `--cleanup=` `--status` `--gpg-sign` `--all` `--include` `--interactive` `--patch` `--unified=` `--inter-hunk-context=` `--only` `--no-verify` `--dry-run` `--short` `--branch` `--ahead-behind` `--porcelain` `--long` `--null` `--amend` `--no-post-rewrite` `--untracked-files` `--pathspec-from-file=` `--pathspec-file-nul` `--allow-empty` `--allow-empty-message` `--verify` `--post-rewrite` |
+| `push` | 28 | `--verbose` `--quiet` `--repo=` `--all` `--branches` `--mirror` `--delete` `--tags` `--dry-run` `--porcelain` `--force` `--force-with-lease` `--force-if-includes` `--recurse-submodules=` `--thin` `--receive-pack=` `--exec=` `--set-upstream` `--progress` `--prune` `--no-verify` `--follow-tags` `--signed` `--atomic` `--push-option=` `--ipv4` `--ipv6` `--verify` |
+| `fetch` | 43 | `--verbose` `--quiet` `--all` `--set-upstream` `--append` `--atomic` `--upload-pack=` `--force` `--multiple` `--tags` `--jobs=` `--prefetch` `--prune` `--prune-tags` `--recurse-submodules` `--dry-run` `--porcelain` `--write-fetch-head` `--keep` `--update-head-ok` `--progress` `--depth=` `--shallow-since=` `--shallow-exclude=` `--deepen=` `--unshallow` `--refetch` `--submodule-prefix=` `--recurse-submodules-default=` `--update-shallow` `--refmap=` `--server-option=` `--ipv4` `--ipv6` `--negotiation-tip=` `--negotiate-only` `--filter=` `--auto-maintenance` `--auto-gc` `--show-forced-updates` `--write-commit-graph` `--stdin` `--no-verbose` |
+| `pull` | 46 | `--verbose` `--quiet` `--progress` `--recurse-submodules` `--rebase` `--stat` `--summary` `--compact-summary` `--log` `--signoff` `--squash` `--commit` `--edit` `--cleanup=` `--ff` `--ff-only` `--verify` `--verify-signatures` `--autostash` `--strategy=` `--strategy-option=` `--gpg-sign` `--allow-unrelated-histories` `--all` `--append` `--upload-pack=` `--force` `--tags` `--prune` `--jobs` `--dry-run` `--keep` `--depth=` `--shallow-since=` `--shallow-exclude=` `--deepen=` `--unshallow` `--update-shallow` `--refmap=` `--server-option=` `--ipv4` `--ipv6` `--negotiation-tip=` `--show-forced-updates` `--set-upstream` `--no-verbose` |
+| `switch` | 16 | `--create=` `--force-create=` `--guess` `--discard-changes` `--quiet` `--recurse-submodules` `--progress` `--merge` `--conflict=` `--detach` `--track` `--force` `--orphan=` `--overwrite-ignore` `--ignore-other-worktrees` `--no-create` |
+| `checkout` | 23 | `--guess` `--overlay` `--auto-advance` `--quiet` `--recurse-submodules` `--progress` `--merge` `--conflict=` `--detach` `--track` `--force` `--orphan=` `--overwrite-ignore` `--ignore-other-worktrees` `--ours` `--theirs` `--patch` `--unified=` `--inter-hunk-context=` `--ignore-skip-worktree-bits` `--pathspec-from-file=` `--pathspec-file-nul` `--no-guess` |
+| `branch` | 31 | `--verbose` `--quiet` `--track` `--set-upstream` `--set-upstream-to=` `--unset-upstream` `--color` `--remotes` `--contains` `--no-contains` `--with` `--without` `--abbrev` `--all` `--delete` `--move` `--omit-empty` `--copy` `--list` `--show-current` `--create-reflog` `--edit-description` `--force` `--merged` `--no-merged` `--column` `--sort=` `--points-at=` `--ignore-case` `--recurse-submodules` `--format=` |
+| `tag` | 26 | `--list` `--delete` `--verify` `--annotate` `--message=` `--file=` `--trailer=` `--edit` `--sign` `--cleanup=` `--local-user=` `--force` `--create-reflog` `--column` `--contains` `--no-contains` `--with` `--without` `--merged` `--no-merged` `--omit-empty` `--sort=` `--points-at` `--format=` `--color` `--ignore-case` |
+| `restore` | 19 | `--source=` `--staged` `--worktree` `--ignore-unmerged` `--overlay` `--quiet` `--recurse-submodules` `--progress` `--merge` `--conflict=` `--ours` `--theirs` `--patch` `--unified=` `--inter-hunk-context=` `--ignore-skip-worktree-bits` `--pathspec-from-file=` `--pathspec-file-nul` `--no-source` |
+| `rm` | 9 | `--dry-run` `--quiet` `--cached` `--force` `--ignore-unmatch` `--sparse` `--pathspec-from-file=` `--pathspec-file-nul` `--no-dry-run` |
+| `mv` | 5 | `--verbose` `--dry-run` `--force` `--sparse` `--no-verbose` |
+| `reset` | 16 | `--quiet` `--no-refresh` `--mixed` `--soft` `--hard` `--merge` `--keep` `--recurse-submodules` `--patch` `--auto-advance` `--unified=` `--inter-hunk-context=` `--intent-to-add` `--pathspec-from-file=` `--pathspec-file-nul` `--refresh` |
+| `merge` | 30 | `--stat` `--summary` `--compact-summary` `--log` `--squash` `--commit` `--edit` `--cleanup=` `--ff` `--ff-only` `--rerere-autoupdate` `--verify-signatures` `--strategy=` `--strategy-option=` `--message=` `--file` `--into-name=` `--verbose` `--quiet` `--abort` `--quit` `--continue` `--allow-unrelated-histories` `--progress` `--gpg-sign` `--autostash` `--overwrite-ignore` `--signoff` `--no-verify` `--verify` |
+| `rebase` | 44 | `--onto=` `--keep-base` `--no-verify` `--quiet` `--verbose` `--no-stat` `--trailer=` `--signoff` `--committer-date-is-author-date` `--reset-author-date` `--ignore-date` `--ignore-whitespace` `--whitespace=` `--force-rebase` `--no-ff` `--continue` `--skip` `--abort` `--quit` `--edit-todo` `--show-current-patch` `--apply` `--merge` `--interactive` `--preserve-merges` `--rerere-autoupdate` `--empty=` `--keep-empty` `--autosquash` `--update-refs` `--gpg-sign` `--autostash` `--exec=` `--allow-empty-message` `--rebase-merges` `--fork-point` `--strategy=` `--strategy-option=` `--root` `--reschedule-failed-exec` `--reapply-cherry-picks` `--verify` `--stat` `--ff` |
+| `cherry-pick` | 19 | `--quit` `--continue` `--abort` `--skip` `--cleanup=` `--no-commit` `--edit` `--signoff` `--mainline=` `--rerere-autoupdate` `--strategy=` `--strategy-option=` `--gpg-sign` `--ff` `--allow-empty` `--allow-empty-message` `--keep-redundant-commits` `--empty=` `--commit` |
+| `revert` | 15 | `--quit` `--continue` `--abort` `--skip` `--cleanup=` `--no-commit` `--edit` `--signoff` `--mainline=` `--rerere-autoupdate` `--strategy=` `--strategy-option=` `--gpg-sign` `--reference` `--commit` |
+| `init` | 9 | `--template=` `--bare` `--shared` `--quiet` `--separate-git-dir=` `--initial-branch=` `--object-format=` `--ref-format=` `--no-template` |
+| `clone` | 41 | `--verbose` `--quiet` `--progress` `--reject-shallow` `--no-checkout` `--bare` `--naked` `--mirror` `--local` `--no-hardlinks` `--shared` `--recurse-submodules` `--recursive` `--jobs=` `--template=` `--reference=` `--reference-if-able=` `--dissociate` `--origin=` `--branch=` `--revision=` `--upload-pack=` `--depth=` `--shallow-since=` `--shallow-exclude=` `--single-branch` `--tags` `--shallow-submodules` `--separate-git-dir=` `--ref-format=` `--config=` `--server-option=` `--ipv4` `--ipv6` `--filter=` `--also-filter-submodules` `--remote-submodules` `--sparse` `--bundle-uri=` `--checkout` `--hardlinks` |
+| `status` | 15 | `--verbose` `--short` `--branch` `--show-stash` `--ahead-behind` `--porcelain` `--long` `--null` `--untracked-files` `--ignored` `--ignore-submodules` `--column` `--no-renames` `--find-renames` `--renames` |
+| `diff` | 80 | `--patch` `--no-patch` `--unified` `--function-context` `--raw` `--patch-with-raw` `--patch-with-stat` `--numstat` `--shortstat` `--dirstat` `--cumulative` `--dirstat-by-file` `--check` `--summary` `--name-only` `--name-status` `--stat` `--stat-width=` `--stat-name-width=` `--stat-graph-width=` `--stat-count=` `--compact-summary` `--binary` `--full-index` `--color` `--ws-error-highlight=` `--abbrev` `--src-prefix=` `--dst-prefix=` `--line-prefix=` `--no-prefix` `--default-prefix` `--inter-hunk-context=` `--output-indicator-new=` `--output-indicator-old=` `--output-indicator-context=` `--break-rewrites` `--find-renames` `--irreversible-delete` `--find-copies` `--find-copies-harder` `--no-renames` `--rename-empty` `--follow` `--minimal` `--ignore-all-space` `--ignore-space-change` `--ignore-space-at-eol` `--ignore-cr-at-eol` `--ignore-blank-lines` `--ignore-matching-lines=` `--indent-heuristic` `--patience` `--histogram` `--diff-algorithm=` `--anchored=` `--word-diff` `--word-diff-regex=` `--color-words` `--color-moved` `--color-moved-ws=` `--relative` `--text` `--exit-code` `--quiet` `--ext-diff` `--textconv` `--ignore-submodules` `--submodule` `--ita-invisible-in-index` `--ita-visible-in-index` `--pickaxe-all` `--pickaxe-regex` `--rotate-to=` `--skip-to=` `--find-object=` `--diff-filter=` `--max-depth=` `--output=` `--patch` |
+| `grep` | 43 | `--cached` `--no-index` `--untracked` `--exclude-standard` `--recurse-submodules` `--invert-match` `--ignore-case` `--word-regexp` `--text` `--textconv` `--recursive` `--max-depth=` `--extended-regexp` `--basic-regexp` `--fixed-strings` `--perl-regexp` `--line-number` `--column` `--full-name` `--files-with-matches` `--name-only` `--files-without-match` `--null` `--only-matching` `--count` `--color` `--break` `--heading` `--context=` `--before-context=` `--after-context=` `--threads=` `--show-function` `--function-context` `--and` `--or` `--not` `--quiet` `--all-match` `--open-files-in-pager` `--ext-grep` `--max-count=` `--index` |
+| `blame` | 19 | `--incremental` `--root` `--show-stats` `--progress` `--score-debug` `--show-name` `--show-number` `--porcelain` `--line-porcelain` `--show-email` `--diff-algorithm=` `--ignore-rev=` `--ignore-revs-file=` `--color-lines` `--color-by-age` `--minimal` `--contents=` `--abbrev` `--no-incremental` |
+| `ls-files` | 26 | `--cached` `--deleted` `--modified` `--others` `--ignored` `--stage` `--killed` `--directory` `--eol` `--empty-directory` `--unmerged` `--resolve-undo` `--exclude=` `--exclude-from=` `--exclude-per-directory=` `--exclude-standard` `--full-name` `--recurse-submodules` `--error-unmatch` `--with-tree=` `--abbrev` `--debug` `--deduplicate` `--sparse` `--format=` `--no-cached` |
+| `ls-remote` | 13 | `--quiet` `--upload-pack=` `--exec=` `--tags` `--branches` `--heads` `--refs` `--get-url` `--sort=` `--exit-code` `--symref` `--server-option=` `--no-quiet` |
+| `describe` | 15 | `--contains` `--debug` `--all` `--tags` `--long` `--first-parent` `--abbrev` `--exact-match` `--candidates=` `--match=` `--exclude=` `--always` `--dirty` `--broken` `--no-contains` |
+| `cat-file` | 15 | `--allow-unknown-type` `--use-mailmap` `--mailmap` `--batch` `--batch-check` `--batch-command` `--batch-all-objects` `--buffer` `--follow-symlinks` `--unordered` `--textconv` `--filters` `--path=` `--filter=` `--no-allow-unknown-type` |
+| `symbolic-ref` | 5 | `--quiet` `--delete` `--short` `--recurse` `--no-quiet` |
+| `fsck` | 15 | `--verbose` `--unreachable` `--dangling` `--tags` `--root` `--cache` `--reflogs` `--full` `--connectivity-only` `--strict` `--lost-found` `--progress` `--name-objects` `--references` `--no-verbose` |
+| `help` | 16 | `--all` `--external-commands` `--aliases` `--exclude-guides` `--man` `--web` `--info` `--verbose` `--guides` `--user-interfaces` `--developer-interfaces` `--config` `--config-for-completion` `--config-sections-for-completion` `--aliases-for-completion` `--no-external-commands` |
+| `clean` | 6 | `--quiet` `--dry-run` `--force` `--interactive` `--exclude=` `--no-quiet` |
+| `gc` | 12 | `--quiet` `--prune` `--cruft` `--max-cruft-size=` `--aggressive` `--auto` `--detach` `--force` `--keep-largest-pack` `--expire-to=` `--skip-foreground-tasks` `--no-quiet` |
+| `prune` | 6 | `--dry-run` `--verbose` `--progress` `--expire=` `--exclude-promisor-objects` `--no-dry-run` |
+| `log` | 10 | `--quiet` `--source` `--use-mailmap` `--i-still-use-this` `--mailmap` `--clear-decorations` `--decorate-refs=` `--decorate-refs-exclude=` `--decorate` `--no-quiet` |
+
+Subcommands whose first operand selects a table of its own, as their completion prints it:
+
+| Subcommand | Operands |
+|---|---|
+| `stash` | apply clear drop pop branch list show store create push export import save |
+| `remote` | --verbose add rename rm remove set-head set-branches get-url set-url show prune update --no-verbose |
+| `config` | list get set unset rename-section remove-section edit |
+| `worktree` | add prune list lock unlock move remove repair |
+| `reflog` | show list exists write delete drop expire |
+
+The entries 054 reads as not Low, with where git defines them:
+
+| Option | Where | Why it is not Low |
+|---|---|---|
+| `push --receive-pack`, `--exec` | `builtin/push.c:583-584` | names the program run on the receiving side, which for a local path is this machine |
+| `push --mirror`, `-d`/`--delete`, `--prune` | `builtin/push.c:567-569`, `:588` | delete or overwrite refs on the remote (today's findings) |
+| `push --no-verify` | `builtin/push.c:590` | skips the pre-push hook (D10) |
+| `fetch --upload-pack` | `builtin/fetch.c:2506` | names a program |
+| `fetch -p`/`--prune`, `-P`/`--prune-tags` | `builtin/fetch.c:2519-2521` | deletes local refs (round 6 finding 9) |
+| `fetch -u`/`--update-head-ok`, `--refmap`, `--stdin` | `builtin/fetch.c:2532`, `:2564`, `:2581` | moves the checked-out branch; refspecs not on the line |
+| `grep -O`/`--open-files-in-pager` | `builtin/grep.c:1019-1028` | an optional value naming the program to run (`PARSE_OPT_OPTARG`), else the pager |
+| `--output=<file>` (diff options) | `diff.c:6282`; `Documentation/diff-options.adoc:138` | writes a file (observed, R4) |
+| `--ext-diff`, `--textconv` | `diff.c:6231-6233`; `diff-options.adoc:822-833` | run programs named in configuration |
+| `rm -n`, `clean -n` | `builtin/rm.c:252`, `builtin/clean.c:938` | `OPT__DRY_RUN`: the final value of the toggle decides (FR-018) |
+| `reset --hard`, `--merge`, `--keep` | `builtin/reset.c:354-366` | modes that can overwrite the work tree |
+| `stash -a`/`--all` | `builtin/stash.c:1861` | moves ignored files into the stash |
+
+## R9 Refspecs
+
+`refspec.c:29-30`: a leading `+` sets `force`. `:45-48`: the lone `:` is the matching refspec.
+`:122`: for push, an empty source "means delete". `Documentation/git-push.adoc:109-111`: "If `<src>`
+is empty, it deletes the `<dst>` ref from the remote repository. For example, `git push origin :dev`
+will delete the `dev` branch." `:104-108`: negative refspecs (`^…`) must be patterns. `:112`:
+`tag <tag>` expands to `refs/tags/<tag>:refs/tags/<tag>`.
+
+## R10 A name git does not have built in
+
+`git.c:836-909` `run_argv`: a builtin runs at once (`handle_builtin`, `:862-863`), except that a
+**deprecated** builtin (`whatchanged`, `pack-redundant`, `git.c:621`, `:679`) may be replaced by an
+alias first (`:848-851`). Any other name runs `git-<name>` from the exec path or `PATH`
+(`execv_dashed_external`, `:787`, `:899`), and failing that an alias from configuration
+(`handle_alias`, `:368`, `:906`), which may be a shell command when it begins with `!`. So an
+unknown subcommand runs something Tervin cannot read, and a known builtin always runs itself.
+
+## R11 The corpus, and the baseline
+
+`no_line_is_rated_below_the_reading_at_c1a352a` (`classify.rs`) builds its corpus from every string
+literal in `classify.rs`, `explain.rs`, `policy.rs`, `blast.rs` and `tests/program_rules.rs`, plus
+20,000 lines from a fixed-seed generator (`generated_line`: one to three segments, each from 7
+prefixes, 12 wrappers, 24 programs of which three are `git`, 10 git option groups, 16 git
+subcommands and 0 to 4 of 52 arguments, sometimes wrapped in `bash -c`, `$(…)`, `(…)` or `eval`).
+
+Run on 2026-11-16 at `9645c00` with rustc 1.100.0 (`cargo test -p rules-engine --lib
+no_line_is_rated_below_the_reading_at_c1a352a -- --nocapture`), it printed: **"22122 lines (2122
+from the tests); the old reading raised 79; 16634 allow rules that cover their line now"**, and
+passed. It prints nothing per line or per program; the per-line baseline needs T005.
+
+Estimated, not measured: about 429 string literals in those five files contain `git ` (a count of
+literals, some of which are not command lines); in the generated part, a line carries a git
+segment with probability 1 − (⅞ + (⅞)² + (⅞)³)/3 ≈ 0.23, about 4,600 lines.
+
+## R12 What was not checked
+
+- The hand-parsed revision options of `revision.c` were not listed (T003).
+- No git other than 2.54.0 was run. Apple's build was assumed to match the tag's option tables; the
+  capture in T003 records what the binary says, which is the stronger evidence.
+- The approval cost on real agent work was not measured (D17).
+- `ext::` and `fd::` transports were not run; `GIT_ALLOW_PROTOCOL` is cited from documentation only.
+- Whether Claude Code keeps exported variables from one Bash call to the next was not checked;
+  D12 is argued from a pane's shell, where they do persist.
