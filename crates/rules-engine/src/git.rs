@@ -658,14 +658,15 @@ pub(crate) fn line_beside_git(segments: &[Segment]) -> Result<(), &'static str> 
 }
 
 fn may_stand_beside_git(seg: &Segment) -> bool {
-    let mut seg = seg.clone();
+    // Copied only where a wrapper is looked through, which few segments have.
+    let mut seg = std::borrow::Cow::Borrowed(seg);
     let mut depth = 0;
     while let Some(inner) = behind_a_builtin_wrapper(&seg) {
         depth += 1;
         if depth > 8 {
             return false;
         }
-        seg = inner;
+        seg = std::borrow::Cow::Owned(inner);
     }
     if seg.unparsed {
         return false;
@@ -852,6 +853,10 @@ pub(crate) fn sets_shell_state(seg: &Segment) -> bool {
 /// An assignment whose name holds `[`: bash's `BASH_CMDS[git]=…` and `BASH_ALIASES[g]=…`,
 /// zsh's `commands[git]=…`, and an ordinary array element (FR-035's third list).
 fn assigns_through_a_subscript(seg: &Segment) -> bool {
+    // Every such name holds `[`, and most segments hold none, so most are not split again.
+    if !seg.raw.contains('[') {
+        return false;
+    }
     let Ok(words) = shell_words::split(&seg.raw) else {
         return false;
     };
