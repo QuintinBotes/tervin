@@ -991,11 +991,14 @@ impl Normalizer {
 
         // Anything else non-zero is a hook that did not work. The session is now
         // running differently than configured, and nothing else would say so.
+        //
+        // Whose it was is not said. A failure echoes no command line, and a Tervin hook the
+        // runtime killed for its timeout leaves no stderr, so this run can be Tervin's.
         if exit_code != 0 || outcome != "success" {
             let raw = self.stash_raw(value);
             out.push(
                 self.event(
-                    format!("Your `{name}` hook failed (exit {exit_code})"),
+                    format!("A `{name}` hook failed (exit {exit_code})"),
                     EventPayload::DiagnosticDetected {
                         diagnostic_id: DiagnosticId::new(),
                         severity: Severity::Warning,
@@ -3716,18 +3719,69 @@ mod tests {
 
     #[test]
     fn a_timed_out_tervin_hook_is_never_called_your_hook() {
+        // Every line of the recording, in order, and every sentence it produces. The
+        // `cancelled` run carries no command line and no stderr, so nothing in it says whose
+        // hook it was, and its diagnostic is kept (D9) in words that name no owner.
         let mut n = normalizer();
         let events: Vec<TervinEvent> = timed_out_recording("tervin")
             .iter()
             .flat_map(|line| n.ingest(line))
             .collect();
-        let (_, authority, reason) = denial(&events).expect("a block is a refusal");
-        assert_eq!(authority, DecisionAuthority::ProviderNative);
+        let said: Vec<(&str, String, Option<String>)> = events
+            .iter()
+            .map(|e| {
+                let text = match &e.payload {
+                    EventPayload::DiagnosticDetected { message, .. } => Some(message.clone()),
+                    EventPayload::PermissionDenied { reason, .. } => reason.clone(),
+                    EventPayload::ThreadCompleted { result, .. } => result.clone(),
+                    _ => None,
+                };
+                (e.kind(), e.summary.clone(), text)
+            })
+            .collect();
         assert_eq!(
-            reason,
-            "Claude Code blocked UserPromptSubmit: Tervin's hook timed out, and onFailure is \
-             \"block\"."
+            said,
+            [
+                (
+                    "diagnostic.detected",
+                    "A `UserPromptSubmit` hook failed (exit 1)".to_string(),
+                    Some("`UserPromptSubmit` exited 1 with no explanation.".to_string()),
+                ),
+                (
+                    "thread.started",
+                    "Session started · claude-opus-5-5".to_string(),
+                    None
+                ),
+                ("thread.state", "Understanding".to_string(), None),
+                (
+                    "permission.denied",
+                    "UserPromptSubmit blocked: a hook timed out".to_string(),
+                    Some(
+                        "Claude Code blocked UserPromptSubmit: Tervin's hook timed out, and \
+                         onFailure is \"block\"."
+                            .to_string()
+                    ),
+                ),
+                ("cost.updated", "Usage updated".to_string(), None),
+                (
+                    "thread.completed",
+                    "Completed".to_string(),
+                    Some(
+                        "UserPromptSubmit operation blocked by hook:\n[/bin/bash -c sleep 8 \
+                         --tervin-hook /run/h.sock]: timed out; blocking because onFailure is \
+                         \"block\""
+                            .to_string()
+                    ),
+                ),
+            ]
         );
+        // And nowhere else in any payload either.
+        for event in &events {
+            let whole = serde_json::to_string(event).unwrap().to_lowercase();
+            assert!(!whole.contains("your"), "{whole}");
+        }
+        let (_, authority, _) = denial(&events).expect("a block is a refusal");
+        assert_eq!(authority, DecisionAuthority::ProviderNative);
     }
 
     #[test]
