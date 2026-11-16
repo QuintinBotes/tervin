@@ -1055,7 +1055,9 @@ or `HOME`, and the line rated is `git push origin`. Read, not observed; it preda
 | `tervin ctl send-text` without `--submit` | fills; every control character, `\r` and `\n` among them, is refused (`ctl.rs` `send_text`, `fill`) | the person's Return |
 | AppleScript | no `do script` or `write text`; `run workflow` opens `steprunner`'s consent surface (`macos.rs` `scripting`) | consented to |
 | Tervin's MCP server | two tools, `tervin_recent_runs` and `tervin_verify_ledger`, both reads (`mcp_server.rs`) | writes nothing to a pane |
-| `tervin ctl send-text --submit` | see below | **not covered** |
+| `tervin ctl send-text --submit` | see below | **not covered**; D39 after round 5 |
+| the PTY daemon's socket (added after round 5, finding 3) | a same-user process connects, exchanges protocol version 5, enumerates panes and sends an input frame; the server hands `Message::Input` to `registry.write` with neither Rules nor consent consulted, External control on or off (`terminal-core` `daemon/server.rs`, `daemon/protocol.rs`'s same-user authority) | **not covered**; D39 |
+| another tmux client on a control-mode pane (added after round 5, finding 3) | Tervin shares a `tmux -CC` pane with tmux's other clients (`SECURITY.md`), and any of them can `send-keys` into it | **not covered**; D39 |
 
 **`tervin ctl send-text --submit`, a finding for the owner.** With Settings › Bridge › External
 control on (it ships off, `SECURITY.md` "Driving Tervin from outside it"), any process running as
@@ -1067,7 +1069,10 @@ written to the pane with its return. Nobody is asked. So with that switch on, an
 pane can be neither the person's nor consented to, and D37's third bullet does not hold for that
 pane. Neither D12 nor FR-035 reaches `export XDG_CONFIG_HOME=…` or `export HOME=…` on a line of its
 own (`export FOO=1` was Low at `9645c00`, R21), and git reads its configuration through both
-(spec.md FR-010). Read, not observed.
+(spec.md FR-010). Read, not observed. **After round 5** this is D39's, with the two routes round 5
+added above: the coordinating session narrowed the pane claim to lines Tervin rates, holds that
+switching External control on is the owner's grant to such processes, and took the finding off the
+owner's list. R23 records today's classifier on the lines an agent would use to reach each route.
 
 ## R23 What revision 8 rests on (D38, D39)
 
@@ -1098,3 +1103,32 @@ and `other`'s reflog kept the old commit as `other@{1}`. So under that configura
 `git fetch origin` replaces local branches with the remote's, which is the example FR-027 now gives
 in place of the mirror push D38 took off the Low surface. A bare repository, which keeps no reflog
 by default, was not run.
+
+**Today's classifier on the routes D39 names (spec.md FR-037; tasks.md T032).** Through a scratch
+binary linking `rules-engine` from this branch, whose `crates/` tree is `9645c00`'s (`git rev-parse
+HEAD:crates` and `9645c00:crates` are both `eaf293e`), with `classify(line, "/tmp")` and, beside it,
+`RulesEngine::evaluate` with `default_rules()` under `ActionContext::external`:
+
+| Line | Level | Policy |
+|---|---|---|
+| `tmux send-keys -t 0 'export FOO=1' Enter`, `tmux send-keys -t %1 'git push origin' C-m`, `tmux send -t 0 'git push origin' Enter`, `tmux send-keys -t 0 -l 'export FOO=1'`, `tmux send-keys x Enter`, `tmux -L work send-keys -t 0 x Enter`, `tmux -S /tmp/tmux-501/default send-keys -t 0 x Enter`, `tmux send-k -t 0 x Enter`, `tmux list-panes \; send-keys -t 0 x Enter`, `tmux source-file /tmp/cmds.tmux`, `tmux paste-buffer -t 0`, `tmux run-shell 'echo x'`, `tmux list-panes` | Low | allow |
+| the same `send-keys` through `/opt/homebrew/bin/tmux`, `env tmux`, `command tmux` and `bash -c '…'` | Low | allow |
+| `tervin ctl send-text --pane 1 --submit 'export FOO=1'`, `… --submit export`, `tervin ctl send-text --submit --pane 1 'git push origin'`, `tervin ctl send-text --pane 1 'export FOO=1'`, `tervin ctl open-tab /tmp`, `/Applications/Tervin.app/Contents/MacOS/tervin ctl send-text --pane 1 --submit x`, `tervin ctl list-panes`, `tervin ctl read-block b1` | Low | allow |
+| `nc -U /tmp/tervin/daemon.sock`, `nc -Uv …`, `printf x \| nc -U …`, `nc -U … < frame.bin`, `ncat -U …`, `ncat --unixsock …`, `nc localhost 8080` | Low | allow |
+| `socat - UNIX-CONNECT:…`, `socat UNIX-CONNECT:… -`, `socat - UNIX-CLIENT:…`, `socat - GOPEN:…` | Low | allow |
+| `osascript script.scpt` | Low | allow |
+| `osascript -e 'tell application "System Events" to keystroke "x"'`, `osascript -e '… do script "x"'`, `osascript -l JavaScript -e 'x'` | High, `execution.unread`, "Runs inline `osascript` code, which Tervin does not read." | ask |
+| `python3 -c` connecting an `AF_UNIX` socket and sending, `node -e 'require("net").connect(…)…'`, `perl -e 'use IO::Socket::UNIX; …'`, `ruby -e 'require "socket"; UNIXSocket.new(…)…'`, and `python3 -c 'print(1)'`, `node -e '1'`, `perl -e '1'`, `python -c 'import socket'` | High, `execution.unread`, "Runs inline `<program>` code, which Tervin does not read." | ask |
+| `python3 send.py`, `node send.js`, `npm test`, `make` | Low | allow |
+| `screen -S s -X stuff x` | Low | allow |
+| `export XDG_CONFIG_HOME=/tmp/x`, `export HOME=/tmp/x`, `export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror GIT_CONFIG_VALUE_0=true` | Low | allow |
+
+So every `tmux`, `tervin ctl`, `nc -U`, `ncat -U`, `socat` and `osascript <file>` line was Low, and
+054's other changes to lines with no git (D12's variables, FR-035's builtins) reach none of them, so
+each is a P2 against D39 that revision 8 closes by specifying FR-037. The inline-code lines asked
+already, whatever the code says, and stay asking. The lines whose code is not on the line were Low,
+which is why D39's honesty rests on the lines that name a route and not on what a program does
+(spec.md FR-036). `screen -X stuff` writes into a GNU screen window, which reaches a pane's shell
+only where the person runs screen inside the pane; it is not one of D39's routes and is listed as
+unsettled rather than added. The last row is what a line through one of the routes would carry;
+D12 makes the third ask in 054, and the first two are #166's.

@@ -103,10 +103,15 @@ protects.
     no push is Low, with or without a refspec, `HEAD` included, because a push changes refs on a
     remote Tervin cannot read; it supersedes D33 and D35, and making a push Low through evidence of
     the remote's refs is not this specification (T006, T007, T008, T010, T013).
-  - **Put to the owner by revision 7, not decided:** `tervin ctl send-text --submit`, which with
-    External control on runs a Low line in a pane with nobody asked, and ACP `terminal/create`'s
-    `env`, which no classified line shows (spec.md FR-036; research R22; review-gate.md
-    "Unsettled").
+    D39 the pane claim is narrowed to lines Tervin rates: earlier lines in a persistent pane are the
+    person's own, were consented to, or were written by a same-user process outside Tervin's gate
+    (the PTY daemon's socket, another tmux client on a control-mode pane, `tervin ctl send-text
+    --submit` with External control on), which no promise covers; switching External control on is
+    the owner's grant to such processes, which answers revision 7's `ctl` finding; an agent's line
+    that names such a route asks (spec.md FR-036, FR-037; T017, T032, T033).
+  - **Put to the owner by revision 7, and still the owner's:** ACP `terminal/create`'s `env`, which
+    no classified line shows (spec.md FR-036; research R22; issue #200; review-gate.md
+    "Unsettled"). Revision 7's other route, `tervin ctl send-text --submit`, is D39's.
   - **Confirmed 2026-11-16 by the coordinating session, after round 2** (not by the owner
     directly): D19's three readings. Configuration and what it runs are the owner's, as hooks are,
     which makes outcomes 1 to 3 conditional on configuration (FR-027's wording says so, T017);
@@ -707,6 +712,48 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
     `GIT_CONFIG_COUNT=1`; without `set -x`, neither; under `/bin/zsh -f -c`, only after
     `setopt promptsubst`. The premise for `-x` asking; it fails when a shell stops doing this.
 
+### Lines that write into a pane (D39)
+
+T032 was added after round 5 with D39; the earlier IDs are unchanged. **Before it was written,
+today's classifier was run on every row** (research R23): every `tmux`, `tervin ctl`, `nc -U`,
+`ncat -U`, `socat` and `osascript <file>` row was Low at `9645c00`, and only the inline-code rows
+asked. Each Low row is a P2 against D39 that revision 8 closes by specifying FR-037 (review-gate.md
+"Round 5 findings and answers").
+
+- [ ] T032 [P] [REVIEW] [US1] In `classify.rs`'s tests, each failing first:
+  - `a_line_that_sends_into_a_terminal_session_asks` (spec.md FR-037, D39): each at High with
+    "Tervin did not read what this command sends into a terminal session." and
+    `covers_everything_that_runs` false, on a line of its own and again followed by `; git status`:
+    `tmux send-keys -t 0 'export FOO=1' Enter`, `tmux send-keys -t %1 x C-m`,
+    `tmux send -t 0 x Enter`, `tmux send-keys -t 0 -l x`, `tmux -L work send-keys -t 0 x Enter`,
+    `tmux -S /tmp/s send-keys -t 0 x Enter`, `tmux send-k -t 0 x Enter`,
+    `tmux list-panes \; send-keys -t 0 x Enter`, `tmux source-file /tmp/cmds.tmux`,
+    `tmux paste-buffer -t 0`, `tmux run-shell 'echo x'`, `tmux ls`,
+    `/opt/homebrew/bin/tmux send-keys -t 0 x Enter`, `env tmux send-keys -t 0 x Enter`,
+    `command tmux send-keys -t 0 x Enter`, `bash -c 'tmux send-keys -t 0 x Enter'`;
+    `tervin ctl send-text --pane 1 --submit 'export FOO=1'`,
+    `tervin ctl send-text --submit --pane 1 x`, `tervin ctl send-text --pane 1 x`,
+    `tervin ctl open-tab /tmp`, `tervin ctl frobnicate`,
+    `/Applications/Tervin.app/Contents/MacOS/tervin ctl send-text --pane 1 --submit x`;
+    `nc -U /tmp/d.sock`, `nc -Uv /tmp/d.sock`, `printf x | nc -U /tmp/d.sock`,
+    `nc -U /tmp/d.sock < frame.bin`, `ncat -U /tmp/d.sock`, `ncat --unixsock /tmp/d.sock`;
+    `socat - UNIX-CONNECT:/tmp/d.sock`, `socat UNIX-CONNECT:/tmp/c.sock -`,
+    `socat - UNIX-CLIENT:/tmp/c.sock`, `socat - GOPEN:/tmp/c.sock`; `osascript script.scpt`,
+    `osascript -e 'tell application "System Events" to keystroke "x"'`. The test's comment names
+    D39 and research R23, where each but the last was observed Low at `9645c00`.
+  - `inline_code_aimed_at_a_socket_still_asks` (FR-037; R23): `python3 -c` with code that connects
+    an `AF_UNIX` socket to `/tmp/d.sock` and sends, `node -e` with
+    `require("net").connect("/tmp/c.sock")`, `perl -e` with `IO::Socket::UNIX`, `python -c`,
+    `ruby -e` with `UNIXSocket`: each asks at High, as `execution.unread` does today. These pass
+    now; they are written first so that a later change that reads such code cannot make one Low
+    without failing.
+  - `reading_verbs_and_tcp_keep_their_level` (FR-037): `tervin ctl list-panes`,
+    `tervin ctl read-block b1`, `tervin ctl list-threads`, `tervin ctl disclosure`,
+    `nc localhost 8080` and `nc -z localhost 5432` keep the level they have at `9645c00` (Low).
+  - `every_ctl_read_verb_is_one_the_cli_defines`: `CTL_READS` equals the verbs `cli.rs` documents
+    as reads, read from `tervin-app`'s source as text so the rules engine keeps no dependency on
+    it; a verb added to `ctl` and to neither list fails.
+
 ### Where a line runs (D37)
 
 T031 was added after revision 6 with D37; the earlier IDs are unchanged. It changes no verdict: it
@@ -762,6 +809,9 @@ rather than seen failing first.
   FR-035, D36; plan.md Design 2). After T012, whose `SHELL_WORDS` and check site it shares. T029
   passes. The entries from revision 6's reading of D36, confirmed after revision 6, are built with
   the rest.
+- [ ] T033 [REVIEW] `git::sends_into_a_session` and `CTL_READS`, each entry with its one-line
+  reason, and the check in `expand` on every line beside D12's and FR-035's (spec.md FR-037, D39;
+  plan.md Design 2). After T030, whose check site it shares. T032 passes.
 - [ ] T013 [REVIEW] `crates/rules-engine/src/git.rs`: the tables (FR-004, FR-019, FR-020) with a
   one-line reason on every entry, and `read` (plan.md, Design 3). T007, T008 and T009's table test
   pass on the module alone.
@@ -830,7 +880,10 @@ rather than seen failing first.
   D35's argument false), and the sentence saying Tervin asks before every push. The sentences
   that rest on D37 name each runtime as T031 left it, checked only under the record its test
   passed with and "not yet checked" otherwise; the pane sentence is not committed until the owner
-  has answered the `tervin ctl send-text --submit` finding (spec.md FR-027, FR-036). Find where the
+  has read it, as the rest is: it follows D39 now that the coordinating session has answered the
+  `tervin ctl send-text --submit` finding, names the three routes, and separates the access a
+  program has as the person's account from the consent Tervin asks per command (spec.md FR-027,
+  FR-036). Find where the
   interface shows a git line's Low verdict (candidates seen: `ContextInspector.tsx`,
   `ThreadPanel.tsx`), name it here, and add the one sentence stating the exclusions there, in the
   owner's wording; if no surface shows a Low verdict for a git line, say so
@@ -873,7 +926,8 @@ rather than seen failing first.
 ## Dependencies
 
 T001 and T002 first. T003 to T006 before Phase 3; T005 before any change to the reading. Phase 3
-(T007 to T010, T022 to T024, T029) before Phase 4. T011 and T012 before T013's wiring; T012 before
-T030; T013 before T014 and T025; T025 before T027; T026 after T013 and before T016; T030 before
-T016; T014 before T015 and T016. T016 before T019 and T021. T028 before T020. T031 before T017,
-whose wording it decides; T031's Claude Code row is T027's and is done with it.
+(T007 to T010, T022 to T024, T029, T032) before Phase 4. T011 and T012 before T013's wiring; T012
+before T030; T030 before T033; T013 before T014 and T025; T025 before T027; T026 after T013 and
+before T016; T030 and T033 before T016; T014 before T015 and T016. T016 before T019 and T021. T028
+before T020. T031 before T017, whose wording it decides; T031's Claude Code row is T027's and is
+done with it.

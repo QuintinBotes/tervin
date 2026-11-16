@@ -80,7 +80,10 @@ observations and FR-027's wording; Risks say what it leaves to the owner.
 [review-gate.md](review-gate.md) "Round 5 findings and answers"). The coordinating session decided
 D38: no push is Low (spec.md FR-014). What that changes here: `PUSH` has no Low entry and no Low
 operand shape, and its operand rule reads refspecs only for the deletion and force findings
-(Design 3); the tests that assert a push Low move (below); Risks say what it costs.
+(Design 3); the tests that assert a push Low move (below); Risks say what it costs. It also decided
+D39: the pane claim is narrowed to lines Tervin rates (spec.md FR-036), and an agent's line that
+names a route into a pane outside the gate asks (FR-037), which is a third check in `expand` beside
+D12's and D36's (Design 2).
 
 ## Technical Context
 
@@ -238,6 +241,22 @@ builtins that sets state; `every_state_builtin_is_a_builtin_of_zsh_or_bash` hold
 already; the check runs there too, so the builtin's own segment carries its reason. Its entries
 from revision 6's reading of D36, which the coordinating session confirmed after revision 6, are
 built with the rest.
+
+D39 (spec.md FR-037) is a third check in the same place, on every line:
+
+```rust
+pub(crate) fn sends_into_a_session(seg: &Segment) -> bool;   // FR-037's five routes
+```
+
+It holds for a segment whose program, by its basename after `expand` has looked through wrappers,
+is `tmux` or `socat` (every form), `osascript` (every form), `tervin` whose first operand is `ctl`
+and whose verb is not in `CTL_READS` (`list-panes`, `read-block`, `list-threads`, `read-thread`,
+`read-plan`, `list-runs`, `disclosure`, from `cli.rs`), or `nc`, `ncat` or `netcat` with `-U`,
+`--unixsock` or a short-option word holding `U`. Such a segment pushes one `unread` with "Tervin did
+not read what this command sends into a terminal session.". `expand` already reads a `-c` text as a
+line of its own, so `bash -c 'tmux send-keys …'` reaches it. Inline code (`python3 -c`, `node -e`,
+`perl -e`) is untouched: it is `execution.unread` today, and T032 holds that it stays so. The check
+names programs, as D12's names variables; it reads nothing the program does.
 
 ### 3. The reader (`git.rs`)
 
@@ -545,6 +564,7 @@ its comment says why.
 | any test asserting Low for a git line holding a word that is not plain (FR-005), a builtin beside git (FR-009), `git cherry-pick --continue`, `git revert --continue`, a fetch refspec with a destination, a `git config` write, or an option off a D25 table (T004 lists them) | those lines | Low | High (FR-005, FR-009, round 2 findings 3 and 4, D25, D26) |
 | any test asserting Low for a line with no git that runs a command FR-035 names (none in `crates/rules-engine/src` on 2026-11-16, searched; T004 lists any elsewhere) | those lines | Low | High (D36) |
 | `a_command_the_classifier_cannot_describe_gets_no_sentence` (`explain.rs`) | `git push origin :main`, `git branch -d old-work` | None | their finding's reason |
+| any test asserting Low for a line FR-037 names (none in `crates/rules-engine/src` on 2026-11-16, searched for `tmux`, `tervin ctl`, `nc`, `socat` and `osascript`; T004 lists any elsewhere) | those lines | Low | High (D39) |
 | same, and the test beside it that lists the same lines | `git push` | None | D38's not-read reason |
 | `git_s_own_options_do_not_hide_the_subcommand_or_a_force` | `git push -u origin main` | Low | High (D38) |
 | `configuration_given_to_a_git_command_that_can_overwrite_or_discard_is_asked_about`, `a_literal_discard_or_forced_branch_deletion_asks_at_its_short_form_s_level` | `git push origin main` | Low | High (D38) |
@@ -610,12 +630,15 @@ that assert a git line's level are found and listed by T004 before anything chan
   named so, and is a question for its own adapter rather than a change to the tables. Two routes
   outside D37 are the owner's and are not worked around here: `tervin ctl send-text --submit`,
   which with External control on runs a Low line in a pane with nobody asked, and ACP
-  `terminal/create`'s `env`, which no classified line shows (research R22). T017 holds FR-027's pane
-  sentence until the owner answers the first.
-- **FR-035 asks on lines that run no git.** It is the one change in 054, beside D12, to how such a
-  line is rated, and `set -a; npm test` and `set -x; npm test` are among what newly asks, while
-  `set -euo pipefail; npm test` stays Low. T016's reviewed list
-  shows every corpus line it moves, and the fatigue table names the common ones.
+  `terminal/create`'s `env`, which no classified line shows (research R22). After round 5 the first
+  is D39's, beside the PTY daemon's socket and tmux's other clients: the pane claim is narrowed to
+  lines Tervin rates, FR-037 makes an agent's line that names such a route ask, and FR-027 says so;
+  the second stays the owner's, as issue #200.
+- **FR-035 and FR-037 ask on lines that run no git.** With D12 they are the changes 054 makes to
+  how such a line is rated. `set -a; npm test` and `set -x; npm test` are among what FR-035 newly
+  asks, while `set -euo pipefail; npm test` stays Low; `tmux ls` is the everyday line FR-037 costs.
+  T016's reviewed list shows every corpus line either moves, and the fatigue table names the
+  common ones.
 - **D38 costs every push.** Round 5 showed `HEAD` alone reaching a remote-tracking ref through a
   weak match on a ref git wrote locally, and a tag through a symbolic ref the remote wrote
   (FR-014; reproduced, R23), so no push is Low: `git push` with an upstream asks, and so does
