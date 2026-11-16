@@ -44,6 +44,8 @@ pub struct MuseNormalizer {
     kinds: HashMap<String, String>,
     /// Agent messages already streamed, so their completion is not shown twice.
     streamed: HashSet<String>,
+    /// Items of a kind this cannot read, already kept as unclassified.
+    unread: HashSet<String>,
     /// What each approval asked for, by id, for a resolution that names only the id.
     approvals: HashMap<String, String>,
     raws: Vec<(String, String)>,
@@ -64,6 +66,7 @@ impl MuseNormalizer {
             project,
             kinds: HashMap::new(),
             streamed: HashSet::new(),
+            unread: HashSet::new(),
             approvals: HashMap::new(),
             raws: Vec::new(),
             raw_seq: 0,
@@ -341,11 +344,13 @@ impl MuseNormalizer {
                 }
             }
             "userShell" => Vec::new(),
-            // Kept whole on its completion, which re-sends the item entire; its start and
-            // updates say nothing the completion does not. A subagent lands here too:
-            // `subagent.progress` carries counts MSP does not report, and its `usage`
-            // is the child's and never the Thread's.
-            _ if completed => vec![self.unclassified(kind, message)],
+            // Kept whole when it is first received, so an item whose completion never
+            // comes is still kept, and once, so it is one unclassified item and not one
+            // per message. A later revision of a kept item is therefore not kept: no
+            // event carries a body without counting as another unclassified item. A
+            // subagent lands here too: `subagent.progress` carries counts MSP does not
+            // report, and its `usage` is the child's and never the Thread's.
+            _ if self.unread.insert(id.to_string()) => vec![self.unclassified(kind, message)],
             _ => Vec::new(),
         }
     }
@@ -594,7 +599,7 @@ mod tests {
     fn an_unmapped_kind_method_or_notification_is_runtime_unclassified_with_raw() {
         let mut n = normalizer();
         let events = replay(&mut n);
-        // The three `reminderChild` items the echo turn sent, each once, on completion.
+        // The three `reminderChild` items the echo turn sent, each once, when it started.
         let unclassified: Vec<&TervinEvent> = events
             .iter()
             .filter(|e| matches!(e.payload, EventPayload::RuntimeUnclassified { .. }))

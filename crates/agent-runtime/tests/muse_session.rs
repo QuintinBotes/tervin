@@ -102,6 +102,9 @@ def run_steps():
                 cond.wait_for(lambda: count(step["wait"]) >= step.get("count", 1), timeout=20)
         elif "sleep" in step:
             time.sleep(step["sleep"])
+        elif "exit" in step:
+            # The host gone mid-turn: stdout closes with nothing after the last line sent.
+            os._exit(step["exit"])
     log({"steps": "done"})
 
 started = False
@@ -994,6 +997,53 @@ async fn a_crashed_or_incomplete_last_turn_is_drawn_as_its_ending_and_never_as_c
         );
         session.session.shutdown_and_wait().await.unwrap();
     }
+}
+
+// ------------------------------------------------------------------ items
+
+#[tokio::test]
+async fn an_unknown_item_is_kept_when_it_starts_and_its_completion_is_not_a_second_row() {
+    // Code review round 1, P2 5: `i-1` starts and the host is gone before it completes.
+    // `i-2` before it starts and completes, which must stay one row.
+    let item = |method: &str, id: &str, body: &str| {
+        json!({"send": {"jsonrpc": "2.0", "method": method,
+            "params": {"item": {"itemId": id, "kind": "futureKind", "payload": body}}}})
+    };
+    let steps = json!([
+        // The launch's last call, so the exit below does not end the launch itself.
+        {"wait": "skill/list"},
+        {"sleep": 0.2},
+        item("item/started", "i-2", "first-of-two"),
+        item("item/completed", "i-2", "first-of-two"),
+        item("item/started", "i-1", "unread-body"),
+        {"exit": 0},
+    ]);
+    let (_peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let raws = session.session.take_raw_stream().unwrap();
+    let unread = |e: &TervinEvent| matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type == "muse/futureKind");
+    let seen = std::cell::Cell::new(0);
+    let events = events_until(&mut session, |e| {
+        seen.set(seen.get() + usize::from(unread(e)));
+        seen.get() == 2
+    })
+    .await;
+    let mut raws = raws;
+    let bodies: std::collections::HashMap<String, String> =
+        std::iter::from_fn(|| raws.try_recv().ok()).collect();
+    let kept: Vec<Value> = events
+        .iter()
+        .filter(|e| unread(e))
+        .map(|e| serde_json::from_str(&bodies[&e.raw.as_ref().unwrap().pointer]).unwrap())
+        .collect();
+    assert_eq!(kept[0]["method"], "item/started", "{kept:?}");
+    assert_eq!(kept[0]["params"]["item"]["itemId"], "i-2");
+    assert_eq!(
+        kept[1]["params"]["item"],
+        json!({"itemId": "i-1", "kind": "futureKind", "payload": "unread-body"}),
+        "the second row is `i-1`'s start, not `i-2`'s completion"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
 }
 
 // ------------------------------------------------------------------ what Muse loaded
