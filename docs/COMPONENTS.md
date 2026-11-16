@@ -136,7 +136,7 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 
 | File | What it draws | Held by |
 |---|---|---|
-| `PaneHeader.tsx` | every pane's first line: directory, branch where git answered, the agent's state, split and close; the focused pane in a split carries a 2px line and says "focused" | `terminal/historycolumn.dom.test.tsx`, the terminal surface tests |
+| `PaneHeader.tsx` | every pane's first line: directory, branch where git answered, the agent's state, split and close; the focused pane in a split carries a 2px line and says "focused". A zoomed pane carries a worded badge in the broadcast badge's pill, "Zoomed · 2 hidden", and "· 1 waiting" in the attention text colour when a hidden pane wants you (`zoom`). A press on an empty stretch of the header, held past the 4px threshold, carries the pane (`onDragStart`); a press on a button, an input, the name or the directory does not (spec 051) | `terminal/historycolumn.dom.test.tsx`, the terminal surface tests, `app.zoom.dom.test.tsx`, `app.panedrag.dom.test.tsx` |
 | `PageHeader.tsx` | the 56px header a surface opens with, its name at 16px in 600 and its actions | the surface tests |
 | `Agents.tsx` | the Agents surface's three groups, Waiting on you, Running and Finished, and the pinned panel beside the Terminal | `surfaces/agents/`, `pinned.dom.test.tsx` |
 | `Board.tsx` | the four columns and their cards; the drag is pointer events, never HTML5 drag and drop | `surfaces/board/board.dom.test.tsx` |

@@ -14,9 +14,10 @@ Each finding of rounds 2 and 3 is answered below, and the claims are amended.
 **Built since:** T036 (broadcast membership) and T039 (the reader and both routes), each after
 its GO; and, ahead of the rest of T041, the shared normaliser round 2 found unsound, because it
 is not a protected area and it fixes every local snapshot too. T038's tests now run against
-T039's cores. T040's tests stay skipped until T041. **T041 is not built**, and waits on round 4
-(T059, `docs/superpowers/plans/2026-11-16-051-review-brief-round4.txt`), which reviews its
-design as amended after round 3, alone. T042 runs after T041 and #190. T043 stays blocked on Q7.
+T039's cores. Rounds 4 to 6 reviewed T041's design alone, and round 6 said GO. **T041 is built
+(2026-11-16)**, after the merge that brought #192 (`writeToPane` refusing every control
+character, issue #190), with T040's tests unskipped; **T042 ran in the real window** and passed
+(tasks.md). T043 stays blocked on Q7.
 
 Requested as `CLAUDE.md` requires for a change to the IPC command surface in `tervin-app`: a
 read-only Codex review (`codex exec --sandbox read-only`), given this file, `spec.md`,

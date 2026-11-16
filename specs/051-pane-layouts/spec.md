@@ -2,7 +2,7 @@
 
 **Feature Branch**: `051-pane-layouts`
 **Created**: 2026-11-15 (written against `57ee73c` on `spec-051-pane-layouts`, made from `redesign-shadcn`)
-**Status**: Draft. Nothing built. Owner decisions Q1 to Q8 each have a default the tasks build if no answer comes.
+**Status**: Built, 2026-11-16, except T008 (no spawn-error path to build on), T043 (`tervin ctl split`, blocked on Q7) and what tasks.md lists as not observed. Owner decisions Q1 and Q4 are answered; Q2, Q3, Q5, Q6, Q7 and Q8 are not, and their defaults stand. The Context below is the tree at `57ee73c`, before this spec.
 **Input**: Owner, 2026-11-15: "On the terminal we need to create parity and improve on what is out there for the most popular terminal apps in terms of splitting the screen and adding new terminal and terminal layouts."
 
 Companion documents: [research.md](research.md) holds what each competitor does, with a primary source for every cell; [plan.md](plan.md), [tasks.md](tasks.md) and [review-gate.md](review-gate.md).
