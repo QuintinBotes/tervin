@@ -677,20 +677,21 @@ revisions 4 to 6 put theirs:
   can run git. Without this reading D39's "an agent cannot reach those routes with a Low line"
   holds only for lines that name a route, which is what FR-037 and the spec now claim.
 
+**Answered by the coordinating session, 2026-11-16, before round 6.**
+
+- (h) and (i) are confirmed as read. For (i), D39's claim is the narrow one: no Low line that names
+  a route reaches a pane. A Low line that starts a program whose code is not on the line (`npm
+  test`, `make`, `python3 send.py`) can do whatever that program does, a pane included, and this
+  promise does not cover it. FR-027 must say so in those words. Whether such lines should stay Low
+  is the general classifier's question (#166), not 054's.
+- zsh's `printf -v`, `print -v` and `getopts` join FR-035 as P3 implementation rows, beside round 5's
+  `read`. bash 4's `BASH_CMDS[…]` and `BASH_ALIASES[…]` assignments ask by the same rule (an
+  assignment whose name contains `[`). T029 carries them. This only adds asks.
+- GNU `screen` joins FR-037 in every form, for (h)'s reason; T032 carries it.
+
 **Unsettled after revision 8, and who owns each.** None is a round 5 finding left open, and each
 either decides no row, rests on state D34, D37 or D39 places outside what is claimed, or is work the
 tasks already hold, so none is a P1 or P2 under round 6's rule.
-
-- *(h) and (i) above* (the coordinating session): readings of D39, each in its direction.
-- *zsh's `printf -v`, `print -v` and `getopts` into special parameters* (the coordinating session;
-  P3): observed setting an option or defining a function, the same shape as round 5's `read`, and
-  Low at `9645c00` (R23); not added to FR-035, whose list is the coordinating session's. bash 4 and
-  later name the command hash and aliases as `BASH_CMDS[…]` and `BASH_ALIASES[…]`; bash 3.2.57 has
-  neither, and an assignment to them was not run.
-- *GNU screen's `-X stuff`* (the coordinating session; P3): it writes into a screen window, which
-  reaches a pane's shell where the person runs screen inside the pane, as `tmux send-keys` reaches
-  one running tmux; Low at `9645c00` (R23), and not among D39's named routes, so FR-037 does not
-  list it.
 
 - *ACP `terminal/create`'s `env`* (the owner; a finding, not decided; issue #200): the `env` list an
   ACP agent passes is applied to the command it asks for, and is on no line Tervin classifies,
