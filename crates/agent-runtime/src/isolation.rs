@@ -1349,20 +1349,20 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::File::open(dir)?.sync_all()
 }
 
-/// Write `record` whole at `path`, in a directory only its owner can enter, and sync
-/// the directory, because `write_private` syncs the file and not the rename.
+/// Write `record` whole at `path`, in a directory only its owner can enter, with the
+/// directory synced. Neither the records directory nor the record's own name is followed
+/// when it is a link: what the record names decides what a release refuses, so it is never
+/// written into a file Tervin did not make.
 pub fn write_record(path: &Path, record: &ContainerRecord) -> Result<(), String> {
     let text = toml::to_string(record).map_err(|e| format!("could not compose: {e}"))?;
     let dir = path.parent().unwrap_or(Path::new("."));
-    tervin_core::paths::create_private_dir(dir)
-        .and_then(|()| tervin_core::paths::write_private(path, text))
-        .and_then(|()| sync_dir(dir))
-        .map_err(|e| {
-            format!(
-                "the container record {} could not be written: {e}",
-                path.display()
-            )
-        })
+    // The records directory's parent is the configuration directory, the trusted base.
+    tervin_core::paths::write_private_within(dir.parent().unwrap_or(dir), path, text).map_err(|e| {
+        format!(
+            "the container record {} could not be written: {e}",
+            path.display()
+        )
+    })
 }
 
 /// Read one record, refusing one larger than [`RECORD_LIMIT`] or whose Task id differs
@@ -1370,7 +1370,7 @@ pub fn write_record(path: &Path, record: &ContainerRecord) -> Result<(), String>
 pub fn read_record(path: &Path) -> Result<ContainerRecord, String> {
     use std::io::Read;
     let mut text = String::new();
-    std::fs::File::open(path)
+    tervin_core::paths::open_not_following(path)
         .and_then(|file| file.take(RECORD_LIMIT + 1).read_to_string(&mut text))
         .map_err(|e| format!("it could not be read: {e}"))?;
     if text.len() as u64 > RECORD_LIMIT {
@@ -1425,6 +1425,13 @@ pub enum RecordEntry {
 /// `Err`, which quarantines every claimed Task. A `write_private` temporary file is not
 /// a record: the launch spawns nothing until the rename has returned.
 pub fn read_records(dir: &Path) -> Result<Vec<RecordEntry>, String> {
+    // A linked records directory is listed nowhere: its files are not ones Tervin wrote.
+    if std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return Err(format!(
+            "{} is a symbolic link, and Tervin does not follow one to its records",
+            dir.display()
+        ));
+    }
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -2787,6 +2794,56 @@ mod tests {
             .any(|e| matches!(e, RecordEntry::Stray { path } if path.ends_with("notes.txt"))));
         std::fs::set_permissions(at("task_closed"), std::fs::Permissions::from_mode(0o600))
             .unwrap();
+    }
+
+    #[test]
+    fn a_record_is_neither_written_nor_read_through_a_link() {
+        // Wave 1 code review, round 1, finding 3, for the records: `config` stands for
+        // `config_dir()`, and `owner` for a directory of someone's own outside it.
+        let dir = tempfile::tempdir().unwrap();
+        let (config, owner) = (dir.path().join("config"), dir.path().join("owner"));
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::create_dir_all(&owner).unwrap();
+        let theirs = toml::to_string(&record_for("task_1")).unwrap();
+        std::fs::write(owner.join("kept.toml"), &theirs).unwrap();
+
+        // The records directory is a link.
+        let linked = config.join("containers");
+        std::os::unix::fs::symlink(&owner, &linked).unwrap();
+        let refused = write_record(
+            &record_path(&linked, "task_1", "thr_1"),
+            &record_for("task_1"),
+        )
+        .expect_err("a record was written through a linked directory");
+        assert!(refused.contains("symbolic link"), "{refused}");
+        assert!(
+            read_records(&linked).is_err(),
+            "a linked directory was listed"
+        );
+        std::fs::remove_file(&linked).unwrap();
+
+        // A record's own name is a link to a valid record elsewhere.
+        let records = config.join("containers");
+        std::fs::create_dir(&records).unwrap();
+        let at = record_path(&records, "task_1", "thr_1");
+        std::os::unix::fs::symlink(owner.join("kept.toml"), &at).unwrap();
+        let refused = write_record(&at, &record_for("task_1"))
+            .expect_err("a record was written through a link");
+        assert!(refused.contains("symbolic link"), "{refused}");
+        assert!(
+            read_record(&at).is_err(),
+            "the link's target was read as a record"
+        );
+        assert!(matches!(
+            read_records(&records).unwrap().as_slice(),
+            [RecordEntry::Unreadable { task, .. }] if task == "task_1"
+        ));
+
+        assert_eq!(
+            std::fs::read_to_string(owner.join("kept.toml")).unwrap(),
+            theirs
+        );
+        assert_eq!(std::fs::read_dir(&owner).unwrap().count(), 1);
     }
 
     #[tokio::test]

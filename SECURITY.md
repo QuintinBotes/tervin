@@ -634,6 +634,10 @@ or else the highest of the Task's, the saved default and Container proposed by a
 at save and at every preview, and a changed file is not used. The image is pinned by the id docker
 printed when it was chosen, and a tag that names another image since refuses the launch. Tervin
 never builds or pulls an image. A defaults file that cannot be read is never read as no defaults.
+Neither it nor a container record under `config_dir()/containers` is followed when it is a
+symbolic link, and neither is that directory: the write is refused and the read says the file
+cannot be used, so a link cannot send Tervin's write into a file it did not create
+(`paths::write_private_within`, `paths::open_not_following`).
 
 ### What the final sweep found
 

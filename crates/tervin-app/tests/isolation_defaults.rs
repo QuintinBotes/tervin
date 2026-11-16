@@ -455,6 +455,57 @@ fn two_saves_in_one_process_keep_both_projects_and_never_leave_a_partial_file() 
 }
 
 #[test]
+fn a_defaults_file_that_is_a_link_is_neither_read_nor_written_through() {
+    if !git_available() {
+        return;
+    }
+    // The wave 1 code review's input: `isolation.toml` is a link to the owner's own
+    // `notes.toml`, which holds valid TOML, and then the save from finding 1.
+    let f = Fixture::new();
+    let owner = f.root().join("owner");
+    std::fs::create_dir(&owner).unwrap();
+    let notes = owner.join("notes.toml");
+    let theirs = format!(
+        "[{:?}]\ndefault_tier = \"gvisor\"\n",
+        f.repo().display().to_string()
+    );
+    std::fs::write(&notes, &theirs).unwrap();
+    std::fs::create_dir_all(f.defaults_file().parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&notes, f.defaults_file()).unwrap();
+
+    let saved = f.saved();
+    let Saved::Unusable { reason, .. } = &saved else {
+        panic!("the link's target was read as this project's defaults: {saved:?}");
+    };
+    assert!(reason.contains("symbolic link"), "{reason}");
+
+    let refused = save_defaults(
+        &f.defaults_file(),
+        &f.repo(),
+        &IsolationDefaultsDraft {
+            default_tier: Isolation::Container,
+            image: None,
+            image_source: None,
+            extra_mounts: Vec::new(),
+            consented_digest: None,
+        },
+        &ready_probe(),
+    )
+    .expect_err("the save was written through the link");
+    assert_eq!(refused.code, "defaults_unsaved");
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), theirs);
+    assert!(std::fs::symlink_metadata(f.defaults_file())
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(
+        std::fs::read_dir(&owner).unwrap().count(),
+        1,
+        "something was left beside the link's target"
+    );
+}
+
+#[test]
 fn the_project_is_the_canonical_root_whatever_spelling_reached_it() {
     if !git_available() {
         return;

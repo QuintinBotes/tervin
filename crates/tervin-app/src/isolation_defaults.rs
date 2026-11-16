@@ -88,8 +88,10 @@ const HEADER: &str =
 /// process write the same file.
 static SAVE: parking_lot::Mutex<()> = parking_lot::const_mutex(());
 
+/// The file whole. A link at `path` is refused, never read: its target's TOML is not
+/// something Tervin wrote, so it is unusable rather than this project's defaults.
 fn whole(path: &Path) -> Result<Option<toml::Table>, String> {
-    match std::fs::read_to_string(path) {
+    match tervin_core::paths::open_not_following(path).and_then(std::io::read_to_string) {
         Ok(text) => text
             .parse::<toml::Table>()
             .map(Some)
@@ -134,10 +136,9 @@ pub fn save(path: &Path, root: &Path, defaults: &ProjectIsolation) -> Result<(),
     let value = toml::Value::try_from(defaults).map_err(|e| e.to_string())?;
     table.insert(crate::work::project_key(root), value);
     let text = toml::to_string(&table).map_err(|e| e.to_string())?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    tervin_core::paths::write_private(path, format!("{HEADER}{text}"))
+    // Within its own directory, so a link at the name is refused and never written through.
+    let dir = path.parent().unwrap_or(Path::new("."));
+    tervin_core::paths::write_private_within(dir, path, format!("{HEADER}{text}"))
         .map_err(|e| format!("{} could not be written: {e}", path.display()))
 }
 

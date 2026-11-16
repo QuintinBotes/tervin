@@ -916,7 +916,10 @@ A project's saved defaults (the tier, the image pinned by the id docker printed 
 chosen, and extra mounts) live in `config_dir()/isolation.toml`, read and written by
 `tervin-app/src/isolation_defaults.rs`, and not in the board, so no other build sharing the board
 is made to refuse it. A file that cannot be read is never read as no defaults: with no tier
-chosen in the launch modal the preview refuses and names the file. The store keeps what Settings
+chosen in the launch modal the preview refuses and names the file. It and the container records
+are written by `paths::write_private_within` and read by `paths::open_not_following`, which
+refuse a symbolic link at the file or at a directory between the configuration directory and
+it, where `paths::write_private` keeps a dotfile link on purpose. The store keeps what Settings
 chose; the precedence is the preview's: the modal's choice, otherwise the highest of the Task's
 tier, the saved default and what a `.tervin/Dockerfile` the person consented to proposes, so a
 file that arrived with `git clone` can raise the tier and never lower it. `isolation_probe` is
