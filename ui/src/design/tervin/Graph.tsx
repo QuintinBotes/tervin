@@ -24,11 +24,21 @@
  * position something a reader can navigate by.
  */
 
-import type { KeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
+} from "react";
 
 import { cn } from "@/lib/utils";
 import {
+  fitTransform,
   layoutGraph,
+  type FitTransform,
   type GraphClusterInput,
   type GraphEdgeInput,
   type GraphNodeInput,
@@ -51,6 +61,14 @@ export interface GraphProps {
    * draws nodes and edges, and what a person does to it is the view's.
    */
   preview?: boolean;
+  /**
+   * A new value returns the picture to the fit (spec 010 T021). Reset is the view's control,
+   * and the view, the playhead and Live are the view's too, so a key is all it hands down:
+   * nothing else here can move when it is pressed.
+   */
+  resetKey?: number;
+  /** Told the scale drawn, as a whole percent, whenever it changes: Reset says what it leaves. */
+  onZoom?: (percent: number) => void;
 }
 
 /**
@@ -72,6 +90,33 @@ const STATE_ROOM = 16;
 
 const STATE_WORD = { running: "Running", waiting: "Waiting" } as const;
 
+/**
+ * One wheel step out and in, and how far from the fit the zoom may go (spec 010 FR-009, the
+ * design's own figures). 0.92 and 1.08 are near-reciprocal, so a step back undoes a step
+ * within a few hundredths; 35% is still a picture of the whole of a large fleet and 300% is a
+ * caption read across the room, and past either the wheel does nothing rather than more.
+ */
+const WHEEL_OUT = 0.92;
+const WHEEL_IN = 1.08;
+const ZOOM_MIN = 0.35;
+const ZOOM_MAX = 3;
+
+/** What the hand has done to the fit: a zoom on it and a pan in pixels, since `key`'s reset. */
+interface Hand {
+  key: number;
+  dk: number;
+  dx: number;
+  dy: number;
+}
+
+function placed(fit: FitTransform, hand: Hand): FitTransform {
+  return { k: fit.k * hand.dk, x: fit.x + hand.dx, y: fit.y + hand.dy };
+}
+
+function written({ x, y, k }: FitTransform): string {
+  return `translate(${x} ${y}) scale(${k})`;
+}
+
 export function Graph({
   view,
   nodes,
@@ -79,12 +124,88 @@ export function Graph({
   clusters,
   onNodeClick,
   preview = false,
+  resetKey = 0,
+  onZoom,
 }: GraphProps) {
   const laid = layoutGraph({ view, nodes, edges, clusters });
 
+  // The panel's size, measured, and measured again when it changes: a fit computed against
+  // a stale size is a picture off-centre. jsdom has no ResizeObserver outside the harness.
+  const panel = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!el) return;
+    const measure = () =>
+      setRoom((was) =>
+        was.width === el.clientWidth && was.height === el.clientHeight
+          ? was
+          : { width: el.clientWidth, height: el.clientHeight },
+      );
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const fit = fitTransform({ width: laid.width, height: laid.height + STATE_ROOM }, room, 0);
+  // A hand from before the last Reset is no hand at all: derived here rather than cleared in
+  // an effect, so the frame after a Reset is already the fit.
+  const [kept, setKept] = useState<Hand>({ key: resetKey, dk: 1, dx: 0, dy: 0 });
+  const hand = kept.key === resetKey ? kept : { key: resetKey, dk: 1, dx: 0, dy: 0 };
+  const at = placed(fit, hand);
+  const percent = Math.round(at.k * 100);
+  useEffect(() => onZoom?.(percent), [onZoom, percent]);
+
+  // A drag writes the transform through the ref on every move and React state once, at its
+  // end: state that changes per frame does not live in React.
+  const world = useRef<SVGGElement>(null);
+  const stopDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopDrag.current?.(), []);
+
+  const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const group = world.current;
+    if (event.button !== 0 || !group) return;
+    const svg = event.currentTarget;
+    const from = { x: event.clientX, y: event.clientY };
+    let now = hand;
+    svg.setAttribute("data-dragging", "");
+    const move = (next: PointerEvent) => {
+      now = { ...hand, dx: hand.dx + next.clientX - from.x, dy: hand.dy + next.clientY - from.y };
+      group.setAttribute("transform", written(placed(fit, now)));
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      svg.removeAttribute("data-dragging");
+      stopDrag.current = null;
+      setKept(now);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    stopDrag.current = end;
+  };
+
+  // One step per wheel event, about the middle of the panel so what was centred stays so.
+  const onWheel = (event: ReactWheelEvent<SVGSVGElement>) => {
+    const dk = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, hand.dk * (event.deltaY > 0 ? WHEEL_OUT : WHEEL_IN)));
+    const cx = room.width / 2;
+    const cy = room.height / 2;
+    const ratio = (fit.k * dk) / at.k;
+    setKept({
+      key: resetKey,
+      dk,
+      dx: cx - (cx - at.x) * ratio - fit.x,
+      dy: cy - (cy - at.y) * ratio - fit.y,
+    });
+  };
+
   return (
     <div data-slot="graph-panel" className="tv flex h-full min-h-0 flex-col">
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      <div ref={panel} className="relative min-h-0 flex-1 overflow-hidden">
         {laid.nodes.length === 0 ? (
           // The design's own words. Not an empty-state component: this is a panel inside a
           // dock rather than a surface, and there is no route out of it to offer.
@@ -97,8 +218,11 @@ export function Graph({
         ) : (
           <svg
             data-slot="graph-canvas"
-            className="block h-full w-full"
-            viewBox={`0 0 ${laid.width} ${laid.height + STATE_ROOM}`}
+            className={cn("block h-full w-full", !preview && "cursor-grab data-[dragging]:cursor-grabbing")}
+            // No viewBox: the picture is placed by the transform below, so the fit can stop at
+            // its ceiling rather than scaling one circle up to fill the panel. The preview is
+            // fitted and never moved by a hand.
+            {...(!preview && { onPointerDown, onWheel })}
             // `group` and not `img`. An image has presentational children, so every node
             // inside would have had its role and its name stripped and the whole picture
             // would have announced as one sentence with nothing to walk into. A group keeps
@@ -135,6 +259,7 @@ export function Graph({
                 <path className="fill-primary" d="M0 0 L10 5 L0 10 z" />
               </marker>
             </defs>
+            <g ref={world} data-slot="graph-world" transform={written(at)}>
             {laid.clusters.map((cluster) => (
               <g key={cluster.id}>
                 {/* Dashed rather than solid: a solid box is a container somebody can act on
@@ -262,6 +387,7 @@ export function Graph({
                 )}
               </g>
             ))}
+            </g>
           </svg>
         )}
       </div>

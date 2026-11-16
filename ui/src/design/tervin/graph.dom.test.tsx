@@ -16,10 +16,14 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import { Profiler } from "react";
 import { Graph, SVG_NODE_CEILING } from "./Graph";
 import type { GraphClusterInput, GraphEdgeInput, GraphNodeInput } from "./graph-layout";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const NODES: GraphNodeInput[] = [
   { id: "t1", tag: "CC", role: "Coder", caption: "Implement auth", state: "running", cluster: "s1" },
@@ -218,5 +222,86 @@ describe("the graph", () => {
     // that changed at the number would be a claim about performance nobody has measured;
     // what phase 5 needs is the figure the design chose to measure against.
     expect(SVG_NODE_CEILING).toBe(200);
+  });
+});
+
+/**
+ * Pan, wheel zoom and the fit (spec 010 T021). jsdom lays nothing out, so the panel's size is
+ * handed to it here and every claim is on the arithmetic and the `transform` written.
+ */
+describe("pan and zoom", () => {
+  function room(width: number, height: number) {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(height);
+  }
+  function placed(container: HTMLElement): { x: number; y: number; k: number } {
+    const written = container.querySelector('[data-slot="graph-world"]')!.getAttribute("transform")!;
+    const [, x, y, k] = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(written)!;
+    return { x: Number(x), y: Number(y), k: Number(k) };
+  }
+  const canvas = (container: HTMLElement) => container.querySelector<SVGSVGElement>('[data-slot="graph-canvas"]')!;
+
+  it("a_drag_writes_a_transform_on_the_canvas_and_renders_nothing", () => {
+    room(1200, 800);
+    let renders = 0;
+    const { container } = render(
+      <Profiler id="graph" onRender={() => void renders++}>
+        <Graph view="threads" nodes={NODES} edges={EDGES} clusters={CLUSTERS} onNodeClick={() => {}} />
+      </Profiler>,
+    );
+    const start = placed(container);
+    const settled = renders;
+
+    fireEvent.pointerDown(canvas(container), { clientX: 100, clientY: 100, pointerId: 1, button: 0 });
+    for (let step = 1; step <= 20; step++) {
+      fireEvent.pointerMove(window, { clientX: 100 + step * 5, clientY: 100 + step * 2, pointerId: 1 });
+    }
+    // Twenty moves, the picture followed every one, and React drew none of them.
+    expect(renders).toBe(settled);
+    expect(placed(container)).toEqual({ x: start.x + 100, y: start.y + 40, k: start.k });
+
+    // The gesture's end is written once, so the next render keeps what the hand left.
+    fireEvent.pointerUp(window, { clientX: 200, clientY: 140, pointerId: 1 });
+    expect(renders).toBe(settled + 1);
+    expect(placed(container)).toEqual({ x: start.x + 100, y: start.y + 40, k: start.k });
+  });
+
+  it("the_wheel_zooms_between_35_and_300_percent_and_stops_there", () => {
+    room(1200, 800);
+    const { container } = graph();
+    const fit = placed(container).k;
+    for (let i = 0; i < 60; i++) fireEvent.wheel(canvas(container), { deltaY: -100 });
+    expect(placed(container).k).toBeCloseTo(fit * 3);
+    for (let i = 0; i < 120; i++) fireEvent.wheel(canvas(container), { deltaY: 100 });
+    expect(placed(container).k).toBeCloseTo(fit * 0.35);
+  });
+
+  it("reset_returns_to_the_fit_and_leaves_the_view_the_playhead_and_live_alone", () => {
+    room(1200, 800);
+    const props = { view: "threads" as const, nodes: NODES, edges: EDGES, clusters: CLUSTERS, onNodeClick: () => {} };
+    const { container, rerender } = render(<Graph {...props} resetKey={0} />);
+    const fit = placed(container);
+    fireEvent.wheel(canvas(container), { deltaY: -100 });
+    fireEvent.pointerDown(canvas(container), { clientX: 10, clientY: 10, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 60, clientY: 30, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 60, clientY: 30, pointerId: 1 });
+    expect(placed(container)).not.toEqual(fit);
+
+    // Reset is a new key from the view, which owns the view, the playhead and Live; the
+    // graph is handed nothing else, so nothing else can move.
+    rerender(<Graph {...props} resetKey={1} />);
+    expect(placed(container)).toEqual(fit);
+  });
+
+  it("the_cursor_says_grab_and_grabbing", () => {
+    room(1200, 800);
+    const { container } = graph();
+    expect(canvas(container).getAttribute("class")).toContain("cursor-grab");
+    expect(canvas(container).hasAttribute("data-dragging")).toBe(false);
+    fireEvent.pointerDown(canvas(container), { clientX: 10, clientY: 10, pointerId: 1, button: 0 });
+    expect(canvas(container).hasAttribute("data-dragging")).toBe(true);
+    expect(canvas(container).getAttribute("class")).toContain("data-[dragging]:cursor-grabbing");
+    fireEvent.pointerUp(window, { clientX: 10, clientY: 10, pointerId: 1 });
+    expect(canvas(container).hasAttribute("data-dragging")).toBe(false);
   });
 });

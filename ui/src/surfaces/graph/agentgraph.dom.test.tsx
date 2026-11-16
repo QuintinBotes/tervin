@@ -23,7 +23,7 @@
  * surface applies the selector under. That is what the first group below is.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import type * as api from "../../lib/api";
 import { useWorkspace, type ThreadView } from "../../lib/store";
@@ -56,7 +56,10 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
 beforeEach(() => {
   useWorkspace.setState({ surface: "graph", threads: {}, activeThreadId: null });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("what the dock draws where the design draws edges", () => {
   it("says_no_handoffs_recorded_rather_than_leaving_the_space_between_nodes_blank", () => {
@@ -194,6 +197,27 @@ describe("the Agents view's head", () => {
     useWorkspace.setState({ threads: { thr_one: thread({ state: "completed" }) } });
     const done = render(<GraphSurface />);
     expect(done.container.querySelector('[data-slot="graph-head"] [data-slot="live-pill"]')).toBeNull();
+  });
+});
+
+describe("Reset", () => {
+  it("reset_says_the_zoom_it_will_leave", () => {
+    // Moved here from T018, which had no zoom to say.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    useWorkspace.setState({ threads: { thr_one: thread(), thr_two: thread({ id: "thr_two", title: "second" }) } });
+    const view = render(<GraphSurface />);
+    const reset = () => view.getByRole("button", { name: "Reset view" });
+    const zoom = () => {
+      const written = view.container.querySelector('[data-slot="graph-world"]')!.getAttribute("transform")!;
+      return Math.round(Number(/scale\(([-\d.]+)\)/.exec(written)![1]) * 100);
+    };
+    expect(reset().getAttribute("title")).toBe(`Reset view, from ${zoom()}%`);
+
+    fireEvent.wheel(view.container.querySelector('[data-slot="graph-canvas"]')!, { deltaY: -100 });
+    expect(reset().getAttribute("title")).toBe(`Reset view, from ${zoom()}%`);
+    fireEvent.click(reset());
+    expect(reset().getAttribute("title")).toBe(`Reset view, from ${zoom()}%`);
   });
 });
 

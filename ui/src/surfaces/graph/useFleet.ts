@@ -97,6 +97,11 @@ export function useFleet() {
   const [live, setLive] = useState(true);
   const [position, setPosition] = useState(1);
   const [playing, setPlaying] = useState(false);
+  // Reset is a new key for the canvas and nothing else (spec 010 T021): it used to put the
+  // view, the playhead and Live back too, which are three choices the reader made.
+  const [resetKey, setResetKey] = useState(0);
+  // The scale the canvas last drew, so Reset can say what it will leave.
+  const [zoom, setZoom] = useState<number | null>(null);
   const [speed, setSpeed] = useState<TimelineSpeed>(1);
 
   /**
@@ -264,11 +269,10 @@ export function useFleet() {
     activity: rows.some((thread) => inFlight(thread.state)),
     onLive: () => setLive(true),
     resetLabel: t("graph.reset"),
-    onResetView: () => {
-      setView("threads");
-      setPosition(1);
-      setLive(true);
-    },
+    resetTitle: zoom === null ? t("graph.reset") : t("graph.reset.from", { zoom }),
+    resetKey,
+    onZoom: setZoom,
+    onResetView: () => setResetKey((key) => key + 1),
     events,
     ticks,
     stamp,

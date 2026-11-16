@@ -43,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("what the preview draws", () => {
@@ -116,5 +117,27 @@ describe("what the preview draws", () => {
       keymapFor({}, []).keysFor("thread.new"),
     ]);
     expect(view.container.querySelector('[data-slot="graph-canvas"]')).toBeNull();
+  });
+});
+
+describe("what the preview does not do", () => {
+  it("the_preview_neither_pans_nor_zooms_and_fits_one_node_under_the_ceiling", () => {
+    // jsdom lays nothing out, so the column is given a size: wide enough that an unclamped
+    // fit would blow one circle up to fill it, which is the defect the ceiling closes.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(360);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    const view = render(<Dock visible />);
+    const world = () => view.container.querySelector('[data-slot="graph-world"]')!.getAttribute("transform");
+    const before = world();
+    expect(before).toContain("scale(1.35)");
+
+    const canvas = view.container.querySelector('[data-slot="graph-canvas"]')!;
+    fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 90, clientY: 50, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 90, clientY: 50, pointerId: 1 });
+    fireEvent.wheel(canvas, { deltaY: -100 });
+    expect(world()).toBe(before);
+    expect(canvas.getAttribute("class")).not.toContain("cursor-grab");
   });
 });

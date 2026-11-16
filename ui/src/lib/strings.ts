@@ -2335,6 +2335,7 @@ export const STRINGS = {
   "graph.view.roles": "Roles",
   "graph.view.roles.tip": "One circle per Thread, named by the role it was launched as",
   "graph.reset": "Reset view",
+  "graph.reset.from": "Reset view, from {zoom}%",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

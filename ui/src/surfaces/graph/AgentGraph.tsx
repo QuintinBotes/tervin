@@ -59,7 +59,7 @@ export function AgentGraph({ fleet }: { fleet: ReturnType<typeof useFleet> }) {
           size="icon-xs"
           className="ml-auto"
           aria-label={fleet.resetLabel}
-          title={fleet.resetLabel}
+          title={fleet.resetTitle}
           onClick={fleet.onResetView}
         >
           <RotateCcw aria-hidden />
@@ -72,6 +72,8 @@ export function AgentGraph({ fleet }: { fleet: ReturnType<typeof useFleet> }) {
         edges={fleet.edges}
         clusters={fleet.clusters}
         onNodeClick={fleet.onNodeClick}
+        resetKey={fleet.resetKey}
+        onZoom={fleet.onZoom}
       />
 
       {/* Where the design draws edges. Said out loud rather than left as blank space
