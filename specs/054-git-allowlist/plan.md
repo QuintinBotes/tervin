@@ -85,6 +85,15 @@ D39: the pane claim is narrowed to lines Tervin rates (spec.md FR-036), and an a
 names a route into a pane outside the gate asks (FR-037), which is a third check in `expand` beside
 D12's and D36's (Design 2).
 
+**Revision 9, after review round 6** (NO-GO on three P2 findings, answered in
+[review-gate.md](review-gate.md) "Round 6 findings and answers"). The coordinating session decided
+D40: FR-037 is a rule over the line's text, not a parser of each program's options, because round 6
+found two ncat lines the option reading left Low (`ncat --unix`, a prefix of `--unixsock` that
+ncat's option parser accepts, and `ncat --sh-exec 'tmux send-keys …'`). What that changes here: revision 8's per-segment
+`sends_into_a_session` is not built; one function reads the line's text for seven names, `tervin`
+then `ctl`, the daemon socket's name and the run directory (Design 2); the tests move with it
+(below). T007's D34 row moves to a Low git command that is not a push (round 6 finding 3).
+
 ## Technical Context
 
 **Language/Version**: Rust 1.82 MSRV, verified on rustc 1.100.0 on this machine.
@@ -244,21 +253,41 @@ already; the check runs there too, so the builtin's own segment carries its reas
 from revision 6's reading of D36, which the coordinating session confirmed after revision 6, are
 built with the rest.
 
-D39 (spec.md FR-037) is a third check in the same place, on every line:
+D39 and D40 (spec.md FR-037) are a third check, made once per line over its text rather than per
+segment:
 
 ```rust
-pub(crate) fn sends_into_a_session(seg: &Segment) -> bool;   // FR-037's five routes
+pub(crate) fn names_a_route(text: &str, segments: &[Segment]) -> bool;   // FR-037, D40
+const ROUTE_NAMES: [&str; 7];   // tmux, screen, socat, osascript, nc, ncat, netcat
+const CTL_READS: [&str; 7];     // list-panes … disclosure, from cli.rs
+const DAEMON_SOCKET: &str = "daemon.sock";   // daemon.rs SOCKET_NAME
 ```
 
-It holds for a segment whose program, by its basename after `expand` has looked through wrappers,
-is `tmux` or `socat` (every form), `osascript` (every form), `tervin` whose first operand is `ctl`
-and whose verb is not in `CTL_READS` (`list-panes`, `read-block`, `list-threads`, `read-thread`,
-`read-plan`, `list-runs`, `disclosure`, from `cli.rs`), or `nc`, `ncat` or `netcat` with `-U`,
-`--unixsock` or a short-option word holding `U`. Such a segment pushes one `unread` with "Tervin did
-not read what this command sends into a terminal session.". `expand` already reads a `-c` text as a
-line of its own, so `bash -c 'tmux send-keys …'` reaches it. Inline code (`python3 -c`, `node -e`,
-`perl -e`) is untouched: it is `execution.unread` today, and T032 holds that it stays so. The check
-names programs, as D12's names variables; it reads nothing the program does.
+`expand` takes the line's text beside its segments (each of its callers, `assess`, `expand_line`
+and `inspect`'s pipeline reasons, holds it, so policy's covering check sees the same answer) and
+calls `names_a_route` once, after the segments are expanded; when it holds, one `unread` with "This line names a way into a terminal
+session, and Tervin did not read whether it uses it.". It reads the text twice, as typed and with
+every `'`, `"` and `\` removed, each lowercased in ASCII, and in each looks for:
+
+- a `ROUTE_NAMES` entry whose neighbours do not continue a word (ASCII letters, digits, `_`, `-`,
+  `.`, and `/` after the name), or that ends a word beginning with `-` and one or more letters or
+  `-` (an attached option value, `-Stmux`);
+- the whole word `ctl` after a whole word `tervin`. Each expanded segment whose program is `tervin`,
+  whose first operand is `ctl` and whose verb is in `CTL_READS` accounts for one such occurrence, and
+  the check holds when the text has more occurrences than such segments, so a second
+  `tervin … ctl` on the line, or one in a text `expand` does not read (`watch '…'`), still asks;
+- a word holding `DAEMON_SOCKET`, the consecutive components `tervin` and `run`, or a component
+  `tervin-` and sixteen hexadecimal digits (`paths::runtime_dir` and `paths::socket_dir_for`'s
+  fallback).
+
+It reads no program's options and follows no wrapper: what a wrapper, a `-c` text, `find -exec`,
+`xargs` or `watch` holds is in the text already. The text is the line as typed, before
+`message_bodies` (Design 10) rewrites a recognised commit message, so a message body that names a
+route asks; relief for those bodies is reading (k) in review-gate.md, not built. Each constant
+carries a one-line reason naming its route. Revision 8's per-segment `sends_into_a_session` is not
+built. Inline code (`python3 -c`, `node -e`, `perl -e`) is untouched: it is `execution.unread` today,
+and T032 holds that it stays so. The check names words, as D12's names variables; it reads nothing a
+program does, and a line with no named word on it is outside FR-037's claim (reading (i)).
 
 ### 3. The reader (`git.rs`)
 
@@ -566,7 +595,7 @@ its comment says why.
 | any test asserting Low for a git line holding a word that is not plain (FR-005), a builtin beside git (FR-009), `git cherry-pick --continue`, `git revert --continue`, a fetch refspec with a destination, a `git config` write, or an option off a D25 table (T004 lists them) | those lines | Low | High (FR-005, FR-009, round 2 findings 3 and 4, D25, D26) |
 | any test asserting Low for a line with no git that runs a command FR-035 names (none in `crates/rules-engine/src` on 2026-11-16, searched; T004 lists any elsewhere) | those lines | Low | High (D36) |
 | `a_command_the_classifier_cannot_describe_gets_no_sentence` (`explain.rs`) | `git push origin :main`, `git branch -d old-work` | None | their finding's reason |
-| any test asserting Low for a line FR-037 names (none in `crates/rules-engine/src` on 2026-11-16, searched for `tmux`, `tervin ctl`, `nc`, `socat` and `osascript`; T004 lists any elsewhere) | those lines | Low | High (D39) |
+| any test asserting Low for a line whose text FR-037 matches, a line that only mentions a name included (none in `crates/rules-engine/src` on 2026-11-16, searched case-insensitively for the seven names as whole words, `tervin ctl`, `daemon.sock` and `tervin/run`: the only hit is `osascript` in the `INTERPRETERS` table, which is code; T004 lists any elsewhere) | those lines | Low | High (D39, D40) |
 | same, and the test beside it that lists the same lines | `git push` | None | D38's not-read reason |
 | `git_s_own_options_do_not_hide_the_subcommand_or_a_force` | `git push -u origin main` | Low | High (D38) |
 | `configuration_given_to_a_git_command_that_can_overwrite_or_discard_is_asked_about`, `a_literal_discard_or_forced_branch_deletion_asks_at_its_short_form_s_level` | `git push origin main` | Low | High (D38) |
@@ -638,7 +667,15 @@ that assert a git line's level are found and listed by T004 before anything chan
   the second stays the owner's, as issue #200.
 - **FR-035 and FR-037 ask on lines that run no git.** With D12 they are the changes 054 makes to
   how such a line is rated. `set -a; npm test` and `set -x; npm test` are among what FR-035 newly
-  asks, while `set -euo pipefail; npm test` stays Low; `tmux ls` is the everyday line FR-037 costs.
+  asks, while `set -euo pipefail; npm test` stays Low; `tmux ls` is the everyday line FR-037 costs,
+  and since D40 so is any line that only mentions one of its names, a commit message about the
+  screen, `git log --grep tmux` or `brew install tmux` among them.
+- **A route reached with no named word on the line.** D40 reads the text and nothing a program
+  does, so a line that reaches a pane through a program's own code, code handed to an interpreter
+  on its input, or a name the shell or a program assembles from other text is outside FR-037's
+  claim (reading (i)). That is the claim's boundary, stated in spec.md FR-037 and "Not claimed",
+  and the programs that run a text `expand` does not read (`watch`, `script`, `flock`, `su -c`,
+  `parallel`, `ssh`) stay #166's.
   T016's reviewed list shows every corpus line either moves, and the fatigue table names the
   common ones.
 - **D38 costs every push.** Round 5 showed `HEAD` alone reaching a remote-tracking ref through a

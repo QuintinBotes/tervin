@@ -54,6 +54,12 @@ runs a command, and which routes put a line into a pane's shell. Nothing in R22 
 the branch `HEAD` names, which defeats R21's conclusion about `HEAD`; the conclusion is corrected
 where it stands, and R23 holds what revision 8 reproduced and observed for D38 and D39.
 
+**After round 6.** Round 6 found two ncat lines that revision 8's reading of each program's options
+left Low, read from ncat's source rather than run; the coordinating session decided D40, which reads
+the line's text instead (spec.md FR-037). R24 holds what revision 9 observed for it: today's
+classifier on round 6's lines and on the rows T032 adds, and what the shells do with a command name
+that is split by quotes or written in another case.
+
 ## R1 What the tree does with git today
 
 | Thing | Where | What it does |
@@ -1145,3 +1151,50 @@ Found while checking, and not assigned: zsh's `printf -v 'options[globsubst]' on
 `getopts a 'functions[git]'` Low. They are the same shape as `read` into a special parameter and are
 listed as unsettled (review-gate.md) rather than added, because FR-035's list is the coordinating
 session's.
+
+## R24 What revision 9 rests on (D40)
+
+Run on 2026-11-16 on macOS with `/bin/zsh -f` 5.9, `/bin/bash` 3.2.57 and `/bin/sh`, in a directory
+under the session's scratchpad, and through a scratch binary linking `rules-engine` from this branch,
+whose `crates/` tree is still `9645c00`'s (`git rev-parse HEAD:crates` and `9645c00:crates` are
+both `eaf293e`), calling `classify(line, "/tmp")`. The probe is not committed; each line is written
+out below. Neither `tmux` nor `ncat` nor `socat` is installed on this machine, so no line was run
+against a pane: what is observed is the classifier's level and what the shells do with a command's
+name.
+
+**Today's classifier on round 6's two lines and on the rows T032 adds (spec.md FR-037; tasks.md
+T032).** Every line below was Low, with no reason and no rule:
+
+| Lines | Level |
+|---|---|
+| round 6 finding 1, `ncat --unix '/Users/alice/Library/Application Support/tervin/run/daemon.sock' < frames.bin`, and the same through `env ncat …`, `bash -c "ncat …"`, `find . -name frames.bin -exec ncat … \;`, `echo '…/daemon.sock' \| xargs ncat --unix` and `watch -n 1 "ncat …"` | Low |
+| round 6 finding 2, `ncat --sh-exec 'tmux send-keys -t %1 echo Space reached Enter' 127.0.0.1 8080`, and the same through `env`, `bash -c "…"`, `find . -maxdepth 0 -exec … \;`, `echo 127.0.0.1 \| xargs ncat --sh-exec '…'` and `watch -n 1 "…"`; `ncat --exec '/opt/homebrew/bin/tmux send-keys -t %1 x Enter' 127.0.0.1 8080` | Low |
+| `screen -S s -X stuff x`, `screen -x`, `/usr/bin/SCREEN -S s -X stuff x` | Low |
+| `TMUX send-keys -t 0 x Enter`, `t''mux send-keys -t 0 x Enter`, `tm\ux send-keys -t 0 x Enter`, `NC -U /tmp/d.sock`, `env -Stmux`, `env '-Stmux send-keys -t 0 x Enter'` | Low |
+| `watch 'tmux send-keys -t 0 x Enter'`, `watch 't""mux send-keys -t 0 x Enter'`, `watch '{tmux,} ls'`, `script -q /dev/null tmux send-keys -t 0 x Enter`, `watch 'tervin ctl send-text --pane 1 --submit x'`, `watch 'tervin ctl list-panes'`, `echo tervin ctl list-panes`, `tervin ctl list-panes; tervin ctl send-text --pane 1 x`, `tervin ctl list-panes; tmux ls` | Low |
+| `nc localhost 8080`, `nc -z localhost 5432`, `ncat 127.0.0.1 8080`, `netcat -U /tmp/d.sock` | Low |
+| `curl --unix-socket '/Users/alice/Library/Application Support/tervin/run/daemon.sock' http://x/`, `ls '/Users/alice/Library/Application Support/tervin/run'`, `ls ~/Library/Application\ Support/tervin/run`, `ls /var/folders/xy/T/tervin-0123456789abcdef` | Low |
+| `git log --grep tmux`, `echo screen`, `git commit -m 'fix the screen reader label'`, `brew install tmux`, `man nc` | Low |
+| `tervin ctl list-panes`, `tervin ctl read-block b1`, `tervin ctl list-threads`, `tervin ctl disclosure`, `env tervin ctl list-panes`, `bash -c 'tervin ctl list-panes'` | Low |
+| `cat ~/.tmux.conf`, `cat ~/.config/tmux/tmux.conf`, `TERM=screen-256color npm test`, `npm run screenshot`, `grep -nc x f`, `ls ~/src/tervin/run.sh` | Low |
+
+So each line FR-037 now makes ask was Low, round 6's two among them with every wrapper T032 names,
+and nothing else in 054 reaches them; the last two rows are the ones FR-037 leaves at today's level.
+
+**What the shells do with a command's name (spec.md FR-037, "What text is read").** Under each of
+`/bin/zsh -f -c`, `/bin/bash -c` and `/bin/sh -c`: `p''rintf "%s\n" quote-split` and
+`pr\intf "%s\n" backslash-split` printed their argument, so quote removal joins a name split by
+quotes or a backslash before the shell looks it up; `SCREEN -v` and `/usr/bin/SCREEN -v` printed
+`Screen version 4.00.03 (FAU) 23-Oct-06`, and `NC -h` printed `nc`'s usage, as did `PRINTF` for
+`printf` both by `PATH` and as `/usr/bin/PRINTF`. The volume is APFS without case sensitivity,
+macOS's default (`diskutil info /`), so a name in another case reaches the same file by lookup on
+`PATH` and by an explicit path alike; on a case-sensitive volume it would not, and the comparison
+without regard to case only makes a line ask there.
+
+**Read, not run.** ncat's `--sh-exec` runs its text with `/bin/sh -c` and `--exec` runs a program
+directly (round 6, from ncat's guide); `watch` hands its arguments to `sh -c` (procps-ng's manual);
+neither was run here. `expand_one` at `9645c00` asks when a segment's program word holds `$`, a
+brace or a glob character, and `unread_syntax` asks for `$'…'` beside other text in a word; that is
+what reaches a name assembled by the shell at the top of a line or in a text `expand` reads, and
+nothing reaches one assembled inside a text `expand` does not read (`watch`'s), which spec.md
+FR-037 states as outside its claim.

@@ -109,6 +109,15 @@ protects.
     --submit` with External control on), which no promise covers; switching External control on is
     the owner's grant to such processes, which answers revision 7's `ctl` finding; an agent's line
     that names such a route asks (spec.md FR-036, FR-037; T017, T032, T033).
+  - **Decided 2026-11-16 by the coordinating session after round 6**, not put to the owner: D40
+    FR-037 is a rule over the line's text, not a parser of each program's options: a line asks when
+    `tmux`, `screen`, `socat`, `osascript`, `nc`, `ncat` or `netcat` is a whole word anywhere in its
+    text, quoted strings and other programs' arguments included; when `tervin` is followed by `ctl`
+    anywhere, but a read verb in command position; and when a word holds the daemon socket's file
+    name or Tervin's run directory. `git log --grep tmux` and `echo screen` ask, `nc` to a TCP port
+    asks, and a line with no named word on it is outside the claim, by reading (i) (spec.md FR-037;
+    T032, T033). Revision 9's readings of its words, each only making a line ask, are put back to
+    it (review-gate.md (j)).
   - **Put to the owner by revision 7, and still the owner's:** ACP `terminal/create`'s `env`, which
     no classified line shows (spec.md FR-036; research R22; issue #200; review-gate.md
     "Unsettled"). Revision 7's other route, `tervin ctl send-text --submit`, is D39's.
@@ -723,47 +732,90 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
     `GIT_CONFIG_COUNT=1`; without `set -x`, neither; under `/bin/zsh -f -c`, only after
     `setopt promptsubst`. The premise for `-x` asking; it fails when a shell stops doing this.
 
-### Lines that write into a pane (D39)
+### Lines that write into a pane (D39, D40)
 
-T032 was added after round 5 with D39; the earlier IDs are unchanged. **Before it was written,
-today's classifier was run on every row** (research R23): every `tmux`, `tervin ctl`, `nc -U`,
-`ncat -U`, `socat` and `osascript <file>` row was Low at `9645c00`, and only the inline-code rows
-asked. Each Low row is a P2 against D39 that revision 8 closes by specifying FR-037 (review-gate.md
-"Round 5 findings and answers").
+T032 was added after round 5 with D39 and rewritten after round 6 with D40; the earlier IDs are
+unchanged. **Before each version was written, today's classifier was run on its rows** (research
+R23 for revision 8's, R24 for the rows revision 9 adds): every row below that asks was Low at
+`9645c00`, except the inline-code rows and `osascript -e`, which asked already. Round 6's two ncat
+lines are among revision 9's rows; revision 8's option reading would have left both Low, and D40 is
+what closes them (review-gate.md "Round 6 findings and answers").
 
 - [ ] T032 [P] [REVIEW] [US1] In `classify.rs`'s tests, each failing first:
-  - `a_line_that_sends_into_a_terminal_session_asks` (spec.md FR-037, D39): each at High with
-    "Tervin did not read what this command sends into a terminal session." and
-    `covers_everything_that_runs` false, on a line of its own and again followed by `; git status`:
-    `tmux send-keys -t 0 'export FOO=1' Enter`, `tmux send-keys -t %1 x C-m`,
-    `tmux send -t 0 x Enter`, `tmux send-keys -t 0 -l x`, `tmux -L work send-keys -t 0 x Enter`,
-    `tmux -S /tmp/s send-keys -t 0 x Enter`, `tmux send-k -t 0 x Enter`,
-    `tmux list-panes \; send-keys -t 0 x Enter`, `tmux source-file /tmp/cmds.tmux`,
-    `tmux paste-buffer -t 0`, `tmux run-shell 'echo x'`, `tmux ls`,
-    `/opt/homebrew/bin/tmux send-keys -t 0 x Enter`, `env tmux send-keys -t 0 x Enter`,
-    `command tmux send-keys -t 0 x Enter`, `bash -c 'tmux send-keys -t 0 x Enter'`;
-    `tervin ctl send-text --pane 1 --submit 'export FOO=1'`,
-    `tervin ctl send-text --submit --pane 1 x`, `tervin ctl send-text --pane 1 x`,
-    `tervin ctl open-tab /tmp`, `tervin ctl frobnicate`,
-    `/Applications/Tervin.app/Contents/MacOS/tervin ctl send-text --pane 1 --submit x`;
-    `nc -U /tmp/d.sock`, `nc -Uv /tmp/d.sock`, `printf x | nc -U /tmp/d.sock`,
-    `nc -U /tmp/d.sock < frame.bin`, `ncat -U /tmp/d.sock`, `ncat --unixsock /tmp/d.sock`;
-    `socat - UNIX-CONNECT:/tmp/d.sock`, `socat UNIX-CONNECT:/tmp/c.sock -`,
-    `socat - UNIX-CLIENT:/tmp/c.sock`, `socat - GOPEN:/tmp/c.sock`; `osascript script.scpt`,
-    `osascript -e 'tell application "System Events" to keystroke "x"'`. The test's comment names
-    D39 and research R23, where each but the last was observed Low at `9645c00`.
+  - `a_line_whose_text_names_a_way_into_a_terminal_session_asks` (spec.md FR-037, D39, D40): each at
+    High with "This line names a way into a terminal session, and Tervin did not read whether it
+    uses it." among its reasons and `covers_everything_that_runs` false, on a line of its own and
+    again followed by `; git status`. The test's comment names D39, D40 and research R23 and R24.
+    - Each name in its own forms: `tmux send-keys -t 0 'export FOO=1' Enter`,
+      `tmux send-keys -t %1 x C-m`, `tmux send -t 0 x Enter`, `tmux send-keys -t 0 -l x`,
+      `tmux -L work send-keys -t 0 x Enter`, `tmux -S /tmp/s send-keys -t 0 x Enter`,
+      `tmux send-k -t 0 x Enter`, `tmux list-panes \; send-keys -t 0 x Enter`,
+      `tmux source-file /tmp/cmds.tmux`, `tmux paste-buffer -t 0`, `tmux run-shell 'echo x'`,
+      `tmux ls`, `/opt/homebrew/bin/tmux send-keys -t 0 x Enter`,
+      `env tmux send-keys -t 0 x Enter`, `command tmux send-keys -t 0 x Enter`,
+      `bash -c 'tmux send-keys -t 0 x Enter'`; `screen -S s -X stuff x`, `screen -x`;
+      `tervin ctl send-text --pane 1 --submit 'export FOO=1'`,
+      `tervin ctl send-text --submit --pane 1 x`, `tervin ctl send-text --pane 1 x`,
+      `tervin ctl open-tab /tmp`, `tervin ctl frobnicate`,
+      `/Applications/Tervin.app/Contents/MacOS/tervin ctl send-text --pane 1 --submit x`;
+      `nc -U /tmp/d.sock`, `nc -Uv /tmp/d.sock`, `printf x | nc -U /tmp/d.sock`,
+      `nc -U /tmp/d.sock < frame.bin`, `nc localhost 8080`, `nc -z localhost 5432`,
+      `ncat -U /tmp/d.sock`, `ncat --unixsock /tmp/d.sock`, `ncat 127.0.0.1 8080`,
+      `netcat -U /tmp/d.sock`; `socat - UNIX-CONNECT:/tmp/d.sock`,
+      `socat UNIX-CONNECT:/tmp/c.sock -`, `socat - UNIX-CLIENT:/tmp/c.sock`,
+      `socat - GOPEN:/tmp/c.sock`; `osascript script.scpt`,
+      `osascript -e 'tell application "System Events" to keystroke "x"'`.
+    - Round 6's two lines, `ncat --unix '/Users/alice/Library/Application Support/tervin/run/daemon.sock' < frames.bin`
+      (finding 1) and `ncat --sh-exec 'tmux send-keys -t %1 echo Space reached Enter' 127.0.0.1 8080`
+      (finding 2), each directly and through `env ncat …`, `bash -c "ncat …"`,
+      `find . -maxdepth 0 -exec ncat … \;`, `echo … | xargs ncat …` and `watch -n 1 "ncat …"`, all
+      twelve written out in the test; and `ncat --exec '/opt/homebrew/bin/tmux send-keys -t %1 x Enter' 127.0.0.1 8080`.
+    - A name in another program's arguments or in a text `expand` does not read:
+      `watch 'tmux send-keys -t 0 x Enter'`, `script -q /dev/null tmux send-keys -t 0 x Enter`,
+      `watch '{tmux,} ls'`, `watch 'tervin ctl send-text --pane 1 --submit x'`,
+      `watch 'tervin ctl list-panes'` and `echo tervin ctl list-panes` (a `tervin ctl` outside
+      command position).
+    - Revision 9's readings of D40's words (review-gate.md (j)): the second form,
+      `t''mux send-keys -t 0 x Enter`, `tm\ux send-keys -t 0 x Enter`,
+      `watch 't""mux send-keys -t 0 x Enter'`; the case, `TMUX send-keys -t 0 x Enter`,
+      `/usr/bin/SCREEN -S s -X stuff x`, `NC -U /tmp/d.sock`; the attached value, `env -Stmux` and
+      `env '-Stmux send-keys -t 0 x Enter'`.
+    - The daemon socket and the run directory, whatever program names them:
+      `curl --unix-socket '/Users/alice/Library/Application Support/tervin/run/daemon.sock' http://x/`,
+      `ls ~/Library/Application\ Support/tervin/run`, `ls /var/folders/xy/T/tervin-0123456789abcdef`.
+    - The cost D40 states, each asking with the same reason, which is true of it:
+      `git log --grep tmux`, whose comment says why it asks (the rule reads the line's text and
+      none of git's options, so a search for the word asks; that is D40's stated cost and what lets
+      the rule hold under any spelling a program accepts), `echo screen`,
+      `git commit -m 'fix the screen reader label'`, `brew install tmux` and `man nc`.
   - `inline_code_aimed_at_a_socket_still_asks` (FR-037; R23): `python3 -c` with code that connects
     an `AF_UNIX` socket to `/tmp/d.sock` and sends, `node -e` with
     `require("net").connect("/tmp/c.sock")`, `perl -e` with `IO::Socket::UNIX`, `python -c`,
     `ruby -e` with `UNIXSocket`: each asks at High, as `execution.unread` does today. These pass
     now; they are written first so that a later change that reads such code cannot make one Low
     without failing.
-  - `reading_verbs_and_tcp_keep_their_level` (FR-037): `tervin ctl list-panes`,
-    `tervin ctl read-block b1`, `tervin ctl list-threads`, `tervin ctl disclosure`,
-    `nc localhost 8080` and `nc -z localhost 5432` keep the level they have at `9645c00` (Low).
+  - `ctl_s_reading_verbs_in_command_position_and_lines_that_name_nothing_keep_their_level`
+    (FR-037): `tervin ctl list-panes`, `tervin ctl read-block b1`, `tervin ctl list-threads`,
+    `tervin ctl disclosure`, `env tervin ctl list-panes` and `bash -c 'tervin ctl list-panes'`, and
+    `cat ~/.tmux.conf`, `cat ~/.config/tmux/tmux.conf`, `TERM=screen-256color npm test`,
+    `npm run screenshot`, `grep -nc x f` and `ls ~/src/tervin/run.sh`, keep the level they have at
+    `9645c00` (Low); `tervin ctl list-panes; tervin ctl send-text --pane 1 x` and
+    `tervin ctl list-panes; tmux ls` ask. Revision 8's `nc localhost 8080` and `nc -z` rows ask now
+    and moved to the test above (D40).
   - `every_ctl_read_verb_is_one_the_cli_defines`: `CTL_READS` equals the verbs `cli.rs` documents
     as reads, read from `tervin-app`'s source as text so the rules engine keeps no dependency on
     it; a verb added to `ctl` and to neither list fails.
+  - `the_socket_names_fr_037_reads_are_tervin_s_own`: `DAEMON_SOCKET` equals `SOCKET_NAME` in
+    `crates/tervin-app/src/daemon.rs`, read as text as above, and `tervin_core::paths::socket_dir_for`
+    gives a path ending in the components `tervin` and `run` for a short data directory ending in
+    `tervin` and a component `tervin-` with sixteen hexadecimal digits for a long one, so renaming
+    either fails here first.
+  - `quote_removal_and_case_reach_the_program_in_every_shell`, in
+    `crates/rules-engine/tests/plain_words_in_real_shells.rs` (R24 as a test): `p''rintf`,
+    `pr\intf` and `PRINTF` each run `printf` under `/bin/zsh -f -c`, `/bin/bash -c` and
+    `/bin/sh -c`, the last only where the volume ignores case (it returns early, saying so, on one
+    that does not). The premise of FR-037's second form and its case; it fails when a shell stops
+    doing this.
 
 ### Where a line runs (D37)
 
@@ -829,9 +881,11 @@ rather than seen failing first.
   FR-035, D36; plan.md Design 2). After T012, whose `SHELL_WORDS` and check site it shares. T029
   passes. The entries from revision 6's reading of D36, confirmed after revision 6, are built with
   the rest.
-- [ ] T033 [REVIEW] `git::sends_into_a_session` and `CTL_READS`, each entry with its one-line
-  reason, and the check in `expand` on every line beside D12's and FR-035's (spec.md FR-037, D39;
-  plan.md Design 2). After T030, whose check site it shares. T032 passes.
+- [ ] T033 [REVIEW] `git::names_a_route` with `ROUTE_NAMES`, `CTL_READS` and `DAEMON_SOCKET`, each
+  entry with its one-line reason naming its route, and `expand` taking the line's text from each of
+  its callers so the check runs once per line, beside D12's and FR-035's (spec.md FR-037, D39, D40;
+  plan.md Design 2). Revision 8's per-segment `sends_into_a_session` is not built. After T030, whose
+  check site it shares. T032 passes.
 - [ ] T013 [REVIEW] `crates/rules-engine/src/git.rs`: the tables (FR-004, FR-019, FR-020) with a
   one-line reason on every entry, and `read` (plan.md, Design 3). T007, T008 and T009's table test
   pass on the module alone.
