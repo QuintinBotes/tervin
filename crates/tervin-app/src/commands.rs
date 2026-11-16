@@ -3716,6 +3716,18 @@ pub async fn agents_add_local_model(
     api_key: Option<String>,
     api_key_env: Option<String>,
 ) -> Result<agent_runtime::Discovery> {
+    add_local_model(state.inner(), display_name, base_url, api_key, api_key_env).await
+}
+
+/// `agents_add_local_model`'s body, reachable without a window so a test can hold what a
+/// typed key reaches: the adapter's memory, and no file.
+pub async fn add_local_model(
+    state: &AppState,
+    display_name: String,
+    base_url: String,
+    api_key: Option<String>,
+    api_key_env: Option<String>,
+) -> Result<agent_runtime::Discovery> {
     let added = added_local_model(
         &state.profiles.read(),
         &display_name,

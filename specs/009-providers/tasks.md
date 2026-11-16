@@ -437,7 +437,7 @@ path is driven at a hand-written server.
     failure alike, so exit 1 from Codex or Muse is "could not check" with the status rather
     than "not signed in". The own-binary no-spawn test gains the round 2 step, the production
     `cli_status` body for Anthropic: `could_not_check`, no shell.
-- [ ] T013 [REVIEW] [US2] The secret holds across the whole path. Tests, in
+- [x] T013 [REVIEW] [US2] The secret holds across the whole path. Tests, in
   `crates/tervin-app/tests/providers.rs`:
   `a_key_typed_into_the_app_is_in_no_file_under_the_config_dir` (add an endpoint with a typed
   key through `agents_add_local_model`'s body, run status and a test, then scan every file under
@@ -450,6 +450,12 @@ path is driven at a hand-written server.
   `nothing_in_the_provider_path_can_start_a_shell_to_find_a_binary` (the same production text
   contains no `spawn_name`, `spawn_name_for`, `which(`, `locate(`, `run_briefly(` or
   `run_briefly_for_status`). Fix whatever they find.
+  - Built 2026-11-16. The shell scan found the closure parameter `locate` in
+    `providers.rs` (a call spelled `locate(`), renamed `lookup`; the other three passed on
+    their first run against code written to the rules. To reach `agents_add_local_model`'s body
+    from a test, the command became a thin wrapper over `commands::add_local_model`; its IPC
+    signature is unchanged. The derive test covers `LoginVar` and `LocalModelRuntime`, the
+    two types that hold a key's value.
 - [ ] T014 [REVIEW] [US2] `provider_test` and the button. One commit, bound by
   `ipc.registered.test.ts` and `exports.reachable.test.ts`. Tests first, in
   `ui/src/surfaces/settings/settings.providers.dom.test.tsx`:

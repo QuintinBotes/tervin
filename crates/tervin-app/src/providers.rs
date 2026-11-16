@@ -198,17 +198,17 @@ pub struct EndpointRow {
 }
 
 /// The rows, from plain inputs. `discovery` is the cached discovery's time and rows, `env` is
-/// `std::env::var_os` in production, and `locate` is a lookup that never starts a shell.
+/// `std::env::var_os` in production, and `lookup` is a lookup that never starts a shell.
 pub fn status(
     registered: &[Registered],
     discovery: Option<(&str, &[Discovery])>,
     profiles: &[AgentProfile],
     env: impl Fn(&str) -> Option<OsString>,
-    locate: impl Fn(&str) -> Option<Located>,
+    lookup: impl Fn(&str) -> Option<Located>,
 ) -> ProvidersStatus {
     let rows = PROVIDERS
         .iter()
-        .map(|provider| row(provider, registered, discovery, profiles, &env, &locate))
+        .map(|provider| row(provider, registered, discovery, profiles, &env, &lookup))
         .collect();
     let own_configuration = registered
         .iter()
@@ -228,7 +228,7 @@ fn row(
     discovery: Option<(&str, &[Discovery])>,
     profiles: &[AgentProfile],
     env: &impl Fn(&str) -> Option<OsString>,
-    locate: &impl Fn(&str) -> Option<Located>,
+    lookup: &impl Fn(&str) -> Option<Located>,
 ) -> ProviderRow {
     let runtimes = registered
         .iter()
@@ -249,7 +249,7 @@ fn row(
 
     let cli = provider.cli.map(|binary| CliPresence {
         binary: binary.to_string(),
-        located: locate(binary),
+        located: lookup(binary),
     });
 
     let mut tests = Vec::new();
@@ -390,14 +390,14 @@ pub async fn test_with(
     url: &str,
     env: impl Fn(&str) -> Option<OsString>,
     login: impl Fn(&str) -> Result<LoginVar, String>,
-    locate: impl Fn(&str, Instant) -> Option<Located>,
+    lookup: impl Fn(&str, Instant) -> Option<Located>,
 ) -> Result<TestResult, String> {
     offered(provider, action)?;
     let (Some(route), Some(name)) = (provider.route, provider.variable) else {
-        return Ok(cli_status(provider, locate));
+        return Ok(cli_status(provider, lookup));
     };
     if action == TestAction::CliStatus {
-        return Ok(cli_status(provider, locate));
+        return Ok(cli_status(provider, lookup));
     }
     let request = |outcome, reason: Option<String>, from| TestResult {
         kind: TestKind::Request,
@@ -456,14 +456,14 @@ pub async fn test_with(
     Ok(result)
 }
 
-/// Run the row's status verb, found by `locate` and run under one [`CLI_DEADLINE`] for both.
+/// Run the row's status verb, found by `lookup` and run under one [`CLI_DEADLINE`] for both.
 ///
-/// `locate` never starts a shell (production: `binaries::locate_cached`); anything but a
+/// `lookup` never starts a shell (production: `binaries::locate_cached`); anything but a
 /// located path is "could not check" and nothing is spawned. The CLI's own output is read for
 /// the verdicts recorded in research.md R4.1 and then dropped: it never crosses to the window.
 pub fn cli_status(
     provider: &Provider,
-    locate: impl Fn(&str, Instant) -> Option<Located>,
+    lookup: impl Fn(&str, Instant) -> Option<Located>,
 ) -> TestResult {
     let deadline = Instant::now() + CLI_DEADLINE;
     let could_not_check = |reason: String| TestResult {
@@ -478,7 +478,7 @@ pub fn cli_status(
     let (Some(cli), Some(verb)) = (provider.cli, provider.status_verb) else {
         return could_not_check(format!("{} has no status verb", provider.name));
     };
-    let path = match locate(cli, deadline) {
+    let path = match lookup(cli, deadline) {
         Some(Located::OnPath(path) | Located::OnLoginPath(path)) => path,
         None => {
             return could_not_check(format!(

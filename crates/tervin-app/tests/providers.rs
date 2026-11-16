@@ -1094,3 +1094,167 @@ fn a_lookup_that_answers_after_the_deadline_starts_no_cli() {
     std::thread::sleep(Duration::from_millis(200));
     assert!(!cli.ran(), "a CLI started from a lookup that answered late");
 }
+
+// ------------------------------------------------------------ the secret, whole (T013)
+
+/// The production text of a file: everything before its `#[cfg(test)]` module.
+fn production(path: &str) -> String {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let text = std::fs::read_to_string(root.join(path)).unwrap();
+    match text.find("#[cfg(test)]") {
+        Some(at) => text[..at].to_string(),
+        None => text,
+    }
+}
+
+const PROVIDER_PATH: [&str; 2] = [
+    "crates/agent-runtime/src/models.rs",
+    "crates/tervin-app/src/providers.rs",
+];
+
+#[test]
+fn nothing_in_the_provider_path_can_print_a_key() {
+    for path in PROVIDER_PATH {
+        let text = production(path);
+        for printer in [
+            "tracing::",
+            "log::",
+            "println!",
+            "eprintln!",
+            "print!",
+            "dbg!",
+        ] {
+            assert!(!text.contains(printer), "{path} contains {printer}");
+        }
+    }
+}
+
+#[test]
+fn nothing_in_the_provider_path_can_start_a_shell_to_find_a_binary() {
+    for path in PROVIDER_PATH {
+        let text = production(path);
+        for starts_a_shell in [
+            "spawn_name",
+            "spawn_name_for",
+            "which(",
+            "locate(",
+            "run_briefly(",
+            "run_briefly_for_status",
+        ] {
+            assert!(
+                !text.contains(starts_a_shell),
+                "{path} contains {starts_a_shell}"
+            );
+        }
+    }
+}
+
+/// A type that holds a key's value derives nothing a value could leave through: not `Debug`
+/// (a log line, a test failure), not `Serialize` (the window), not `Clone` (a copy kept).
+#[test]
+fn no_provider_type_that_holds_a_value_derives_debug_or_serialize() {
+    for (path, declaration) in [
+        ("crates/tervin-core/src/binaries.rs", "pub enum LoginVar"),
+        (
+            "crates/agent-runtime/src/local/mod.rs",
+            "pub struct LocalModelRuntime",
+        ),
+    ] {
+        let text = production(path);
+        let at = text
+            .find(declaration)
+            .unwrap_or_else(|| panic!("{declaration} is not in {path}"));
+        // The attributes directly above the declaration, up to the item before it.
+        let above: Vec<&str> = text[..at]
+            .lines()
+            .rev()
+            .take_while(|line| {
+                let line = line.trim();
+                line.starts_with("#[") || line.starts_with("///") || line.is_empty()
+            })
+            .filter(|line| line.trim().starts_with("#["))
+            .collect();
+        for attribute in above {
+            for derive in ["Debug", "Serialize", "Clone"] {
+                assert!(
+                    !(attribute.contains("derive") && attribute.contains(derive)),
+                    "{declaration} in {path} derives {derive}: {attribute}"
+                );
+            }
+        }
+    }
+}
+
+/// A key typed into Add a model endpoint, then the panel's status and a press: no file under
+/// the config or data directories holds it, nor the key a press read.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)] // As above: the guard covers `HOME` for the whole run.
+async fn a_key_typed_into_the_app_is_in_no_file_under_the_config_dir() {
+    let _one = one_at_a_time();
+    let home = tempfile::tempdir().unwrap();
+    let (old_home, old_shell) = (std::env::var_os("HOME"), std::env::var_os("SHELL"));
+    std::env::set_var("HOME", home.path());
+    std::env::remove_var("SHELL");
+
+    let typed = ["typed", "key", "SENTINEL0013"].join("-");
+    let pressed = ["pressed", "key", "SENTINEL0013"].join("-");
+    let endpoint = recorder("200 OK", r#"{"data":[{"id":"m"}]}"#.into(), Duration::ZERO).await;
+    let state = tervin_app::state::AppState::new().expect("state under a temporary HOME");
+    tervin_app::commands::add_local_model(
+        &state,
+        "Typed".to_string(),
+        format!("http://127.0.0.1:{}", endpoint.port),
+        Some(typed.clone()),
+        None,
+    )
+    .await
+    .expect("the endpoint is added");
+    let status = providers::status_from_state(&state);
+    let result = providers::test_with(
+        provider(ProviderId::Anthropic),
+        TestAction::Request,
+        &endpoint.url(),
+        |_: &str| Some(OsString::from(&pressed)),
+        never_asked,
+        never_located,
+    )
+    .await
+    .unwrap();
+    let dirs = [
+        tervin_core::paths::config_dir(),
+        tervin_core::paths::data_dir(),
+    ];
+    drop(state);
+    for (var, old) in [("HOME", old_home), ("SHELL", old_shell)] {
+        match old {
+            Some(value) => std::env::set_var(var, value),
+            None => std::env::remove_var(var),
+        }
+    }
+
+    // The typed key did reach the endpoint, so the scan below is not of a key never used.
+    assert!(endpoint
+        .received()
+        .iter()
+        .any(|r| r.contains(&format!("Bearer {typed}"))));
+    assert_eq!(result.outcome, TestOutcome::Answered);
+    assert!(!serde_json::to_string(&status)
+        .unwrap()
+        .contains("SENTINEL0013"));
+    let mut scanned = 0;
+    for dir in dirs {
+        for file in walk(&dir) {
+            scanned += 1;
+            let bytes = std::fs::read(&file).unwrap_or_default();
+            assert!(
+                !String::from_utf8_lossy(&bytes).contains("SENTINEL0013"),
+                "{} holds a key",
+                file.display()
+            );
+        }
+    }
+    assert!(
+        scanned > 0,
+        "nothing was written at all, so the scan saw nothing"
+    );
+}
