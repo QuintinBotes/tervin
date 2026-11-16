@@ -481,7 +481,12 @@ describe("A restart with the panes in a daemon", () => {
   }
 
   /**
-   * Open a pane with ⌘T and answer with its id.
+   * Open a pane with ⌘D and answer with its id.
+   *
+   * A split, so both panes are in the tab on screen when the window comes back. ⌘T opened a
+   * pane here until spec 051 made it New tab (Q1), and with each pane in a tab of its own the
+   * restored finished pane was in a tab nobody brought forward, and its replay never reached
+   * the session the scenarios below read back.
    *
    * By id, and everything below types by id, rather than through `newPane()` and
    * `runInPane()`. Those name the pane holding the keyboard through xterm's own `focus`
@@ -493,14 +498,14 @@ describe("A restart with the panes in a daemon", () => {
    */
   async function openPane(): Promise<string> {
     const before = new Set(await paneIds());
-    await browser.keys([Key.Command, "t"]);
+    await browser.keys([Key.Command, "d"]);
     let opened = "";
     await browser.waitUntil(
       async () => {
         opened = (await paneIds()).find((id) => !before.has(id)) ?? "";
         return opened !== "";
       },
-      { timeout: 20_000, timeoutMsg: "⌘T opened no pane" },
+      { timeout: 20_000, timeoutMsg: "⌘D opened no pane" },
     );
     await $(`[data-pane="${opened}"] .xterm-helper-textarea`).waitForExist({
       timeout: 20_000,
