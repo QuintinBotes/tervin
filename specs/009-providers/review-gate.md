@@ -1,7 +1,8 @@
 # Review gate: model providers and keys
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md), sections "Where a key lives, and
-what proves it", "Design" and "Review gate" | **Written**: 2026-11-15, amended after round 1 the same day | **Blocks**: T006 to T014, T023
+what proves it", "Design" and "Review gate" | **Written**: 2026-11-15, amended after round 1 the same day
+and after round 2 on 2026-11-16 | **Blocks**: T006 to T014, T023
 
 **Tree read**: branch `wave-1-review-gates` at `5fc74f1`. Every `file:line` below was read there
 on 2026-11-15. Line numbers move daily in this tree; each is given with its symbol. Nothing this
@@ -19,6 +20,16 @@ amendments cite `5fc74f1`, whose code HEAD has not changed, and one commit on an
 `4e91de2` on `wave-1-providers` (T001, the provider table). Round 2 is requested with
 `docs/superpowers/plans/2026-11-15-wave1-review-brief-round2.txt`. No `[REVIEW]` task (T006 to
 T014, and the new T023) starts before it returns GO.
+
+**Round 2 returned NO-GO on 2026-11-16; this file is amended for round 3.** Round 2 ran against
+`ce69d93` and is recorded unedited in `docs/superpowers/plans/2026-11-16-wave1-review-round2.md`.
+It closed twenty-six of the thirty-one round 1 rows. The five it left open, and its three new
+findings, come to four changes, each inside the existing architecture as round 2 ruled: the CLI
+is resolved without the unbounded PATH probe (009-29), fish gets a probe in its own syntax, Google's
+decoder handles both edges of its mapping (009-20, 009-21), and the cached endpoint address waits
+on spec 007's corrected origin (009-3, 009-8). They are written into items 1, 4, 5 and 6 below
+(each marked **Round 2**) and listed in "Round 2 findings and answers" at the end. Round 3 is
+requested with `docs/superpowers/plans/2026-11-16-wave1-review-brief-round3.txt`.
 
 ## What changes and what does not
 
@@ -182,10 +193,33 @@ both when both hold, none otherwise.
   its own for that reason: it is a separate lock acquisition, and a Thread launch calls
   `retry_login_search_path` (round 1: "a prior Thread launch can create that empty-cache
   condition").
+- **Round 2: the lookup never waits past its caller's deadline.** `login_search_path` holds the
+  `LOGIN_PATH` lock across the whole login-shell probe (`binaries.rs:334-353`), which is up to
+  twenty seconds: `LOGIN_PATH_TIMEOUT` and `run_briefly`'s second drain interval
+  (`binaries.rs:567-570`). Spec 008's round 2 input showed a blocking acquisition outliving the
+  caller's own deadline. So the signature is `locate_cached(binary: &str, deadline: Instant) ->
+  Option<Located>`: it tries the lock with `try_lock` every 25 ms (the poll interval
+  `run_briefly_for_status` already uses, `binaries.rs:555`) until `deadline`, and never blocks on
+  it. Once it holds the guard it keeps it across the check and `locate_with`, as round 2 closed
+  in 009-2. Its answers: `None` when no login-shell answer is cached; `Some(located)` from
+  `locate_with` over the cached answer; and, when the deadline passes with the lock still held
+  elsewhere, `Some(Located::Unproven { reason: "could not check while PATH discovery is in
+  flight" })`, which is what `Unproven` is for: Tervin could not check, and why. A poisoned lock
+  is taken with `into_inner`, as every other acquisition here is. `providers_status` passes
+  `Instant::now() + STATUS_LOOKUP_WAIT`, 250 ms, with its reason: longer than any holder of the
+  lock other than a probe in flight (each other holder clones the cached answer or writes one
+  field), and short enough that opening the panel is not visibly held up. Spec 008's probe and
+  item 6's CLI test pass their own deadlines.
 - *Variables.* `std::env::var_os` only, as before. The login shell is asked only by
   `provider_test`.
 - *Endpoint addresses.* `EndpointRow.address` is the cached `Discovery.path`, which spec 007's C4
-  makes the endpoint's origin (`scheme://host[:port]`); never `SavedEndpoint.base_url`.
+  makes the endpoint's origin (`scheme://host[:port]`); never `SavedEndpoint.base_url`. **Round
+  2**: round 1's origin helper was a string splitter, and the base URL
+  `https://host\key\<secret>/v1` kept its path through it (009-3, 009-8). Spec 007's round 2
+  answer derives the origin from the request's own URL parser (`reqwest::Url`) with a constant
+  where it cannot parse. This feature displays no cached address until that version of 007's
+  T018 has landed: T006 and T008 depend on it by name (tasks.md, "Dependencies"), and T008's
+  `the_status_wire_type_has_no_field_a_key_could_sit_in` gains the backslash input.
 
 **What a caller sees**: five rows in the table's order, each naming its runtimes, its variable by
 name and presence, its CLI by `Located`, what its Test button will do, and for Local the
@@ -224,8 +258,15 @@ empty login-PATH cache that no other test has filled:
 (`providers::status_from_state(&AppState)`, not a version with `locate` passed in) with `SHELL`
 set to `/bin/sh`, `HOME` at a temporary directory whose `.profile` touches a sentinel file, and a
 saved endpoint pointed at a loopback recorder; it asserts the sentinel file does not exist and the
-recorder received nothing; then, as the control that shows the test can see a spawn, it calls
-`tervin_core::binaries::locate("sh")` and asserts the sentinel file now exists. In the earlier
+recorder received nothing; **round 2**: still before the control, it calls the production body of
+`provider_test` for Anthropic with `cli_status` and asserts the outcome is `could_not_check` and
+the sentinel file is still absent (item 6); then, as the control that shows the test can see a spawn, it calls
+`tervin_core::binaries::locate("sh")` and asserts the sentinel file now exists. **Round 2**, in a
+test binary of its own in `tervin-core`, `crates/tervin-core/tests/locate_cached_deadline.rs`:
+`a_cached_lookup_returns_by_its_deadline_while_the_login_shell_is_being_read` (`SHELL=/bin/sh`,
+`HOME` at a temporary directory whose `.profile` runs `sleep 5`; a thread calls
+`prime_login_search_path`; after 100 ms, `locate_cached("sh", now + 200 ms)` returns
+`Unproven` with the in-flight reason in under one second). In the earlier
 draft `composing_the_rows_sends_nothing_and_spawns_no_shell` asserted only the recorder, which
 round 1 showed passes while a shell spawns; it is replaced by this test.
 `model_providers_draws_rows_and_no_longer_an_absence` and
@@ -416,6 +457,24 @@ name always comes from the provider table (`models.rs:64-130` in `4e91de2`); a s
    $"(char nl)M:unset::M" } else { print $"(char nl)M:set:($env.NAME | into string):M" }`. The
    spelling follows `NUSHELL_PATH_PROBE` (`binaries.rs:76-79`, verified against nu 0.114.1); this
    one is verified only when T009's nushell test runs, which returns early where `nu` is absent.
+   **Round 2: fish takes its own probe.** Round 2's input: `SHELL` names fish, Tervin's
+   environment lacks `OPENAI_API_KEY`, and `config.fish` holds `set -gx OPENAI_API_KEY
+   example-key`. The POSIX `if ...; then ... fi` and `${NAME+set}` are not fish syntax, so the
+   round 1 design answered `could_not_check` for a key the shell has. Fish is a Tervin shell
+   (`crates/shell-integration` installs its hooks). Its probe is `if set -q NAME; printf
+   '\n%s:set:%s:%s\n' M "$NAME" M; else; printf '\n%s:unset::%s\n' M M; end`, with the same
+   framing as the others: `set -q` succeeds for a variable that is set, including to the empty
+   string or an empty list, and fails for one that is not, so unset and empty stay two answers;
+   inside fish's single quotes `\n` is two characters, which fish's `printf` builtin reads as a
+   newline, as POSIX `printf` does; `"$NAME"` is the whole value, a list being joined with spaces
+   as fish joins it when it exports one. The record is then read exactly as point 4 reads every
+   shell's. The probe is chosen by the shell's file name, as `probe_for` chooses nushell's
+   (`binaries.rs:477-482`): `nu` and `fish` have their own, every other name gets the POSIX one.
+   A shell that cannot run the POSIX probe (pwsh, tcsh) prints no record with exactly two markers,
+   so the answer is `could_not_check`, never `unset`; that is argued from point 4, not tested.
+   Like the POSIX probe, both read a variable whether or not the shell exports it. Fish is not
+   installed on the planning machine (checked 2026-11-16), so T009's fish tests return early there
+   naming it; the probe is verified only where they run.
 4. **The record is read whole, or not at all.** The reader takes stdout as bytes, capped (item 6),
    and requires `M` to occur exactly twice. Fewer: the shell did not answer (`Err`). More: the
    output repeated the marker, which a probe that echoes its own command line would do (`Err`,
@@ -458,10 +517,17 @@ when a login shell exits), an rc file that echoes a greeting containing a fixed 
 
 **Tests** (T009, in `binaries.rs`, each with `HOME` at a temporary directory and the shell named
 by path; `/bin/sh`, `/bin/zsh` and `/bin/bash` ship with macOS, and a test returns early naming the
-shell where one is absent, as the nushell one does where `nu` is):
-`a_variable_exported_in_the_login_profile_is_read_through_the_login_shell` (sh, zsh, bash, nu),
-`a_variable_the_login_shell_does_not_have_is_unset_and_that_is_an_observation` (sh, zsh, bash, nu),
-`a_variable_set_to_the_empty_string_is_set_and_unusable_and_not_unset`,
+shell where one is absent, as the nushell one does where `nu` is and, **round 2**, the fish ones
+where `fish` is):
+`a_variable_exported_in_the_login_profile_is_read_through_the_login_shell` (sh, zsh, bash, nu;
+round 2 adds fish, with `set -gx NAME value` in `$HOME/.config/fish/config.fish`),
+`a_variable_the_login_shell_does_not_have_is_unset_and_that_is_an_observation` (sh, zsh, bash, nu;
+round 2 adds fish),
+`a_variable_set_to_the_empty_string_is_set_and_unusable_and_not_unset` (round 2 adds fish, with
+`set -gx NAME ''`),
+**round 2** `a_multiline_value_in_fish_is_read_whole_and_unusable` (fish, `set -gx NAME
+abc\nDEF`, where the unquoted `\n` is fish's newline escape: `Unusable`, and neither half appears
+in the result),
 `a_value_holding_a_newline_or_a_carriage_return_is_unusable_and_never_shortened` (`abc`, newline,
 `DEF`; and `abc\rDEF`: `Unusable`, and neither `abc` nor `DEF` appears in the result),
 `a_login_shell_that_does_not_answer_could_not_be_checked_and_is_not_unset`,
@@ -511,11 +577,17 @@ one arm per provider, and each decoder accepts only:
 |---|---|---|---|
 | Anthropic `GET /v1/models` | top-level object with `data`, an array | an object with a non-empty string `id` | `has_more` is `true` |
 | OpenAI `GET /v1/models` | top-level object with `data`, an array | an object with a non-empty string `id` | never; the reference documents no pagination for this route |
-| Google `GET /v1beta/models` | top-level object with `models`, an array; or `{}`, because Google's JSON is proto3's mapping, which omits an empty repeated field (inferred from the mapping, not observed) | an object with a string `name` beginning `models/` | `nextPageToken` is a non-empty string |
+| Google `GET /v1beta/models` | top-level object with `models`, an array; or (**round 2**) a top-level object with no `models` whose only key, if any, is `nextPageToken` holding a string: `{}` and `{"nextPageToken":"next"}` are both empty pages, because Google's JSON is proto3's mapping, which omits an empty repeated field whatever else the reply carries (inferred from the documented response schema and the mapping, not observed) | an object with a string `name` of the form `models/<id>`, where (**round 2**) `<id>` is non-empty and holds no `/`, the `{model}` segment of the reference's `models/{model}` resource name | `nextPageToken` is a non-empty string |
 
 An empty array is a valid list (`Listed { models: 0 }`). `{}` (except Google's empty form above),
 `{"error":"bad"}`, `{"data":[{}]}`, HTML, or a `data` that is not an array is
-`Undecided("the reply was not a model list")`, never "Connected, zero models". `models` is the
+`Undecided("the reply was not a model list")`, never "Connected, zero models". **Round 2**, on
+the Google route: `{"models":[{"name":"models/"}]}` names no model and is `Undecided`, as are a
+`name` without the prefix and one with a second `/`; an object with no `models` that holds any
+key besides `nextPageToken` (`{"error":{"code":400,"message":"x"}}`,
+`{"nextPageToken":"next","error":{}}`) or a `nextPageToken` that is not a string is `Undecided`, so
+an error-shaped reply is never an empty page. With `models` present, keys besides `models` and
+`nextPageToken` are ignored, as `first_id` and `last_id` are on Anthropic's route. `models` is the
 number of entries in this reply; when `more` is true the sentence is "N models listed in this
 reply; the provider says there are more", and no second request is sent, because a press sends
 one request. All three shapes are from each vendor's public reference; round 1 checked Google's
@@ -584,7 +656,14 @@ reason does not),
 `a_google_reply_is_read_from_models_and_names` (`{"models":[{"name":"models/gemini-example"}]}`
 is one model; a `data` array on the Google route is not a list),
 `a_reply_that_says_there_are_more_is_counted_as_this_reply_only` (`has_more: true`;
-`nextPageToken`),
+`nextPageToken`), **round 2** `a_google_entry_with_nothing_after_models_is_not_a_model`
+(`{"models":[{"name":"models/"}]}`, `{"models":[{"name":"gemini-example"}]}`,
+`{"models":[{"name":"models/a/b"}]}`: each `Undecided`),
+`a_google_reply_with_only_a_continuation_is_an_empty_page_that_says_there_are_more`
+(`{"nextPageToken":"next"}` is `Listed { models: 0, more: true }`; `{}` is `Listed { models: 0,
+more: false }`), `a_google_error_object_is_never_an_empty_page`
+(`{"error":{"code":400,"message":"x"}}`, `{"nextPageToken":"next","error":{}}`,
+`{"nextPageToken":5}`: each `Undecided`),
 `a_reply_larger_than_the_limit_is_undecided_and_reading_stops`,
 `a_host_that_accepts_and_never_answers_is_undecided_inside_the_probe_timeout`,
 `a_host_that_sends_headers_and_then_stalls_the_body_is_undecided_inside_the_probe_timeout`,
@@ -607,8 +686,36 @@ which also asserts the decoder accepts each real reply.
 fn test_with(provider: &Provider, action: TestAction, url: &str,
              env: impl Fn(&str) -> Option<OsString>,
              login: impl Fn(&str) -> Result<LoginVar, String>) -> TestResult
-fn cli_status(provider: &Provider) -> TestResult   // spawn_name + run_briefly_bounded, 1500 ms
+fn cli_status(provider: &Provider,                 // Round 2: locate_cached + run_briefly_bounded,
+              locate: impl Fn(&str, Instant) -> Option<Located>) -> TestResult
+                                                   // one 1500 ms deadline for both
 ```
+
+**Round 2: the CLI is resolved without starting a shell.** Round 1's design resolved it with
+`binaries::spawn_name` (T012). Round 2's input: `provider_test(openai, cli_status)` with no cached
+login PATH and a `.profile` that backgrounds an endless writer to stdout. `spawn_name` calls
+`which` and then `locate` (`binaries.rs:282`, `:273`, `:232`), which starts the login shell
+through `search_path_from` and the unchanged `run_briefly` (`binaries.rs:429-471`, `:509`): its
+reader is an unbounded `read_to_end`, the background writer keeps the pipe open after the lookup
+stops waiting, and neither the CLI's 64 KiB cap nor its 1500 ms deadline governs that subprocess.
+Now `cli_status` takes one deadline, `Instant::now() + CLI_DEADLINE` (1500 ms, the figure the
+earlier design gave the CLI alone), and spends it on both steps:
+
+1. `binaries::locate_cached(cli, deadline)` (item 1), which starts no shell and returns by the
+   deadline. `Some(OnPath(p))` or `Some(OnLoginPath(p))` goes on to step 2 with that absolute
+   path. Any other answer is `could_not_check` and nothing is spawned: `None` with "Tervin has not
+   read your login shell's PATH yet, so it did not look for <cli>."; `Some(NotInstalled)` with
+   "<cli> is on neither PATH."; `Some(Unproven { reason })` with the reason, which includes "could
+   not check while PATH discovery is in flight".
+2. `run_briefly_bounded(Command::new(path).args(verb), deadline, CLI_OUTPUT_LIMIT)`, whose
+   deadline is the same `Instant` (T009 defines its `deadline` parameter as an `Instant` for this
+   reason), with stdin closed.
+
+No path in `provider_test` reaches the PATH runner: `providers.rs` and `models.rs` call none of
+`spawn_name`, `spawn_name_for`, `which`, `locate`, `run_briefly` or `run_briefly_for_status`, which
+the source scan in T013 holds, and the status-path test in its own binary (item 1) drives the
+CLI action with an empty cache and asserts no shell ran. `login_env_var` spawns `$SHELL` itself,
+which is the one shell a `request` press is documented to start, under its own bounded runner.
 
 Resolution order for `request`: Tervin's environment, then `login_env_var`. A value in Tervin's
 environment passes the same check as one from the login shell (item 4, point 5): an empty value
@@ -659,7 +766,13 @@ stand-in printing an address and a sentinel key: neither is in the serialised re
 `run_briefly_bounded`),
 `a_key_typed_into_the_app_is_in_no_file_under_the_config_dir`,
 `nothing_in_the_provider_path_can_print_a_key`,
-`no_provider_type_that_holds_a_value_derives_debug_or_serialize`.
+`no_provider_type_that_holds_a_value_derives_debug_or_serialize`, and, **round 2**,
+`nothing_in_the_provider_path_can_start_a_shell_to_find_a_binary` (the same source scan as the
+one before it, over `spawn_name`, `spawn_name_for`, `which(`, `locate(`, `run_briefly(` and
+`run_briefly_for_status`) and `a_cli_whose_lookup_cannot_answer_in_time_could_not_be_checked_and_nothing_ran`
+(the lookup answering the in-flight `Unproven`: `could_not_check` with that reason, and the
+stand-in CLI's marker file absent; `cli_status` takes the lookup as a parameter for this, as T007's
+`status` does, and production passes `binaries::locate_cached`).
 
 ## Where a key lives, and what proves it
 
@@ -764,3 +877,33 @@ disputed. Each cited line was re-read at `5fc74f1`.
 | 009-31 | Verdict: none of this inherently requires an architectural change | Agreed. The cache is a field on `AppState` filled by the existing discovery; the rest is inside the planned modules and `binaries.rs`. | — |
 
 A finding that needs an architectural change stops the feature. Round 1 named none for 009.
+
+## Round 2 findings and answers
+
+Round 2: NO-GO, 2026-11-16, against `ce69d93` (`docs/superpowers/plans/2026-11-16-wave1-review-round2.md`,
+section "009"). It closed every round 1 row but 009-3, 009-8, 009-20, 009-21 and 009-29, and the
+closed rows are not repeated here. One row per item it left open or raised; the new findings are
+numbered 009-N1 onwards in the record's order. "Accepted" means the design changed as the answer
+says; "Disputed" would mean this file disagrees, with the line that shows why. Nothing is disputed.
+Each cited line was re-read at `5fc74f1`.
+
+| # | Round 2 said | Answer | Where it now lives |
+|---|---|---|---|
+| 009-3 | OPEN: the cached `Discovery.path` still carries `\key\<secret>` for `https://host\key\<secret>/v1` until 007's origin helper is corrected | Accepted. Spec 007's round 2 answer derives the origin from `reqwest::Url`'s parse with a constant fallback; this feature displays no cached address before that version of 007's T018 has landed, and T008's wire test gains the backslash input. | Item 1 "Endpoint addresses"; tasks.md "Dependencies"; T008 |
+| 009-8 | OPEN: the address inherited from `Discovery.path` has the same counterexample (`review-gate.md:363-367`) | Accepted, as 009-3. `EndpointObservation` still holds no address. | Item 1, item 3; T006, T008 |
+| 009-20 | OPEN: `{"models":[{"name":"models/"}]}` passes and counts an entry with no model | Accepted: a Google entry's `name` is `models/<id>` with `<id>` non-empty and holding no `/`; anything else is `Undecided`. | Item 5 table and the paragraph after it; T010 |
+| 009-21 | OPEN: `{"nextPageToken":"next"}` is refused although it is an empty page with a continuation | Accepted: an object with no `models` whose only key is `nextPageToken` holding a string is an empty page (`more` when the token is non-empty); any other key, or a non-string token, is `Undecided`, so an error-shaped object never becomes an empty page. Inferred from the documented schema and proto3's JSON mapping, not observed. | Item 5; T010 |
+| 009-29 | OPEN: T012 still calls `spawn_name`, which with an unread login PATH reaches the unbounded PATH probe before the bounded CLI runner | Accepted: `cli_status` resolves through `locate_cached` and runs through `run_briefly_bounded`, both under one 1500 ms deadline; no path in `provider_test` reaches `spawn_name`, `which`, `locate` or `run_briefly`, held by a source scan and by the own-binary status test driving the CLI action. | Item 6 "the CLI is resolved without starting a shell"; item 1 tests; T012, T013, T023 |
+| 009-N1 | P2: CLI resolution escapes both new bounds (`tasks.md:311`; `binaries.rs:282`, `:334-351`, `:544-571`) | Accepted, as 009-29. `locate_cached` also gained a deadline (item 1), because a blocking acquisition of `LOGIN_PATH` could itself outlive the caller's bound; spec 008's probe uses the same function. | Item 1, item 6; T012, T023 |
+| 009-N2 | P2: the amended probe breaks fish login shells (`review-gate.md:409-418`; `tasks.md:234-238`) | Accepted: a fish probe in fish's own syntax (`set -q`, `if ...; ...; else; ...; end`) with the same framing, chosen by the shell's file name; real-fish tests that return early naming fish where it is absent, as it is on the planning machine. | Item 4, point 3; T009 |
+| 009-N3 | P2: Google's decoder mishandles both edges of its stated mapping (`review-gate.md:514`) | Accepted, as 009-20 and 009-21, with three tests. | Item 5; T010 |
+
+Round 2's other checks found nothing to change: `discover_agents` has one production caller; the
+specified lock scope keeps `retry_login_search_path` from clearing the cache between check and
+lookup; the `locate("sh")` control does exercise shell startup; the framing does not truncate a
+multi-line key; the Anthropic, OpenAI and Google shapes agree with the public references; and in
+reqwest 0.12.28 `no_proxy()` covers `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`.
+
+Round 2 ruled every 009 correction to be within the existing architecture. None of the answers
+above adds a module, a command or a stored value: they change `binaries.rs`'s lookup and probe
+choice, the Google decoder and the order of two steps in `providers.rs`.

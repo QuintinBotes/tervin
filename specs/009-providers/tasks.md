@@ -111,6 +111,13 @@ host and nothing is reachable from Settings.
     T004 move with them (below). T023 is new. Round 2 is requested in
     `docs/superpowers/plans/2026-11-15-wave1-review-brief-round2.txt`; no `[REVIEW]` task starts
     before it returns GO.
+  - 2026-11-16, round 2: NO-GO, recorded in
+    `docs/superpowers/plans/2026-11-16-wave1-review-round2.md`. Every open row and new finding is
+    answered in `review-gate.md`, "Round 2 findings and answers"; T008 to T010, T012, T013 and
+    T023 are amended below (each addition marked "Round 2"), and the dependency on spec 007's
+    T018 now names its round 2 version. No wire type moved, so T002 to T004 are unchanged. Round 3
+    is requested in `docs/superpowers/plans/2026-11-16-wave1-review-brief-round3.txt`; no
+    `[REVIEW]` task starts before it returns GO.
 
 ## Phase 3: User Story 1, which provider serves which runtime (P1)
 
@@ -155,7 +162,11 @@ Local pill.
   `tervin-app/src/providers.rs` (`docs.cratemap.test.ts`).
 - [ ] T008 [REVIEW] [US1] `providers_status` and the panel in place of the absence. One commit,
   bound by `ipc.registered.test.ts`, `exports.reachable.test.ts`, `settings.nav.dom.test.tsx`
-  and `usesettings.test.ts`. Tests first: in
+  and `usesettings.test.ts`. After spec 007's T018 as amended in round 2 (round 2: the cached
+  address is the request parser's origin, never round 1's string splitter). Tests first: in
+  `crates/tervin-app/tests/providers.rs`, T007's
+  `the_status_wire_type_has_no_field_a_key_could_sit_in` gains a cached endpoint whose base URL is
+  `http://127.0.0.1:<port>\key\SENTINEL/v1` (round 2), and in
   `ui/src/surfaces/settings/settings.providers.dom.test.tsx`,
   `model_providers_draws_rows_and_no_longer_an_absence` and
   `a_provider_row_says_not_tested_until_a_reply_arrived`; in
@@ -182,15 +193,24 @@ Local pill.
   `the_status_path_spawns_no_shell_and_sends_nothing`: `SHELL=/bin/sh`, `HOME` at a temporary
   directory whose `.profile` touches a sentinel file, a saved endpoint pointed at a loopback
   recorder, then `providers::status_from_state(&AppState)` (the body `providers_status` calls):
-  the sentinel file does not exist and the recorder received nothing; then, as the control,
+  the sentinel file does not exist and the recorder received nothing; round 2, still before the
+  control, the production body of `provider_test` for Anthropic with `cli_status`: outcome
+  `could_not_check` and the sentinel file still absent; then, as the control,
   `tervin_core::binaries::locate("sh")`: the sentinel file now exists. In `crates/tervin-core/src/binaries.rs`:
   `locate_cached_never_starts_a_shell_and_says_none_before_the_first_answer` and
-  `locate_cached_uses_a_cached_failure_and_reports_unproven`. In
+  `locate_cached_uses_a_cached_failure_and_reports_unproven`; round 2, in a test binary of its
+  own, `crates/tervin-core/tests/locate_cached_deadline.rs`,
+  `a_cached_lookup_returns_by_its_deadline_while_the_login_shell_is_being_read` (`review-gate.md`
+  item 1). In
   `crates/tervin-app/tests/providers.rs`:
   `a_discovery_that_started_first_and_finished_last_does_not_replace_the_cached_one` (two
   hand-written endpoints whose replies the test releases in reverse order). Then: `pub fn
-  locate_cached(binary: &str) -> Option<Located>` in `binaries.rs` beside `locate` (`:232`),
-  holding the `LOGIN_PATH` lock (`:363`) across the check and `locate_with` (`:246`); in
+  locate_cached(binary: &str, deadline: Instant) -> Option<Located>` in `binaries.rs` beside
+  `locate` (`:232`), taking the `LOGIN_PATH` lock (`:363`) with `try_lock` every 25 ms until
+  `deadline` and holding it, once taken, across the check and `locate_with` (`:246`); past the
+  deadline it answers `Some(Located::Unproven { reason: "could not check while PATH discovery is
+  in flight" })` (round 2); `status_from_state` passes `Instant::now() + STATUS_LOOKUP_WAIT`
+  (250 ms, with its reason); in
   `crates/tervin-app/src/state.rs`, `AppState.discovery: RwLock<Option<DiscoveryCache {
   generation, taken_at, rows }>>`; in `commands.rs`, `agents_discovery` (`:3431`) takes a
   generation before `discover_agents` and stores its rows after, only if no later discovery has
@@ -228,14 +248,19 @@ path is driven at a hand-written server.
   `the_login_files_run_on_every_read_and_that_is_observable` (an rc file touching a file in the
   temporary `HOME`);
   `a_shell_that_prints_without_end_could_not_be_checked_and_is_stopped`;
-  `a_grandchild_holding_the_pipe_does_not_extend_the_deadline`. Then add, beside
+  `a_grandchild_holding_the_pipe_does_not_extend_the_deadline`; round 2 adds fish to the first
+  three (returning early and naming fish where it is absent, as on the planning machine) and
+  `a_multiline_value_in_fish_is_read_whole_and_unusable` (`set -gx NAME abc\nDEF`). Then add, beside
   `search_path_from` (`:429`), `pub enum LoginVar { Unset, Set(String), Unusable(String) }` and
   `pub fn login_env_var(name: &str) -> Result<LoginVar, String>` with the framing in
   `review-gate.md` item 4 (a fresh `uuid::Uuid::new_v4()` marker per call, `${NAME+set}`,
-  nushell's `$env.NAME?`, exactly two markers, the whole record, the usable-key check), reusing
-  the shell choice, `-lic` and `LOGIN_PATH_TIMEOUT`; and `pub fn run_briefly_bounded(command,
-  deadline, max_bytes)` beside `run_briefly_for_status` (`:529`), one deadline for exit and drain
-  and a `Read::take` cap, used here with `SHELL_OUTPUT_LIMIT` (64 KiB, with its reason).
+  nushell's `$env.NAME?`, round 2: fish's `if set -q NAME; ...; else; ...; end`, chosen by the
+  shell's file name as `probe_for` chooses nushell's; exactly two markers, the whole record, the
+  usable-key check), reusing `-lic` and `LOGIN_PATH_TIMEOUT`; and `pub fn
+  run_briefly_bounded(command, deadline: Instant, max_bytes)` beside `run_briefly_for_status`
+  (`:529`), one deadline for exit and drain and a `Read::take` cap, used here with
+  `SHELL_OUTPUT_LIMIT` (64 KiB, with its reason). Round 2: `deadline` is an `Instant`, not a
+  `Duration`, so a caller that resolved something first (T012) runs under what is left.
   `Unset` requires the shell to have answered; `Err` is the reason it did not. Nothing is cached:
   the value is read at the moment of use. `search_path_from` is not changed.
 - [ ] T010 [REVIEW] [US2] The one provider request, and its place in the allowlist. One commit,
@@ -258,6 +283,9 @@ path is driven at a hand-written server.
   `an_empty_list_is_listed_with_zero_and_is_not_undecided`,
   `a_google_reply_is_read_from_models_and_names`,
   `a_reply_that_says_there_are_more_is_counted_as_this_reply_only` (`has_more`, `nextPageToken`),
+  round 2 adds `a_google_entry_with_nothing_after_models_is_not_a_model`,
+  `a_google_reply_with_only_a_continuation_is_an_empty_page_that_says_there_are_more` and
+  `a_google_error_object_is_never_an_empty_page` (inputs in `review-gate.md` item 5),
   `a_reply_larger_than_the_limit_is_undecided_and_reading_stops`,
   `a_host_that_sends_headers_and_then_stalls_the_body_is_undecided_inside_the_probe_timeout`,
   and `a_proxy_in_the_environment_is_not_used` (`HTTP_PROXY` and `ALL_PROXY` at a recorder, a
@@ -307,10 +335,15 @@ path is driven at a hand-written server.
   `the_cli_is_run_with_stdin_closed`;
   `the_cli_s_own_output_is_not_forwarded_to_the_window` (a stand-in printing an address and a
   sentinel key); round 1: `a_cli_that_prints_without_end_could_not_be_checked_and_is_stopped`;
-  `with_the_variable_unset_the_cli_status_action_runs_the_verb_and_sends_no_request`. Then write
-  `cli_status` in `providers.rs` using `tervin_core::binaries::spawn_name` and
-  `run_briefly_bounded` (T009) with a 1500 ms deadline and `CLI_OUTPUT_LIMIT` (64 KiB), returning
-  the verb and one of signed in, not signed in, could not check. The recognised verdicts are
+  `with_the_variable_unset_the_cli_status_action_runs_the_verb_and_sends_no_request`; round 2:
+  `a_cli_whose_lookup_cannot_answer_in_time_could_not_be_checked_and_nothing_ran`. Then write
+  `cli_status(provider, locate)` in `providers.rs`. Round 2 replaced `spawn_name` here, which with
+  an unread login PATH starts the unbounded PATH probe: one `CLI_DEADLINE` `Instant` (1500 ms)
+  covers both steps; `locate` (production: `tervin_core::binaries::locate_cached`, T023) resolves
+  the CLI by that deadline and anything but a located path is could not check with its reason and
+  spawns nothing; the located absolute path is run by `run_briefly_bounded` (T009) under the same
+  `Instant` with `CLI_OUTPUT_LIMIT` (64 KiB), returning the verb and one of signed in, not signed
+  in, could not check. The recognised verdicts are
   exactly those recorded first in research.md R4 from the real binaries; anything else is could
   not check.
 - [ ] T013 [REVIEW] [US2] The secret holds across the whole path. Tests, in
@@ -322,7 +355,10 @@ path is driven at a hand-written server.
   `nothing_in_the_provider_path_can_print_a_key` (the production text of
   `crates/agent-runtime/src/models.rs` and `crates/tervin-app/src/providers.rs` contains no
   `tracing::`, `log::`, `println!`, `eprintln!` or `dbg!`);
-  `no_provider_type_that_holds_a_value_derives_debug_or_serialize`. Fix whatever they find.
+  `no_provider_type_that_holds_a_value_derives_debug_or_serialize`; round 2:
+  `nothing_in_the_provider_path_can_start_a_shell_to_find_a_binary` (the same production text
+  contains no `spawn_name`, `spawn_name_for`, `which(`, `locate(`, `run_briefly(` or
+  `run_briefly_for_status`). Fix whatever they find.
 - [ ] T014 [REVIEW] [US2] `provider_test` and the button. One commit, bound by
   `ipc.registered.test.ts` and `exports.reachable.test.ts`. Tests first, in
   `ui/src/surfaces/settings/settings.providers.dom.test.tsx`:
@@ -415,7 +451,11 @@ designed sentence and the pill `Partial`; stop it and press Look again: `Nothing
 - T005, and round 2's GO, before every `[REVIEW]` task.
 - Spec 007's T023 (`Discovery.presence`) before T006 (round 1: `endpoint.outcome` is removed in
   favour of `presence`); spec 007's T018 (endpoint addresses by origin) before T006 and T008,
-  which display `Discovery.path`.
+  which display `Discovery.path`. Round 2: T018 as amended in round 2, whose origin is the
+  request parser's (`reqwest::Url`) with a constant fallback; a T018 that still splits the string
+  does not satisfy this dependency.
+- Round 2: T023 (`locate_cached` with its deadline) before T012, which resolves the CLI through
+  it; spec 008's T049 uses the same function and lands after T023.
 - T006 before T007; T007 and T023 before T008; T004 before T008.
 - T009 and T010 before T011; T011 and T012 before T013 and T014; T008 before T014.
 - T015 after T010 and T012. T016 waits for the owner and then follows T010. T017 waits for

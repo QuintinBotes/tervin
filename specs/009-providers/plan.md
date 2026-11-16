@@ -270,6 +270,26 @@ maps each finding to one of these:
    hosts moving in one commit.
 8. **The memory wording** is "no persistence, no IPC, no log", not "held nowhere".
 
+### Round 2 amendments (2026-11-16)
+
+Round 2 returned NO-GO (`docs/superpowers/plans/2026-11-16-wave1-review-round2.md`) and ruled
+every correction to be within the existing architecture. `review-gate.md`'s "Round 2 findings and
+answers" maps each finding to one of these:
+
+1. **No step of `provider_test` can start the PATH probe.** The CLI is resolved by
+   `locate_cached` and run by `run_briefly_bounded` under one 1500 ms deadline, never by
+   `spawn_name`; a source scan and the own-binary status test hold it.
+2. **`locate_cached` takes a deadline.** It polls the `LOGIN_PATH` lock with `try_lock` until the
+   caller's deadline and answers "could not check while PATH discovery is in flight" rather than
+   waiting behind a probe that can hold it for twenty seconds. Status passes 250 ms.
+3. **Fish gets its own probe**, `set -q` and fish's `if`, with the same complete-value framing and
+   real-fish tests that return early where fish is absent.
+4. **Google's decoder** requires a non-empty `<id>` in `models/<id>`, and reads an object whose
+   only key is `nextPageToken` as an empty page with a continuation, while still refusing an
+   error-shaped object.
+5. **A cached address is displayed only after spec 007's corrected origin** (the request parser's
+   origin) has landed.
+
 ## Consistency tests this feature moves
 
 | Test | What must move in the same commit |
