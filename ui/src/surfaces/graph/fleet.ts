@@ -292,6 +292,31 @@ export function deriveFleet({ threads, tasks, specs, roles, runs, view, costs, n
     }
   }
 
+  // Handoffs (spec 010 T057): the host's receipt on the Thread a packet was handed to names
+  // the Thread it was built from, which is one record naming both ends. Drawn only where both
+  // are on the graph and the receipt is by the playhead; the dash travels only while both are
+  // in flight under a live playhead. Roles counts them instead (T058).
+  if (view === "trace" || view === "threads") {
+    const onGraph = new Map(shown.map((thread) => [thread.id, thread]));
+    const drawn = new Set<string>();
+    for (const thread of shown) {
+      for (const event of thread.events) {
+        if (event.payload.type !== "handoff.received" || (cut !== null && Date.parse(event.ts) > cut)) continue;
+        const from = text(event.payload, "from_thread");
+        const source = from === undefined ? undefined : onGraph.get(from);
+        if (!source || source.id === thread.id || drawn.has(`${source.id}->${thread.id}`)) continue;
+        drawn.add(`${source.id}->${thread.id}`);
+        edges.push({
+          from: source.id,
+          to: thread.id,
+          label: "handoff",
+          kind: "handoff",
+          live: cut === null && inFlight(source.state) && inFlight(thread.state),
+        });
+      }
+    }
+  }
+
   const used = new Set(nodes.flatMap((node) => (node.cluster ? [node.cluster] : [])));
   const clusters: GraphClusterInput[] = [...used]
     .sort()

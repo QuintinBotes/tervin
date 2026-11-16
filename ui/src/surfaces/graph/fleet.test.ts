@@ -10,6 +10,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { formatDuration, formatElapsed } from "../../lib/time";
+import type { ThreadView } from "../../lib/store";
 import { deriveFleet, inspectorRows, type FleetInput } from "./fleet";
 import { event, role, sealedRun, spec, syntheticFleet, task, thread } from "./fleet.fixture";
 
@@ -237,6 +238,33 @@ describe("the Trace view's tool calls (spec 010 T024)", () => {
     }
   });
 
+  it("an_edge_is_drawn_only_from_an_event_that_named_both_ends_with_a_handoff_on_the_graph", () => {
+    // T057 extends the guard: with a receipt naming its source, the one edge between two
+    // Threads is traceable to the receipt on the receiving Thread that named the other.
+    const threads = [
+      thread({ events: [event("thread.started"), requested("a", "cargo test")] }),
+      thread({ id: "thr_two", events: [event("thread.started"), receipt("thr_one"), requested("b", "pnpm build")] }),
+      thread({ id: "thr_three", title: "thr_one handed this over", events: [event("thread.started"), receipt()] }),
+    ];
+    for (const view of ["trace", "threads"] as const) {
+      const fleet = deriveFleet({ ...NONE, view, threads });
+      for (const edge of fleet.edges) {
+        const named =
+          edge.kind === "handoff"
+            ? threads
+                .find((t) => t.id === edge.to)!
+                .events.some((e) => e.payload.type === "handoff.received" && e.payload.from_thread === edge.from)
+            : threads
+                .find((t) => t.id === edge.from)!
+                .events.some(
+                  (e) => e.payload.type === "tool.requested" && edge.to === `${edge.from}:tool:${String(e.payload.tool_use_id)}`,
+                );
+        expect(named, `${view} ${edge.kind} ${edge.from} -> ${edge.to}`).toBe(true);
+      }
+      expect(fleet.edges.filter((edge) => edge.kind === "handoff"), view).toHaveLength(1);
+    }
+  });
+
   it("two_threads_under_one_task_are_not_joined", () => {
     // Replaces `reports_no_edges_between_two_threads_that_merely_share_a_project`: a shared
     // Task, like a shared project, is a grouping and not a handoff.
@@ -354,6 +382,50 @@ describe("where a Thread began (spec 010 T031)", () => {
       expect(deriveFleet({ ...NONE, view, threads }).edges, view).toEqual([]);
     }
     expect(handoffs(threads, "thr_two")).toEqual({ label: "Handoffs", value: "none recorded", absent: true });
+  });
+});
+
+describe("the handoff edge (spec 010 T057)", () => {
+  it("a_handoff_edge_joins_the_two_threads_its_event_names", () => {
+    // The host's receipt on the Thread that received the packet names the Thread it was built
+    // from (T055, T056): one record naming both ends, so one edge, source to receiver.
+    const threads = [
+      thread({ state: "completed", events: [event("thread.started")] }),
+      thread({ id: "thr_two", state: "completed", events: [event("thread.started"), receipt("thr_one")] }),
+    ];
+    for (const view of ["trace", "threads"] as const) {
+      expect(deriveFleet({ ...NONE, view, threads }).edges, view).toEqual([
+        { from: "thr_one", to: "thr_two", label: "handoff", kind: "handoff", live: false },
+      ]);
+    }
+    // Before the playhead reached the receipt, it had not happened.
+    const early = deriveFleet({ ...NONE, view: "trace", threads, cut: Date.parse("2026-01-01T00:00:01Z") });
+    expect(early.edges).toEqual([]);
+  });
+
+  it("a_handoff_whose_source_thread_is_not_on_the_graph_draws_no_edge_and_keeps_its_receipt_row", () => {
+    // review-gate.md A.5: the id is kept even when the source row is gone, and nothing draws
+    // a line to a node that is not there.
+    const threads = [thread({ id: "thr_two", events: [event("thread.started"), receipt("thr_forgotten")] })];
+    const fleet = deriveFleet({ ...NONE, view: "trace", threads });
+    expect(fleet.edges).toEqual([]);
+    const rows = inspectorRows(threads[0]!, fleet.nodes[0]!, [], []);
+    expect(rows.find((row) => row.label === "Handoffs")).toEqual({
+      label: "Handoffs",
+      value: "began from a packet Tervin built",
+    });
+  });
+
+  it("the_edge_travels_only_while_both_threads_are_in_flight_under_a_live_playhead", () => {
+    const pair = (sourceState: ThreadView["state"]) => [
+      thread({ state: sourceState, events: [event("thread.started")] }),
+      thread({ id: "thr_two", state: "executing", events: [event("thread.started"), receipt("thr_one")] }),
+    ];
+    const live = (threads: ThreadView[], cut: number | null = null) =>
+      deriveFleet({ ...NONE, view: "threads", threads, cut }).edges.map((edge) => edge.live);
+    expect(live(pair("executing"))).toEqual([true]);
+    expect(live(pair("completed"))).toEqual([false]);
+    expect(live(pair("executing"), Date.parse("2026-01-01T00:00:03Z"))).toEqual([false]);
   });
 });
 
