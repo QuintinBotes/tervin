@@ -1402,9 +1402,13 @@ nobody having read them.
 **A notebook's output is never in the notebook.** The file is committed, and output routinely carries a
 token, an internal hostname and somebody's home directory. A run is recorded as a `tervin-run` fence
 holding a Block id, a time, an exit code, a status and the command, and the output resolves through
-the Blocks store, where `history_set_retention` governs its lifetime. A reference the store cannot
-resolve is reported as unresolved and never as "aged out", since retention dropping an id and a
-reference arriving with somebody else's commit are indistinguishable from here. Export is where
+the Blocks store, which keeps a Block for as long as this machine's database exists. The retention
+window (`history_set_retention`) prunes agent transcripts and saved pane output and never a Block,
+for the reason `Store::prune_events` gives: a command and its output are small and are what people
+search for years later. So the store grows with every command, by policy. A reference the store
+cannot resolve is reported as unresolved and never as "aged out": no window ages a Block, and what
+does leave one unresolved, a run recorded on another machine arriving with somebody else's commit or
+a database that was replaced, cannot be told apart from here. Export is where
 output may be written into a document, and the sentence saying so goes *in the exported file*,
 because the file outlives the window.
 
