@@ -364,7 +364,11 @@ impl MuseRuntime {
         })
     }
 
-    async fn open(&self, config: LaunchConfig, resume: Option<&str>) -> Result<LaunchedSession> {
+    async fn open(
+        &self,
+        mut config: LaunchConfig,
+        resume: Option<&str>,
+    ) -> Result<LaunchedSession> {
         let mode = protocol::approval_mode(config.permission_mode.as_deref())
             .map_err(|why| Self::refuse(format!("that approval mode: {why}")))?;
         if let Some(flag) = config.extra_args.iter().find(|a| {
@@ -380,6 +384,11 @@ impl MuseRuntime {
             .gating_profile
             .clone()
             .ok_or_else(|| Self::refuse(NO_GATING_PROFILE))?;
+        // The first prompt takes the path every later one does, the image refusal
+        // included, and is refused before anything is spawned; its effort is kept below.
+        if let Some(prompt) = config.prompt.take().filter(|p| !p.trim().is_empty()) {
+            config.prompt = Some(with_attachments(prompt, &config.attachments)?);
+        }
         let binary = config.binary.clone().unwrap_or_else(|| BINARY.to_string());
         let program = crate::path::spawn_name_for(&binary, &config.env);
 
@@ -1207,6 +1216,23 @@ async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
     shared.emit(vec![event]);
 }
 
+/// A prompt with its attachments before it as their text. An image is refused, not sent,
+/// until a Muse image turn has been seen (`image_input` is Partial).
+fn with_attachments(content: String, attachments: &[Attachment]) -> Result<String> {
+    let mut text = content;
+    for attachment in attachments {
+        match attachment.to_prompt_text() {
+            Some(part) => text = format!("{part}\n\n{text}"),
+            None => {
+                return Err(RuntimeError::not_sent(MuseRuntime::refuse(
+                    "an image attachment in a Muse Thread yet",
+                )))
+            }
+        }
+    }
+    Ok(text)
+}
+
 /// One Muse Thread held open over `muse serve`.
 pub struct MuseSession {
     shared: Arc<Shared>,
@@ -1418,20 +1444,8 @@ impl MuseSession {
 #[async_trait]
 impl AgentSession for MuseSession {
     async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
-        // Attachments travel as their text; an image is not sent until a Muse image turn
-        // has been seen (`image_input` is Partial).
-        let mut text = content;
-        for attachment in &attachments {
-            match attachment.to_prompt_text() {
-                Some(part) => text = format!("{part}\n\n{text}"),
-                None => {
-                    return Err(RuntimeError::not_sent(MuseRuntime::refuse(
-                        "an image attachment in a Muse Thread yet",
-                    )))
-                }
-            }
-        }
-        self.turn(text, None).await
+        self.turn(with_attachments(content, &attachments)?, None)
+            .await
     }
 
     async fn interrupt(&self) -> Result<()> {

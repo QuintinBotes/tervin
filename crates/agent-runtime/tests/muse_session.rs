@@ -10,7 +10,7 @@
 
 use agent_runtime::muse::MuseRuntime;
 use agent_runtime::runtime::{
-    AgentRuntime, ArbiterDecision, ArbiterRequest, LaunchConfig, LaunchedSession,
+    AgentRuntime, ArbiterDecision, ArbiterRequest, Attachment, LaunchConfig, LaunchedSession,
     PermissionArbiter, RuntimeError,
 };
 use async_trait::async_trait;
@@ -409,6 +409,57 @@ async fn a_prompt_is_sent_as_turn_start_and_queued_when_busy() {
         .unwrap();
     assert_eq!(peer.calls("turn/start").len(), 2);
     session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_first_prompt_takes_its_attachments_as_a_later_one_does_and_keeps_its_effort() {
+    // Code review round 1, P2 6: a profiled launch with a prompt and a selection.
+    let selection = || {
+        vec![Attachment::Selection {
+            text: "error E0425".into(),
+        }]
+    };
+    let (peer, mut config) = Peer::new(json!([]), json!([]));
+    config.prompt = Some("Explain this".into());
+    config.attachments = selection();
+    config.effort = Some("low".into());
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    session
+        .session
+        .send_input("Explain this".into(), selection())
+        .await
+        .unwrap();
+    let turns = peer.calls("turn/start");
+    let first = &turns[0]["params"];
+    assert!(
+        first["input"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("error E0425"),
+        "{first}"
+    );
+    assert_eq!(
+        first["input"], turns[1]["params"]["input"],
+        "the same text a later prompt with the same attachment sends"
+    );
+    assert_eq!(first["reasoningEffort"], "low");
+    session.session.shutdown_and_wait().await.unwrap();
+
+    // An image is refused as `send_input` refuses it, and before anything is spawned.
+    let (peer, mut config) = Peer::new(json!([]), json!([]));
+    config.prompt = Some("What is on this screen?".into());
+    config.attachments = vec![Attachment::Image {
+        media_type: "image/png".into(),
+        data: "iVBORw0KGgo=".into(),
+    }];
+    let refused = runtime(Arc::default()).launch(config).await.err().unwrap();
+    assert!(
+        refused
+            .to_string()
+            .contains("an image attachment in a Muse Thread"),
+        "{refused}"
+    );
+    assert!(!peer.started());
 }
 
 #[tokio::test]
