@@ -200,6 +200,90 @@ describe("the Agents view's head", () => {
   });
 });
 
+/**
+ * The inspector, in place (spec 010 T022). A node used to make its Thread active and send the
+ * window to Agents, which took the reader off the picture they were reading to answer a
+ * question about one circle on it.
+ */
+describe("the inspector", () => {
+  const inspector = (view: ReturnType<typeof render>) =>
+    view.container.querySelector<HTMLElement>('[data-slot="graph-inspector"]');
+  const node = (view: ReturnType<typeof render>, name: string) => view.getByRole("button", { name });
+
+  it("a_node_click_opens_the_inspector_in_place_and_the_surface_does_not_change", () => {
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    const view = render(<GraphSurface />);
+    expect(inspector(view)).toBeNull();
+
+    fireEvent.click(node(view, "fix the flaky auth test"));
+    expect(inspector(view)?.textContent).toContain("fix the flaky auth test");
+    expect(inspector(view)?.textContent).toContain("claude-code");
+    expect(useWorkspace.getState().surface).toBe("graph");
+    expect(useWorkspace.getState().activeThreadId).toBeNull();
+  });
+
+  it("a_second_click_or_the_close_control_shuts_it", () => {
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    const view = render(<GraphSurface />);
+    fireEvent.click(node(view, "fix the flaky auth test"));
+    fireEvent.click(node(view, "fix the flaky auth test"));
+    expect(inspector(view)).toBeNull();
+
+    fireEvent.click(node(view, "fix the flaky auth test"));
+    fireEvent.click(view.getByRole("button", { name: t("graph.inspector.close") }));
+    expect(inspector(view)).toBeNull();
+  });
+
+  it("the_selected_node_is_ringed_and_says_so_to_a_screen_reader", () => {
+    useWorkspace.setState({
+      threads: { thr_one: thread(), thr_two: thread({ id: "thr_two", title: "second" }) },
+    });
+    const view = render(<GraphSurface />);
+    expect(node(view, "second").getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(node(view, "second"));
+    expect(node(view, "second").getAttribute("aria-pressed")).toBe("true");
+    expect(node(view, "fix the flaky auth test").getAttribute("aria-pressed")).toBe("false");
+    // A ring of its own, a shape and not only a colour, and on the one node chosen.
+    const rings = view.container.querySelectorAll('[data-slot="graph-node-selected"]');
+    expect(rings).toHaveLength(1);
+    expect(node(view, "second").contains(rings[0]!)).toBe(true);
+  });
+
+  it("switching_the_view_clears_the_selection", () => {
+    // Moved here from T018, which had no selection to clear.
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    const view = render(<GraphSurface />);
+    fireEvent.click(node(view, "fix the flaky auth test"));
+    const options = [...view.getByTestId("dock-view").querySelectorAll<HTMLElement>("button")];
+    fireEvent.click(options[1]!);
+    expect(inspector(view)).toBeNull();
+    expect(node(view, "fix the flaky auth test").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("escape_closes_it_only_while_focus_is_inside_it", () => {
+    // An unhandled key still goes where it went before: Escape anywhere else is not this
+    // sheet's to take.
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    const view = render(<GraphSurface />);
+    fireEvent.click(node(view, "fix the flaky auth test"));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(inspector(view)).not.toBeNull();
+
+    fireEvent.keyDown(view.getByRole("button", { name: t("graph.inspector.close") }), { key: "Escape" });
+    expect(inspector(view)).toBeNull();
+  });
+
+  it("an_absence_in_the_inspector_is_said_in_the_muted_ink", () => {
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    const view = render(<GraphSurface />);
+    fireEvent.click(node(view, "fix the flaky auth test"));
+    const none = [...inspector(view)!.querySelectorAll("dd")].find(
+      (cell) => cell.textContent === t("graph.inspector.role.none"),
+    );
+    expect(none?.className).toContain("text-muted-foreground");
+  });
+});
+
 describe("Reset", () => {
   it("reset_says_the_zoom_it_will_leave", () => {
     // Moved here from T018, which had no zoom to say.

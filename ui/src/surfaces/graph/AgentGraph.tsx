@@ -15,8 +15,10 @@
  * beside the track.
  */
 
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Graph } from "@/design/tervin/Graph";
 import { LivePill } from "@/design/tervin/LivePill";
@@ -75,6 +77,48 @@ export function AgentGraph({ fleet }: { fleet: ReturnType<typeof useFleet> }) {
         resetKey={fleet.resetKey}
         onZoom={fleet.onZoom}
       />
+
+      {/* The inspector, at the canvas foot and in place (spec 010 T022). Escape is taken only
+          while focus is inside it, so an unhandled key still goes where it went before. */}
+      {fleet.inspector && (
+        <Card
+          data-slot="graph-inspector"
+          size="sm"
+          role="region"
+          aria-label={fleet.inspectorLabel}
+          className="mx-3 mt-2 flex-none"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            fleet.onCloseInspector();
+          }}
+        >
+          <CardHeader>
+            <CardTitle>{fleet.inspector.title}</CardTitle>
+            <CardAction>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={fleet.closeLabel}
+                title={fleet.closeLabel}
+                onClick={fleet.onCloseInspector}
+              >
+                <X aria-hidden />
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+              {fleet.inspector.rows.map((row) => (
+                <div key={row.label} className="contents">
+                  <dt className="text-muted-foreground">{row.label}</dt>
+                  <dd className={cn(row.absent && "text-muted-foreground")}>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Where the design draws edges. Said out loud rather than left as blank space
           between the circles: a graph with nothing between its nodes reads as a graph

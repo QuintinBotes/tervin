@@ -2336,6 +2336,14 @@ export const STRINGS = {
   "graph.view.roles.tip": "One circle per Thread, named by the role it was launched as",
   "graph.reset": "Reset view",
   "graph.reset.from": "Reset view, from {zoom}%",
+  "graph.inspector.label": "Inspector",
+  "graph.inspector.close": "Close the inspector",
+  "graph.inspector.runtime": "Runtime",
+  "graph.inspector.state": "State",
+  "graph.inspector.role": "Role",
+  "graph.inspector.role.none": "No role recorded",
+  "graph.inspector.task": "Task",
+  "graph.inspector.task.none": "No sealed Run names a Task",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

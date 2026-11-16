@@ -14,6 +14,7 @@
 
 import type * as api from "../../lib/api";
 import type { ThreadView } from "../../lib/store";
+import { t } from "../../lib/strings";
 import { deckGroup } from "../../lib/threadstate";
 import type {
   GraphClusterInput,
@@ -109,4 +110,31 @@ export function deriveFleet({ threads, tasks, roles, runs, cut }: FleetInput): F
     .map((id) => ({ id, label: taskById.get(id)!.key }));
 
   return { nodes, edges: [], clusters };
+}
+
+/** One row of the inspector: a label and its value, or the sentence for its absence. */
+export interface InspectorRow {
+  label: string;
+  value: string;
+  /** Drawn in the muted ink: nothing reported it, which is not the same as a value. */
+  absent?: boolean;
+}
+
+/**
+ * What the inspector says about an agent node (spec 010 T022), from the Thread and the node
+ * `deriveFleet` drew for it and nothing else. Every absence is a sentence, never a blank.
+ * T029 adds the rows a tool and a gate carry.
+ */
+export function inspectorRows(thread: ThreadView, node: GraphNodeInput, clusters: GraphClusterInput[]): InspectorRow[] {
+  const task = clusters.find((cluster) => cluster.id === node.cluster)?.label;
+  return [
+    { label: t("graph.inspector.runtime"), value: thread.runtimeId },
+    { label: t("graph.inspector.state"), value: thread.state.replace(/_/g, " ") },
+    thread.role
+      ? { label: t("graph.inspector.role"), value: thread.role.name }
+      : { label: t("graph.inspector.role"), value: t("graph.inspector.role.none"), absent: true },
+    task
+      ? { label: t("graph.inspector.task"), value: task }
+      : { label: t("graph.inspector.task"), value: t("graph.inspector.task.none"), absent: true },
+  ];
 }

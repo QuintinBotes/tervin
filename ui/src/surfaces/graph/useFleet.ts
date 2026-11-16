@@ -25,7 +25,7 @@ import { inFlight } from "../../lib/threadstate";
 import { formatElapsed } from "../../lib/time";
 import type { GraphView } from "../../design/tervin/graph-layout";
 import type { TimelineEvent, TimelineEventKind, TimelineSpeed } from "../../design/tervin/Timeline";
-import { deriveFleet } from "./fleet";
+import { deriveFleet, inspectorRows } from "./fleet";
 
 /**
  * How many tick labels the track carries.
@@ -84,8 +84,6 @@ function kindOf(type: string): TimelineEventKind | null {
 
 export function useFleet() {
   const threads = useWorkspace((s) => s.threads);
-  const setActiveThread = useWorkspace((s) => s.setActiveThread);
-  const setSurface = useWorkspace((s) => s.setSurface);
 
   // Trace is where the view opens (spec 010 T018): the order things happened is the first
   // question a person brings to a picture of agents.
@@ -235,30 +233,45 @@ export function useFleet() {
    * is on it.
    */
   const cut = live || !trace.recorded ? null : trace.first + trace.span * position;
-  const fleet = deriveFleet({ threads: rows, ...work, view, cut });
+  const derived = deriveFleet({ threads: rows, ...work, view, cut });
 
-  const onNodeClick = useCallback(
-    (id: string) => {
-      setActiveThread(id);
-      setSurface("agents");
-    },
-    [setActiveThread, setSurface],
-  );
+  /**
+   * The node the inspector is open on (spec 010 T022). A click opens it in place, where it used
+   * to make the Thread active and leave for Agents; a second click, Close or a change of view
+   * shuts it. A node the playhead has taken off the graph has no inspector either, so the
+   * sheet never describes something the picture does not show.
+   */
+  const [selected, setSelected] = useState<string | null>(null);
+  const nodes = derived.nodes.map((node) => (node.id === selected ? { ...node, selected: true } : node));
+  const picked = nodes.find((node) => node.selected);
+  const pickedThread = picked && rows.find((thread) => thread.id === picked.thread);
+  const inspector =
+    picked && pickedThread
+      ? { title: pickedThread.title, rows: inspectorRows(pickedThread, picked, derived.clusters) }
+      : null;
+  const onNodeClick = useCallback((id: string) => setSelected((was) => (was === id ? null : id)), []);
 
   return {
     view,
-    onView: (id: string) => setView(id === "roles" || id === "threads" ? id : "trace"),
+    onView: (id: string) => {
+      setView(id === "roles" || id === "threads" ? id : "trace");
+      setSelected(null);
+    },
+    inspector,
+    inspectorLabel: t("graph.inspector.label"),
+    closeLabel: t("graph.inspector.close"),
+    onCloseInspector: () => setSelected(null),
     viewLabel: t("graph.view.label"),
     viewOptions: (["trace", "threads", "roles"] as const).map((id) => ({
       id,
       label: t(`graph.view.${id}`),
       tip: t(`graph.view.${id}.tip`),
     })),
-    nodes: fleet.nodes,
+    nodes,
     onNodeClick,
     /** Empty until a runtime reports an edge. The sentence beside the graph is why. */
-    edges: fleet.edges,
-    clusters: fleet.clusters,
+    edges: derived.edges,
+    clusters: derived.clusters,
     /** The one sentence the design's edge layer is replaced by until a handoff is reported. */
     noEdges: "No handoffs recorded",
     live,

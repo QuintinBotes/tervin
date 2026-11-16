@@ -318,6 +318,8 @@ export function Graph({
                   role: "button",
                   tabIndex: 0,
                   "aria-label": node.role ? `${node.role}: ${node.caption}` : node.caption,
+                  // A toggle: pressing it opens the inspector on it, pressing again shuts it.
+                  "aria-pressed": node.selected === true,
                   onClick: () => onNodeClick?.(node.id),
                   onKeyDown: (event: KeyboardEvent<SVGGElement>) => {
                     if (event.key !== "Enter" && event.key !== " ") return;
@@ -326,6 +328,17 @@ export function Graph({
                   },
                 })}
               >
+                {/* The node the inspector is open on: a ring of its own outside the body, so
+                    the choice is a shape as well as a colour, beside `aria-pressed`. */}
+                {node.selected && (
+                  <circle
+                    data-slot="graph-node-selected"
+                    className="fill-none stroke-foreground [stroke-width:1.5]"
+                    cx={node.x}
+                    cy={node.y}
+                    r={node.r + 5}
+                  />
+                )}
                 {/* A running node rings in the primary colour and glows, because it is
                     running; a waiting one is ringed in the ink and dashed, and says so in
                     the word under it. The word is the statement in both. */}
