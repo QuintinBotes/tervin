@@ -393,12 +393,13 @@ pub async fn test_with(
     lookup: impl Fn(&str, Instant) -> Option<Located>,
 ) -> Result<TestResult, String> {
     offered(provider, action)?;
-    let (Some(route), Some(name)) = (provider.route, provider.variable) else {
-        return Ok(cli_status(provider, lookup));
-    };
     if action == TestAction::CliStatus {
         return Ok(cli_status(provider, lookup));
     }
+    // `offered` has established both for a request; the `else` is the type's, not a path.
+    let (Some(route), Some(name)) = (provider.route, provider.variable) else {
+        return Err(format!("{} offers no request test", provider.name));
+    };
     let request = |outcome, reason: Option<String>, from| TestResult {
         kind: TestKind::Request,
         outcome,
