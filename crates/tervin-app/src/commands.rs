@@ -3444,7 +3444,12 @@ async fn discover_agents(state: &AppState) -> Vec<agent_runtime::Discovery> {
 /// What is installed. Slow and failure-prone by nature, which is why it stands alone.
 #[tauri::command]
 pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsDiscovery> {
-    let discovered = discover_agents(state.inner()).await;
+    // Kept for Model providers, which draws its endpoints from this answer rather than
+    // probing them again; of two overlapping calls, the one started last is kept.
+    let discovered = state
+        .discovery
+        .discover(discover_agents(state.inner()))
+        .await;
 
     let existing: Vec<String> = state
         .profiles

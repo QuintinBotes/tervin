@@ -320,3 +320,94 @@ fn before_any_discovery_the_local_row_says_so_and_lists_no_endpoint() {
     assert_eq!(status.discovered_at, None);
     assert!(row(&status, ProviderId::Local).endpoints.is_empty());
 }
+
+/// A model endpoint whose first `/v1/models` reply the test releases, answering every other
+/// request (identification's) with a 404 at once. Returns its base URL, a signal that the
+/// held request has arrived, and the release.
+async fn held_endpoint(
+    models: &'static str,
+) -> (
+    String,
+    tokio::sync::oneshot::Receiver<()>,
+    tokio::sync::oneshot::Sender<()>,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (arrived_tx, arrived) = tokio::sync::oneshot::channel();
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let mut arrived_tx = Some(arrived_tx);
+        let mut released = Some(released);
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                match socket.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => raw.extend_from_slice(&buf[..n]),
+                }
+            }
+            let reply = if raw.starts_with(b"GET /v1/models ") && released.is_some() {
+                if let Some(tx) = arrived_tx.take() {
+                    let _ = tx.send(());
+                }
+                let _ = released.take().unwrap().await;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                     Connection: close\r\n\r\n{models}",
+                    models.len()
+                )
+            } else {
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()
+            };
+            let _ = socket.write_all(reply.as_bytes()).await;
+        }
+    });
+    (format!("http://127.0.0.1:{port}/v1"), arrived, release)
+}
+
+#[tokio::test]
+async fn a_discovery_that_started_first_and_finished_last_does_not_replace_the_cached_one() {
+    use agent_runtime::runtime::AgentRuntime;
+    use agent_runtime::LocalModelRuntime;
+    use std::sync::Arc;
+
+    let cache = Arc::new(providers::DiscoveryCache::default());
+    let (first_url, first_arrived, release_first) =
+        held_endpoint(r#"{"data":[{"id":"old"}]}"#).await;
+    let (second_url, second_arrived, release_second) =
+        held_endpoint(r#"{"data":[{"id":"new"}]}"#).await;
+
+    let first = LocalModelRuntime::custom("local-first", "first", first_url);
+    let older = tokio::spawn({
+        let cache = cache.clone();
+        async move { cache.discover(async { vec![first.discover().await] }).await }
+    });
+    first_arrived.await.unwrap();
+
+    let second = LocalModelRuntime::custom("local-second", "second", second_url);
+    let newer = tokio::spawn({
+        let cache = cache.clone();
+        async move {
+            cache
+                .discover(async { vec![second.discover().await] })
+                .await
+        }
+    });
+    second_arrived.await.unwrap();
+
+    // The one started last finishes first, and is what the panel is drawn from.
+    release_second.send(()).unwrap();
+    newer.await.unwrap();
+    release_first.send(()).unwrap();
+    older.await.unwrap();
+
+    let (_, rows) = cache.read().expect("a discovery is cached");
+    assert_eq!(
+        rows.iter()
+            .map(|d| d.runtime_id.as_str())
+            .collect::<Vec<_>>(),
+        ["local-second"]
+    );
+}

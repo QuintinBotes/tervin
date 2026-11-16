@@ -987,6 +987,9 @@ pub struct AppState {
     pub(crate) index_pending: Mutex<Option<PathBuf>>,
     pub rules: Arc<RulesEngine>,
     pub agents: RwLock<RuntimeRegistry>,
+    /// The discovery the window last asked for, which Model providers draws its endpoints
+    /// from without probing them again. Written only by `agents_discovery`.
+    pub discovery: crate::providers::DiscoveryCache,
     /// Tervin Rules as a permission arbiter, kept so an adapter registered later
     /// gets the same gate as the ones present at startup.
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
@@ -1297,6 +1300,7 @@ impl AppState {
             rules: rules.clone(),
             // Populated below, once the arbiter can reference the finished state.
             agents: RwLock::new(RuntimeRegistry::new(None)),
+            discovery: crate::providers::DiscoveryCache::default(),
             arbiter: RwLock::new(None),
             profiles: RwLock::new(profiles),
             terminal_profiles: RwLock::new(terminal_profiles),

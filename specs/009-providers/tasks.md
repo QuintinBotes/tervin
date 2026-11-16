@@ -214,7 +214,7 @@ Local pill.
   is there now; `docs/COMPONENTS.md:746` says four; `ui/src/components/empty.dom.test.tsx`
   loses any entry that counts the providers absence.
 
-- [ ] T023 [REVIEW] [US1] Added by round 1 (findings 009-1, 009-2, 009-30). The host's discovery
+- [x] T023 [REVIEW] [US1] Added by round 1 (findings 009-1, 009-2, 009-30). The host's discovery
   cache and a lookup that never starts a shell; before T008, which reads both. Tests first: in a
   new test binary of its own, `crates/tervin-app/tests/providers_status_spawns_nothing.rs`, so its
   process starts with an empty login-PATH cache no other test has filled,
@@ -254,6 +254,17 @@ Local pill.
   generation, taken_at, rows }>>`; in `commands.rs`, `agents_discovery` (`:3431`) takes a
   generation before `discover_agents` and stores its rows after, only if no later discovery has
   started. Nothing else writes the cache.
+  - Built 2026-11-16. The cache is `providers::DiscoveryCache` (a started counter and the
+    last stored `{ generation, taken_at, rows }`), the field `AppState.discovery`, and
+    `agents_discovery` runs `discover_agents` through `DiscoveryCache::discover`. The own-binary
+    test builds `AppState` with `SHELL` unset and then forgets that cached failure, because
+    the terminal-profile bootstrap in `AppState::new` reads the login PATH through
+    `search_dirs`; with `SHELL` set it would have run the `.profile` before the status did.
+    The round 2 step that drives `provider_test`'s `cli_status` body is added with T012, which
+    writes that body. The worker count uses a compare-exchange loop: `fetch_update` is
+    deprecated on 1.97 and its replacement postdates the 1.82 MSRV. The deadline tests prime a
+    cached failure where they need an answered cache and the in-flight test has not run,
+    because a cached success cannot be forgotten in a running process.
 
 **Checkpoint**: US1 is drawn from live data. No request has been added.
 

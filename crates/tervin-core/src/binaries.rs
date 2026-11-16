@@ -31,6 +31,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -413,6 +414,130 @@ fn forget_a_failure(cached: &mut Option<Result<OsString, String>>) -> bool {
 /// find the answer already there.
 pub fn prime_login_search_path() {
     let _ = login_search_path();
+}
+
+/// What a lookup that did not answer by its caller's deadline says.
+///
+/// It claims no cause, because the caller cannot tell which it was: a login-shell probe
+/// holding the cache's lock (up to twenty seconds) or a filesystem that does not answer.
+pub const COULD_NOT_CHECK_IN_TIME: &str = "could not check in time";
+
+/// How many lookup workers may be alive at once, process-wide.
+///
+/// One status call looks up at most four CLIs (the provider table's four) and a sandbox
+/// probe one, so eight lets those overlap while an earlier lookup is still held. A stalled
+/// mount holds every worker that touches it until it answers, and a ninth waiting on the
+/// same mount would learn nothing the first eight will not.
+pub const LOOKUP_WORKERS: usize = 8;
+
+static LOOKUP_WORKERS_ALIVE: AtomicUsize = AtomicUsize::new(0);
+
+/// How many lookup workers are alive now. For the tests that hold the bound.
+#[doc(hidden)]
+pub fn lookup_workers_alive() -> usize {
+    LOOKUP_WORKERS_ALIVE.load(Ordering::SeqCst)
+}
+
+/// [`locate`] without ever starting a login shell, answered by `deadline`.
+///
+/// `None`: no login-shell answer is cached yet, so Tervin did not look. Otherwise the answer
+/// over the inherited PATH and the cached one, a cached failure included (which is
+/// `Unproven`), or `Unproven` with [`COULD_NOT_CHECK_IN_TIME`] when the lookup did not
+/// finish by `deadline`.
+///
+/// The whole lookup runs on a worker, the lock and the filesystem calls both, and the
+/// caller stops waiting at the deadline. A late answer is sent into a closed channel and
+/// discarded, so nothing a caller does can follow from it.
+pub fn locate_cached(binary: &str, deadline: std::time::Instant) -> Option<Located> {
+    locate_cached_over(binary, deadline, locate_with)
+}
+
+/// [`locate_cached`] with the resolution its worker runs given, which production passes as
+/// [`locate_with`]. A seam for the deadline tests, which stand a resolver that does not
+/// answer in for a mount that does not.
+#[doc(hidden)]
+pub fn locate_cached_over<R>(
+    binary: &str,
+    deadline: std::time::Instant,
+    resolve: R,
+) -> Option<Located>
+where
+    R: FnOnce(&str, Option<&OsStr>, Result<&OsStr, &str>) -> Located + Send + 'static,
+{
+    locate_cached_in(&LOGIN_PATH, binary, deadline, resolve)
+}
+
+/// [`locate_cached_over`] over a cache given rather than the process's own.
+fn locate_cached_in<R>(
+    cache: &'static Mutex<Option<Result<OsString, String>>>,
+    binary: &str,
+    deadline: std::time::Instant,
+    resolve: R,
+) -> Option<Located>
+where
+    R: FnOnce(&str, Option<&OsStr>, Result<&OsStr, &str>) -> Located + Send + 'static,
+{
+    let in_time = || {
+        Some(Located::Unproven {
+            reason: COULD_NOT_CHECK_IN_TIME.to_string(),
+        })
+    };
+    if std::time::Instant::now() >= deadline {
+        return in_time();
+    }
+    // A slot is taken before the spawn and given back when the worker ends, so the count
+    // is of workers alive rather than of callers still waiting. A compare-exchange loop
+    // rather than `fetch_update`, which 1.97 deprecates for a name the 1.82 MSRV lacks.
+    let mut alive = LOOKUP_WORKERS_ALIVE.load(Ordering::SeqCst);
+    loop {
+        if alive >= LOOKUP_WORKERS {
+            return in_time();
+        }
+        match LOOKUP_WORKERS_ALIVE.compare_exchange_weak(
+            alive,
+            alive + 1,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => break,
+            Err(now) => alive = now,
+        }
+    }
+    struct Slot;
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            LOOKUP_WORKERS_ALIVE.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    let (answer, received) = std::sync::mpsc::channel();
+    let binary_owned = binary.to_string();
+    let spawned = std::thread::Builder::new()
+        .name("tervin-locate-cached".into())
+        .spawn(move || {
+            let _slot = Slot;
+            // One acquisition: the clone is the cache as it was at one instant, and the
+            // filesystem is read outside the lock, as `locate` already reads it.
+            let cached = cache.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let found = cached.map(|login| {
+                resolve(
+                    &binary_owned,
+                    std::env::var_os("PATH").as_deref(),
+                    login.as_deref().map_err(String::as_str),
+                )
+            });
+            let _ = answer.send(found);
+        });
+    if let Err(error) = spawned {
+        LOOKUP_WORKERS_ALIVE.fetch_sub(1, Ordering::SeqCst);
+        return Some(Located::Unproven {
+            reason: format!("could not check: {error}"),
+        });
+    }
+    match received.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+        Ok(found) => found,
+        Err(_) => in_time(),
+    }
 }
 
 /// Ask a shell for the PATH an interactive login session would have.
@@ -1046,5 +1171,58 @@ mod tests {
             LOGIN_PATH_TIMEOUT >= Duration::from_secs(10),
             "a budget this tight is how a working install reads as a missing one"
         );
+    }
+
+    /// A cache of its own, so the answer does not depend on which other test in this
+    /// binary reached the process's `LOGIN_PATH` first.
+    type Cache = Mutex<Option<Result<OsString, String>>>;
+
+    #[test]
+    fn locate_cached_never_starts_a_shell_and_says_none_before_the_first_answer() {
+        static EMPTY: Cache = Mutex::new(None);
+        let resolved = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = resolved.clone();
+        let answer = locate_cached_in(
+            &EMPTY,
+            "sh",
+            std::time::Instant::now() + Duration::from_secs(1),
+            move |binary, inherited, login| {
+                seen.store(true, std::sync::atomic::Ordering::SeqCst);
+                locate_with(binary, inherited, login)
+            },
+        );
+        // `None` is "Tervin has not read your login shell's PATH yet": not an absence,
+        // and not a reason to go and read it. The cache is untouched, so nothing ran.
+        assert_eq!(answer, None);
+        assert!(!resolved.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(EMPTY.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn locate_cached_uses_a_cached_failure_and_reports_unproven() {
+        static FAILED: Cache = Mutex::new(None);
+        *FAILED.lock().unwrap() = Some(Err("`/bin/zsh` did not answer within 10s".into()));
+        let answer = locate_cached_in(
+            &FAILED,
+            "tervin-009-no-such-binary",
+            std::time::Instant::now() + Duration::from_secs(5),
+            locate_with,
+        );
+        assert_eq!(
+            answer,
+            Some(Located::Unproven {
+                reason: "`/bin/zsh` did not answer within 10s".into()
+            })
+        );
+        // And a cached success is used too.
+        static ANSWERED: Cache = Mutex::new(None);
+        *ANSWERED.lock().unwrap() = Some(Ok(bare_path()));
+        let answer = locate_cached_in(
+            &ANSWERED,
+            "tervin-009-no-such-binary",
+            std::time::Instant::now() + Duration::from_secs(5),
+            locate_with,
+        );
+        assert_eq!(answer, Some(Located::NotInstalled));
     }
 }
