@@ -12,7 +12,9 @@ import {
   paneCount,
   paneRects,
   prevPane,
+  RESIZE_STEP,
   resizeSplit,
+  resizeToward,
   serialise,
   setDividerPosition,
   splitPane,
@@ -513,6 +515,100 @@ describe("geometry", () => {
     const across = paneRects(stacked);
     expect(neighbour(across, "c", "up")).toBe("a");
     expect(neighbour([...across].reverse(), "c", "up")).toBe("a");
+  });
+});
+
+describe("resizing by direction", () => {
+  /** `a | b | c` at even shares, so every change below is read against a third. */
+  function threeAcross(): Extract<PaneNode, { type: "split" }> {
+    let tree = splitPane(leaf("a"), "a", "row", "b");
+    tree = splitPane(tree, "b", "row", "c");
+    tree = evenSizes(tree);
+    if (tree.type !== "split") throw new Error("expected a split");
+    return tree;
+  }
+
+  function sizes(node: PaneNode): number[] {
+    if (node.type !== "split") throw new Error("expected a split");
+    return node.sizes;
+  }
+
+  it("resize_right_moves_the_divider_on_the_panes_far_side_to_the_right", () => {
+    // `b`'s right edge goes right: `b` grows into `c`, and `a`, on the other side of the
+    // divider that did not move, keeps its share.
+    const [a, b, c] = sizes(resizeToward(threeAcross(), "b", "right"));
+    expect(a).toBeCloseTo(1 / 3, 9);
+    expect(b).toBeCloseTo(1 / 3 + RESIZE_STEP, 9);
+    expect(c).toBeCloseTo(1 / 3 - RESIZE_STEP, 9);
+  });
+
+  it("resize_right_on_the_rightmost_pane_moves_its_near_divider_to_the_right", () => {
+    // `c` has no right edge to move, so the divider on its left moves instead, and still
+    // the way the arrow points: the key names where the divider goes, not which pane grows.
+    const [a, b, c] = sizes(resizeToward(threeAcross(), "c", "right"));
+    expect(a).toBeCloseTo(1 / 3, 9);
+    expect(b).toBeCloseTo(1 / 3 + RESIZE_STEP, 9);
+    expect(c).toBeCloseTo(1 / 3 - RESIZE_STEP, 9);
+    // And the mirror: the leftmost pane's left has no divider either.
+    const [a2, b2] = sizes(resizeToward(threeAcross(), "a", "left"));
+    expect(a2).toBeCloseTo(1 / 3 - RESIZE_STEP, 9);
+    expect(b2).toBeCloseTo(1 / 3 + RESIZE_STEP, 9);
+  });
+
+  it("resize_with_no_split_on_that_axis_changes_nothing", () => {
+    // Up and down in a row of panes: nothing divides them that way.
+    // The same value back, not an equal one, so a caller can tell nothing happened.
+    const tree = threeAcross();
+    expect(resizeToward(tree, "b", "up")).toBe(tree);
+    expect(resizeToward(tree, "b", "down")).toBe(tree);
+    const single = leaf("a");
+    expect(resizeToward(single, "a", "right")).toBe(single);
+    // A pane the tree does not hold has nothing to resize.
+    expect(resizeToward(tree, "zzz", "right")).toBe(tree);
+  });
+
+  it("resize_by_direction_is_clamped_as_a_drag_is", () => {
+    // Fifty presses is a whole extent's worth of steps, and `c` still keeps the 8% a drag
+    // cannot take from it: one clamp for the pointer and the key.
+    let tree: PaneNode = splitPane(leaf("a"), "a", "row", "b");
+    for (let i = 0; i < 50; i++) tree = resizeToward(tree, "a", "right");
+    const [a, b] = sizes(tree);
+    expect(b).toBeCloseTo(0.08, 9);
+    expect(a).toBeCloseTo(0.92, 9);
+    assertSizesSumToOne(tree);
+  });
+
+  it("finds_the_nearest_split_along_the_axis_through_one_running_the_other_way", () => {
+    // `a | (b / c)`, `c` focused. Its own parent is the column, which cannot move a
+    // left-right divider; the row above it can, and does.
+    let tree = splitPane(leaf("a"), "a", "row", "b");
+    tree = splitPane(tree, "b", "column", "c");
+    const [a, column] = sizes(resizeToward(tree, "c", "left"));
+    expect(a).toBeCloseTo(0.5 - RESIZE_STEP, 9);
+    expect(column).toBeCloseTo(0.5 + RESIZE_STEP, 9);
+    // And the column's own divider answers up and down.
+    const resized = resizeToward(tree, "c", "up");
+    if (resized.type !== "split") throw new Error("expected a split");
+    const [b, c] = sizes(resized.children[1]!);
+    expect(b).toBeCloseTo(0.5 - RESIZE_STEP, 9);
+    expect(c).toBeCloseTo(0.5 + RESIZE_STEP, 9);
+  });
+
+  it("even_out_gives_every_split_equal_shares", () => {
+    // `a | (b / c / d)`, every divider dragged somewhere uneven first.
+    let tree = splitPane(leaf("a"), "a", "row", "b");
+    tree = splitPane(tree, "b", "column", "c");
+    tree = splitPane(tree, "c", "column", "d");
+    for (let i = 0; i < 7; i++) tree = resizeToward(tree, "a", "right");
+    for (let i = 0; i < 4; i++) tree = resizeToward(tree, "b", "down");
+    const even = evenSizes(tree);
+    const [left, right] = sizes(even);
+    expect(left).toBeCloseTo(0.5, 9);
+    expect(right).toBeCloseTo(0.5, 9);
+    if (even.type !== "split") throw new Error("expected a split");
+    for (const share of sizes(even.children[1]!)) expect(share).toBeCloseTo(1 / 3, 9);
+    // The panes and their order are what they were: evening out is sizes only.
+    expect(listPanes(even)).toEqual(listPanes(tree));
   });
 });
 

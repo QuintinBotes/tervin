@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import {
   listPanes,
   paneNameId,
+  RESIZE_STEP,
   type PaneNode,
   type SplitDirection,
 } from "../lib/panes";
@@ -376,7 +377,8 @@ function Divider({
       tabIndex={0}
       // Keyboard resizing, so the divider is not mouse-only.
       onKeyDown={(e) => {
-        const step = 0.02;
+        // The resize chords' step, so a focused divider and ⌃⌘arrow move it alike.
+        const step = RESIZE_STEP;
         if (direction === "row") {
           if (e.key === "ArrowLeft") onNudge(-step);
           else if (e.key === "ArrowRight") onNudge(step);

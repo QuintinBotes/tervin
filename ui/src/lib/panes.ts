@@ -280,6 +280,50 @@ export function resizeSplit(
   return setDividerPosition(root, splitId, dividerIndex, at + delta);
 }
 
+/**
+ * How far one keyboard step moves a divider, as a fraction of its split: 2%, which is
+ * fifty presses across the whole extent, small enough to place a divider within a few
+ * columns and large enough that holding the key crosses a pane in about a second at the
+ * platform's repeat rate. The divider's own arrow keys and the resize chords share it.
+ */
+export const RESIZE_STEP = 0.02;
+
+/**
+ * Move the divider nearest a pane, one step the way an arrow points.
+ *
+ * The nearest split running along the arrow's axis: a row for left and right, a column
+ * for up and down, so a pane inside a column still resizes left and right through the row
+ * above it. The divider on the pane's side facing the arrow moves when there is one, and
+ * the opposite one when the pane is at that end of its split, so the divider always goes
+ * where the arrow points. That is tmux's `resize-pane`, and iTerm2's and Ghostty's.
+ *
+ * The tree it was given when there is no such split, which a caller can tell apart.
+ */
+export function resizeToward(root: PaneNode, paneId: string, dir: PaneDirection): PaneNode {
+  const axis: SplitDirection = dir === "left" || dir === "right" ? "row" : "column";
+  const forward = dir === "right" || dir === "down";
+  // The splits from the root down to the pane, each with the child the pane is under.
+  const pathTo = (
+    node: PaneNode,
+    path: { split: Extract<PaneNode, { type: "split" }>; index: number }[],
+  ): typeof path | null => {
+    if (node.type === "leaf") return node.paneId === paneId ? path : null;
+    for (const [index, child] of node.children.entries()) {
+      const found = pathTo(child, [...path, { split: node, index }]);
+      if (found) return found;
+    }
+    return null;
+  };
+  const nearest = pathTo(root, [])
+    ?.filter((step) => step.split.direction === axis)
+    .at(-1);
+  if (!nearest) return root;
+  const { split, index } = nearest;
+  const last = split.children.length - 1;
+  const divider = forward ? (index < last ? index : index - 1) : index > 0 ? index - 1 : index;
+  return resizeSplit(root, split.id, divider, forward ? RESIZE_STEP : -RESIZE_STEP);
+}
+
 /** The split carrying `splitId`, or null when the tree does not hold one. */
 function findSplit(node: PaneNode, splitId: string): PaneNode | null {
   if (node.type === "leaf") return null;
