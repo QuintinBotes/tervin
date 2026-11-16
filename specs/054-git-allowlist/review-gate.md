@@ -11,8 +11,15 @@ round 2 the owner decided D21 and D22, and the coordinating session confirmed D1
 After round 3 the owner decided D23 and the coordinating session decided D24 to D27, which shrink
 the Low surface rather than add cases; two readings revision 4 makes of them are put to the
 coordinating session ("Decisions recorded"). D20 still awaits the owner and decides no row.
-**Round 4 has not been requested.** The owner runs it, as rounds 1 to 3 were run, with
-`codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round4.txt`
+Round 4 ran the same day against `cdf7864` and returned **NO-GO** on seven narrow P2 findings and
+three P3 notes (`docs/superpowers/plans/2026-11-16-054-review-round4.md`, recorded unedited), which
+revision 5 answers in "Round 4 findings and answers" below: the coordinating session decided D28 to
+D31 and D33, read D23 as including `AUTO_MERGE` (D32), and confirmed D19's fourth reading (D34),
+and revision 5 takes each form off the Low surface or rests it on D34. Three points are put back to
+the coordinating session ("Decisions recorded"), one of which, D33's residual, leaves round 4
+finding 6 open in part. **Round 5 has not been requested.** The owner runs it, as rounds 1 to 4 were
+run, with
+`codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round5.txt`
 on `spec-054-git-allowlist`. No `[REVIEW]` task in [tasks.md](tasks.md) may start until a round
 returns GO and every finding has a disposition here.
 
@@ -44,10 +51,16 @@ change them, and the refused characters doing what they are refused for, observe
 evaluating a name's value with no `$` on the line, observed under three shells; a zsh global alias
 defined on the line not applying to it, observed; `do_push_stash`'s clearing of a reflog-less stash,
 `set_ref_status_for_push`, `verify_uptodate_1` and `cmd_commit`'s handling of `status.short`, read at
-the tag) and two corrections to R17. Every observation was made in a scratch directory with git
+the tag) and two corrections to R17. The evidence added after round 4 is R20 (`printf` assigning
+under three shells, and `cd`, `echo`, `pwd`, `true` and `false` changing no variable but `PWD` and
+`OLDPWD`, observed; `=` after a quoted piece expanding under zsh and the three allowed places
+passing unchanged, observed; today's classifier on lines with no git that change shell state,
+observed; push's peeling, `AUTO_MERGE`'s deletion, the signature placeholders and atoms, the pager
+and editor special cases, fetch's tag handling and the upstream writes, read at the tag) and a
+correction to R19's push statement. Every observation was made in a scratch directory with git
 2.54.0, zsh 5.9 and bash 3.2.57 on macOS.
 
-## The promise under review (D19, with D21 to D23 and the readings)
+## The promise under review (D19, with D21 to D23, D32 and the readings)
 
 A Low git line never
 
@@ -57,7 +70,7 @@ A Low git line never
 3. loses commits or refs git cannot recover from its reflog, except a stash entry removed by a
    successful `git stash pop`, or by `git stash drop` of an entry that has been applied (D21), and
    except commits held only by git's transient operation state (D23): `MERGE_HEAD`,
-   `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `FETCH_HEAD`, `ORIG_HEAD`, the sequencer's to-do list and
+   `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `AUTO_MERGE` (D32), `FETCH_HEAD`, `ORIG_HEAD`, the sequencer's to-do list and
    saved options, and a merge's saved autostash, including when `git commit` or
    `git merge --continue` applies a saved autostash;
 4. runs a program that is not on the line (hooks, and the other programs the owner's configuration
@@ -76,19 +89,28 @@ by the owner on 2026-11-16, D21 and D22 by the owner the same day after round 2,
 after round 3, each through the coordinating session; the three readings were confirmed by the
 coordinating session after round 2.
 
-**A fourth reading, proposed by revision 4 and not confirmed:** the shell's state before the line
-(options, aliases, functions, the attributes of variables, exported variables, set by an earlier
-line or the person's startup files) is the person's, as configuration is. The specification already
-said this of an alias or function named `git`; the reading extends it.
+**A fourth reading, proposed by revision 4 and confirmed by the coordinating session after round 4
+(D34):** the shell's state before the line (options, aliases, functions, the attributes of
+variables, exported variables, set by an earlier line or the person's startup files) is the
+person's, as configuration is. Its recorded reason is that under FR-009 a line that changes shell
+state asks, so such state is the person's or was approved; that is exact for a line that runs git,
+and on a line that runs none `setopt`, `shopt -s`, `set -o` and `typeset -i` are Low today (R20),
+which spec.md "How D19 is read" states and "Decisions recorded" puts back. The promise is made of
+what the git commands on a Low line do; another command on the line, and a redirection, are rated
+as what they are, and a file either writes under `.git` is one git did not write.
 
-**The Low surface under review (revision 4).** A git line is Low only when (D24, FR-005) every word
+**The Low surface under review (revision 5).** A git line is Low only when (D24, FR-005) every word
 on it is a plain word, made only of single-quoted text, double-quoted text with no `$`, backtick,
-backslash or `!`, and unquoted ASCII letters, digits and `-_./:@%+,` with `=` not first and not after
-`=` or `:`; (FR-009, revision 4's reading of D24) every other segment is a program that is not a
-builtin or reserved word of zsh or bash, `cd`, `echo`, `printf` without `-v`, `pwd`, `true` or
-`false`, or an inert assignment; and (D25, FR-004, FR-019, FR-020) every option is on the
-subcommand's everyday table. Claude Code's two commit message shapes are the one exception, as
-reviewed (D14, D18). Every `git config` write asks (D26), and every saving `git stash` asks (D27).
+backslash or `!`, and unquoted ASCII letters, digits and `-_./:@%+,`, with an unquoted `=` only
+directly after an unquoted option name at the word's start (`--author=x`), after a shell identifier
+in an assignment, or after a configuration key in `-c`'s value (D29); (FR-009, revision 4's reading
+of D24) every other segment is a program that is not a builtin or reserved word of zsh or bash,
+`cd`, `echo`, `pwd`, `true` or `false` (D28), or an inert assignment; and (D25, FR-004, FR-019,
+FR-020) every option is on the subcommand's everyday table, with formats, date formats and sort
+keys only by name (D30), configuration and environment only from the narrowed inert tables (D31),
+and push refspecs only as `HEAD` or a plain branch name alone (D33). Claude Code's two commit
+message shapes are the one exception, as reviewed (D14, D18). Every `git config` write asks (D26),
+and every saving `git stash` asks (D27).
 
 ## What D4, D14 and round 1 add to the protected surface
 
@@ -118,7 +140,7 @@ reviewed (D14, D18). Every `git config` write asks (D26), and every saving `git 
   surface (its commands keep their signatures; `command_inspect` keeps calling `inspect`) and the
   shell-integration hooks.
 
-## What decides GO in round 4
+## What decides GO in round 5
 
 A new finding blocks (P1 or P2) **only if it is a git command line the specification rates Low,
 made only of plain words and listed options on a line FR-009 allows, that breaks the promise above,
@@ -126,11 +148,13 @@ given with a concrete input**: the line, the repository and environment state it
 is lost or what runs. Everything else is P3 and goes to the tasks: a reason that could be truer, a
 table entry stricter than it needs to be, a citation that drifted, a test the tasks should add, a
 consequence of a decision, a property of the lookup or the floor that no Low line shows. A round 1,
-2 or 3 finding reported OPEN is classified by the same rule. What the promise excepts or states as
+2, 3 or 4 finding reported OPEN is classified by the same rule. What the promise excepts or states as
 unprotected is not a finding unless the specification claims it; a view that an exception or a
-reading leaves too little of the promise is P3, addressed to the owner. A finding that rests only on
-the proposed fourth reading being wrong (shell state set before the line) is reported at its rank
-and says so, so the coordinating session can decide the reading.
+reading leaves too little of the promise is P3, addressed to the owner. Shell state set before the
+line is excepted by D34, so a finding that rests only on it is a P3 note on D34, unless the state
+was set by a Low line that runs git, which FR-009 says cannot happen. D33's residual (spec.md
+FR-014) is stated as not closed; a reviewer who finds it reports it at its rank, as round 4
+finding 6 OPEN.
 
 ## Round 1 findings and answers
 
@@ -263,6 +287,52 @@ finding 3. 5 OPEN through a saving stash's clearing: round 3 finding 4. 12 OPEN 
 `""*` (finding 1), 9 OPEN through `--prefetch` and the losses of findings 4 and 5. spec.md "Round 6,
 #165 and #166" carries each.
 
+## Round 4 findings and answers
+
+Each finding of `2026-11-16-054-review-round4.md`, the decision that closes it, and where revision 5
+writes the answer. As in revision 4, each P2 is closed by taking its form off the Low surface, not
+by a rule for that form, except finding 7, which round 4 said a confirmed fourth reading
+dispositions. **D28 to D34 are the coordinating session's**, which holds the architecture and
+security decisions (`CLAUDE.md`), recorded after round 4; none was put to the owner, and D32 is the
+coordinating session's reading of the owner's D23, not a new owner decision.
+
+| # | Round 4 | Answer | Where |
+|---|---|---|---|
+| 1 | P2: `printf x%n GIT_CONFIG_COUNT; git push origin` assigns an exported count and activates mirror configuration, with no `-v`; zsh's `printf %d GIT_CONFIG_COUNT=1` evaluates its argument | **Closed by D28**: `printf` leaves FR-009's list entirely. The rest of the list was read against both shells' documentation and observed: `echo`, `pwd`, `true` and `false` change no variable; `cd` changes `PWD` and `OLDPWD` only, to absolute paths, which under an integer attribute both shells refused as arithmetic; what else `cd` consults (`chpwd`, `CDPATH`, `CDABLE_VARS`) is state before the line, D34's. Both of round 4's inputs observed under three shells (R20) | spec FR-009, US1 scenario 6, D28; research R20; plan Design 2; tasks T007 (`printf_assigns_and_the_builtins_beside_git_assign_nothing_but_the_directory`, the FR-009 rows), T012 |
+| 2 | P2: `""=git stash clear; git status` and `""=git checkout -- f; git status`: a quoted piece before `=` passed the source-character rule while zsh expanded `=git`; `--message=""=ls` under `magicequalsubst` | **Closed by D29**: an unquoted `=` is plain only directly after an unquoted run that begins the word and is an option name (`-` then letters, digits, `-`), so never at a word's start, after any quoted piece, or after `=` or `:`. Revision 5 reads D29 as also allowing the `=` of an assignment the shell reads and of `-c`'s value, since D31 keeps both inert tables; `env NAME=value` asks. Observed: `""=git` became `/usr/bin/git`, `''=ls` `/bin/ls`, `--message=""=ls` `--message=/bin/ls` under zsh, and the allowed places passed unchanged under every shell run (R20) | spec FR-005, US1 scenario 5, US3 scenario 2, D29; research R20; plan Design 1; tasks T007 (`an_equals_sign_is_plain_only_after_an_option_name_an_assignment_or_a_config_key`, `an_equals_sign_reaches_the_program_unchanged_only_in_its_three_places`), T011 |
+| 3 | P2: `git log --format=%GS -1`, `git for-each-ref --format='%(signature)'`, `--sort=signature` and `git branch --list --format='%(signature)'` run signature verification, and so the default `gpg` | **Closed by D30**: `--pretty`/`--format` only as `oneline`, `short`, `medium`, `full`, `fuller` or `raw` (a configured alias cannot take a built-in name); `--date` only as `iso`, `relative` or `short`; `--sort` only as `refname`, `objectname`, `authordate`, `committerdate`, `creatordate`, `taggerdate`, `version:refname` or `v:refname`, each optionally reversed; any `%` string asks, so `--format` leaves `for-each-ref` and `branch`. Read at the tag: `format_commit_one` calls `check_commit_signature` only for `%G`; `grab_signature`; `grab_describe_values` starts `git describe` (R20) | spec FR-019, FR-020 (branch, tag), US2 scenario 12, D30; research R20; plan Design 3; tasks T003 (`named-values.txt`), T007 (`a_format_date_format_or_sort_key_is_low_only_by_name`) |
+| 4 | P2: `-c commit.gpgsign=true`, `-c tag.gpgsign=true` and `-c log.showSignature=true` were "inert" and turn on signing or verification | **Closed by D31**: every key or value that can turn on signing, verification or any program leaves the tables, and each that stays says why it cannot. Configuration keeps `user.name`, `user.email`, `color.ui`, `core.quotepath`, `core.abbrev`, `init.defaultBranch`; the environment keeps `GIT_PAGER=cat`, `GIT_PAGER=`, `PAGER=cat`, `GIT_EDITOR=:`, `GIT_SEQUENCE_EDITOR=:`, `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `GIT_FLUSH=0`, `GIT_FLUSH=1`, `GIT_ADVICE=0` and the six identity names. Off: the three of round 4, `core.pager`, `pager.<command>`, `GIT_EDITOR=true`, `GIT_SEQUENCE_EDITOR=true` (each can start a program); and, as revision 5's own removals in the decision's direction, `column.ui` (starts `git column`), `core.autocrlf` (changes the comparison outcome 2's refusals rest on) and the families `color.*` and `advice.*` | spec FR-011, FR-012, US2 scenario 12, D7, D8, D31; research R20; plan Design 3; tasks T007 (`configuration_on_the_line_is_low_only_for_an_inert_key`) |
+| 5 | P2: `git reset` deletes `AUTO_MERGE`, and a commit C only it held, with no reflog, is lost; D23 did not name it | **Closed by D32**, the coordinating session's reading of D23 and not a new owner decision: `AUTO_MERGE` is git-written operation state of the same kind, so it is in D23's list, written into D19's text, the promise above and FR-027. Read at the tag: `remove_merge_branch_state` and `sequencer_post_commit_cleanup` each delete it, a pathless reset runs both, and `cmd_commit` runs the second; `MERGE_AUTOSTASH` is saved rather than dropped there (R20) | spec "What a Low git line promises", US2 scenario 11, FR-020 (commit, reset), FR-027, D19, D23, D32; research R20; tasks T008 (`a_pathless_reset_and_a_commit_delete_auto_merge`), T017 |
+| 6 | P2: `git push origin HEAD:refs/archive/release` replaces a remote annotated tag outside `refs/heads/` and `refs/tags/` with the commit it points to, without a force; FR-014 and R19 said such a non-commit value needs a force | **Closed for round 4's input by D33**, with a residual **left open and put to the coordinating session**. D33: a push refspec is Low only as `HEAD` or a plain branch name, never a `refs/…` path or a tag; revision 5 reads that as a source alone, so every destination asks, round 4's input among them. FR-014 and R19 are corrected: git asks that each value *peel* to a commit, and documents replacing a tag by its commit outside branches and tags; under `refs/heads/` both ref backends refuse a non-commit, so a branch moves only by a fast-forward. **The residual**: a plain name that is not a local branch resolves, by `count_refspec_match`, to `refs/<name>` outside `refs/heads/` and `refs/tags/` (or only to a remote-tracking ref), and then `git push origin archive/release` does what round 4's line did. The text cannot tell such a name from a branch; the closures are `HEAD` alone, or a plain name only where D4's lookup confirms `refs/heads/<name>`, and each changes D33 | spec FR-014, FR-020 (push), US2 scenario 13, FR-027's note, D33; research R19 (corrected), R20; plan Design 3, Risks; tasks T008 (`a_push_refspec_is_low_only_as_head_or_a_plain_branch_name_alone`, `a_push_replaces_an_annotated_tag_outside_branches_and_tags_with_its_commit`) |
+| 7 | P2, conditional on the fourth reading: with an integer attribute given before the line, the inert `GIT_AUTHOR_DATE=n; git push origin` evaluates `n` and activates mirror configuration | **Closed by D34**: the coordinating session confirmed the fourth reading, and round 4 said that dispositions this finding as an accepted exclusion. Its recorded reason is exact for a line that runs git; on a line with no git, `typeset -i GIT_AUTHOR_DATE` and `n='GIT_CONFIG_COUNT=1'` are each Low today (R20), so the attribute could have come from an unapproved Low line, though the `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` the input also needs ask under D12 on such a line. Stated in spec.md "How D19 is read" and put back ("Decisions recorded") | spec "How D19 is read", "What this does not read", FR-027, D19, D34; research R20; tasks T007 (the FR-009 rows' comment), T017 |
+| 8 | P3: `git fetch origin main` can create tags pointing into the fetched history; `git fetch origin tag v1` is a destination with no `:` | FR-014's storage argument is corrected: a source-only fetch stores into `FETCH_HEAD`, the configured refspecs' refs, and the tags it follows, which it only creates (`find_non_local_tags`, `update_local_ref`). The word `tag` among fetch's or pull's operands asks, as `tag <name>` already did for push | spec FR-014, FR-020 (fetch); research R20; tasks T008 (`a_fetch_refspec_with_a_destination_asks`) |
+| 9 | P3: `git branch -m` moves the branch's configuration section; tracking setup can write `branch.<name>.rebase` | FR-012 now lists every configuration a Low subcommand writes, with the argument that none names a program, turns on signing or a mirror, or makes a later plain command force or delete; FR-020's `branch`, `push` and `branch` creation entries say so. Read at the tag (R20). Low stays, as round 4 found | spec FR-012, FR-020 (push, branch); research R20; tasks T028 ("stated, not tested") |
+| 10 | P3: FR-027's "a substitution or a pattern anywhere … asks" ignores S1 and S2; its opening is a whole-line promise while `git log > notes.txt` is Low | FR-027's wording now says the promise is made of what the git commands on the line do, that another command and a redirection are rated as what they are and that a file either writes under `.git` is one git did not write (D19's third reading, extended in spec.md to a file written on the same line); names Claude Code's two message forms as the one exception to plain words; adds `AUTO_MERGE`; and rests its last sentence on D34. Its note says the opening sentence is true of the tables except D33's residual, which must be closed before the wording is committed | spec FR-027, "How D19 is read", "What this does not read"; tasks T017 |
+
+**Round 4's notes on the readings, answered.** (a) FR-009's whole-line reach: round 4 found it
+"appropriate and necessary", and its consequence, that text the shell never reaches still makes the
+line ask (`git status || test -f f`), is stated in FR-009 and the edge cases. (b) The fourth reading:
+confirmed as D34. Round 4's example of its cost, an earlier Low `alias -g main=+main`, asks today
+(the classifier reads an `alias` with an `=` as unread, observed at `9645c00`, R20); the cost it
+describes is real through `setopt` and `typeset -i`, which do not ask, and is stated. (c) The
+narrowings of FR-004 and FR-011, and `help` asking: round 4 found them conservative and sound;
+their consequences, that `git --no-replace-objects log` asks though it reduces behaviour and that
+`git help log` asks where configuration would send it to a viewer already excepted, are accepted
+and recorded here. D23: `AUTO_MERGE` is D32's.
+
+**Round 4's other conclusions.** It found no new same-state false confirmation in FR-029's changed
+conditions, Design 9's per-call counter adequate, no line rated below `c1a352a` other than by a
+recognised message body, and both R17 corrections supported. Revision 5 changes none of those parts.
+
+**Round 3's findings as round 4 left them.** 3, 4, 6, 7, 8, 9 and 10 CLOSED (3 and 6 with the P3
+notes 8 and 9 above). 1 OPEN through `""=git`: round 4 finding 2, D29. 2 OPEN through `printf`:
+round 4 finding 1, D28. 5 OPEN through `AUTO_MERGE`: round 4 finding 5, D32.
+
+**Earlier items as round 4 left them.** Round 2: 4, 5 and 12 CLOSED; 1 OPEN through `""=git`
+(D29) and 2 OPEN through `printf` (D28). Round 1: 3 OPEN through `printf` (D28). Round 6: 2 OPEN
+through `printf` (D28), 8 OPEN through `""=git checkout -- f` (D29), 9 OPEN through `AUTO_MERGE`
+(D32).
+
 ## Decisions recorded
 
 After round 1:
@@ -307,9 +377,61 @@ After round 3:
   spirit: git's own options (FR-004) keep only `-C`, `-c`, `--no-pager`, `-P`,
   `--no-optional-locks` and `--version`, so FR-011 loses `GIT_DIR` and `GIT_WORK_TREE`; and `help`
   and `--help` ask, because they start the manual viewer.
+After round 4 (by the coordinating session, which holds the architecture and security decisions,
+`CLAUDE.md`; none put to the owner):
+
+- **D28 decided**: `printf` leaves FR-009's list of builtins that may stand beside git; the rest of
+  the list was reviewed and `cd`, `echo`, `pwd`, `true` and `false` stay, with the argument in
+  spec.md FR-009.
+- **D29 decided**: an unquoted `=` is plain only directly after an unquoted run of option-name
+  characters that begins with `-`, never at a word's start, after an empty or any quoted piece, or
+  after `=` or `:`.
+- **D30 decided**: formats, date formats and sort keys are Low only as named built-ins from explicit
+  lists; any `%` placeholder string asks.
+- **D31 decided**: every inert configuration key or environment value that can turn on signing,
+  verification or any program leaves the tables; what remains is listed with why each cannot.
+- **D32 read**: D23's list includes `AUTO_MERGE`, as git-written operation state of the same kind;
+  the coordinating session's reading of D23, not a new owner decision.
+- **D33 decided**: push refspec sources are Low only as a plain branch name or `HEAD`, never a
+  `refs/…` path or a tag.
+- **D34 confirmed**: D19's fourth reading, that shell state set before the line is the person's,
+  with the reason that under FR-009's whole-line rule any line that changes shell state (an alias, a
+  function, an option, a variable attribute) is not Low and so asks, so such state is either the
+  person's own or was approved by them.
+
+**Put back to the coordinating session by revision 5, not yet answered:**
+
+- (d) *How far D34's reason reaches.* It is exact for a line that runs git. On a line that runs no
+  git, which 054 leaves to the general classifier except for D12's variables, an alias definition
+  with `=`, a function definition and a `trap` that sets a command ask today, but `setopt`,
+  `set -o`, `set -a`, `shopt -s`, `emulate`, `typeset -i`, `declare -i`, `integer`, `local -i`,
+  `export -i` and `readonly -i` are Low (observed at `9645c00`, R20). Either D34 is kept with its
+  reason narrowed to say so, which spec.md now does, or D12's check is extended to those builtins on
+  a line with no git, which would make the reason true as recorded and is a change to how lines
+  with no git are rated.
+- (e) *D33's residual.* Revision 5 reads D33 as a source alone, which closes round 4's input. A
+  plain name that is not a local branch can still resolve to `refs/<name>` outside `refs/heads/` and
+  `refs/tags/`, or to a remote-tracking ref, and be pushed to the same name on the remote, where git
+  replaces an annotated tag with its commit (spec.md FR-014; `git push origin archive/release` with
+  local `refs/archive/release`). The closures are `HEAD` alone, which makes `git push origin main`
+  ask, or a plain name only where D4's lookup confirms `refs/heads/<name>`, which makes it ask until
+  T027 passes and widens FR-029. FR-027's wording is not committed until one is chosen.
+- (f) *Revision 5's reading of D29*: the `=` of an assignment the shell reads and of `-c`'s value
+  stay allowed, each after an unquoted name that begins the word, because D31 keeps both inert
+  tables; `env NAME=value` asks.
+- (g) *Revision 5's removals beyond D31's words, in its direction*: `column.ui`, `core.autocrlf`, and
+  the families `color.*` (but `color.ui`) and `advice.*`.
+- Still unanswered from round 3: (a) FR-009's reach, on which D34's reason rests, and (c) the
+  narrowings of FR-004 and FR-011 and `help` asking, which round 4 found sound.
+
 - **D20 awaits the owner**: whether a change the index hides with `--assume-unchanged` is protected.
-  It decides no row in revision 4, because every saving stash asks under D27.
+  It decides no row in revision 5, because every saving stash asks under D27.
 
 ## Findings, round 4
 
-None yet. Round 4 has not run.
+Recorded in `docs/superpowers/plans/2026-11-16-054-review-round4.md` and answered in "Round 4
+findings and answers" above.
+
+## Findings, round 5
+
+None yet. Round 5 has not run.
