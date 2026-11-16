@@ -551,8 +551,12 @@ What is not claimed:
       timer. open.
 - [ ] **The five-second interrupt grace is not measured.** It is longer than the spec's 1.5 s
       because the process here is the whole Thread. open.
-- [ ] **Auto-review and `model/rerouted` are unclassified**, with their bodies kept: neither
-      notice's params are on record, and the schema that has them needs the `codex` binary. open.
+- [x] Codex's auto-review deciding an action is credited to Codex, and `model/rerouted` names the
+      model Codex moved the Thread to, both read from codex-cli 0.169.0's own schema. done,
+      2026-11-16.
+- [ ] **An auto-review that timed out or was aborted is unclassified**, with its body kept: the
+      schema says it ended and not what Codex then did. A command Codex's auto-review denied and
+      whose item later completes `declined` is two rows, both credited to Codex. open.
 - [ ] **`thread/fork` on a changed cwd is not built**: the choice needs the thread's recorded
       cwd, from a response field research R8 marks unverified. A resume into another directory is
       a `thread/resume` with the new cwd. open.

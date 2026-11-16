@@ -424,6 +424,27 @@ impl CodexNormalizer {
                 )]
             }
             "hook/started" | "hook/completed" => self.hook(method, params),
+            "item/autoApprovalReview/completed" => self.auto_review(method, params),
+            "model/rerouted" => {
+                let text = |key: &str| params.get(key).and_then(|v| v.as_str());
+                let (Some(from), Some(to)) = (text("fromModel"), text("toModel")) else {
+                    self.unrecognised += 1;
+                    return vec![self.unclassified(method, &raw())];
+                };
+                let why = text("reason").unwrap_or("Codex gave no reason");
+                let message = format!("Codex switched this turn from {from} to {to} ({why}).");
+                vec![self.event(
+                    first_line(&message, 120),
+                    EventPayload::DiagnosticDetected {
+                        diagnostic_id: tervin_core::DiagnosticId::new(),
+                        severity: Severity::Warning,
+                        message,
+                        path: None,
+                        line: None,
+                        source: Some("codex".to_string()),
+                    },
+                )]
+            }
             // Known and not drawn, each for a reason: a delta is the text the completed item
             // carries whole; the account, rate-limit, remote-control and MCP start-up notices
             // are about the user's Codex installation, not about this Thread's work. Observed
@@ -587,6 +608,80 @@ impl CodexNormalizer {
                 authority: tervin_core::events::DecisionAuthority::ProviderNative,
                 reason: Some(format!(
                     "Blocked by the hook Codex ran for {event}{from}{said}. It is a hook in Codex's own configuration, not Tervin's."
+                )),
+            },
+        )]
+    }
+
+    /// Codex's own auto-review deciding an action, credited to Codex: Tervin was not asked.
+    ///
+    /// Only `approved` and `denied` are decisions. A review that timed out or was aborted
+    /// says nothing about what Codex did next, and an action of a type the schema did not
+    /// list cannot be described, so both are kept whole rather than guessed at.
+    fn auto_review(&mut self, method: &str, params: &serde_json::Value) -> Vec<TervinEvent> {
+        let action = params.get("action");
+        let text = |key: &str| action.and_then(|a| a.get(key)).and_then(|v| v.as_str());
+        let list = |key: &str| {
+            action
+                .and_then(|a| a.get(key))
+                .and_then(|v| v.as_array())
+                .map(|items| items.iter().filter_map(|i| i.as_str()).collect::<Vec<_>>())
+                .filter(|items| !items.is_empty())
+        };
+        let described = match text("type") {
+            Some("command") => text("command").map(String::from),
+            Some("execve") => list("argv").map(shell_words::join),
+            Some("writeStdin") => Some("input to a running terminal".to_string()),
+            Some("applyPatch") => list("files").map(|f| format!("a change to {}", f.join(", "))),
+            Some("networkAccess") => text("target").map(|t| format!("network access to {t}")),
+            Some("mcpToolCall") => text("toolName")
+                .zip(text("server"))
+                .map(|(tool, server)| format!("MCP tool {tool} on {server}")),
+            Some("requestPermissions") => Some("wider permissions".to_string()),
+            _ => None,
+        }
+        .filter(|d| !d.trim().is_empty());
+        let allowed = match params.pointer("/review/status").and_then(|v| v.as_str()) {
+            Some("approved") => Some(true),
+            Some("denied") => Some(false),
+            _ => None,
+        };
+        let (Some(action), Some(allowed)) = (described, allowed) else {
+            self.unrecognised += 1;
+            return vec![self.unclassified(method, &params.to_string())];
+        };
+        let authority = tervin_core::events::DecisionAuthority::ProviderNative;
+        if allowed {
+            return vec![self.event(
+                format!(
+                    "Allowed by Codex's auto-review: {}",
+                    first_line(&action, 120)
+                ),
+                EventPayload::PermissionGranted {
+                    request_id: None,
+                    action,
+                    authority,
+                    scope: "decided by Codex's auto-review".to_string(),
+                },
+            )];
+        }
+        let rationale = params
+            .pointer("/review/rationale")
+            .and_then(|v| v.as_str())
+            .filter(|r| !r.trim().is_empty())
+            .map(|r| format!(": {r}"))
+            .unwrap_or_else(|| ", which gave no rationale.".to_string());
+        vec![self.event(
+            format!(
+                "Declined by Codex's auto-review: {}",
+                first_line(&action, 120)
+            ),
+            EventPayload::PermissionDenied {
+                request_id: None,
+                action,
+                authority,
+                reason: Some(format!(
+                    "Decided by Codex's auto-review, not by Tervin{rationale}"
                 )),
             },
         )]

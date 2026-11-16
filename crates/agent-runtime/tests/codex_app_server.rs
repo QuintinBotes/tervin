@@ -36,6 +36,8 @@ const METHODS: &[&str] = &[
     "thread/tokenUsage/updated",
     "hook/started",
     "hook/completed",
+    "item/autoApprovalReview/completed",
+    "model/rerouted",
 ];
 
 /// Field names and enum values the adapter writes or compares against.
@@ -61,6 +63,11 @@ const STRINGS: &[&str] = &[
     "readOnly",
     "workspaceWrite",
     "collabAgentToolCall",
+    "\"approved\"",
+    "\"denied\"",
+    "rationale",
+    "fromModel",
+    "toModel",
 ];
 
 fn schema_text(dir: &Path) -> String {
@@ -165,6 +172,21 @@ def turn():
             "cwd": "/", "status": "declined"}})
     if scenario == "collab":
         note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {"id": "a1", "type": "collabAgentToolCall", "tool": "spawnAgent"}})
+    if scenario == "auto-review":
+        # The shapes of codex-cli 0.169.0's schema (research R12).
+        done = {"threadId": "thr_1", "turnId": "turn_1", "startedAtMs": 1, "completedAtMs": 2, "decisionSource": "agent"}
+        note("item/autoApprovalReview/completed", dict(done, reviewId="r1", targetItemId="c3",
+             action={"type": "command", "command": "cargo build", "cwd": "/w", "source": "shell"},
+             review={"status": "approved", "riskLevel": "low"}))
+        note("item/autoApprovalReview/completed", dict(done, reviewId="r2", targetItemId="c4",
+             action={"type": "execve", "program": "/bin/rm", "argv": ["rm", "-rf", "/w/out dir"], "cwd": "/w", "source": "shell"},
+             review={"status": "denied", "riskLevel": "high", "rationale": "deletes outside the task"}))
+        note("item/autoApprovalReview/completed", dict(done, reviewId="r3", targetItemId=None,
+             action={"type": "networkAccess", "host": "example.com", "port": 443, "protocol": "https", "target": "example.com:443"},
+             review={"status": "timedOut"}))
+    if scenario == "reroute":
+        note("model/rerouted", {"threadId": "thr_1", "turnId": "turn_1", "fromModel": "gpt-big",
+                                "toModel": "gpt-small", "reason": "highRiskCyberActivity"})
     ask = {
         "ask-permissions": (700, "item/permissions/requestApproval", {"threadId": "thr_1", "turnId": "turn_1", "itemId": "p1", "cwd": "/",
                             "permissions": {"fileSystem": {"entries": [{"path": "/etc", "access": "write"}]}}}),
@@ -1436,6 +1458,94 @@ async fn a_hook_holding_a_turn_is_named_as_codexs_hook() {
     assert!(
         !runs[0].is_tervin,
         "a turn held by the user's Codex hook is not held by Tervin"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn auto_review_is_drawn_as_codexs_decision_not_tervins() {
+    use tervin_core::events::DecisionAuthority;
+    let Some(peer) = Peer::new() else { return };
+    // Installed and willing to allow, so anything credited to Tervin here would be a lie
+    // the arbiter could have told and did not.
+    let arbiter = TestArbiter::answering(Some(ArbiterDecision::Allow));
+    let mut launched = gated(&peer, "auto-review", arbiter.clone())
+        .await
+        .expect("launch");
+    let mut raws = launched.session.take_raw_stream().expect("raw stream");
+    let events = drain(&mut launched).await;
+
+    let decided: Vec<_> = events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            EventPayload::PermissionGranted {
+                action, authority, ..
+            } => Some((true, action.as_str(), *authority, None, e.summary.as_str())),
+            EventPayload::PermissionDenied {
+                action,
+                authority,
+                reason,
+                ..
+            } => Some((
+                false,
+                action.as_str(),
+                *authority,
+                reason.as_deref(),
+                e.summary.as_str(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(decided.len(), 2, "{decided:?}");
+    assert_eq!((decided[0].0, decided[0].1), (true, "cargo build"));
+    // An argv is shown as the one line a shell would read, quoting kept.
+    assert_eq!((decided[1].0, decided[1].1), (false, "rm -rf '/w/out dir'"));
+    let reason = decided[1].3.expect("a denial says why");
+    assert!(reason.contains("deletes outside the task"), "{reason}");
+    for (_, action, authority, _, summary) in &decided {
+        assert_eq!(*authority, DecisionAuthority::ProviderNative, "{action}");
+        assert!(summary.contains("Codex's auto-review"), "{summary}");
+    }
+    assert!(
+        arbiter.asked().is_empty(),
+        "Codex decided these itself; Tervin was asked nothing"
+    );
+    // A review that timed out says nothing about what Codex did next: kept, not guessed at.
+    assert!(
+        kept_whole(&events, &mut raws, "timedOut"),
+        "{:?}",
+        kinds(&events)
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_reroute_names_the_model_codex_moved_the_thread_to_and_why() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "reroute").await.expect("launch failed");
+    let events = drain(&mut launched).await;
+    assert_eq!(
+        launched.session.session_metadata().model.as_deref(),
+        Some("gpt-small"),
+        "the model a Thread reports is the one Codex said it switched to"
+    );
+    let said = events
+        .iter()
+        .find_map(|e| match &e.payload {
+            EventPayload::DiagnosticDetected { message, .. } if message.contains("gpt-small") => {
+                Some(message.clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the reroute is not on the timeline: {:?}", kinds(&events)));
+    assert!(said.contains("gpt-big"), "{said}");
+    assert!(said.contains("highRiskCyberActivity"), "{said}");
+    assert!(
+        !events.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::RuntimeUnclassified { source_type } if source_type.contains("model/rerouted")
+        )),
+        "a notice this build reads is not also kept as unrecognised"
     );
     let _ = launched.session.shutdown_and_wait().await;
 }

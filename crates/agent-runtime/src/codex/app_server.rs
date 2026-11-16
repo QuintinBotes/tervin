@@ -170,6 +170,8 @@ struct Shared {
     diagnostics: Mutex<Vec<RuntimeDiagnostic>>,
     stderr_lines: Mutex<Vec<String>>,
     codex_thread: Mutex<Option<String>>,
+    /// The model Codex last said it moved this thread to, with `model/rerouted`.
+    model: Mutex<Option<String>>,
     active_turn: Mutex<Option<String>>,
     running: AtomicBool,
     stopped: AtomicBool,
@@ -510,6 +512,7 @@ pub async fn open(
         diagnostics: Mutex::new(Vec::new()),
         stderr_lines: Mutex::new(Vec::new()),
         codex_thread: Mutex::new(None),
+        model: Mutex::new(None),
         active_turn: Mutex::new(None),
         running: AtomicBool::new(true),
         stopped: AtomicBool::new(false),
@@ -762,6 +765,14 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                         let id = params.get("requestId").map(|v| v.to_string());
                         if ours && id.is_some_and(|id| shared.decided.lock().contains(&id)) {
                             shared.bridge_confirmed.store(true, Ordering::SeqCst);
+                        }
+                    }
+                    "model/rerouted"
+                        if params.get("threadId").and_then(Value::as_str)
+                            == shared.codex_thread.lock().as_deref() =>
+                    {
+                        if let Some(to) = params.get("toModel").and_then(Value::as_str) {
+                            *shared.model.lock() = Some(to.to_string());
                         }
                     }
                     _ => {}
@@ -1390,7 +1401,7 @@ impl AgentSession for AppServerSession {
     fn session_metadata(&self) -> SessionMetadata {
         SessionMetadata {
             resume_id: self.shared.codex_thread.lock().clone(),
-            model: None,
+            model: self.shared.model.lock().clone(),
             permission_mode: Some(self.shared.sandbox.lock().wire().to_string()),
             runtime_version: None,
             tools: Vec::new(),
