@@ -76,8 +76,8 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 **Acceptance Scenarios**:
 
 1. **Given** a launch preview, **Then** no `git fetch` runs (`work.rs:3545`); the fetch belongs to the launch, and `nothing_leaves_this_machine.rs`'s constructs include git's network verbs.
-2. **Given** the MCP server is switched off while a `tervin mcp` process is running, **Then** its next `tools/call` is refused (`mcp_server.rs:454`, and the switch read once at `:562`).
-3. **Given** an MCP client writes with no newline, **Then** the read is bounded as `ctl`'s is (`mcp_server.rs:507`; `ctl.rs:127`, `:531-555`).
+2. **Given** the MCP server is switched off while a `tervin mcp` process is running, **Then** its next `tools/call` is refused (`mcp_server.rs:454`, and the switch read once at `:562`), and so are `initialize`, `ping`, `tools/list` and `server/discover`; a refused request writes nothing to the database, not a Ledger row and not the protocol-seen record, and a switch that cannot be read is off. *Widened after review round 1 (plan.md part 3).*
+3. **Given** an MCP client writes with no newline, **Then** the read is bounded as `ctl`'s is (`mcp_server.rs:507`; `ctl.rs:127`, `:531-555`): one error, and the session ends. A line that is not UTF-8 is answered with a parse error and the session carries on.
 
 ### User Story 7 - One pane cannot stop the others (Priority: P2)
 
@@ -176,7 +176,7 @@ lists every commit; this is the summary.
 | US4.2 | Round 1 NO-GO (`b0b8d36`); amended as worded; round 2: `docs/superpowers/plans/2026-11-16-037-review-brief-edit-and-run-round2.txt` |
 | US5 | Under review: `…-review-brief-approvals.txt`, three parts |
 | US6.1 | Landed (`b76503c`) |
-| US6.2, US6.3 | Under review: `…-review-brief-mcp-server.txt` |
+| US6.2, US6.3 | Round 1 NO-GO (`b0b8d36`); amended as worded; round 2: `…-review-brief-mcp-server-round2.txt` |
 | US7 | Landed (`20e96e6`, `a0feb9a`, `98a3d27`); US7.4 did not reproduce on macOS (`8d1fb38`) |
 | US8.1 | Under review: `…-review-brief-shell-hooks.txt` |
 | US8.2 | Landed (`e3fb4a1`) |

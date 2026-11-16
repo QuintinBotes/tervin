@@ -182,7 +182,7 @@ is `docs/superpowers/plans/2026-11-16-037-review-brief-<name>.txt`.
 | US5.2 | 2 | What verification may say about the chain's head | T050 | brief `approvals`, part B |
 | US5.3 | 4 | `git_apply_hunks` takes a new argument shape | T054 | brief `approvals`, part C |
 | US6.1 | none | The command keeps its shape; the preview's `fetched` value changes | none | Landed (`b76503c`) |
-| US6.2, US6.3 | spec FR-007 | The MCP surface | T061 | brief `mcp-server` |
+| US6.2, US6.3 | spec FR-007 | The MCP surface | T061 | Round 1 NO-GO; amended as worded; brief `mcp-server-round2` |
 | US7.1, US7.4 | none | `terminal-core` only | none | Landed (`20e96e6`, `8d1fb38`) |
 | US7.3 | none of the five | The daemon protocol gains a field and a version step; not a Tauri command | none; the version step has its own test | Landed (`98a3d27`) |
 | US8.1 | 5 | Four hooks | T074 | brief `shell-hooks` |
@@ -453,13 +453,71 @@ were shown.
 
 ### 3. mcp-server: off is off, and a read is bounded (US6.2, US6.3; T061 to T063)
 
-**What changes.** `handle` (`crates/tervin-app/src/mcp_server.rs:394-490`) reads `enabled(store)`
-on every `tools/call` and answers a JSON-RPC error carrying `SWITCHED_OFF` when it is off,
-running and recording nothing. `serve` (`:501-528`) reads each line through
-`take(MAX_LINE_BYTES + 1)` and `read_until`, as `ctl.rs` does (`:531-555`), answers one error for
-an over-long line and ends the session. **What does not.** The tools, their answers and the
-dual-era handling. **Open.** Which other methods refuse when off; whether a refused call is
-recorded; the bound's reason.
+*Round 1 NO-GO (`reviews/mcp-server-review-round1.md`): one P2, five P3. Amended as worded; nothing
+deferred. Round 2: `2026-11-16-037-review-brief-mcp-server-round2.txt`.*
+
+**The switch, and where it is read (round 1, P2-1 and P3-2).** In `handle`
+(`crates/tervin-app/src/mcp_server.rs:394-490`) the switch is read once per request, at admission,
+after the pure protocol checks and before anything that touches the database. The order is:
+read `id`, `method` and the `_meta` revision; answer an unsupported revision (`:409-421`, which
+writes nothing); then `enabled(store)`; then, only when on, `record_seen` (`:422-429`), the
+argument clone, the tool and the Ledger `record`. Placing the read inside the `tools/call` arm, the
+first wording, would still have run `record_seen` for a modern request, which is round 1's input.
+When the switch is off:
+- a notification gets no reply and writes nothing;
+- `initialize`, legacy `ping`, `tools/list` in either era, modern `server/discover` and
+  `tools/call` are answered with one JSON-RPC error, code `SWITCHED_OFF_CODE` = -32050 (inside
+  JSON-RPC's implementation-defined server range, and a code neither revision this server speaks
+  assigns; the round 2 brief asks the reviewer to confirm that), message `SWITCHED_OFF` (`:138-140`),
+  `data: { "switchedOff": true }`, so a client can tell "disabled" from "no tools" and from a
+  failure;
+- a modern `ping` and any method this server does not implement keep their `-32601`, which writes
+  nothing either, so the revision distinctions are preserved.
+
+**What a client then believes (round 1, P3-2).** A modern client may hold a tool list for
+`TOOLS_TTL_MS`; refusing discovery and listing means a refresh can no longer renew it, and every
+request it makes is told the server is off at once. Nothing can erase a cache a client already
+holds, so withdrawal is enforced by the call refusing, not by the TTL; a legacy list has no TTL and
+may be held for the whole session. `TOOLS_TTL_MS`'s comment (`:93-97`), which says a minute bounds
+how long a client keeps a stale list after the owner flips the switch, is corrected to say that.
+
+**Off writes nothing (round 1, P3-3).** A refused request writes no Ledger row, no
+`protocol.seen.tervin-mcp` and nothing else: a disabled surface supplied no facts, and recording
+its refusals would keep writing to a database the person told it to stop using. `record`
+(`:342-373`) is not reused, since it would seal `Outcome::Ok` and `Gate::Ungated` for a refusal.
+
+**A switch that cannot be read is off (round 1, P3-6).** `enabled` (`:376-381`) already turns a
+failed read into off and accepts only the exact value `on`; it is kept, and no earlier "on" is
+ever remembered as a fallback. "Switched off" means a committed change observed when a request is
+admitted; a call already admitted when the person switches off is not cancelled.
+
+**The bound (round 1, P3-4).** `serve` (`:501-528`) reads each line with
+`take(MAX_LINE_BYTES + 1)` and `read_until(b'\n')`, matching `ctl.rs:531-555` exactly: raw bytes
+counted with the newline, at most `MAX_LINE_BYTES` accepted, refused on reading byte
+`MAX_LINE_BYTES + 1`. The refusal is one JSON-RPC error, code `-32600`, `id: null` (the line was
+never parsed), message naming the bound; it is flushed, the tail is not drained, and `serve`
+returns an `InvalidData` error naming the bound, so `tervin mcp` exits failed with that sentence on
+stderr. `MAX_LINE_BYTES` is a constant of `mcp_server.rs`'s own, 1 MiB, with its own reason: a
+ceiling on what an unterminated client can make this process buffer, not a payload requirement,
+since the parser also accepts arbitrary whitespace, string ids and metadata, and a real request is
+hundreds of bytes. `ctl.rs`'s constant keeps its command-line reason.
+
+**Bytes that are not UTF-8 (round 1, P3-5).** A bounded line ending in a newline has kept its
+framing, so a line that is not UTF-8 is answered with one `-32700`, `id: null`, and the session
+carries on, as a line that is not JSON already does. The check is strict (`std::str::from_utf8`),
+never `ctl`'s lossy decoding, which could turn malformed bytes inside a JSON string into an
+accepted request. A real read or write error still ends the session.
+
+**What does not change.** The tools, their answers, the dual-era handling, `run_subcommand`'s
+refusal to start while off (`:541-583`), and `ctl.rs`.
+
+**Tests (T062).** Over a real `UnixStream::pair()` with `serve` on a thread and a real SQLite file,
+each refusal asserting an unchanged Ledger (row count and head hash) and an unchanged `SEEN_KEY`
+beside the error and the absence of any tool data: round 1's three-line modern sequence; every
+supported method in both eras while off, and the modern `ping` still `-32601`; a notification
+while off; a switch made unreadable through a second connection; the exact bound and one byte
+over; an unterminated line with the client's write side held open until the answer and `serve`'s
+return are both observed; and `FF 0A` followed by a legacy `ping`.
 
 ### 4. shell-hooks: a directory name cannot write a prompt mark (US8.1; T072 to T076)
 
