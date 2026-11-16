@@ -477,13 +477,17 @@ path is driven at a hand-written server.
     `not_offered`. While a press is answered its row's buttons are disabled with the reason
     beside them (Glow's `Button` cannot draw a silent one); a refused press is said under the
     row. The seven dom tests failed first on the missing `providerTest`.
-- [ ] T015 [P] [US2] Live runs, skipped by default. In `crates/agent-runtime/tests/providers.rs`:
+- [x] T015 [P] [US2] Live runs, skipped by default. In `crates/agent-runtime/tests/providers.rs`:
   `the_real_anthropic_and_openai_hosts_answer_a_models_request_with_the_header_the_table_names`
   behind `TERVIN_LIVE_PROVIDERS=1`, each half returning early when its variable is unset. In
   `crates/tervin-app/tests/providers.rs`:
   `the_installed_clis_answer_their_status_verb_without_a_model_turn`, same gate. Record in
   research.md R4 what each run observed, including whether 1500 ms was enough (plan.md Q6), and
   add the gate to `docs/TESTING.md` beside `TERVIN_LIVE_CLAUDE` if that file lists the gates.
+  - Built 2026-11-16. Both tests are written; the CLI one was run once (research.md R4.2:
+    Claude and Codex signed in, Muse past 1500 ms) and the request one was not run, because it
+    sends real keys to the real hosts. `docs/TESTING.md` lists no gates, so the gate is named
+    in `docs/ARCHITECTURE.md`'s list of real-thing tests beside `TERVIN_LIVE_CLAUDE` instead.
 - [x] T016 [DECIDED by the owner 2026-11-14: `GEMINI_API_KEY`] [US2] Which variable holds Google's key: `GEMINI_API_KEY`,
   `GOOGLE_API_KEY`, or none, so the Google row stays CLI-only? On an answer naming one: test
   `the_google_request_carries_its_key_in_the_header_the_table_names` in

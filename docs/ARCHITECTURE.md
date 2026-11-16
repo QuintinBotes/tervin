@@ -2971,6 +2971,8 @@ The rule: **test against the real thing, or say plainly that you did not.**
 - A hand-written HTTP server with real chunked SSE for the model adapter, because a framework would tidy
   up exactly the awkward framing that breaks parsers.
 - The real `claude` CLI for the hook gate, behind `TERVIN_LIVE_CLAUDE=1`.
+- The real provider hosts and the installed CLIs' status verbs for Model providers, behind
+  `TERVIN_LIVE_PROVIDERS=1`; by default the same request is sent to hand-written servers.
 
 Bugs found by these tests and not by review: the `permissions()` double-lock deadlock; `shutdown()`
 not closing the child's stdin, leaking the agent process; command endings missing from the timeline

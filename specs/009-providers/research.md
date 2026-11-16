@@ -138,3 +138,19 @@ The verdicts `providers::cli_status` recognises are exactly these, and nothing e
 
 Whether any of the three reaches the network was not observed. Each answered well inside 1500 ms
 on this machine; that is one run and not a measurement.
+
+### R4.2 The live runs (T015, 2026-11-16)
+
+- `the_installed_clis_answer_their_status_verb_without_a_model_turn`, run once with
+  `TERVIN_LIVE_PROVIDERS=1` through the same `cli_status` a press runs: `claude` answered
+  `signed_in` in 404 ms and `codex` `signed_in` in 184 ms. `muse` answered `could_not_check`,
+  "could not check in time": `muse usage --json` took 1.41 s, 1.52 s and 1.63 s in three runs
+  from a shell, so **1500 ms (plan Q6, `CLI_DEADLINE`) is not enough for Muse on this machine**.
+  The deadline is the review gate's and was not changed; the Meta row will read "could not check
+  in time" about as often as not until it is.
+- Whether the three verbs reach the network: still not observed. Muse's timing is consistent with
+  a request for the allowance, and that is an inference.
+- `the_real_anthropic_and_openai_hosts_answer_a_models_request_with_the_header_the_table_names`
+  was **not run**: it sends the keys in this environment to the real hosts, and nothing in this
+  build session was authorised to. The header names, the three reply shapes and whether 1500 ms
+  covers a TLS handshake to a remote host all remain unobserved from this machine.

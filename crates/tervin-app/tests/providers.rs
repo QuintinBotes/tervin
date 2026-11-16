@@ -1258,3 +1258,42 @@ async fn a_key_typed_into_the_app_is_in_no_file_under_the_config_dir() {
         "nothing was written at all, so the scan saw nothing"
     );
 }
+
+// ------------------------------------------------------------------ live (T015)
+
+/// The installed CLIs, through the same `cli_status` a press runs. Skipped by default: it
+/// needs `TERVIN_LIVE_PROVIDERS=1`, and a CLI that is not installed is skipped by name. It
+/// asserts only that each answered with a verdict research.md R4.1 recorded, because which
+/// verdict depends on the machine's sign-in.
+#[test]
+fn the_installed_clis_answer_their_status_verb_without_a_model_turn() {
+    if std::env::var("TERVIN_LIVE_PROVIDERS").as_deref() != Ok("1") {
+        eprintln!("skipped: set TERVIN_LIVE_PROVIDERS=1 to run the installed CLIs' status verbs");
+        return;
+    }
+    for id in [ProviderId::Anthropic, ProviderId::OpenAi, ProviderId::Meta] {
+        let provider = provider(id);
+        let cli = provider.cli.unwrap();
+        let located = tervin_core::binaries::locate(cli);
+        if located.path().is_none() {
+            eprintln!("skipped {cli}: {located:?}");
+            continue;
+        }
+        let started = Instant::now();
+        let result = providers::cli_status(provider, |_, _| Some(located.clone()));
+        eprintln!(
+            "{cli}: {:?} {:?} in {:?}",
+            result.outcome,
+            result.reason,
+            started.elapsed()
+        );
+        assert!(
+            matches!(
+                result.outcome,
+                TestOutcome::SignedIn | TestOutcome::NotSignedIn | TestOutcome::CouldNotCheck
+            ),
+            "{cli}: {:?}",
+            result.outcome
+        );
+    }
+}
