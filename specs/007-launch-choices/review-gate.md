@@ -1,8 +1,8 @@
 # Review gate: four payloads gain fields, and every launch door checks model and effort
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md), section "Review gate: four
-payloads gain fields" | **Written**: 2026-11-15, amended after round 1 the same day and after round 2
-on 2026-11-16 | **Blocks**: T009, T014, T018, T023, T029, T030
+payloads gain fields" | **Written**: 2026-11-15, amended after round 1 the same day and after rounds 2
+and 3 on 2026-11-16 | **Blocks**: T009, T014, T018, T023, T029, T030
 
 **Tree read**: branch `wave-1-review-gates` at `5fc74f1`. Every `file:line` below was read there
 on 2026-11-15. Line numbers move daily in this tree; each is given with its symbol so it can be
@@ -27,6 +27,16 @@ and the withdrawal promise contradicts the configured-model exception (007-16). 
 neither needs an architectural change. The answers are written into C1, C4 and C6 below (each
 marked **Round 2**) and listed in "Round 2 findings and answers" at the end. Round 3 is requested
 with `docs/superpowers/plans/2026-11-16-wave1-review-brief-round3.txt`.
+
+**Round 3 returned NO-GO on 2026-11-16; this file is amended for round 4.** Round 3 ran against
+the round 2 amendments and is recorded unedited in
+`docs/superpowers/plans/2026-11-16-wave1-review-round3.md` (`3abc3b8`). It closed 007-16, 007-20
+and 007-N2 to 007-N5, and left three rows open on one input: `blob:https://<secret>.invalid/v1`,
+whose tuple origin the `url` crate derives from the URL written in the blob's path, so the round 2
+helper would have printed text from the configured path (007-9, 007-14, 007-N1; its P2 is
+007-R3-1). It ruled that no architectural change is needed. The answer is written into C4 (marked
+**Round 3**) and listed in "Round 3 findings and answers" at the end. Round 4 is requested with
+`docs/superpowers/plans/2026-11-16-wave1-review-brief-round4.txt`.
 
 ## What changes and what does not
 
@@ -490,7 +500,8 @@ and each model row's note (`launch_options`, `:788-807`, `with_note(&shown)` at 
   userinfo, path, query and fragment gone, the port omitted when it is the scheme's default and
   an IPv6 host bracketed. Otherwise (a parse error, or an opaque origin such as a non-special
   scheme's) it is the constant "the configured address", so a string the parser could not read is
-  never printed. Every sentence, `Discovery.path`, `Presence::Unproven`'s reason and every
+  never printed. (**Round 3** narrows "a tuple origin" to the origin of an `http` or `https` URL;
+  see the bullet below.) Every sentence, `Discovery.path`, `Presence::Unproven`'s reason and every
   `LaunchChoice` note is built from it. This reverses a choice written down at
   `identify.rs:217-221`, which kept the path in notes because "nothing is answering at
   `https://models.corp`" loses the route the user configured. The route is what can hold the
@@ -506,6 +517,39 @@ and each model row's note (`launch_options`, `:788-807`, `with_note(&shown)` at 
   which omits a scheme-default port; no documented local server port is 80 or 443, so the port
   hints do not change. One parse decides what is requested and what is printed, so they cannot
   disagree about where the path begins.
+- **Round 3: only an `http` or `https` URL is printed as an origin.** Round 3's input,
+  `blob:https://<secret>.invalid/v1`, is accepted unchanged by `normalise_base_url` (it contains
+  `://` and ends in `/v1`) and parses. Its origin is a tuple origin, but not one the configured
+  string's own host gives: `url` 2.5.8 derives a `blob:` URL's origin from the URL written in its
+  path (`origin.rs:20-25`, recursively), so the round 2 rule would have printed
+  `https://<secret>.invalid`, which is the configured path. reqwest refuses to send it
+  (`async_impl/client.rs:2581`: any scheme but `http` and `https`), and the undecided branch's note
+  and `Discovery.path` would still have carried it. The rule is now: `display_origin` prints
+  `url.origin().ascii_serialization()` only when the parse succeeds **and** `url.scheme()` is
+  `http` or `https`. Every other scheme (`blob:`, `data:`, `file:`, `ftp:`, `ws:`, `wss:`, any
+  non-special one) and anything that does not parse is "the configured address". `url.scheme()` is
+  the parsed scheme, which the parser lowercases, so `HTTPS://host/v1` prints `https://host`. The
+  same condition gates the three helpers on the same parse: `origin_of` returns `None` (no
+  identification route is built, and reqwest could not send one), `authority_of` returns `None`, so
+  the unidentified row's fallback is `display_origin`'s "the configured address"
+  (`local/mod.rs:716-746`; that branch needs an answer, which a non-HTTP scheme never gets, so it
+  is consistent rather than reachable), and `port_of` returns `None` (no port hint). The condition
+  is the one reqwest applies before it sends, so the URLs printed as an origin are exactly the ones
+  reqwest will request, and for each of them the printed origin is where the first request goes.
+  Round 3 found no remaining path, query, fragment or userinfo escape for `http` and `https`
+  inputs through `authority_of`, the unidentified display name, or `Display` after
+  `without_url()`.
+- **Round 3: what the rule promises, and what it does not.** The display removes URL components:
+  userinfo, path, query and fragment, and every scheme whose origin is not its own host. It does
+  not detect credentials. A hostname can carry one (a token-bearing subdomain such as
+  `sk-123.proxy.example`), and it is printed, because it is where the request goes and no parser
+  can tell a name from a secret. Every sentence in this gate that says a key in the configured URL
+  "never reaches" a string means a key in those components. Also as round 3 noted: the origin
+  printed is the configured one, which is where the first request goes; the local adapter's client
+  is `reqwest::Client::new()` (`local/mod.rs:311`), whose default policy follows up to ten
+  redirects, so the existing note "Something OpenAI-compatible answered on <authority>" names the
+  configured origin even when a redirect answered. 007 does not change that note, and it is
+  written here rather than claimed fixed.
 - The status branch (`:480-484`) names `shown` and the status, not `self.url("models")`.
 - reqwest's error is rendered with `reqwest::Error::without_url()` (present in the locked
   reqwest 0.12.28, `src/error.rs:88`) before it becomes a reason, so no URL Tervin did not compose
@@ -566,7 +610,21 @@ gives `https://host`), `a_string_the_parser_cannot_read_is_named_the_configured_
 and `127.0.0.1:1234/v1`: each gives "the configured address" and none contains `SENTINEL`), and
 `the_row_name_and_the_port_come_from_the_same_parse` (`authority_of` and `port_of` on the
 backslash input give `host` and no port; the existing default-endpoint labels, such as
-`127.0.0.1:8080`, are unchanged).
+`127.0.0.1:8080`, are unchanged). **Round 3**, in `identify.rs`:
+`only_an_http_or_https_url_is_printed_as_an_origin` (`blob:https://SENTINEL.invalid/v1`,
+`blob:http://127.0.0.1:1234/v1`, `blob:blob:https://SENTINEL.invalid/v1`,
+`ftp://SENTINEL.invalid/v1`, `ws://SENTINEL.invalid/v1`, `wss://SENTINEL.invalid/v1`,
+`file:///SENTINEL/v1`, `data:text/plain,https://SENTINEL.invalid/v1` and
+`foo://SENTINEL.invalid/v1`: `display_origin` is "the configured address" and `origin_of`,
+`authority_of` and `port_of` are `None` for each; `HTTPS://Host/v1` gives `https://host`); and in
+`local_model.rs`, `the_absence_sentence_never_carries_a_credential_from_the_configured_url` gains
+`blob:https://SENTINEL.invalid/v1`, `ftp://SENTINEL.invalid/v1` and `file:///SENTINEL/v1`, each
+driven through `discover()` and `launch_options()`, asserting that no `models_absent`, note,
+`Discovery.path`, `Discovery.display_name`, `Presence` reason or `LaunchChoice` note contains
+`SENTINEL` and that every one naming the endpoint says "the configured address"; and
+`blob:http://127.0.0.1:<port>/v1` aimed at the file's recording listener, which asserts the same
+and that the listener accepted no connection, so the display and the request agree that nothing
+was addressed.
 
 ### C5. `Discovery.presence` and `Discovery.checked_at` (out of `agents_discovery`) — T023
 
@@ -666,7 +724,9 @@ when each was checked. A row that could not be checked is never labelled "no bin
 - *Secrets*: `Unproven { reason }` for an endpoint is the `Undecided` reason, built under C4's
   display-origin rule (**Round 1**: the userinfo scrub at `local/mod.rs:497-500` alone left a
   query or path key in it; **Round 2**: the rule is now the request parser's origin, which the
-  backslash input `https://host\key\<secret>/v1` no longer defeats). For a binary it is
+  backslash input `https://host\key\<secret>/v1` no longer defeats; **Round 3**: and only an
+  `http` or `https` URL's, so `blob:https://<secret>.invalid/v1` is "the configured address").
+  For a binary it is
   `Located`'s reason, which names a shell and a timeout, not an environment value.
 - *Older reader*: the two fields have no `#[serde(default)]`, so an older JSON `Discovery` fails
   to deserialise. **Round 1, decided**: no default is added. Nothing in production deserialises a
@@ -830,3 +890,31 @@ assignment at `commands.rs:4818`; the five `Discovery` constructors support `ava
 
 Round 2 ruled that neither open point needs an architectural change. Every answer above is a
 change inside `agent-runtime`'s local adapter, `work.rs` and `commands.rs` along lines that exist.
+
+## Round 3 findings and answers
+
+Round 3: NO-GO, 2026-11-16 (`docs/superpowers/plans/2026-11-16-wave1-review-round3.md`, section
+"007"). It closed 007-16, 007-20 and 007-N2 to 007-N5, which are not repeated here. One row per
+item it left open, one for its new finding (numbered 007-R3-1), and one per observation the gate
+now writes down. "Accepted" means the design changed as the answer says; "Agreed" means the
+observation stands and the gate now says so; "Disputed" would mean this file disagrees, with the
+line that shows why. Nothing is disputed. The cited `url` and `reqwest` lines were read in the
+locked crates (`url` 2.5.8, `reqwest` 0.12.28) on 2026-11-16.
+
+| # | Round 3 said | Answer | Where it now lives |
+|---|---|---|---|
+| 007-9 | OPEN: `normalise_base_url` accepts `blob:https://s3cr3t.invalid/v1` unchanged, and the round 2 `display_origin` prints `https://s3cr3t.invalid`, text from the configured path | Accepted. A tuple origin is printed only when the parsed scheme is `http` or `https`; every other scheme and every parse failure is "the configured address". The condition is reqwest's own (`async_impl/client.rs:2581`), so what is printed as an origin is exactly what reqwest requests. | C4 "only an `http` or `https` URL is printed as an origin"; plan.md "Round 3 amendments" 1; T017, T018 |
+| 007-14 | OPEN: the same input reaches `Discovery.path` and "Could not establish what is at ..." | Accepted, as 007-9: both are built from `display_origin`, which now gives "the configured address" for it. | C4, C5 "Secrets"; T017, T018 |
+| 007-N1 | OPEN: accepting every tuple origin misses blob URLs, whose origin is derived from their path | Accepted, as 007-9. | C4; T018 |
+| 007-R3-1 | P2: a blob origin can disclose the configured path (`review-gate.md:488`); require `http` or `https` before printing a tuple origin, consistently across the helpers, and add the input to the production discovery-string tests | Accepted. `display_origin`, `origin_of`, `authority_of` and `port_of` share the condition on one parse, so the unidentified row's name falls back to "the configured address" too. Tests: `only_an_http_or_https_url_is_printed_as_an_origin` (identify.rs, nine schemes including a nested blob) and the production test `the_absence_sentence_never_carries_a_credential_from_the_configured_url` with `blob:`, `ftp:` and `file:` inputs, plus a `blob:http://` URL aimed at the recording listener that must see no connection. | C4 tests; T017, T018 |
+| 007-R3-2 | Observation: a hostname can itself carry a credential; the promise should remain removal of URL components, not credential detection | Agreed, and written: the display removes userinfo, path, query, fragment and non-HTTP schemes; a host is printed because it is where the request goes. "Never reaches" in this gate means a key in those components. | C4 "what the rule promises, and what it does not" |
+| 007-R3-3 | Observation: initial HTTP(S) request origins agree with the display; existing redirect following can still send a later request elsewhere | Agreed, and written: the local client follows up to ten redirects (`reqwest::Client::new()`, `local/mod.rs:311`), so "answered on <authority>" names the configured origin even when a redirect answered. 007 does not change that note and says so. | C4 "what the rule promises, and what it does not" |
+
+Round 3's other checks found nothing to change and the gate keeps them: `choice_refusal` as
+specified implements the amended withdrawal rule, and no submission outside it is accepted;
+retaining `prepared.profile.model` is right because the launch also retains that profile's
+executable, environment and permission mode; and the upstream Codex parser confirms TOML first,
+then a bare string, with quoted strings losing their delimiters.
+
+Round 3 ruled that no architectural change is needed, and the answer is one condition added to
+one function in `local/identify.rs` and the three helpers that share its parse.

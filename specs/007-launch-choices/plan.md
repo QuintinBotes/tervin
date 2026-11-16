@@ -223,6 +223,22 @@ and answers" maps each to one of these:
    check both stay in `attempt_launch`, in that order; whichever of T009 and 008's T019 lands
    second writes the test that drives both.
 
+### Round 3 amendments (2026-11-16)
+
+Round 3 returned NO-GO (`docs/superpowers/plans/2026-11-16-wave1-review-round3.md`) on one input
+and ruled that no architectural change is needed. `review-gate.md`'s "Round 3 findings and
+answers" maps each row to one of these:
+
+1. **Only an `http` or `https` URL is printed as an origin.** `blob:https://<secret>.invalid/v1`
+   parses, and `url` derives a blob's origin from the URL in its path, so round 2's rule printed
+   the configured path. `display_origin` now prints the tuple origin only when the parsed scheme is
+   `http` or `https`, which is the condition reqwest applies before sending; every other scheme is
+   "the configured address", and `origin_of`, `authority_of` and `port_of` share the condition.
+2. **The promise is that URL components are removed.** Userinfo, path, query, fragment and every
+   non-HTTP scheme; not credential detection, because a hostname can carry a token and is printed
+   as where the request goes. The existing "answered on <authority>" note names the configured
+   origin even when a redirect answered; 007 does not change it and the gate says so.
+
 What the reviewer was asked to attack in round 1:
 
 1. **The ticket.** `Launches::take` compares the submitted draft with the previewed one
