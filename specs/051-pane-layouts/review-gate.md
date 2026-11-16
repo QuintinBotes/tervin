@@ -439,3 +439,17 @@ section of plan.md, the test that holds it, or the DOM test T041 writes first.
 are drawn by the pane header and the tab strip as any name is, outside (b)7's rule. Those sinks
 draw names a person types today, and widening the rule to them is a change to every pane's chrome
 rather than to this review; it is left to the coordinating session.
+
+## Round 4 findings and answers
+
+Round 4 is recorded in `review-round4.md` (ae7b4f6). Answered by the coordinating session, which holds the architecture decisions; the amendments below are normative and take precedence over the earlier wording of (b)7.
+
+| # | Finding | Answer | Where it lives |
+|---|---|---|---|
+| A | P2: U+2800 BRAILLE PATTERN BLANK (category So, not default-ignorable) draws as nothing and is not in the escape set | Added to the escape set by name, beside the regular expression: `[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Cn}\p{Default_Ignorable_Code_Point}\u2800]` plus `\p{Zs}` other than U+0020. It is escaped, not refused: it is typed as written, and the review says so. Tests: `the_braille_blank_is_drawn_as_its_code_point_in_a_directory_and_in_a_command` (both the written and resolved directory replies of round 4's example, and a command) | plan.md US10 item 6; this table |
+| B | P2: consecutive, leading and trailing ASCII spaces in a command or directory are not preserved by `<bdi>` or the existing styling | Every command and every directory (written and resolved) is drawn with `white-space: pre-wrap` inside its isolate, so spaces are drawn as typed and long lines still wrap. Tests read the rendered element's computed `white-space` and its text, distinguishing displayed whitespace from `textContent`: `a_command_with_two_inner_spaces_shows_both`, `a_directory_with_a_leading_and_a_trailing_space_shows_both` | plan.md US10 item 6; this table |
+| C | P3: the exhaustive escape test checks classification, not exact output | The loop asserts the exact `{ escape: "U+XXXX" }` for every code point it visits, with U+000F among the named cases | T040's block, at T041's build |
+| D | P3: an invalid share belonging to a discarded child is described as an equal layout | The note is computed from the surviving split: it names the dropped child, and says "laid out equally" only when the surviving shares were replaced | T041's build |
+| E | P3: simultaneous bound failures lack a tie-break for the sentence | The checks keep their fixed order (shape, ids, panes, nodes, depth); the first failing check names the refusal, so round 4's example is refused for its node count | (b)4; T041's build |
+| (names after Open) | Not a finding; left unsettled by round 3's amendment | A committed pane's name or title drawn after Open by the pane header and the tab strip is outside the review's rule. Decided: a committed name or title holding any character of the escape set is not carried into the pane; the pane takes the default name ("Shell"), and the review says which pane and why. The layout is not refused for it. Test: `a_committed_name_holding_an_escaped_character_opens_as_shell_and_the_review_says_so` | plan.md US10; this table |
+
