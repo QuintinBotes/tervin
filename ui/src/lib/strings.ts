@@ -2330,23 +2330,24 @@ export const STRINGS = {
   "diagnostics.tasks.running": "{n} running",
   "diagnostics.tasks.none": "Nothing has run in the background this session.",
   // Usage (spec 011): what was recorded or reported, and never a rate, a share of nothing
-  // or a projection. Tokens are per turn, which is what a runtime reports.
+  // or a projection. Tokens are shown as the newest report carried them: some runtimes
+  // report one turn, others a running total, and a stored report does not say which.
   "usage.note": "Recorded and reported figures only. Nothing here is estimated.",
   "usage.agents": "Agents in this window",
   "usage.agents.about":
-    "Tokens and money as each runtime reported them, for the Threads this window holds. A Thread from an earlier launch is counted once its timeline is opened.",
+    "Tokens and money as each runtime's newest report carried them, for the Threads this window holds. Some runtimes report one turn and others a running total, and a report does not say which, so no turn figure is worked out from them. A Thread from an earlier launch is counted once its timeline is opened.",
   "usage.column.agent": "Agent",
-  "usage.column.tokens": "Tokens reported",
-  "usage.column.turns": "Turns",
-  "usage.column.lastTurn": "Last turn",
+  "usage.column.tokens": "Tokens in the newest report",
+  "usage.column.turns": "Reports",
+  "usage.column.lastTurn": "Newest report",
   "usage.column.cost": "Cost",
   "usage.cell.noTokens": "no tokens reported",
   "usage.cell.noCost": "no cost reported",
-  "usage.turns": "{n, plural, one {# turn} other {# turns}} seen in this window",
-  "usage.turns.kept": "the last {n} turns this window saw; older ones are not kept",
-  "usage.turns.none": "no turn seen in this window",
-  "usage.lastTurn": "{n, plural, one {# token} other {# tokens}} at {time}",
-  "usage.lastTurn.untimed": "{n, plural, one {# token} other {# tokens}}, at a time that did not parse",
+  "usage.turns": "{n, plural, one {# report} other {# reports}} seen in this window",
+  "usage.turns.kept": "the last {n} reports this window saw; older ones are not kept",
+  "usage.turns.none": "no report seen in this window",
+  "usage.lastTurn": "at {time}",
+  "usage.lastTurn.untimed": "at a time that did not parse",
   "usage.cost.none": "No agent in this window has reported a cost. Most runtimes report tokens and no price.",
   "usage.cost.some":
     "{usd} reported by {priced} of {agents, plural, one {# agent} other {# agents}} in this window. The rest reported tokens and no price.",

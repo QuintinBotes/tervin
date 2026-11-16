@@ -38,7 +38,7 @@ function run(gate: LedgerGate): SealedRun {
 }
 
 describe("this window's agents", () => {
-  it("an_agent_that_reported_tokens_is_one_row_with_its_total_and_its_last_turn", () => {
+  it("an_agent_that_reported_tokens_is_one_row_with_its_newest_report_as_reported", () => {
     const at = Date.parse("2026-11-16T10:02:11Z");
     const rows = agentRows(
       [thread("t1", [costEvent({ input_tokens: 10_000, output_tokens: 2_345 })])],
@@ -49,11 +49,23 @@ describe("this window's agents", () => {
       title: "Thread t1",
       runtime: "Claude Code",
       tokens: "12,345",
-      turns: "2 turns seen in this window",
-      lastTurn: `3,902 tokens at ${new Date(at).toLocaleTimeString()}`,
+      turns: "2 reports seen in this window",
+      lastTurn: `at ${new Date(at).toLocaleTimeString()}`,
     });
     // The composition goes where a reader can ask for it, so the total is not taken on trust.
     expect(rows[0]!.breakdown).toBe("10,000 input\n2,345 output");
+  });
+
+  it("no_turn_figure_is_derived_from_two_reports", () => {
+    // Review round 3 of 011: a runtime reporting one turn at a time (Codex exec) sends 100
+    // then 80; a difference of the two would show 0 where the runtime reported 80. Nothing
+    // derived from two reports may appear in a row.
+    const rows = agentRows(
+      [thread("t1", [costEvent({ input_tokens: 80 })])],
+      { t1: [{ delta: 100, at: 1 }, { delta: 0, at: 2 }] },
+    );
+    expect(rows[0]!.tokens).toBe("80");
+    expect(JSON.stringify(rows[0])).not.toMatch(/"(lastTurn|turns)":"[^"]*\b(0|100) tokens?/);
   });
 
   it("an_agent_that_reported_nothing_is_not_a_row_and_not_a_zero", () => {
@@ -77,19 +89,19 @@ describe("this window's agents", () => {
   it("a_turn_count_at_the_kept_bound_says_it_is_the_last_sixty_and_not_every_turn", () => {
     const points: CostPoint[] = Array.from({ length: COST_SERIES_POINTS }, (_, i) => ({ delta: i, at: i }));
     const rows = agentRows([thread("t1", [costEvent({ output_tokens: 1 })])], { t1: points });
-    expect(rows[0]!.turns).toBe(`the last ${COST_SERIES_POINTS} turns this window saw; older ones are not kept`);
+    expect(rows[0]!.turns).toBe(`the last ${COST_SERIES_POINTS} reports this window saw; older ones are not kept`);
   });
 
   it("a_thread_read_back_from_disk_has_no_turn_seen_in_this_window", () => {
     // Its events arrive when its timeline is opened, and `costPoints` is filled only by
     // turns arriving live, so the window holds a total and no turn.
     const rows = agentRows([thread("t1", [costEvent({ output_tokens: 7 })], { storedOnly: true })], {});
-    expect(rows[0]).toMatchObject({ tokens: "7", turns: "no turn seen in this window", lastTurn: null });
+    expect(rows[0]).toMatchObject({ tokens: "7", turns: "no report seen in this window", lastTurn: null });
   });
 
-  it("the_last_turn_is_tokens_at_the_runtimes_own_time_and_never_a_rate", () => {
+  it("the_newest_report_is_its_time_alone_and_never_a_rate", () => {
     const rows = agentRows([thread("t1", [costEvent({ output_tokens: 1 })])], { t1: [{ delta: 1, at: NaN }] });
-    expect(rows[0]!.lastTurn).toBe("1 token, at a time that did not parse");
+    expect(rows[0]!.lastTurn).toBe("at a time that did not parse");
     expect(JSON.stringify(rows)).not.toMatch(/\/s|per second|per minute|per hour|tok\/s/);
   });
 });

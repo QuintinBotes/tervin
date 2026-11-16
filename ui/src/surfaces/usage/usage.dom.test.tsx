@@ -98,7 +98,7 @@ describe("Usage", () => {
     ledger = () => Promise.resolve([]);
     render(<UsageSurface />);
     const empty = await screen.findByTestId("usage-gates-empty");
-    expect(empty.textContent).toContain("Nothing has run on this machine yet");
+    expect(empty.textContent).toContain("No runs are recorded in this machine's ledger");
     expect(empty.textContent).toContain("opens a shell");
   });
 

@@ -25,6 +25,8 @@ follow-up note, not a task. What is left reads only the board: verdict outcomes,
 board gates waited, for the open project over the last 30 local days. The command keeps its name
 so the record reads across rounds; it no longer returns a series.
 
+> **Reading this file.** Where an earlier paragraph and a later "Round N findings and answers" table disagree, the table is normative. Round 1 withdrew the daily cost and token member and approval wait from events; round 2 removed "anything from an earlier launch"; round 3 removed the derived last-turn figure from Usage and changed the empty-ledger sentence.
+
 ## The command
 
 ```rust
@@ -381,3 +383,14 @@ Round 2 is recorded in `review-round2.md`. Answered by the coordinating session.
 | P3 | The cost description | The verdict read also selects every unscoped Task's verdicts and may sort in a temporary B-tree; said so beside the gate read's full scan. |
 | (gate :243) | A daily total does not necessarily require running totals | Reworded: "these stored reports cannot be reliably totalled by day". |
 \n
+
+## Round 3 findings and answers
+
+Round 3 is recorded in `review-round3.md`. Answered by the coordinating session.
+
+| # | Finding | Answer |
+|---|---|---|
+| P2 | "Nothing has run on this machine yet" claims more than an empty ledger shows | Now "No runs are recorded in this machine's ledger" (UsageSurface.tsx, and its DOM test). |
+| P2 | "Last turn" derives a difference of two reports, which is wrong for a runtime that reports one turn (Codex exec: 100 then 80 showed 0) while the page says nothing is estimated | Withdrawn. Usage shows each agent's newest report as the runtime sent it ("Tokens in the newest report"), when it arrived ("Newest report: at HH:MM"), and how many reports the window saw ("Reports"); no token figure is derived from two reports. The about-sentence says some runtimes report a turn and others a running total and a report does not say which. Test `no_turn_figure_is_derived_from_two_reports` (fails against the old derived figure). The same derivation in `withCostPoint` elsewhere in the window is GitHub issue #194. |
+| P3 | T016 and T017 lacked the round 2 cases; earlier paragraphs kept corrected wording | The cases are written into T016 and T017; a note at the head of this file makes the findings tables normative over earlier paragraphs. |
+

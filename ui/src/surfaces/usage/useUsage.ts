@@ -31,7 +31,11 @@ export interface AgentRow {
   /** What the total is made of, one field per line, for the cell's title. */
   breakdown: string | null;
   turns: string;
-  /** The newest turn's tokens and the runtime's own time for it, or null with no turn seen. */
+  /**
+   * When the newest report arrived, by the runtime's own time, or null with no report seen.
+   * No token figure is derived here: a stored report does not say whether it is one turn or a
+   * running total (spec 011 review round 3; issue #194), so a difference of two could be wrong.
+   */
   lastTurn: string | null;
   cost: string;
   usd: number | null;
@@ -62,8 +66,8 @@ export function agentRows(threads: ThreadView[], points: Record<string, CostPoin
           : turns.length >= COST_SERIES_POINTS ? t("usage.turns.kept", { n: COST_SERIES_POINTS })
             : t("usage.turns", { n: turns.length }),
       lastTurn: !last ? null
-        : Number.isNaN(last.at) ? t("usage.lastTurn.untimed", { n: last.delta.toLocaleString() })
-          : t("usage.lastTurn", { n: last.delta.toLocaleString(), time: new Date(last.at).toLocaleTimeString() }),
+        : Number.isNaN(last.at) ? t("usage.lastTurn.untimed")
+          : t("usage.lastTurn", { time: new Date(last.at).toLocaleTimeString() }),
       // Two decimals, the resolution money is read at; never `$0.00` for a runtime that priced nothing.
       cost: cost?.usd == null ? t("usage.cell.noCost") : `$${cost.usd.toFixed(2)}`,
       usd: cost?.usd ?? null,

@@ -86,7 +86,7 @@ export function UsageSurface() {
           {ledger.state === "empty" && (
             <div data-testid="usage-gates-empty">
               <Empty
-                absent="Nothing has run on this machine yet"
+                absent="No runs are recorded in this machine's ledger"
                 route={{ kind: "chord", action: "pane.new", otherwise: "New pane in the command palette", does: "opens a shell; its finished commands are runs." }}
               />
             </div>
