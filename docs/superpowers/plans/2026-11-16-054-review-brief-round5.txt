@@ -66,18 +66,20 @@ THE LOW SURFACE UNDER REVIEW, as revision 5 writes it:
     true or false (printf left the list, D28), or an assignment on FR-011's inert table.
   - Everyday options only (D25; FR-004, FR-019, FR-020), with formats, date formats and sort keys
     only by name (D30, FR-019), configuration and environment only from the narrowed inert tables
-    (D31, FR-011, FR-012), and push refspecs only as HEAD or a plain branch name alone (D33,
-    FR-014). Fetch and pull refspecs only as a source alone, and not the word tag (FR-014).
+    (D31, FR-011, FR-012), and push refspecs only as HEAD alone (D35, narrowing D33; FR-014).
+    Fetch and pull refspecs only as a source alone, and not the word tag (FR-014).
   - Every git config write asks (D26); every saving git stash asks (D27).
   - Unchanged and reviewed before: the repository lookup for git checkout <name> (D4, FR-016,
     FR-028 to FR-031), the floor at c1a352a and the coverage property (FR-022 to FR-024, FR-034).
 
-One residual is stated in the documents as not closed: spec.md FR-014 says that a plain push source
-that is not a local branch can resolve to refs/<name> outside refs/heads/ and refs/tags/, or to a
-remote-tracking ref, and be pushed to the same name on the remote, where git replaces an annotated
-tag with its commit. The coordinating session has been asked to choose between HEAD alone and a
-plain name confirmed by D4's lookup. Say whether the statement of it is accurate and complete, and
-report it under question 1 as round 4 finding 6.
+D35, decided by the coordinating session after revision 5, closes the residual revision 5 left
+open in D33: a plain push source that is not a local branch can resolve to refs/<name> outside
+refs/heads/ and refs/tags/, or to a remote-tracking ref, and be pushed to the same name on the
+remote, where git replaces an annotated tag with its commit (observed, research.md R21:
+git push <remote> archive/release replaced the remote's tag with its commit without a force). The
+text alone cannot tell such a name from a branch, so only HEAD is a Low push source, alone, with no
+destination, and git push origin main asks. Widening it through D4's lookup is left to a later
+revision. FR-027's opening sentence is now stated as true of the tables for push.
 
 Read, in this order:
   specs/054-git-allowlist/review-gate.md   "The promise under review" (with "The Low surface under
@@ -86,10 +88,11 @@ Read, in this order:
   specs/054-git-allowlist/spec.md          Context (including "How D19 is read" and the fourth
                                            reading), FR-005, FR-009, FR-011, FR-012, FR-014,
                                            FR-019, FR-020 (push, fetch, branch, tag, commit,
-                                           reset), FR-027, D19, D23, D28 to D34, "What this does
+                                           reset), FR-027, D19, D23, D28 to D35, "What this does
                                            not read", "Approval fatigue"
-  specs/054-git-allowlist/research.md      the header's note after round 4, R19's corrected push
-                                           statement, R20 (new); what was observed is marked
+  specs/054-git-allowlist/research.md      the header's notes after round 4 and revision 5, R19's
+                                           corrected push statement, R20, R21 (new); what was
+                                           observed is marked
   specs/054-git-allowlist/plan.md          Design 1, 2 and 3, Risks
   specs/054-git-allowlist/tasks.md         T001, T002, T003, T007, T008, T011, T012, T017, T028
 and the code they describe: crates/rules-engine/src/classify.rs (expand_one's "git" arm,
@@ -119,14 +122,14 @@ Answer:
       signing, verification or a program, with any value FR-005 accepts;
    5  whether D32's reading covers every ref a Low form deletes on ending an operation, or another
       git-written ref is left out;
-   6  whether a push refspec that is a source alone, HEAD or a plain branch name, can rewrite a
-      remote ref on a state you can give, and whether FR-014's statement of the residual is
-      accurate and complete;
+   6  whether a push with no refspec, or with HEAD alone as its refspec, can rewrite a remote ref
+      on a state you can give outside what configuration chooses, and whether D35 closes the
+      residual revision 5 stated;
    7  whether finding 7 is dispositioned by D34 as recorded, and whether spec.md states the reach
       of D34's reason correctly.
 2. Round 4's P3 notes 8 to 10, and its notes on the readings: whether FR-014's corrected storage
    argument, FR-012's list of configuration Low subcommands write, and FR-027's revised wording
-   (with its note on D33's residual) are accurate. Each answer here is P3.
+   (with its note that D35 makes the opening sentence true for push) are accurate. Each answer here is P3.
 3. New: any line that fits the single question above. Look first at the three = places of FR-005,
    the five builtins of FR-009, the named values of D30, the inert tables, push and fetch operands,
    and git reset, git commit and git merge --continue against D23 and D32.

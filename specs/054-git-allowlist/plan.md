@@ -257,8 +257,9 @@ one option: `--dry-run`, or a final status format from `--short`, `--porcelain`,
 where no format was chosen (spec.md FR-020, research R17; round 2 P3 7), so `dry_run` is a small
 function per subcommand rather than a list where git derives it. Operand rules decide forms the
 option walk cannot: the null object id as a push source (FR-014), a fetch or pull refspec with a
-destination (FR-014: not read), a push refspec that is not `HEAD` or a plain branch name alone
-(FR-014, D33), the word `tag` among fetch's or pull's operands (FR-014), `checkout`'s `-` and
+destination (FR-014: not read), a push refspec that is not `HEAD` alone (FR-014, D35: not read,
+"Tervin did not read which ref this push updates on the remote.", unless a deletion or force finding
+matches it), the word `tag` among fetch's or pull's operands (FR-014), `checkout`'s `-` and
 `@{-N}` (FR-016), `rm` without `--cached`,
 `remote add --mirror`'s value, a `config` operand count that makes a write (D26).
 
@@ -556,12 +557,13 @@ that assert a git line's level are found and listed by T004 before anything chan
   `setopt globsubst` and `typeset -i GIT_AUTHOR_DATE` are Low today (R20), so state before a Low git
   line can come from an agent's earlier Low line. The plan builds nothing for that until the
   coordinating session says whether D12's check should reach those builtins.
-- **D33's residual.** A plain branch name git resolves to a ref outside `refs/heads/` and
-  `refs/tags/` pushes there, where git replaces an annotated tag with its commit (FR-014). If the
-  coordinating session chooses `HEAD` alone, `PUSH`'s operand rule loses the name form; if it
-  chooses the lookup, `checkout_question` becomes a question about push sources too, and FR-029's
-  first condition and T023's rows widen with it. Both are table and operand-rule changes, not new
-  machinery.
+- **D35 costs the commonest named push.** D33's residual, a plain name git resolves to a ref
+  outside `refs/heads/` and `refs/tags/` (FR-014; observed, R21), is closed by taking the name form
+  off `PUSH`'s operand rule: `git push origin main` asks, and `git push origin HEAD` and `git push`
+  with an upstream stay Low. The fatigue table says so. Making a name Low again through D4's lookup
+  would turn `checkout_question` into a question about push sources too, widen FR-029's first
+  condition and T023's rows, and need the lookup to read every ref `count_refspec_match` weighs; that
+  is a later revision with its own review, not 054.
 - **D20 declined.** No table entry changes in revision 4: every saving stash asks under D27 whatever
   D20 says. `SECURITY.md` names a change hidden by `--assume-unchanged` beside ignored files.
 - **T027 does not pass.** Then no caller has D4's evidence, `git checkout <name>` asks everywhere,

@@ -43,6 +43,9 @@ It asks when either value does not peel to a commit, which lets an annotated tag
 corrected where it stands. R20 holds what revision 5 observed and read, from a fresh fetch of the
 same files on 2026-11-16.
 
+**After revision 5.** The coordinating session decided D35 and D36 (spec.md). R21 holds what revision
+6 observed for them; nothing in it was read from git's source that R20 had not already read.
+
 ## R1 What the tree does with git today
 
 | Thing | Where | What it does |
@@ -886,7 +889,8 @@ and `cd /tmp`. Today's classifier also rates `GIT_CONFIG_COUNT=0`, `export GIT_C
   `refs/heads/` or `refs/tags/`, a full name, or `refs/<pattern>` as strong and anything else as
   weak, used only when nothing matches strongly, and two strong matches as an error. The
   documentation's own example: "if `v1.0` is a tag on the remote, then `HEAD:v1.0` expands to
-  `HEAD:refs/tags/v1.0`".
+  `HEAD:refs/tags/v1.0`". R21 observes the plain-name resolution, which D35 takes off the Low
+  surface.
 - *`AUTO_MERGE` (round 4 finding 5; spec.md D32).* `remove_merge_branch_state` (`branch.c`) deletes
   `AUTO_MERGE` with `MERGE_HEAD`, `MERGE_RR`, `MERGE_MSG` and `MERGE_MODE`, and saves rather than
   drops `MERGE_AUTOSTASH` (`save_autostash_ref`); `remove_branch_state`, which a pathless reset
@@ -912,3 +916,27 @@ and `cd /tmp`. Today's classifier also rates `GIT_CONFIG_COUNT=0`, `export GIT_C
   `should_setup_rebase` says so from `branch.autoSetupRebase`; `copy_or_rename_branch`
   (`builtin/branch.c`) moves the old branch's section with `repo_config_rename_section` on a
   rename.
+
+## R21 What revision 6 rests on (D35, D36)
+
+Run on 2026-11-16 on macOS with git 2.54.0 (Apple Git-157), `/bin/zsh -f` 5.9, `/bin/bash` 3.2.57 and
+`/bin/sh` (`/private/var/select/sh` links it to `/bin/bash`, which runs it in POSIX mode), in
+directories under the session's scratchpad, removed afterwards. The probe scripts are not committed;
+each case is written out below.
+
+**A push of `HEAD` and of a plain name (spec.md FR-014, D35).** A bare repository `R.git` and a
+repository `L` with one commit C on `main`, under `GIT_CONFIG_GLOBAL=/dev/null` and
+`GIT_CONFIG_NOSYSTEM=1`. An annotated tag T of C was pushed to `R.git` as `refs/archive/release` and
+deleted locally, and `L`'s `refs/archive/release` was set to C with `git update-ref`; `L` had no
+branch `archive/release`.
+
+| Case | Observed |
+|---|---|
+| `git push ../R.git archive/release` | `2ce8eb8..27a861d  refs/archive/release -> refs/archive/release`, exit status 0, no force; the remote's ref went from T (type `tag`) to C (type `commit`) |
+| `git push ../R.git HEAD`, `HEAD` on `main` | `* [new branch]      HEAD -> main`; the remote's `refs/heads/main` is C |
+| `git push ../R.git HEAD`, `HEAD` detached | refused (`error: failed to push some refs`, with the hint `'HEAD:refs/heads/HEAD'?`), exit status 1 |
+
+So a plain name that is not a local branch is pushed to the ref it resolves to, outside
+`refs/heads/` and `refs/tags/`, and the annotated tag there is replaced by its commit without a
+force, as R20 read from `count_refspec_match` and `set_ref_status_for_push`; `HEAD` alone reached
+the branch it names or nothing.

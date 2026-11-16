@@ -77,6 +77,10 @@ protects.
     plain; `env NAME=value` asks; T007, T011); revision 5's removals beyond D31's list (`column.ui`,
     `core.autocrlf`, the `color.*` and `advice.*` families; T007); and revision 4's reading that
     FR-009 reaches every word and segment on the line (T007, T012).
+  - **Decided 2026-11-16 by the coordinating session after revision 5**, not put to the owner: D35
+    only `HEAD` is a Low push source, alone, with no destination, which closes D33's residual and
+    makes `git push origin main` ask; widening it through D4's lookup is a later revision (T006,
+    T008, T013).
   - **Confirmed 2026-11-16 by the coordinating session, after round 2** (not by the owner
     directly): D19's three readings. Configuration and what it runs are the owner's, as hooks are,
     which makes outcomes 1 to 3 conditional on configuration (FR-027's wording says so, T017);
@@ -172,7 +176,8 @@ protects.
   lines" table and the shapes agents use (`git -C <dir> …`, `git log --format=…`, `git push -u origin
   HEAD`, `git worktree add`, `git tag`, `git config user.email`, `git stash`, `git stash push -- src`,
   `git log --format=%h -1` and `git for-each-ref --format='%(refname:short)'` (both High since D30),
-  `git push origin HEAD:topic` (High since D33), `git branch --sort=-committerdate`,
+  `git push origin HEAD:topic` (High since D33), `git push origin main` (High since D35),
+  `git push origin HEAD` (Low), `git branch --sort=-committerdate`,
   `git rebase --continue`, `git checkout -`, `git rm --cached x`), each with the level the tables give
   it, the floor included (`git clean -n -fdx` is High, decided by the floor). Add
   `the_ordinary_git_lines_rate_as_the_fixture_says`. It fails now on the rows the tables move;
@@ -335,23 +340,25 @@ protects.
     (FR-005); `git push origin 0000000:topic` (an abbreviation, which git resolves only to an object
     that exists) and `git push origin main:topic`, Low in revision 4, ask now with no deletion
     finding (D33: a destination is not read).
-  - `a_push_refspec_is_low_only_as_head_or_a_plain_branch_name_alone` (FR-014, D33; round 4
-    finding 6): `git push origin HEAD:refs/archive/release`, `git push origin HEAD:topic`,
+  - `a_push_refspec_is_low_only_as_head_alone` (FR-014, D33, D35; round 4 finding 6):
+    `git push origin HEAD:refs/archive/release`, `git push origin HEAD:topic`,
     `git push -u origin HEAD:feature`, `git push origin main:refs/heads/topic`,
-    `git push origin refs/heads/main`, `git push origin tag v1` ask with no deletion finding;
-    `git push origin main`, `git push -u origin feature/login`, `git push -u origin HEAD`,
-    `git push origin`, `git push` stay Low. Its comment names the residual FR-014 states and the
-    test below that shows it.
+    `git push origin refs/heads/main`, `git push origin tag v1`, `git push origin main`,
+    `git push -u origin feature/login` and `git push origin archive/release` ask with "Tervin did
+    not read which ref this push updates on the remote." and no deletion finding;
+    `git push origin HEAD`, `git push -u origin HEAD`, `git push origin`, `git push` stay Low. Its
+    comment names D35 and the test below that shows why a plain name asks.
   - `a_push_replaces_an_annotated_tag_outside_branches_and_tags_with_its_commit`, in the
-    real-repository file below: round 4 finding 6 and FR-014's residual as one test. A bare
-    "remote" whose `refs/archive/release` holds an annotated tag T of commit C, and a local
+    real-repository file below: round 4 finding 6 and D35's reason as one test (R21 observed it). A
+    bare "remote" whose `refs/archive/release` holds an annotated tag T of commit C, and a local
     repository holding T's object and C: `git push <remote> HEAD:refs/archive/release` with `HEAD`
     at C succeeds without a force and leaves the remote's ref at C; and, with local
     `refs/archive/release` at C and no branch of that name, `git push <remote> archive/release` does
     the same; and `git push <remote> refs/tags/t:refs/heads/x`, where local tag `t` is T and the
     remote's `refs/heads/x` is C, is refused by the remote ("trying to write non-commit object"),
-    which is what makes a branch destination safe. Returns early without git 2.54.0. This is the evidence for
-    FR-014's corrected argument and for the question D33 leaves.
+    which is what makes a branch destination safe; and `git push <remote> HEAD` lands on
+    `refs/heads/<branch>` with `HEAD` on a branch and fails with `HEAD` detached. Returns early
+    without git 2.54.0. This is the evidence for FR-014's corrected argument and for D35.
   - `deleting_a_local_branch_tag_or_symbolic_ref_asks`: `git branch -d merged`, `git tag -d v1`,
     `git symbolic-ref --delete refs/remotes/origin/HEAD` (round 6 finding 9; D5).
   - `pruning_refs_on_fetch_or_remote_asks`: `git remote prune origin`,
@@ -696,7 +703,8 @@ belong to, and the earlier IDs are unchanged.
   as D21, D22 and D23 narrowed it, with its condition on configuration, its exclusions and the
   compositional consequences round 3 named (P3 10), and the sentence about the shell's state before
   the line, which rests on D34 (confirmed after round 4), in spec.md FR-027's wording, with
-  `AUTO_MERGE` in D23's list (D32), and only once D33's residual is closed (spec.md FR-027's note), which the owner reads and may correct before it is committed. Find where the
+  `AUTO_MERGE` in D23's list (D32), which the owner reads and may correct before it is committed
+  (D33's residual, which FR-027's note held the wording back for, is closed by D35). Find where the
   interface shows a git line's Low verdict (candidates seen: `ContextInspector.tsx`,
   `ThreadPanel.tsx`), name it here, and add the one sentence stating the exclusions there, in the
   owner's wording; if no surface shows a Low verdict for a git line, say so
