@@ -684,6 +684,8 @@ impl AgentRuntime for AcpRuntime {
         };
 
         Discovery {
+            presence: crate::runtime::Presence::from(&located),
+            checked_at: crate::runtime::checked_now(),
             runtime_id: self.spec.runtime_id.clone(),
             display_name: self.spec.display_name.clone(),
             available,

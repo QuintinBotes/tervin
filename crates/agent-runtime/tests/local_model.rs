@@ -1556,3 +1556,40 @@ async fn a_refresh_that_started_first_and_finished_last_does_not_replace_the_new
         "a slower answer about an older moment replaced the newer one"
     );
 }
+
+#[tokio::test]
+async fn a_refused_endpoint_is_absent_and_one_tervin_could_not_read_is_unproven_with_its_reason() {
+    use agent_runtime::runtime::Presence;
+    let port = refused_port().await;
+    let refused = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    )
+    .discover()
+    .await;
+    assert_eq!(refused.presence, Presence::Absent);
+
+    let (port, _) = any_path_server(Answer::Silent).await;
+    let silent = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    )
+    .discover()
+    .await;
+    match silent.presence {
+        Presence::Unproven { reason } => assert!(!reason.trim().is_empty()),
+        other => panic!("an endpoint that said nothing was {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn an_endpoint_that_answered_with_no_model_is_observed_though_it_is_not_available() {
+    let endpoint = endpoint(&[], Behaviour::Stream(vec![])).await;
+    let found = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url)
+        .discover()
+        .await;
+    assert_eq!(found.presence, agent_runtime::runtime::Presence::Observed);
+    assert!(!found.available);
+}

@@ -53,6 +53,8 @@ function discovery(overrides: Partial<api.Discovery> = {}): api.Discovery {
     runtime_id: "codex",
     display_name: "Codex",
     available: true,
+    presence: { kind: "observed" },
+    checked_at: "2026-11-16T09:41:07Z",
     version: "1.2.0",
     path: "/opt/homebrew/bin/codex",
     notes: [],

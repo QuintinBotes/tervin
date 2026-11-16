@@ -26,6 +26,27 @@ import {
 import { LookAgain } from "./terminal";
 import { capabilityNote, discoveryKey } from "./useSettings";
 
+/** The dot's word for a discovered row, from the pair and never from one field alone. */
+function dotLabel(d: api.Discovery): string {
+  if (d.presence.kind === "unproven") return t("settings.discovered.unproven");
+  if (d.presence.kind === "absent") return t("settings.discovered.notFound");
+  return d.available ? t("settings.discovered.found") : t("settings.discovered.foundNotReady");
+}
+
+function dotTitle(d: api.Discovery): string {
+  if (d.presence.kind === "unproven") return `${t("settings.discovered.unproven")}: ${d.presence.reason}`;
+  if (d.presence.kind === "absent") return `Tervin did not find ${d.display_name}. The note below says how to install it.`;
+  return d.available
+    ? `Tervin found ${d.display_name} ready to start. Discovery runs no turn, so that is not proof it works.`
+    : `Tervin found ${d.display_name}, and it is not ready. The note below says why.`;
+}
+
+/** `HH:MM` in this machine's time zone; the full stamp is the note's title. */
+function clockTime(stamp: string): string {
+  const at = new Date(stamp);
+  return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+}
+
 export function AgentsSection() {
   const s = useWorkspace();
   const agents = s.agents;
@@ -232,29 +253,17 @@ export function AgentsSection() {
             {discovery!.discovered.map((d, index) => (
               <div key={discoveryKey(d, index)} style={{ padding: "var(--sp-2)" }}>
                 <div className="row" style={{ gap: "var(--sp-2)" }}>
-                  {/* A bare coloured dot claims whatever the reader takes it to mean,
-                      and what this one knows is narrower than "this agent works":
-                      `available` is `path.is_some()`, so the binary resolved somewhere
-                      Tervin can run it. Discovery is not evidence that the agent
-                      functions, which is the honesty rule's own distinction between a
-                      thing being configured and a thing being observed working, so the
-                      dot says what it observed rather than leaving it to the colour.
-                      The row's notes below carry `Located`'s wording for the other
-                      three answers (not installed, installed where Tervin cannot see
-                      it, and could not check) which are three different asks. */}
+                  {/* A bare coloured dot claims whatever the reader takes it to mean, so it
+                      is read from the pair and says which answer it is (review-gate C5):
+                      `presence` is whether it is there, `available` whether discovery
+                      found it ready, and green is only both. "Found" includes a binary
+                      located and never run, so nothing here says it answered, and a row
+                      Tervin could not check is never drawn as one with no binary. */}
                   <span
                     className={`dot ${d.available ? "dot-green" : "dot-muted"}`}
                     role="img"
-                    aria-label={
-                      d.available
-                        ? t("settings.field.binaryResolves")
-                        : t("settings.field.noBinary")
-                    }
-                    title={
-                      d.available
-                        ? `Tervin found ${d.display_name}'s binary where it can run it. Nothing has run it, so that is not proof it works.`
-                        : `Tervin did not resolve a binary for ${d.display_name}. The note below says which of the reasons it is.`
-                    }
+                    aria-label={dotLabel(d)}
+                    title={dotTitle(d)}
                   />
                   {/* Truncated as well, though the shipped vocabulary fits: the list
                       also holds an ACP agent registered from the form below, whose
@@ -277,9 +286,13 @@ export function AgentsSection() {
                   )}
                   <span className="chip">{tierLabel(d.capabilities.tier)}</span>
                 </div>
-                {d.notes.map((note) => (
+                {/* The check time is the first note, because it dates every note under
+                    it: a stale observation reads exactly like a current one without it.
+                    Its title is the full stamp. */}
+                {[t("settings.discovered.checked", { time: clockTime(d.checked_at) }), ...d.notes].map((note, line) => (
                   <div
                     key={note}
+                    title={line === 0 ? d.checked_at : undefined}
                     className="meta"
                     style={{ paddingLeft: "var(--field-detail-indent)", marginTop: "var(--sp-0)" }}
                   >
@@ -422,17 +435,15 @@ export function BridgeSection() {
                 data-runtime-id={d.runtime_id}
                 style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
               >
-                {/* The same dot and the same two answers the Agents section's list
-                    carries, and the same reason for naming it: `available` is
-                    `path.is_some()`, which nothing else on this row says. The row's chip
-                    reports the adapter's MCP level, which is a different fact: an
-                    adapter can declare `supported` and have no binary resolved. */}
+                {/* The same dot and the same four answers the Agents section's list
+                    carries, read from the same pair, because nothing else on this row says
+                    whether the runtime was found. The row's chip reports the adapter's MCP
+                    level, which is a different fact: an adapter can declare `supported`
+                    and not be found. */}
                 <span
                   className={`dot ${d.available ? "dot-green" : "dot-muted"}`}
                   role="img"
-                  aria-label={
-                    d.available ? t("settings.field.binaryResolves") : t("settings.field.noBinary")
-                  }
+                  aria-label={dotLabel(d)}
                 />
                 {/* Truncated for the reason every name column in this panel is: the list
                     holds an ACP agent registered from the Agents section, whose display

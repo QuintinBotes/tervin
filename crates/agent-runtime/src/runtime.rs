@@ -144,7 +144,17 @@ pub(crate) async fn wait_for_reaped(observation: &Reaped) -> Result<()> {
 pub struct Discovery {
     pub runtime_id: String,
     pub display_name: String,
+    /// Whether discovery found it ready to start, which each adapter decides its own way.
+    /// Implies `presence == Observed`; the reverse does not hold.
     pub available: bool,
+    /// Which of three answers this is: found, not found, or could not be checked. Never
+    /// derived from `available` or from a note's text. No serde default: nothing in
+    /// production reads a `Discovery` back, and a default would be an observation invented
+    /// for a row that carried none.
+    pub presence: Presence,
+    /// RFC 3339 UTC, to the second, taken when this row's last probe returned. Never cached:
+    /// it dates the observation and does not strengthen it.
+    pub checked_at: String,
     pub version: Option<String>,
     pub path: Option<String>,
     /// Anything the user should know, such as a version too old for structured
@@ -170,6 +180,11 @@ pub enum Presence {
     Observed,
     Absent,
     Unproven { reason: String },
+}
+
+/// `Discovery::checked_at` for a probe that has just returned: RFC 3339 UTC, to the second.
+pub(crate) fn checked_now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 impl From<&tervin_core::binaries::Located> for Presence {

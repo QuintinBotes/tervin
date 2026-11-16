@@ -724,6 +724,13 @@ impl AgentRuntime for ClaudeCodeRuntime {
             .arg("--version")
             .output()
             .await;
+        // A binary that ran is found, whatever its exit status and whatever the search
+        // concluded: the same contradiction rule the notes below apply.
+        let presence = match &output {
+            Ok(_) => crate::runtime::Presence::Observed,
+            Err(_) => crate::runtime::Presence::from(&located),
+        };
+        let checked_at = crate::runtime::checked_now();
 
         let (available, version) = match output {
             Ok(o) if o.status.success() => (true, version_in(&o.stdout)),
@@ -750,6 +757,8 @@ impl AgentRuntime for ClaudeCodeRuntime {
         let path = located.path().map(|p| p.display().to_string());
 
         Discovery {
+            presence,
+            checked_at,
             runtime_id: "claude-code".to_string(),
             display_name: "Claude Code".to_string(),
             available,
@@ -1594,6 +1603,20 @@ cat > /dev/null
             .position(|a| a == "--effort")
             .expect("no --effort");
         assert_eq!(args[e + 1], "high");
+    }
+
+    #[tokio::test]
+    async fn a_binary_that_ran_is_observed_even_when_its_version_probe_fails() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("claude");
+        std::fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut rt = ClaudeCodeRuntime::new();
+        rt.binary = script.display().to_string();
+        let found = rt.discover().await;
+        assert!(!found.available, "a failed --version is not ready");
+        assert_eq!(found.presence, crate::runtime::Presence::Observed);
     }
 
     #[test]

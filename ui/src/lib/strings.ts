@@ -1550,8 +1550,11 @@ export const STRINGS = {
     "Escape leaves insert mode. The composer shows NORMAL or INSERT, because an invisible modal state is worse than no modal editing.",
   "settings.composer.vim.why":
     "Normal and insert modes, with the motions and operators that carry the weight.",
-  "settings.field.binaryResolves": "Its binary resolves on this machine",
-  "settings.field.noBinary": "No binary for it resolved",
+  "settings.discovered.found": "Found",
+  "settings.discovered.foundNotReady": "Found, not ready",
+  "settings.discovered.notFound": "Not found",
+  "settings.discovered.unproven": "Could not be checked",
+  "settings.discovered.checked": "Checked {time}",
   "settings.label.announcing": "Announcing terminal output",
   "settings.label.notAnnouncing": "Terminal output is not announced",
   "settings.notice.fallbackCleared":
@@ -1714,9 +1717,7 @@ export const STRINGS = {
     "Discovery ran when this window opened. An agent started since then is not on this list yet.",
   "settings.lookAgain.busy": "Looking\u2026",
   "settings.lookAgain.found":
-    "Looked again: {found} of {total} answered. {names}",
-  "settings.lookAgain.foundNone":
-    "Looked again: none of the {total} endpoints answered, and no agent binary resolved.",
+    "Looked again: {observed} found, {absent} not found, {unproven} could not be checked. {names}",
   "settings.label.externalControl": "External control",
   "settings.label.flagCompletionFromHelp": "Flag completion from --help",
   "settings.label.followTheSystemLight": "Follow the system light/dark setting",
@@ -2484,17 +2485,17 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // Notices and states that carry a bound rather than a description: what turning a
   // switch off has already deleted, what clearing the fallback record does and does not
   // change, the renderer that can take the window down, a read that failed and changed
-  // nothing, and the two answers `Located` keeps apart — a binary that resolved, which is
-  // not proof it works, and a command Tervin could not confirm runs, which is not an
-  // absence it established.
+  // nothing, and the two discovery answers that are easiest to overstate — a runtime found
+  // but not ready, which is not proof it works, and one Tervin could not check, which is
+  // not an absence it established.
   "settings.notice.sessionDeleted",
   "settings.notice.pasteHistoryEmptied",
   "settings.notice.fallbackCleared",
   "settings.renderer.webgl.why",
   "settings.renderer.none",
   "settings.profile.unreadable",
-  "settings.field.binaryResolves",
-  "settings.field.noBinary",
+  "settings.discovered.foundNotReady",
+  "settings.discovered.unproven",
   "settings.acp.unconfirmed",
   "connections.forwards.idle",
   // Triggers: an action stated rather than offered, and the answer that has stopped

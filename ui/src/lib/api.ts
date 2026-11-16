@@ -611,10 +611,20 @@ export interface AgentProfile {
   sensitive: boolean;
 }
 
+/**
+ * Which of three answers a discovery gave: found, not found, or could not be checked.
+ * "Observed" is found (located, spawned, or an endpoint that answered), never "answered".
+ */
+export type Presence = { kind: "observed" } | { kind: "absent" } | { kind: "unproven"; reason: string };
+
 export interface Discovery {
   runtime_id: string;
   display_name: string;
+  /** Ready to start, which each adapter decides its own way. Implies `presence` is observed. */
   available: boolean;
+  presence: Presence;
+  /** RFC 3339 UTC, taken when this row's last probe returned. */
+  checked_at: string;
   version: string | null;
   path: string | null;
   notes: string[];

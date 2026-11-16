@@ -312,6 +312,12 @@ impl AgentRuntime for CodexRuntime {
             .stdin(Stdio::null())
             .output()
             .await;
+        // A binary that ran is found, whatever its exit status and whatever the search
+        // concluded: the same contradiction rule the notes below apply.
+        let presence = match &output {
+            Ok(_) => crate::runtime::Presence::Observed,
+            Err(_) => crate::runtime::Presence::from(&located),
+        };
 
         let (available, version) = match output {
             Ok(out) if out.status.success() => {
@@ -333,6 +339,8 @@ impl AgentRuntime for CodexRuntime {
         if let Some(note) = self.refresh_catalogue(&program).await {
             notes.push(note);
         }
+        // After the catalogue read, which is this row's last probe.
+        let checked_at = crate::runtime::checked_now();
 
         // `Located` owns the wording: whether Codex is absent, or installed somewhere
         // this process's PATH does not reach, or unknown because the login shell would
@@ -351,6 +359,8 @@ impl AgentRuntime for CodexRuntime {
         }
 
         Discovery {
+            presence,
+            checked_at,
             runtime_id: "codex".to_string(),
             display_name: "Codex".to_string(),
             available,
@@ -1978,6 +1988,11 @@ mod tests {
         let found = runtime.discover().await;
         assert_eq!(found.runtime_id, "codex");
         if !found.available {
+            assert_ne!(
+                found.presence,
+                crate::runtime::Presence::Observed,
+                "a Codex nothing found or ran was called found"
+            );
             assert!(
                 found
                     .notes

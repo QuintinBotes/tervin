@@ -672,12 +672,16 @@ impl AgentRuntime for LocalModelRuntime {
         // Identification runs only against an endpoint that has already answered
         // `/v1/models`. Nothing is sent to a port that has not proved it speaks the
         // dialect, and a refusal or a timeout ends the exchange where it stands.
+        // Taken before the match below consumes the outcome.
+        let presence = crate::runtime::Presence::from(&outcome);
         let answered = matches!(outcome, ProbeOutcome::Answered(_));
         let identified = if answered {
             identify::identify(&self.client, &self.endpoint.base_url, PROBE_TIMEOUT).await
         } else {
             None
         };
+        // After identification, which is this row's last request.
+        let checked_at = crate::runtime::checked_now();
 
         let (available, version, path) = match outcome {
             ProbeOutcome::Answered(models) if !models.is_empty() => {
@@ -793,6 +797,8 @@ impl AgentRuntime for LocalModelRuntime {
         );
 
         Discovery {
+            presence,
+            checked_at,
             runtime_id: self.endpoint.runtime_id.clone(),
             display_name,
             available,

@@ -121,6 +121,8 @@ function discovered(
     runtime_id: runtimeId,
     display_name: displayName,
     available: true,
+    presence: { kind: "observed" },
+    checked_at: "2026-11-16T09:41:07Z",
     version: "1.0.0",
     path: `/usr/local/bin/${runtimeId}`,
     notes: [],

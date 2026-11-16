@@ -351,6 +351,9 @@ pub async fn discover_snapshot(adapters: Vec<Arc<dyn AgentRuntime>>) -> Vec<Disc
 /// Discover a generic agent by looking for its binary.
 pub async fn discover_generic(agent: GenericAgent) -> Discovery {
     let located = crate::path::locate(agent.binary);
+    // Found is all this establishes: nothing here runs the binary.
+    let presence = crate::runtime::Presence::from(&located);
+    let checked_at = crate::runtime::checked_now();
     let path = located.path().map(|p| p.display().to_string());
     let available = path.is_some();
 
@@ -363,6 +366,8 @@ pub async fn discover_generic(agent: GenericAgent) -> Discovery {
     }
 
     Discovery {
+        presence,
+        checked_at,
         runtime_id: agent.runtime_id.to_string(),
         display_name: agent.display_name.to_string(),
         available,
@@ -581,6 +586,90 @@ mod tests {
              runs as a pane with no structured events"
         );
         assert_eq!(rows[0].display_name, "Aider over ACP");
+    }
+
+    #[tokio::test]
+    async fn every_discovery_says_when_it_was_checked_and_which_of_three_answers_it_is() {
+        use crate::runtime::Presence;
+        // `checked_at` is written to the second, so the lower bound is too.
+        let before = chrono::DateTime::from_timestamp(chrono::Utc::now().timestamp(), 0).unwrap();
+        let mut rows = RuntimeRegistry::new(None).discover_all().await;
+        let missing = discover_generic(GenericAgent {
+            runtime_id: "missing-agent",
+            display_name: "Missing agent",
+            binary: "/nonexistent/tervin-missing-agent",
+            note: "fixture",
+        })
+        .await;
+        rows.push(missing.clone());
+        let after = chrono::Utc::now();
+        for row in &rows {
+            let at = chrono::DateTime::parse_from_rfc3339(&row.checked_at)
+                .unwrap_or_else(|e| {
+                    panic!(
+                        "{}: {:?} is not RFC 3339: {e}",
+                        row.runtime_id, row.checked_at
+                    )
+                })
+                .with_timezone(&chrono::Utc);
+            assert!(row.checked_at.ends_with('Z'), "{}: not UTC", row.runtime_id);
+            assert!(
+                before <= at && at <= after,
+                "{}: checked at {at}, outside the pass from {before} to {after}",
+                row.runtime_id
+            );
+            // A binary's path is a resolved one; an endpoint's is the address it named.
+            if row.capabilities.tier != Tier::Conversational && row.path.is_some() {
+                assert_eq!(row.presence, Presence::Observed, "{}", row.runtime_id);
+            }
+        }
+        assert_eq!(missing.presence, Presence::Absent);
+    }
+
+    #[tokio::test]
+    async fn an_available_row_is_always_found() {
+        let mut rows = RuntimeRegistry::new(None).discover_all().await;
+        rows.push(discover_generic(GENERIC_AGENTS[0]).await);
+        for row in rows {
+            if row.available {
+                assert_eq!(
+                    row.presence,
+                    crate::runtime::Presence::Observed,
+                    "{} is ready and not found",
+                    row.runtime_id
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_generic_agent_whose_interpreter_is_missing_is_found_and_never_said_to_have_answered()
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("aider");
+        std::fs::write(&script, "#!/nonexistent/interpreter\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // `GenericAgent` holds static strings, as the shipped table does.
+        let binary: &'static str = Box::leak(script.display().to_string().into_boxed_str());
+        let row = discover_generic(GenericAgent {
+            runtime_id: "aider",
+            display_name: "Aider",
+            binary,
+            note: "fixture",
+        })
+        .await;
+        // Found: it is on disk and executable. Nothing ran it, so nothing says it answered.
+        assert_eq!(row.presence, crate::runtime::Presence::Observed);
+        for line in row.notes.iter().chain([&row.display_name]) {
+            let line = line.to_lowercase();
+            assert!(
+                !line.contains("answered")
+                    && !line.contains("replied")
+                    && !line.contains("responded"),
+                "a binary nothing ran was said to have answered: {line}"
+            );
+        }
     }
 
     #[tokio::test]
