@@ -2324,3 +2324,87 @@ fn a_launch_whose_container_cannot_be_removed_keeps_its_worktree_claim_and_branc
         "the Ledger row names the container"
     );
 }
+
+// ------------------------------------------------------------- gVisor (008 T029)
+
+#[test]
+fn the_gvisor_segment_is_enabled_only_when_runsc_was_read_from_docker() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let runc_only = injected(ready_probe(), f.dir.path());
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &runc_only,
+    );
+    assert_eq!(
+        prepared.view.isolation_options[2].unmet.as_deref(),
+        Some(isolation::RUNSC_NOT_REPORTED)
+    );
+
+    let mut with_runsc = ready_probe();
+    with_runsc.runtimes.push("runsc".into());
+    let with_runsc = injected(
+        Probe {
+            gvisor: CapabilityLevel::partial("configured"),
+            ..with_runsc
+        },
+        f.dir.path(),
+    );
+    let mut draft = f.draft();
+    draft.isolation = Some(Isolation::Gvisor);
+    let prepared = preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[fixture_profile(serde_json::json!({}))],
+        &HashMap::from([("fixture".into(), fixture_options())]),
+        &draft,
+        &with_runsc,
+    )
+    .unwrap();
+    assert_eq!(prepared.view.isolation_options[2].unmet, None);
+    assert_eq!(prepared.view.launch_unmet, None);
+    assert_eq!(prepared.plan.unwrap().tier, Isolation::Gvisor);
+}
+
+#[test]
+fn a_gvisor_launch_is_refused_when_runsc_went_away_after_the_preview() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut with_runsc = ready_probe();
+    with_runsc.runtimes.push("runsc".into());
+    let mut draft = f.draft();
+    draft.isolation = Some(Isolation::Gvisor);
+    let prepared = preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[fixture_profile(serde_json::json!({}))],
+        &HashMap::from([("fixture".into(), fixture_options())]),
+        &draft,
+        &injected(with_runsc, f.dir.path()),
+    )
+    .unwrap();
+    assert!(prepared.plan.is_some());
+    // The probe the submit reads no longer lists runsc: no docker call is needed to refuse.
+    let error = refused_with(
+        &f,
+        &prepared,
+        &fixture_options(),
+        &injected(ready_probe(), f.dir.path()),
+    );
+    assert_eq!(error.code, "stale_preview");
+    assert!(
+        error.message.contains(isolation::RUNSC_NOT_REPORTED),
+        "{}",
+        error.message
+    );
+}

@@ -993,3 +993,51 @@ async fn a_dropped_launch_stops_and_reaps_its_client_before_removing_the_contain
         "a container by the launch's name exists after the client's delay passed"
     );
 }
+
+// ------------------------------------------------------------- gVisor (008 T029)
+
+#[test]
+fn the_probes_answer_about_runsc_matches_what_docker_says_on_this_machine() {
+    let Some((docker, _)) = docker_with(ALPINE) else {
+        return;
+    };
+    let probe = probe_of(ALPINE, "sh");
+    let direct = docker
+        .command()
+        .args(["info", "--format", "{{json .Runtimes}}"])
+        .output()
+        .expect("docker info runs");
+    assert!(direct.status.success());
+    let runtimes: serde_json::Value = serde_json::from_slice(&direct.stdout).unwrap();
+    let mut said: Vec<String> = runtimes.as_object().unwrap().keys().cloned().collect();
+    said.sort();
+    assert_eq!(probe.runtimes, said);
+    let listed = said.iter().any(|r| r == "runsc");
+    assert_eq!(
+        isolation::unmet(&probe, Isolation::Gvisor).as_deref()
+            == Some(isolation::RUNSC_NOT_REPORTED),
+        !listed,
+        "gVisor is unmet for runsc's absence exactly when docker did not list it"
+    );
+    eprintln!("docker on this machine lists runtimes {said:?}");
+}
+
+#[test]
+fn a_gvisor_container_started_under_runsc_and_held_the_same_checks() {
+    let Some((docker, image)) = docker_with(ALPINE) else {
+        return;
+    };
+    let probe = probe_of(ALPINE, "sh");
+    if !probe.runtimes.iter().any(|r| r == "runsc") {
+        eprintln!(
+            "skipped: docker lists no runsc runtime ({:?}), so no gVisor container can start here",
+            probe.runtimes
+        );
+        return;
+    }
+    let (_dir, scratch_dir) = scratch();
+    let plan = Plan::for_worktree(Isolation::Gvisor, docker, image, "sh", &scratch_dir).unwrap();
+    let observed = isolation::observe(&plan, &scratch_dir, deadline());
+    assert_eq!(observed.tier, Isolation::Gvisor);
+    assert_eq!(observed.level, CapabilityLevel::Supported);
+}
