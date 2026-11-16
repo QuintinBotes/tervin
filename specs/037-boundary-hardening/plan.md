@@ -185,7 +185,7 @@ is `docs/superpowers/plans/2026-11-16-037-review-brief-<name>.txt`.
 | US6.2, US6.3 | spec FR-007 | The MCP surface | T061 | Round 1 NO-GO; amended as worded; brief `mcp-server-round2` |
 | US7.1, US7.4 | none | `terminal-core` only | none | Landed (`20e96e6`, `8d1fb38`) |
 | US7.3 | none of the five | The daemon protocol gains a field and a version step; not a Tauri command | none; the version step has its own test | Landed (`98a3d27`) |
-| US8.1 | 5 | Four hooks | T074 | brief `shell-hooks` |
+| US8.1 | 5 | Four hooks; the bytes inside OSC 7, not its format | T074 | Round 1 NO-GO; amended as worded; brief `shell-hooks-round2` |
 | US8.2 | none | `SECURITY.md` | none | Landed (`e3fb4a1`) |
 | US9.1 | 1 and 3 | Deletes `blocks` and `audit` rows | T079 | brief `stores`, part A |
 | US9.2 | 3 | Both migrations | T084 | brief `stores`, part B |
@@ -519,14 +519,87 @@ while off; a switch made unreadable through a second connection; the exact bound
 over; an unterminated line with the client's write side held open until the answer and `serve`'s
 return are both observed; and `FF 0A` followed by a legacy `ping`.
 
-### 4. shell-hooks: a directory name cannot write a prompt mark (US8.1; T072 to T076)
+### 4. shell-hooks: neither a directory name nor a host name can write a prompt mark (US8.1; T072 to T076)
 
-**What changes.** `tervin.zsh:24`, `tervin.bash:30`, `tervin.fish:23` and `tervin.ps1:31-33`
-percent-encode every byte of the working directory outside `A-Za-z0-9/._~-` before OSC 7, in the
-shell's own builtins with no subprocess per prompt; `signals::parse_osc7` (`signals.rs:311-326`)
-already decodes. `tervin.nu` gains a header comment only: nushell writes its own OSC 7.
-**What does not.** OSC 133 and 7373; the base64 values. **Open.** Bytes versus characters per
-shell, bash 3.2's cost per prompt, the host name, nushell.
+*Round 1 NO-GO (`reviews/shell-hooks-review-round1.md`): two P2, five P3. Amended as worded;
+nothing deferred but a nushell takeover the review called unnecessary (D7). Round 2:
+`2026-11-16-037-review-brief-shell-hooks-round2.txt`.*
+
+**The wire format does not change.** OSC 7 stays `ESC ] 7 ; file://<host><path> BEL`. The path is
+percent-encoded, which is what the `file://` form already means and what `parse_osc7` already
+decodes (`signals.rs:311-326`, `percent_decode` at `:897-914`), and the host is either the name the
+shell has or the literal `localhost` the hooks already write when it is unset. No sequence is added,
+none is renamed, OSC 133 and OSC 7373 are untouched, and neither the parser nor `remote_host`
+(`:342`) changes. A hook from before this change (on a remote host, say) still reads exactly as it
+does today. What changes is which bytes the four hooks put between `file://` and BEL.
+
+**The path (round 1, P3-3, P3-4).** `tervin.zsh:24`, `tervin.bash:30`, `tervin.fish:23` and
+`tervin.ps1:27-33` percent-encode every byte of the working directory outside `A-Za-z0-9/._~-`,
+with the shell's own builtins and no subprocess or subshell anywhere in the cwd report:
+- **zsh and bash.** One function, `__tervin_url_encode`, with `local LC_ALL=C` as its own
+  assignment before any length, slice or ordinal operation, so a multi-byte character is encoded
+  byte by byte (round 1 measured this in bash 3.2.57 and zsh 5.9, and the caller's locale was
+  restored after). It returns through a variable, `__tervin_encoded`, never `$(...)`, which
+  forks even when the function holds only builtins. A path with no unsafe byte is returned as
+  it is at once; otherwise maximal safe runs are copied whole and only unsafe bytes are formatted.
+  bash formats a byte with `printf -v` (present since bash 3.1; macOS ships 3.2.57) after
+  normalising its ordinal with `& 255`, because `printf '%02X' "'$c"` on a byte above `0x7F`
+  gives `FFFFFFFFFFFFFFC3` there; zsh uses its own arithmetic or `printf -v` likewise.
+- **fish.** `string escape --style=url -- $PWD`, whose safe set is exactly the one above,
+  including `/` (round 1 read fish 4.0.2's source). The `hostname` command the hook runs every
+  prompt today (`tervin.fish:23`) is replaced by fish's `$hostname` variable.
+- **PowerShell.** `[Text.Encoding]::UTF8.GetBytes($p)` once over the whole string, so a surrogate
+  pair stays one character, then each byte outside the ASCII safe set is written `%XX`. The hook
+  already uses this conversion for base64 (`tervin.ps1:24`).
+
+The distinguishing inputs, which the tests carry: `é` must be `%C3%A9` (a character-wise encoder
+gives `%E9`, which Tervin decodes to U+FFFD), and `😀` catches a UTF-16 code-unit encoder.
+"No subprocess per prompt" means the whole cwd report, host included.
+
+**The host (round 1, P2-1).** Today a person, or anything that sets `HOST` in zsh or `HOSTNAME` in
+bash, can put BEL and a prompt mark in the host, and round 1 reproduced it in both shells. A path
+encoder cannot fix it, since it keeps `/`, which moves the host and path boundary. So the hooks
+validate rather than encode: the host is written only when it is non-empty and every byte is in
+`A-Za-z0-9._-`; anything else is written as `localhost`, the value the hooks already write when the
+variable is unset. That needs no parser change, because no `%` can reach `remote_host`, which
+compares the text undecoded (`signals.rs:342`). fish's `$hostname` (set by fish) and PowerShell's
+`GetHostName()` (the system's) are validated the same way. **The limit
+this leaves, said in `SECURITY.md`:** a remote shell whose host name falls outside that set reports
+its directory as local, exactly as a remote shell with the variable unset does today.
+
+**Exact round trips are claimed for UTF-8 paths only (round 1, P2-2).** `percent_decode` gathers
+bytes and then decodes them with `String::from_utf8_lossy` (`signals.rs:914`), and
+`ShellSignal::Cwd` holds a `String` (`:47`), so a path byte that is not part of valid UTF-8 is
+recorded as U+FFFD: `/tmp/x\xFF` is reported as `/tmp/x%FF` and recorded as `/tmp/x\u{FFFD}`.
+That is today's behaviour, and changing it is a representation change across every reader of a
+working directory, which this story does not make. `SECURITY.md` and the hook comments say it, and
+a unit test in `signals.rs` pins it so the sentence has evidence.
+
+**What this closes and what it does not.** It closes the four hooks' own OSC 7 as a route for a
+directory name or a host name to write a mark. It does not close: a program in the pane writing the
+same bytes, which `SECURITY.md` already says (`e3fb4a1`); a prompt theme or any other program that
+writes the directory raw into the stream, a window title for instance, which is the same limit;
+PowerShell's `$global:LASTEXITCODE`, which the hook copies into OSC 133 D without checking it is a
+number (`tervin.ps1:46`, `:54`) and which a script can assign, so the hook and `SECURITY.md` make
+no claim that the PowerShell status field is always numeric (round 1, P3-5); and nushell, below.
+
+**nushell (round 1, P3-6).** Tervin does not take over nushell's OSC 7 and does not turn nushell's
+title off (D7). T076 records what the installed nushell actually writes, the full stream rather
+than OSC 7 alone, and `SECURITY.md` says what it saw, with the version. What round 1 read in
+nushell 0.114.1's source, and what T076 is expected to see: its OSC 7 encodes control bytes and
+non-ASCII but not a literal `%`, so `/tmp/%41` is recorded as `/tmp/A`; and with its OSC 2 title
+on, nushell writes the directory raw into the title, so a directory named with BEL and a prompt
+mark writes the mark through the title even though its OSC 7 is encoded.
+
+**What the tests claim (round 1, P3-7).** They observe signals and claim signals. Round 1 noted
+that an ordinary `cd` reports its own completion before the hook reports the directory, and the
+Block builder only finishes a command already open (`builder.rs:648`), so a forged `D;0` after a
+`cd` is not, by itself, a Block whose status was overwritten; the tests are named for the signal
+and no sentence claims the Block consequence without its own reproduction. The `real_shells.rs`
+helper stops at the first new completion when its drain is zero (`real_shells.rs:353`), before the
+directory report that follows it, so T072 collects through the prompt drawn after the command and
+its trailing signals. Directory names are made with escaped shell expressions, not raw control
+bytes typed through the PTY, under a controlled prompt, so what is measured is the hook.
 
 ### 5. stores: what retention removes, how a migration locks, and a long Thread (US9.1, US9.2, US9.4; T078 to T091 but T077, T088)
 
@@ -566,6 +639,15 @@ Each entry is a part of this spec taken out under decision 1 ("Round 1 of the se
 with the round 1 finding that took it out. A deferred task in tasks.md names its entry. Nothing here
 is closed: each is a known gap, and where the finding is a defect in today's code rather than in a
 design, T108 carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
+
+The entries are numbered by when they were decided, not by surface: D1 and D2 are approvals, D3 to
+D6 are stores, D7 is the shell hooks. edit-and-run and the MCP server took nothing out.
+
+- **D7. Taking over nushell's OSC 7, or turning its OSC 2 title off** (shell-hooks round 1, P3-6).
+  Not taken. Round 1 called the takeover unnecessary for a four-hook change, and noted it would
+  not close the title route anyway; turning the title off would change how nushell behaves in a
+  Tervin pane beyond what this story is about. What stays: T076 records what the installed nushell
+  writes, title included, and `SECURITY.md` says it as a known limit with the version.
 
 ## Project Structure
 

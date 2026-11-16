@@ -92,7 +92,7 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 
 **Acceptance Scenarios**:
 
-1. **Given** a directory named with a BEL and an OSC 133 sequence, **Then** `cd` into it emits no forged marker: the four hooks percent-encode `$PWD` (`tervin.zsh:24`, `tervin.bash:30`, `tervin.fish:23`, `tervin.ps1:33`). This changes the shell-integration hooks: plan and review first.
+1. **Given** a directory named with a BEL and an OSC 133 sequence, **Then** `cd` into it emits no forged marker: the four hooks percent-encode `$PWD` (`tervin.zsh:24`, `tervin.bash:30`, `tervin.fish:23`, `tervin.ps1:33`). **Given** a host name holding the same bytes (`HOST` in zsh, `HOSTNAME` in bash), **Then** no marker either: a host outside `A-Za-z0-9._-` is written as `localhost`. A UTF-8 path round-trips exactly; a byte that is not UTF-8 is recorded as U+FFFD, as it is today. This changes the shell-integration hooks but not the OSC 7 format: plan and review first. *Widened after review round 1 (plan.md part 4).*
 2. **Given** `SECURITY.md`, **Then** it says a Block's exit status is read from the pane's stream and that a program writing to that stream can forge one.
 
 ### User Story 9 - The stores stay the size and the shape they claim (Priority: P3)
@@ -178,7 +178,7 @@ lists every commit; this is the summary.
 | US6.1 | Landed (`b76503c`) |
 | US6.2, US6.3 | Round 1 NO-GO (`b0b8d36`); amended as worded; round 2: `…-review-brief-mcp-server-round2.txt` |
 | US7 | Landed (`20e96e6`, `a0feb9a`, `98a3d27`); US7.4 did not reproduce on macOS (`8d1fb38`) |
-| US8.1 | Under review: `…-review-brief-shell-hooks.txt` |
+| US8.1 | Round 1 NO-GO (`b0b8d36`); amended as worded; round 2: `…-review-brief-shell-hooks-round2.txt` |
 | US8.2 | Landed (`e3fb4a1`) |
 | US9.1, US9.2, US9.4's cap and cursor | Under review: `…-review-brief-stores.txt`, three parts. US9.1's premise is the first question: the code keeps Blocks on purpose (`block-engine/src/store.rs:1397-1402`) |
 | US9.3, US9.5 | Landed (`1cc632c`; `5a8bd6d`) |
