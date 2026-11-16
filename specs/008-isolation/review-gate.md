@@ -1,8 +1,9 @@
 # Review gate: Container and gVisor isolation
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md), section "Review gate" |
-**Written**: 2026-11-15, amended after round 1 the same day | **Blocks**: T019, T020, T032, T034, T036,
-T037, T048, T050, T051 | **Owner questions**: [architecture-decision.md](architecture-decision.md)
+**Written**: 2026-11-15, amended after round 1 the same day and after round 2 on 2026-11-16 |
+**Blocks**: T019, T020, T032, T034, T036, T037, T048, T050, T051 | **Owner decisions**:
+[architecture-decision.md](architecture-decision.md)
 
 **Tree read**: branch `wave-1-review-gates` at `5fc74f1`. Every `file:line` below was read there
 on 2026-11-15. Line numbers move daily in this tree; each is given with its symbol.
@@ -23,15 +24,30 @@ asks for GO or NO-GO on the parts outside `architecture-decision.md` only. No `[
 starts before that GO, and none that `architecture-decision.md` blocks starts before the owner's
 answer and a review of the design it picks.
 
+**Round 2 returned NO-GO on 2026-11-16, including the three decided designs; this file is amended
+for round 3.** The owner decided A1, A2 and A3 on 2026-11-16 and round 2 reviewed those designs
+with the rest; it ran against `ce69d93` and is recorded unedited in
+`docs/superpowers/plans/2026-11-16-wave1-review-round2.md`. It closed twenty-seven of the
+thirty-six round 1 rows and raised two P1 and four P2 findings. A1 needed completing (a failed
+launch whose removal fails), A2's locality claim was stronger than its evidence, A3's writer
+could lose a concurrent save, the retained Plan did not keep the guest working directory, the
+probe's lookup could wait past its deadline, and T019 still built on the T002 and T003 defaults.
+Through the coordinating session the owner then decided A2's locality contract, T002 and T003.
+A1 and A3 are completed in `architecture-decision.md` ("A1 as decided", "A3 as decided"); A2's
+contract and T002 and T003 are there too; every other answer is in the items below, marked
+**Round 2**, and in "Round 2 findings and answers" at the end. Round 3 is requested with
+`docs/superpowers/plans/2026-11-16-wave1-review-brief-round3.txt` and asks for GO or NO-GO on the
+whole of 008, the decided designs included.
+
 ## What changes and what does not
 
 | Protected area | Touched? | Where |
 |---|---|---|
 | IPC command surface | Yes: two new commands (items 1, 2), two reshaped payloads (items 3, 4) | `generate_handler!` at `crates/tervin-app/src/lib.rs:1089` |
-| SQLite schema | **Round 1: pending the owner's A3.** Yes if the board is chosen (item 5); no schema at all if a configuration file is | `crates/tervin-work/src/store.rs:53`; `architecture-decision.md` A3 |
+| SQLite schema | **No.** The owner's A3 chose `config_dir()/isolation.toml`; the board stays at schema 5 and item 5 is not built (round 2 closed 008-19 to 008-21 on that). | `crates/tervin-work/src/store.rs:53`; `architecture-decision.md` A3 |
 | A board store write | Yes (item 6) | `store.rs:1783-1830` |
 | The ledger's seal | No. One new nested key inside the sealed `intent` string (item 7); round 1 confirmed the seal does not move | `crates/block-engine/src/run.rs:349-431` |
-| Rules engine policy, approvals, audit | **Round 1: approvals, yes.** No file under `crates/rules-engine/` changes, but "no rules-engine file" is not "no approval change": the Claude adapter leaves out its native approval bridge, the `PreToolUse` hook gate, for any launch whose `isolation` is not `Worktree` (`crates/agent-runtime/src/claude/mod.rs:488-510`, the branch at `:498`). That conditional removal was built with T025 ahead of this review and is listed here as the approval-path change it is. It is not a shell-integration hook change: the hook is Claude Code's settings hook, registered per launch with `--settings`. A Claude Thread in a container is therefore observed, not gated, until a `can_use_tool` arrives over stdio (`CONTAINER_GATE_NOTE`, `:148`), and no surface may draw the tier as an approval (threat 3). | `claude/mod.rs:488-510`; T025 (built); item 3's `gate_note` |
+| Rules engine policy, approvals, audit | **Round 1: approvals, yes.** No file under `crates/rules-engine/` changes, but "no rules-engine file" is not "no approval change": the Claude adapter leaves out its native approval bridge, the `PreToolUse` hook gate, for any launch whose `isolation` is not `Worktree` (`crates/agent-runtime/src/claude/mod.rs:488-510`, the branch at `:498`). That conditional removal was built with T025 ahead of this review and is listed here as the approval-path change it is. It is not a shell-integration hook change: the hook is Claude Code's settings hook, registered per launch with `--settings`. A Claude Thread in a container is therefore observed, not gated, until a `can_use_tool` arrives over stdio (`CONTAINER_GATE_NOTE`, `:148`), and no surface may draw the tier as an approval (threat 3). **Round 2**: the owner's T002 holds Container back for Claude profiles, so no host path reaches this branch until a Claude in a container has been observed asking; it stays listed because it is built. | `claude/mod.rs:488-510`; T025 (built); item 3's `gate_note` |
 | Shell-integration hooks | No | No file under `crates/shell-integration/`. |
 
 ## What exists already, and needed no review
@@ -63,33 +79,38 @@ Linux host.
 ## The owner decisions still open
 
 T001 was decided by the owner on 2026-11-15: open egress, labelled "network: bridge, egress open".
-T006 was answered on 2026-11-14: this machine runs the docker-backed tests. **The five below have
-not been decided by the owner.** Each row is the default the plan and the built code rest on; an
-answer that differs reopens the named tasks.
+T006 was answered on 2026-11-14: this machine runs the docker-backed tests. **Round 2: T002 and
+T003 were decided by the owner on 2026-11-16**, after round 2 found T019 still composing its Plan
+from their unsafe defaults (008-35). The design that follows each is in `architecture-decision.md`,
+"T002 and T003 as decided":
+
+| Task | Decided | What the design does |
+|---|---|---|
+| T002 | Container is held back for Claude profiles until a real Claude in a container has been observed asking for permission through Tervin; other agents may use containers. | A profile whose runtime is `claude` or `claude-code-acp`, or whose agent is named `claude` or `claude-code-acp`, has both container segments unmet with the hold's sentence, at preview and at submit; no Plan is composed for it. T025's branch is unreachable meanwhile. |
+| T003 | Only a dedicated config directory the profile names may be mounted; the person's home, `~/.claude` and any shared account directory are refused. | The variable list is closed (`CLAUDE_CONFIG_DIR`, the Claude adapter's), so while T002 holds Claude back T019 mounts no config directory. The refusal rule, how "shared" is decided (owner uid, group or other permission bits, another profile naming it) and what cannot be (ACLs, other programs, synced folders) are written for the change that lifts T002. |
+
+**The three below have not been decided by the owner.** Each row is the default the plan and the
+built code rest on; an answer that differs reopens the named tasks.
 
 | Task | Question | Default built on | Reopens |
 |---|---|---|---|
-| T002 | Claude Code in a container: observed-only until a permission request arrives over stdio, or held back? | Allowed, drawn observed. The adapter installs no hook; the session carries `CONTAINER_GATE_NOTE` until a `can_use_tool` arrives. | T025 |
-| T003 | Runtime config directory: mounted read-write, and may the default `~/.claude` be mounted? | `Plan::for_worktree` (`isolation.rs:158-178`) mounts the worktree and nothing else. For T019: only a directory the profile's own env names; never `~/.claude`. | T019's `Plan` |
 | T004 | Git inside the container: the common git dir read-write, read-only, or a standalone clone? | None mounted. The preview row reads "git: not available inside the container; the repository's git directory is not mounted". | T019's `Plan` |
 | T005 | Where a tier's level lives: a row in `Capabilities`, or on the probe? | On the probe: `Probe.container` and `Probe.gvisor` (`isolation.rs:257-258`), held by `a_tier_that_is_not_supported_says_why` (`isolation.rs:826`). Not in `Capabilities` (`crates/tervin-core/src/capability.rs:99-141`). | T014 |
 | T007 | gVisor on macOS: ship the segment permanently unmet if Docker Desktop cannot register `runsc`? | Unmet, reading `RUNSC_NOT_REPORTED` (`isolation.rs:31`). `docker info` here lists `runc` only. | T030 |
 
-**Round 1 decided none of these, and recorded two warnings about their defaults**, which stand
-here as written and are repeated in `architecture-decision.md`:
+**Round 1 recorded two warnings, and round 2 found T019 still building on both; the owner's
+decisions above replace both defaults.** T002's default was unsafe to build on while the
+permission bridge and Stop behaviour were unverified: a containerised Claude takes the no-hook
+branch (`claude/mod.rs:498`) and no `can_use_tool` from one has been observed (T027 is unbuilt);
+the hold removes the launch rather than the warning. T003's default was unsafe as a confinement
+claim, because `CLAUDE_CONFIG_DIR=/` or a directory shared across accounts was still "a directory
+the profile's own env names"; the decided rule refuses `/` as an ancestor of home and decides
+"shared" from what can be read. T004's default is restrictive and honestly describable; T005's
+and T007's do not themselves require unsafe behaviour.
 
-- **T002's default is unsafe to build on** while the permission bridge and Stop behaviour are
-  unverified: a containerised Claude takes the no-hook branch (`claude/mod.rs:498`), no
-  `can_use_tool` from a containerised Claude has been observed (T027 is unbuilt), and no Stop has
-  been observed removing its container (A1).
-- **T003's default is unsafe as a confinement claim**: `CLAUDE_CONFIG_DIR=/`, or a directory shared
-  across accounts, is still "a directory the profile's own env names".
-- T004's default is restrictive and honestly describable; T005's and T007's do not themselves
-  require unsafe behaviour.
-
-Three further owner questions arise from round 1 and are in `architecture-decision.md`: A1 (who
-owns a container's life), A2 (which docker every call talks to) and A3 (where the defaults are
-stored).
+Three further owner questions arose from round 1 and are decided in `architecture-decision.md`: A1
+(who owns a container's life), A2 (which docker every call talks to) and A3 (where the defaults
+are stored), each completed or clarified there after round 2.
 
 ## The eight items
 
@@ -109,6 +130,8 @@ pub struct IsolationStatus {
     /// Every observation kept, each with what it was about and when it was taken.
     pub observed: Vec<IsolationObservation>,
     pub defaults: Option<ProjectIsolation>,   // item 5's row, None before the first save
+    /// Round 2: containers whose removal was not observed (A1 as decided, part 3).
+    pub unconfirmed: Vec<UnconfirmedContainer>,
 }
 
 /// Round 1: what a call may do, as a closed choice. Nothing else selects a container.
@@ -139,7 +162,8 @@ spelling cannot become two rows.
 one of `state.profiles` (else `no_profile`, nothing run); the agent is that profile's binary name
 as it will be named inside the image (the file name of `profile.binary`, which is what a launch's
 `Plan.agent` is). Every observation is keyed by **destination, tier, image id and agent**
-(destination as A2 decides; until then, the daemon's `ID` from `docker info`), so a check made for
+(**round 2**: the destination is A2's pinned socket and the daemon's `ID` from `docker info`,
+`architecture-decision.md` "A2 as decided"), so a check made for
 the default `claude` profile says nothing about a launch of a `codex` profile from the same
 image: that launch's preview reads "not yet checked for codex in this image".
 
@@ -168,7 +192,15 @@ does neither. Built by T045, in `wrap` (`isolation.rs:187-241`) and both short c
 (`isolation.rs:468`). The design now has **one deadline per call**, `PROBE_DEADLINE`, from which
 every step takes `min(its own limit, what is left)`: the lookup is `binaries::locate_cached` (spec
 009's T023), which starts no shell (an unread login PATH gives "could not check whether docker is
-installed" and the person presses Check again after any launch has read it); every docker call
+installed" and the person presses Check again after any launch has read it). **Round 2: the lookup
+does not wait past the deadline either.** Round 2's input: discovery's login shell exits near ten
+seconds after backgrounding a process that keeps stdout open, so the unchanged PATH runner waits a
+second drain interval holding `LOGIN_PATH`, and a `Read` blocked on that lock outlives its own ten
+seconds. `locate_cached` now takes the probe's deadline (`locate_cached("docker", deadline)`, spec
+009's item 1): it polls the lock with `try_lock` until the deadline and never blocks on it, keeps
+the guard across the check and the lookup once taken, and past the deadline answers `Unproven`
+with "could not check while PATH discovery is in flight", which the probe reports for both tiers.
+Every docker call
 runs through `binaries::run_briefly_bounded` (spec 009's T009), whose pipe drain shares the
 deadline and whose output is capped; and a removal is given a reserved `REMOVE_LIMIT` out of the
 deadline so it is never starved. `PROBE_DEADLINE` is 10 s for `Read` and 75 s for `CheckImage`,
@@ -176,7 +208,12 @@ each with its reason, and those are now the actual bounds. Built by T049.
 
 **Round 1: the two short containers are named, labelled and removed** by the function that
 started them, inside its deadline, as `architecture-decision.md` describes under "Common to every
-option". Which daemon that removal is sent to is A2's; where the startup sweep lives is A1's.
+option". **Round 2**: the removal goes to the probe's pinned socket and checks the daemon's `ID`
+(A2 as decided); the startup sweep and the reaper of unconfirmed containers are A1's, and
+`IsolationStatus.unconfirmed` lists the reaper's entries, each with its container name, thread,
+Task, worktree, the reason removal was not observed and when, so Settings names every one. The
+`destination` an observation carries reads "local socket; where its daemon runs is not checked",
+never "this machine".
 
 **What it never does**: pull an image (`--pull never` on both `run`s; `image inspect` reads the
 local store), build one, or return `Supported` from the probe alone (`level`, `isolation.rs:291-305`).
@@ -227,7 +264,11 @@ named for the test is left running), `the_version_read_runs_under_the_launchs_ha
 whose `--version` writes `/probe` fails the check), `a_version_read_or_observation_past_its_deadline_leaves_no_container`,
 `settings_reading_the_probe_starts_no_container` (`ProbeAction::Read`: `docker ps -a --filter
 label=org.tervin.purpose` is unchanged), `a_check_for_one_agent_does_not_stand_for_another`, and
-`an_observation_carries_when_it_was_taken_and_on_which_daemon`.
+`an_observation_carries_when_it_was_taken_and_on_which_daemon`; **round 2**
+`while_path_discovery_is_in_flight_both_tiers_say_so_inside_the_deadline` (`unmet` for a probe
+whose docker lookup answered the in-flight `Unproven`: both tiers read "could not check while PATH
+discovery is in flight", never "not installed"; the lookup's own deadline is spec 009's
+`a_cached_lookup_returns_by_its_deadline_while_the_login_shell_is_being_read`).
 
 ### 2. `isolation_defaults_save`, a new IPC command (T036, with item 5)
 
@@ -256,7 +297,13 @@ pub async fn isolation_defaults_save(
 
 Where the row is written is the owner's A3 (`architecture-decision.md`): the board's
 `project_isolation` table (item 5) or `config_dir()/isolation.toml`. The command's shape and the
-rules below are the same either way.
+rules below are the same either way. **Round 2: A3 chose the file**, and round 2 corrected its
+writer (`architecture-decision.md`, "A3 as decided"): the command holds a process-wide lock across
+reading the file, changing this project's table and writing it whole, so two saves in one process
+cannot lose each other's project; `paths::write_private` takes a temporary name with a fresh UUID
+in it and never removes a file it finds there, so one writer can no longer delete and rename over
+another's half-written file (round 2's input); and reading has three answers, absent, read and
+unusable with its reason, with unusable never read as absent (item 3).
 
 **Round 1: the strengthen-only rule moves out of the store and into launch preparation.** The
 earlier draft enforced "a save that lowers the stored tier is refused unless it is the user's own
@@ -350,7 +397,14 @@ in the test from the local `alpine:3.20.3`, the tag moved between them),
 `a_mount_path_docker_cannot_be_given_exactly_is_refused_before_anything_runs` (`,`, `"`, a
 newline), `a_path_with_a_colon_is_mounted_where_the_plan_says` (real docker, a directory named
 `a:b`), `a_mount_that_widens_reach_is_named_in_the_preview` (a Unix socket, the home directory,
-`~/.ssh`), and `the_project_is_the_canonical_root_whatever_spelling_reached_it`.
+`~/.ssh`), and `the_project_is_the_canonical_root_whatever_spelling_reached_it`; **round 2**
+`two_saves_in_one_process_keep_both_projects_and_never_leave_a_partial_file` (two threads saving
+different projects many times: the file is whole TOML after every save and holds both projects'
+last values), `a_missing_defaults_file_is_no_defaults_and_an_unreadable_one_is_not`
+(no file and a file without this project's table preview the Task's own tier; malformed TOML, a
+mode-000 file and `default_tier = "sandbox"` each give the preview `launch_unmet` with the file's
+path and reason when no tier was chosen in the modal), and
+`a_tier_chosen_in_the_modal_launches_when_the_defaults_cannot_be_read_and_the_preview_says_so`.
 
 ### 3. `launch_preview` returns `isolation_detail`; the segments read the probe (T019)
 
@@ -382,7 +436,7 @@ newline), `a_path_with_a_colon_is_mounted_where_the_plan_says` (real docker, a d
 +pub struct IsolationDetail {
 +    pub image: String,              // the tag the user named
 +    pub digest: String,             // the image id the container starts from
-+    pub destination: String,        // Round 1: where docker runs it; its form is A2's
++    pub destination: String,        // Round 2: the pinned socket and the daemon's ID; never a place
 +    pub network: String,            // Network::sentence(), "network: bridge, egress open"
 +    pub agent: String,              // Round 1: the executable the entrypoint names
 +    pub agent_in_image: Option<String>,  // what the image printed, bounded; never a claim
@@ -430,6 +484,48 @@ Now:
   tiers), the pinned image id is still present (`docker image inspect <id>`), and the destination
   is the one the Plan names (A2's check). A failure is `stale_preview` with the sentence, and the
   window previews again. Saved defaults, a moved tag or a new probe never change a retained Plan.
+- **Round 2: the Plan keeps the guest working directory, and every host path in it is canonical
+  before the preview.** Round 2's input: `paths::worktrees_dir()` is a symbolic link to
+  `/Volumes/worktrees`. The preview's mount used the link's spelling, while `attempt_launch`
+  canonicalises the checkout and the project directory (`work.rs:3930-3952`) and `wrap` writes `-w`
+  from `config.cwd` (`isolation.rs:230`), so docker was told to start in
+  `/Volumes/worktrees/<id>`, a path that was not mounted, and the container could fail before its
+  agent started; the `uid:gid` check does not see it. Now:
+  - `preview_launch` composes the worktree mount from `view.worktree`, the checkout path the
+    preview already shows (under `paths::worktrees_dir()`, `work.rs:4073`), with its longest
+    existing ancestor canonicalised and the rest appended, because the checkout and possibly its
+    parent do not exist until `attempt_launch` creates them (`work.rs:3910-3915`); host and guest
+    are that one path. An ancestor that cannot be resolved makes both container segments unmet
+    with "the worktree directory <path> could not be resolved: <error>".
+  - Each extra mount's host path is canonicalised at preview, and one that does not resolve is
+    refused ("the mount source <path> does not exist"); the Plan holds the canonical source and the
+    guest path the person wrote. `widens_reach` (item 2) is applied to both the written and the
+    canonical source, so a link cannot carry `~/.ssh` past it.
+  - `Plan` gains `workdir: PathBuf`, the guest working directory: the worktree mount's guest path
+    joined with `prepared.project_subdir`, the same relative path `attempt_launch` joins inside
+    the checkout (`work.rs:3918-3922`). The preview shows it; `wrap` writes `-w` from
+    `plan.workdir` and never from `config.cwd`.
+  - After `attempt_launch` creates the worktree and canonicalises it, it requires the canonical
+    checkout to equal the Plan's worktree mount source and the canonical project directory to
+    equal `plan.workdir`, and it re-canonicalises each extra mount's source and requires the
+    Plan's. Any difference is `stale_preview` with "the worktree resolves to <path>, not the <path>
+    the preview mounted; preview again" (or the mount's equivalent); the worktree it just created
+    is retired as on any failed launch, and no guest location is derived anew. A project
+    directory reached through a link inside the checkout resolves elsewhere and is refused the
+    same way; that is a container launch this design does not offer, said, rather than one it
+    guesses at. With the mount
+    host-equals-guest, `config.cwd == plan.workdir` then holds, so the working directory an
+    adapter sends over its protocol (ACP's `session/new`, the app-server's `thread/start`) names
+    a mounted path too.
+- **Round 2: T002 and T003, as decided.** For a Claude profile (`architecture-decision.md`, "T002
+  and T003 as decided") both container segments are unmet with the hold's sentence, the submit-time
+  check repeats it, and no Plan is composed. No Plan mounts a config directory while that hold
+  stands, because the only variable on T003's closed list is Claude's; the earlier "the
+  profile-named config directory per T003's default" is gone from T019.
+- **Round 2: the destination, as decided.** `IsolationDetail.destination` and `Evidence.destination`
+  are the pinned socket and the daemon's `ID`, drawn with "local socket; where its daemon runs is
+  not checked". Nothing in the preview, Settings or the Ledger says a container or a forwarded key
+  is on this Mac (`architecture-decision.md`, "A2 as decided").
 
 **Round 1: the profile's environment is checked before it becomes a docker client's.** For a
 container tier, `preview_launch` refuses (with `launch_unmet`) a profile whose `env` holds:
@@ -449,10 +545,14 @@ container tier, `preview_launch` refuses (with `launch_unmet`) a profile whose `
   environment from the client's controls, inside the existing architecture. Which daemon the
   client talks to is A2 (`architecture-decision.md`).
 
-Built by T048.
+Built by T048. **Round 2**: round 2 found this split sound (T048 rejects profile controls within
+the adapter and configuration boundary; A2 owns the destination) and ruled that T048 must land
+before the change that enables T019, not with or after it; tasks.md now says so. Under A2 as
+decided, this refusal is also what "refuses any other socket a profile names" means.
 
 **What a caller sees**: the segments say what the probe saw. For a container tier the preview
-names each mount with its mode, the image and its id, where docker runs it, the network, the
+names each mount with its mode, the image and its id, the docker socket and daemon it runs on
+(round 2: "local socket; where its daemon runs is not checked"), the network, the
 agent the entrypoint names and what the image printed for its version, git, the gate note, each
 mount that widens reach, and the level with what it rests on: "observed at 10:02 against
 <destination>" or "configured, not yet observed". The preview's own time is never shown as the
@@ -478,7 +578,12 @@ or container sandbox."
 - *Ordering with spec 007*: 007 T009 adds `effort` to the same draft and preview. Whichever lands
   second is rebased and its ticket claim re-read. Round 1: either order preserves draft equality
   if rebased correctly; neither protects recomposed state, which the retained Plan here and 007's
-  submit-time check there answer.
+  submit-time check there answer. **Round 2**: rebasing signatures does not keep both checks, so
+  `attempt_launch` runs 007's catalogue check first and this Plan check second, both before any
+  claim, and whichever of 007's T009 and this T019 lands second writes
+  `the_catalogue_check_and_the_plan_check_both_refuse_at_submit_and_neither_replaces_the_other`
+  (007's gate, "Two things the plan did not say": a withdrawn effort, a tier the injected current
+  probe no longer offers, and both; each `stale_preview` with its own sentence, nothing started).
 
 **Tests**: in the tree, `the_wrapped_program_is_docker_and_the_agent_is_its_last_argument_before_the_profiles_own`,
 `no_environment_value_ever_appears_in_the_arguments` (`isolation.rs:564`),
@@ -498,7 +603,20 @@ Y, submit: the argv holds A's id and X, or the launch is refused; never B or Y),
 `the_task_the_placement_and_the_ledger_row_carry_the_retained_plans_tier`,
 `a_plan_that_can_no_longer_run_is_refused_at_submit_and_never_replaced` (the image id removed
 between preview and submit), `a_worktree_owned_by_another_user_than_the_plan_names_is_refused`,
-`the_observation_time_is_when_the_check_returned_not_when_the_preview_was_drawn`; and with T048,
+`the_observation_time_is_when_the_check_returned_not_when_the_preview_was_drawn`; **round 2**
+`the_guest_working_directory_is_the_one_the_preview_mounted_when_the_worktrees_directory_is_a_link`
+(a temporary data directory whose `worktrees` is a link to another temporary directory: the Plan's
+mount and `workdir` are the canonical spelling, and the argv's `-w` equals `plan.workdir`),
+`a_worktree_that_resolves_elsewhere_than_the_preview_mounted_is_refused_and_nothing_starts` (the
+link repointed between preview and submit: `stale_preview`, the `start` closure never called),
+`a_mount_source_that_moved_after_the_preview_is_refused`,
+`a_claude_profile_is_not_offered_a_container_and_another_agent_is` (`claude` and `claude-code-acp`
+profiles, and an ACP profile whose binary is named `claude-code-acp`: both segments carry the
+hold's sentence and no Plan is retained; an ACP test profile is offered both as the probe allows),
+`no_container_plan_mounts_a_config_directory_while_claude_is_held_back` (a profile setting
+`CLAUDE_CONFIG_DIR` on a non-Claude runtime: its Plan's mounts are the worktree and the extra
+mounts only), and `the_destination_is_named_as_a_local_socket_and_never_as_this_machine`; and,
+with T048,
 `a_profile_env_name_that_is_not_a_variable_name_is_refused_for_a_container_launch` (`A=SENTINEL`,
 `--privileged`, the empty string) and `a_profile_that_sets_a_docker_variable_is_refused_for_a_container_launch`
 (`DOCKER_HOST`, `DOCKER_CONTEXT`).
@@ -557,6 +675,14 @@ field.
 `the_tier_word_comes_from_the_placements_own_field`.
 
 ### 5. Board schema step: `project_isolation` (T034)
+
+**Round 2: this item is not built.** The owner's A3 chose `config_dir()/isolation.toml`, round 2
+closed 008-19 to 008-21 on that choice, and the board stays at schema 5. The file holds the same
+fields per project (`default_tier`, `image`, `image_id`, `image_source`, `consented_digest`,
+`extra_mounts`, `updated_at`), one table per `project_key(root)`, written whole under the lock
+and with the temporary name in item 2, and read as absent, read or unusable
+(`architecture-decision.md`, "A3 as decided"). The rest of this item is kept as the record of the
+option that was not chosen.
 
 **Round 1: whether this item happens at all is the owner's A3** (`architecture-decision.md`),
 between this table and a configuration file, `config_dir()/isolation.toml`; the recommendation
@@ -726,7 +852,11 @@ dispositions"); the answer to each is beside it.
    answered in items 2 and 3.
 6. **A container that outlives its Thread.** Needs container lifecycle ownership: **architectural,
    `architecture-decision.md` A1**. The earlier sentence here ("stop must run `docker kill
-   <name>`") was a sketch; the options there replace it.
+   <name>`") was a sketch; the options there replace it. **Round 2** left this open for one end,
+   a failed initialisation followed by a failed removal reaching the host's ordinary failed-launch
+   cleanup (008-28, 008-30); "A1 as decided" now gives that end its own outcome,
+   `container_unconfirmed`, which keeps the checkout and the claim, and a reaper that owns the
+   removal.
 7. **A path with `:` in it.** Answered in item 2: `--mount`, with a refusal for what `--mount`
    cannot carry exactly.
 8. **The container's user.** Unverified across uid mappings. Round 1's concrete case: a host
@@ -826,3 +956,47 @@ running a container whose process ignores stdin), is 008-30's input and is answe
 
 A finding that needs an architectural change stops every `[REVIEW]` task it touches. Round 1
 named two; with the storage choice they are the three questions in `architecture-decision.md`.
+
+## Round 2 findings and answers
+
+Round 2: NO-GO, 2026-11-16, against `ce69d93` (`docs/superpowers/plans/2026-11-16-wave1-review-round2.md`,
+section "008"), including the three decided designs. It closed every round 1 row but 008-13,
+008-14, 008-28 to 008-31, 008-33, 008-35 and 008-36, and the closed rows are not repeated here.
+One row per item it left open or raised; the new findings are numbered 008-N1 onwards in the
+record's order, and its two cross-gate corrections are 008-N7 and 008-N8. "Accepted" means the
+design changed as the answer says; "Owner" means the owner decided it on 2026-11-16 and the design
+follows; "Disputed" would mean this file disagrees, with the line that shows why. Nothing is
+disputed. Each cited line was re-read at `5fc74f1`.
+
+| # | Round 2 said | Answer | Where it now lives |
+|---|---|---|---|
+| 008-13 | OPEN: with `worktrees_dir` a link to `/Volumes/worktrees`, the retained mount uses the link's spelling while `wrap`'s `-w` uses the later canonical `config.cwd` | Accepted. Host paths are canonical before the preview; the Plan retains `workdir`, from which `-w` is written; at submit a canonical checkout, project directory or mount source that differs from the Plan's is `stale_preview`, never a new guest location. | Item 3 "the Plan keeps the guest working directory"; plan.md "Round 2 amendments" 4; T019 |
+| 008-14 | OPEN: the same input passes the `uid:gid` check and still changes the working directory apart from the Plan | Accepted, as 008-13. | Item 3; T019 |
+| 008-28 | OPEN: a failed initialisation followed by a failed removal reaches the host's ordinary failed-launch cleanup (threat 6) | Accepted: the `container_unconfirmed` outcome keeps the checkout, the branch and the claim; the reaper owns the removal. | Item 8, threat 6; `architecture-decision.md` "A1 as decided" 1 to 3; T050 |
+| 008-29 | OPEN: `-w` is derived from the canonical `LaunchConfig.cwd`, not from a retained guest working directory | Accepted, as 008-13. | Item 3; T019 |
+| 008-30 | OPEN: an ACP initialisation timeout with an unconfirmed removal returns a launch error, and `work.rs:4024-4038` retires the checkout and releases the claim | Accepted: `RuntimeError::ContainerUnconfirmed`, which `attempt_launch` handles apart from every other error. | `architecture-decision.md` "A1 as decided" 1, 2; T050 |
+| 008-31 | OPEN: `DOCKER_HOST=unix:///tmp/docker-forward.sock`, forwarding to another machine's daemon, passes A2 while credentials leave the machine | Owner: the contract is "local socket; where its daemon runs is not checked", and no sentence claims a key stays on this Mac. In Tervin's own environment that `DOCKER_HOST` is docker's default and is pinned as a local socket, which is now all that is claimed of it; in a profile it is refused (T048). | `architecture-decision.md` "A2 as decided"; item 3; T041, T051 |
+| 008-33 | OPEN: a login-PATH probe holding `LOGIN_PATH` about 19 s makes `Read`'s blocking `locate_cached` outlive its 10 s deadline | Accepted: `locate_cached` takes the probe's deadline, polls the lock with `try_lock`, and answers "could not check while PATH discovery is in flight". | Item 1 "the deadline"; spec 009 item 1; T049 |
+| 008-35 | OPEN: T019 still adds the profile-named config directory and permits the undecided Claude default; `CLAUDE_CONFIG_DIR=/` exercises it | Owner: T002 holds Container back for Claude profiles and T003 allows only a dedicated, unshared directory. T019 refuses Claude profiles and mounts no config directory; `/` is refused as an ancestor of home when T003's rule is built. | "The owner decisions"; `architecture-decision.md` "T002 and T003 as decided"; T002, T003, T019 |
+| 008-36 | OPEN: A1's failed-initialisation case and A2's forwarding socket remain | Answered by 008-30 and 008-31. | `architecture-decision.md` A1, A2 |
+| 008-N1 | P1: A1 does not define safe failed-launch behaviour when removal fails (`architecture-decision.md:120-134`; `work.rs:4017-4038`), across ACP, Claude's failed initial delivery, Codex exec and the app-server, whose `shutdown_and_wait` errors are discarded (`app_server.rs:619`, `:655`, `:664`, `:680`); the reaped notification must mean client reaped and container cleaned | Accepted: the distinct outcome with the cleanup identity; checkout and claim kept; a reconciliation record in the reaper, drained from a process-wide list for dropped launch futures; no fallback or fresh launch until removal is confirmed; the four app-server sites stop discarding; `reaped` is published only after both. | `architecture-decision.md` "A1 as decided"; T050 |
+| 008-N2 | P2: A2 establishes a local socket address, not a local daemon (`architecture-decision.md:215-232`) | Owner: the narrower contract, with every locality sentence corrected (the decided bullet, Option 1's "Gain", and the surfaces). How "docker's own default" resolves is written down as a reading for the owner to confirm. | `architecture-decision.md` "Decided ... after round 2", "A2 as decided" |
+| 008-N3 | P2: the retained Plan omits the guest working directory (`review-gate.md:418-426`; `isolation.rs:230`) | Accepted, as 008-13. | Item 3; T019 |
+| 008-N4 | P2: A3's writer is not whole-file atomic for two saves in one process (`architecture-decision.md:294-303`; `paths.rs:216-239`); missing and unreadable defaults must differ | Accepted: a process-wide lock across read, change and write; a UUID temporary name never removed as a leftover; absent, read and unusable as three answers, and unusable never becomes the Worktree default. | `architecture-decision.md` "A3 as decided"; item 2; T034, T037 |
+| 008-N5 | P2: the probe deadline does not bound waiting for `LOGIN_PATH` (`review-gate.md:168-175`; `tasks.md:130`) | Accepted, as 008-33. | Item 1; T049 |
+| 008-N6 | P1: T019 still builds on the two unsafe undecided defaults (`tasks.md:108`; `plan.md:169-177`) | Owner, as 008-35. | Item 3 "T002 and T003, as decided"; T019 |
+| 008-N7 | Cross-gate: make T048, T050 and T051 prerequisites of enabling T019, and land the Task and placement tier changes with that change | Accepted: T045 to T051 land first, with container launches still refused; T019, T020 and T032 land in one commit. | tasks.md "Dependencies"; T019, T020, T032, T048 |
+| 008-N8 | Cross-gate: keep both 007's options validation and this retained-Plan validation in `attempt_launch`, with a combined regression test in whichever lands second | Accepted: the order is fixed and the test is named in both gates. | Item 3 "Ordering with spec 007"; T019; 007's T009 |
+
+Round 2's other checks hold and the design keeps them: `Read` starts no container; explicit
+entrypoints suppress an image's `ENTRYPOINT` and `CMD`; observation keys and `Evidence` keep one
+agent's, image's or daemon's evidence from another's launch; consent is compared, never updated
+silently; image labels are described as labels; `finish_task_launch` and the placement take the
+retained tier; the Ledger gains one nested value without changing `Run::canonical`; the split of
+008-31 (environment validation here, destination in A2) is sound; Option 1's Stop wording is
+right; and the sweep's ordering check stays. No further protected area was found.
+
+Round 2 ruled A1 and A2 architectural and A3's storage choice sound with its writer corrected. A1
+is completed and A2 clarified in `architecture-decision.md`, with the owner's decisions; every
+other answer is inside `isolation.rs`, `work.rs`, `paths.rs` and the adapters' launch and reap
+paths.

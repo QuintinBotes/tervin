@@ -2,7 +2,8 @@
 
 **Feature**: [spec.md](spec.md) | **Gate**: [review-gate.md](review-gate.md) | **Written**:
 2026-11-15, after round 1 of the wave 1 review | **Status**: decided by the owner on 2026-11-16;
-the designs go to round 2 of the review
+round 2 of the review returned NO-GO the same day; the owner decided A2's locality contract, T002
+and T003, and A1 and A3 are completed below for round 3
 
 **Tree read**: `5fc74f1` on `wave-1-review-gates`. Every `file:line` below was read there.
 
@@ -32,16 +33,37 @@ Answered through the coordinating session's question prompt, each the recommenda
 - **A1: Option 1, the session owns a container's life.** Each adapter's stop, reap and
   failed-launch paths remove the container they started; a startup sweep removes containers whose
   Tervin process is gone, and leaves any it cannot attribute and says so.
-- **A2: Option 1, this Mac only.** Every docker call is pinned to the local socket; a profile cannot
-  move it with `DOCKER_HOST` or a context, so a key forwarded into a container never leaves this
-  machine. A remote daemon is not offered.
+- **A2: Option 1, one pinned socket.** Every docker call is pinned to one local socket, and a
+  profile cannot move it with `DOCKER_HOST` or a context. **Corrected after round 2**: this bullet
+  first said "this Mac only" and that "a key forwarded into a container never leaves this
+  machine". Round 2 showed the pin does not establish that (a socket on this Mac can forward to
+  another machine's daemon), and the owner decided the narrower contract below, "A2 as decided".
 - **A3: Option 2, a configuration file.** The per-project defaults live in
   `config_dir()/isolation.toml`; the board database keeps schema 5, so no other build on this
   machine is made to refuse the board.
 
-The blocked tasks below now wait on round 2 of the review of these designs, not on the owner.
+The blocked tasks below waited on round 2 of the review of these designs, not on the owner.
 
-The questions as they were put, and the options weighed, follow unchanged. The part of the destination finding that stays inside the existing
+## Decided by the owner on 2026-11-16, after round 2
+
+Round 2 (`docs/superpowers/plans/2026-11-16-wave1-review-round2.md`) returned NO-GO and put three
+questions back to the owner, answered through the coordinating session's question prompt:
+
+- **A2's locality contract.** Tervin pins docker's own default local socket, refuses any other
+  socket a profile names, and states "local socket; where its daemon runs is not checked". It
+  makes no claim that keys stay on this Mac. Every sentence in this spec that claimed more is
+  corrected ("A2 as decided" below, and the gate). What "docker's own default" resolves to is
+  written there, with the reading taken.
+- **T002: Container is held back for Claude profiles.** It is not offered until a real Claude in a
+  container has been observed asking for permission through Tervin. Other agents may use
+  containers.
+- **T003: only a dedicated config directory the profile names may be mounted.** Tervin refuses the
+  person's home, `~/.claude`, and any shared account directory. How "shared" is decided, and what
+  cannot be decided, is written under "T002 and T003 as decided" below.
+
+The questions as they were put, and the options weighed, follow unchanged but for three marked
+corrections under A2's Option 1; each question is followed by the design as decided and, where
+round 2 asked for it, completed. The part of the destination finding that stays inside the existing
 architecture (keeping docker's own variables out of a profile's environment) is answered in
 `review-gate.md` and is not repeated as a question here.
 
@@ -60,6 +82,14 @@ architecture (keeping docker's own variables out of a profile's environment) is 
 Not blocked here, and still behind round 2's review: T020 (`finish_task_launch` takes the tier),
 T032 (`ThreadPlacement::Isolated` gains `tier`), and the new T045 to T049, which amend the built
 `isolation.rs` inside the existing architecture (`tasks.md`).
+
+**After round 2**, every task in the table waits on round 3's GO on the designs as decided and
+completed below, and on nothing further from the owner, except that T051's resolution step
+follows whichever reading of "docker's own default" the owner confirms ("A2 as decided"). Round 2
+also fixed an order (tasks.md,
+"Dependencies"): T048, T050 and T051 land before the change that enables T019, and T020 and T032
+land in that change's commit, so no tree that compiles offers a container launch whose
+termination, destination or recorded tier the code does not yet hold.
 
 ## A1. Who owns a container's life
 
@@ -179,6 +209,94 @@ Tervin on this machine started, when their recorded process is gone (the recomme
 containers this process started (which leaves a crashed build's containers for the person to
 remove by hand, named in Settings)?
 
+### A1 as decided, completed after round 2
+
+Option 1, with the sweep. Round 2 found Option 1's Stop wording right (removal failure returns the
+uncertainty message, and `work.rs:1520` keeps the registration and the checkout) and the sweep's
+ordering check sound (no ordinary pid-reuse sequence removes another live build's correctly
+attributed container, because the live owner starts before its container; uncertain attribution
+is left alone and said, and stays so). It found one end undefined, as a P1: a launch that fails
+after its client was spawned, when removal then fails. Its input: a containerised ACP peer that
+ignores stdin and never answers `initialize`; the adapter stops its client; the daemon stops
+answering, so removal cannot be confirmed; the adapter returns an ordinary `RuntimeError`, and
+`attempt_launch`'s failure branch (`work.rs:4017-4038`) retires the checkout and releases the
+Task's claim while the container may still be writing the worktree, with no registered session
+left for the host to consult. Five parts complete the design.
+
+1. **A distinct launch outcome.** `agent-runtime` gains `RuntimeError::ContainerUnconfirmed {
+   container: ContainerIdentity, cause: String, removal: String }`: the launch failed for `cause`,
+   and `isolation::remove` did not observe the container gone, for `removal` (docker's last
+   stderr line, "no answer within Ns", or "the daemon at the socket is not the one the launch
+   used"). `ContainerIdentity { name, thread: ThreadId, daemon_id: String }` is what cleanup needs
+   to find the container again. Every adapter's failed-launch path, once it has spawned a client
+   for a container launch, stops the client, calls `isolation::remove`, and returns the original
+   error unchanged only when removal was observed; otherwise `ContainerUnconfirmed`. By adapter:
+   - **ACP**: `initialize` or `session/new` failing or timing out, and any error between the spawn
+     and handing the session over.
+   - **Claude Code**: a failed initial delivery of the prompt, and any error between the spawn and
+     handing the session over. No Claude container launch is reachable while T002 holds Claude
+     back; the path is written anyway, so lifting T002 does not reopen it.
+   - **Codex exec**: exec spawns one process per turn (`codex/runtime.rs:670`), so a container
+     launch starts one container per turn under the session's one name, never two at once (the
+     adapter runs one turn at a time). A turn that fails, is interrupted or is cancelled has its
+     container removed before the turn reports finished; a turn whose removal is unconfirmed ends
+     the session with `ContainerUnconfirmed` and no next turn starts. The first turn's failure is
+     the launch's.
+   - **Codex app-server**: the four sites that discard `shutdown_and_wait`'s result
+     (`app_server.rs:619`, `:655`, `:664`, `:680`) stop discarding it, for every launch, container
+     or not. At `:619` an `Err` no longer becomes `Opened::Unavailable`, so the fallback to exec
+     (`codex/runtime.rs:437`) is never taken while the first process is unconfirmed. For a
+     worktree launch this changes only the case where the app-server's child could not be
+     confirmed reaped, which today falls back silently and runs a second Codex in the same
+     worktree.
+2. **No fallback and no fresh launch until cleanup is confirmed.** The app-server's fallback to
+   exec runs only after `shutdown_and_wait` returned `Ok`. In the host, `attempt_launch`'s failure
+   branch reads `ContainerUnconfirmed` apart from every other error: it writes the Ledger row with
+   the error, which names the container; it calls neither `remove_thread_worktree` nor
+   `delete_branch`; and it does not call `release_task_launch`, so the Task keeps its claim and its
+   port, and `claim_task_launch` refuses a second launch of it with the sentence it already has
+   (`store.rs:1708`). It returns `CommandError::new("container_unconfirmed", "The launch failed:
+   <cause>. Container <name> could not be confirmed removed: <removal>. It may still be running
+   with <worktree> mounted, so the worktree, its branch and the Task's launch claim are kept until
+   it is.")`.
+3. **A reconciliation record, and a cleanup owner that outlives the caller.** `AppState` gains a
+   `ContainerReaper`, which holds the unconfirmed containers keyed by thread id (identity, Task id,
+   worktree, branch, port, cause, removal reason, and when) and owns their removal. `task_launch`
+   adds an entry when `attempt_launch` returns `container_unconfirmed`. The reaper retries
+   `isolation::remove` for each entry every `REMOVE_RETRY`, 60 s, with its reason (a daemon that
+   would not answer is most often a VM restarting, which takes tens of seconds, and asking more
+   often only adds calls to a daemon that is not answering), each attempt bounded by
+   `REMOVE_LIMIT` and checked against the entry's daemon `ID` (A2). When a removal is observed, it
+   does what the ordinary failure branch would have done (retire the worktree unless Git refuses
+   because it is dirty, delete the branch, release the claim and the port), and drops the entry.
+   While an entry exists, the paths that release a Task's claim or retire its worktree when its
+   Thread is not registered (the verdict paths at `work.rs:1385`, `:1447` and `:1465`) refuse for
+   that thread with the container's sentence. The entries cross IPC in `IsolationStatus` as
+   `unconfirmed`, so Settings names each one (`review-gate.md` item 1).
+   A launch future dropped after its client was spawned (cancelled, or unwound by a panic) cannot
+   await a removal. From the spawn until the session is handed over, the identity is held by a
+   guard; if the guard is dropped without being handed over, its `Drop` starts a thread of its own
+   that calls `isolation::remove` and records the outcome in a process-wide list,
+   `isolation::unconfirmed`, which the reaper drains into its map. The removal therefore runs
+   whether or not anything is still waiting for the launch. Nothing cancels a Board launch today
+   (`task_launch` runs it with `block_on` inside `blocking`, `work.rs:4108-4113`); the guard covers
+   every other way an adapter's launch future can be dropped.
+4. **"Reaped" means the client reaped and the container cleaned.** Each adapter's reaper, the one
+   task that owns the child (`runtime.rs:124-127`), publishes the `reaped` observation for a
+   container session only after `child.wait()` returned **and** `isolation::remove` was observed:
+   `Ok(())` for both; otherwise `Err("The docker client stopped; container <name> could not be
+   removed: <reason>. It may still be running with <worktree> mounted.")`. Today the ACP reaper
+   publishes the client's result first (`acp/mod.rs:428-429`). `shutdown_and_wait` reads that
+   observation, so Stop and the three verdict stops wait on the container as well as the client,
+   and Option 1's Stop wording stands. The disconnected event's detail names the docker client and
+   what removal found.
+5. **After a restart.** The reaper's map is memory. What is durable is the Task's claim, the
+   worktree, the Ledger row, and the container's own labels (`org.tervin.thread` and
+   `org.tervin.pid`, whose process is gone). The startup sweep removes the container, or, when it
+   cannot, adds an entry for it to the reaper's map, so the release paths keep refusing for that
+   thread. A container the sweep removed leaves a Task holding a claim with no live Thread, which
+   the existing paths for such a Task release as they do today.
+
 ## A2. Which docker every call talks to
 
 ### The problem, from the tree
@@ -222,14 +340,23 @@ environment (empty values in `LaunchConfig.env` are removals). The endpoint and 
 are on the `Probe`, in the retained Plan, in the preview and in the Ledger detail. Before a launch
 and before a removal, `docker --host <endpoint> info --format '{{.ID}}'` must equal the probe's;
 otherwise the launch is refused ("the docker daemon at <endpoint> is not the one the preview
-named; preview again") and the removal is reported as not confirmed.
+named; preview again") and the removal is reported as not confirmed. **Corrected after round 2**:
+the refusal sentence above implied that an accepted endpoint is on this machine; the decided
+wording is "docker's default endpoint is not a local socket (<scheme>)" ("A2 as decided").
 
-- **Cost**: a remote daemon (TCP or SSH) is not offered. OrbStack and Docker Desktop both serve a
+- **Cost**: a remote daemon (TCP or SSH) is not offered. (**Corrected after round 2**: a TCP or
+  SSH endpoint is not used; a remote daemon behind a local socket is neither offered nor
+  detected.) OrbStack and Docker Desktop both serve a
   local socket, so this machine loses nothing it uses today. One more `docker info` per launch and
   per removal. Not verified: what the CLI does with `--host` while `DOCKER_CONTEXT` is set; the
   environment removal is the primary control for that reason.
 - **Gain**: a credential forwarded into a container reaches a daemon on this machine only, so
   SECURITY.md's enumeration of where Tervin's process reaches the network needs no new row.
+  **Corrected after round 2: this gain is not established.** A `unix://` endpoint is a socket on
+  this machine, not a daemon on it: `/tmp/docker-forward.sock` can forward to another machine's
+  `/var/run/docker.sock`, and every `--host` and daemon-`ID` comparison then succeeds while the
+  container's environment reaches the remote daemon (round 2's input). The decided contract is
+  "A2 as decided" below.
 
 ### Option 2: pin a context by name
 
@@ -262,6 +389,58 @@ machine.
 
 **A2.** May a container launch use a docker daemon that is not on this machine? If not, Option 1.
 If so, Option 2, with SECURITY.md naming a remote daemon as a place a forwarded credential goes.
+
+### A2 as decided, clarified after round 2
+
+Round 2 accepted the pin as the right control against redirection between calls and found its
+locality conclusion stronger than its evidence (P2): a socket address on this machine says nothing
+about where the daemon behind it runs. It asked the owner either to define how an accepted socket
+is attributed to the intended local service, or to accept a "local socket; upstream locality not
+established" contract. **The owner accepted the narrower contract on 2026-11-16**, and the design
+is:
+
+- **One socket: docker's own default, resolved once and pinned.** "Docker's own default" is read
+  here as the socket docker itself would use with no `--host` and no `--context`: `DOCKER_HOST` in
+  Tervin's own environment if set, otherwise the current context's endpoint (`docker context
+  inspect --format '{{.Endpoints.docker.Host}}'`), which is `unix:///var/run/docker.sock` when the
+  current context is docker's built-in `default`. The probe resolves it once; anything but a
+  `unix://` path is refused with "docker's default endpoint is not a local socket (<scheme>);
+  Tervin uses docker only through one", and both tiers are unmet. The resolved socket is pinned:
+  the Probe, the retained Plan, each observation and each reaper entry carry it, and every later
+  docker call for that Plan (the version read, `observe`, the launch, removal, the reaper's
+  retries) passes `--host <socket>`, with `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS_VERIFY` and
+  `DOCKER_CERT_PATH` removed from that process's environment (an empty value in
+  `LaunchConfig.env` is a removal), so neither a later `docker context use` nor an environment
+  change moves a Plan's calls. The startup sweep resolves the socket the same way when it runs.
+  **This reading is the session's, and is said so for the owner to confirm or correct**: on this
+  machine on 2026-11-16, `/var/run/docker.sock` did not exist and the current context, `orbstack`,
+  named `unix:///Users/<user>/.orbstack/run/docker.sock` (absent at that moment too, with OrbStack
+  not running). Read instead as the CLI's compiled-in `unix:///var/run/docker.sock` whatever the
+  context says, the pin would leave both tiers unmet on this machine whenever OrbStack does not
+  create that link, which nothing here has checked.
+- **Any other socket a profile names is refused.** A container launch refuses a profile whose
+  `env` holds any `DOCKER_` name (T048, `review-gate.md` item 3), which is how a profile would name
+  another socket or host, and nothing else in a profile reaches the client's destination.
+- **When the socket is not there.** The probe checks that the resolved path exists and is a Unix
+  socket, following a symbolic link. Otherwise both tiers are unmet with "docker's socket <path>
+  is not present: start docker", the existing daemon-not-answering wording's sibling.
+- **The daemon's `ID` is still checked** before a launch, before each removal and on each sweep,
+  against the probe's (or the reaper entry's), so a different daemon behind the same socket
+  between two calls refuses the launch or leaves the removal unconfirmed. That is all the `ID`
+  shows: that two answers came from one daemon, not where it runs.
+- **What every surface says.** The destination in the retained Plan, the preview, Settings, the
+  Ledger detail and each observation is the socket and the daemon's `ID`, with the sentence
+  "local socket; where its daemon runs is not checked". No sentence says the daemon, the
+  container or a forwarded key is on this Mac. A profile's variables passed by name with `-e`
+  reach whatever daemon answers on that socket, and Tervin does not establish where that is.
+  SECURITY.md gains that sentence with the container paragraph (T041), beside the statement that
+  forwarding is by name and no value is in argv; its enumeration of where Tervin's own process
+  reaches the network is unchanged, because the docker client, not Tervin's process, opens the
+  socket.
+- **What this keeps from Option 1.** The probe, the launch and the removal talk to one socket for
+  the whole life of a Plan, which is what makes "the container was removed" checkable against one
+  daemon; and a TCP or SSH endpoint is never used, because only a `unix://` socket is accepted.
+  What it drops is the claim that this keeps anything on this machine.
 
 ## A3. Where the per-project isolation defaults are stored
 
@@ -317,19 +496,105 @@ repository is built on.
 
 **A3.** The board database at a new schema step, or `config_dir()/isolation.toml`?
 
+### A3 as decided, corrected after round 2
+
+Option 2. Round 2 found its location, per-project fields and older-build behaviour specified, the
+precedence rule sound against `.tervin/` content, and no board migration needed. It found the
+writer's contract wrong (P2). Its input: save A opens `isolation.toml.tmp-<pid>`; save B, in the
+same process, finds that name, removes it as a leftover (`paths.rs:216-232`) and creates its own;
+A then renames B's file while B is still writing it, so A can report success while a preview reads
+B's partial TOML. Three corrections, none of which changes the storage choice:
+
+- **One writer at a time in a process.** `isolation_defaults_save` holds a process-wide lock (a
+  `static` `Mutex`, because two `AppState`s in one test process write the same file) across the
+  read, the change to its project's table and the write, so two saves in one process are applied
+  one after the other and neither loses the other's project. Two builds saving at once remain
+  last-writer-wins for the whole file, as Option 2's cost already says; that is a separate,
+  accepted behaviour and this lock does not claim to change it.
+- **A temporary name no live writer can lose.** `paths::write_private` names its temporary file
+  `<file>.tmp-<pid>-<uuid>` (a fresh `uuid::Uuid::new_v4()`, already a `tervin-core` dependency)
+  and opens it with `create_new` as today; a file already at that name is an error, never removed.
+  The old name was `<file>.tmp-<pid>`, and a file found there was removed as a dead process's
+  leftover, which is exactly what a second writer in the same process looked like. The other
+  callers (`agents.toml`, `terminals.toml`, `mcp.json`) get the same fix. A write that crashes
+  leaves its temporary file beside the target, mode 0600 and never read; the old name was
+  reclaimed only when the same pid happened to write again, so this loses nothing that worked.
+  `a_private_file_kept_as_a_link_stays_a_link_and_a_link_at_the_temporary_name_is_not_followed`
+  (`paths.rs:529`) plants its link at the old pid-only name, which the new writer never opens; it
+  keeps that link and now asserts it is neither followed nor removed, and a new test,
+  `two_private_writes_in_one_process_never_take_each_others_temporary_file`, runs two writes of
+  one path on two threads many times and requires every read between them to be one whole
+  version.
+- **Missing is not unreadable.** Reading the file has three answers: **absent** (no file, or no
+  table for this project), which is no saved defaults; **read**, a table whose known keys parse
+  (unknown keys ignored); and **unusable**, with the reason (the file exists and cannot be read,
+  is not valid TOML, or a known key holds a value that is not one, such as a tier word that is not
+  `worktree`, `container` or `gvisor`). Settings says an unusable file's reason. `preview_launch`
+  treats unusable as "the saved setting is not known", not as absent: with no tier chosen in the
+  launch modal, the preview is `launch_unmet` with "The saved isolation defaults in
+  <config_dir>/isolation.toml could not be read: <reason>. Fix or remove the file, or choose a
+  tier for this launch."; with a tier chosen in the modal, that tier is the person's own act and
+  is used, and the preview carries a line saying the saved defaults could not be read. An
+  unreadable saved Container setting therefore never becomes an effective Worktree default.
+
+## T002 and T003 as decided
+
+Round 1 recorded both defaults as unsafe to build on, and round 2 found T019 still composing its
+Plan from them (P1, 008-35). The owner decided both on 2026-11-16.
+
+**T002: Container is held back for Claude.** It is not offered for a Claude profile until a real
+Claude in a container has been observed asking for permission through Tervin; other agents may use
+containers.
+
+- *Which profiles.* A profile is a Claude profile when its runtime is `claude` (the Claude Code
+  adapter) or `claude-code-acp` (Claude Code through its ACP bridge, `acp/mod.rs:150`), or when the
+  agent its Plan would name (the file name of `profile.binary`) is `claude` or `claude-code-acp`.
+  The ACP bridge is included because the decision is about observing Claude itself ask, and no
+  Claude has been observed asking from a container by either route; the ACP gate was observed in a
+  container with a test peer only (T023). This is the narrower reading, said so, and the owner can
+  widen it. What cannot be decided: a wrapper with another name that runs Claude is not
+  recognised.
+- *What a person sees.* `preview_launch` gives both container segments of a Claude profile the
+  `unmet` "Container is not offered for Claude Code until a Claude in a container has been
+  observed asking for permission through Tervin. Use a profile for another agent, or launch in a
+  worktree." The submit-time check repeats it, so a retained Plan for a Claude profile cannot
+  exist. No Plan, mount or argv is composed for one.
+- *How the hold ends.* T027 records a real Claude in a container sending a permission request that
+  Tervin answered. Lifting the hold is a code change that cites that observation and is reviewed
+  with T003's rule below; nothing lifts it at run time. The Claude adapter's built container
+  branch (no hook, `CONTAINER_GATE_NOTE`, T025) stays in the tree and is unreachable from the host
+  meanwhile; the protected-area table still lists it, because it exists.
+
+**T003: only a dedicated config directory the profile names, and never a shared one.**
+
+- *Which variable names one.* A closed list, by runtime: `CLAUDE_CONFIG_DIR` for the Claude
+  adapter (`claude/mod.rs:1319`). Round 1's "and the like" is gone; adding a runtime's variable to
+  the list is a change with its own review. While T002 holds Claude back, no runtime in the list
+  can launch in a container, so **T019 mounts no config directory at all**, and a variable on the
+  list in any other profile's env is forwarded by name like any other and mounts nothing. The rule
+  below is built with the change that lifts T002 and reviewed with it.
+- *Refused* (the launch is `launch_unmet` with the reason; nothing is mounted instead): a value
+  that does not resolve, or does not resolve to a directory; the person's home directory or any
+  ancestor of it, which includes `/`; `~/.claude` or anything under it; a directory `widens_reach`
+  names (a socket, `~/.ssh` or under it); and a shared directory. Each check runs on the canonical
+  path, and the prefix checks on the written path as well, so a link cannot carry a path past them.
+- *How "shared" is decided.* From what Tervin can read, a directory is shared when any of these
+  holds: it is not owned by the uid Tervin runs as; its mode grants any permission to group or
+  other (`mode & 0o077 != 0`); or another profile in `agents.toml` names the same canonical
+  directory, by any variable on the list, which is what makes it not dedicated.
+- *What cannot be decided, said in the preview.* Access control lists are not read, so an ACL
+  entry granting another account access is not seen; whether another program on this machine, a
+  synced folder or a network volume also uses the directory is not visible; and whether the sign-in
+  inside it belongs to the person is opaque. The preview's line reads "Mounted read-write:
+  <dir>, which <profile> names as its config directory. Tervin checked that it is yours, closed to
+  other accounts and named by no other profile; it cannot tell whether another program or a synced
+  folder also uses it."
+
 ## The owner decisions this file does not touch
 
-T002 to T005 and T007 stay open and are not decided here or in the gate (`tasks.md`, Phase 1).
+T004, T005 and T007 stay open and are not decided here or in the gate (`tasks.md`, Phase 1).
 Round 1 recorded, without deciding them:
 
-- **T002 (Claude Code in a container), default "allowed, drawn observed"**: unsafe to build on
-  while the permission bridge and Stop behaviour are unverified. A Claude launch in a container
-  takes the branch that installs no hook (`claude/mod.rs:498`), and nothing has observed a
-  `can_use_tool` arriving from a containerised Claude (T027 is unbuilt), nor a Stop removing its
-  container (A1).
-- **T003 (runtime config directory), default "only a directory the profile's env names, never
-  `~/.claude`"**: unsafe as a confinement claim, because `CLAUDE_CONFIG_DIR=/` or a directory
-  shared across accounts is still "a directory the profile names".
 - **T004 (no git directory mounted)**: restrictive and honestly describable.
 - **T005 (the level on the probe) and T007 (gVisor unmet on macOS)**: do not themselves require
   unsafe behaviour.

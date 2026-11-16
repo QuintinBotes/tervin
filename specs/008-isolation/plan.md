@@ -166,16 +166,21 @@ FR-004 note on the session until a `can_use_tool` arrives.
 - **Git inside the container (Decision 4)**: nothing extra is mounted. The agent's edits land in
   the worktree; git inside the container does not find a repository; the preview has a row that
   says so. This exposes the least and needs no new code.
-- **Runtime config directory (Decision 3)**: mounted read-write only when the profile's own env
-  names it (`CLAUDE_CONFIG_DIR` and the like). The default `~/.claude` is never mounted.
-  Sign-in reaches the container only as a variable passed by name.
+- **Runtime config directory (Decision 3)**: **decided by the owner on 2026-11-16 (T003)**: only
+  a dedicated config directory the profile names, never the person's home, `~/.claude` or a
+  shared account directory. The variable list is closed (`CLAUDE_CONFIG_DIR`), so while Claude is
+  held back nothing mounts a config directory; sign-in reaches a container only as a variable
+  passed by name.
 - **Egress (Decision 1)**: docker's default bridge, named "network: bridge, egress open".
-- **Claude (Decision 2)**: allowed in a container, drawn observed.
+- **Claude (Decision 2)**: **decided by the owner on 2026-11-16 (T002)**: held back. Container is
+  not offered for a Claude profile until a real Claude in a container has been observed asking for
+  permission through Tervin.
 
-Round 1 decided none of these and recorded two warnings: the Claude default is unsafe to build on
-while the permission bridge and Stop behaviour are unverified, and the config-directory default
-is unsafe as a confinement claim (`CLAUDE_CONFIG_DIR=/` is still "a directory the profile
-names"). Both are in `review-gate.md`, "The owner decisions still open".
+Round 1 recorded two warnings: the Claude default was unsafe to build on while the permission
+bridge and Stop behaviour were unverified, and the config-directory default was unsafe as a
+confinement claim (`CLAUDE_CONFIG_DIR=/` was still "a directory the profile names"). Round 2 found
+T019 still building on both; the owner's decisions replace both defaults, and the rules are in
+`architecture-decision.md`, "T002 and T003 as decided".
 
 ### What the UI reads
 
@@ -242,16 +247,47 @@ stays inside the existing architecture and is now the design:
 8. **`observe` checks ownership.** The file it writes inside the mount must reach the host owned by
    the Plan's `uid:gid`, or the level stays `Partial` saying whose it was.
 
+### Round 2 amendments (2026-11-16)
+
+Round 2 returned NO-GO (`docs/superpowers/plans/2026-11-16-wave1-review-round2.md`), including
+the three decided designs, and the owner then decided A2's locality contract, T002 and T003.
+`review-gate.md`'s "Round 2 findings and answers" maps each finding to one of these:
+
+1. **A1 is completed for a launch whose removal fails.** A distinct outcome,
+   `container_unconfirmed`, carries the container's identity; the checkout, branch and Task claim
+   are kept; a reaper on `AppState` owns the removal, retries it and then does the deferred
+   cleanup; a dropped launch future hands its container to that reaper; no fallback or fresh
+   launch runs until removal is confirmed; the app-server stops discarding `shutdown_and_wait`'s
+   errors; and `reaped` means the client reaped and the container cleaned
+   (`architecture-decision.md`, "A1 as decided").
+2. **A2 claims a local socket and nothing more.** Docker's own default socket is resolved once and
+   pinned, any other socket a profile names is refused, and every surface says "local socket;
+   where its daemon runs is not checked" (`architecture-decision.md`, "A2 as decided").
+3. **A3's writer serialises its saves and keeps missing apart from unreadable**: a process-wide
+   lock, a temporary name with a UUID that is never removed as a leftover, and unusable defaults
+   that refuse a launch with no tier chosen rather than read as Worktree.
+4. **The Plan keeps the guest working directory.** Host paths are canonical before the preview,
+   `-w` is written from `Plan.workdir`, and a mapping that changed by submit is refused.
+5. **The probe's lookup is bounded by its deadline**, answering "could not check while PATH
+   discovery is in flight" instead of waiting on `LOGIN_PATH`.
+6. **T002 and T003 as decided.** Claude profiles are not offered a container; no config directory
+   is mounted while that holds; T003's refusal rule is written for the change that lifts it.
+7. **Order.** T045 to T051 land before T019 enables container launches, and T019, T020 and T032
+   land in one commit; 007's catalogue check and this Plan check both stay in `attempt_launch`,
+   with a combined test in whichever lands second.
+
 ## Open questions
 
 Each is a `[BLOCKED: owner]` task in tasks.md with the default above.
 
 - **Q1** (Decision 1, NEEDS CLARIFICATION) Open egress named everywhere, or a squid allow-list
   before Container is offered? Default: open, named.
-- **Q2** (Decision 2) Claude in a container as observed-only, or held back? Default: allowed,
-  observed.
+- **Q2** (Decision 2) Claude in a container as observed-only, or held back? **Decided
+  2026-11-16 (T002): held back** until a real Claude in a container has been observed asking for
+  permission through Tervin.
 - **Q3** (Decision 3) Config directory read-write, and may the default `~/.claude` be mounted?
-  Default: only a directory the profile names; never the default.
+  **Decided 2026-11-16 (T003)**: only a dedicated directory the profile names; never the home
+  directory, `~/.claude` or a shared account directory.
 - **Q4** (Decision 4, NEEDS CLARIFICATION, twice in the spec) Common git dir read-write,
   read-only, or a standalone clone? Default: none mounted, said in the preview.
 - **Q5** Where the tier's `CapabilityLevel` lives. Default: on the probe result, with its own
@@ -261,8 +297,9 @@ Each is a `[BLOCKED: owner]` task in tasks.md with the default above.
 - **Q7** gVisor on macOS: if Docker Desktop cannot register `runsc`, does the segment ship as
   permanently unmet on this platform? Default: yes, with the sentence D:503 gives.
 - **A1, A2, A3** (round 1, in [architecture-decision.md](architecture-decision.md)): who owns a
-  container's life; which docker every call talks to; the board or a configuration file. No
-  default is built for any of them: the tasks that need an answer are blocked.
+  container's life; which docker every call talks to; the board or a configuration file.
+  **Decided 2026-11-16**: the session owns it, one pinned socket with the narrower locality
+  contract, and the file; completed after round 2 in that document.
 
 ## Project Structure
 
