@@ -195,6 +195,8 @@ def turn():
         note("model/rerouted", {"threadId":"thr_1","turnId":"t1","fromModel":"gpt-small","toModel":"","reason":"highRiskCyberActivity"})
     if scenario == "reroute-no-from":
         note("model/rerouted", {"threadId":"thr_1","turnId":"t1","toModel":"gpt-small","reason":"highRiskCyberActivity"})
+    if scenario == "auto-review-execve":
+        note("item/autoApprovalReview/completed", {"threadId":"thr_1","turnId":"t1","reviewId":"r1","targetItemId":"c1","startedAtMs":1,"completedAtMs":2,"decisionSource":"agent","review":{"status":"approved"},"action":{"type":"execve","program":"/bin/rm","argv":["echo","-rf","/w/out"],"cwd":"/w","source":"shell"}})
     ask = {
         "ask-permissions": (700, "item/permissions/requestApproval", {"threadId": "thr_1", "turnId": "turn_1", "itemId": "p1", "cwd": "/",
                             "permissions": {"fileSystem": {"entries": [{"path": "/etc", "access": "write"}]}}}),
@@ -1738,8 +1740,11 @@ async fn auto_review_is_drawn_as_codexs_decision_not_tervins() {
         .collect();
     assert_eq!(decided.len(), 2, "{decided:?}");
     assert_eq!((decided[0].0, decided[0].1), (true, "cargo build"));
-    // An argv is shown as the one line a shell would read, quoting kept.
-    assert_eq!((decided[1].0, decided[1].1), (false, "rm -rf '/w/out dir'"));
+    // The program, then its argv as the one line a shell would read, quoting kept.
+    assert_eq!(
+        (decided[1].0, decided[1].1),
+        (false, "/bin/rm with argv rm -rf '/w/out dir'")
+    );
     let reason = decided[1].3.expect("a denial says why");
     assert!(reason.contains("deletes outside the task"), "{reason}");
     for (_, action, authority, _, summary) in &decided {
@@ -1847,6 +1852,32 @@ async fn a_reroute_that_does_not_name_the_model_it_left_changes_nothing_and_is_k
         kept_whole(&events, &mut raws, r#""toModel":"gpt-small""#),
         "{:?}",
         kinds(&events)
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn an_execve_review_names_the_program_it_runs_and_keeps_its_argv_apart() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "auto-review-execve")
+        .await
+        .expect("launch failed");
+    let events = drain(&mut launched).await;
+    let (action, summary) = events
+        .iter()
+        .find_map(|e| match &e.payload {
+            EventPayload::PermissionGranted { action, .. } => {
+                Some((action.as_str(), e.summary.as_str()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the review is not on the timeline: {:?}", kinds(&events)));
+    // `argv[0]` is what the program is told it is called, not the program: an execve of
+    // /bin/rm whose argv says `echo` deletes.
+    assert_eq!(action, "/bin/rm with argv echo -rf /w/out");
+    assert_eq!(
+        summary,
+        "Allowed by Codex's auto-review: /bin/rm with argv echo -rf /w/out"
     );
     let _ = launched.session.shutdown_and_wait().await;
 }

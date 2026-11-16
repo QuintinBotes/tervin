@@ -632,7 +632,18 @@ impl CodexNormalizer {
         };
         let described = match text("type") {
             Some("command") => text("command").map(String::from),
-            Some("execve") => list("argv").map(shell_words::join),
+            // The program, then its argv: `argv[0]` is only the name the program is told it
+            // was called by, and an execve of /bin/rm can say `echo` there.
+            Some("execve") => text("program")
+                .filter(|p| !p.trim().is_empty())
+                .zip(list("argv"))
+                .map(|(program, argv)| {
+                    format!(
+                        "{} with argv {}",
+                        shell_words::quote(program),
+                        shell_words::join(argv)
+                    )
+                }),
             Some("writeStdin") => Some("input to a running terminal".to_string()),
             Some("applyPatch") => list("files").map(|f| format!("a change to {}", f.join(", "))),
             Some("networkAccess") => text("target").map(|t| format!("network access to {t}")),
