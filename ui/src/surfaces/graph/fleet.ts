@@ -71,6 +71,30 @@ function nodeState(thread: ThreadView): GraphNodeState {
   return "idle";
 }
 
+/**
+ * The node's state as of the playhead (spec 010 T047). Live, it is the Thread's own. Scrubbed,
+ * it is finished or failed only where that end was recorded by the playhead, and otherwise
+ * plain: a ring or a bloom says "running now", and a scrubbed graph is a moment in the past.
+ */
+function stateAt(thread: ThreadView, cut: number | null): GraphNodeState {
+  if (cut === null) return nodeState(thread);
+  const end = thread.events
+    .filter((event) => Date.parse(event.ts) <= cut)
+    .map((event) => event.payload.type)
+    .reverse()
+    .find((type) => type === "thread.completed" || type === "thread.failed");
+  return end === "thread.completed" ? "done" : end === "thread.failed" ? "failed" : "idle";
+}
+
+/**
+ * The state's word in a Threads caption. Scrubbed, a Thread that had started and not ended by
+ * the playhead is "in progress": drawn plain, and not called idle, which it was not.
+ */
+function captionWord(thread: ThreadView, cut: number | null): string {
+  const state = stateAt(thread, cut);
+  return cut !== null && state === "idle" ? t("graph.caption.progress") : state;
+}
+
 /** The first recorded moment of a Thread, or undefined where none parses. */
 function firstAt(thread: ThreadView): number | undefined {
   return thread.events.map((event) => Date.parse(event.ts)).find(Number.isFinite);
@@ -128,7 +152,7 @@ function toolCalls(
       kind: "agent",
       tag: kind.slice(0, 3).toUpperCase(),
       caption: kind,
-      state: finished.has(callId) ? "done" : inFlight(thread.state) ? "running" : "idle",
+      state: finished.has(callId) ? "done" : inFlight(thread.state) && cut === null ? "running" : "idle",
       cluster,
       at: Date.parse(event.ts),
     });
@@ -162,8 +186,9 @@ function toolCalls(
       // The first word of what it ran, as the design tags it: `cargo` for `cargo test`.
       tag: summary.split(/\s+/)[0] || (text(event.payload, "tool_name") ?? "tool"),
       caption,
-      // Open on a Thread still working is running; on one that stopped it is only open.
-      state: end ? (end.failed ? "failed" : "done") : inFlight(thread.state) ? "running" : "idle",
+      // Open on a Thread still working is running; on one that stopped, or under a scrubbed
+      // playhead, it is only open.
+      state: end ? (end.failed ? "failed" : "done") : inFlight(thread.state) && cut === null ? "running" : "idle",
       cluster,
       at: Date.parse(event.ts),
     });
@@ -247,10 +272,10 @@ export function deriveFleet({ threads, tasks, specs, roles, runs, view, costs, n
     ...(view === "threads"
       ? {
           name: thread.title,
-          caption: [elapsed(thread, now, cut), nodeState(thread)].filter(Boolean).join(" · "),
+          caption: [elapsed(thread, now, cut), captionWord(thread, cut)].filter(Boolean).join(" · "),
         }
       : { caption: thread.title }),
-    state: nodeState(thread),
+    state: stateAt(thread, cut),
     meter: meter(costs[thread.id], now, cut),
     cluster: clusterOf(thread),
     // The head of its lane in Trace.

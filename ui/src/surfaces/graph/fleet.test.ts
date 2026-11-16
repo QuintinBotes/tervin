@@ -261,6 +261,39 @@ describe("the Trace view's tool calls (spec 010 T024)", () => {
     }
   });
 
+  it("nothing_is_ringed_live_blooms_or_travels_while_scrubbed", () => {
+    // Spec 010 T047 (D:981, D:1018). A scrubbed graph is a moment in the past, and a ring or
+    // a bloom says "running now". As of the playhead a Thread is finished only where its end
+    // was recorded by then; otherwise it is drawn plain, whatever it is doing now.
+    const cut = Date.parse("2026-01-01T00:00:30Z");
+    const threads = [
+      thread({
+        events: [event("thread.started"), requested("t1", "cargo test"), progress("t1"), completed("t1", false, 10, "2026-01-01T00:01:00Z")],
+      }),
+      thread({
+        id: "thr_two",
+        state: "completed",
+        events: [event("thread.started"), event("thread.completed", "2026-01-01T00:00:20Z")],
+      }),
+      thread({
+        id: "thr_three",
+        state: "failed",
+        events: [event("thread.started"), event("thread.failed", "2026-01-01T00:02:00Z")],
+      }),
+    ];
+    for (const view of ["trace", "threads", "roles"] as const) {
+      const fleet = deriveFleet({ ...NONE, view, threads, cut });
+      expect(fleet.nodes.filter((node) => node.state === "running"), view).toEqual([]);
+      expect(fleet.edges.filter((edge) => edge.live), view).toEqual([]);
+      const state = (id: string) => fleet.nodes.find((node) => node.id === id)!.state;
+      // Ended by the playhead, and not yet failed at it.
+      expect([state("thr_two"), state("thr_three")], view).toEqual(["done", "idle"]);
+    }
+    // Live, the same Threads ring as they are.
+    const live = deriveFleet({ ...NONE, view: "trace", threads });
+    expect(live.nodes.filter((node) => node.state === "running").length).toBeGreaterThan(0);
+  });
+
   it("a_tool_call_after_the_playhead_is_not_on_the_graph", () => {
     const fleet = deriveFleet({
       ...NONE,
@@ -428,13 +461,14 @@ describe("the Threads view (spec 010 T038)", () => {
       ["agent", "fix the flaky auth test", `${formatElapsed(768_000)} · running`],
       ["agent", "update the changelog", `${formatDuration(42_000)} · done`],
     ]);
-    // Scrubbed, the clock is the playhead's.
+    // Scrubbed, the clock is the playhead's, and a Thread that had not ended by it is in
+    // progress: drawn plain (T047), and not called idle.
     const scrubbed = threadsView({
       now: Date.parse("2026-01-01T00:12:48Z"),
       cut: Date.parse("2026-01-01T00:00:30Z"),
       threads: [thread({ events: [event("thread.started")] })],
     });
-    expect(scrubbed.nodes[0]!.caption).toBe(`${formatElapsed(30_000)} · running`);
+    expect(scrubbed.nodes[0]!.caption).toBe(`${formatElapsed(30_000)} · in progress`);
   });
 
   it("threads_are_boxed_by_the_spec_their_task_belongs_to", () => {
