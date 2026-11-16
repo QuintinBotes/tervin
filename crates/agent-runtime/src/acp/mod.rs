@@ -693,6 +693,7 @@ impl AgentRuntime for AcpRuntime {
             path,
             notes,
             capabilities: Self::static_capabilities(),
+            endpoint: None,
         }
     }
 

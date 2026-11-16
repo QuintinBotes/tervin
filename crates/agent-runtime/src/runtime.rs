@@ -161,6 +161,26 @@ pub struct Discovery {
     /// events. Shown verbatim in the Bridge panel.
     pub notes: Vec<String>,
     pub capabilities: Capabilities,
+    /// What a model endpoint's probe established beside its presence; `None` for every
+    /// runtime that is not one. Omitted on the wire when `None`, so an agent's row is
+    /// unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<EndpointObservation>,
+}
+
+/// The counts and names a model endpoint's probe produced, for spec 009's Local row.
+///
+/// No address and no reason: `Discovery::path` and `Presence::Unproven` carry those under
+/// spec 007's display rule, and a second copy here would be a second place a key in a
+/// configured URL could leak through. Whether it answered is `Discovery::presence`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndpointObservation {
+    /// How many models the answer listed; 0 unless it answered.
+    pub models: usize,
+    /// The product the endpoint's own reply proved, if any.
+    pub product: Option<String>,
+    /// A key variable the endpoint names that resolved to nothing: its name, never a value.
+    pub unset_key_variable: Option<String>,
 }
 
 /// Which of three answers a probe gave: it is there, it is not, or Tervin could not check.

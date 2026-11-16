@@ -629,6 +629,8 @@ export interface Discovery {
   path: string | null;
   notes: string[];
   capabilities: Capabilities;
+  /** A model endpoint's counts and names (spec 009). Absent on every other runtime. */
+  endpoint?: EndpointObservation;
 }
 
 // ------------------------------------------------------- model providers (spec 009)

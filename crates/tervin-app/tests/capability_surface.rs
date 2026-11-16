@@ -954,3 +954,31 @@ fn no_runtime_that_can_take_a_model_offers_an_empty_list_without_saying_why() {
         }
     }
 }
+
+/// Spec 009's Local row reads `Discovery.endpoint`, and only a model endpoint has a probe to
+/// report. Driven through the discovery the app runs: every adapter it registers, plus the
+/// generic panes, so an adapter that started filling the field, or an endpoint that stopped,
+/// fails here rather than as a row drawn under the wrong provider.
+#[tokio::test]
+async fn only_a_model_endpoint_carries_an_endpoint_observation() {
+    let registry = agent_runtime::RuntimeRegistry::new(None);
+    let mut rows = agent_runtime::registry::discover_snapshot(registry.snapshot()).await;
+    for agent in agent_runtime::registry::GENERIC_AGENTS {
+        rows.push(agent_runtime::registry::discover_generic(agent).await);
+    }
+    assert!(
+        rows.iter()
+            .any(|row| agent_runtime::local::is_model_endpoint_id(&row.runtime_id)),
+        "no model endpoint was discovered, so this test holds nothing"
+    );
+    for row in rows {
+        let endpoint = agent_runtime::local::is_model_endpoint_id(&row.runtime_id);
+        assert_eq!(
+            row.endpoint.is_some(),
+            endpoint,
+            "{}: endpoint observation {:?}, is a model endpoint: {endpoint}",
+            row.runtime_id,
+            row.endpoint.is_some(),
+        );
+    }
+}

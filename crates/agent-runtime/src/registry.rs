@@ -377,6 +377,7 @@ pub async fn discover_generic(agent: GenericAgent) -> Discovery {
         path,
         notes,
         capabilities: Capabilities::generic_terminal(),
+        endpoint: None,
     }
 }
 

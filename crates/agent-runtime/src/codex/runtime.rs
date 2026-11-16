@@ -368,6 +368,7 @@ impl AgentRuntime for CodexRuntime {
             path: located.path().map(|p| p.display().to_string()),
             notes,
             capabilities: super::app_server::runtime_capabilities(self.arbiter.is_some()),
+            endpoint: None,
         }
     }
 

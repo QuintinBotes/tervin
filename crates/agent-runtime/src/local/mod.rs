@@ -675,6 +675,10 @@ impl AgentRuntime for LocalModelRuntime {
         // Taken before the match below consumes the outcome.
         let presence = crate::runtime::Presence::from(&outcome);
         let answered = matches!(outcome, ProbeOutcome::Answered(_));
+        let listed = match &outcome {
+            ProbeOutcome::Answered(models) => models.len(),
+            ProbeOutcome::Refused | ProbeOutcome::Undecided(_) => 0,
+        };
         let identified = if answered {
             identify::identify(&self.client, &self.endpoint.base_url, PROBE_TIMEOUT).await
         } else {
@@ -796,6 +800,12 @@ impl AgentRuntime for LocalModelRuntime {
                 .to_string(),
         );
 
+        let endpoint = crate::runtime::EndpointObservation {
+            models: listed,
+            product: identified.as_ref().map(|found| found.product.to_string()),
+            unset_key_variable: self.key_variable_is_unset().map(str::to_string),
+        };
+
         Discovery {
             presence,
             checked_at,
@@ -806,6 +816,7 @@ impl AgentRuntime for LocalModelRuntime {
             path,
             notes,
             capabilities: Self::static_capabilities(),
+            endpoint: Some(endpoint),
         }
     }
 

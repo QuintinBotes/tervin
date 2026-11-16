@@ -766,6 +766,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
             path,
             notes,
             capabilities: Self::static_capabilities(),
+            endpoint: None,
         }
     }
 

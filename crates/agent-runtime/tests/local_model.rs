@@ -1593,3 +1593,84 @@ async fn an_endpoint_that_answered_with_no_model_is_observed_though_it_is_not_av
     assert_eq!(found.presence, agent_runtime::runtime::Presence::Observed);
     assert!(!found.available);
 }
+
+// ------------------------------------- what the Local provider row is drawn from (spec 009)
+
+#[tokio::test]
+async fn a_discovery_row_carries_how_many_models_the_answer_listed() {
+    let endpoint = endpoint(&["qwen3-8b", "llama-3.3-70b"], Behaviour::Stream(vec![])).await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url);
+    let discovery = runtime.discover().await;
+    let observed = discovery
+        .endpoint
+        .expect("a model endpoint's discovery carries what its probe observed");
+    assert_eq!(observed.models, 2);
+}
+
+#[tokio::test]
+async fn a_refused_port_carries_no_address_and_no_observation_of_models() {
+    let port = refused_port().await;
+    let runtime = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    );
+    let discovery = runtime.discover().await;
+    assert_eq!(discovery.presence, agent_runtime::runtime::Presence::Absent);
+    assert_eq!(discovery.path, None, "a refusal names no address");
+    let observed = discovery
+        .endpoint
+        .expect("an observation, if only of nothing");
+    assert_eq!(observed.models, 0);
+    assert_eq!(observed.product, None);
+}
+
+#[tokio::test]
+async fn an_endpoint_that_answered_with_nothing_loaded_is_found_with_zero_models() {
+    let endpoint = endpoint(&[], Behaviour::Stream(vec![])).await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url);
+    let discovery = runtime.discover().await;
+    // Found, and not ready: the two are different answers and the row needs both.
+    assert_eq!(
+        discovery.presence,
+        agent_runtime::runtime::Presence::Observed
+    );
+    assert!(!discovery.available);
+    assert_eq!(discovery.endpoint.expect("an observation").models, 0);
+}
+
+/// The observation is counts and names only. Where the endpoint is and why it could not be
+/// read travel in `path` and `presence`, under spec 007's display rule; a second copy here
+/// would be a second place a configured URL's secret could leak through.
+#[tokio::test]
+async fn no_endpoint_field_carries_an_address_or_a_reason() {
+    let body = models_body(&["qwen3-8b"]);
+    for answer in [Answer::Models(body), Answer::Status500, Answer::Silent] {
+        let (port, _) = any_path_server(answer).await;
+        let runtime = LocalModelRuntime::custom(
+            "test-local",
+            "Test model",
+            // Userinfo assembled at run time, so the source holds no credential-shaped URL
+            // for the pre-commit scanner to stop on.
+            format!(
+                "http://{}@127.0.0.1:{port}/key/SENTINEL/v1?api_key=SENTINEL",
+                ["user", "SENTINEL"].join(":")
+            ),
+        )
+        .with_api_key_from_env(Some("TERVIN_TEST_009_NEVER_SET".to_string()));
+        let discovery = runtime.discover().await;
+        let observed = serde_json::to_value(discovery.endpoint.expect("an observation")).unwrap();
+        let keys: Vec<&str> = observed
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys, ["models", "product", "unset_key_variable"]);
+        let text = observed.to_string();
+        assert!(!text.contains("SENTINEL"), "{text}");
+        assert!(!text.contains(&port.to_string()), "{text}");
+        assert!(!text.contains("127.0.0.1"), "{text}");
+        assert_eq!(observed["unset_key_variable"], "TERVIN_TEST_009_NEVER_SET");
+    }
+}

@@ -146,7 +146,7 @@ host and nothing is reachable from Settings.
 registered runtime in exactly one row or in the line under them, every pill `Not tested` or a
 Local pill.
 
-- [ ] T006 [REVIEW] [US1] [US3] `Discovery.endpoint` (reshapes the return of
+- [x] T006 [REVIEW] [US1] [US3] `Discovery.endpoint` (reshapes the return of
   `agents_discovery`). After spec 007's T023 (round 1: `Discovery.presence` stays and is the
   three-way answer; `EndpointObservation` holds `models`, `product` and `unset_key_variable` and
   no `outcome` or `reason`). Tests first, in `crates/agent-runtime/tests/local_model.rs` against its
