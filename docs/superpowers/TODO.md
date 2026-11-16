@@ -358,18 +358,24 @@ token moved. `Tervin.dc.html` was identical again.
       reaper and startup sweep. T019 with T020 and T032 (2026-11-16): a Board launch composes and
       retains one `Plan` at preview, refuses it at submit or runs it exactly, writes the container
       record before the spawn and the outcome after, and records the tier on the Task, the
-      placement and the Ledger row; Container is held back for Claude profiles. Not built:
-      `isolation_probe` and the defaults (T033 to T037), so nothing in the window sets the probe a
-      preview reads yet; the window's rows (T021, T026, T035, T040, deferred to spec 048).
-- [ ] docker and runsc discovery through `binaries`; Settings Isolation defaults with image and mounts. open.
-      Docker discovery is built (spec 008 T049, `locate_cached`); `runsc` is read from docker's
-      runtime list, and none is registered on this machine, so gVisor is unmet here (T029,
-      observed 2026-11-16). Settings, `isolation_probe` and the saved defaults are spec 008's
-      T033 to T037, not started: until they land nothing sets the probe a launch preview reads,
-      so the window offers no container tier.
-- [ ] Spec 008 T022: the docker client's own last stderr line in a launch error, and the Codex
-      app-server's and exec's exit reports naming the docker client for a container launch. open;
-      ACP's and Claude's reapers already name it (T050).
+      placement and the Ledger row; Container is held back for Claude profiles. T033 to T037
+      (2026-11-16): `isolation_probe` (`Read` starts no container; `CheckImage` is a press) and
+      `isolation_defaults_save`, the defaults in `config_dir()/isolation.toml`, and the precedence
+      rule in the preview, so Settings and the launch modal now fill the probe a preview reads and
+      Container can be chosen once docker answers and an image is saved. Not built: the window's
+      design rows (T021's, T026, T035's, T040, deferred to spec 048). Not observed: anybody
+      choosing Container in the built app; every claim is a test's.
+- [ ] docker and runsc discovery through `binaries`; Settings Isolation defaults with image and mounts. partly
+      done 2026-11-16. Docker discovery is built (spec 008 T049, `locate_cached`); `runsc` is read
+      from docker's runtime list, and none is registered on this machine, so gVisor is unmet here
+      (T029, observed 2026-11-16). Settings draws the Isolation defaults section with this
+      branch's setting row (docker's answer, the default tier, the image, Save, Check); the
+      design's rows, the mounts row, extra mounts and Dockerfile consent wait on spec 048.
+- [x] Spec 008 T022: the docker client's own last stderr line in a launch error, and the Codex
+      app-server's and exec's exit reports naming the docker client for a container launch. done
+      2026-11-16 for ACP's launch error and both Codex reports (exec's held by a stand-in-client
+      test; the app-server's by none). Not observed against a daemon: the ACP test returned early
+      because OrbStack's daemon stopped answering partway through the session.
 - [x] Mounts recorded in the Ledger row. done 2026-11-16 (spec 008 T019): `intent` carries
       `mounts` and, for a container launch, the preview's own `isolation_detail`.
 - [x] `models.rs` provider to runtime table and its test. done 2026-11-16 (spec 009 T001,
@@ -412,9 +418,21 @@ token moved. `Tervin.dc.html` was identical again.
       `a_record_is_written_before_the_client_is_spawned_and_removed_only_after_a_confirmed_cleanup`
       and `a_launch_whose_container_cannot_be_removed_keeps_its_worktree_claim_and_branch` (each
       passes the submit-time check against the real daemon; none starts an agent, the `start`
-      closure stands for the runtime). Not run: the workspace suite with docker absent
-      from PATH (SC-006's second half); any gVisor container (`runsc` is not registered here);
-      a real Claude in a container (T027).
+      closure stands for the runtime); and with T037, in `tervin-app/tests/isolation_defaults.rs`,
+      `a_tag_that_moved_since_the_image_was_chosen_refuses_the_launch`,
+      `defaults_saved_after_the_preview_do_not_change_what_the_launch_runs` and
+      `a_mount_source_that_moved_after_the_preview_is_refused`. Returned early, the daemon not
+      answering (`_ping` timed out) from partway through the 2026-11-16 session:
+      `a_saved_image_is_pinned_by_the_id_docker_printed_when_it_was_chosen` and
+      `a_client_that_exits_before_the_agent_spoke_fails_the_launch_with_its_own_last_stderr_line`.
+      Not run: the workspace suite with docker absent from PATH (SC-006's second half); any gVisor
+      container (`runsc` is not registered here, T007's default); a real Claude in a container
+      (T027, and T002 holds Claude back from the Board); a real agent of any kind started by a
+      Board container launch (every launch test's `start` closure stands for the runtime); the
+      SC-001, SC-003 and SC-005 runs through the window; whether a mounted config directory or a
+      variable passed by name signs a Linux agent in; a host Unix socket bind-mounted into
+      OrbStack or Docker Desktop (the assumption that would upgrade FR-004's note); and the Debug
+      Diagnostics docker row, which spec 016 draws and this feature only feeds.
 
 **Choosing a CLI and a model**, researched 2026-09-14 across four fronts and written up in
 `docs/research/choosing-a-cli-and-a-model.md`. The headline refutes a comment in this tree:

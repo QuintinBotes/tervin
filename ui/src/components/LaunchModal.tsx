@@ -53,6 +53,26 @@ const effortsFor = (profile: api.LaunchProfile | undefined, model: string | null
   return own.length > 0 ? own : (profile?.efforts ?? []);
 };
 
+/**
+ * What a container preview's detail says, row by row, from the host's retained Plan. The level
+ * is evidence with its time or the host's own caveat; never "approved", "gated" or "safe".
+ */
+function detailRows(d: api.IsolationDetail): [string, string][] {
+  const level = d.evidence
+    ? `${d.level.level === "supported" ? "every check held" : d.level.level === "partial" ? d.level.note : d.level.level}, observed at ${new Date(d.evidence.observed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} through ${d.evidence.destination}`
+    : d.level.level === "partial" ? `configured, not yet observed: ${d.level.note}` : "configured, not yet observed";
+  return [
+    ["Image", `${d.image} (${d.digest})`],
+    ["Docker", d.destination],
+    ["Network", d.network],
+    ["Agent in the image", `${d.agent}${d.agent_in_image ? `, which printed: ${d.agent_in_image}` : ""}`],
+    ["Git", d.git],
+    ...(d.gate_note ? [["Gate", d.gate_note] as [string, string]] : []),
+    ...d.widened.map((w): [string, string] => ["Widens reach", w]),
+    ["Isolation level", level],
+  ];
+}
+
 /** Each distinct reason a tier is unmet, once, prefixed with the tiers it holds back. */
 function unmetReasons(options: api.LaunchPreview["isolation_options"]): string[] {
   const byReason = new Map<string, string[]>();
@@ -269,6 +289,9 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
           <p className="meta">{preview.fetch_note}</p>
           <dl><dt>Base commit</dt><dd>{preview.base_sha}</dd><dt>Worktree</dt><dd>{preview.worktree}</dd>
             <dt>Mounts</dt><dd>{preview.mounts.length ? preview.mounts.join("\n") : "None"}</dd>
+            {preview.isolation_detail && detailRows(preview.isolation_detail).map(([term, said]) => (
+              <div key={`${term}${said}`} style={{ display: "contents" }}><dt>{term}</dt><dd>{said}</dd></div>
+            ))}
             <dt>Cost basis</dt><dd>{preview.cost_basis}</dd><dt>Merge approval</dt><dd>{preview.approval_note}</dd></dl>
           <details open><summary>Prompt sent to the agent</summary><pre>{preview.prompt}</pre></details>
         </div>}

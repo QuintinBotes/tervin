@@ -327,3 +327,26 @@ it("opening_reads_docker_without_a_container_and_previews_again_once_it_answers"
   expect(read).toHaveBeenCalledTimes(2);
   expect(probe).toHaveBeenCalledTimes(1);
 });
+
+it("a_container_preview_draws_the_image_docker_network_agent_git_and_level_rows", async()=>{
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview({
+    isolation: "container",
+    isolation_detail: {
+      image: "tervin/project", digest: "sha256:abc", destination: "unix:///s.sock (daemon d1); local socket; where its daemon runs is not checked",
+      network: "network: bridge, egress open", agent: "codex", agent_in_image: "codex-cli 0.1",
+      git: "git: not available inside the container", gate_note: null, widened: [],
+      level: { level: "partial", note: "not yet checked for codex in this image" }, evidence: null,
+    },
+  })); mount(); await flush();
+  const text=screen.getByRole("dialog").textContent ?? "";
+  for (const said of ["tervin/project (sha256:abc)", "where its daemon runs is not checked", "network: bridge, egress open",
+    "codex, which printed: codex-cli 0.1", "git: not available inside the container",
+    "configured, not yet observed: not yet checked for codex in this image"]) expect(text).toContain(said);
+  const level=[...screen.getByRole("dialog").querySelectorAll("dt")].find((dt)=>dt.textContent==="Isolation level");
+  expect(level?.nextElementSibling?.textContent).not.toMatch(/approved|gated|safe/i);
+});
+
+it("a_worktree_preview_draws_no_container_rows", async()=>{
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview()); mount(); await flush();
+  expect(screen.getByRole("dialog").textContent).not.toContain("Isolation level");
+});

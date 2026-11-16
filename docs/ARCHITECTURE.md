@@ -919,7 +919,10 @@ is made to refuse it. A file that cannot be read is never read as no defaults: w
 chosen in the launch modal the preview refuses and names the file. The store keeps what Settings
 chose; the precedence is the preview's: the modal's choice, otherwise the highest of the Task's
 tier, the saved default and what a `.tervin/Dockerfile` the person consented to proposes, so a
-file that arrived with `git clone` can raise the tier and never lower it.
+file that arrived with `git clone` can raise the tier and never lower it. `isolation_probe` is
+what fills the probe a preview reads: Settings and the launch modal send `Read` when they open,
+which runs `docker info` and `image inspect` and starts no container, and only a press sends
+`CheckImage`, whose version read and observations are the short, named, removed containers.
 
 ### A Task's port is a recorded number, and archive keeps it
 

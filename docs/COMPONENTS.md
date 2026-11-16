@@ -743,8 +743,8 @@ without selecting and a press selects, because half of these sections ask the ho
 question when they mount and a nav that selected on focus would ask eight of them on the
 way past.
 
-**Four of the nine draw Glow's `Empty` and nothing else.** Isolation defaults names
-phase 4, Integrations and Team phase 8, Board rules phase 6, and each routes
+**Three of the nine draw Glow's `Empty` and nothing else.** Integrations and Team name
+phase 8 and Board rules phase 6, and each routes
 by `path` at the specification rather than at a control, because nothing a reader can press
 builds a settings section. Notifications is the half-built case and is drawn as one: the
 Notification Center rows the host reports are real controls, and the events-by-channel
@@ -752,7 +752,12 @@ matrix is an `Empty` *beside* them. Model providers (spec 009, `providers.tsx`) 
 setting row per provider the host returns, with Glow's `Pill` in the machine register and an
 inline `Button` per test the host offers; every sentence on it is `useProviders.ts`'s. Look
 again and Add a model endpoint sit under its Local row with the endpoints themselves, moved
-from Advanced, Agents, whose Discovered runtimes list now keeps the agents only.
+from Advanced, Agents, whose Discovered runtimes list now keeps the agents only. Isolation
+defaults (spec 008, `isolation.tsx`) is drawn with the same setting row and only what choosing a
+tier needs: docker's answer per tier, the saved default tier as a `Segmented`, the image tag as a
+`Field`, Save, a Check press with a profile `Select`, and each observation and unconfirmed
+container as a line; every sentence is `useSettings.ts`'s. The design's four rows, the mounts row,
+extra mounts and Dockerfile consent are the redesign's.
 
 **Advanced is an honest remainder rather than a category.** The keyboard, the shell hook,
 the terminal profiles' machinery, the agents, the bridge, the hosts, the Ledger's two rows,

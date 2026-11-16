@@ -607,7 +607,9 @@ place in the product using a *different* engine is in [Known gaps](#known-gaps).
 **A container limits what a process can reach; Tervin Rules decide what an agent may run; neither
 is drawn as the other.** A Board launch may run its agent under the docker client, Container, or
 gVisor where docker reports `runsc`, with the worktree mounted read-write at its own path and no
-other host path, every capability dropped, a read-only root and no new privileges. That bounds what
+other host path but the extra mounts saved for the project in Settings, each named in the preview
+and none reaching a Claude configuration location, every capability dropped, a read-only root and
+no new privileges. That bounds what
 the agent's process can touch. It answers nothing the agent asks: the permission gate is still the
 runtime's, and the container is never shown as an approval. Container is not offered for a Claude
 Code profile until a Claude in a container has been observed asking for permission through
@@ -621,6 +623,15 @@ removal. A profile's variables cross by name, `-e NAME`, so no value is in argv,
 Ledger; the values reach whatever daemon answers on that socket, and Tervin does not establish
 where that is. The docker client, not Tervin's process, opens the socket, so the enumeration of
 where Tervin's own process reaches the network is unchanged.
+
+**A file that arrives with `git clone` can raise the tier and never lower it.** A project's saved
+defaults live in `config_dir()/isolation.toml`, mode 0600, and hold host paths, which are
+sensitive metadata and are stored and shown as paths. A launch takes the tier chosen in its modal,
+or else the highest of the Task's, the saved default and Container proposed by a
+`.tervin/Dockerfile` whose bytes the person consented to; consent is the file's digest, read again
+at save and at every preview, and a changed file is not used. The image is pinned by the id docker
+printed when it was chosen, and a tag that names another image since refuses the launch. Tervin
+never builds or pulls an image. A defaults file that cannot be read is never read as no defaults.
 
 ### What the final sweep found
 
