@@ -1,9 +1,41 @@
 # Feature Specification: Overview, Insights and stat chips
 
-**Feature Branch**: `011-overview-insights` | **Created**: 2026-11-03 | **Status**: Draft
+**Feature Branch**: `011-overview-insights` | **Created**: 2026-11-03 | **Status**: Draft, corrected 2026-11-16 for spec 048
 **Input**: v3 spec phase 5 (`docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:204,210,280`);
 parity findings 5 and 7 (`docs/research/2026-09-19-design-parity.md:395,432`); `TODO.md:321-323`;
 design `Tervin.dc.html` at `7525980` (D:1263, D:1268, D:1288-1301, D:1356-1368, D:757-762).
+
+## Corrections after spec 048 (2026-11-16)
+
+This specification was written against the Glow design. The shadcn redesign (spec 048) made
+parts of it false; [plan.md](plan.md) of 2026-11-16 has the evidence and is what is built. Read
+the rest of this file with these corrections, which win over the text below them.
+
+1. **Overview is removed** (048 brief and decision 4), and User Story 3 is obsolete. Each of its
+   sections is drawn elsewhere (plan.md, the table under "What the redesign already decided");
+   Recent verdicts is drawn nowhere and is owner question T005. FR-002 (`verdict_recent`) is
+   not built by this spec.
+2. **Insights is Usage**, the surface id `usage`, under More, hidden until it is built (048
+   decision 2; owner, 2026-11-15). Every "Insights" below means Usage. There are eight surfaces,
+   not twelve, and the success criterion is eight of eight built (SC-002), with `UNBUILT` and
+   `hidden` both gone.
+3. **The design authority is gone for this surface.** The Glow artboard (D:276-303,
+   D:1356-1368) was replaced by the 048 design pack, which has no Usage screen. The panel
+   renderer, the 120x6 bars, the gradient fill and the "Day N" rows are not requirements.
+   Usage is composed from `ui/src/components/ui` and `ui/src/design/tervin` on theme tokens.
+4. **The Board's stat strip is gone**, so User Story 4 and FR-006 to FR-009 are obsolete, and
+   decision 1 below (the "Blocked" chip) has no subject.
+5. **The Glow vocabulary is deleted**, so FR-005 (`Section`, `Row`, `ProportionBar`, the
+   `threadRow` lift) is obsolete. FR-010 was done and its file is deleted with Usage's entry.
+6. **FR-004's surface folders**: `ui/src/surfaces/usage/` alone; no `overview/`.
+7. **FR-001 narrows**: `insights_series` carries cost and tokens per day, verdict outcomes and
+   approval wait. Cycle time is not computed by default (owner question T006); approval wait is
+   grouped by the stored runtime, not by deadline kind (T004). It still needs a written plan and
+   a review before code (FR-003), which `review-gate.md` is.
+8. **What Usage draws before that command** is new and is not in the stories below: this
+   window's agents with the tokens and money each runtime reported, per-turn token counts the
+   window kept, and the gate column of the newest runs in the ledger, with a stated list of what
+   it cannot show yet (plan.md, "What Usage draws without a new command").
 
 ## Context
 
@@ -135,7 +167,7 @@ with `total_cost_usd` rising 0.5, 1.2, 1.2 and one Codex with tokens only, acros
    `a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` stays green because the
    fill wears `.glow-bar-fill` (live.ts:99-103) and the three other panels' fills are flat tones.
 
-### User Story 3 - Overview (Priority: P2)
+### User Story 3 - Overview (Priority: P2) [OBSOLETE: Overview removed by spec 048]
 
 **Independent Test**: `ui/src/surfaces/overview/overview.dom.test.tsx` seeds the workspace store
 with one waiting, one working and one finished Thread and mocks `verdict_recent`,
@@ -152,7 +184,7 @@ with one waiting, one working and one finished Thread and mocks `verdict_recent`
 5. **Given** a click on a Thread row, **Then** the Thread is selected and the Terminal opens
    (D:1280 `_open`, D:614-618).
 
-### User Story 4 - Stat chips (Priority: P3)
+### User Story 4 - Stat chips (Priority: P3) [OBSOLETE: the stat strip left with Glow in spec 048]
 
 **Independent Test**: `useboard.test.ts` and `board.dom.test.tsx` assert five chips and no absence
 row for cost or cycle time; `insights_series.rs` asserts the cycle-time figure.
@@ -242,7 +274,7 @@ row for cost or cycle time; `insights_series.rs` asserts the cycle-time figure.
 - **SC-001**: No share bar on Overview, Insights or the Board draws a percentage whose denominator
   is not named in the same row's meta (ruling 5); Cost per day's bars are against the highest day
   shown, which is that row's own meta and is also named in the prose row.
-- **SC-002**: Twelve of twelve surfaces built; `UnbuiltSurface.tsx` gone; `CLAUDE.md`, `README.md`,
+- **SC-002** (048: read "eight of eight", and `hidden` gone as well): Twelve of twelve surfaces built; `UnbuiltSurface.tsx` gone; `CLAUDE.md`, `README.md`,
   `empty.dom.test.tsx` and `app.codesplit.test.ts` agree in one commit, and no sentence in the
   tree still says a surface is unbuilt (`rtk grep -rn "not built in this tree yet" ui/src CLAUDE.md
   README.md` names only the Settings sections and Review tabs other specs own).

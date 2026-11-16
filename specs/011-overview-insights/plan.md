@@ -1,288 +1,204 @@
-# Implementation Plan: Overview, Insights and stat chips
+# Implementation Plan: Usage (was Insights), after the shadcn redesign
 
-**Branch**: `011-overview-insights` | **Date**: 2026-11-14 | **Spec**: [spec.md](spec.md)
+**Branch**: `spec-011-insights` (from `origin/redesign-shadcn`) | **Date**: 2026-11-16 | **Spec**: [spec.md](spec.md)
 
-**Input**: Feature specification from `specs/011-overview-insights/spec.md`, reconciled against
-the tree as it is on `v3-p4-models` on 2026-11-14 ([research.md](research.md)).
+**Input**: spec.md as written on 2026-11-03 against the Glow design, re-read against the tree on
+this branch after spec 048 (`specs/048-redesign-shadcn/`). The plan of 2026-11-14 is replaced by
+this one; its tasks are mapped in tasks.md, "What became of the 2026-11-14 tasks".
 
 ## Summary
 
-Overview and Insights are the two surfaces still drawn by `ui/src/components/UnbuiltSurface.tsx`.
-This plan builds them in two halves, split at the review line.
+Spec 011 was written for two surfaces, Overview and Insights, and a stat strip on the Board. The
+redesign removed Overview, removed the stat strip with the Glow system, and renamed Insights to
+Usage, hidden under More until it is built. What is left of 011 is Usage.
 
-**Before any review.** Overview is built from data that already crosses IPC or already sits in the
-store: Threads waiting and running in this window, open board gates (`gate_list`), Tasks per board
-column (`task_list`), recent Runs (`ledger_recent`), the repository's status and the path index
-(`path_index_status`, the background task list). It leaves `UNBUILT` at the end of that phase and
-names, on its own face, the one section it does not draw yet: recent verdicts. The Board's stat
-chips gain sparklines from a per-window ring of their own reads, which also needs no command.
+This plan builds Usage in two halves, split at the review line, which is where the 2026-11-14
+plan split Overview and Insights.
 
-**After the review.** Two commands are new to the IPC surface, `verdict_recent` and
-`insights_series`. One task writes `review-gate.md` and requests the adversarial Codex review;
-every task that adds either command comes after it and is marked `[REVIEW]`. With them, Overview
-gains Recent verdicts, Insights is built and leaves `UNBUILT`, `UnbuiltSurface.tsx` is deleted,
-and the Board gains its fourth and fifth chips.
+**Before any review.** Usage is drawn from what the window already holds and from one read that
+already crosses IPC: this window's Threads, with the tokens and money each runtime reported in
+its newest `cost.updated` and the per-turn token counts the window keeps (`costPoints`), and the
+gate column of the newest runs in this machine's ledger (`ledger_recent`). It names on its own
+face what it does not draw and why. With that, Usage leaves `UNBUILT`, loses `hidden`, gains a
+keymap action with no default chord, and `UnbuiltSurface.tsx` is deleted with its last entry.
 
-No SQLite schema changes in either database. No rules-engine, ledger-seal or shell-hook change.
+**After the review.** One command is new to the IPC surface, `insights_series`: cost and tokens
+per local day across launches, verdict outcomes, and approval wait, read from the two stores.
+T012 writes `review-gate.md` and the review brief; every task that adds the command or draws
+from it comes after the review and is marked `[REVIEW]`.
 
-Technical approach: each surface is a folder under `ui/src/surfaces/` in the shape of
-`ui/src/surfaces/runs/` (a component, a hook that decides every string, a dom test) with a
-pure-derivation test in the shape of `ui/src/surfaces/board/useboard.test.ts`. Both are
-`React.lazy` under the existing `Suspense` boundary. Both compose from the existing Glow
-vocabulary: `Panel`, `Table`/`Row`/`Cell`, `Pill`, `Chip`, `Empty`, `Button`, and for Insights
-`Chart`, which already draws labelled bar rows with the count as text and has no caller yet. The
-host side is one new module, `crates/tervin-app/src/insights.rs`, holding both commands and
-calling new read-only queries on the two existing stores.
+No SQLite schema change in either database. No rules-engine, ledger-seal or shell-hook change.
+No new IPC command or event before the review.
 
-## Technical Context
+## What the redesign already decided
 
-**Language/Version**: TypeScript and React 19 for the surfaces; Rust 1.82 MSRV for the two commands.
+Read from `specs/048-redesign-shadcn/design/PROMPT.md` (the brief), `spec.md` decisions 2, 4 and
+7, `tasks.md` T020, T021, T024 and T030, `seen.md` and `gaps.md`.
 
-**Primary Dependencies**: none new. `rusqlite`, `serde`, `chrono` as already used by
-`crates/tervin-work` and `crates/block-engine`; the Glow library in `ui/src/design/glow/`.
+1. **Overview is removed** (brief, "Remove the top bar, the bottom status bar, and Overview";
+   048 decision 4; T024 deleted the untracked `ui/src/surfaces/overview/`). The reason is the
+   brief's goal, "a window where the terminal is the main thing and everything else is one step
+   away": one sidebar with four places, and a fixed waiting slot at its top that is always
+   present. Every section the 2026-11-14 Overview drew now has a home where the work is, and none
+   of 011's Overview stories needs rebuilding:
 
-**Storage**: read-only. The board file stays at schema 5 (`crates/tervin-work/src/store.rs:53`)
-and the workspace file at schema 2 (`crates/block-engine/src/store.rs:39`). No table, column or
-index is added; research R3 says why no index is needed.
+   | Overview section (spec US3) | Where it is drawn now | Built by |
+   |---|---|---|
+   | Waiting on you | the sidebar's waiting slot, `design/tervin/WaitingBlock.tsx`, on every surface; Agents' Waiting on you group, answerable in place | 048 T020, phase 4 |
+   | Running now | Agents' Running group | 048 phase 4 |
+   | Gates open | Review (`gate_list`) | 048 plan, surface table |
+   | Tasks per column | Board | 048 phase 4 |
+   | Recent runs | History, Runs view (`ledger_recent`) | 048 T022 |
+   | Repository | each pane's header, branch and folder | 048 phase 3 |
+   | Knowledge | Diagnostics, File index and Background work cards (`path_index_status`, the task registry) | 048 T081 |
+   | Recent verdicts | nowhere; it needed `verdict_recent`, which never existed | owner question T005 |
 
-**Testing**: `pnpm exec vitest run --maxWorkers=4` (jsdom dom tests beside each surface, pure
-tests for each hook's derivations); `cargo test --workspace --no-fail-fast` with host tests
-against real in-memory SQLite stores (`crates/tervin-app/tests/verdict_recent.rs`,
-`crates/tervin-app/tests/insights_series.rs`, in the shape of `crates/tervin-app/tests/task_verdict.rs`).
-The IPC boundary is mocked in dom tests the way `runs.dom.test.tsx` mocks it; the thing under
-test there is the surface, and the commands are tested against the real stores on the host side.
+2. **Insights is Usage, under More, hidden until built** (brief, "Rename Insights to Usage";
+   048 decision 2; "Usage is hidden until built (owner, 2026-11-15)", 048 T020 and T021). It
+   carries `hidden: true` in `SURFACES` (`ui/src/App.tsx`), has no keymap action, no sidebar row
+   and no palette row (`gaps.md`, Palette 3), and `UNBUILT` in
+   `ui/src/components/UnbuiltSurface.tsx` holds it alone. The owner's rule is that it is offered
+   once it is built, so building it removes the flag (CLAUDE.md, "building it is a component
+   and the removal of one flag").
+3. **There is no design for Usage.** The 048 design pack has no Usage screen
+   (`design/screens/`), and the brief's only words about its content are the calm default:
+   "Token use, cost, machine load, and tool versions are hidden by default. They can be turned
+   on in Settings under Readouts or called from the command palette." The Glow artboard spec.md
+   cites (D:1356-1368) is not authority any more. Usage is composed the way Diagnostics is
+   (`design/tervin/Diagnostics.tsx`): a `PageHeader` and bordered sections on theme tokens, with
+   `Empty` for an empty state and shadcn `Button`. No bar is drawn: without a design asking for
+   one, a count in words is the honest and smaller form.
+4. **The Board's stat strip is gone.** `design/screens/Board.html` draws no stat chips and
+   nothing under `ui/src` draws one (`StatChip` left with Glow in 048 phase 8). User Story 4,
+   FR-006 to FR-009 and the "Blocked" chip question are obsolete.
+5. **The Glow vocabulary is deleted** (`tailwind-usage.test.ts`,
+   `nothing_of_the_old_system_remains`). FR-005's `Section`, `Row` and `ProportionBar` composites
+   and the `threadRow` lift are obsolete; `ui/src/components/ui` and `ui/src/design/tervin` are
+   the vocabulary.
+6. **The palette already says one cost figure honestly.** "Cost reported in this window"
+   (`components/CommandPalette.tsx`, `show.cost`) is the design's "Cost today" made true: no
+   runtime dates what it reports in a way the window keeps per day (`gaps.md`, Palette 4). Usage
+   uses the same sentence and the same reader, `railCost` in `App.tsx`.
 
-**Target Platform**: macOS, the only exercised platform.
-
-**Project Type**: desktop app (Tauri host, Rust crates, React UI).
-
-**Performance Goals**: `insights_series` answers within one frame budget of a surface open at
-10,000 stored events and is measured, not assumed, at 10,000 and 100,000 (FR-011, T038). Overview
-makes four reads on open and none per frame.
-
-**Constraints**: the honesty rule (a figure is drawn only if something measured it; see the
-figures table); no bar over work in flight (`docs/INDICATION.md` section 8); colour is never the
-only statement of a state; gradient and glow only under a live-state selector; every string is
-decided in the surface's hook; nothing is sent anywhere (both commands are window-only and are
-not added to `ctl`, the MCP server or `disclosure.rs`).
-
-**Scale/Scope**: two surface folders (about 6 files each with tests), one new Rust module with
-two commands, three read-only store queries, edits to `App.tsx`, `UnbuiltSurface.tsx` (then its
-deletion), `useBoard.ts`, `api.ts`, five consistency tests and four documents.
-
-## Constitution Check
-
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
-
-| Principle | Status | How this plan meets it |
-|---|---|---|
-| I Honesty | Pass | Every figure has a named source and a named absence (table below). Money is drawn only from `total_cost_usd` a runtime reported; tokens are never priced. Overview says which section it lacks. A count has a denominator only where one is stored. |
-| II Real-thing testing | Pass | Host tests open real SQLite stores in memory and seed real rows and events. Dom tests mock IPC only, which is external to the surface under test, and say so. |
-| III Consent | Pass | Both commands read local stores and answer the window. Neither is reachable from `ctl`, MCP or the disclosure path. |
-| IV Gate integrity | Pass with required review | Two commands join `generate_handler!`. T019 writes `review-gate.md` and requests the adversarial Codex review before T021 and everything marked `[REVIEW]`. No approval, policy, audit or seal code is touched; an observed gate is drawn "observed", never "approved". |
-| V Out-of-process | Pass | Nothing here extends anything. |
-| VI Host neutrality | Pass | Coverage is read from each adapter's declared `cost_reporting`; no runtime id is special-cased in the UI. Approval wait is grouped by the stored `runtime_id`, not by a guess about a host's deadline. |
-| VII One list | Pass | `SURFACES` stays the one list. `UNBUILT` loses an entry in the same commit its surface gains a case in `App.tsx`, and the file goes with the last entry. |
-| VIII Smallest change | Pass | No new Glow component, no new dependency, no schema change. `Chart` gets its first caller instead of a new `ProportionBar`. |
-
-Post-design re-check: unchanged.
-
-## Spec claims checked against the tree
-
-Verified as the spec states them: `UNBUILT` holds `overview` and `insights`; `insights_series`
-and `verdict_recent` do not exist; the `verdicts`, `gate_requests` and `task_transitions` tables
-and their columns; `Verdict` is `approve | send_back | reject`; `gate_list` reads open gates only;
-`events` table columns and its `kind` and `ts` indexes; `permission.requested { request_id,
-interceptable }` and the optional `request_id` on granted and denied; `HOOK_TIMEOUT_SECS = 5` and
-`HOLD_BUDGET`; the Board's three chips and its absence rows (`ui/src/surfaces/board/useBoard.ts:264-300`,
-`:842-855`); `StatChip` takes `series` and no caller passes one; `IndexStatus` and `TaskProgress`
-with no total; `COST_SERIES_POINTS = 60`; `Chart`'s empty sentence; the consistency tests read
-only the count word twelve.
-
-Found false or drifted (research R1 has the evidence for each):
-
-1. **One navigation, not two renderings.** The tab row was removed on 2026-11-14. Both surfaces
-   are `primary: false` and sit under the rail's More disclosure. A launch opens on the Terminal,
-   so the v3 design's "Board is home" no longer holds.
-2. **Approval wait cannot be grouped by deadline kind from stored data.** The stored event has no
-   deadline kind. The spec's rule (Claude is the hook row, everything else waits indefinitely
-   under a row labelled "ACP agent") is wrong three ways now: Codex gates and waits, Claude's
-   `can_use_tool` bridge waits, and the Claude hook holds either about 3.5 s fail-open or about
-   60 s fail-closed. This plan groups by runtime (Q2).
-3. **FR-005's `Row` collides** with `Row` exported from `ui/src/design/glow/Table.tsx`. `Chart`
-   already covers `ProportionBar`'s job. This plan adds no composite (Q3).
-4. **`observedCost` and `spanOf` are not exported** from `useAgents.ts`. The first Overview rows
-   do not need them; the lift to `ui/src/lib/threadrow.ts` is T037.
-5. **A Thread's Role does not wait for spec 005.** `ThreadView.role` exists.
-6. **US3.5's "the Terminal opens"** does not match how a Thread is opened today (Agents shows the
-   timeline). Q5.
-7. **Line numbers**: `App.tsx:1228` is `:1237`; `CLAUDE.md:328-331` is `:336-341`, with `:296-299`
-   and `:333` also naming the component; `docs/ARCHITECTURE.md:2010` is `:2134-2135` and `:2145`;
-   `store.ts:8051-8063` is `:8138-8150`; `store.ts:4484-4503` is `:4543-4565`.
-8. **`UnbuiltSurface.tsx:47` "The three"** is still wrong and still unbound (the bound sentence is
-   the header's). T001.
-9. **Spec priority order.** The spec makes Insights P1 and Overview P2. The owner's goal is that
-   Overview stops saying "not built yet", and Overview is the one drawable without review, so this
-   plan builds it first. The stories keep their spec numbers.
-10. **A single UTC offset is wrong across a daylight-saving change** inside a 30-day window
-    (FR-001's `utc_offset_minutes`). The plan passes the window's local day boundaries instead
-    (see "The two commands").
-11. **Event retention can be shorter than the window.** Events are pruned by the history retention
-    setting; verdicts and transitions are not. The series carries how far back events were kept.
-
-### The tree is moving
-
-Other agents are editing `crates/rules-engine/` and `crates/tervin-app/src/commands.rs` while this
-plan is written. Nothing here edits `commands.rs` or `rules-engine`: the two commands live in a
-new module, which is one reason it is a new module. `crates/tervin-app/src/lib.rs` (the
-`generate_handler!` list) is the one shared file the `[REVIEW]` tasks touch.
-
-## Figures: where each comes from and what is said without it
+## What Usage draws without a new command
 
 | Figure | Source | Drawn as | When absent |
 |---|---|---|---|
-| Threads waiting on you | `waitingOnYou` over this window's Threads | count chip and rows | "Nothing is waiting on you." |
-| Decisions waiting on a Thread | `pendingApprovals` filtered by Thread | "N decisions waiting" in the row | row omits the phrase at one |
-| Threads running | `deckGroup === "working"`, this window | rows; the section title says "in this window" | the design's sentence with the route to Specs |
-| Open gates | `gate_list` | rows: kind, Task, summary, age, deadline word | "No gate is open." |
-| Tasks per column | `task_list` + `columnFor` | a count per column and "N in no column" | "No Task has been filed in this project." |
-| Criteria met | `Criterion.met_at` over `task_list` | "M of N criteria met", both typed by a person | "no acceptance criteria written" (no track) |
-| Recent Runs | `ledger_recent(10)` | intent, actor, outcome word, gate word | "Nothing has run in this project yet." |
-| Repository | store `gitStatus` | branch and changed count | "not a Git repository" |
-| Files indexed | `IndexStatus.files` | count; "walk capped" when `truncated` | "the index could not be read" with the host's reason |
-| Indexing | running `project_index` task | `{done} {unit}`, "Counting up, no total known yet" | "not running", "last walk took N ms" |
-| Embeddings | nothing embeds | "none"; "Tervin indexes paths, not content." | same |
-| Recent verdicts | `verdict_recent` (new) | tag word, Task, Role and runtime, tests, age | before the command: an absence row naming it. After: "No verdict has been given in this project yet." |
-| Tests on a verdict | `TestSummary` on a Block of the verdict's Thread | "tests observed: N passed, M failed" | "no test run observed" |
-| Verdict outcomes | `verdicts` joined to `tasks.project_root` | three rows, "16 of 25" | "No verdict has been given yet." No bar. |
-| Approval wait | `permission.requested` paired by `request_id` to granted or denied; `gate_requests` | per runtime: "median 2m 41s, 4 of 31" | "none answered yet, 0 of 31"; with no request at all, "No request has been stored." |
-| Requests not counted | `interceptable: false`, or an answer with no `request_id` | one prose row with the count | row omitted at zero |
-| Cost per day | `cost.updated` deltas of `total_cost_usd`, clamped at zero | `$x.xx` per local day; bar against the highest day shown, named in the row | "no cost reported", never `$0.00`, no bar |
-| Tokens per day | `cost.updated` deltas of the four token fields | tokens per ended local day | the design's "No data yet" sentence |
-| Cost in money | only a runtime-reported `total_cost_usd` | dollars | there is no price table; tokens are never converted |
-| Coverage | each registered adapter's `cost_reporting` level and note | one prose row naming who reports money and who does not | always drawn |
-| Events kept | history retention | "events are kept N days" when N is under the window | omitted otherwise |
-| Cost this week (chip) | sum of 7 days of `cost_per_day` | "$18.40" | "none reported", no sparkline |
-| Average cycle time (chip) | `task_transitions`: first `in_progress` to first `done`, window by the `done` row | "3.3h", `title` names mean, count and window | "none yet" |
-| Chip sparklines | a ring of the Board's own last 12 reads, per window | 60x24 line; `title` "last N reads this window" | no line under two samples |
+| A row per agent in this window | `threads` in the store, each with a `cost.updated` among its loaded events (`railCost`) or with `costPoints` | title and runtime name | a Thread that reported nothing is not a row; with no row at all, an `Empty`: "No agent in this window has reported tokens or a cost" with the chord that starts a Thread |
+| Tokens reported | the newest snapshot's four token fields, summed (`railCost.tokens`, the rule on `CostSnapshot`), the breakdown in the cell's title | exact count | "no tokens reported" (a runtime that priced the work without counting tokens) |
+| Tokens per turn | `costPoints[threadId]`: each `cost.updated`'s added tokens, clamped at zero, with the runtime's own time (`withCostPoint`) | the last turn's count and the time the runtime gave it; the number of turns seen | "no turn seen in this window" for a Thread read back from disk; the count says "the last 60" when it is at `COST_SERIES_POINTS` |
+| Cost | `railCost.usd`, only what the runtime priced | `$x.xx` | "no cost reported", never `$0.00` |
+| Cost in this window | the sum of the rows' `usd` | the palette's sentence: "$X reported by N of M agents in this window" and how many priced nothing | "No agent in this window has reported a cost." |
+| Gate results | `ledger_recent(200)`, the `gate` column, one row per `LedgerGate` in `GATE_LABEL`'s words | "N of M", M being the runs read | each of the five is drawn at zero too, because the set is the vocabulary and not the data; an empty ledger is an `Empty` with the chord that opens a shell; a failed read is an `Empty` with a control that reads again and the host's words |
+| Which runs | the count of rows returned against the 200 asked for | "All M runs in this machine's ledger", or "The newest 200 runs in this machine's ledger" when the page is full | |
 
-No figure above has a denominator that is not stored: shares are over rows counted in the same
-query, the criteria fraction is over criteria a person wrote, and the cost bars are against the
-highest day shown and say so. Nothing is drawn over work in flight.
+**No rate, no projection, no share without its denominator.** Tokens are per turn and never per
+second (ruling R8, `docs/research/2026-11-03-factory/controller-rulings.md`); every count of
+runs names the runs it is of; nothing is summed into a future. **No bar**: there is no design for
+one, and `docs/INDICATION.md` §8 makes a count the default.
 
-## The two commands (the subject of the review)
+### What Usage says it cannot show, on its face
 
-Both live in `crates/tervin-app/src/insights.rs`, are registered in `lib.rs`, wrapped in
-`ui/src/lib/api.ts`, and gain their `invoke()` caller in the commit that registers them.
+Each of these is a sentence in a "Not drawn yet" section, with the reason and where it is
+specified. They are what `insights_series` exists for.
 
-- **`verdict_recent(limit)`** returns the newest verdicts in the open project, newest first,
-  bounded (default 10, ceiling 50, each with its reason in a comment). Each row: verdict, note
-  presence (not the note text), Task title and key, Role name or null, the verdict's Thread (the
-  `thread_id` of the newest sealed Run for that Task started before the verdict, not
-  `tasks.thread_id`, which a Send back clears), that Thread's runtime display name or null, the
-  newest `TestSummary` of that Thread's Blocks or null, the count of that Task's ledger rows with
-  gate `observed`, and `created_at`.
-- **`insights_series({ day_starts })`** takes the window's own local-midnight instants (ISO, at
-  most 31, oldest first, plus the instant "now") and returns `{ coverage, events_kept_days,
-  cost_per_day, tokens_per_day, approval_wait, verdict_outcomes, cycle_time }`. Each member is
-  `{ ok: rows, population }` or `{ failed: reason }`, so one failed read is reported in its panel
-  and does not fail the call. Boundaries come from the window because the host does not know the
-  window's zone and one offset is wrong across a daylight-saving change.
+1. Cost and tokens per day, and anything from an earlier launch: the window keeps only the turns
+   it saw arrive, and no command reads the stored `cost.updated` events back by day.
+2. Verdict outcomes: verdicts are stored on the board per Task, and no command reads them across
+   Tasks.
+3. How long approvals waited: requests and answers are stored as Thread events, and no command
+   pairs them.
 
-New read-only queries, each with a unit test in its own crate against a real in-memory store:
-`tervin_work::Store::verdicts_recent(project_root, limit)`, `verdicts_since`, `gate_waits_since`,
-`cycle_spans_since` in `crates/tervin-work/src/store.rs`; `block_engine::Store::cost_snapshots_since(ts)`
-and `permission_events_since(ts)` in `crates/block-engine/src/store.rs`, both through the existing
-`events_kind` and `events_ts` indexes.
+## What needs a review
 
-## Open questions
+`insights_series` alone, a new command on the IPC surface (CLAUDE.md: "the IPC command surface in
+`tervin-app`" needs a written plan and a review). The 2026-11-14 plan carried two commands; this
+one carries one, because `verdict_recent` existed only for Overview's Recent verdicts (owner
+question T005). Cycle time existed only for the Board chip and is dropped from the command by
+default (T006). No event is added; no table, column or index; no `SCHEMA_VERSION` is taken.
 
-Each is a `[BLOCKED: owner]` task in tasks.md with the default this plan builds.
+The command, its arguments, return shape, reads, bounds and the questions for the reviewer are
+in `review-gate.md`, which T012 writes. In brief: one window-only command in a new module
+`crates/tervin-app/src/insights.rs`, reading `block-engine`'s `events` table for `cost.updated`
+and `permission.*` through the `events_kind` and `events_ts` indexes, and `tervin-work`'s
+`verdicts` and `gate_requests` scoped by `tasks.project_root`; local-day boundaries passed by the
+window; every member answered or failed in place; no payload text returned.
 
-- **Q1** Insights before the review: draw it early from the ledger alone (Runs by outcome, gates
-  enforced against observed, over the rows `ledger_recent` reads), which the design does not
-  draw? Default: no. Insights stays in `UNBUILT` until `insights_series` passes review.
-- **Q2** Approval wait grouped by deadline kind needs a `deadline_kind` field on
-  `permission.requested`, an event-vocabulary change in `tervin-core` and every adapter. Default:
-  group by runtime, which is stored, and add no field.
-- **Q3** New Glow composites `Section`, a design row and `ProportionBar` (FR-005) for pixel parity
-  with D:276-303? Default: none; compose from `Panel`, `Table`, `Chart`. Pixel parity is spec 016's.
-- **Q4** The "Blocked" chip (spec decision 1): the design counts Threads waiting on you, the
-  product counts cards in `blocked`. Default: keep the product's count; the waiting count is
-  already on the rail, the bell and Overview.
-- **Q5** A click on a Thread row: Terminal (spec) or Agents (where a Thread is opened today)?
-  Default: select the Thread and switch to Agents.
-- **Q6** Cycle time (spec decision 2): does a Send back restart the clock? Default: no, one span
-  from the first `in_progress` to the first `done`.
+## Owner questions, with the default this plan builds
 
-## Project Structure
+The 2026-11-14 questions T002 to T007, re-read. Each is a task in tasks.md.
 
-### Documentation (this feature)
+- **T002** (was: draw Insights early on the ledger alone? default no). **Answered by the goal of
+  2026-11-16**, whose done condition is that no surface is in `UNBUILT`: Usage leaves `UNBUILT`
+  on recorded data and names what it lacks. Not blocked.
+- **T003** (new) A chord for Usage? **Default: none**; `surface.usage` has an action and an empty
+  default, like History and Diagnostics (048 decision 7).
+- **T004** (was T004) Approval wait by deadline kind needs a `deadline_kind` on
+  `permission.requested`, an event-vocabulary change. **Default kept: group by the stored
+  `runtime_id`, add no field.**
+- **T005** (new, replaces T005 and the Overview half of T002) Recent verdicts, the per-verdict
+  list, has no surface after Overview. **Default: not built by 011; Usage draws verdict outcome
+  counts only (from `insights_series`). A list belongs in History's Decisions view and is a
+  later change with its own command.**
+- **T006** (was T007, and the chip question T006 is obsolete) Cycle time has no slot now the
+  chip is gone. **Default: not computed.** If the owner wants it on Usage, the earlier default
+  stands: one span from the first `in_progress` to the first `done`, a Send back does not restart
+  it.
+- **T007** (new) Do the Readouts switches (Settings) hide Usage's figures? **Default: no.** The
+  switches govern the always-visible pane header; Usage is a place somebody opens to read these
+  figures, which is the brief's "called from the command palette" form.
+
+## Constitution check
+
+| Principle | Status | How |
+|---|---|---|
+| Honesty | Pass | Every figure is a stored or reported value with its source named; money only where a runtime priced the work; absences are words; the surface names what it cannot show and why. |
+| Real-thing testing | Pass, with a stated limit | Derivations are pure and tested directly. The dom test mocks `ledgerRecent` only, which is external to the surface; the command itself is the host's and is already tested there. `insights_series` gets host tests against real in-memory stores after the review. |
+| Consent | Pass | Nothing is sent anywhere; the one read is local. |
+| Gate integrity | Pass with required review | No new command before T012 and its review. An observed gate is said in `GATE_LABEL`'s words, "Observed, not gated". |
+| One list | Pass | `SURFACES` stays the one list; the `hidden` flag and `UNBUILT` both leave with their only member. |
+| Smallest change | Pass | No new component in the vocabulary, no dependency, no schema change, no bar. |
+
+## Project structure
 
 ```text
 specs/011-overview-insights/
-├── spec.md
-├── plan.md          # This file
-├── research.md      # What the code says now
-├── review-gate.md   # T019: the plan section the adversarial review reads
+├── spec.md          # corrected for 048
+├── plan.md          # this file
+├── research.md      # 2026-11-14, kept as the record of what Overview read
+├── review-gate.md   # T012
 └── tasks.md
+
+ui/src/surfaces/usage/
+├── UsageSurface.tsx       # NEW: root data-testid="usage-surface"; redrawn (Tailwind reads it)
+├── useUsage.ts            # NEW: every derivation and the one read; strings from lib/strings.ts
+├── useusage.test.ts       # NEW: the derivations as claims
+└── usage.dom.test.tsx     # NEW: the surface mounted over a mocked ledger read
+
+ui/src/App.tsx                       # lazy Usage; SURFACES loses `hidden`; UnbuiltSurface goes
+ui/src/components/UnbuiltSurface.tsx # DELETED with its last entry
+ui/src/lib/keymap.ts                 # surface.usage, no default chord
+ui/src/lib/store.ts                  # COST_SERIES_POINTS exported
+ui/src/lib/strings.ts                # usage.* keys
+ui/src/surfaces/agents/useAgents.ts  # runtimeName exported for Usage
+ui/src/shell/MoreMenu.tsx, ui/src/components/CommandPalette.tsx  # the hidden filter goes
+ui/src/design/redrawn.ts, ui/src/design/tailwind.css            # UnbuiltSurface out, UsageSurface in
+tests: empty.dom, app.codesplit, app.keybindings.dom, shell.dom, palette.dom, palette.sources.dom
+docs: CLAUDE.md, README.md, docs/ARCHITECTURE.md, docs/DESIGN.md, .warden/
 ```
-
-### Source Code (repository root)
-
-```text
-ui/src/surfaces/overview/
-├── OverviewSurface.tsx        # NEW: root `data-testid="overview-surface"`
-├── useOverview.ts             # NEW: every string; exports its pure derivations
-├── useoverview.test.ts        # NEW: the derivations as claims
-└── overview.dom.test.tsx      # NEW: the surface mounted over a mocked IPC
-
-ui/src/surfaces/insights/
-├── InsightsSurface.tsx        # NEW (after review): root `data-testid="insights-surface"`
-├── useInsights.ts             # NEW
-├── useinsights.test.ts        # NEW
-└── insights.dom.test.tsx      # NEW
-
-ui/src/App.tsx                          # edit: two lazy imports, two cases in the switch
-ui/src/components/UnbuiltSurface.tsx    # edit, then delete with the last entry
-ui/src/components/empty.dom.test.tsx    # edit: sites, UNBUILT set, prose count, census
-ui/src/app.codesplit.test.ts            # edit: LAZY_MARKERS gains two, STATIC loses one
-ui/src/surfaces/board/useBoard.ts       # edit: sample ring; chips 4 and 5; absences leave
-ui/src/surfaces/board/BoardSurface.tsx  # edit: pass `series`, draw two more chips
-ui/src/lib/api.ts                       # edit (after review): two wrappers and their types
-ui/src/lib/threadrow.ts                 # NEW (T037): the row derivation Agents and Overview share
-
-crates/tervin-app/src/insights.rs       # NEW (after review): both commands
-crates/tervin-app/src/lib.rs            # edit (after review): `mod insights`, two handler entries
-crates/tervin-app/tests/verdict_recent.rs   # NEW
-crates/tervin-app/tests/insights_series.rs  # NEW
-crates/tervin-work/src/store.rs         # edit (after review): four read-only queries
-crates/block-engine/src/store.rs        # edit (after review): two read-only queries
-
-CLAUDE.md, README.md, docs/ARCHITECTURE.md, docs/COMPONENTS.md,
-docs/PERFORMANCE.md, docs/superpowers/TODO.md   # edits, each in the commit its test binds
-```
-
-**Structure Decision**: one folder per surface, as phase 2c set. The commands get a module of
-their own because they read two stores (the board's and the workspace's), `work.rs` is the
-board's, and `commands.rs` is being edited by others today. `docs.cratemap.test.ts` then requires
-`docs/ARCHITECTURE.md` to name `insights.rs` in the same commit.
 
 ## What is atomic
 
-Three commits cannot be split, each bound by the tests named:
+**Usage leaves `UNBUILT` and is offered** (T010) is one commit: `App.tsx` (the lazy import, the
+case, `SURFACES` without `hidden`, `UnbuiltSurface` gone), `keymap.ts`, the deleted component,
+`redrawn.ts` and `tailwind.css`, `MoreMenu.tsx`, `CommandPalette.tsx`, and the tests and documents
+that read them: bound by `accounts_for_every_component_and_not_for_a_component_that_is_gone` and
+`records_every_site_and_records_no_site_that_is_gone` (`empty.dom.test.tsx`), the code-split
+census (`app.codesplit.test.ts`), `every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does`,
+the shell and palette walks, `docs.claudemd.test.ts`, `docs.readme.test.ts` and the Tailwind
+source list (`tailwind-usage.test.ts`). The surface itself (T008, T009) lands before it,
+unmounted, in a commit of its own.
 
-1. **Overview leaves `UNBUILT`** (T014): `App.tsx`, `UnbuiltSurface.tsx`, `empty.dom.test.tsx`,
-   `app.codesplit.test.ts`, `CLAUDE.md`, `README.md`, `docs/ARCHITECTURE.md`,
-   `docs/superpowers/TODO.md`, `ui/src/lib/keymap.ts`'s comment. Bound by
-   `names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for`,
-   `counts_the_surfaces_it_draws_an_absence_for`, the empty-state census and the code-split census.
-2. **A command and its caller** (T023, T031): `insights.rs`, `lib.rs`, `api.ts`, the hook that
-   calls it and `docs/ARCHITECTURE.md`. Bound by `every_registered_command_has_something_that_calls_it`
-   and `docs.cratemap.test.ts`.
-3. **Insights leaves `UNBUILT` and the file goes** (T033): the same set as 1, plus the deletion
-   and `STATIC`'s entry. Bound by the same tests.
+## Complexity tracking
 
-## Complexity Tracking
-
-No violations to justify.
+None.
