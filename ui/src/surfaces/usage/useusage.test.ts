@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LedgerGate, SealedRun, TervinEvent } from "../../lib/api";
-import type { ThreadView } from "../../lib/store";
+import { STORED_THREAD_EVENTS, type ThreadView } from "../../lib/store";
 import { agentRows, costSentence, gateResults, NOT_DRAWN, LEDGER_PAGE } from "./useUsage";
 
 function costEvent(snapshot: Record<string, unknown>, ts = "2026-11-16T10:00:00Z"): TervinEvent {
@@ -131,6 +131,22 @@ describe("this window's agents", () => {
   it("a_thread_read_back_from_disk_is_counted_from_the_events_its_timeline_loaded", () => {
     const rows = agentRows([thread("t1", [costEvent({ output_tokens: 7 })], { storedOnly: true })]);
     expect(rows[0]).toMatchObject({ tokens: "7", reports: "1 report" });
+  });
+
+  it("a_thread_read_to_the_loaders_cap_says_later_events_were_not_read_and_calls_no_report_the_newest", () => {
+    // Review round 4 of 011: the loader reads the oldest 5,000 events, so with 5,001 stored
+    // the 5,001st report is the newest and was never read.
+    const events = [costEvent({ input_tokens: 100 }, "2026-11-16T10:00:00Z")];
+    const [capped] = agentRows([thread("t1", events, { readToCap: true })]);
+    expect(capped!.partial).toBe(
+      `These figures come from the first ${STORED_THREAD_EVENTS.toLocaleString()} events loaded; later events were not read, so a newer report may exist.`,
+    );
+    expect(capped!.newest).toBe(`the last loaded ${at("2026-11-16T10:00:00Z")}`);
+    expect(Object.values(capped!).join("\n")).not.toMatch(/newest/);
+
+    const [whole] = agentRows([thread("t1", events)]);
+    expect(whole!.partial).toBeNull();
+    expect(whole!.newest).toBe(`the newest ${at("2026-11-16T10:00:00Z")}`);
   });
 
   it("a_report_time_that_does_not_parse_says_so_and_nothing_is_a_rate", () => {

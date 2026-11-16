@@ -60,6 +60,7 @@ export function UsageSurface() {
                         <td className={TD}>
                           <div>{row.title}</div>
                           <div className={NOTE}>{row.runtime}</div>
+                          {row.partial && <p className={`m-0 ${NOTE}`}>{row.partial}</p>}
                         </td>
                         <td className={`${TD} tabular-nums`}>
                           <div>{row.reports}</div>

@@ -2344,6 +2344,9 @@ export const STRINGS = {
   "usage.cell.noCost": "no cost reported",
   "usage.reports": "{n, plural, one {# report} other {# reports}}",
   "usage.reports.newest": "the newest {at}",
+  "usage.reports.lastLoaded": "the last loaded {at}",
+  "usage.partial":
+    "These figures come from the first {n} events loaded; later events were not read, so a newer report may exist.",
   "usage.at": "at {time}",
   "usage.at.untimed": "at a time that did not parse",
   "usage.cost.none": "No agent in this window has reported a cost. Most runtimes report tokens and no price.",

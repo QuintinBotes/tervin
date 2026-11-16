@@ -8,18 +8,21 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type * as api from "../../lib/api";
-import { useWorkspace, type ThreadView } from "../../lib/store";
+import { STORED_THREAD_EVENTS, useWorkspace, type ThreadView } from "../../lib/store";
 import { UsageSurface } from "./UsageSurface";
 
 let sent: string[];
 let ledger: () => Promise<unknown>;
+let stored: (limit: number) => unknown[];
 
 beforeEach(() => {
   sent = [];
   ledger = () => Promise.resolve([run("observed"), run("observed"), run("enforced_deny")]);
+  stored = () => [];
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
-    invoke: (command: string) => {
+    invoke: (command: string, args: { limit?: number }) => {
       sent.push(command);
+      if (command === "thread_events") return Promise.resolve(stored(args.limit!));
       return command === "ledger_recent" ? ledger() : Promise.reject(new Error(`unstubbed command: ${command}`));
     },
   };
@@ -66,6 +69,28 @@ describe("Usage", () => {
     expect(gates).toContain("Refused by a gate");
     // One read and nothing else: the agents are the window's own, and nothing is sent anywhere.
     expect(sent).toEqual(["ledger_recent"]);
+  });
+
+  it("a_stored_thread_whose_timeline_reached_the_loaders_cap_says_later_events_were_not_read", async () => {
+    // Through the store's own loader: it asks for as many events as the host gives, the
+    // oldest first, and a full answer is the only sign that more may be stored.
+    const report = reporting("s", { input_tokens: 100 }).events[0]!;
+    stored = (limit) => Array.from({ length: limit }, (_, i) => ({ ...report, id: `e-${i}` }));
+    useWorkspace.setState({ threads: { s: { ...reporting("s", {}), events: [], storedOnly: true } } });
+    await act(() => useWorkspace.getState().openStoredThread("s"));
+    render(<UsageSurface />);
+    const row = screen.getByTestId("usage-agent").textContent ?? "";
+    expect(row).toContain(`the first ${STORED_THREAD_EVENTS.toLocaleString()} events loaded; later events were not read`);
+    expect(row).toContain("the last loaded at");
+    expect(row).not.toContain("the newest");
+
+    // One fewer is a timeline read whole.
+    stored = (limit) => Array.from({ length: limit - 1 }, (_, i) => ({ ...report, id: `e-${i}` }));
+    cleanup();
+    useWorkspace.setState({ threads: { s: { ...reporting("s", {}), events: [], storedOnly: true } } });
+    await act(() => useWorkspace.getState().openStoredThread("s"));
+    render(<UsageSurface />);
+    expect(screen.getByTestId("usage-agent").textContent).not.toContain("not read");
   });
 
   it("with_no_agent_reporting_it_says_so_and_offers_to_start_one", async () => {

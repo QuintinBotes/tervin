@@ -2872,6 +2872,16 @@ export interface ThreadView {
    */
   storedOnly?: boolean;
   /**
+   * Set when this Thread's timeline was read back from disk and the read came back at
+   * {@link STORED_THREAD_EVENTS}: the oldest are what was read, so newer events may be
+   * stored and are not in `events`.
+   *
+   * shortcut: the host drops a stored row whose payload does not decode, so a read that
+   * reached the cap with one dropped comes back one short and is not marked; exact needs
+   * `thread_events` to return the rows it read, which the handoff's reader already counts.
+   */
+  readToCap?: true;
+  /**
    * Whether this Thread ever proposed a plan, as the event store answered.
    *
    * Only set on a row read back from disk, where the events are not loaded and the
@@ -4675,6 +4685,15 @@ function putHeld(
  * The oldest go, because a sparkline is the recent shape by definition.
  */
 const COST_SERIES_POINTS = 60;
+
+/**
+ * How many of a stored Thread's events its timeline reads back, the oldest first.
+ *
+ * Five thousand because it is the host's own ceiling: `thread_events` clamps any larger
+ * request to it (`commands.rs`), so asking for more would read no more. A read that comes
+ * back this long may have stopped short of the newest events, and `readToCap` says so.
+ */
+export const STORED_THREAD_EVENTS = 5000;
 
 /**
  * Every token field a `cost.updated` snapshot carried, added up, or null where it carried
@@ -7670,7 +7689,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
-    const events = await api.threadEvents(threadId, 5000);
+    const events = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
     // The title comes from the first thing recorded, which is what the Thread was for.
     // The payload type is `Record<string, unknown>`, so every consumer narrows by hand.
     // Cast rather than assert: a stored event from an older version may not have the
@@ -7709,6 +7728,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             (started?.links.find((l) => "pane_id" in l) as { pane_id?: string } | undefined)
               ?.pane_id ??
             null,
+          ...(events.length >= STORED_THREAD_EVENTS ? { readToCap: true as const } : {}),
         },
       },
     }));
