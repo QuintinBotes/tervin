@@ -59,7 +59,7 @@ describe("a pane and an agent's event", () => {
         profileId: "claude",
         runtimeId: "claude-code",
         title: "a long session",
-        state: "working",
+        state: "reading",
         events: [],
         capabilities: null,
         permissions: null,
