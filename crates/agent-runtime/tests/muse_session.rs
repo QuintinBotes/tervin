@@ -1115,6 +1115,59 @@ async fn engagement_after_the_question_settled_writes_nothing() {
 }
 
 #[tokio::test]
+async fn a_question_delivered_again_keeps_its_settlement_and_its_engagement() {
+    // Code review round 1, P2 2: the same request arrives again after `u-1` timed out, and
+    // again after the person engaged with `u-2`.
+    let steps = json!([
+        question("u-1", branch()),
+        settled("u-1", "timedOut", Value::Null, json!([])),
+        question("u-1", branch()),
+        question("u-2", branch()),
+        {"wait": "userInput/engaged"},
+        question("u-2", branch()),
+        {"sleep": 0.3},
+    ]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(&e.payload, EventPayload::QuestionAsked { question_id, .. } if question_id == "u-2/q-1")
+    })
+    .await;
+    let asked_u1 = events
+        .iter()
+        .filter(|e| matches!(&e.payload, EventPayload::QuestionAsked { question_id, .. } if question_id == "u-1/q-1"))
+        .count();
+    assert_eq!(asked_u1, 1, "a settled question is not asked again");
+    let refused = session
+        .session
+        .answer_question("u-1/q-1", vec!["dev".into()])
+        .await
+        .unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("timed out before it was answered"),
+        "{refused}"
+    );
+    assert!(
+        peer.calls("userInput/answer").is_empty(),
+        "the late answer was not sent"
+    );
+
+    session.session.question_engaged("u-2/q-1").await.unwrap();
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    session.session.question_engaged("u-2/q-1").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        peer.calls("userInput/engaged").len(),
+        1,
+        "once per prompt, however often it is delivered"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
 async fn engagement_with_a_question_the_prompt_never_asked_is_refused_and_disarms_nothing() {
     // Code review round 1, P2 1: `u-1` asks only `q-1`, and the window names another.
     let (peer, config) = Peer::new(json!([question("u-1", branch())]), json!([]));

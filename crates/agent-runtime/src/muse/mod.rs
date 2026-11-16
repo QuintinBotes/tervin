@@ -885,6 +885,11 @@ fn ask(shared: &Shared, params: &Value, message: &Value) {
         shared.emit(vec![event]);
         return;
     };
+    // The same request delivered again is the same prompt: how it settled and whether the
+    // person engaged stay as they were, and it is not asked a second time.
+    if shared.prompts.lock().contains_key(prompt_id) {
+        return;
+    }
     let mut prompt = Prompt::default();
     let mut events = Vec::new();
     {
