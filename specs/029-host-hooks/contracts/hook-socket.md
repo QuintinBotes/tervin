@@ -1,27 +1,42 @@
 # Contract: Tervin's hook client and its socket
 
-The client is Tervin's own executable started with `--tervin-hook <socket>` (`crates/tervin-app/src/main.rs:34-35`, `hooks.rs:510`). It is Tervin talking to itself; both ends ship in one binary, so the change is not a compatibility break, but a hook client from an older build can meet a newer server across an update while a Thread runs: the client treats a missing `stdout` as empty.
+The client is Tervin's own executable started with `--tervin-hook <socket>` (`crates/tervin-app/src/main.rs:34-35`, `hooks.rs:589`). It is Tervin talking to itself; both ends ship in one binary, but a client and a server from different builds can meet while a Thread runs (a binary rebuilt under a running app), so each reads the other's older shape.
 
 ## Request (client to server)
 
-One line: the hook's stdin JSON with newlines replaced by spaces, terminated by `\n`. Bounded by `MAX_PAYLOAD_BYTES` (`hooks.rs:82`).
+One line: the hook's stdin JSON with newlines replaced by spaces, terminated by `\n`. Bounded by `MAX_PAYLOAD_BYTES` (`hooks.rs:140`). Before connecting, the client parses its own stdin and reads `hook_event_name`; stdin that is not JSON ends there with exit 1 and a `Tervin hook:` line.
 
 ## Reply (server to client)
 
 One line of JSON:
 
 ```json
-{ "decision": <decision JSON or null>, "exit_code": 0 | 1 | 2, "stdout": "<text, may be empty>" }
+{ "reply": <typed reply>, "exit_code": 0 | 1 | 2, "decision": <legacy decision JSON or null> }
 ```
+
+`reply` is one of, tagged by `kind` (after review round 2: `permission_deny` and `deny`'s `authority` went to the follow-up spec with the `PermissionRequest` veto and review-gate D7):
+
+```json
+{ "kind": "no_objection" }
+{ "kind": "deny", "reason": "<text>" }
+{ "kind": "protocol_error", "reason": "<text>" }
+```
+
+`exit_code` and `decision` are for a client older than this contract: `exit_code` is 2 only on a payload the server read as `PreToolUse` (a `deny`, or a `protocol_error` there) and 0 or 1 otherwise, and `decision` carries the reason where an older client reads it (`hookSpecificOutput.permissionDecisionReason`).
 
 Client behaviour, in order:
 
-1. Print `stdout` verbatim to stdout if non-empty.
-2. If `exit_code` is 2, print the reason (`decision.hookSpecificOutput.permissionDecisionReason`, else `Denied by Tervin Rules.`) to stderr.
-3. Exit with `exit_code`.
+1. Parse `reply` into the client's own closed enum. An unknown `kind` or a field of the wrong type is a protocol violation.
+2. Check the variant against the event its stdin named, using the table in `hook-replies.md`. A variant not admitted is a protocol violation.
+3. On a violation, print nothing to stdout, print a `Tervin hook:` line naming it to stderr, and exit with the event's failure code: 2 on `PreToolUse` (with the line as the reason the agent reads), 1 on every other event.
+4. Otherwise render what the host sees from the variant (`hook-replies.md`), and exit with that event's code. No variant renders stdout: `no_objection` is exit 0, `deny` is the reason on stderr and exit 2.
 
-Failure paths keep their current behaviour and stderr prefix `Tervin hook: ` (`HOOK_STDERR_PREFIX`, `hooks.rs:603`) and exit 1: stdin unreadable, socket unreachable ("This tool call was NOT checked against Tervin Rules"), send failed, no answer within the timeout, unreadable answer. With `onFailure: "block"` each of these is a block; without it each is non-blocking, which is the version-gated sentence.
+Nothing is printed before step 2 has passed. The client writes nothing on stdout, and the only server text it passes on is a reason (a `deny`'s, a `protocol_error`'s, or an older server's `permissionDecisionReason`), on stderr.
 
-## Fixed socket (US5, US6)
+**A reply with no `reply` field** is from an older server, which registered `PreToolUse` alone. On `PreToolUse`: `exit_code` 2 prints `decision.hookSpecificOutput.permissionDecisionReason` (else "Denied by Tervin Rules.") to stderr and exits 2; `exit_code` 0 prints nothing and exits 0, whatever `decision` says, because that server's `"defer"` was its word for no objection; anything else is a violation. On any other event it is a violation.
 
-Same framing on `<runtime_dir>/hook.sock`. The server reads `session_id` from the request (Codex) or `MUSE_SESSION_ID` passed by the client in the request line (Muse; how the client forwards it is decided after the T053 probe). Unknown session: `exit_code` 2 with "Tervin does not know this session". `stdout` is `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":...}}` or empty. Never `allow`, `ask` or `defer`.
+Transport failures keep their current behaviour, stderr prefix `Tervin hook: ` (`HOOK_STDERR_PREFIX`, `hooks.rs:685`) and exit 1: stdin unreadable, socket unreachable ("This tool call was NOT checked against Tervin Rules"), send failed, no answer within the timeout, an answer that is not JSON. With `onFailure: "block"` each is a block on `PreToolUse`; elsewhere each is non-blocking.
+
+## Fixed socket
+
+Moved to the follow-up spec with US5 and US6.

@@ -410,8 +410,8 @@ pub struct VerdictRecord {
 /// What is waiting on a person, and what happens while it waits.
 ///
 /// **Unequal deadlines are never averaged**, which is why [`DeadlineKind`] is a column
-/// on every row rather than a property of the inbox. A row that implied a decision which
-/// fails open in about three and a half seconds could sit unanswered is the honesty rule
+/// on every row rather than a property of the inbox. A row implying that a call a hook holds
+/// for seconds can wait as long as one an agent is blocked on would be the honesty rule
 /// broken, and the only way to say that per row is to store it per row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -426,7 +426,7 @@ pub enum DeadlineKind {
     /// An ACP agent waits indefinitely on a permission request. The cost of leaving this
     /// one is a Thread that does nothing until somebody comes back to it.
     AgentWaits,
-    /// The wait has a timeout and the timeout is not a refusal.
+    /// The wait has a timeout, and what the timeout does depends on the runtime.
     ///
     /// A Claude Code hook is held for a little under its timeout, about a minute from
     /// 2.1.295 and a few seconds before, and then Tervin denies it. On an older release a

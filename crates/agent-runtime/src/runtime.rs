@@ -400,6 +400,20 @@ pub struct SessionMetadata {
     /// them makes that inspectable.
     #[serde(default)]
     pub hook_runs: Vec<HookRun>,
+    /// Each event Tervin's own hook is registered on for this session, and whether a valid
+    /// payload for it has reached Tervin.
+    ///
+    /// Read from the server's fired set and never from [`HookRun::is_tervin`]: the runtime
+    /// echoes a hook's command line only when it blocked, so a Tervin run that answered
+    /// with silence carries no marker and would read as never consulted.
+    #[serde(default)]
+    pub tervin_hook_events: Vec<TervinHookEvent>,
+    /// The plugins the runtime says it loaded, by name.
+    ///
+    /// Read and shown, never judged: every Claude Code 2.1.325 session lists its built-ins
+    /// here, so what any sentence should say about a plugin waits on the owner (plan Q5).
+    #[serde(default)]
+    pub plugins: Vec<String>,
     /// Permission or operating modes this session will accept.
     ///
     /// Reported rather than hard-coded in the UI, because they differ per runtime
@@ -466,6 +480,15 @@ pub struct HookRun {
     /// True for Tervin's own gate, so the UI can tell the two apart rather than
     /// presenting Tervin's work as the user's configuration.
     pub is_tervin: bool,
+}
+
+/// One event Tervin's own hook is registered on, and whether it has called in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TervinHookEvent {
+    /// As Claude Code names it, e.g. `SubagentStart`.
+    pub event: String,
+    /// True once a payload for it has reached Tervin and passed the server's checks.
+    pub fired: bool,
 }
 
 /// One selectable mode.
@@ -647,6 +670,16 @@ pub trait AgentRuntime: Send + Sync {
         LaunchOptions::default()
     }
 
+    /// Read this runtime's model catalogue now, on a person's press.
+    ///
+    /// For a runtime whose discovery does not read its models because reading them
+    /// starts its host (spec 003 FR-005, Muse). The default refuses: every other runtime's
+    /// models are read during discovery, and a second way to read them would be a second
+    /// answer about one catalogue.
+    async fn read_models(&self) -> std::result::Result<(), String> {
+        Err("this runtime's models are read during discovery".into())
+    }
+
     /// Start a new session.
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession>;
 
@@ -763,6 +796,13 @@ pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
     (!reason.is_empty()).then_some(reason)
 }
 
+fn no_questions(what: &str) -> RuntimeError {
+    RuntimeError::Unsupported {
+        runtime: "This runtime".into(),
+        feature: format!("{what}: this runtime asks no questions"),
+    }
+}
+
 pub struct LaunchedSession {
     pub session: Box<dyn AgentSession>,
     pub events: mpsc::UnboundedReceiver<TervinEvent>,
@@ -835,6 +875,21 @@ pub trait AgentSession: Send + Sync {
     /// pointers.
     fn take_raw_stream(&self) -> Option<mpsc::UnboundedReceiver<(String, String)>> {
         None
+    }
+
+    /// Answer one question the runtime asked, from a person's press (spec 003 FR-010).
+    ///
+    /// `answers` are the labels of the options chosen, as the question offered them. The
+    /// default refuses: a runtime that asks nothing has nothing to answer.
+    async fn answer_question(&self, _question_id: &str, _answers: Vec<String>) -> Result<()> {
+        Err(no_questions("answering a question"))
+    }
+
+    /// The person started interacting with a question's card: focus moved into it, a key
+    /// or a pointer was pressed in it. Never sent on display (review round 2's
+    /// correction). The default refuses, as [`Self::answer_question`]'s does.
+    async fn question_engaged(&self, _question_id: &str) -> Result<()> {
+        Err(no_questions("a report that a question was engaged"))
     }
 
     /// Request that the session end. Completion need not mean the child was reaped.
@@ -964,6 +1019,60 @@ mod tests {
         let config = LaunchConfig::new(tervin_core::ThreadId::new(), "/tmp");
         assert!(config.binary.is_none());
         assert!(config.extra_args.is_empty());
+    }
+
+    /// A session of a runtime that asks nothing, with every required method unreached.
+    struct Silent;
+
+    #[async_trait]
+    impl AgentSession for Silent {
+        async fn send_input(&self, _: String, _: Vec<Attachment>) -> Result<Sent> {
+            unreachable!()
+        }
+        async fn interrupt(&self) -> Result<()> {
+            unreachable!()
+        }
+        async fn set_permission_mode(&self, _: &str) -> Result<()> {
+            unreachable!()
+        }
+        fn session_metadata(&self) -> SessionMetadata {
+            unreachable!()
+        }
+        fn permissions(&self) -> PermissionState {
+            unreachable!()
+        }
+        fn diagnostics(&self) -> Vec<RuntimeDiagnostic> {
+            unreachable!()
+        }
+        fn capabilities(&self) -> Capabilities {
+            unreachable!()
+        }
+        fn is_running(&self) -> bool {
+            unreachable!()
+        }
+        async fn shutdown(&self) -> Result<()> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_runtime_without_questions_refuses_an_answer_and_an_engagement_and_says_so() {
+        for refused in [
+            Silent.answer_question("u-1/q-1", vec!["yes".into()]).await,
+            Silent.question_engaged("u-1/q-1").await,
+        ] {
+            let said = refused.unwrap_err().to_string();
+            assert!(said.contains("this runtime asks no questions"), "{said}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_runtime_that_reads_models_in_discovery_refuses_read_models() {
+        let refused = crate::codex::CodexRuntime::new().read_models().await;
+        assert_eq!(
+            refused,
+            Err("this runtime's models are read during discovery".to_string())
+        );
     }
 
     #[test]

@@ -132,7 +132,8 @@ const GATE_KIND: Record<NonNullable<GateReview["gate"]>["kind"], string> = {
 const GATE_DEADLINE: Record<NonNullable<GateReview["gate"]>["deadline_kind"], string> = {
   nothing_waiting: "nothing waits",
   agent_waits: "an agent waits",
-  fails_open: "fails open",
+  // The stored word predates Claude Code 2.1.295; what a person reads is what Tervin does.
+  fails_open: "held, then denied",
 };
 
 export interface GateRow {
