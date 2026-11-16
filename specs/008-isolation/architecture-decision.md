@@ -5,7 +5,9 @@
 round 2 of the review returned NO-GO the same day; the owner decided A2's locality contract, T002
 and T003, and A1 and A3 are completed below for round 3; round 3 returned NO-GO, and A1's
 cancellation and restart ends, A2's resolution and the T002 and T003 designs are completed below
-for round 4, the owner's choices unchanged
+for round 4, the owner's choices unchanged; round 4 returned NO-GO on two recovery points, and
+A1's restart attribution and recovery disposition are completed below for round 5 ("A1 completed
+after round 4", parts 8 and 9)
 
 **Tree read**: `5fc74f1` on `wave-1-review-gates`. Every `file:line` below was read there.
 
@@ -97,6 +99,11 @@ termination, destination or recorded tier the code does not yet hold.
 7 (the guard owns the client; a durable record and a quarantine), A2's resolution (docker answers
 which selector wins; both set is refused), and the T002 and T003 corrections (the native runtime
 id; every mount checked; the preview's wording).
+
+**After round 4**, which closed every round 3 row and found two recovery defects, the same tasks
+wait on round 5's GO on A1's parts 8 and 9 (the client signalled only by the identity the kernel
+reports for it; recovery cleans the container and the record's outcome alone decides what happens
+to the Task).
 
 ## A1. Who owns a container's life
 
@@ -276,6 +283,9 @@ left for the host to consult. Five parts complete the design.
    `REMOVE_LIMIT` and checked against the entry's daemon `ID` (A2). When a removal is observed, it
    does what the ordinary failure branch would have done (retire the worktree unless Git refuses
    because it is dirty, delete the branch, release the claim and the port), and drops the entry.
+   (**Corrected after round 4 by part 9 below**: round 4 showed this sentence reaching a
+   successful launch's record after a restart. It now holds only for an entry whose record says
+   the launch failed; a confirmed removal is cleanup, never evidence of a failed launch.)
    While an entry exists, the paths that release a Task's claim or retire its worktree when its
    Thread is not registered (the verdict paths at `work.rs:1385`, `:1447` and `:1465`) refuse for
    that thread with the container's sentence. The entries cross IPC in `IsolationStatus` as
@@ -315,7 +325,8 @@ the session owns its container, and found two ends still undefined, both P1: a d
 whose guard removed the container while the docker client could still create it, and a restart
 whose recovery depended on finding the container on whatever socket is the default after the
 restart. Parts 6 and 7 replace the guard paragraph of part 3 and the whole of part 5; parts 1, 2
-and 4, and the rest of part 3, stand.
+and 4, and the rest of part 3, stand. (**After round 4**, part 8 replaces part 7's process-table
+bullet, and part 9 limits part 3's retirement to a launch whose record says it failed.)
 
 6. **A dropped launch hands the client and the container to the reaper, which stops the client
    first.** Round 3's input: the app-server's `open` spawns docker, moves the child into its
@@ -370,13 +381,17 @@ and 4, and the rest of part 3, stand.
      the container's name, the pinned socket, the daemon `ID`, the Task id, the thread id, the
      worktree path, the branch, the allocated port, Tervin's own process id and the time it was
      written. If the write or the sync fails, nothing is spawned and the launch fails as an
-     ordinary failure, for which no container can exist.
+     ordinary failure, for which no container can exist. (**Round 4**: the record also gains the
+     docker client's identity once it is spawned, part 8, and the launch's outcome once it is
+     recorded, part 9.)
    - **It is removed only after a confirmed cleanup**: by Stop or a verdict after
      `shutdown_and_wait` returned `Ok` (client reaped and container confirmed gone, part 4); by
      `attempt_launch`'s ordinary failure branch, which an adapter's error reaches only after
      removal was observed (part 1); and by the reaper when it confirms an entry. Each removes the
      record before it releases a claim or retires a checkout. A record that cannot be removed is
-     handed to the reaper as unconfirmed, and nothing is released.
+     handed to the reaper as unconfirmed, and nothing is released. (**Round 4**: the reaper
+     removes a record as part 9's disposition says; a record with no outcome stays, cleaned, as
+     the Task's mark until its claim moves on.)
    - **One file per launch, because builds share the directory.** Several builds of Tervin on
      this machine use the same `config_dir()` and the same board. One shared file written whole
      would let one build's write drop another build's record; a file per launch has one writer and
@@ -385,7 +400,10 @@ and 4, and the rest of part 3, stand.
      nothing was started.
    - **Every record is read before any release path can run, and again by each release path.**
      `AppState`'s construction lists and reads the directory and gives the reaper every record
-     before the window can invoke a command. Then, at the moment it runs, each path that records a
+     before the window can invoke a command. (**Corrected after round 4**: what the reaper is
+     given is the container's cleanup; what then happens to the Task is decided by the record's
+     outcome, part 9, and a successful launch's checkout and claim are never the reaper's to
+     retire.) Then, at the moment it runs, each path that records a
      verdict that releases (approve; send back when it releases the claim, `store.rs:2489`;
      reject), deletes a Task, releases a launch claim (`release_task_launch`, `store.rs:1765`) or
      retires a checkout (`remove_thread_worktree`, `work.rs:1604`, which every retirement in
@@ -393,7 +411,9 @@ and 4, and the rest of part 3, stand.
      naming that Task, so a record another build wrote after this one started is seen. A path
      whose own first step stops a session registered here (`work.rs:1385`, `:1520`) deletes the
      record after `shutdown_and_wait` returned `Ok` and then checks. Every other path refuses,
-     before it writes anything, while a record names the Task: "Container <name>, started for this
+     before it writes anything, while a record names the Task (**round 4**: a record whose
+     cleanup is not confirmed; a cleaned record is a mark, part 9): "Container <name>, started
+     for this
      Task through <socket>, has not been confirmed removed: <why>. Its worktree, branch and launch
      claim are kept until it is; Tervin retries every 60 s. The record is <path>." This is the
      quarantine: no approve, no checkout retirement, no claim release.
@@ -406,7 +426,11 @@ and 4, and the rest of part 3, stand.
      whose it is cannot be told, and releasing anything would be a guess. `RECORD_LIMIT` is 4 KiB:
      the longest field is the worktree path, at most `PATH_MAX` (1024 bytes on macOS), the socket
      path is at most 104 (`sun_path`), and the rest are two ids, a name, a daemon `ID`, a port and
-     a time.
+     a time. (**Round 4** raises it to 8 KiB, part 8: the client's executable path is a second
+     path field, which `record_client` refuses past `PATH_MAX` or with a control character, as the
+     worktree path is refused with one (`review-gate.md` item 2), so each path is at most 2 KiB as
+     TOML, where a `"` or `\` is escaped to two bytes, and the socket, ids, name, daemon `ID`,
+     port, outcome and times stay under 1 KiB.)
    - **How many there can be.** At most one per Task holding a launch claim: a record is written
      only after `claim_task_launch` succeeded, and it refuses a second launch of a claimed Task
      (`store.rs:1708`). The directory is bounded by the board's claims, across every build sharing
@@ -418,8 +442,11 @@ and 4, and the rest of part 3, stand.
      leaves the record and the quarantine and says which, in Settings and in the refusal; nothing
      is concluded from the current default socket. A record whose owner is alive belongs to that
      build, which is cleaning it up; this build keeps the quarantine and does not touch it.
-   - **Found while answering: a client that outlived a crash is stopped before removal.** The
-     docker client is Tervin's child, and a crash does not kill it: it can be part-way through
+   - **Found while answering: a client that outlived a crash is stopped before removal.**
+     (**Superseded after round 4 by part 8 below**: round 4 showed that a command line carrying
+     the container name is not evidence of whose process it is. The need this bullet found stands;
+     its means is replaced. Kept for the record.) The docker client is Tervin's child, and a
+     crash does not kill it: it can be part-way through
      create and start when the restarted Tervin removes the container, and then start a container
      after removal was confirmed. Part 6 stops a live client through its handles; a crashed
      Tervin's client has none left. So for a record whose owner is gone, before removing, the
@@ -438,6 +465,212 @@ and 4, and the rest of part 3, stand.
    - **The startup sweep stays**, as a second net and for the two short containers, which have no
      record because the function that started each removes it inside its own deadline. It reads
      only the current default socket and claims nothing about any other.
+
+### A1 completed after round 4: whose process is signalled, and what recovery may retire
+
+Round 4 (`docs/superpowers/plans/2026-11-16-wave1-review-round4.md`, `7be409f`) closed every round 3
+row, found no cancellation exit left without a shutdown owner, kept the owner's session ownership,
+and found two recovery defects: a P1, part 7's restart path signalled any process whose command
+line carried the container name; and a P2, the failed-launch retirement that part 3 kept reached
+every record the reaper was given after a restart, a successful launch's included. The
+coordinating session, which holds the architecture decisions, decided both designs; they are
+written here as decided, with what answering them found. Part 8 replaces part 7's process-table
+bullet and part 9 limits part 3's retirement; the rest of parts 3 and 7, and parts 1, 2, 4 and 6,
+stand.
+
+8. **The docker client is identified by what the kernel reports about it; a command line is never
+   authority.** Round 4's input: a valid orphaned record names
+   `tervin-launch-thr_0123456789abcdef0123456789abcdef`, and the owner is running a process of
+   their own, `8123 /usr/bin/python3 /Users/owner/container-notes.py --name
+   tervin-launch-thr_0123456789abcdef0123456789abcdef`. Part 7's listing matched pid 8123 and sent
+   it `SIGKILL`. Any process can carry the name in its arguments, and an exact match of the
+   argument pair accepts that input too. Now:
+   - **What the record holds.** Once the client is spawned, the record gains a `[client]` table of
+     three values, each read from the kernel about the spawned child rather than taken from what
+     Tervin asked to spawn: `pid`; `start_sec` and `start_usec`, the process's start time as
+     `proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info)` reports it in `pbi_start_tvsec`
+     and `pbi_start_tvusec`; and `path`, the executable as `proc_pidpath(pid, buf,
+     PROC_PIDPATHINFO_MAXSIZE)` reports it. Every later check makes the same two calls, so a
+     comparison is always of one kernel answer with another of the same kind. `sysctl`
+     `kern.proc.pid.<pid>` also carries a start time (`kp_proc.p_starttime`); it is not used, so no
+     comparison crosses two interfaces.
+   - **When it is written: after the spawn, before anything else.** One function in
+     `isolation.rs`, `record_client(record: &Path, child: u32) -> Result<(), String>`, reads the
+     three and rewrites the record whole with `paths::write_private`, then syncs the directory.
+     `LaunchGuard`'s constructor (part 6) calls it, so no adapter holds a guard for a client it has
+     not recorded. The record's path reaches the adapter on `ContainerIdentity`, which gains
+     `record: PathBuf`. Std's `spawn` reports a failed `exec` as its own error, so a child it
+     returns is already docker and the path read is docker's. Nothing is written to the client and
+     no reply is awaited before `record_client` returns. If it fails (the child already gone, a
+     read refused, an executable path that is not UTF-8, longer than `PATH_MAX` or holding a
+     control character, the write or the sync failing) the launch fails through `guard.abort()`
+     with "the docker client's identity could not be recorded: <reason>", which part 1 returns as
+     the launch's failure or as `ContainerUnconfirmed`.
+   - **A later client of the same record: cleared before its spawn, recorded after it.** Found
+     while answering. Codex exec spawns one client per turn under the session's one name (part 1),
+     and the app-server's fallback starts exec after the first client was confirmed stopped. Had
+     the record kept the previous client until the next was recorded, a crash between the next
+     spawn and its `record_client` would leave a record naming a client that is gone, which
+     recovery reads as gone, confirming cleanup while the unrecorded client could still create the
+     container. So every spawn after the first for one record is preceded, immediately, by a
+     rewrite that removes the `[client]` table (made only once the previous client was reaped and
+     its container confirmed removed, which part 1 already requires before a next turn), and
+     followed by `record_client`; a failure of either fails that turn as above and no next turn
+     starts. Between turns the record keeps the last client, which is gone and is read as gone,
+     so a crash while the session waits for the person's next prompt is not a quarantine.
+   - **What recovery reads, and what each answer means.** For a record whose owner is gone (part
+     7's rule), before any removal, the reaper reads the recorded pid with the same two calls and
+     classifies the answer:
+     - *Gone*: `proc_pidinfo` fails with `ESRCH`; or it reports a start time other than the
+       recorded one, so the pid now belongs to a later process; or `pbi_status` is `SZOMB`, an
+       exited process waiting for launchd, its parent since the crash, to reap it, which runs
+       nothing and sends nothing. Nothing is signalled.
+     - *The recorded client*: the pid answers with the recorded start time and the recorded path,
+       and is not a zombie. The reaper reads all three again immediately before the signal and
+       sends `SIGKILL` only if they still match; then it reads again until the client is gone,
+       within `REMOVE_LIMIT`. A client still there after that is "the docker client <pid> did not
+       stop", and the record and its quarantine stay for the next pass.
+     - *Ambiguous*: the start time matches and the path does not; a read fails other than with
+       `ESRCH` (`EPERM`, a short reply, no path); or the record has no `[client]` table. Nothing
+       is signalled and the Task stays quarantined, saying why: "Tervin could not tell whether
+       process <pid> is the docker client it started for container <name>: <reason>. Nothing was
+       signalled. Its worktree, branch and launch claim are kept. The record is <path>." The
+       reaper still removes the container on the recorded socket, because it is this launch's by
+       name, label and daemon `ID` and removing it stops writes to the worktree; it does not count
+       that removal as cleanup, because an unattributed client could still create the container
+       again, and each retry removes any such later container.
+   - **A record with no `[client]` table stays quarantined until the person deletes it.** It means
+     Tervin stopped between writing the record and recording the client: before the spawn, or in
+     the moments after it. The two cannot be told apart, and a client in the second case could
+     still create and start the container after its removal was confirmed, which is the end part 6
+     exists to prevent. So, in the same terms as a record whose docker is gone for good (part 7),
+     the sentence names the container, the record's path and what to look for (a process running
+     docker with `--name <name>`; `docker --host <socket> ps -a`); the person deletes the record
+     when satisfied, and no command releases it.
+   - **The window between the check and the signal, and why it is accepted.** The last read and
+     `kill(pid, SIGKILL)` are consecutive calls on one thread, and the design signals by pid: no
+     call it uses ties `kill` to the start time or the path. Two sequences could still put the
+     signal on a process that is not the client, and neither is excluded:
+     - *Another process passes the check.* It would need the recorded pid, the recorded start time
+       to the microsecond and the recorded executable path. A process started after the client
+       has a later start time, so this needs the wall clock set back between the two starts, a
+       fork landing on the same pid in the same microsecond, and that process running the same
+       docker binary. This is the residual the decision accepts: such a process is
+       indistinguishable from the client by anything the record holds.
+     - *The client ends inside the gap.* It exits after the last read, launchd reaps it, and the
+       pid is issued to a new process before `kill` runs; that process receives the `SIGKILL`
+       whatever its start time and path. This needs the client to exit, be reaped and have its
+       pid issued again, all between two system calls on one thread. It is not excluded, and it
+       is written here rather than claimed away.
+     Both are accepted because each needs a coincidence inside one read-and-signal step, and the
+     alternative, not signalling at all, leaves the end part 7 found open for every client that
+     outlived the crash: it could create the container after its removal was confirmed.
+   - **Command-line text is never read.** The `ps` listing, `PS_OUTPUT_LIMIT` and the `--name`
+     match are gone. The container's name and labels still identify the container to docker; they
+     never identify a process.
+   - **Only macOS reads it.** `proc_pidinfo` and `proc_pidpath` are macOS's, and macOS is the only
+     platform CLAUDE.md claims. Elsewhere `record_client` answers that the identity cannot be
+     read, so a container launch fails there with that sentence. `agent-runtime` gains a direct
+     `libc` dependency for these calls and `kill`, under `cfg(unix)`, at the version
+     `terminal-core` and `tervin-app` already use, so no crate is added to the lock file.
+   - **Tests.** `an_unrelated_process_carrying_the_container_name_is_never_signalled` (round 4's
+     input, with a process whose arguments end `--name tervin-launch-<thread>` standing in for the
+     owner's; the reaper's pass runs over four records naming that container: one whose client has
+     exited, one with the decoy's pid and another start time, one with the decoy's pid and start
+     time and docker's path, and one with no `[client]` table; after each pass the decoy is running
+     with its start time unchanged, and the last two leave the Task quarantined with the reason);
+     `a_client_is_gone_signalled_or_ambiguous_by_its_pid_start_time_and_path` (no docker: the
+     classification over each answer above); `arming_a_launch_guard_records_the_clients_identity_before_it_returns`
+     (a real child: the record holds the pid, start time and path the kernel reports for it; with
+     the record's directory unwritable, arming fails and the child is stopped and reaped);
+     `a_codex_turn_never_starts_while_the_record_names_the_previous_turns_client` (a stand-in
+     client that reads the record as its first act: on the second turn it finds no `[client]`
+     table or its own pid, never the first turn's); and
+     `a_client_that_outlived_its_tervin_is_stopped_before_the_container_is_removed`, amended: the
+     client is started outside the test's process tree and recorded with `record_client`, and the
+     reaper signals it only after the second read matched, sees it gone, then removes and
+     confirms.
+9. **Recovery cleans the container; the record's outcome alone decides what happens to the Task.**
+   Round 4's input: a successfully launched Task reaches Review with committed changes and a clean
+   checkout; Tervin crashes; after the restart the reaper stops the surviving client and confirms
+   the container removed, and part 3's rule then retires the checkout (non-force removal succeeds
+   on a clean one), deletes the branch (or Git keeps an unmerged one) and releases the claim;
+   Approve then fails canonicalising the path the Task still names (`work.rs:1564`). A confirmed
+   removal shows that the container is gone. It does not show that the launch failed, and
+   `release_task_launch` says of itself "Never used after an agent started" (`store.rs:1762-1764`).
+   Now:
+   - **The record carries the launch's outcome.** `outcome` is absent when the record is written.
+     `attempt_launch` writes it where it already records the launch's outcome, with
+     `paths::write_private` and a directory sync:
+     - in the `Ok` arm (`work.rs:3992`), after the Ledger row and `finish_task_launch` have been
+       attempted, whatever they returned: `outcome = "launched"`, because `start` returned a
+       handed-over session and an agent started. A write that fails is added to the launch's
+       `problem`, the existing sentence that tells the person the agent started.
+     - in the `Err` arm (`:4017`), before the Ledger row and before anything is retired or
+       released: `outcome = "failed"`, with the error's code. In the ordinary branch the record is
+       then removed and the checkout retired as today (part 7's order); for
+       `container_unconfirmed` the record stays with the reaper.
+     A write that fails leaves the record without an outcome, which recovery reads as uncertain,
+     the cautious reading. An `outcome` holding any other word is unreadable (part 7), never
+     uncertain.
+   - **Cleanup and disposition are two steps.** Cleanup is the client gone (part 8; for a client
+     this process still holds, `reaped`, part 6) and the container confirmed absent on the
+     recorded socket under the recorded daemon `ID` (part 7). Recovery after a crash establishes
+     cleanup, and cleanup decides nothing about the Task. Once cleanup is confirmed, what
+     happens to the Task is decided by the record's `outcome` and by nothing else: not the
+     reaper's map, not the Task's status, not the claim on the board.
+     - `launched`: the record is removed and nothing else is done. The checkout, the branch, the
+       claim and the port stay with the Task for the existing verdict paths, which read a Task
+       whose Thread is not registered as one with no session to stop (`work.rs:1372`): Approve
+       canonicalises and merges the checkout (`:1564`), Send back without a live Thread releases
+       the claim (`store.rs:2385-2389`), and Reject keeps the worktree. Round 4's input now
+       approves.
+     - `failed`: the failed-launch retirement, as the ordinary failure branch does it
+       (`work.rs:4024-4041`): the record removed first (part 7's order), then the worktree removed
+       without force (Git refuses a dirty one, which is kept and said), the branch deleted unless
+       Git refuses, the claim and the allocated port released. This is the only automatic
+       retirement, and it needs a record that says the launch failed.
+     - No outcome: uncertain. Tervin stopped after writing the record and before recording the
+       outcome, so the client may never have run, or an agent may have started and written. The
+       checkout, branch, claim and port are kept, and nothing is retired, deleted or released, on
+       this pass or any later one. The record is rewritten with `cleaned_at` and stays as the
+       Task's mark, listed in Settings (`IsolationStatus.unconfirmed`, with its state): "Tervin
+       stopped while launching this Task, before it recorded whether the launch succeeded.
+       Container <name> is confirmed removed. Its worktree <path>, branch <branch> and launch
+       claim are kept: look at the worktree and decide what to keep. The record is <path>." A mark
+       quarantines nothing, because nothing Tervin started is left to run, and the person's own
+       acts on the Task proceed as they do for any Task a killed process left claimed
+       (`store.rs:1686-1687`); this design adds no command for it. The reaper removes the mark on
+       a later pass once the Task no longer holds the claim the record names (its `thread_id` is
+       another or none, or the Task is gone).
+   - **The in-process reaper reads the same field.** An entry `task_launch` hands over for
+     `container_unconfirmed` (part 3), or one the reaper takes from `isolation::abandoned` (part
+     6), is disposed of by its record's outcome once its removal is confirmed. A dropped launch,
+     whose `Err` arm may never have run, therefore has no outcome and is uncertain, not failed.
+   - **What the quarantine is now.** Part 7's refusal applies while a record names the Task and
+     its cleanup is not confirmed. A `launched` or `failed` record is removed when its cleanup is
+     confirmed; a cleaned record without an outcome is a mark.
+   - **How many there are.** Part 7's bound holds for records whose cleanup is pending: one per
+     claimed Task. A mark outlives its claim by at most one pass of the reaper, `REMOVE_RETRY`. A
+     Task whose claim was released and launched again within that pass holds the mark and the new
+     launch's record together; they differ in thread id and file name, and only the new one can
+     quarantine.
+   - **Tests.** `a_successful_launch_recovered_after_a_crash_keeps_its_checkout_for_its_verdict`
+     (round 4's input against a real repository and board: a record saying `launched` whose owner
+     is gone, its Task in Review with a committed change and a clean checkout, its client gone and
+     its container absent on the recorded socket; after the reaper's pass the record is gone, the
+     worktree, branch, claim and port are kept, and Approve then canonicalises the checkout and
+     merges); `a_crash_before_the_outcome_was_recorded_keeps_the_checkout_and_claim_and_marks_the_task`
+     (the same Task with no outcome in its record, and a second record standing for a dropped
+     launch: after several passes the worktree, branch, claim and port are kept and the record
+     holds `cleaned_at` and is listed with the mark's sentence; deleting the Task is not refused,
+     and the next pass removes the mark); `only_a_record_that_says_the_launch_failed_takes_the_failed_launch_retirement`
+     (`failed`: the record removed, a clean worktree retired, its branch deleted, the claim and
+     port released; a dirty worktree kept by Git's refusal, and said); and
+     `a_record_is_written_before_the_client_is_spawned_and_removed_only_after_a_confirmed_cleanup`,
+     amended: after a `start` returning `Ok` the record says `launched` once `finish_task_launch`
+     has run, and after one returning `ContainerUnconfirmed` it says `failed` before the Ledger
+     row is written.
 
 ## A2. Which docker every call talks to
 

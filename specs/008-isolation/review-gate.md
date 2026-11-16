@@ -1,7 +1,7 @@
 # Review gate: Container and gVisor isolation
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md), section "Review gate" |
-**Written**: 2026-11-15, amended after round 1 the same day and after rounds 2 and 3 on 2026-11-16 |
+**Written**: 2026-11-15, amended after round 1 the same day and after rounds 2, 3 and 4 on 2026-11-16 |
 **Blocks**: T019, T020, T032, T034, T036, T037, T048, T050, T051 | **Owner decisions**:
 [architecture-decision.md](architecture-decision.md)
 
@@ -57,6 +57,19 @@ decided" and "T002 and T003 as decided", and in "Round 3 findings and answers" a
 answer disagrees in part with the direction it was given (008-R3-5, the selector order), and says
 why with what docker did on this machine. Round 4 is requested with
 `docs/superpowers/plans/2026-11-16-wave1-review-brief-round4.txt`.
+
+**Round 4 returned NO-GO on 2026-11-16 for exactly two recovery defects; this file is amended for
+round 5.** Round 4 is recorded unedited in `docs/superpowers/plans/2026-11-16-wave1-review-round4.md`
+(`7be409f`). It closed every round 3 row (008-33, 008-35, 008-36, 008-N1, 008-N2, 008-N5, 008-N6
+and 008-R3-1 to 008-R3-7), found no cancellation exit left without a shutdown owner, accepted the
+selector answer on the recorded observation, and raised one P1 and one P2, both in A1's restart
+path: the reaper signalled any process whose command line carried the container name, and a
+confirmed removal after a restart retired the checkout of a launch that had succeeded. The
+coordinating session, which holds the architecture decisions, decided both designs, and they are
+written in `architecture-decision.md`, "A1 completed after round 4" (parts 8 and 9); the answers are
+in "Round 4 findings and answers" at the end, and in item 1 and threat 6 below, marked **Round 4**.
+Round 5 is requested with `docs/superpowers/plans/2026-11-16-wave1-review-brief-round5.txt`, for
+008 only.
 
 ## What changes and what does not
 
@@ -243,6 +256,11 @@ never "this machine". **Round 3**: the entries are every container record in
 or by another build sharing the directory, is listed too; each `UnconfirmedContainer` also carries
 the record's path, whether its owner process is alive (another build cleaning it up) or gone
 (this build's reaper retrying it), and for an unreadable record the reason it could not be read.
+**Round 4**: each also carries the record's outcome (`launched`, `failed` or none) and its state:
+cleanup pending, with what is not yet established (the client not attributed, the client not
+stopped, or the container not confirmed absent), or cleaned and waiting on the person, which is
+the mark an uncertain record leaves (`architecture-decision.md`, A1 parts 8 and 9). These are
+fields inside `IsolationStatus`, a payload this gate already lists.
 
 **What it never does**: pull an image (`--pull never` on both `run`s; `image inspect` reads the
 local store), build one, or return `Supported` from the probe alone (`level`, `isolation.rs:291-305`).
@@ -913,7 +931,9 @@ dispositions"); the answer to each is beside it.
    a failed initialisation followed by a failed removal reaching the host's ordinary failed-launch
    cleanup (008-28, 008-30); "A1 as decided" now gives that end its own outcome,
    `container_unconfirmed`, which keeps the checkout and the claim, and a reaper that owns the
-   removal.
+   removal. **Round 4**: after a restart the reaper signals only the docker client the record
+   identifies by pid, start time and executable path, and a confirmed removal retires a checkout
+   only when the record says the launch failed (`architecture-decision.md`, A1 parts 8 and 9).
 7. **A path with `:` in it.** Answered in item 2: `--mount`, with a refusal for what `--mount`
    cannot carry exactly.
 8. **The container's user.** Unverified across uid mappings. Round 1's concrete case: a host
@@ -1081,7 +1101,7 @@ HEAD, whose code is `5fc74f1`'s.
 | 008-N6 | OPEN: the native Claude profile with `runtime_id = "claude-code"` and another binary name is still offered Container under D:549 | Accepted, as 008-R3-1. | `architecture-decision.md` "Which profiles"; T019 |
 | 008-R3-1 | P1: the Claude hold checks the wrong native runtime id (`architecture-decision.md:549`; `claude/mod.rs:60`, `profile.rs:153`) | Accepted. The predicate is `claude-code` or `claude-code-acp`, whatever the binary, or a binary named `claude` or `claude-code-acp`; it lives in `agent_runtime::isolation::container_hold` and reads the adapters' own constants, so `tervin-app` holds no second spelling. Tested with round 3's profile. | `architecture-decision.md` "Which profiles"; item 3 tests; T019 |
 | 008-R3-2 | P1: the cancellation guard does not own client termination (`architecture-decision.md:276`; `app_server.rs:549-596`) | Accepted, as directed. `LaunchGuard` holds the client's stop sender and `Reaped` observation with the container's identity until hand-over; dropped, it pushes all three to `isolation::abandoned`, which the `ContainerReaper` on `AppState` takes; the reaper stops the client, waits for `reaped`, then removes on the pinned socket, and records success only when the client was reaped and `inspect` on that socket found no container. Written down as well: a create the client sent before it died can still complete afterwards, giving a created container that nothing starts, which the next startup sweep removes. | `architecture-decision.md` A1 part 6; T050 |
-| 008-R3-3 | P1: restart recovery loses unconfirmed ownership when enumeration cannot find the old container (`architecture-decision.md:293`; `work.rs:1372`) | Accepted, as directed, and extended where answering found a gap. A record per launch in `config_dir()/containers/`, written with `write_private` and a directory sync before the client is spawned, removed only after a confirmed cleanup; read by `AppState` before any command can run and by each release path when it runs; every recorded Task quarantined (no approve, no checkout retirement, no claim release) until removal is confirmed on the recorded socket and daemon `ID`; a failed call keeps the quarantine and says which. Bounded by the board's claims (one per claimed Task), each file by `RECORD_LIMIT` (4 KiB, with its reason). Unreadable quarantines its Task; an unexpected file name or an unlistable directory quarantines every claimed Task. One file per launch because builds share `config_dir()`. Found while answering: a crash leaves the docker client running, and it can start the container after the restart removed it, so before removing, the reaper finds processes whose command line carries `--name <container name>`, kills them, and confirms none remains. | `architecture-decision.md` A1 part 7; T050 |
+| 008-R3-3 | P1: restart recovery loses unconfirmed ownership when enumeration cannot find the old container (`architecture-decision.md:293`; `work.rs:1372`) | Accepted, as directed, and extended where answering found a gap. A record per launch in `config_dir()/containers/`, written with `write_private` and a directory sync before the client is spawned, removed only after a confirmed cleanup; read by `AppState` before any command can run and by each release path when it runs; every recorded Task quarantined (no approve, no checkout retirement, no claim release) until removal is confirmed on the recorded socket and daemon `ID`; a failed call keeps the quarantine and says which. Bounded by the board's claims (one per claimed Task), each file by `RECORD_LIMIT` (4 KiB, with its reason). Unreadable quarantines its Task; an unexpected file name or an unlistable directory quarantines every claimed Task. One file per launch because builds share `config_dir()`. Found while answering: a crash leaves the docker client running, and it can start the container after the restart removed it, so before removing, the reaper finds processes whose command line carries `--name <container name>`, kills them, and confirms none remains. (**Round 4** replaced that command-line match, 008-R4-1, and limited the reaper's retirement to a record that says the launch failed, 008-R4-2.) | `architecture-decision.md` A1 part 7; T050 |
 | 008-R3-4 | P2: extra mounts bypass the T003 refusal (`review-gate.md:520`) | Accepted. Every mount's source, written and canonical, is refused when it equals, lies under or contains a recognised config location (`~/.claude`, `~/.claude.json`, any directory a profile names by `CLAUDE_CONFIG_DIR`). Because the home directory contains `~/.claude`, a home or ancestor mount moves from named to refused; socket and `~/.ssh` mounts stay named. A hard link to a file inside `~/.claude` is not seen and is said. | `architecture-decision.md` "Every mount"; item 2; item 3 tests; T019, T047 |
 | 008-R3-5 | P2: default resolution differs from Docker when both selector variables exist (`architecture-decision.md:402`); Docker gives `DOCKER_CONTEXT` precedence | **Disputed in part.** The documentation says so, and the direction this answer was written under said to take `DOCKER_CONTEXT` first. Docker 29.8.2 on this machine does the opposite: with both set, `docker context show` printed `default` and `docker info` dialled the `DOCKER_HOST` socket (commands in `architecture-decision.md`, "A2 as decided"). Pinning `DOCKER_CONTEXT`'s endpoint would therefore put Tervin on a different daemon from the one the person's own `docker` reaches in the same environment, which is not "the socket docker would use". The answer satisfies the finding's input without choosing: both set is refused with a sentence naming both and the disagreement, and otherwise the endpoint is the one docker reports (`docker context inspect` with no name), so Tervin no longer re-implements docker's order. Tests set both. | `architecture-decision.md` "A2 as decided"; T051 |
 | 008-R3-6 | P2: the T003 preview says "closed to other accounts" though ACLs are not inspected (`architecture-decision.md:589`) | Accepted. The line names the check made (owner, and mode bits granting nothing to group or others) and says access control lists were not read. | `architecture-decision.md` "What cannot be decided" |
@@ -1102,3 +1122,34 @@ ownership; parts 6 and 7 complete them. The other answers are corrections inside
 `work.rs` and the adapters' launch paths. On the protected list: the record directory is a file
 under `config_dir()` and not a SQLite schema, `UnconfirmedContainer` gains three fields inside an
 IPC payload this gate already lists, and no rules-engine, seal or shell-hook file is added.
+
+## Round 4 findings and answers
+
+Round 4: NO-GO, 2026-11-16, against `7428c9a` (`docs/superpowers/plans/2026-11-16-wave1-review-round4.md`,
+section "For 008", `7be409f`), for exactly two recovery defects, including the decided and completed
+designs. It closed 008-33, 008-35, 008-36, 008-N1, 008-N2, 008-N5, 008-N6 and 008-R3-1 to 008-R3-7,
+which are not repeated here, and said the original round 3 inputs are otherwise resolved. One row
+per new finding, numbered 008-R4-1 and 008-R4-2 in the record's order. Both were directed by the
+coordinating session, which holds the architecture decisions; "Accepted, as directed" means the
+design follows that direction, and anything answering it found beyond the direction is said in the
+row. The owner's choices (A1 Option 1, A2's narrower contract, A3's file, T002 and T003) are
+unchanged. Each cited line was re-read at HEAD, whose code is `5fc74f1`'s.
+
+| # | Round 4 said | Answer | Where it now lives |
+|---|---|---|---|
+| 008-R4-1 | P1: restart recovery does not establish that the process it kills is the launch's docker client (`architecture-decision.md:428`). Input: an orphaned record naming `tervin-launch-thr_0123456789abcdef0123456789abcdef`, and an owner-started `8123 /usr/bin/python3 /Users/owner/container-notes.py --name tervin-launch-thr_0123456789abcdef0123456789abcdef`, which the matcher selects and sends `SIGKILL`; the named test has no decoy | Accepted, as directed. The record gains the client's identity once it is spawned: its pid, its start time as `proc_pidinfo` `PROC_PIDTBSDINFO` reports it (`pbi_start_tvsec`, `pbi_start_tvusec`) and its executable as `proc_pidpath` reports it, written by `isolation::record_client` with `write_private` and a directory sync, which `LaunchGuard`'s constructor calls before the adapter does anything else with the client. On restart a process is signalled only when all three match, read again immediately before the `SIGKILL`; a pid that is gone, reissued (another start time) or a zombie is not signalled; a path that differs, a read refused, or a record without the identity is ambiguous, nothing is signalled, and the Task stays quarantined saying why. Command-line text is never read; the `ps` listing and `PS_OUTPUT_LIMIT` are gone. The window between the last read and the signal is written with its two residuals: a process with the client's pid, start time to the microsecond and executable path; and the client exiting, being reaped and its pid being reissued between those two calls. Neither is excluded; both are accepted, with the reason, because not signalling leaves a surviving client free to create the container after its removal was confirmed. Found while answering: a crash between the record's write and the identity's leaves a record that cannot tell "never spawned" from "spawned, not recorded", so it is quarantined until the person deletes it, as a record whose docker is gone for good already is; a later client of the same record (each Codex exec turn, and exec after the app-server's fallback) is preceded by a rewrite that clears the previous client, so a finished client is never read as the live one (`a_codex_turn_never_starts_while_the_record_names_the_previous_turns_client`); outside macOS the identity cannot be read and a container launch fails with that sentence; `RECORD_LIMIT` rises to 8 KiB for the executable path; `agent-runtime` gains a direct `libc` edge already in the lock file. Negative test: `an_unrelated_process_carrying_the_container_name_is_never_signalled`. | `architecture-decision.md` A1 part 8; plan.md "Round 4 amendments" 1; T050 |
+| 008-R4-2 | P2: successful launches' recovery records inherit failed-launch retirement (`architecture-decision.md:387`, with `:277` and `:318`). Input: a successful Task in Review with a committed change and a clean checkout; a crash; the reaper stops the client, confirms removal, and retires the checkout, deletes the branch and releases the claim; Approve then fails canonicalising the path (`work.rs:1564`). T050 has no successful-recovery case | Accepted, as directed. The record carries the launch's outcome, written by `attempt_launch` with `write_private` and a directory sync where it records the outcome today: `launched` in the `Ok` arm after the Ledger row and `finish_task_launch`, `failed` with the error's code first in the `Err` arm. Recovery cleans the container (the client gone, the container confirmed absent on the recorded socket and daemon `ID`) and decides nothing else; disposition follows the outcome alone: `launched` removes the record and keeps the checkout, branch, claim and port for the existing verdict paths; `failed` takes the failed-launch retirement, the only automatic one; no outcome is uncertain, keeps everything on every pass, and leaves the record, cleaned, as the Task's mark for the person, which quarantines nothing and which the reaper removes once the Task's claim has moved on. Part 3's retirement sentence now holds only for a record that says `failed`, in process as after a restart, so a dropped launch is uncertain, not failed. Tests: `a_successful_launch_recovered_after_a_crash_keeps_its_checkout_for_its_verdict` (round 4's input, then Approve merges), `a_crash_before_the_outcome_was_recorded_keeps_the_checkout_and_claim_and_marks_the_task`, `only_a_record_that_says_the_launch_failed_takes_the_failed_launch_retirement`. | `architecture-decision.md` A1 part 9, and the markers in parts 3 and 7; plan.md "Round 4 amendments" 2; T019, T050 |
+
+Round 4's other checks found nothing to change and the design keeps them: no adapter exit leaves an
+abandoned client without a shutdown owner; the created-and-never-started residue is described
+correctly against docker's `run`; T002's predicate holds either Claude runtime with any binary
+name; T003's mount comparison resolves spelling, links and containment, refusing a home mount
+follows the owner's decision, and leaving `~/.codex` and `~/.gemini` off the closed list is
+consistent with it; the recorded docker observation supports refusing both selectors; no locality
+or ACL overclaim remains; and no unlisted protected area was found.
+
+Round 4 ruled both findings a completion of A1's recovery architecture within the owner's session
+ownership. On the protected list: the record stays a file under `config_dir()` and not a SQLite
+schema; `UnconfirmedContainer` gains an outcome and a state inside an IPC payload this gate already
+lists; `attempt_launch`'s two arms gain a file write and no board write; and no rules-engine, seal
+or shell-hook file is touched.
