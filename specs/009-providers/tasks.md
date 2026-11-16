@@ -284,7 +284,7 @@ api.anthropic.com/v1/models with ANTHROPIC_API_KEY"; a press yields "Reached api
 N models listed, HH:MM" and `Connected` (live, `TERVIN_LIVE_PROVIDERS=1`); by default the same
 path is driven at a hand-written server.
 
-- [ ] T009 [REVIEW] [US2] Read one variable through the login shell. Tests first, in
+- [x] T009 [REVIEW] [US2] Read one variable through the login shell. Tests first, in
   `crates/tervin-core/src/binaries.rs`, with real `/bin/sh` and `HOME` at a temporary directory
   whose `.profile` exports a sentinel:
   `a_variable_exported_in_the_login_profile_is_read_through_the_login_shell`;
@@ -322,6 +322,13 @@ path is driven at a hand-written server.
   checks the deadline before it spawns and spawns nothing once it has passed.
   `Unset` requires the shell to have answered; `Err` is the reason it did not. Nothing is cached:
   the value is read at the moment of use. `search_path_from` is not changed.
+  - Built 2026-11-16 with real `/bin/sh`, `/bin/zsh` (5.9) and `/bin/bash` (3.2.57). fish and
+    nushell are not installed on this machine, so their halves returned early naming them:
+    neither probe has been run, and both stay unverified. `usable_key` is public so the
+    host's check of a value in Tervin's own environment is the same function. A runner whose
+    child has exited when the deadline arrives returns what was read by then, so a grandchild
+    holding the pipe neither extends the deadline nor discards the shell's answer. `LoginVar`
+    derives nothing, because `Set` holds a key.
 - [ ] T010 [REVIEW] [US2] The one provider request, and its place in the allowlist. One commit,
   bound by `every_outbound_network_call_site_is_named_and_justified` and
   `the_security_document_enumerates_exactly_the_call_sites_this_test_declares`. Tests first, in
