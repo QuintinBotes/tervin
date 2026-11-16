@@ -11,29 +11,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import type * as api from "../../lib/api";
-import { useWorkspace, type ThreadView } from "../../lib/store";
+import { useWorkspace } from "../../lib/store";
+import { event, thread } from "./fleet.fixture";
 import { useFleet } from "./useFleet";
-
-function event(type: string, ts: string): api.TervinEvent {
-  return { id: `${type}-${ts}`, ts, summary: type, payload: { type } } as unknown as api.TervinEvent;
-}
-
-function thread(over: Partial<ThreadView> = {}): ThreadView {
-  return {
-    id: "thr_one",
-    profileId: "p1",
-    runtimeId: "claude-code",
-    title: "fix the flaky auth test",
-    state: "executing",
-    events: [],
-    capabilities: null,
-    permissions: null,
-    paneId: null,
-    info: null,
-    ...over,
-  };
-}
 
 beforeEach(() => {
   useWorkspace.setState({ surface: "terminal", threads: {}, activeThreadId: null });

@@ -1,0 +1,115 @@
+/**
+ * Builders for the agent graph's tests (spec 010 T009): the real shapes the window holds, so
+ * every test of the graph starts from what crosses IPC rather than from a shape of its own.
+ *
+ * `ThreadView` is the store's; the rest are `api.ts`'s. Each builder fills the fields a test
+ * does not care about with a value that is valid and says nothing, and takes the ones it does.
+ */
+
+import type * as api from "../../lib/api";
+import type { ThreadView } from "../../lib/store";
+
+/** The moment every fixture is stamped at unless a test says otherwise. */
+const AT = "2026-01-01T00:00:00Z";
+
+export function event(
+  type: string,
+  ts: string = AT,
+  payload: Record<string, unknown> = {},
+): api.TervinEvent {
+  return {
+    id: `${type}-${ts}`,
+    thread_id: null,
+    ts,
+    agent: { runtime_id: "claude-code", display_name: "Claude Code", tier: "native" },
+    project: null,
+    cwd: null,
+    summary: type,
+    raw: null,
+    links: [],
+    payload: { type, ...payload },
+  };
+}
+
+export function thread(over: Partial<ThreadView> = {}): ThreadView {
+  return {
+    id: "thr_one",
+    profileId: "p1",
+    runtimeId: "claude-code",
+    title: "fix the flaky auth test",
+    state: "executing",
+    events: [],
+    capabilities: null,
+    permissions: null,
+    paneId: null,
+    info: null,
+    ...over,
+  };
+}
+
+export function task(over: Partial<api.Task> = {}): api.Task {
+  return {
+    id: "task_one",
+    project_root: "/proj",
+    spec_id: null,
+    key: "T-14",
+    title: "fix the flaky auth test",
+    body: "",
+    status: "in_progress",
+    role_id: null,
+    execution_mode: "single_agent",
+    isolation: "worktree",
+    branch: null,
+    worktree: null,
+    port: null,
+    thread_id: null,
+    created_at: AT,
+    updated_at: AT,
+    archived_at: null,
+    ...over,
+  };
+}
+
+export function role(over: Partial<api.Role> = {}): api.Role {
+  return {
+    id: "role_coder",
+    project_root: "/proj",
+    name: "Coder",
+    colour: "",
+    glyph: "coder",
+    default_mode: "single_agent",
+    instructions: "",
+    handoff_rules: [],
+    subagent_policy: "",
+    created_at: AT,
+    updated_at: AT,
+    ...over,
+  };
+}
+
+export function sealedRun(over: Partial<api.SealedRun> = {}): api.SealedRun {
+  return {
+    id: "run_one",
+    parent_id: null,
+    actor: { kind: "agent", runtime_id: "claude-code" },
+    intent: "",
+    cwd: "/proj",
+    repo_root: "/proj",
+    worktree: null,
+    branch: null,
+    started_at: AT,
+    ended_at: AT,
+    exit_code: null,
+    outcome: "ok",
+    gate: "ungated",
+    thread_id: null,
+    block_id: null,
+    cost_json: null,
+    task_id: null,
+    spec_hash: null,
+    seq: 1,
+    prev_hash: "",
+    hash: "",
+    ...over,
+  };
+}

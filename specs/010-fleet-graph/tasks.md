@@ -65,7 +65,7 @@ Stage A builds on; an answer that differs reopens the task named beside it.
 
 ## Phase 1: Setup
 
-- [ ] T009 (placement) Create `ui/src/surfaces/graph/fleet.fixture.ts`: builders `thread(overrides)`, `event(type, payload, ts)`, `task(overrides)`, `role(overrides)` and `sealedRun(overrides)` returning the real `ThreadView`, `api.TervinEvent`, `api.Task`, `api.Role` and `api.SealedRun` shapes, moved from the local helpers at the top of `usefleet.test.ts` so that file and the new ones share one. No behaviour; `usefleet.test.ts` stays green.
+- [x] T009 (placement) Create `ui/src/surfaces/graph/fleet.fixture.ts`: builders `thread(overrides)`, `event(type, payload, ts)`, `task(overrides)`, `role(overrides)` and `sealedRun(overrides)` returning the real `ThreadView`, `api.TervinEvent`, `api.Task`, `api.Role` and `api.SealedRun` shapes, moved from the local helpers at the top of `usefleet.test.ts` so that file and the new ones share one. No behaviour; `usefleet.test.ts` stays green.
 - [x] T010 [P] Census before any test is renamed, moved or deleted: `grep -rn` every test name in `ui/src/surfaces/terminal/dock.dom.test.tsx`, `usefleet.test.ts`, `terminal.dom.test.tsx`, `ui/src/design/tervin/graph.dom.test.tsx`, `graph-layout.test.ts` and `timeline.dom.test.tsx`, and the paths `surfaces/terminal/Dock.tsx`, `dock.dom.test.tsx`, `useFleet.ts` and `usefleet.test.ts`, across `docs/`, `CLAUDE.md`, `README.md`, `specs/048-redesign-shadcn/seen.md` and `.warden/`. T069 moves two of those files and half of a third. Record each citation in this file under "Citations found" (add the heading). `ui/src/lib/docs.evidence.test.ts` and `ui/src/design/test-counts.test.ts` fail on a shipped document citing a test or a count that no longer exists.
 
 ---
