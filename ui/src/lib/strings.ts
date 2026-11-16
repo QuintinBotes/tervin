@@ -2347,6 +2347,15 @@ export const STRINGS = {
   "graph.inspector.role.none": "No role recorded",
   "graph.inspector.task": "Task",
   "graph.inspector.task.none": "No sealed Run names a Task",
+  "graph.inspector.unreported": "not reported by this runtime",
+  "graph.inspector.finish": "Finish reason",
+  "graph.inspector.finish.running": "still running",
+  "graph.inspector.ledger": "Ledger",
+  "graph.inspector.ledger.pending": "pending",
+  "graph.inspector.command": "Command",
+  "graph.inspector.result": "Result",
+  "graph.inspector.exit": "Exit code",
+  "graph.inspector.subagent": "Subagent",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

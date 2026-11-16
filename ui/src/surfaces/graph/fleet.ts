@@ -231,13 +231,44 @@ export interface InspectorRow {
   absent?: boolean;
 }
 
+/** A row whose value nothing reported: the sentence, in the muted ink. */
+function unreported(label: string): InspectorRow {
+  return { label, value: t("graph.inspector.unreported"), absent: true };
+}
+
 /**
- * What the inspector says about an agent node (spec 010 T022), from the Thread and the node
- * `deriveFleet` drew for it and nothing else. Every absence is a sentence, never a blank.
- * T029 adds the rows a tool and a gate carry.
+ * What the inspector says about a node (spec 010 T022, T029), from its Thread, the node
+ * `deriveFleet` drew for it and the sealed Runs, and nothing else. Every absence is a
+ * sentence in the muted ink, never a blank. A gate's rows come with T025.
  */
-export function inspectorRows(thread: ThreadView, node: GraphNodeInput, clusters: GraphClusterInput[]): InspectorRow[] {
+export function inspectorRows(
+  thread: ThreadView,
+  node: GraphNodeInput,
+  clusters: GraphClusterInput[],
+  runs: api.SealedRun[],
+): InspectorRow[] {
+  if (node.kind === "tool") {
+    const request = thread.events.find(
+      (event) =>
+        event.payload.type === "tool.requested" &&
+        `${thread.id}:tool:${String(event.payload.tool_use_id)}` === node.id,
+    );
+    const command = request && text(request.payload, "input_summary");
+    return [
+      command ? { label: t("graph.inspector.command"), value: command } : unreported(t("graph.inspector.command")),
+      { label: t("graph.inspector.result"), value: node.caption },
+      // No event joins an exit status to a tool call; `is_error` is all either adapter says.
+      unreported(t("graph.inspector.exit")),
+    ];
+  }
+  if (node.id !== thread.id) {
+    // A subagent: what its runtime called it is all its own events say of it.
+    return [{ label: t("graph.inspector.subagent"), value: node.caption }];
+  }
   const task = clusters.find((cluster) => cluster.id === node.cluster)?.label;
+  const failure = [...thread.events].reverse().find((event) => event.payload.type === "thread.failed");
+  const reason = failure && text(failure.payload, "reason");
+  const sealed = runs.find((run) => run.thread_id === thread.id && run.hash !== "");
   return [
     { label: t("graph.inspector.runtime"), value: thread.runtimeId },
     { label: t("graph.inspector.state"), value: thread.state.replace(/_/g, " ") },
@@ -247,5 +278,15 @@ export function inspectorRows(thread: ThreadView, node: GraphNodeInput, clusters
     task
       ? { label: t("graph.inspector.task"), value: task }
       : { label: t("graph.inspector.task"), value: t("graph.inspector.task.none"), absent: true },
+    // Still running while in flight, the failure's own words when it failed, and otherwise
+    // nothing: no event carries a finish reason for a Thread that ended any other way.
+    inFlight(thread.state)
+      ? { label: t("graph.inspector.finish"), value: t("graph.inspector.finish.running") }
+      : reason
+        ? { label: t("graph.inspector.finish"), value: reason }
+        : unreported(t("graph.inspector.finish")),
+    sealed
+      ? { label: t("graph.inspector.ledger"), value: sealed.hash }
+      : { label: t("graph.inspector.ledger"), value: t("graph.inspector.ledger.pending"), absent: true },
   ];
 }

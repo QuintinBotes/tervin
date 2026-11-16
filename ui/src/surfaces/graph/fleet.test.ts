@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import { formatDuration } from "../../lib/time";
-import { deriveFleet, type FleetInput } from "./fleet";
+import { deriveFleet, inspectorRows, type FleetInput } from "./fleet";
 import { event, role, sealedRun, task, thread } from "./fleet.fixture";
 
 const NONE: FleetInput = { threads: [], tasks: [], roles: [], runs: [], view: "threads", cut: null };
@@ -44,6 +44,62 @@ function completed(id: string, isError: boolean, durationMs: number | null, ts =
     duration_ms: durationMs,
   });
 }
+
+describe("what the inspector says (spec 010 T029)", () => {
+  const rowsOf = (threads: FleetInput["threads"], id: string, runs: FleetInput["runs"] = []) => {
+    const fleet = deriveFleet({ ...NONE, view: "trace", threads, runs });
+    const node = fleet.nodes.find((n) => n.id === id)!;
+    const owner = threads.find((t) => t.id === node.thread)!;
+    return inspectorRows(owner, node, fleet.clusters, runs);
+  };
+  const value = (rows: ReturnType<typeof inspectorRows>, label: string) => rows.find((row) => row.label === label);
+
+  it("every_inspector_row_the_runtime_did_not_report_says_so_in_the_muted_ink", () => {
+    const threads = [thread({ state: "completed", events: [requested("t1", "cargo test"), completed("t1", false, 10)] })];
+    for (const id of ["thr_one", "thr_one:tool:t1"]) {
+      const rows = rowsOf(threads, id);
+      for (const row of rows) {
+        // An absence is a sentence and it is muted; a value is neither.
+        expect(row.value, `${id} ${row.label}`).not.toBe("");
+        if (/not reported|No |pending/.test(row.value)) expect(row.absent, `${id} ${row.label}`).toBe(true);
+      }
+    }
+    expect(value(rowsOf(threads, "thr_one:tool:t1"), "Exit code")).toEqual({
+      label: "Exit code",
+      value: "not reported by this runtime",
+      absent: true,
+    });
+    expect(value(rowsOf(threads, "thr_one:tool:t1"), "Command")?.value).toBe("cargo test");
+  });
+
+  it("finish_reason_is_still_running_then_the_failure_then_not_reported", () => {
+    expect(value(rowsOf([thread({ state: "executing" })], "thr_one"), "Finish reason")?.value).toBe("still running");
+    const failed = thread({
+      state: "failed",
+      events: [event("thread.failed", undefined, { reason: "the API refused the key" })],
+    });
+    expect(value(rowsOf([failed], "thr_one"), "Finish reason")).toEqual({
+      label: "Finish reason",
+      value: "the API refused the key",
+    });
+    // No event carries a finish reason for a Thread that ended any other way.
+    expect(value(rowsOf([thread({ state: "completed" })], "thr_one"), "Finish reason")).toEqual({
+      label: "Finish reason",
+      value: "not reported by this runtime",
+      absent: true,
+    });
+  });
+
+  it("the_ledger_row_is_the_hash_of_the_run_with_that_thread_id_or_pending", () => {
+    const runs = [sealedRun({ thread_id: "thr_one", hash: "9f2c4e1a" }), sealedRun({ id: "run_two", thread_id: "thr_other", hash: "dead" })];
+    expect(value(rowsOf([thread()], "thr_one", runs), "Ledger")).toEqual({ label: "Ledger", value: "9f2c4e1a" });
+    expect(value(rowsOf([thread({ id: "thr_two" })], "thr_two", runs), "Ledger")).toEqual({
+      label: "Ledger",
+      value: "pending",
+      absent: true,
+    });
+  });
+});
 
 describe("the Trace view's tool calls (spec 010 T024)", () => {
   const trace = (threads: FleetInput["threads"]) => deriveFleet({ ...NONE, view: "trace", threads });

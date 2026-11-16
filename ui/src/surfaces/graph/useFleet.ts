@@ -258,7 +258,10 @@ export function useFleet(fixedView?: FleetView) {
   const pickedThread = picked && rows.find((thread) => thread.id === picked.thread);
   const inspector =
     picked && pickedThread
-      ? { title: pickedThread.title, rows: inspectorRows(pickedThread, picked, derived.clusters) }
+      ? {
+          // A tool by what it ran, a subagent by what its runtime called it, an agent by its Thread.
+          title: picked.kind === "tool" ? picked.tag : picked.id === pickedThread.id ? pickedThread.title : picked.caption,
+          rows: inspectorRows(pickedThread, picked, derived.clusters, work.runs) }
       : null;
   const onNodeClick = useCallback(
     (id: string) => setFleetSelection(selected === id ? null : id),
