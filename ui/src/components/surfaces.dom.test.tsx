@@ -2015,13 +2015,34 @@ describe("agent profiles in Settings", () => {
     expect(container.textContent).not.toContain("ANTHROPIC_API_KEY=sk");
   });
 
-  it("says the endpoint's address is written down and asks for a variable, not a key", () => {
+  it("says the endpoint's address is written down and asks for a variable, not a key", async () => {
     // The form used to say the opposite, truthfully: nothing was persisted, so both
     // fields had to be typed again after a restart. Now the address is written to
     // agents.toml and the key field collects the *name* of an environment variable,
     // so the copy has to make both of those explicit — a form that says "your key is
     // saved here" would be claiming a secret store Tervin deliberately does not have.
-    const { container } = agentsSection([keyed({ secrets_from_env: [] })]);
+    //
+    // Under Model providers' Local row since spec 009 T018, with the endpoints.
+    vi.spyOn(api, "providersStatus").mockResolvedValue({
+      rows: [
+        {
+          provider: "local",
+          name: "Local",
+          runtimes: [],
+          variable: null,
+          cli: null,
+          tests: [],
+          endpoints: [],
+        },
+      ],
+      own_configuration: [],
+      discovered_at: null,
+    });
+    useWorkspace.setState({ agents: overview([keyed({ secrets_from_env: [] })]) });
+    const view = render(<SettingsSurface />);
+    fireEvent.click(view.getByTestId("settings-nav-providers"));
+    await view.findByTestId("provider-row-local");
+    const { container } = view;
 
     expect(container.textContent).toContain("written to agents.toml");
     expect(container.textContent).toContain("survives a restart");
