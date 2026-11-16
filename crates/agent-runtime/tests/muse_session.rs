@@ -85,6 +85,14 @@ def answer(m, p):
 def count(method):
     return sum(1 for r in received if r.get("method") == method)
 
+accepted = []
+
+def settlement(p):
+    return {"jsonrpc": "2.0", "method": "userInput/settled", "params": {
+        "sessionId": p["sessionId"], "userInputId": p["userInputId"], "outcome": "answered",
+        "answers": p["answers"], "decidedByCommandId": p["commandId"], "clarification": None,
+        "decidedAt": None, "reason": None, "sourceRange": "r", "viewCursor": "v8"}}
+
 def run_steps():
     for step in STEPS:
         if "send" in step:
@@ -102,20 +110,27 @@ for line in sys.stdin:
     log({"recv": msg})
     m = msg.get("method")
     if m is not None and "id" in msg:
-        override = next((o for o in OVERRIDES if o["on"] == m and not o.get("used")), None)
+        # An override answers the first call of its method, or the `nth` when it names one.
+        nth = count(m) + 1
+        override = next((o for o in OVERRIDES if o["on"] == m and not o.get("used")
+                         and o.get("nth", nth) == nth), None)
         if override is not None:
             override["used"] = True
             body = {"error": override["error"]} if "error" in override else {"result": override["result"]}
-            send(dict({"jsonrpc": "2.0", "id": msg["id"]}, **body))
+            reply = dict({"jsonrpc": "2.0", "id": msg["id"]}, **body)
         else:
-            send({"jsonrpc": "2.0", "id": msg["id"], "result": answer(m, msg.get("params") or {})})
-        # Muse settling a prompt with the answer it was sent.
-        if m == "userInput/answer" and os.environ.get("PEER_SETTLE") and override is None:
-            p = msg["params"]
-            send({"jsonrpc": "2.0", "method": "userInput/settled", "params": {
-                "sessionId": p["sessionId"], "userInputId": p["userInputId"], "outcome": "answered",
-                "answers": p["answers"], "decidedByCommandId": p["commandId"], "clarification": None,
-                "decidedAt": None, "reason": None, "sourceRange": "r", "viewCursor": "v8"}})
+            reply = {"jsonrpc": "2.0", "id": msg["id"], "result": answer(m, msg.get("params") or {})}
+        if m == "userInput/answer" and override is None:
+            accepted.append(msg["params"])
+        # Muse settling a prompt with the first answer it accepted, once the PEER_SETTLE-th
+        # answer has arrived. A later answer crossed the settlement, which goes out first.
+        settle = (m == "userInput/answer" and accepted
+                  and nth == int(os.environ.get("PEER_SETTLE", "0")))
+        if settle and nth > 1:
+            send(settlement(accepted[0]))
+        send(reply)
+        if settle and nth == 1:
+            send(settlement(accepted[0]))
         # Muse's own record of who decided, after a decision it accepted.
         if m == "approval/decide" and os.environ.get("PEER_RESOLVE") and override is None:
             p = msg["params"]
@@ -1358,6 +1373,60 @@ async fn an_answer_is_sent_as_user_input_answer_and_recorded_as_question_answere
             .unwrap()
             .get_version_num(),
         7
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_second_press_before_the_settlement_leaves_the_first_answer_credited_to_the_person() {
+    // Code review round 1, P2 3: two presses before Muse settles. Muse takes the first,
+    // settles with its command id, and refuses the second with -32056.
+    let second_refused = json!([{"on": "userInput/answer", "nth": 2,
+        "error": {"code": -32056, "message": "userInputAlreadySettled"}}]);
+    let (peer, mut config) = Peer::new(json!([question("u-1", branch())]), second_refused);
+    config.env.push(("PEER_SETTLE".into(), "2".into()));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    session
+        .session
+        .answer_question("u-1/q-1", vec!["dev".into()])
+        .await
+        .unwrap();
+    let second = session
+        .session
+        .answer_question("u-1/q-1", vec!["main".into()])
+        .await
+        .unwrap_err();
+    let events = events_until(&mut session, |e| {
+        matches!(
+            e.payload,
+            EventPayload::QuestionAnswered { .. } | EventPayload::QuestionClosed { .. }
+        )
+    })
+    .await;
+    assert!(
+        matches!(
+            closed_or_answered(&events)[..],
+            [EventPayload::QuestionAnswered { question_id, answers }]
+                if question_id == "u-1/q-1" && answers == &["dev"]
+        ),
+        "the answer Muse took is the person's: {:?}",
+        events.last().unwrap().summary
+    );
+    assert!(
+        second
+            .to_string()
+            .contains("This question was already answered; Muse did not take this answer."),
+        "{second}"
+    );
+    let sent = peer.calls("userInput/answer");
+    assert_eq!(sent.len(), 2);
+    assert_ne!(
+        sent[0]["params"]["commandId"],
+        sent[1]["params"]["commandId"]
     );
     session.session.shutdown_and_wait().await.unwrap();
 }

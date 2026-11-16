@@ -620,8 +620,9 @@ struct Prompt {
     /// The person's choices so far, by question id. MSP answers a prompt whole.
     answers: HashMap<String, Vec<String>>,
     engaged: bool,
-    /// The `commandId` of Tervin's own `userInput/answer`, once sent.
-    command: Option<String>,
+    /// The `commandId` of every `userInput/answer` Tervin sent for it, so a second press
+    /// cannot hide the first when Muse takes the first.
+    commands: Vec<String>,
     /// How Muse settled it, once Tervin has seen the settlement.
     settled: Option<String>,
 }
@@ -638,6 +639,8 @@ fn too_late(outcome: &str) -> String {
             "This question timed out before it was answered; Muse did not receive your answer."
                 .into()
         }
+        // By an earlier press or by another client; either way not by this one.
+        "answered" => "This question was already answered; Muse did not take this answer.".into(),
         other => format!(
             "This question was {} before it was answered; Muse did not receive your answer.",
             if other == "cancelled" {
@@ -944,7 +947,8 @@ fn settle(shared: &Shared, params: &Value, message: &Value) {
         // A settlement for a prompt this session never saw is accepted, as the schema asks.
         let prompt = prompts.entry(prompt_id.to_string()).or_default();
         prompt.settled = Some(outcome.clone());
-        let ours = outcome == "answered" && by.is_some() && by == prompt.command.as_deref();
+        let ours =
+            outcome == "answered" && by.is_some_and(|by| prompt.commands.iter().any(|c| c == by));
         if prompt.questions.is_empty() {
             prompt
                 .questions
@@ -1525,7 +1529,8 @@ impl AgentSession for MuseSession {
                 .collect();
             all.map(|all| {
                 let command = uuid7();
-                prompt.command = Some(command.clone());
+                // Kept rather than refused in flight: smaller, and a failed press can be retried.
+                prompt.commands.push(command.clone());
                 (command, all)
             })
         };
