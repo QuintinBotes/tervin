@@ -2327,6 +2327,14 @@ export const STRINGS = {
   /* ------------------------------------------------------------------ the agent graph */
 
   "graph.preview.open": "Open the graph",
+  "graph.view.label": "Graph view",
+  "graph.view.trace": "Trace",
+  "graph.view.trace.tip": "One column per Thread, in the order things happened in it",
+  "graph.view.threads": "Threads",
+  "graph.view.threads.tip": "One circle per Thread, boxed by the Task it was launched from",
+  "graph.view.roles": "Roles",
+  "graph.view.roles.tip": "One circle per Thread, named by the role it was launched as",
+  "graph.reset": "Reset view",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

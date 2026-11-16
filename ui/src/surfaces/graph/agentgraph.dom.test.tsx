@@ -27,6 +27,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import type * as api from "../../lib/api";
 import { useWorkspace, type ThreadView } from "../../lib/store";
+import { t } from "../../lib/strings";
 import { GraphSurface } from "./GraphSurface";
 
 function event(type: string, ts: string): api.TervinEvent {
@@ -117,120 +118,86 @@ describe("what the dock animates, and what it only says", () => {
   });
 });
 
-describe("the two controls that are one fact", () => {
-  it("moves_auto_follow_and_the_tracks_live_together_because_they_are_one_boolean", () => {
+/**
+ * The Agents view's head (spec 010 T018): the view switch, the live dot and Reset, built from
+ * the stock components, where the dock had a heading, a Live pill and a ruled band holding
+ * the switch, Auto-follow and Reset view. The surface's `PageHeader` names it, and a surface
+ * is left from the sidebar, so neither the heading nor the dock's Close comes with it.
+ *
+ * Deleted with the band, because what they held is gone rather than moved:
+ * `moves_auto_follow_and_the_tracks_live_together_because_they_are_one_boolean` (no
+ * Auto-follow; the track's Live is the one control),
+ * `draws_the_head_the_control_band_and_the_canvas_in_that_order_above_the_track`,
+ * `hands_the_docks_own_controls_into_the_band_rather_than_drawing_a_row_of_its_own`,
+ * `puts_reset_view_in_the_band_beside_them_rather_than_beside_the_panels_name` and
+ * `orders_the_band_as_the_switch_then_the_word_then_the_switch_the_word_names`.
+ */
+describe("the Agents view's head", () => {
+  it("the_head_offers_trace_threads_and_roles_with_a_tip_each_and_trace_is_where_it_opens", () => {
     useWorkspace.setState({ threads: { thr_one: thread() } });
     const view = render(<GraphSurface />);
-
-    const follow = view.getByRole("switch", { name: "Auto-follow" });
-    expect(follow.getAttribute("aria-checked")).toBe("true");
-    // The Live pill is a word beside its colour, which is the design's first rule.
-    expect(view.container.textContent).toContain("Live");
-
-    fireEvent.click(follow);
-    expect(follow.getAttribute("aria-checked")).toBe("false");
-    // A playhead parked in the past over a graph that kept moving would be two views of
-    // two different moments side by side, so the pill goes with the switch.
-    expect(view.container.textContent).not.toContain("Live");
+    const options = [...view.getByTestId("dock-view").querySelectorAll<HTMLElement>("button")];
+    expect(options.map((option) => option.textContent)).toEqual(["Trace", "Threads", "Roles"]);
+    expect(options.map((option) => option.getAttribute("title"))).toEqual([
+      t("graph.view.trace.tip"),
+      t("graph.view.threads.tip"),
+      t("graph.view.roles.tip"),
+    ]);
+    expect(options[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(view.container.querySelector('[data-slot="graph-canvas"]')!.getAttribute("aria-label")).toBe(
+      "1 Threads, 0 recorded handoffs",
+    );
   });
 
   it("offers_threads_and_roles_as_one_choice_with_the_names_a_reader_sees", () => {
     const view = render(<GraphSurface />);
-    const options = [
-      ...view.getByTestId("dock-view").querySelectorAll<HTMLElement>("button"),
-    ];
-    expect(options.map((option) => option.textContent)).toEqual(["Threads", "Roles"]);
-    expect(options[0]!.getAttribute("aria-pressed")).toBe("true");
-
+    const options = [...view.getByTestId("dock-view").querySelectorAll<HTMLElement>("button")];
+    fireEvent.click(options[2]!);
+    expect(options.map((option) => option.getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
     fireEvent.click(options[1]!);
-    expect(options[1]!.getAttribute("aria-pressed")).toBe("true");
-    expect(options[0]!.getAttribute("aria-pressed")).toBe("false");
+    expect(options.map((option) => option.getAttribute("aria-pressed"))).toEqual(["false", "true", "false"]);
+  });
+
+  it("the_agents_view_has_no_orchestration_heading_no_auto_follow_no_control_band_and_no_close", () => {
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    const view = render(<GraphSurface />);
+    expect(view.container.textContent).not.toContain("Orchestration graph");
+    expect(view.queryByRole("switch")).toBeNull();
+    expect(view.container.querySelector('[data-slot="graph-controls"]')).toBeNull();
+    expect(view.queryByRole("button", { name: /close|hide/i })).toBeNull();
+    // The head holds the switch, the live dot while there is one, and Reset.
+    const head = view.container.querySelector('[data-slot="graph-head"]')!;
+    expect(head.contains(view.getByTestId("dock-view"))).toBe(true);
+    expect(head.contains(view.getByRole("button", { name: "Reset view" }))).toBe(true);
+  });
+
+  it("the_live_dot_is_drawn_only_while_a_thread_is_in_flight_and_the_playhead_is_live", () => {
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          state: "executing",
+          events: [event("thread.started", "2026-01-01T00:00:00Z"), event("user.prompted", "2026-01-01T00:05:00Z")],
+        }),
+      },
+    });
+    const view = render(<GraphSurface />);
+    const head = () => view.container.querySelector('[data-slot="graph-head"]')!;
+    expect(head().querySelector('[data-slot="live-pill"] [data-live]')).not.toBeNull();
+    expect(head().textContent).toContain("Live");
+
+    // Off the present: the fleet is still running and the picture is of a moment past.
+    fireEvent.keyDown(view.getByRole("slider", { name: "Playhead" }), { key: "ArrowLeft" });
+    expect(head().querySelector('[data-slot="live-pill"]')).toBeNull();
+    cleanup();
+
+    // On the present with nothing in flight: nothing to say is happening.
+    useWorkspace.setState({ threads: { thr_one: thread({ state: "completed" }) } });
+    const done = render(<GraphSurface />);
+    expect(done.container.querySelector('[data-slot="graph-head"] [data-slot="live-pill"]')).toBeNull();
   });
 });
 
-/**
- * The arrangement finding 18 rebuilt, which nothing held until now.
- *
- * `Tervin.dc.html:309-333` draws this aside as four boxes stacked down it: a 44px head with
- * the panel's name and its Live pill, a 36px ruled control band, the canvas, and the track
- * ruled off below. Three of the four are inside `design/tervin/Graph.tsx`, and
- * `design/tervin/graph.dom.test.tsx` holds the component's half. **This is the dock's half, and it is a different
- * claim**: that the real controls go *into* that band rather than into a row of the dock's
- * own above the picture, and that the two boxes below the canvas carry the inset and the
- * rule the design gives them. The glow agent that rebuilt `Dock.tsx` said plainly that
- * nothing below the band was held by a test; these are those claims.
- *
- * **Arrangement rather than geometry.** The 44 and the 36 are utilities in the components'
- * class strings; jsdom performs no layout and resolves no
- * `var()`, so what a rendered dock can honestly answer is which box is where, what is inside
- * it, and which declarations the dock itself wrote inline.
- */
-describe("the four boxes down the aside", () => {
-  it("draws_the_head_the_control_band_and_the_canvas_in_that_order_above_the_track", () => {
-    // The order is the whole of finding 18. A control row above the panel, which is what
-    // this drew before, is a row with no height, no rule and no ground standing on a
-    // picture that has all three — and it puts a second rule where the design has one.
-    const view = render(<GraphSurface />);
-    const panel = view.container.querySelector('[data-slot="graph-panel"]')!;
-    expect([...panel.children].map((box) => box.getAttribute("data-slot") ?? "canvas")).toEqual([
-      "graph-head",
-      "graph-controls",
-      "canvas",
-    ]);
-
-    // And the dock's own three: the panel, the sentence where the design draws edges, and
-    // the track's box. Nothing of the dock's stands above the panel.
-    const dock = view.getByTestId("graph-body");
-    expect([...dock.children].map((box) => box.getAttribute("data-testid"))).toEqual([
-      null,
-      "dock-no-edges",
-      null,
-    ]);
-    expect(dock.children[0]).toBe(panel);
-    expect(dock.children[2]!.querySelector('[data-slot="timeline"]')).toBeTruthy();
-  });
-
-  it("hands_the_docks_own_controls_into_the_band_rather_than_drawing_a_row_of_its_own", () => {
-    // The switch and Auto-follow are the *dock's* controls and the design still puts them
-    // inside the picture's band, because the band is where what-you-can-do-to-the-picture
-    // lives. Asserted by containment rather than by presence: both were on screen before
-    // this change too, in a row that had none of the band's properties.
-    const view = render(<GraphSurface />);
-    const band = view.container.querySelector('[data-slot="graph-controls"]')!;
-    expect(band.contains(view.getByTestId("dock-view"))).toBe(true);
-    expect(band.contains(view.getByRole("switch", { name: "Auto-follow" }))).toBe(true);
-
-    // The head keeps the panel's name and its state and carries no control at all, which is
-    // the other half of the same sentence: a control in the head is a control in a band
-    // that is not about the picture.
-    const head = view.container.querySelector('[data-slot="graph-head"]')!;
-    expect(head.querySelectorAll("button, [role='tab'], [role='switch']")).toHaveLength(0);
-    expect(head.textContent).toContain("Orchestration graph");
-  });
-
-  it("puts_reset_view_in_the_band_beside_them_rather_than_beside_the_panels_name", () => {
-    const view = render(<GraphSurface />);
-    const reset = view.getByRole("button", { name: "Reset view" });
-    expect(view.container.querySelector('[data-slot="graph-controls"]')!.contains(reset)).toBe(true);
-    expect(view.container.querySelector('[data-slot="graph-head"]')!.contains(reset)).toBe(false);
-  });
-
-  it("orders_the_band_as_the_switch_then_the_word_then_the_switch_the_word_names", () => {
-    // `Tervin.dc.html:314-317`. The word came second here, which put a control before the
-    // label that says what it does; a reader tabbing through met a switch with no name
-    // ahead of it. Reset view is pushed right and is last whatever else is in the band.
-    const view = render(<GraphSurface />);
-    const band = view.container.querySelector('[data-slot="graph-controls"]')!;
-    const order = [
-      ...band.querySelectorAll(
-        "[data-testid='dock-view'], span.text-xs, [role='switch'], [data-slot='graph-reset']",
-      ),
-    ];
-    expect(
-      order.map((el) => el.getAttribute("data-testid") ?? el.getAttribute("role") ?? el.getAttribute("data-slot") ?? el.textContent),
-    ).toEqual(["dock-view", "Auto-follow", "switch", "graph-reset"]);
-  });
-
+describe("the boxes down the view", () => {
   it("insets_the_edges_sentence_itself_because_the_bands_above_it_run_edge_to_edge", () => {
     // The head and the band are ruled edge to edge, so a container inset would have inset
     // them too. Everything that is not a band therefore carries its own, and this sentence
@@ -244,7 +211,7 @@ describe("the four boxes down the aside", () => {
     // The last of the four boxes. The rule is what makes the track a section rather than
     // the bottom of the canvas.
     const view = render(<GraphSurface />);
-    const track = view.getByTestId("graph-body").children[2]!;
+    const track = view.getByTestId("graph-body").lastElementChild!;
     expect(track.className).toContain("border-t");
     expect(track.className).toContain("px-3");
   });

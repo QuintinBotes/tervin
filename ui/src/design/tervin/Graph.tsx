@@ -24,11 +24,9 @@
  * position something a reader can navigate by.
  */
 
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent } from "react";
 
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { LivePill } from "./LivePill";
 import {
   layoutGraph,
   type GraphClusterInput,
@@ -42,36 +40,15 @@ export interface GraphProps {
   nodes: GraphNodeInput[];
   edges: GraphEdgeInput[];
   clusters: GraphClusterInput[];
-  /** Whether the panel is subscribed to the event stream. */
-  live: boolean;
-  /**
-   * Whether anything on the graph is actually running, which is a different question from
-   * `live` and is the one the pill's pulse answers.
-   *
-   * A panel subscribed to a stream that nothing is on is still live, and the picture under
-   * it can read "No agents running". A loop over that is ambient motion, which
-   * `docs/DESIGN.md` refuses; the caller answers this because only the caller knows what
-   * the fleet is doing.
-   */
-  activity: boolean;
   /** Absent on the preview, whose nodes are a picture rather than controls. */
   onNodeClick?: (id: string) => void;
-  onResetView?: () => void;
   /**
-   * What the panel that holds this graph puts in the band under its head: the controls that
-   * are the dock's rather than the picture's, the view switch and Auto-follow, with Reset
-   * view pushed right.
+   * The Terminal's preview (spec 010 T070): the canvas is one image rather than a group of
+   * buttons, because its one control is the way to the Graph surface.
    *
-   * The band is drawn here and not by the caller because it sits inside this component's own
-   * box: a ruled row above a panel whose head is already ruled is two rules, and a caller
-   * cannot put a row between this component's two children. Optional, and the band is drawn
-   * either way, because Reset view lives in it.
-   */
-  controls?: ReactNode;
-  /**
-   * The Terminal's preview (spec 010 T070): no head and no band, and the canvas is one image
-   * rather than a group of buttons, because its one control is the way to the Graph surface
-   * and a node there would be a second, smaller copy of that surface's inspector.
+   * The head, its Live pill and the ruled band of controls were drawn here until spec 010
+   * T018 moved the head to the Agents view (`surfaces/graph/AgentGraph.tsx`): the picture
+   * draws nodes and edges, and what a person does to it is the view's.
    */
   preview?: boolean;
 }
@@ -100,37 +77,13 @@ export function Graph({
   nodes,
   edges,
   clusters,
-  live,
-  activity,
   onNodeClick,
-  onResetView,
-  controls,
   preview = false,
 }: GraphProps) {
   const laid = layoutGraph({ view, nodes, edges, clusters });
 
   return (
     <div data-slot="graph-panel" className="tv flex h-full min-h-0 flex-col">
-      {!preview && (
-        <>
-          <div data-slot="graph-head" className="flex h-11 flex-none items-center gap-3 border-b pr-4 pl-3.5">
-            <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
-              Orchestration graph
-            </span>
-            {/* The word says the panel is on the present; `activity` is what says the fleet is
-                doing something, and without it the dot pulsed over "No agents running". */}
-            {live ? <LivePill label="Live" active={activity} /> : null}
-          </div>
-          <div data-slot="graph-controls" className="flex h-9 flex-none items-center gap-3 border-b px-3">
-            {controls}
-            <span data-slot="graph-reset" className="ml-auto flex-none">
-              <Button variant="ghost" size="xs" onClick={onResetView}>
-                Reset view
-              </Button>
-            </span>
-          </div>
-        </>
-      )}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {laid.nodes.length === 0 ? (
           // The design's own words. Not an empty-state component: this is a panel inside a
@@ -152,7 +105,7 @@ export function Graph({
             // its own name and lets the nodes be the buttons they are.
             role={preview ? "img" : "group"}
             aria-label={`${laid.nodes.length} ${
-              view === "threads" ? "Threads" : "roles"
+              view === "roles" ? "roles" : "Threads"
             }, ${laid.edges.length} recorded handoffs`}
           >
             <defs>

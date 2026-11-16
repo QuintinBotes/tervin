@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
 import { inFlight } from "../../lib/threadstate";
 import { formatElapsed } from "../../lib/time";
 import type { GraphView } from "../../design/tervin/graph-layout";
@@ -86,13 +87,12 @@ export function useFleet() {
   const setActiveThread = useWorkspace((s) => s.setActiveThread);
   const setSurface = useWorkspace((s) => s.setSurface);
 
-  const [view, setView] = useState<GraphView>("threads");
+  // Trace is where the view opens (spec 010 T018): the order things happened is the first
+  // question a person brings to a picture of agents.
+  const [view, setView] = useState<GraphView>("trace");
   /**
-   * Whether the playhead follows the present.
-   *
-   * Two controls and one fact: Auto-follow above the graph and Live on the track are the
-   * same boolean, because a playhead parked in the past over a graph that kept moving is
-   * two views of two different moments side by side.
+   * Whether the playhead follows the present. One control: Live on the track. Auto-follow
+   * above the graph was the same boolean twice and left with the dock's band (T018).
    */
   const [live, setLive] = useState(true);
   const [position, setPosition] = useState(1);
@@ -235,11 +235,13 @@ export function useFleet() {
 
   return {
     view,
-    onView: (id: string) => setView(id === "roles" ? "roles" : "threads"),
-    viewOptions: [
-      { id: "threads", label: "Threads" },
-      { id: "roles", label: "Roles" },
-    ],
+    onView: (id: string) => setView(id === "roles" || id === "threads" ? id : "trace"),
+    viewLabel: t("graph.view.label"),
+    viewOptions: (["trace", "threads", "roles"] as const).map((id) => ({
+      id,
+      label: t(`graph.view.${id}`),
+      tip: t(`graph.view.${id}.tip`),
+    })),
     nodes: fleet.nodes,
     onNodeClick,
     /** Empty until a runtime reports an edge. The sentence beside the graph is why. */
@@ -261,9 +263,7 @@ export function useFleet() {
      */
     activity: rows.some((thread) => inFlight(thread.state)),
     onLive: () => setLive(true),
-    autoFollow: live,
-    onAutoFollow: setLive,
-    autoFollowLabel: "Auto-follow",
+    resetLabel: t("graph.reset"),
     onResetView: () => {
       setView("threads");
       setPosition(1);

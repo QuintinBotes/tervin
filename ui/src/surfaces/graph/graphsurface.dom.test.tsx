@@ -122,11 +122,16 @@ describe("what the Graph surface draws", () => {
     const view = render(<GraphSurface />);
 
     expect(view.getByRole("heading", { level: 1 }).textContent).toBe("Graph");
-    // The graph, then the sentence where its edges would be, then the track, in one box that
-    // fills the surface: no width is written on it, where the preview's column is 360px.
+    // The view's head, the graph, the sentence where its edges would be, then the track, in
+    // one box that fills the surface: no width is written on it, where the preview's is 360px.
     const body = view.getByTestId("graph-body");
-    expect(body.children[0]!.getAttribute("data-slot")).toBe("graph-panel");
-    expect(body.children[2]!.querySelector('[data-slot="timeline"]')).toBeTruthy();
+    expect([...body.children].map((box) => box.getAttribute("data-slot") ?? box.getAttribute("data-testid"))).toEqual([
+      "graph-head",
+      "graph-panel",
+      "dock-no-edges",
+      "dock-track",
+    ]);
+    expect(body.lastElementChild!.querySelector('[data-slot="timeline"]')).toBeTruthy();
     expect(body.querySelectorAll('[data-slot="graph-node"]')).toHaveLength(1);
     for (const box of [view.getByTestId("graph-surface"), body]) {
       expect(box.style.width).toBe("");
@@ -145,20 +150,25 @@ describe("what the Graph surface draws", () => {
 
   it("leaving_the_graph_surface_and_returning_keeps_the_view_and_opens_live", async () => {
     const view = await mountApp();
+    const events = [
+      { id: "e1", ts: "2026-01-01T00:00:00Z", summary: "", payload: { type: "thread.started" } },
+      { id: "e2", ts: "2026-01-01T00:05:00Z", summary: "", payload: { type: "thread.completed" } },
+    ] as unknown as api.TervinEvent[];
+    act(() => useWorkspace.setState({ threads: { thr_one: thread({ state: "completed", events }) } }));
     act(() => useWorkspace.getState().showGraph("agents"));
     await waitFor(() => expect(view.getByTestId("graph-surface")).toBeTruthy());
-    const head = () => view.container.querySelector('[data-slot="graph-head"]')!;
-    expect(head().textContent).toContain("Live");
+    const track = () => view.container.querySelector('[data-slot="timeline-panel"]')!;
+    expect(track().textContent).toContain("Live");
 
     // Off the present, and then away and back.
-    act(() => fireEvent.click(view.getByRole("switch", { name: "Auto-follow" })));
-    expect(head().textContent).not.toContain("Live");
+    act(() => fireEvent.keyDown(view.getByRole("slider", { name: "Playhead" }), { key: "ArrowLeft" }));
+    expect(track().textContent).not.toContain("Live");
     act(() => useWorkspace.getState().setSurface("board"));
     expect(view.queryByTestId("graph-surface")).toBeNull();
     act(() => useWorkspace.getState().setSurface("graph"));
     await waitFor(() => expect(view.getByTestId("graph-surface")).toBeTruthy());
 
     expect(useWorkspace.getState().graphView).toBe("agents");
-    expect(head().textContent).toContain("Live");
+    expect(track().textContent).toContain("Live");
   });
 });

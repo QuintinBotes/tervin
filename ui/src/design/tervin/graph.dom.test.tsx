@@ -41,12 +41,7 @@ function graph(props: Partial<Parameters<typeof Graph>[0]> = {}) {
       nodes={NODES}
       edges={EDGES}
       clusters={CLUSTERS}
-      live={false}
-      // The fixture's first node is running, so the default answer to "is the fleet doing
-      // anything" is yes. The pill's own scenario below hands both answers in.
-      activity={true}
       onNodeClick={() => {}}
-      onResetView={() => {}}
       {...props}
     />,
   );
@@ -176,69 +171,13 @@ describe("the graph", () => {
     expect(onNodeClick).toHaveBeenCalledWith("t1");
   });
 
-  it("draws_the_live_pill_only_while_the_panel_is_subscribed", () => {
-    // One pill, drawn as a word with a dot: "Live" is the statement and the dot only pulses
-    // while the fleet is doing something.
-    const still = graph({ live: false });
-    expect(still.container.querySelector('[data-slot="live-pill"]')).toBeNull();
-    cleanup();
-
-    const live = graph({ live: true });
-    const pill = live.container.querySelector('[data-slot="live-pill"]')!;
-    expect(pill.textContent).toBe("Live");
-    expect(pill.querySelector("[data-live]")).not.toBeNull();
-  });
-
-  it("pulses_the_live_pill_on_the_fleet_rather_than_on_the_subscription", () => {
-    // A panel subscribed to a stream nothing is on is still live, and the graph under it
-    // then reads "No agents running". The dot must not loop over that: an infinite
-    // animation on an idle element is what `docs/DESIGN.md` refuses, and it is what the
-    // first end-to-end run under the v3 shell reported from the real window.
-    const { container } = graph({ live: true, activity: false });
-    const pill = container.querySelector('[data-slot="live-pill"]')!;
-    expect(pill.textContent).toBe("Live");
-    expect(pill.querySelector("[data-live]")).toBeNull();
-  });
-
-  it("offers_reset_view_and_calls_back", () => {
-    const onResetView = vi.fn();
-    const { container } = graph({ onResetView });
-    const reset = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-      (el) => el.textContent === "Reset view",
-    )!;
-    fireEvent.click(reset);
-    expect(onResetView).toHaveBeenCalledTimes(1);
-  });
-
-  it("draws_the_panels_controls_in_a_band_of_their_own_under_the_head", () => {
-    // The panel has two ruled bands: a head with the name and the Live pill, and a control
-    // band under it holding what you can do to the picture, with Reset view pushed right.
-    // The band is drawn here rather than by the caller because it sits between this
-    // component's own two children: a ruled row above a head that is already ruled is two
-    // rules, and nothing outside can get between them.
-    const { container } = graph({ controls: <span data-testid="passed">Threads / Roles</span> });
-
-    const band = container.querySelector('[data-slot="graph-controls"]')!;
-    expect(band, "no control band").toBeTruthy();
-    expect(band.querySelector('[data-testid="passed"]'), "the caller's controls").toBeTruthy();
-
-    // Reset view lives in the band, not the head: the head is the panel's name and its
-    // state, the band is what you can do.
-    expect(
-      [...container.querySelectorAll<HTMLElement>('[data-slot="graph-head"] button')],
-      "the head no longer carries a control",
-    ).toHaveLength(0);
-    expect(band.querySelector('[data-slot="graph-reset"]')!.textContent).toBe("Reset view");
-    expect(band.className).toContain("border-b");
-  });
-
-  it("keeps_the_band_and_its_reset_where_no_caller_passed_any_controls", () => {
-    // One arrangement rather than two. The band holds Reset view whatever else is in it, so
-    // a graph with no dock around it is the same panel with one control in it, and a
-    // conditional band would move that control the moment a caller stopped passing a switch.
-    const { container } = graph();
-    expect(container.querySelector('[data-slot="graph-controls"] [data-slot="graph-reset"]')).toBeTruthy();
-  });
+  // The Live pill, Reset view and the band of controls left this component for the Agents
+  // view's head in spec 010 T018, and their claims with them: the pill's two
+  // (`draws_the_live_pill_only_while_the_panel_is_subscribed`,
+  // `pulses_the_live_pill_on_the_fleet_rather_than_on_the_subscription`) are
+  // `the_live_dot_is_drawn_only_while_a_thread_is_in_flight_and_the_playhead_is_live`, and
+  // Reset's and the band's three are `the_agents_view_has_no_orchestration_heading_no_auto_`
+  // `follow_no_control_band_and_no_close`, both in `surfaces/graph/agentgraph.dom.test.tsx`.
 
   it("says_what_a_node_is_doing_in_a_word_and_not_in_its_ring_alone", () => {
     // The running node rings in the primary colour and the waiting one is dashed, and both

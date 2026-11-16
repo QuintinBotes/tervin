@@ -43,8 +43,6 @@ function Preview() {
             nodes={fleet.nodes}
             edges={fleet.edges}
             clusters={fleet.clusters}
-            live
-            activity={fleet.activity}
           />
         )}
       </div>

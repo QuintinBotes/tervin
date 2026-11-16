@@ -137,10 +137,9 @@ describe("the timeline the graph is replayed against", () => {
     expect(result.current.live).toBe(true);
 
     act(() => result.current.onScrub(0.25));
-    // One boolean behind two controls: a playhead parked in the past over a graph that
-    // kept moving is two views of two different moments side by side.
+    // A playhead parked in the past over a graph that kept moving would be two views of two
+    // different moments side by side, so a scrub is what takes it off the present.
     expect(result.current.live).toBe(false);
-    expect(result.current.autoFollow).toBe(false);
 
     act(() => result.current.onLive());
     expect(result.current.live).toBe(true);
