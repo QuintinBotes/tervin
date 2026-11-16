@@ -1,0 +1,170 @@
+//! An ACP agent added in Settings, launched the way a Thread launches it.
+//!
+//! Drives the production halves a test can reach without a window: `add_acp_agent`, which is
+//! `agents_add_acp`'s body; `AppState::new`, which is what a restart is; `resolve_launch`,
+//! which `thread_start` and a handoff resolve a profile with; and `thread_launch_config`,
+//! which `launch_thread` assembles a launch with. The agent is a small Python ACP agent over
+//! real pipes that records the argv it was started with. What is not driven is
+//! `launch_thread` itself, which places a worktree and needs an `AppHandle`.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tervin_app::commands::{
+    add_acp_agent, resolve_launch, thread_launch_config, CommandError, ThreadStartRequest,
+};
+use tervin_app::state::AppState;
+use tervin_core::ThreadId;
+
+/// `AppState::new` and the profile save in Add read `HOME`, which is one value per process:
+/// tests take turns at whatever reads it.
+static HOME: Mutex<()> = Mutex::new(());
+
+const PYTHON: &str = "/usr/bin/python3";
+
+/// The thirty seconds the adapter's other real Python fixtures allow for interpreter startup
+/// on a loaded machine, not a product launch timeout.
+const LAUNCH: Duration = Duration::from_secs(30);
+
+/// Answers the handshake and writes the argv it was started with into its working directory
+/// once a session is asked for, which is after the adapter has spawned it.
+const ARGV_AGENT: &str = r#"
+import json, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request.get('method')
+    if method == 'initialize':
+        result = {'protocolVersion': 1, 'agentCapabilities': {}, 'authMethods': []}
+    elif method == 'session/new':
+        with open('argv.json', 'w') as record:
+            json.dump(sys.argv[1:], record)
+        result = {'sessionId': 'argv-fixture'}
+    else:
+        continue
+    print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}), flush=True)
+"#;
+
+/// A first run's file: one profile, and nothing added.
+const CLAUDE_ONLY: &str = r#"
+default_profile = "claude"
+
+[[profile]]
+id = "claude"
+name = "Claude Code"
+runtime_id = "claude-code"
+binary = "claude"
+"#;
+
+struct World {
+    home: tempfile::TempDir,
+    project: PathBuf,
+    script: PathBuf,
+    state: Arc<AppState>,
+}
+
+impl World {
+    /// The application started over `agents_toml`, with `SCRIPT` in it standing for the argv
+    /// agent's absolute path. `None` when there is no Python to run the agent with.
+    fn start(agents_toml: &str) -> Option<Self> {
+        if !Path::new(PYTHON).is_file() {
+            eprintln!("skipped: the ACP argv fixture needs {PYTHON}");
+            return None;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let script = project.join("argv_agent.py");
+        std::fs::write(&script, ARGV_AGENT).unwrap();
+        let state = {
+            let _turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
+            std::env::set_var("HOME", home.path());
+            let config = tervin_core::paths::config_dir();
+            std::fs::create_dir_all(&config).unwrap();
+            std::fs::write(
+                config.join("agents.toml"),
+                agents_toml.replace("SCRIPT", &script.display().to_string()),
+            )
+            .unwrap();
+            AppState::new().expect("could not build application state")
+        };
+        Some(Self {
+            home,
+            project,
+            script,
+            state,
+        })
+    }
+
+    /// Add, as Settings does it, with the argv agent's script first and `args` after it.
+    fn add(&self, name: &str, args: &[&str]) -> Result<String, CommandError> {
+        let mut argv = vec![self.script.display().to_string()];
+        argv.extend(args.iter().map(|a| a.to_string()));
+        let _turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
+        std::env::set_var("HOME", self.home.path());
+        add_acp_agent(&self.state, name, PYTHON, argv)
+    }
+
+    /// Start a Thread's agent from a profile, through the resolution and the assembly a
+    /// Thread uses, and read back the arguments it was started with.
+    async fn launch(&self, profile_id: &str) -> Result<Vec<String>, CommandError> {
+        let resolved = resolve_launch(&self.state, Some(profile_id))?;
+        let cwd = self.project.display().to_string();
+        let request = ThreadStartRequest {
+            profile_id: Some(profile_id.to_string()),
+            cwd: Some(cwd.clone()),
+            prompt: String::new(),
+            attachments: Vec::new(),
+            model: None,
+            effort: None,
+            permission_mode: None,
+            task_title: None,
+            resume_id: None,
+            share_worktree: false,
+        };
+        // No prompt, as a handoff starts one: the fixture answers nothing past the handshake.
+        let config = thread_launch_config(
+            &resolved.profile,
+            &request,
+            ThreadId::new(),
+            cwd.clone(),
+            &cwd,
+            None,
+            Vec::new(),
+        );
+        let launched = tokio::time::timeout(LAUNCH, resolved.runtime.launch(config))
+            .await
+            .expect("the launch timed out")
+            .expect("the launch failed");
+        launched.session.shutdown().await.unwrap();
+        Ok(
+            serde_json::from_slice(&std::fs::read(self.project.join("argv.json")).unwrap())
+                .unwrap(),
+        )
+    }
+}
+
+#[tokio::test]
+async fn an_added_acp_agent_launches_with_its_arguments_once() {
+    // Registry review round 1, finding 7: Add put the command's arguments on both the
+    // adapter's spec and the profile, a launch copies the profile's and the adapter appends
+    // the spec's, so an agent added and launched in one app session ran with every argument
+    // twice. Code review round 1 found the first version of this test built the spec itself
+    // and copied the launch lines, so duplication restored in Add or in the Thread's assembly
+    // passed it. It now adds through Add's body and launches through the Thread's assembly.
+    let Some(world) = World::start(CLAUDE_ONLY) else {
+        return;
+    };
+    let id = world
+        .add("Argv fixture", &["--acp", "--model=x"])
+        .expect("Add refused the fixture");
+
+    let argv = world
+        .launch(&id)
+        .await
+        .expect("the added agent did not launch");
+    assert_eq!(
+        argv,
+        ["--acp", "--model=x"],
+        "the agent was not started with each of its arguments once"
+    );
+}

@@ -3619,7 +3619,25 @@ pub async fn agents_add_acp(
     binary: String,
     args: Vec<String>,
 ) -> Result<agent_runtime::Discovery> {
-    let (spec, profile) = added_acp_agent(&display_name, &binary, args)?;
+    let runtime_id = add_acp_agent(&state, &display_name, &binary, args)?;
+    let discovery = state
+        .agents
+        .read()
+        .get(&runtime_id)
+        .ok_or_else(|| CommandError::new("no_adapter", "The agent was not registered."))?;
+    Ok(discovery.discover().await)
+}
+
+/// What [`agents_add_acp`] does to the running app: register the adapter and save the
+/// profile. Apart from the command, which a test cannot call without a window, so a test
+/// can add an agent the way Settings does. Returns the runtime id.
+pub fn add_acp_agent(
+    state: &AppState,
+    display_name: &str,
+    binary: &str,
+    args: Vec<String>,
+) -> Result<String> {
+    let (spec, profile) = added_acp_agent(display_name, binary, args)?;
     let runtime_id = profile.runtime_id.clone();
 
     {
@@ -3634,17 +3652,10 @@ pub async fn agents_add_acp(
         .save()
         .map_err(|e| CommandError::new("save_profiles", e))?;
     *state.profiles.write() = config;
-
-    let discovery = state
-        .agents
-        .read()
-        .get(&runtime_id)
-        .ok_or_else(|| CommandError::new("no_adapter", "The agent was not registered."))?;
-    Ok(discovery.discover().await)
+    Ok(runtime_id)
 }
 
-/// The adapter spec and the profile [`agents_add_acp`] registers, built apart from the
-/// command so a test can launch exactly what Add builds.
+/// The adapter spec and the profile [`add_acp_agent`] registers.
 fn added_acp_agent(
     display_name: &str,
     binary: &str,
@@ -4828,7 +4839,7 @@ pub struct ResolvedLaunch {
     pub runtime: Arc<dyn agent_runtime::runtime::AgentRuntime>,
 }
 
-pub(crate) fn resolve_launch(state: &AppState, profile_id: Option<&str>) -> Result<ResolvedLaunch> {
+pub fn resolve_launch(state: &AppState, profile_id: Option<&str>) -> Result<ResolvedLaunch> {
     let profile = state
         .profile(profile_id)
         .ok_or_else(|| CommandError::new("no_profile", "No agent profile is configured."))?;
@@ -4882,7 +4893,7 @@ pub(crate) async fn launch_thread(
     state: &Arc<AppState>,
     app: &AppHandle,
     resolved: ResolvedLaunch,
-    request: ThreadStartRequest,
+    mut request: ThreadStartRequest,
     prompt: Option<String>,
     announce: bool,
 ) -> Result<ThreadStartResponse> {
@@ -4890,6 +4901,7 @@ pub(crate) async fn launch_thread(
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
+        .take()
         .unwrap_or_else(|| state.project_root().display().to_string());
 
     // A checkout and up to three git subprocesses, so it does not run on the async
@@ -4913,33 +4925,20 @@ pub(crate) async fn launch_thread(
         .await?
     };
     let cwd = placement.cwd().display().to_string();
-    let (attachments, attachment_notices) =
-        rebase_attachments(request.attachments, placement.worktree());
+    let (attachments, attachment_notices) = rebase_attachments(
+        std::mem::take(&mut request.attachments),
+        placement.worktree(),
+    );
 
-    let mut config = LaunchConfig::new(thread_id.clone(), cwd.clone());
-    // Named here rather than left to the adapter, which can only see `cwd` — and `cwd`
-    // is the worktree by this point. See [`thread_project`].
-    config.project = thread_project(Path::new(&requested_cwd));
-    config.prompt = prompt.clone();
-    config.attachments = attachments;
-    // An empty selection means "whatever the profile or the CLI already chooses",
-    // which is not the same as passing an empty flag value.
-    config.model = request
-        .model
-        .filter(|m| !m.trim().is_empty())
-        .or_else(|| profile.model.clone());
-    config.effort = request.effort.filter(|e| !e.trim().is_empty());
-    config.permission_mode = request
-        .permission_mode
-        .or_else(|| profile.permission_mode.clone());
-    config.task_title = request.task_title.clone();
-    // The profile fully determines identity: ambient account variables are
-    // cleared, then the profile's own applied.
-    config.env = profile.resolved_env();
-    // And which executable runs, so two profiles can drive one adapter against
-    // different installs.
-    config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
-    config.extra_args = profile.args.clone();
+    let config = thread_launch_config(
+        &profile,
+        &request,
+        thread_id.clone(),
+        cwd.clone(),
+        &requested_cwd,
+        prompt.clone(),
+        attachments,
+    );
 
     let launched = match match &request.resume_id {
         Some(id) => runtime.resume(id, config).await,
@@ -4975,6 +4974,47 @@ pub(crate) async fn launch_thread(
     .await?;
     response.attachment_notices = attachment_notices;
     Ok(response)
+}
+
+/// What a Thread is launched with, from its profile and its request. Apart from
+/// [`launch_thread`], which a test cannot reach without a window, so a test can start a
+/// real agent from exactly what a Thread would start it with.
+pub fn thread_launch_config(
+    profile: &AgentProfile,
+    request: &ThreadStartRequest,
+    thread_id: ThreadId,
+    cwd: String,
+    requested_cwd: &str,
+    prompt: Option<String>,
+    attachments: Vec<Attachment>,
+) -> LaunchConfig {
+    let mut config = LaunchConfig::new(thread_id, cwd);
+    // Named here rather than left to the adapter, which can only see `cwd` — and `cwd`
+    // is the worktree by this point. See [`thread_project`].
+    config.project = thread_project(Path::new(requested_cwd));
+    config.prompt = prompt;
+    config.attachments = attachments;
+    // An empty selection means "whatever the profile or the CLI already chooses",
+    // which is not the same as passing an empty flag value.
+    config.model = request
+        .model
+        .clone()
+        .filter(|m| !m.trim().is_empty())
+        .or_else(|| profile.model.clone());
+    config.effort = request.effort.clone().filter(|e| !e.trim().is_empty());
+    config.permission_mode = request
+        .permission_mode
+        .clone()
+        .or_else(|| profile.permission_mode.clone());
+    config.task_title = request.task_title.clone();
+    // The profile fully determines identity: ambient account variables are
+    // cleared, then the profile's own applied.
+    config.env = profile.resolved_env();
+    // And which executable runs, so two profiles can drive one adapter against
+    // different installs.
+    config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
+    config.extra_args = profile.args.clone();
+    config
 }
 
 /// The common owner of a launched session: confinement, persistence, raw bodies,
@@ -12040,84 +12080,6 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "").unwrap();
         path.to_path_buf()
-    }
-
-    #[tokio::test]
-    async fn an_added_acp_agent_launches_with_its_arguments_once() {
-        // Registry review round 1, finding 7: Add put the command's arguments on both
-        // the adapter's spec and the profile, a launch copies the profile's and the
-        // adapter appends the spec's, so an agent added and launched in one app session
-        // ran with every argument twice. The spec and profile come from Add's own
-        // construction, and the launch copies the profile as `thread_start` does; the
-        // argv is the one a real ACP agent over pipes records for itself.
-        use agent_runtime::{LaunchConfig, RuntimeRegistry};
-        use std::time::Duration;
-
-        let python = "/usr/bin/python3";
-        if !Path::new(python).is_file() {
-            eprintln!("skipped: the ACP argv fixture needs /usr/bin/python3");
-            return;
-        }
-        let dir = tempfile::tempdir().unwrap();
-        let script = dir.path().join("argv_agent.py");
-        std::fs::write(
-            &script,
-            r#"
-import json, sys
-for line in sys.stdin:
-    request = json.loads(line)
-    method = request.get('method')
-    if method == 'initialize':
-        result = {'protocolVersion': 1, 'agentCapabilities': {}, 'authMethods': []}
-    elif method == 'session/new':
-        with open('argv.json', 'w') as record:
-            json.dump(sys.argv[1:], record)
-        result = {'sessionId': 'argv-fixture'}
-    else:
-        continue
-    print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}), flush=True)
-"#,
-        )
-        .unwrap();
-
-        let (spec, profile) = added_acp_agent(
-            "Argv fixture",
-            python,
-            vec![
-                script.display().to_string(),
-                "--acp".into(),
-                "--model=x".into(),
-            ],
-        )
-        .unwrap();
-        let mut registry = RuntimeRegistry::new(None);
-        registry.add_acp_agent(spec, None);
-        let runtime = registry
-            .get(&profile.runtime_id)
-            .expect("Add registered no adapter for its profile");
-
-        let mut config = LaunchConfig::new(
-            tervin_core::ThreadId::new(),
-            dir.path().display().to_string(),
-        );
-        // As `thread_start` copies a profile onto a launch.
-        config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
-        config.extra_args = profile.args.clone();
-        // The thirty seconds the adapter's other real Python fixtures allow for
-        // interpreter startup on a loaded machine, not a product launch timeout.
-        let launched = tokio::time::timeout(Duration::from_secs(30), runtime.launch(config))
-            .await
-            .unwrap()
-            .unwrap();
-        launched.session.shutdown().await.unwrap();
-
-        let argv: Vec<String> =
-            serde_json::from_slice(&std::fs::read(dir.path().join("argv.json")).unwrap()).unwrap();
-        assert_eq!(
-            argv,
-            vec!["--acp".to_string(), "--model=x".to_string()],
-            "the agent was not started with each of its arguments once"
-        );
     }
 
     #[test]
