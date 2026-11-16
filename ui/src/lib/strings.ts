@@ -2374,6 +2374,25 @@ export const STRINGS = {
   "graph.code.headUnobserved": "HEAD not observed in this window",
   "graph.code.noModuleEdges":
     "Neither Cargo nor package.json knows which module uses which. A graph file another tool wrote is where module edges come from.",
+  // The overlay (spec 053 T012): what this window's Threads read, proposed and changed, on
+  // the nodes at the level on screen, and each place said to be the path the agent used.
+  "graph.code.overlay.label": "Threads on this map",
+  "graph.code.overlay.node":
+    "{name}, {n, plural, one {# Thread} other {# Threads}}. Each file is placed by the path the agent used.",
+  "graph.code.overlay.thread": "{title} ({runtime}): {did}",
+  "graph.code.overlay.count": "{verb} {n, plural, one {# file} other {# files}}",
+  "graph.code.overlay.file": "{verb} {path} at {time}",
+  "graph.code.verb.read": "read",
+  "graph.code.verb.asked": "asked to read",
+  "graph.code.verb.proposed": "proposed a change to",
+  "graph.code.verb.changed": "changed",
+  "graph.code.overlay.outside":
+    "{n, plural, one {# file} other {# files}} outside this map, placed by the path the agent used.",
+  "graph.code.overlay.offLevel": "{n, plural, one {# file} other {# files}} in this project on no node at this level.",
+  "graph.code.overlay.unplaced":
+    "{title} has no recorded placement, so a file in a checkout of its own is not placed on this map.",
+  "graph.code.overlay.notIncluded": "{title} is not included: this window does not hold its events.",
+  "graph.code.overlay.cut": "{title}: only its first events were loaded, so what it did later is not on this map.",
   "graph.view.label": "Graph view",
   "graph.view.trace": "Trace",
   "graph.view.trace.tip": "One column per Thread, in the order things happened in it",
@@ -2806,6 +2825,14 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // is merely off: the three rows it covers stay on screen and dim, so the sentence is
   // the only thing carrying why they cannot be pressed.
   "menu.external.none",
+  // The code map's overlay (spec 053 T012): where a file is placed is the path the agent
+  // used, and a Thread whose events are partly or wholly absent is said to be. Without the
+  // clause, a count reads as a resolved file and a short list as a whole one.
+  "graph.code.overlay.node",
+  "graph.code.overlay.outside",
+  "graph.code.overlay.unplaced",
+  "graph.code.overlay.notIncluded",
+  "graph.code.overlay.cut",
 ]);
 
 /** Whether a translation of this string may be shortened. See `UNSHORTENABLE`. */

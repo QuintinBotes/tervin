@@ -63,7 +63,7 @@ export function GraphSurface() {
         </ToggleGroup>
       </PageHeader>
       <div data-testid="graph-body" className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {view === "code" ? <CodeView /> : <AgentGraph fleet={fleet} />}
+        {view === "code" ? <CodeView cut={fleet.cut} /> : <AgentGraph fleet={fleet} />}
         {/* The track's own section: ruled off the canvas above it and inset inside the rule. */}
         <div data-slot="dock-track" className="flex flex-none flex-col gap-2 border-t px-3 pt-3 pb-3">
           <Timeline
@@ -88,6 +88,7 @@ export function GraphSurface() {
 }
 
 /** Its own component so the root listing is asked for only while the Code view is drawn. */
-function CodeView() {
-  return <CodeMap view={useCodeMap()} />;
+function CodeView({ cut }: { cut: number | null }) {
+  // The present is every event recorded so far.
+  return <CodeMap view={useCodeMap(cut ?? Infinity)} />;
 }

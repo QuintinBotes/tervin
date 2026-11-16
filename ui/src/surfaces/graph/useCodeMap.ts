@@ -17,15 +17,19 @@
  * view's and starts at the top level on each visit. Below the top there are no edges unless
  * a graph file was read, because neither Cargo nor package.json knows which module uses
  * which, and the view says so rather than drawing a guess.
+ *
+ * **The agents on the map** (T012, FR-010 to FR-012): this window's Threads, cut at the
+ * surface's playhead and placed by `codemap.ts`, on whatever level is drawn, with an
+ * inspector saying who read, asked to read, proposed and changed what, and when.
  */
 
 import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import type { CodeMap as Map, CodeMapSource, DirEntry, RepoStatus } from "../../lib/api";
-import { describeError, useWorkspace } from "../../lib/store";
+import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 import { t, type StringKey } from "../../lib/strings";
 import type { GraphEdgeInput, GraphNodeInput } from "../../design/tervin/graph-layout";
-import { rollUp } from "./codemap";
+import { aliasesFrom, overlayFor, placePath, rollUp, touchesFrom, type MapNode, type Verb } from "./codemap";
 
 /**
  * The sources, in the order their rows are drawn, and the root entry that says each is
@@ -50,8 +54,8 @@ const say = (source: CodeMapSource, what: "read" | "show" | "name" | "does") =>
   t(`graph.code.${source}.${what}` as StringKey);
 
 /** The local clock to the second: a map read twice a minute apart is two different reads. */
-const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const clock = (at: string | number) =>
+  new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
 export interface CodeOffer {
   source: CodeMapSource;
@@ -77,7 +81,97 @@ export interface CodeHeader {
   lines: string[];
 }
 
-export function useCodeMap() {
+/**
+ * What this window's Threads did on the nodes at this level (T012, FR-012): per node, each
+ * Thread with its counts and every file with its verb and time; then what is outside, and
+ * the Threads whose events are partly or wholly not here. Null when there is nothing to say.
+ */
+export interface CodeInspector {
+  label: string;
+  entries: { id: string; says: string; threads: { id: string; says: string; files: string[] }[] }[];
+  notes: string[];
+}
+
+/** Each verb's word, in the order a Thread's line counts them. Keys written out, for `strings.test.ts`. */
+const VERBS: [Verb, StringKey][] = [
+  ["read", "graph.code.verb.read"],
+  ["asked", "graph.code.verb.asked"],
+  ["proposed", "graph.code.verb.proposed"],
+  ["changed", "graph.code.verb.changed"],
+];
+const verbWord = (verb: Verb) => t(VERBS.find(([v]) => v === verb)![1]);
+
+/**
+ * The overlay on `nodes` and the inspector beside it, derived per render from the Threads
+ * and the playhead, so a Thread launched after the map was read is placed as soon as the
+ * window holds it. Nothing here asks the host anything: `codemap.ts` says how a path is placed.
+ */
+function agentsOn(threads: ThreadView[], cut: number, root: string, nodes: (MapNode & { name: string })[]) {
+  const { touches, notIncluded, noReads } = touchesFrom(threads, cut);
+  const aliases = aliasesFrom(threads);
+  const overlay = overlayFor(
+    nodes,
+    touches.map((touch) => ({ ...touch, place: placePath(touch.path, touch.cwd, root, aliases) })),
+  );
+  // `Map` is this module's name for the code map, so the collection is named in full.
+  const byId = new globalThis.Map(threads.map((thread) => [thread.id, thread]));
+  const title = (id: string) => byId.get(id)?.title ?? id;
+
+  const entries: CodeInspector["entries"] = nodes.flatMap((node) => {
+    const on = overlay.nodes.get(node.id);
+    if (!on) return [];
+    const ids = [...new Set(on.touches.map((touch) => touch.threadId))];
+    return [
+      {
+        id: node.id,
+        says: t("graph.code.overlay.node", { name: node.name, n: on.count }),
+        threads: ids.map((id) => {
+          const mine = on.touches.filter((touch) => touch.threadId === id);
+          const did = VERBS.flatMap(([verb]) => {
+            const n = new Set(mine.filter((touch) => touch.verb === verb).map((touch) => touch.place)).size;
+            return n > 0 ? [t("graph.code.overlay.count", { verb: verbWord(verb), n })] : [];
+          }).join(", ");
+          const thread = byId.get(id);
+          const line = t("graph.code.overlay.thread", {
+            title: title(id),
+            runtime: thread?.displayName ?? thread?.runtimeId ?? "",
+            did,
+          });
+          const sentence = noReads.get(id);
+          return {
+            id,
+            says: sentence ? `${line}. ${sentence}` : line,
+            files: mine.map((touch) =>
+              t("graph.code.overlay.file", { verb: verbWord(touch.verb), path: touch.place!, time: clock(touch.at) }),
+            ),
+          };
+        }),
+      },
+    ];
+  });
+
+  // One file named from two directories is one file, so a relative path is counted as read against its cwd.
+  const outside = new Set(
+    overlay.outside.map((touch) => (touch.path.startsWith("/") ? touch.path : `${touch.cwd}/${touch.path}`)),
+  );
+  const offLevel = new Set(overlay.onNoNode.map((touch) => touch.place)).size;
+  const notes = [
+    ...(outside.size > 0 ? [t("graph.code.overlay.outside", { n: outside.size })] : []),
+    // Why a Thread's paths are outside when it has no alias to be translated through.
+    ...[...new Set(overlay.outside.map((touch) => touch.threadId))]
+      .filter((id) => !byId.get(id)?.placement)
+      .map((id) => t("graph.code.overlay.unplaced", { title: title(id) })),
+    ...(offLevel > 0 ? [t("graph.code.overlay.offLevel", { n: offLevel })] : []),
+    ...notIncluded.map((id) => t("graph.code.overlay.notIncluded", { title: title(id) })),
+    ...threads.filter((thread) => thread.eventsCut).map((thread) => t("graph.code.overlay.cut", { title: thread.title })),
+  ];
+  const inspector: CodeInspector | null =
+    entries.length > 0 || notes.length > 0 ? { label: t("graph.code.overlay.label"), entries, notes } : null;
+  return { overlay: overlay.nodes, inspector };
+}
+
+/** `cut` is the Graph surface's playhead, `Infinity` on the present. */
+export function useCodeMap(cut: number) {
   const root = useWorkspace((s) => s.environment?.project_root ?? null);
   const generation = useWorkspace((s) => s.codeMapGeneration);
   const maps = useWorkspace((s) => s.codeMaps);
@@ -86,6 +180,7 @@ export function useCodeMap() {
   const show = useWorkspace((s) => s.showCodeMap);
   // HEAD as this window last observed it, for a graph file's header. Read, never asked for.
   const status = useWorkspace((s) => s.gitStatus);
+  const threads = useWorkspace((s) => s.threads);
 
   // The listing is the root's it was asked for, and is not drawn for any other.
   const [listing, setListing] = useState<{
@@ -192,6 +287,18 @@ export function useCodeMap() {
         )
       : null;
 
+  // A level that has not answered, failed, or holds nothing draws no canvas and no overlay.
+  const levelBlank = level !== undefined && (level.entries === null || level.entries.length === 0);
+  // Each node's directory relative to the map's root, at every level, so a path is placed the
+  // same way whichever level it is drawn at.
+  const places = !map || levelBlank
+    ? []
+    : listed
+      ? listed.map((e) => ({ id: e.path, dir: e.path.slice(map.root.length + 1), name: e.name }))
+      : map.nodes.map((n) => ({ id: n.id, dir: n.dir, name: n.name }));
+  const agents = map && !levelBlank ? agentsOn(Object.values(threads), cut, map.root, places) : null;
+  const drawnNodes = !map ? [] : listed ? listed.map(nodeOfEntry) : nodesOf(map);
+
   const top = map ? say(map.source, "name") : "";
   return {
     sourcesLabel: t("graph.code.sources"),
@@ -201,7 +308,12 @@ export function useCodeMap() {
     noSource: here !== undefined && here.sources !== null && here.sources.length === 0,
     offers,
     header: map ? headerOf(map, status) : null,
-    nodes: !map ? [] : listed ? listed.map(nodeOfEntry) : nodesOf(map),
+    // A count and its word beside the node and in its name, never a state (FR-012).
+    nodes: drawnNodes.map((node) => {
+      const on = agents?.overlay.get(node.id);
+      return on ? { ...node, overlay: { count: on.count, word: on.word } } : node;
+    }),
+    inspector: agents?.inspector ?? null,
     edges: rolled
       ? rolled.edges.map((e) => ({ from: e.from, to: e.to, label: t("graph.code.imports", { n: e.count }) }))
       : map && !level
@@ -235,8 +347,7 @@ export function useCodeMap() {
             : map?.source === "graph_file"
               ? null
               : t("graph.code.noModuleEdges"),
-    /** A level that has not answered, failed, or holds nothing draws no canvas. */
-    levelBlank: level !== undefined && (level.entries === null || level.entries.length === 0),
+    levelBlank,
   };
 }
 

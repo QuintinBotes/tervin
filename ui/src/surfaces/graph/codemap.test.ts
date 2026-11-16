@@ -20,8 +20,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type * as api from "../../lib/api";
+import type { ThreadView } from "../../lib/store";
 import { thread } from "./fleet.fixture";
 import {
+  aliasesFrom,
   IMPORT_FAMILY,
   OVERLAY_FIELDS,
   overlayFor,
@@ -154,13 +156,27 @@ function requested(path: string, cwd = ROOT, ts = AT) {
   });
 }
 
-/** The overlay as the view will compute it: events, placed against the roots, onto the nodes. */
-function overlay(threads: Parameters<typeof touchesFrom>[0], roots = [ROOT], cut = LIVE) {
+/**
+ * The overlay as the view computes it: events, placed against the map's one root with the
+ * aliases the Threads' own recorded placements admit, onto the nodes.
+ */
+function overlay(threads: Parameters<typeof touchesFrom>[0], root = ROOT, nodes = NODES, cut = LIVE) {
   const { touches } = touchesFrom(threads, cut);
+  const aliases = aliasesFrom(threads);
   return overlayFor(
-    NODES,
-    touches.map((touch) => ({ ...touch, place: placePath(touch.path, touch.cwd, roots) })),
+    nodes,
+    touches.map((touch) => ({ ...touch, place: placePath(touch.path, touch.cwd, root, aliases) })),
   );
+}
+
+/** A Thread in a checkout of its own, as its start response recorded it. */
+function isolated(path: string, repo: string, cwd = path): Pick<ThreadView, "placement"> {
+  return { placement: { kind: "isolated", worktree: { path, cwd, repo, branch: "tervin/thr" } } };
+}
+
+/** A Thread launched into the project's own tree, at `path`, which may be below the root. */
+function shared(path: string): Pick<ThreadView, "placement"> {
+  return { placement: { kind: "shared", path, reason: "Isolation was turned off for this Thread." } };
 }
 
 const paths = (touches: readonly Touch[]) => touches.map((touch) => touch.path);
@@ -193,9 +209,9 @@ describe("where a path an event carries is placed", () => {
     // The agent was working inside one crate and named files relative to it: one beside it,
     // and one in a neighbouring crate through `..`.
     const cwd = `${ROOT}/crates/rules-engine`;
-    expect(placePath("src/policy.rs", cwd, [ROOT])).toBe("crates/rules-engine/src/policy.rs");
-    expect(placePath("./src/policy.rs", cwd, [ROOT])).toBe("crates/rules-engine/src/policy.rs");
-    expect(placePath("../tervin-core/src/ids.rs", cwd, [ROOT])).toBe("crates/tervin-core/src/ids.rs");
+    expect(placePath("src/policy.rs", cwd, ROOT, [])).toBe("crates/rules-engine/src/policy.rs");
+    expect(placePath("./src/policy.rs", cwd, ROOT, [])).toBe("crates/rules-engine/src/policy.rs");
+    expect(placePath("../tervin-core/src/ids.rs", cwd, ROOT, [])).toBe("crates/tervin-core/src/ids.rs");
 
     const result = overlay([
       thread({ events: [claudeRead("src/policy.rs", cwd), claudeRead("../tervin-core/src/ids.rs", cwd)] }),
@@ -205,25 +221,27 @@ describe("where a path an event carries is placed", () => {
 
     // An event that recorded no cwd leaves a relative path nothing to be read against, and
     // the project root is not assumed for it: that would be placing it where no event said.
-    expect(placePath("src/policy.rs", null, [ROOT])).toBeNull();
+    expect(placePath("src/policy.rs", null, ROOT, [])).toBeNull();
   });
 
   it("a_path_in_a_thread_worktree_is_placed_by_its_place_in_that_tree", () => {
+    // Its place in the worktree is its place in the repository the worktree was cut from,
+    // which here is the map's root.
     const path = `${WORKTREE}/crates/tervin-core/src/ids.rs`;
-    expect(placePath(path, WORKTREE, [ROOT, WORKTREE])).toBe("crates/tervin-core/src/ids.rs");
+    expect(placePath(path, WORKTREE, ROOT, [{ from: WORKTREE, to: ROOT }])).toBe("crates/tervin-core/src/ids.rs");
 
-    const result = overlay(
-      [thread({ id: "thr_iso", events: [claudeApplied(path, WORKTREE)] })],
-      [ROOT, WORKTREE],
-    );
+    const result = overlay([
+      thread({ id: "thr_iso", ...isolated(WORKTREE, ROOT), events: [claudeApplied(path, WORKTREE)] }),
+    ]);
     expect(paths(result.nodes.get("tervin-core")!.touches)).toEqual([path]);
     expect(result.outside).toEqual([]);
 
-    // A worktree another tool keeps inside the project is under both roots, and the deeper
-    // one is the tree the file belongs to: `crates/tervin-core`, not `.claude/worktrees/x/...`.
+    // A worktree another tool keeps inside the project is on no Thread's placement, so it is
+    // no alias and its paths are placed by the path the agent used: under `.claude/`, not on
+    // `tervin-core`. The window resolves nothing, which is the stated limit.
     const nested = `${ROOT}/.claude/worktrees/x`;
-    expect(placePath(`${nested}/crates/tervin-core/src/ids.rs`, null, [ROOT, nested])).toBe(
-      "crates/tervin-core/src/ids.rs",
+    expect(placePath(`${nested}/crates/tervin-core/src/ids.rs`, null, ROOT, [])).toBe(
+      ".claude/worktrees/x/crates/tervin-core/src/ids.rs",
     );
   });
 
@@ -231,7 +249,7 @@ describe("where a path an event carries is placed", () => {
     // The plans file Claude Code writes in its own home directory: a real, successful write,
     // and on no part of this map.
     const plan = "/Users/q/.claude/plans/sharp-giraffe.md";
-    expect(placePath(plan, ROOT, [ROOT, WORKTREE])).toBeNull();
+    expect(placePath(plan, ROOT, ROOT, [{ from: WORKTREE, to: ROOT }])).toBeNull();
 
     const result = overlay([
       thread({ events: [claudeApplied(plan), claudeRead(`${ROOT}/crates/tervin-app/src/lib.rs`)] }),
@@ -243,8 +261,10 @@ describe("where a path an event carries is placed", () => {
 
   it("a_prefix_that_is_not_a_whole_component_does_not_place_a_path", () => {
     // A root: `/src/tervin` does not hold `/src/tervin-app/x`.
-    expect(placePath("/src/tervin-app/x", null, ["/src/tervin"])).toBeNull();
-    expect(placePath("/src/tervin/x", null, ["/src/tervin"])).toBe("x");
+    expect(placePath("/src/tervin-app/x", null, "/src/tervin", [])).toBeNull();
+    expect(placePath("/src/tervin/x", null, "/src/tervin", [])).toBe("x");
+    // An alias: the worktree `/wt/t1` does not hold `/wt/t10/x`, so nothing is translated.
+    expect(placePath("/wt/t10/x", null, "/src/tervin", [{ from: "/wt/t1", to: "/src/tervin" }])).toBeNull();
 
     // A node: `crates/tervin` does not hold `crates/tervin-app/src/lib.rs`.
     const nodes: MapNode[] = [
@@ -257,10 +277,107 @@ describe("where a path an event carries is placed", () => {
     );
     const result = overlayFor(
       nodes,
-      touches.map((touch) => ({ ...touch, place: placePath(touch.path, touch.cwd, [ROOT]) })),
+      touches.map((touch) => ({ ...touch, place: placePath(touch.path, touch.cwd, ROOT, []) })),
     );
     expect(result.nodes.get("tervin")).toBeUndefined();
     expect(result.nodes.get("tervin-app")!.count).toBe(1);
+  });
+});
+
+describe("one root, the map's own, and an alias only from a recorded isolated placement (T012)", () => {
+  /** Where each of a Thread's touches was placed, in order. */
+  const placesOf = (threads: ThreadView[], root: string, id: string) => {
+    const aliases = aliasesFrom(threads);
+    return touchesFrom(threads, LIVE)
+      .touches.filter((touch) => touch.threadId === id)
+      .map((touch) => placePath(touch.path, touch.cwd, root, aliases));
+  };
+
+  it("a_shared_thread_launched_in_a_subdirectory_keeps_its_place_under_the_map_root", () => {
+    const launched = "/repo/crates/rules-engine";
+    const threads = [
+      thread({
+        id: "thr_sub",
+        ...shared(launched),
+        events: [claudeRead("/repo/crates/rules-engine/src/policy.rs", launched)],
+      }),
+    ];
+    expect(aliasesFrom(threads)).toEqual([]);
+    // Never at `src/policy.rs`, which is where a launch directory taken for a root put it.
+    expect(placesOf(threads, "/repo", "thr_sub")).toEqual(["crates/rules-engine/src/policy.rs"]);
+    const result = overlay(threads, "/repo");
+    expect([...result.nodes.keys()]).toEqual(["rules-engine"]);
+    expect(result.nodes.get("tervin")).toBeUndefined();
+  });
+
+  it("a_thread_from_another_project_kept_in_the_window_places_nothing_on_this_map", () => {
+    // The window was on /A, then moved to /B, and kept A's Threads. B's map has a `src/`.
+    const threads = [
+      thread({ id: "thr_a_shared", ...shared("/A"), events: [claudeRead("/A/src/main.ts", "/A")] }),
+      thread({
+        id: "thr_a_iso",
+        ...isolated("/wt/a1", "/A"),
+        events: [claudeApplied("/wt/a1/src/main.ts", "/wt/a1")],
+      }),
+    ];
+    const result = overlay(threads, "/B", [{ id: "src", dir: "src" }]);
+    expect(result.nodes.size).toBe(0);
+    expect(paths(result.outside)).toEqual(["/A/src/main.ts", "/wt/a1/src/main.ts"]);
+  });
+
+  it("a_project_opened_below_its_repository_root_places_worktree_paths_by_the_same_offset", () => {
+    // The project is `/repo/crates`; the Thread's worktree was cut from `/repo` and the agent
+    // was launched at the project's own offset inside it.
+    const cwd = "/wt/t1/crates/rules-engine";
+    const threads = [
+      thread({
+        id: "thr_t1",
+        ...isolated("/wt/t1", "/repo", cwd),
+        events: [
+          claudeRead("/wt/t1/crates/rules-engine/src/policy.rs", cwd),
+          // Relative, so read against the event's own cwd before it is translated.
+          claudeRead("src/classify.rs", cwd),
+          // In the repository, above the project: not on this map.
+          claudeApplied("/wt/t1/docs/notes.md", cwd),
+        ],
+      }),
+    ];
+    expect(placesOf(threads, "/repo/crates", "thr_t1")).toEqual([
+      "rules-engine/src/policy.rs",
+      "rules-engine/src/classify.rs",
+      null,
+    ]);
+  });
+
+  it("a_worktree_alias_is_admitted_only_from_a_recorded_isolated_placement", () => {
+    // Through the derivation from Threads, never an alias list written here, so what is held
+    // is the admission policy itself.
+    const threads = [
+      thread({ id: "thr_shared", ...shared("/wt/t1"), events: [claudeRead("/wt/t1/src/x.rs", "/wt/t1")] }),
+      thread({
+        id: "thr_iso",
+        ...isolated("/wt/t2", "/repo"),
+        events: [claudeApplied("/wt/t2/src/x.rs", "/wt/t2"), claudeRead("/wt/unrecorded/src/x.rs", "/wt/t2")],
+      }),
+      thread({ id: "thr_none", events: [claudeRead("/wt/t3/src/x.rs", "/wt/t3")] }),
+    ];
+    expect(aliasesFrom(threads)).toEqual([{ from: "/wt/t2", to: "/repo" }]);
+    // A shared placement is the launch directory and never stands in for the root.
+    expect(placesOf(threads, "/repo", "thr_shared")).toEqual([null]);
+    // An isolated one translates through the repository it recorded; a directory named like
+    // a worktree but on no Thread's placement holds nothing.
+    expect(placesOf(threads, "/repo", "thr_iso")).toEqual(["src/x.rs", null]);
+    // No recorded placement, no alias.
+    expect(placesOf(threads, "/repo", "thr_none")).toEqual([null]);
+  });
+
+  it("a_symlinked_project_root_leaves_a_worktree_path_outside_only_when_its_translation_is_not_under_it", () => {
+    // Review round 4's input: `/repo/current` is a committed link to `src`, the project was
+    // opened through it, and git recorded the repository as `/repo`. Lexical, so the path as
+    // the agent used it decides, in either direction.
+    const aliases = [{ from: "/wt/t1", to: "/repo" }];
+    expect(placePath("../current/x.ts", "/wt/t1/src", "/repo/current", aliases)).toBe("x.ts");
+    expect(placePath("x.ts", "/wt/t1/src", "/repo/current", aliases)).toBeNull();
   });
 });
 

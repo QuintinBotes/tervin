@@ -54,7 +54,7 @@ it("opening_a_package_lists_its_directory_one_level_at_a_time_through_the_existi
     if (path === `${crate}/src`) return [entry(`${crate}/src`, "lib.rs", false)];
     return [entry(ROOT, "Cargo.toml", false)];
   });
-  const { result } = renderHook(() => useCodeMap());
+  const { result } = renderHook(() => useCodeMap(Infinity));
   await waitFor(() => expect(listDir).toHaveBeenCalledWith(ROOT));
   // The root listing is the one read opening does; the crate's directory is not read yet.
   expect(listDir).toHaveBeenCalledTimes(1);

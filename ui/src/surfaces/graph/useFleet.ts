@@ -382,6 +382,8 @@ export function useFleet(fixedView?: FleetView) {
     onZoom: setZoom,
     onResetView: () => setResetKey((key) => key + 1),
     events,
+    /** The moment under the playhead, or null on the present: the Code view's overlay cuts at it too. */
+    cut,
     /** The right edge's marks: each Thread whose loaded events reached the cap, by name. */
     ends: rows.filter((thread) => thread.eventsCut).map((thread) => t("graph.track.cut", { title: thread.title })),
     ticks,

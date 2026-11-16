@@ -16,6 +16,7 @@
  */
 
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import type { useCodeMap } from "@/surfaces/graph/useCodeMap";
 import { Graph } from "./Graph";
 
@@ -89,6 +90,42 @@ export function CodeMap({ view }: { view: ReturnType<typeof useCodeMap> }) {
           No map read yet. Nothing has been read or run: each source above says what pressing
           it does.
         </div>
+      )}
+
+      {/* The overlay's inspector, at the canvas foot as the Agents view's is (T012). */}
+      {view.inspector && (
+        <Card
+          data-slot="code-inspector"
+          size="sm"
+          role="region"
+          aria-label={view.inspector.label}
+          className="mx-3 mt-2 max-h-[40%] flex-none overflow-auto"
+        >
+          <CardContent className="flex flex-col gap-2 text-xs">
+            {view.inspector.entries.map((entry) => (
+              <section key={entry.id} data-slot="code-overlay-entry" className="flex flex-col gap-1">
+                <h3 className="m-0 text-xs font-semibold">{entry.says}</h3>
+                {entry.threads.map((thread) => (
+                  <div key={thread.id}>
+                    <p className="m-0">{thread.says}</p>
+                    <ul className="m-0 list-none p-0 text-muted-foreground">
+                      {thread.files.map((file, i) => (
+                        <li key={i} data-slot="code-overlay-file">
+                          {file}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </section>
+            ))}
+            {view.inspector.notes.map((note) => (
+              <p key={note} className="m-0 text-muted-foreground">
+                {note}
+              </p>
+            ))}
+          </CardContent>
+        </Card>
       )}
     </>
   );

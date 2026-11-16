@@ -3,9 +3,27 @@
  * read, proposed to change and changed, placed on the map from what their events say.
  *
  * Pure: no IPC, no React, no store. The view hands it the store's Threads, the playhead's
- * cut, the roots (the project root and each Thread's recorded `placement`; spec 053 T012
- * after review round 1, which took `thread_worktrees` off this path because it runs
- * `git status`), and the nodes on screen.
+ * cut, the map's one root, and the nodes on screen.
+ *
+ * **How a path is placed** (FR-011, spec 053 T012 after review rounds 1 to 4). There is one
+ * root, the map's own. Each Thread whose recorded `placement` is `isolated` adds one alias,
+ * from its worktree to the repository it was cut from, both as its start response recorded
+ * them; a `shared` placement is the launch directory, possibly below the root, and adds
+ * nothing, and a Thread with no recorded placement adds nothing. A path is read against its
+ * event's own `cwd` when relative, normalised by its components, translated through the
+ * deepest alias that holds it, and then placed relative to the root or not at all. Lexical
+ * throughout: no git call and no IPC, which is why `thread_worktrees` (it runs `git status`)
+ * is not on this path.
+ *
+ * **Placement is by the path the agent used, as its event recorded it.** The window has no
+ * filesystem and resolves no symlink, so a place can be wrong in either direction. A link
+ * inside the project credits the node the link sits under; a link to a target outside the
+ * project is placed by its inside-looking path; and `worktree.repo` is git's resolved path,
+ * so a project root opened through a symlink can leave a Thread's worktree paths outside this
+ * map: a path is outside when, after the recorded alias translation, it is not lexically
+ * under the map root (a relative path through the link, such as `../current/x.ts` from a
+ * worktree `cwd`, can still land inside). None of the three is detected, and the inspector
+ * says "placed by the path the agent used" wherever it draws a place.
  *
  * **An agent touched a file only if one of four payload fields says so.** A command line
  * (`cat src/x.rs`), a tool summary ("Read src/x.rs") and a link all name files, and none
@@ -67,9 +85,9 @@ export interface Touch {
 }
 
 /**
- * A touch with its place on the map: the path relative to the root that holds it, or null
- * when no root does. Computed by the caller with `placePath`, because the roots come from
- * the host and `overlayFor` is handed only the nodes.
+ * A touch with its place on the map: the path relative to the map's root, or null when the
+ * root does not hold it. Computed by the caller with `placePath`, because the root is the
+ * map's and `overlayFor` is handed only the nodes.
  */
 export interface PlacedTouch extends Touch {
   place: string | null;
@@ -167,28 +185,54 @@ export function touchesFrom(
   return { touches, notIncluded, noReads };
 }
 
+/** A Thread's own checkout and the repository it was cut from: a path under `from` is at the same place under `to`. */
+export interface Alias {
+  from: string;
+  to: string;
+}
+
 /**
- * Where a path is on the map: relative to the deepest of `roots` that holds it by whole
- * components, or null when none does.
- *
- * A relative path is read against the event's own `cwd`, as Review's `repo_relative` does.
- * Without a `cwd` it is null rather than read against the project root: that would place it
- * where no event said it was. The deepest root wins because a worktree another tool keeps
- * inside the project is under both, and the file belongs to the tree it was written in.
+ * The aliases the Threads' recorded placements admit: one per `isolated` placement, and none
+ * from anything else. Never inferred from a path's shape or a branch name, so a directory
+ * named like a worktree but on no Thread's placement translates nothing.
  */
-export function placePath(path: string, cwd: string | null, roots: readonly string[]): string | null {
+export function aliasesFrom(threads: readonly ThreadView[]): Alias[] {
+  return threads.flatMap(({ placement }) =>
+    placement?.kind === "isolated" ? [{ from: placement.worktree.path, to: placement.worktree.repo }] : [],
+  );
+}
+
+/**
+ * Where a path is on the map: relative to `root` by whole components, after the deepest of
+ * `aliases` that holds it has translated it, or null when the root does not hold it.
+ *
+ * A relative path is read against the event's own `cwd` first, as Review's `repo_relative`
+ * does, because a worktree's `cwd` is the worktree plus the project's offset in it. Without a
+ * `cwd` it is null rather than read against the project root: that would place it where no
+ * event said it was. The header comment says what lexical placement cannot see.
+ */
+export function placePath(
+  path: string,
+  cwd: string | null,
+  root: string,
+  aliases: readonly Alias[],
+): string | null {
   const absolute = path.startsWith("/") ? path : cwd?.startsWith("/") ? `${cwd}/${path}` : null;
-  if (absolute === null) return null;
-  const parts = components(absolute);
-  let best: string[] | null = null;
-  for (const root of roots) {
-    // A root that is not absolute (an unknown project root arrives as "") holds nothing,
-    // rather than holding every path because it has no components.
-    if (!root.startsWith("/")) continue;
-    const rootParts = components(root);
-    if (holds(rootParts, parts) && (best === null || rootParts.length > best.length)) best = rootParts;
+  // A root that is not absolute (an unknown project root arrives as "") holds nothing,
+  // rather than holding every path because it has no components.
+  if (absolute === null || !root.startsWith("/")) return null;
+  let parts = components(absolute);
+  let deepest: { from: string[]; to: string[] } | null = null;
+  for (const alias of aliases) {
+    if (!alias.from.startsWith("/") || !alias.to.startsWith("/")) continue;
+    const from = components(alias.from);
+    if (holds(from, parts) && (deepest === null || from.length > deepest.from.length)) {
+      deepest = { from, to: components(alias.to) };
+    }
   }
-  return best === null ? null : parts.slice(best.length).join("/");
+  if (deepest) parts = [...deepest.to, ...parts.slice(deepest.from.length)];
+  const rootParts = components(root);
+  return holds(rootParts, parts) ? parts.slice(rootParts.length).join("/") : null;
 }
 
 /**
@@ -196,7 +240,7 @@ export function placePath(path: string, cwd: string | null, roots: readonly stri
  * holds it, and a count of Threads, not of files or events, on each node touched.
  *
  * Two lists for what lands on no node, because they are different sentences. `outside` is
- * under no root at all and is FR-011's "outside this map". `onNoNode` is in the project but
+ * not under the map's root and is FR-011's "outside this map". `onNoNode` is in the project but
  * under none of the nodes drawn at this level, a file at the root of a crate map or a
  * sibling's file one level in, and is returned rather than dropped so the view can say so.
  */

@@ -18,8 +18,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockIn
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { installBrowserGaps, resetWorkspace, setWindowWidth } from "../../app.harness";
-import { useWorkspace } from "../../lib/store";
+import { useWorkspace, type ThreadView } from "../../lib/store";
 import { GraphSurface } from "../../surfaces/graph/GraphSurface";
+import { thread } from "../../surfaces/graph/fleet.fixture";
 
 const A = "/Users/q/Projects/tervin";
 const B = "/Users/q/Projects/resume";
@@ -97,6 +98,8 @@ beforeEach(() => {
     vi.spyOn(api, "gitBranches"),
     vi.spyOn(api, "gitStatus"),
   ];
+  // A stored Thread's events stay unread, so one that was never opened stays that way.
+  vi.spyOn(api, "threadEvents").mockReturnValue(new Promise(() => {}));
 });
 
 afterEach(() => {
@@ -118,6 +121,48 @@ async function opened() {
 
 async function press(label: string) {
   await act(async () => fireEvent.click(within(offer()).getByRole("button", { name: label })));
+}
+
+const AT = "2026-11-16T10:00:00Z";
+const CLAUDE = { runtime_id: "claude-code", display_name: "Claude Code", tier: "structured" };
+const CODEX = { runtime_id: "codex", display_name: "Codex", tier: "structured" };
+let seq = 0;
+
+/** An event in the envelope every adapter writes, with the payload a constructor of its writes. */
+function said(
+  payload: api.TervinEvent["payload"],
+  ts = AT,
+  cwd: string | null = A,
+  agent: api.TervinEvent["agent"] = CLAUDE,
+): api.TervinEvent {
+  seq += 1;
+  return { id: `evt_${seq}`, thread_id: null, ts, agent, project: A, cwd, summary: "", raw: null, links: [], payload };
+}
+
+/** A read that completed: its call's successful result, then the read, as both adapters write it. */
+const readOf = (path: string, ts = AT) => [
+  said({ type: "tool.completed", tool_use_id: "toolu_r", tool_name: "Read", is_error: false, output_summary: "" }, ts),
+  said({ type: "file.read", path }, ts),
+];
+/** A read with no completion before it: what a build before `e994112` stored. */
+const askedOf = (path: string, ts = AT) => said({ type: "file.read", path }, ts);
+const proposedOf = (path: string, ts = AT) => said({ type: "patch.proposed", files: [{ path, kind: "modified" }] }, ts);
+const appliedOf = (path: string, ts = AT, cwd: string | null = A) =>
+  said({ type: "patch.applied", files: [{ path, kind: "modified" }], authority: "provider_native" }, ts, cwd);
+const codexChangedOf = (path: string, ts = AT) =>
+  said({ type: "file.changed", change: { path, kind: "modified" } }, ts, A, CODEX);
+
+/** This window's Threads, as the store holds them. */
+function hold(...threads: ThreadView[]) {
+  act(() => useWorkspace.setState({ threads: Object.fromEntries(threads.map((t) => [t.id, t])) }));
+}
+
+/** The words beside a node: its overlay, or null when it carries none. */
+function overlayOn(container: HTMLElement, name: string) {
+  const node = [...container.querySelectorAll('[data-slot="graph-node"]')].find(
+    (el) => el.querySelector('[data-slot="graph-node-label"]')?.textContent === name,
+  );
+  return node?.querySelector('[data-slot="graph-node-overlay"]')?.textContent ?? null;
 }
 
 /** Move the window to another project the way the host's answer does: `refreshEnvironment`. */
@@ -317,6 +362,30 @@ describe("a way into one package (T011)", () => {
     expect(nodeNames(view.container)).toContain("src");
   });
 
+  it("the_overlay_is_drawn_at_every_level_by_the_same_placement", async () => {
+    // One read in the project's tree, and one change made in a Thread's own checkout of it:
+    // both are `crates/rules-engine/src/policy.rs`, at every level the reader opens.
+    const WT = "/Users/q/Library/Application Support/tervin/worktrees/thr_iso";
+    hold(
+      thread({ id: "thr_here", events: readOf(`${CRATE}/src/policy.rs`) }),
+      thread({
+        id: "thr_iso",
+        placement: { kind: "isolated", worktree: { path: WT, cwd: WT, repo: A, branch: "tervin/thr_iso" } },
+        events: [appliedOf(`${WT}/crates/rules-engine/src/policy.rs`, AT, WT)],
+      }),
+    );
+    const view = await opened();
+    await press("Read the Cargo workspace");
+    expect(nodeNames(view.container)).toEqual(["rules-engine, 2 Threads", "tervin-core"]);
+
+    await into(view.container, "rules-engine");
+    await waitFor(() => expect(nodeNames(view.container)).toContain("src, 2 Threads"));
+    expect(nodeNames(view.container)).toContain("target, ignored by git");
+
+    await into(view.container, "src");
+    await waitFor(() => expect(overlayOn(view.container, "policy.rs")).toBe("2 Threads"));
+  });
+
   it("a_file_on_a_level_is_a_picture_and_not_a_control", async () => {
     const view = await opened();
     await press("Read the Cargo workspace");
@@ -461,5 +530,202 @@ describe("an answer is kept only for the press that asked for it", () => {
     await press("Read the Cargo workspace");
     expect(useWorkspace.getState().codeMaps).toEqual({});
     expect(view.container.querySelector('[data-slot="graph-canvas"]')).toBeNull();
+  });
+});
+
+describe("the agents on the map (T012)", () => {
+  const RULES = `${A}/crates/rules-engine/src`;
+  const CORE = `${A}/crates/tervin-core/src`;
+  const WT = "/Users/q/Library/Application Support/tervin/worktrees/thr_iso";
+  const inspector = () => screen.getByRole("region", { name: "Threads on this map" });
+  const entries = () => [...inspector().querySelectorAll('[data-slot="code-overlay-entry"]')];
+
+  async function drawn() {
+    const view = await opened();
+    await press("Read the Cargo workspace");
+    return view;
+  }
+
+  it("three_threads_in_rules_engine_read_three_threads_on_its_node", async () => {
+    hold(
+      thread({ id: "thr_a", title: "tighten the policy", events: readOf(`${RULES}/policy.rs`) }),
+      thread({
+        id: "thr_b",
+        runtimeId: "gemini-acp",
+        title: "explain a refusal",
+        events: [...readOf(`${RULES}/policy.rs`), appliedOf(`${RULES}/policy.rs`)],
+      }),
+      thread({ id: "thr_c", runtimeId: "codex", title: "rename a rule", events: [codexChangedOf(`${RULES}/explain.rs`)] }),
+    );
+    const view = await drawn();
+    // Threads, not files and not events: four touches from three agents is three.
+    expect(overlayOn(view.container, "rules-engine")).toBe("3 Threads");
+    expect(overlayOn(view.container, "tervin-core")).toBeNull();
+  });
+
+  it("the_inspector_lists_each_thread_with_what_it_read_asked_to_read_proposed_and_changed_and_when", async () => {
+    hold(
+      thread({
+        id: "thr_a",
+        title: "tighten the policy",
+        displayName: "Claude Code",
+        events: [
+          ...readOf(`${RULES}/policy.rs`, "2026-11-16T10:01:00Z"),
+          askedOf(`${RULES}/classify.rs`, "2026-11-16T10:02:00Z"),
+          proposedOf(`${RULES}/explain.rs`, "2026-11-16T10:03:00Z"),
+          appliedOf(`${RULES}/explain.rs`, "2026-11-16T10:04:00Z"),
+        ],
+      }),
+    );
+    await drawn();
+    const [entry] = entries();
+    const text = entry!.textContent!;
+    expect(text).toContain("rules-engine, 1 Thread.");
+    expect(text).toContain(
+      "tighten the policy (Claude Code): read 1 file, asked to read 1 file, proposed a change to 1 file, changed 1 file",
+    );
+    // Each file by its place on the map, with its verb and when, in the order it happened.
+    const files = [...entry!.querySelectorAll('[data-slot="code-overlay-file"]')].map((el) => el.textContent);
+    expect(files).toHaveLength(4);
+    expect(files[0]).toMatch(/^read crates\/rules-engine\/src\/policy\.rs at \d\d:\d\d:\d\d$/);
+    expect(files[1]).toMatch(/^asked to read crates\/rules-engine\/src\/classify\.rs at \d\d:\d\d:\d\d$/);
+    expect(files[2]).toMatch(/^proposed a change to crates\/rules-engine\/src\/explain\.rs at \d\d:\d\d:\d\d$/);
+    expect(files[3]).toMatch(/^changed crates\/rules-engine\/src\/explain\.rs at \d\d:\d\d:\d\d$/);
+    // Asked to read is never counted as read.
+    expect(text).not.toContain("read 2 files");
+  });
+
+  it("a_file_outside_the_map_is_counted_under_outside_this_map", async () => {
+    hold(
+      thread({
+        events: [appliedOf("/Users/q/.claude/plans/sharp-giraffe.md"), ...readOf(`${RULES}/policy.rs`)],
+      }),
+    );
+    const view = await drawn();
+    expect(inspector().textContent).toContain("1 file outside this map");
+    // Counted, and on no node.
+    expect(overlayOn(view.container, "rules-engine")).toBe("1 Thread");
+    expect(entries().map((el) => el.textContent).join(" ")).not.toContain("sharp-giraffe");
+  });
+
+  it("a_codex_thread_reads_reports_changes_not_reads", async () => {
+    hold(thread({ id: "thr_c", runtimeId: "codex", title: "rename a rule", events: [codexChangedOf(`${RULES}/explain.rs`)] }));
+    await drawn();
+    const text = inspector().textContent!;
+    expect(text).toContain("Codex reports changes, not reads");
+    expect(text).toContain("changed 1 file");
+    // Not drawn as a Thread that read nothing.
+    expect(text).not.toMatch(/read 0/);
+  });
+
+  it("a_stored_thread_not_opened_is_named_as_not_included", async () => {
+    hold(thread({ id: "thr_old", title: "last week's refactor", state: "completed", storedOnly: true, events: [] }));
+    await drawn();
+    expect(inspector().textContent).toContain(
+      "last week's refactor is not included: this window does not hold its events.",
+    );
+  });
+
+  it("the_overlay_follows_the_surfaces_playhead", async () => {
+    hold(
+      thread({ id: "thr_a", events: readOf(`${RULES}/policy.rs`, "2026-11-16T10:00:00Z") }),
+      thread({ id: "thr_c", runtimeId: "codex", events: [codexChangedOf(`${CORE}/ids.rs`, "2026-11-16T10:10:00Z")] }),
+    );
+    const view = await drawn();
+    expect(overlayOn(view.container, "tervin-core")).toBe("1 Thread");
+
+    // One step back from the present, to before the last change: the same cut the agents are drawn at.
+    act(() => fireEvent.keyDown(screen.getByRole("slider", { name: "Playhead" }), { key: "ArrowLeft" }));
+    expect(overlayOn(view.container, "tervin-core")).toBeNull();
+    expect(overlayOn(view.container, "rules-engine")).toBe("1 Thread");
+
+    act(() => fireEvent.keyDown(screen.getByRole("slider", { name: "Playhead" }), { key: "ArrowRight" }));
+    expect(overlayOn(view.container, "tervin-core")).toBe("1 Thread");
+  });
+
+  it("the_overlay_is_never_a_colour_alone", async () => {
+    hold(
+      thread({ id: "thr_a", events: readOf(`${RULES}/policy.rs`) }),
+      thread({ id: "thr_b", events: readOf(`${RULES}/classify.rs`) }),
+      thread({ id: "thr_c", events: readOf(`${CORE}/ids.rs`) }),
+    );
+    const view = await drawn();
+    const carrying = [...view.container.querySelectorAll('[data-slot="graph-node"]')].filter((el) =>
+      el.querySelector('[data-slot="graph-node-overlay"]'),
+    );
+    expect(carrying).toHaveLength(2);
+    for (const node of carrying) {
+      const words = node.querySelector('[data-slot="graph-node-overlay"]')!.textContent!;
+      expect(words).toMatch(/^\d+ Threads?$/);
+      // The count and its word in the node's name, and a package is never drawn as running.
+      expect(node.getAttribute("aria-label")).toContain(`, ${words}`);
+      expect(node.getAttribute("data-state")).toBe("idle");
+    }
+  });
+
+  it("a_thread_launched_after_the_map_was_read_places_its_paths_in_its_worktree", async () => {
+    const view = await drawn();
+    expect(overlayOn(view.container, "rules-engine")).toBeNull();
+    hold(
+      thread({
+        id: "thr_iso",
+        placement: { kind: "isolated", worktree: { path: WT, cwd: WT, repo: A, branch: "tervin/thr_iso" } },
+        events: [appliedOf(`${WT}/crates/rules-engine/src/policy.rs`, AT, WT)],
+      }),
+    );
+    expect(overlayOn(view.container, "rules-engine")).toBe("1 Thread");
+    // Nothing was read again for it, and nobody was asked where its worktree is.
+    expect(read).toHaveBeenCalledTimes(1);
+    for (const spy of unasked) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("a_thread_with_no_recorded_placement_says_so_in_the_inspector", async () => {
+    hold(thread({ id: "thr_seen", title: "a session in a pane", events: [appliedOf(`${WT}/crates/rules-engine/src/policy.rs`, AT, WT)] }));
+    const view = await drawn();
+    expect(overlayOn(view.container, "rules-engine")).toBeNull();
+    const text = inspector().textContent!;
+    expect(text).toContain("1 file outside this map");
+    expect(text).toContain(
+      "a session in a pane has no recorded placement, so a file in a checkout of its own is not placed on this map.",
+    );
+  });
+
+  it("a_thread_whose_loaded_events_reached_the_cap_says_its_later_events_are_not_on_the_map", async () => {
+    hold(thread({ id: "thr_long", title: "a long session", eventsCut: true, events: readOf(`${RULES}/policy.rs`) }));
+    const view = await drawn();
+    // The beginning is on the map; the end is what is missing.
+    expect(overlayOn(view.container, "rules-engine")).toBe("1 Thread");
+    expect(inspector().textContent).toContain(
+      "a long session: only its first events were loaded, so what it did later is not on this map.",
+    );
+  });
+
+  it("the_view_calls_no_thread_worktrees_and_no_git", async () => {
+    hold(
+      thread({
+        id: "thr_iso",
+        placement: { kind: "isolated", worktree: { path: WT, cwd: WT, repo: A, branch: "tervin/thr_iso" } },
+        events: [appliedOf(`${WT}/crates/rules-engine/src/policy.rs`, "2026-11-16T10:00:00Z", WT)],
+      }),
+      thread({ id: "thr_a", events: readOf(`${CORE}/ids.rs`, "2026-11-16T10:10:00Z") }),
+    );
+    await drawn();
+    act(() => fireEvent.keyDown(screen.getByRole("slider", { name: "Playhead" }), { key: "ArrowLeft" }));
+    for (const spy of unasked) expect(spy).not.toHaveBeenCalled();
+    // The root listing and the one press, and nothing else reached the host for the map.
+    expect(listDir).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("the_inspector_says_each_file_is_placed_by_the_path_the_agent_used", async () => {
+    hold(
+      thread({ id: "thr_a", events: readOf(`${RULES}/policy.rs`) }),
+      thread({ id: "thr_b", events: [...readOf(`${CORE}/ids.rs`), appliedOf("/tmp/elsewhere.md")] }),
+    );
+    await drawn();
+    expect(entries()).toHaveLength(2);
+    for (const entry of entries()) expect(entry.textContent).toContain("placed by the path the agent used");
+    // And the count outside, which a project opened through a symlink can put a worktree path in.
+    expect(inspector().textContent).toContain("1 file outside this map, placed by the path the agent used.");
   });
 });
