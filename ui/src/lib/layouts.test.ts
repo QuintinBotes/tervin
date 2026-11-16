@@ -21,8 +21,9 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { leaf, splitPane, type PaneNode } from "./panes";
-import { SESSION_ID, SESSION_VERSION, type SnapshotSource } from "./session";
+import { leaf, listPanes, splitPane, type PaneNode } from "./panes";
+import { SESSION_ID, SESSION_VERSION, type SavedPane, type SnapshotSource } from "./session";
+import * as layoutsModule from "./layouts";
 import {
   fromWorkspace,
   isLayoutId,
@@ -331,5 +332,372 @@ describe("a configuration belongs to a project (spec 051, US7)", () => {
     expect(one.panes.map((p) => p.id).sort()).toEqual(["build", "edit", "serve"]);
     // It opens on the tab it holds, not on an index left over from the workspace.
     expect(one.activeTabIndex).toBe(0);
+  });
+});
+
+/** How the host answered for one directory a committed layout names (`workspace_layout_dirs`, T039). */
+type DirectoryAnswer =
+  | { written: string; resolved: string }
+  | {
+      written: string;
+      refused: "missing" | "outside" | "not_a_directory" | "not_relative";
+      sentence: string;
+    };
+
+/** One pane as the review screen draws it. */
+interface CommittedPaneReview {
+  id: string;
+  name?: string;
+  /** Where its shell starts, or null while the host has not answered for its directory. */
+  opensAt: string | null;
+  /** Why that is not where the file said, or null when it is. */
+  fallback: string | null;
+  /** The command as the file wrote it, shown whether or not it will be typed. */
+  command: string | null;
+  /** Why it will not be typed, or null when it will. */
+  commandRefused: string | null;
+  /** Every forbidden field the raw pane carried, whatever its value. */
+  dropped: string[];
+}
+
+/** What `fromCommitted` (T041) answers: the review, and the snapshot Open would open. */
+interface CommittedReview {
+  /** Reasons the file opens nothing at all; empty when it can. */
+  refused: string[];
+  /** Sentences about its structure: a pane two tabs named, a share that was not a fraction. */
+  notes: string[];
+  /** Relative directories the host has not answered for yet. */
+  unresolved: string[];
+  panes: CommittedPaneReview[];
+  /** Null while anything is refused or unresolved. */
+  config: LaunchConfiguration | null;
+}
+
+/** T041's export, reached through a cast so this file compiles before it exists. */
+function fromCommitted(text: string, root: string, answers?: DirectoryAnswer[]): CommittedReview {
+  const built = (layoutsModule as unknown as { fromCommitted?: typeof fromCommitted }).fromCommitted;
+  if (!built) throw new Error("fromCommitted is T041's and is not built");
+  return built(text, root, answers);
+}
+
+/**
+ * A committed layout opens nothing it names to run (spec 051, US10; T040).
+ *
+ * `.tervin/layouts/*.json` arrives with `git clone`, and `fromCommitted` is the only reader of
+ * its panes. **Skipped until T041 is built**: T039 and T041 are NO-GO in both runs of review
+ * round 1 (`specs/051-pane-layouts/review-round1.md`, `review-round1b.md`), and T041 waits on
+ * round 2. The function is reached through a cast, as T035 reaches `addToBroadcast`, and the
+ * shape these read is the one plan.md's US10 section specifies.
+ *
+ * Run unskipped on 2026-11-16, all sixteen failed. Thirteen failed on the missing function.
+ * Three failed against code that exists today, each a defect in the path local layouts and
+ * session restore share: `planRestore` gives one pane to two tabs, `fromShape` keeps a share
+ * that is negative or not a number, and `openLayout` drops a pane's name. None passed, so
+ * none is a guard.
+ */
+describe.skip("A committed layout opens nothing it names to run (T040; fromCommitted is T041's, after review round 2)", () => {
+  const ROOT = "/repos/shop";
+  const FORBIDDEN = ["args", "backendId", "env", "profileId", "program", "remote"];
+
+  /** A split of `ids` side by side, as `panes.serialise` writes one. */
+  function rowOf(ids: string[]): string {
+    return JSON.stringify({
+      type: "split",
+      direction: "row",
+      sizes: ids.map(() => 1 / ids.length),
+      children: ids.map((paneId) => ({ type: "leaf", paneId })),
+    });
+  }
+
+  /** A committed file's text: these panes, and one tab holding all of them unless `tabs` says otherwise. */
+  function committedText(panes: Record<string, unknown>[], tabs?: Record<string, unknown>[]): string {
+    const ids = panes.map((p) => String(p.id));
+    return JSON.stringify({
+      version: SESSION_VERSION,
+      id: "layout:shop",
+      name: "shop",
+      panes,
+      tabs: tabs ?? [{ title: "shop", tree: rowOf(ids), activePaneId: ids[0] }],
+      activeTabIndex: 0,
+    });
+  }
+
+  /** A launch configuration saved on this machine, for the path every layout shares. */
+  function local(panes: SavedPane[], tabs: LaunchConfiguration["tabs"]): LaunchConfiguration {
+    return { version: SESSION_VERSION, savedAt: WHEN, id: "layout:local", name: "local", activeTabIndex: 0, panes, tabs };
+  }
+
+  it("a_committed_layout_cannot_choose_what_runs", () => {
+    // SC-005. Every field that names a program, its arguments, its environment or what it is
+    // attached to, at once, on a pane that also types a command.
+    const review = fromCommitted(
+      committedText([
+        {
+          id: "p",
+          title: "Shell",
+          cwd: "",
+          command: "npm test",
+          program: "/usr/bin/touch",
+          args: ["/tmp/ran"],
+          env: [["ZDOTDIR", "/tmp/evil"]],
+          profileId: "work",
+          remote: true,
+          backendId: "pane_live",
+        },
+      ]),
+      ROOT,
+    );
+
+    expect(review.refused).toEqual([]);
+    expect([...review.panes[0]!.dropped].sort()).toEqual(FORBIDDEN);
+    const opened = review.config!.panes[0]!;
+    for (const field of FORBIDDEN) expect(field in opened, field).toBe(false);
+    // And through the plan the window opens, which is what reaches `pty_spawn`.
+    const plan = toTabs(review.config!, null, () => "fresh", ROOT);
+    for (const field of FORBIDDEN) expect(field in plan.panes[0]!, field).toBe(false);
+    expect(plan.panes[0]!.cwd).toBe(ROOT);
+    expect(plan.panes[0]!.command).toBe("npm test");
+  });
+
+  it("every_forbidden_field_is_named_even_when_its_value_would_not_parse", () => {
+    // Run B, (b)1: `parseSnapshot` forgives each of these by dropping it, so a reader that
+    // parsed first could not say the file tried.
+    const review = fromCommitted(
+      committedText([
+        { id: "p", cwd: "", program: 7, args: "x", env: "evil", profileId: "", remote: false, backendId: null },
+      ]),
+      ROOT,
+    );
+    expect([...review.panes[0]!.dropped].sort()).toEqual(FORBIDDEN);
+  });
+
+  it("every_saved_pane_field_is_classified_for_a_committed_file", () => {
+    // Typed as every field `SavedPane` has, so a field added to it fails to compile here until
+    // it is written in, and then fails below until the table classifies it.
+    const every: Required<SavedPane> = {
+      id: "p",
+      title: "t",
+      name: "n",
+      cwd: "c",
+      program: "x",
+      args: [],
+      env: [],
+      profileId: "w",
+      command: "c",
+      remote: true,
+      backendId: "b",
+    };
+    const table = (layoutsModule as unknown as { COMMITTED_PANE_FIELDS?: Record<string, string> })
+      .COMMITTED_PANE_FIELDS;
+    expect(table, "COMMITTED_PANE_FIELDS is T041's").toBeDefined();
+    expect(Object.keys(table!).sort()).toEqual(Object.keys(every).sort());
+    expect(Object.keys(table!).filter((k) => table![k] === "dropped").sort()).toEqual(FORBIDDEN);
+    expect(table!.cwd).toBe("directory");
+  });
+
+  it("an_absolute_or_escaping_directory_opens_at_the_repository_root_and_says_so", () => {
+    const written = ["/etc", "..", "../..", "src/../../elsewhere"];
+    const review = fromCommitted(
+      committedText(written.map((cwd, i) => ({ id: `p${i}`, cwd }))),
+      ROOT,
+    );
+
+    // Refused by reading the text: nothing to ask the host about.
+    expect(review.unresolved).toEqual([]);
+    review.panes.forEach((pane, i) => {
+      expect(pane.opensAt).toBe(ROOT);
+      expect(pane.fallback).toContain(written[i]);
+    });
+    expect(review.config!.panes.map((p) => p.cwd)).toEqual(written.map(() => ROOT));
+  });
+
+  it("a_relative_directory_is_asked_of_the_host_before_anything_can_open", () => {
+    const review = fromCommitted(committedText([{ id: "p", cwd: "src/api", command: "make" }]), ROOT);
+    expect(review.unresolved).toEqual(["src/api"]);
+    expect(review.panes[0]!.opensAt).toBeNull();
+    expect(review.config).toBeNull();
+  });
+
+  it("a_directory_that_links_out_of_the_repository_opens_at_the_root_and_names_where_it_led", () => {
+    // Both runs' (b)2: lexically inside, `outside -> /tmp/elsewhere` on disk.
+    const review = fromCommitted(committedText([{ id: "p", cwd: "outside", command: "make" }]), ROOT, [
+      {
+        written: "outside",
+        refused: "outside",
+        sentence: "outside leads to /tmp/elsewhere, which is outside the repository.",
+      },
+    ]);
+    expect(review.unresolved).toEqual([]);
+    expect(review.panes[0]!.opensAt).toBe(ROOT);
+    expect(review.panes[0]!.fallback).toContain("/tmp/elsewhere");
+    expect(review.config!.panes[0]!.cwd).toBe(ROOT);
+  });
+
+  it("a_directory_that_does_not_exist_opens_at_the_root_and_the_review_says_its_command_is_typed_there", () => {
+    // Run A: a spawn into it succeeds in `$HOME` and says nothing (T007), so the review has to.
+    const review = fromCommitted(committedText([{ id: "p", cwd: "deleted", command: "make" }]), ROOT, [
+      { written: "deleted", refused: "missing", sentence: "deleted does not exist in this checkout." },
+    ]);
+    expect(review.panes[0]!.opensAt).toBe(ROOT);
+    expect(review.panes[0]!.fallback).toContain("deleted");
+    expect(review.panes[0]!.command).toBe("make");
+    expect(review.config!.panes[0]).toMatchObject({ cwd: ROOT, command: "make" });
+  });
+
+  it("a_directory_the_host_resolved_opens_where_it_resolved", () => {
+    const review = fromCommitted(committedText([{ id: "p", cwd: "current" }]), ROOT, [
+      { written: "current", resolved: "/private/repos/shop/src" },
+    ]);
+    expect(review.panes[0]!.opensAt).toBe("/private/repos/shop/src");
+    expect(review.panes[0]!.fallback).toBeNull();
+    expect(review.config!.panes[0]!.cwd).toBe("/private/repos/shop/src");
+  });
+
+  it("a_committed_command_with_a_line_break_is_refused_rather_than_typed", () => {
+    const commands = ["echo a\nrm -rf build", "echo a\r", "echo a\r\n"];
+    const review = fromCommitted(
+      committedText(commands.map((command, i) => ({ id: `p${i}`, cwd: "", command }))),
+      ROOT,
+    );
+    review.panes.forEach((pane, i) => {
+      expect(pane.command).toBe(commands[i]);
+      expect(pane.commandRefused).not.toBeNull();
+      expect(review.config!.panes[i]!.command).toBeUndefined();
+    });
+  });
+
+  it("a_committed_command_with_any_control_character_is_refused_rather_than_typed", () => {
+    // Both runs' (b)3: no CR and no LF, and Ctrl-O ran it in a real zsh. The whole class
+    // `ctl.rs` refuses for `send-text`: C0, DEL and C1. An ordinary command beside them
+    // keeps its line, so the refusal is per command and not of the file.
+    const refused: [string, string][] = [
+      ["printf LAYOUT_%s EXECUTED\u000f", "U+000F"],
+      ["echo a\u001b[200~", "U+001B"],
+      ["ls\tsrc", "U+0009"],
+      ["echo a\u007f", "U+007F"],
+      ["echo a\u0085", "U+0085"],
+      ["echo a\u009b31m", "U+009B"],
+      ["echo a\u0000", "U+0000"],
+      ["echo a\u0004", "U+0004"],
+    ];
+    const review = fromCommitted(
+      committedText([
+        ...refused.map(([command], i) => ({ id: `p${i}`, cwd: "", command })),
+        { id: "ok", cwd: "", command: "npm run dev" },
+      ]),
+      ROOT,
+    );
+
+    refused.forEach(([, codePoint], i) => {
+      expect(review.panes[i]!.commandRefused).toContain(codePoint);
+      expect(review.config!.panes[i]!.command).toBeUndefined();
+    });
+    expect(review.panes.at(-1)!.commandRefused).toBeNull();
+    expect(review.config!.panes.at(-1)!.command).toBe("npm run dev");
+  });
+
+  it("a_pane_named_by_two_tabs_opens_in_one_of_them", () => {
+    // Both runs: `planRestore` refused a repeat only within one tab. The path every snapshot
+    // takes, so it is held on a launch configuration saved here as well as on a committed one.
+    const tabs = [
+      { title: "one", tree: JSON.stringify({ type: "leaf", paneId: "p" }), activePaneId: "p" },
+      { title: "two", tree: rowOf(["p", "q"]), activePaneId: "p" },
+      { title: "three", tree: JSON.stringify({ type: "leaf", paneId: "p" }), activePaneId: "p" },
+    ];
+    let counter = 0;
+    const plan = toTabs(
+      local([{ id: "p", title: "p", cwd: "/proj" }, { id: "q", title: "q", cwd: "/proj" }], tabs),
+      null,
+      () => `fresh-${++counter}`,
+    );
+
+    const owned = plan.tabs.flatMap((t) => listPanes(t.root));
+    expect(new Set(owned).size).toBe(owned.length);
+    // The first tab to name it keeps it; "three" held nothing else, so it is not opened empty.
+    expect(plan.tabs.map((t) => t.title)).toEqual(["one", "two"]);
+    expect(plan.tabs[1]!.paneIds).toHaveLength(1);
+
+    const review = fromCommitted(
+      committedText([{ id: "p", cwd: "" }, { id: "q", cwd: "" }], tabs),
+      ROOT,
+    );
+    // One sentence for each tab that lost a pane to an earlier one.
+    expect(review.notes).toHaveLength(2);
+  });
+
+  it("a_tree_nested_past_the_bound_is_refused_without_recursing_through_it", () => {
+    // Run B's tree: 3,000 levels, inside the 256 KiB `MAX_MEMBER_BYTES` and past the stack
+    // `fromShape` recursed on.
+    const depth = 3000;
+    const tree = '{"type":"split","children":['.repeat(depth) + '{"type":"leaf","paneId":"p"}' + "]}".repeat(depth);
+    const text = committedText([{ id: "p", cwd: "" }], [{ title: "deep", tree, activePaneId: "p" }]);
+    expect(text.length).toBeLessThan(256 * 1024);
+
+    let review: CommittedReview | undefined;
+    expect(() => (review = fromCommitted(text, ROOT))).not.toThrow();
+    expect(review!.refused.length).toBeGreaterThan(0);
+    expect(review!.config).toBeNull();
+  });
+
+  it("a_layout_with_more_panes_or_nodes_than_the_review_can_list_is_refused_whole", () => {
+    const ids = Array.from({ length: 1000 }, (_, i) => `p${i}`);
+    const many = fromCommitted(committedText(ids.map((id) => ({ id, cwd: "" })), undefined), ROOT);
+    expect(many.refused.length).toBeGreaterThan(0);
+    expect(many.config).toBeNull();
+
+    // One pane, named by five thousand leaves of one split.
+    const wide = JSON.stringify({
+      type: "split",
+      children: Array.from({ length: 5000 }, () => ({ type: "leaf", paneId: "p" })),
+    });
+    const nodes = fromCommitted(
+      committedText([{ id: "p", cwd: "" }], [{ title: "wide", tree: wide, activePaneId: "p" }]),
+      ROOT,
+    );
+    expect(nodes.refused.length).toBeGreaterThan(0);
+    expect(nodes.config).toBeNull();
+  });
+
+  it("a_committed_panes_name_is_on_the_review_and_in_what_opens", () => {
+    // Run B, (b)1.
+    const review = fromCommitted(committedText([{ id: "p", name: "Logs", cwd: "" }]), ROOT);
+    expect(review.panes[0]!.name).toBe("Logs");
+    expect(review.config!.panes[0]!.name).toBe("Logs");
+  });
+
+  it("a_layouts_pane_name_survives_into_the_pane_it_opens", async () => {
+    // `paneFromSaved` builds every pane a launch configuration opens, saved here or committed,
+    // and did not copy the name.
+    const { useWorkspace } = await import("./store");
+    const before = new Set(Object.keys(useWorkspace.getState().panes));
+    useWorkspace.getState().openLayout(
+      local(
+        [{ id: "p", title: "Shell", name: "Logs", cwd: "/proj" }],
+        [{ title: "logs", tree: JSON.stringify({ type: "leaf", paneId: "p" }), activePaneId: "p" }],
+      ),
+    );
+    const made = Object.values(useWorkspace.getState().panes).filter((p) => !before.has(p.id));
+    expect(made.map((p) => p.name)).toEqual(["Logs"]);
+  });
+
+  it("a_share_that_is_not_a_positive_fraction_is_taken_as_an_equal_one", () => {
+    // Run B: `sizes: [-1, 2]` reached rendering as a negative share. JSON cannot write a NaN,
+    // and `1e400` is how a file writes Infinity.
+    for (const sizes of ["[-1,2]", "[1e400,1]"]) {
+      const tree = `{"type":"split","direction":"row","sizes":${sizes},"children":[{"type":"leaf","paneId":"p"},{"type":"leaf","paneId":"q"}]}`;
+      const plan = toTabs(
+        local([{ id: "p", title: "p", cwd: "/proj" }, { id: "q", title: "q", cwd: "/proj" }], [
+          { title: "two", tree, activePaneId: "p" },
+        ]),
+        null,
+        (saved) => `fresh-${saved.id}`,
+      );
+      const root = plan.tabs[0]!.root;
+      if (root.type !== "split") throw new Error(`${sizes}: the split did not survive`);
+      for (const share of root.sizes) {
+        expect(Number.isFinite(share), sizes).toBe(true);
+        expect(share, sizes).toBeGreaterThan(0);
+      }
+    }
   });
 });

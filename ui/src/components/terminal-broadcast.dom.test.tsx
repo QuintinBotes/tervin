@@ -556,7 +556,9 @@ describe("What a broadcast is allowed to carry", () => {
  *
  * **Skipped until T036 is built, and T036 waits on T037**, the adversarial review in
  * `specs/051-pane-layouts/review-gate.md`: membership decides what reaches a pane, so it
- * is built only after that review has been run. Run unskipped on 2026-11-16, three failed as
+ * is built only after that review has been run. Round 1 ran twice and split on T036, so it
+ * waits on round 2 (T057), which reads the amended design: one exclusion-aware path for the
+ * chord and the palette, so these may switch on through either. Run unskipped on 2026-11-16, three failed as
  * written (every pane joined, so the agent's and the full-screen pane were members and the
  * left-out one was already in), and `a_member_that_starts_an_agent_later_stays_a_member`
  * passed, because membership is already fixed at switch-on: it is a guard on T036, not a
