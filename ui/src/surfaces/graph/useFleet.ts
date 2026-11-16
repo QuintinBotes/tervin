@@ -24,10 +24,11 @@ import type { TimelineEvent, TimelineEventKind, TimelineSpeed } from "../../desi
 import { deriveFleet, inspectorRows } from "./fleet";
 
 /**
- * How many tick labels the track carries.
+ * How many tick labels the track carries at most.
  *
- * Six, which is the Timeline's own contract: it draws whatever it is handed and the design
- * draws six. Fewer leaves the track unreadable at its right end and more crowds the mono.
+ * Six, which is the design's: fewer leaves a long track unreadable at its right end and more
+ * crowds the mono. A run shorter than five seconds has one tick per whole second instead,
+ * because six evenly spaced labels over 700ms are six copies of "0s" (spec 010 T042).
  */
 const TICKS = 6;
 
@@ -74,14 +75,17 @@ const TICK_MS = 1000;
 /**
  * Which of the Timeline's five kinds an event is, or null where it is none of them.
  *
- * Nothing is mapped by resemblance. `plan.proposed` is not an approval, because nothing
- * is held on it; `tool.requested` is, because that is the event a permission request is
- * raised from. Everything else in the vocabulary is a message, a heartbeat or a state
- * change, and putting it on a five-kind track would be inventing a milestone.
+ * Nothing is mapped by resemblance. A permission request is the approval, because that is
+ * the event something is held on; a tool call is not one (spec 010 T042), and drawing every
+ * call as a request put gates on the track that never happened. A handoff is the host's
+ * receipt for a packet it handed over (T045), and never a prompt that reads like one.
+ * Everything else in the vocabulary is a message, a heartbeat or a state change, and putting
+ * it on a five-kind track would be inventing a milestone.
  */
 function kindOf(type: string): TimelineEventKind | null {
   if (type === "thread.started" || type === "user.prompted") return "start";
-  if (type === "tool.requested") return "approval";
+  if (type === "handoff.received") return "handoff";
+  if (type === "permission.requested") return "approval";
   if (type === "thread.completed") return "completion";
   if (type === "thread.failed") return "failure";
   return null;
@@ -230,12 +234,12 @@ export function useFleet(fixedView?: FleetView) {
     at: formatElapsed(event.at - trace.first),
   }));
 
-  // One label where the track stands for no elapsed time at all, because six copies of
-  // the same moment is six labels saying one thing and, under a key of its own text, one
-  // label drawn six times.
+  // One tick per whole second the track spans, up to six: evenly spaced, so on a short run
+  // each falls on the second it names, and a run under a second is the one label "0s".
+  const tickCount = Math.min(TICKS, Math.floor(trace.span / 1000) + 1);
   const ticks =
-    trace.span > 0
-      ? Array.from({ length: TICKS }, (_, i) => formatElapsed((trace.span * i) / (TICKS - 1)))
+    tickCount > 1
+      ? Array.from({ length: tickCount }, (_, i) => formatElapsed((trace.span * i) / (tickCount - 1)))
       : [formatElapsed(0)];
 
   /**

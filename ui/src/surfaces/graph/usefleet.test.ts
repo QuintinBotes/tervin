@@ -84,7 +84,9 @@ describe("the timeline the graph is replayed against", () => {
             // one for them would be a mark standing for nothing.
             event("agent.message", "2026-01-01T00:00:05Z"),
             event("cost.updated", "2026-01-01T00:00:06Z"),
-            event("tool.requested", "2026-01-01T00:00:10Z"),
+            // A tool call is not a request for permission (T042), and the request is.
+            event("tool.requested", "2026-01-01T00:00:08Z"),
+            event("permission.requested", "2026-01-01T00:00:10Z"),
             event("thread.completed", "2026-01-01T00:00:20Z"),
           ],
         }),
@@ -99,6 +101,82 @@ describe("the timeline the graph is replayed against", () => {
     // Positions from the events' own bounds rather than from a clock, so a session that
     // ended an hour ago is still readable across the whole track.
     expect(result.current.events.map((e) => e.t)).toEqual([0, 0.5, 1]);
+  });
+
+  it("a_tool_call_alone_puts_no_approval_on_the_track", () => {
+    // Spec 010 T042. Every tool call was drawn as a request for permission, which is a gate
+    // that never happened on a track a reader uses to find the ones that did.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          events: [
+            event("thread.started", "2026-01-01T00:00:00Z"),
+            event("tool.requested", "2026-01-01T00:00:10Z"),
+            event("tool.completed", "2026-01-01T00:00:12Z"),
+            event("thread.completed", "2026-01-01T00:00:20Z"),
+          ],
+        }),
+      },
+    });
+    expect(renderHook(useFleet).result.current.events.map((e) => e.kind)).toEqual(["start", "completion"]);
+  });
+
+  it("a_permission_request_is_the_approval_dot", () => {
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          events: [
+            event("thread.started", "2026-01-01T00:00:00Z"),
+            event("permission.requested", "2026-01-01T00:00:10Z"),
+            event("permission.granted", "2026-01-01T00:00:11Z"),
+            event("thread.completed", "2026-01-01T00:00:20Z"),
+          ],
+        }),
+      },
+    });
+    expect(renderHook(useFleet).result.current.events.map((e) => [e.kind, e.t])).toEqual([
+      ["start", 0],
+      ["approval", 0.5],
+      ["completion", 1],
+    ]);
+  });
+
+  it("a_handoff_dot_is_drawn_only_from_a_receipt_the_host_wrote", () => {
+    // Spec 010 T045. The host's receipt is the record; a prompt that reads like a packet is a
+    // prompt, which the track already marks as one.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          events: [
+            event("thread.started", "2026-01-01T00:00:00Z"),
+            event("handoff.received", "2026-01-01T00:00:05Z"),
+            event("agent.message", "2026-01-01T00:00:08Z"),
+            event("thread.completed", "2026-01-01T00:00:10Z"),
+          ],
+        }),
+      },
+    });
+    expect(renderHook(useFleet).result.current.events.map((e) => e.kind)).toEqual(["start", "handoff", "completion"]);
+  });
+
+  it("a_run_shorter_than_a_second_draws_one_tick_and_a_three_second_run_draws_four", () => {
+    // Six labels over 700ms were six copies of "0s". A tick is a whole second on the track's
+    // own clock, so a run has one per second up to six, each naming a distinct moment.
+    const ticks = (end: string) => {
+      useWorkspace.setState({
+        threads: {
+          thr_one: thread({
+            events: [event("thread.started", "2026-01-01T00:00:00.000Z"), event("thread.completed", end)],
+          }),
+        },
+      });
+      const { result, unmount } = renderHook(useFleet);
+      unmount();
+      return result.current.ticks;
+    };
+    expect(ticks("2026-01-01T00:00:00.700Z")).toEqual(["0s"]);
+    expect(ticks("2026-01-01T00:00:03.000Z")).toEqual(["0s", "1s", "2s", "3s"]);
+    expect(ticks("2026-01-01T00:01:00.000Z")).toHaveLength(6);
   });
 
   it("spans_every_recorded_event_and_draws_dots_only_for_the_milestones", () => {
