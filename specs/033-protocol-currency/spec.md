@@ -13,7 +13,7 @@
 acp --help` (1.4.14). Where docs/research/2026-11-03-factory/landscape.md or host-muse.md disagreed with these, these won: (a) the v2 migration page carries no date; the updates page
 dates "ACP v2 is Available in Draft" 2026-07-20, so the dossier's date holds from that page and v2 is still a draft (latest entry 2026-09-17 says nothing
 else); (b) docs/research/2026-11-03-factory/host-muse.md §5 says `muse acp` exposes Muse over ACP: the installed build answers "muse acp is not available in this build", so Muse reaches
-Tervin over MSP only (spec 003); (c) the tree's Gemini flag is stale, below.
+Tervin over MSP only (spec 003) [false since Muse Code 1.4.20: spec 003's research R4 records `muse acp` answering `protocolVersion: 1` over a real pipe; plan.md "Re-read, 2026-11-16"]; (c) the tree's Gemini flag is stale, below.
 
 **ACP in the tree (v1).** `PROTOCOL_VERSION: u32 = 1` (`crates/agent-runtime/src/acp/protocol.rs:22-25`), sent in `initialize` (`acp/mod.rs:428-439`); an
 agent answering another version is a note and the session continues (`:449-460`). Tervin declares `fs.readTextFile`, `fs.writeTextFile` and `terminal`

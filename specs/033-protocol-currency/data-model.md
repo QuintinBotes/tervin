@@ -5,7 +5,7 @@ No SQLite table or column changes. Two new value types, three new fields.
 ## ProtocolSeen (new, `crates/agent-runtime/src/runtime.rs`)
 
 Written only from a handshake Tervin observed. Serialized as JSON into the workspace store's `kv` under
-`protocol.seen.<runtime_id>` (`Store::kv_set`, `crates/block-engine/src/store.rs:2481`), and carried live as
+`protocol.seen.<runtime_id>` (`Store::kv_set`, `crates/block-engine/src/store.rs:2501`), and carried live as
 `SessionMetadata.protocol`.
 
 | Field | Type | Rule |
@@ -17,6 +17,9 @@ Written only from a handshake Tervin observed. Serialized as JSON into the works
 | `fingerprint` | `Option<String>` | Spec 003's MSP schema fingerprint. |
 | `first_answer_at` | `Option<DateTime<Utc>>` | Set once, when the first `session/request_permission` in any session of this runtime was answered by Tervin. Never cleared. |
 | `last_session_at` | `DateTime<Utc>` | Updated at every handshake. |
+
+Landed (T002, T048) with `family` `acp` and `mcp` and without `agent_version` and `fingerprint`; specs 003 and 027
+merged on 2026-11-16 without adding either, so those two rows are a plan, not a type.
 
 Validation: a record whose `family` is `acp` and whose `negotiated` is not `"1"` or `"2"` is ignored by readers (it cannot be
 produced by this build). Readers treat an unparseable value as absent and draw the Unverified row.
@@ -44,8 +47,8 @@ objects, kept as they came). `RegistryRead { url, read_at, version, entries }` b
 
 | Type | Field | Default | Note |
 | --- | --- | --- | --- |
-| `AgentProfile` (`crates/agent-runtime/src/profile.rs:93`) | `acp_protocol: Option<u32>` | `None` = 1; `#[serde(default, skip_serializing_if = "Option::is_none")]` | Saved through `agents_save_profiles` (`crates/tervin-app/src/commands.rs:3693`). Only `1` and `2` are accepted on save. |
-| `LaunchConfig` (`crates/agent-runtime/src/runtime.rs:149`) | `acp_protocol: Option<u32>` | `None` in `LaunchConfig::new` | Set from the profile at `commands.rs:4574` and `work.rs:3945`, beside `extra_args`. |
-| `SessionMetadata` (`runtime.rs:271`) | `protocol: Option<ProtocolSeen>` | `None`; `#[serde(default, skip_serializing_if = "Option::is_none")]` | Mirrored in `ui/src/lib/api.ts:842` as `protocol?: ProtocolSeen \| null`. |
+| `AgentProfile` (`crates/agent-runtime/src/profile.rs:93`) | `acp_protocol: Option<u32>` | `None` = 1; `#[serde(default, skip_serializing_if = "Option::is_none")]` | Saved through `agents_save_profiles` (`crates/tervin-app/src/commands.rs:3835`). Only `1` and `2` are accepted on save. |
+| `LaunchConfig` (`crates/agent-runtime/src/runtime.rs:255`) | `acp_protocol: Option<u32>` | `None` in `LaunchConfig::new` | Set from the profile at `commands.rs:4927` and `work.rs:3985`, beside `extra_args`. |
+| `SessionMetadata` (`runtime.rs:384`) | `protocol: Option<ProtocolSeen>` | `None`; `#[serde(default, skip_serializing_if = "Option::is_none")]` | Mirrored in `ui/src/lib/api.ts:853` as `protocol?: ProtocolSeen \| null`. |
 | `PermissionRequest` (`crates/agent-runtime/src/acp/protocol.rs:411`) | `cwd: Option<String>`, `placed: bool` | v1 requests: `None`, `true` | Research R3. |
 | `StopReason` (`protocol.rs:491`) | variant `Error` | | v2 `idle {stopReason: "error"}`; not a success. |

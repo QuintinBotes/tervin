@@ -21,10 +21,10 @@ agent over a real pipe in `acp_session.rs`.
 
 **Language/Version**: Rust (MSRV 1.82 per `Cargo.toml`), TypeScript with React 19 (`ui/`).
 
-**Primary Dependencies**: tokio, serde_json, `reqwest` 0.12 (already in `crates/agent-runtime/Cargo.toml:35`), `sha2` 0.11
+**Primary Dependencies**: tokio, serde_json, `reqwest` 0.12 (already in `crates/agent-runtime/Cargo.toml:37`), `sha2` 0.11
 (already in `crates/tervin-app/Cargo.toml`), `uuid` (already in `tervin-app`). No new crate (research R9).
 
-**Storage**: workspace store `kv` table (`Store::kv_set`/`kv_get`, `crates/block-engine/src/store.rs:2481-2497`), keys
+**Storage**: workspace store `kv` table (`Store::kv_set`/`kv_get`, `crates/block-engine/src/store.rs:2501-2520`), keys
 `protocol.seen.<runtime_id>`; `agents.toml` via `AgentProfile` (`crates/agent-runtime/src/profile.rs:93`). No SQLite schema
 change.
 
@@ -71,11 +71,14 @@ Post-design re-check: unchanged. No Complexity Tracking entry.
    Default: composed from D:283-298 and the pills of D:1427, D:1430 and D:1466 with `pillGlow: "none"`.
 4. The spec carries no `[NEEDS CLARIFICATION]` marker. Questions this plan adds, each with the default used here:
    - **Which decision is "Stop on the sheet"?** The app's arbiter returns `Deny` for a denied held answer
-     (`crates/tervin-app/src/state.rs:2694`) and `Unanswered` for a timeout (`:2734`); a dismissal has no variant of its own
-     (unverified whether the sheet's Stop maps to `Deny`). Default: under v2, `Unanswered` and a request whose options hold no
+     (`crates/tervin-app/src/state.rs:2749`) and `Unanswered` for a timeout (`:2750`); a dismissal has no variant of its own.
+     Settled on the 2026-11-16 re-read: the sheet's deny button resolves `Deny`
+     (`ui/src/components/ApprovalSheet.tsx:651-653`, `crates/tervin-app/src/commands.rs:3023`), and with ACP's `wait: None`
+     (`acp/mod.rs:1123`) `Unanswered` reaches the adapter only when the hold is dropped, so the default below sends a
+     person's Stop as the reject option; `reviews/us2-gate.md` D6 puts that to the review. Default: under v2, `Unanswered` and a request whose options hold no
      matching kind reply `cancelled`; `Deny` picks the reject option, as today.
-   - **`protocol.seen.*` is writable from the webview**: `settings_set` (`crates/tervin-app/src/commands.rs:6538-6546`) writes
-     any key. Default: the adversarial review in T020 decides whether `settings_set` refuses the `protocol.seen.` prefix; that
+   - **`protocol.seen.*` is writable from the webview**: `settings_set` (`crates/tervin-app/src/commands.rs:7626-7633`) writes
+     any key. Default: the review in T039 decides whether `settings_set` refuses the `protocol.seen.` prefix; that
      refusal is an IPC change and stays behind the review.
    - **SC-001 test name**: the landed test is `an_agent_that_answers_another_protocol_version_is_disconnected_before_a_session`,
      not the spec's `a_version_tervin_did_not_ask_for_closes_the_connection_before_any_session`. Default: keep the landed name
@@ -86,10 +89,11 @@ Post-design re-check: unchanged. No Complexity Tracking entry.
 - **Spec 030 FR-001** `Capabilities.steer`: `grep -n steer crates/tervin-core/src/capability.rs` is empty. US2.6's steer
   declaration waits for it; the composer sentence and the v2 send path do not.
 - **Spec 014 FR-005** `tervin_memory_append`: no match under `crates/`. US4.4-5 (FR-009) wait for it.
-- **Spec 003 US1.5** (Muse fingerprint) and **spec 027 FR-010** (Codex app-server contract): neither is in the tree. US3.4's
-  Muse and Codex rows wait for them; the Claude Code and `tervin mcp` rows do not.
+- **Spec 003 US1.5** (Muse fingerprint) and **spec 027 FR-010** (Codex app-server contract): neither was in the tree on
+  2026-11-04. Both landed by 2026-11-16 and neither leaves a value a Settings row can read (see the re-read below), so
+  US3.4's Muse and Codex rows still wait; the Claude Code and `tervin mcp` rows do not.
 - **Spec 010** draws the D:910 and D:1115 Runtime rows; no `Runtime` row exists in `ui/src` today. Until it lands, US1.3's
-  sentence is drawn in the Thread panel beside `CapabilityStrip` (`ui/src/components/ThreadPanel.tsx:1061`) and spec 010 reads
+  sentence is drawn in the Thread panel beside `CapabilityStrip` (`ui/src/components/ThreadPanel.tsx:279`, under `CapabilityStrip` at `:1092`) and spec 010 reads
   the same formatter.
 - **Spec 016 E1** (the Advanced panel): not built; Settings has an `Agents` section (`SettingsSurface.tsx:74`). US3 rows go in
   `AgentsSection` (`ui/src/surfaces/settings/agents.tsx:29`) and move with it.
@@ -122,7 +126,7 @@ crates/agent-runtime/
 ├── src/mcp.rs                # to_acp with `type` under v2
 ├── src/runtime.rs            # LaunchConfig.acp_protocol, SessionMetadata.protocol, ProtocolSeen
 ├── src/profile.rs            # AgentProfile.acp_protocol
-└── tests/acp_session.rs, tests/fixtures/acp_registry_2026-11-04.json (NEW)
+└── tests/acp_session.rs, tests/fixtures/acp_registry_2026-11-15.json (landed)
 crates/tervin-app/
 ├── src/commands.rs           # launch sites, protocol.seen writes, discovery lift, acp_registry_read
 ├── src/lib.rs                # generate_handler! entry
@@ -148,3 +152,48 @@ sites by file.
 ## Complexity Tracking
 
 None.
+
+## Re-read, 2026-11-16 (after specs 027, 003 and 029 merged, at `e5e12e4`)
+
+The tasks now cite the tree at `e5e12e4`; `spec.md` keeps the citations it was written against (`4a5c3a9`). No 033 task
+was done by the merged specs. What they changed:
+
+1. **Two answer rules now exist where this plan assumed one.** `ArbiterRequest.answering` (`runtime.rs:605-607`,
+   `tervin_core::Answering`, `risk.rs:142-155`) came with 027: `HumanOnce` where Tervin's answer is the runtime's
+   decision, which Codex and Muse use (`docs/ARCHITECTURE.md:840`, `:870`); ACP passes `Policy` (`acp/mod.rs:1124`).
+   Under ACP 2 Tervin's answer is the agent's decision, and nothing of Tervin's checks what follows. The plan did not
+   say which ACP 2 uses: `reviews/us2-gate.md` D5.
+2. **A request that is not a command line has a rating route.** `RulesEngine::evaluate_subject` and
+   `classify::Subject` (`policy.rs:545`, `classify.rs:2556`) came with 003; the arbiter takes it for Muse only
+   (`state.rs:2594`). Every other request is rated as a shell line `"<tool> <summary>"`, which for an ACP request with no
+   command is a program named after its kind, Low, allowed under `Policy` (the comment at `acp/mod.rs:1656-1665` says
+   so). Under 1 Tervin's own file and terminal gates follow; under 2 nothing does. Research R3 rated only the timeline's
+   copy: `reviews/us2-gate.md` D5.
+3. **"Spec 027's pattern" (US2.5) is built, and stricter than R5.** Codex's bridge rises when Codex confirms resolving
+   a request Tervin decided (`codex/app_server.rs:1319-1329`), Muse's when Muse attributes a decision to Tervin
+   (`muse/mod.rs:1490-1503`); R5's `answered` is Tervin's reply reaching the pipe (`acp/mod.rs:1730-1736`).
+   `reviews/us2-gate.md` D10.
+4. **Muse speaks ACP 1.** Spec Context (b) said `muse acp` was not in the installed build; spec 003's research R4
+   recorded Muse Code 1.4.20 answering `initialize` with `protocolVersion: 1` over a real pipe, with
+   `sessionCapabilities.resume` and `mcpCapabilities {http, sse: false}`. It is the one real ACP handshake on record on
+   this machine. Registering it as an ACP agent is spec 003's T044, not this spec's.
+5. **`ProtocolSeen` was not filled by 003 or 027.** It holds `acp` and `mcp` and no `agent_version` or `fingerprint`
+   (`runtime.rs:440-465`); Codex and the local adapter set `protocol: None`, Muse sets nothing. T046 is re-scoped to
+   that.
+6. **The outbound count is nine.** `SECURITY.md:140` says "Nine, as of this writing" and `NUMERAL` ends at "Nine"
+   (`nothing_leaves_this_machine.rs:689`); the registry read makes ten, not seven (T058, research R10).
+7. **`reqwest` sends no `User-Agent` and keeps no cookies.** reqwest 0.12.28's default client sets only `Accept: */*`
+   (`async_impl/client.rs:286` in the registry source), and `agent-runtime` builds it without the `cookies` feature
+   (`Cargo.toml:37`). `reviews/us5-registry.md` said otherwise and is corrected.
+8. **`docs/AGENTS.md` moved.** "What an agent can reach" is `:858-878`, the mid-turn paragraph `:470`, the table rows
+   `:15` and `:18`; there is no "Add an ACP agent" section, only the row at `:18`.
+
+The owed reviews are three, each with a written plan and a brief the coordinating session runs:
+
+| Review | Plan | Brief | Gates |
+| --- | --- | --- | --- |
+| ACP 2 under the gate | `reviews/us2-gate.md` | `docs/superpowers/plans/2026-11-16-033-review-brief-acp-v2-gate.txt` | T003, T016 to T028, T030 to T035, T037 |
+| The protocol record and the switch | `reviews/us3-switch.md` | `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record.txt` | T008, T013, T039, T041, T043; T042 and T045 with spec 048 |
+| The registry read | `reviews/us5-registry.md` | `docs/superpowers/plans/2026-11-16-033-review-brief-registry.txt` | T053, T058, T060 |
+
+MRTR (T049 to T052) has no brief: its subject is spec 014's `tervin_memory_append`, which is not in `crates/`.
