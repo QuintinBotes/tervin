@@ -65,14 +65,13 @@ its own `tasks.md`:
   kind or a standing kind is never selected; T069, an unanswered request is not recorded as a denial), T066 (Add passed
   an agent's arguments twice) and T063. Blocked elsewhere: T049 to T052 (spec 014), and the registry read and picker,
   T057, T058, T060 and T061 (spec 048), with registry round 2's corrections written into `reviews/us5-registry.md`.
-  Counts on 2026-11-16 (033 T063) on `e5e12e4`'s code, the commits after it being documents only:
-  `cargo test --workspace --no-fail-fast` 2,865 passed, 0 failed in 97 test binaries; Vitest 5,501
+  Counts on 2026-11-16 (033 T063) on `8b22ee17`'s code, which holds T068, T069 and T066 (after it,
+  one unused import dropped from T066's test, rechecked with clippy and the test, and documents):
+  `cargo test --workspace --no-fail-fast` 2,871 passed, 0 failed in 97 test binaries; Vitest 5,501
   passed in 386 files, none timed out; `pnpm lint` and `pnpm typecheck` exit 0; clippy exit 0 with
   cargo 1.100.0's manifest warnings only. `cargo fmt --all --check` differs in
   `crates/tervin-core/src/ids.rs` and `work.rs`, untouched by 033: the installed rustfmt splits the
-  `define_id!` arguments. The NUL sweep found only `ui/src/lib/markdown.test.ts`. The 2026-11-15
-  run's two failures (`a_nested_sh_still_reports_and_a_nested_zsh_does_not`, and
-  `tests/e2e/app-launcher.test.ts`'s quote-and-space exec case) did not recur.
+  `define_id!` arguments. The NUL sweep found only `ui/src/lib/markdown.test.ts`.
 - [x] 029 US1, the fail-closed half: Tervin's Claude hook carries `"onFailure": "block"` when the
   binary being launched is 2.1.295 or later, observed live on 2.1.318. The 60 s hold is not landed.
 - [x] 027 US1: a new Codex Thread is held open over `codex app-server`, declining every approval until
