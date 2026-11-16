@@ -113,6 +113,18 @@ pub enum StoreError {
         /// What the person who opened it is shown.
         message: String,
     },
+    /// The write lock [`Store::migrate`] takes was still held when the busy timeout ran
+    /// out, so nothing was run.
+    ///
+    /// The sentence says a connection rather than a Tervin process or a migration,
+    /// because SQLite's single-writer lock says neither who holds it nor why: an older
+    /// build's ordinary write holds it exactly as a migration does.
+    #[error(
+        "Another connection is writing to this database ({}); nothing was changed. Open it \
+         again when that finishes.",
+        .path.display()
+    )]
+    Busy { path: PathBuf },
 }
 
 type Result<T> = std::result::Result<T, StoreError>;
@@ -126,7 +138,8 @@ impl Store {
     /// Open (and migrate) the database at `path`.
     ///
     /// Fails with [`StoreError::FutureSchema`] when the file was written by a newer
-    /// Tervin, and writes nothing to it in that case.
+    /// Tervin, and with [`StoreError::Busy`] when another connection held its write lock
+    /// past the busy timeout, and writes nothing to it in either case.
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -236,24 +249,45 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // Also how long `migrate` waits for its write lock when another connection holds
+        // it. Past it the open fails as `StoreError::Busy` having run nothing, because no
+        // wait can promise to outlast a migration of unbounded length.
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(())
     }
 
     /// Bring the database to [`SCHEMA_VERSION`], or refuse it.
     ///
-    /// Three things in order, and the order is load-bearing. The version is read first,
-    /// because the batch below erases the evidence of what the file used to be. The
-    /// batch then supplies everything a fresh database needs and everything an existing
-    /// one is missing. Only then do the ordered steps run, inside the same transaction
-    /// as the stamp, so a step that fails leaves a file at the version it already had
-    /// rather than one claiming a shape it does not have.
+    /// **All of it happens under one write lock, taken before the version is read.** The
+    /// app and a `tervin mcp` process open this file independently, and each used to read
+    /// the stamp and then write without a lock: a second opener could add a column the
+    /// first had just added, interleave its annotation reindex with the first one's, or,
+    /// being an older build that read the stamp before a newer one committed, write to a
+    /// file stamped beyond it. An immediate transaction makes a second opener wait for
+    /// the first, and everything below it reads the file as the first one left it. A
+    /// wait longer than the busy timeout `configure` sets fails as [`StoreError::Busy`]
+    /// before any statement has run.
+    ///
+    /// Then, in order, and the order is load-bearing. A stamp from a newer build is
+    /// refused again, now that nothing can change it. The version is read before the
+    /// batch, because the batch erases the evidence of what the file used to be. The
+    /// batch supplies everything a fresh database needs and everything an existing one
+    /// is missing, and the columns, indexes and annotation reindex after it run on every
+    /// open, a current file included: they are added without a version step, and the
+    /// reindex is what repairs an index an earlier race left doubled. Only the ordered
+    /// steps and the stamp are skipped on a current file. Every statement is inside the
+    /// one transaction, so a step that fails leaves a file at the version and the shape
+    /// it already had rather than one claiming a shape it does not have.
     fn migrate(conn: &mut Connection, path: Option<&Path>) -> Result<()> {
         Self::refuse_a_future_schema(conn, path)?;
-        let stamped = Self::schema_version(conn)?;
-        let from = Self::version_to_upgrade_from(conn)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|err| Self::named_if_busy(err, path))?;
+        Self::refuse_a_future_schema(&tx, path)?;
+        let stamped = Self::schema_version(&tx)?;
+        let from = Self::version_to_upgrade_from(&tx)?;
 
-        conn.execute_batch(
+        tx.execute_batch(
             r#"
             CREATE TABLE IF NOT EXISTS blocks (
                 id               TEXT PRIMARY KEY,
@@ -567,10 +601,10 @@ impl Store {
             "#,
         )?;
 
-        Self::add_missing_columns(conn)?;
+        Self::add_missing_columns(&tx)?;
         // Schema 1 has neither attribution column until the addition above. These
         // additive indexes also run on current files, without rewriting a sealed row.
-        conn.execute_batch(
+        tx.execute_batch(
             "-- A Task's runs are read by exclusive sequence cursor, newest first.
              CREATE INDEX IF NOT EXISTS runs_task_seq ON runs(task_id, seq);
              -- A Spec-only filter must seek without scanning Tasks it did not name.
@@ -578,24 +612,36 @@ impl Store {
              -- Both filters together must not scan one attribution to find the other.
              CREATE INDEX IF NOT EXISTS runs_task_spec_seq ON runs(task_id, spec_hash, seq);",
         )?;
-        Self::reindex_annotations(conn)?;
+        Self::reindex_annotations(&tx)?;
 
-        // Nothing left to do once the file already says it is current. `from` equals
+        // No step and no stamp once the file already says it is current. `from` equals
         // `stamped` on that path and every step is numbered at or below
         // `SCHEMA_VERSION`, so no step could apply — and re-stamping a version that has
         // not changed would write a header page on every launch for no reason.
-        if stamped == SCHEMA_VERSION {
-            return Ok(());
+        if stamped != SCHEMA_VERSION {
+            Self::apply_upgrades(&tx, from, UPGRADES)?;
+            // The stamp is inside the transaction with the steps, so the two cannot
+            // disagree: a version recorded without the step that earns it is a database
+            // that will never be offered that step again.
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
-
-        let tx = conn.transaction()?;
-        Self::apply_upgrades(&tx, from, UPGRADES)?;
-        // The stamp is inside the transaction with the steps, so the two cannot
-        // disagree: a version recorded without the step that earns it is a database
-        // that will never be offered that step again.
-        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// [`StoreError::Busy`] for a lock still held when the busy timeout ran out, and the
+    /// error as it came for anything else.
+    fn named_if_busy(err: rusqlite::Error, path: Option<&Path>) -> StoreError {
+        match err {
+            rusqlite::Error::SqliteFailure(e, _) if e.code == rusqlite::ErrorCode::DatabaseBusy => {
+                StoreError::Busy {
+                    // An in-memory database has one connection, so this arm is unreachable
+                    // for it; SQLite's own name for one is what it would be called.
+                    path: path.map_or_else(|| PathBuf::from(":memory:"), Path::to_path_buf),
+                }
+            }
+            other => other.into(),
+        }
     }
 
     /// Run the steps a database at `from` has not had, in slice order.
@@ -5593,6 +5639,414 @@ mod migration_tests {
         // matched them, the first observed pane session would adopt an unrelated
         // Thread and append its events to someone else's conversation.
         assert!(store.thread_by_resume_id("").unwrap().is_none());
+    }
+
+    // ------------------------------------------- two openers, one lock (spec 037 US9.2)
+    //
+    // The app and a `tervin mcp` process open this file independently, so each test below
+    // is two real connections to one real file, and one is a real second process. The
+    // deterministic ones release a held lock only once every opener is known to be
+    // waiting on it, which is what a busy handler that reports its first call is for: a
+    // sleep before the release would let an opener that had not reached the lock yet
+    // pass for the wrong reason.
+
+    /// The committed schema-1 workspace file: every table, the attribution columns
+    /// `task_id` and `spec_hash` missing, stamped 1. The same file `tests` reads for the
+    /// ledger; that module's own constant is private to it.
+    const SCHEMA_1: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/ledger-schema-1.sqlite3"
+    );
+
+    fn schema_1_copy(dir: &Path) -> PathBuf {
+        let path = dir.join("workspace.db");
+        std::fs::copy(SCHEMA_1, &path).unwrap();
+        path
+    }
+
+    /// Test threads that have met a held write lock, by thread name. A busy handler is a
+    /// plain `fn` and can reach nothing but statics, and the tests in this binary run in
+    /// parallel, so each test names its own threads and looks only for those.
+    static WAITED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+    thread_local! {
+        /// How many five-millisecond retries this thread's busy handler allows: the short
+        /// busy timeout each waiting opener sets on its own connection.
+        static PATIENCE: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    }
+
+    fn note_the_wait(tries: i32) -> bool {
+        if tries == 0 {
+            let name = std::thread::current().name().unwrap_or("").to_string();
+            WAITED.lock().unwrap().push(name);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        tries < PATIENCE.with(std::cell::Cell::get)
+    }
+
+    /// Open `path` as a second opener would, and migrate it, on a connection whose busy
+    /// handler says when it starts waiting and gives up after `patience` retries.
+    fn open_waiting(path: &Path, patience: i32) -> Result<()> {
+        let mut conn = Connection::open(path)?;
+        Store::configure(&conn)?;
+        PATIENCE.with(|p| p.set(patience));
+        conn.busy_handler(Some(note_the_wait))?;
+        Store::migrate(&mut conn, Some(path))
+    }
+
+    /// An opener on a thread of its own, named so `until_waiting` can find it.
+    fn opener(name: &str, path: &Path, patience: i32) -> std::thread::JoinHandle<Result<()>> {
+        let path = path.to_path_buf();
+        std::thread::Builder::new()
+            .name(name.to_string())
+            .spawn(move || open_waiting(&path, patience))
+            .unwrap()
+    }
+
+    /// Block until every named thread has met the lock.
+    fn until_waiting(names: &[&str]) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !names
+            .iter()
+            .all(|name| WAITED.lock().unwrap().iter().any(|w| w == name))
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{names:?} never reached the lock"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// A connection holding the write lock, standing in for whatever else is writing.
+    fn holder(path: &Path) -> Connection {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch("BEGIN IMMEDIATE;").unwrap();
+        conn
+    }
+
+    /// A patience long enough that only the holder letting go ends the wait.
+    const OUTWAITS_THE_HOLDER: i32 = 6_000;
+
+    fn columns_named(path: &Path, table: &str, column: &str) -> i64 {
+        Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info(?1) WHERE name = ?2",
+                params![table, column],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn has_index(path: &Path, name: &str) -> bool {
+        Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                params![name],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+            == 1
+    }
+
+    /// Each annotation's index rows, grouped by annotation id rather than counted in
+    /// total, so a doubled row and a missing one cannot cancel out.
+    fn index_rows_by_annotation(path: &Path) -> BTreeMap<String, Vec<String>> {
+        let conn = Connection::open(path).unwrap();
+        let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (id, text) in conn
+            .prepare("SELECT annotation_id, text FROM annotations_fts")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+        {
+            out.entry(id).or_default().push(text);
+        }
+        out
+    }
+
+    /// What the index must hold: each annotation once, with its own text.
+    fn annotations_by_id(path: &Path) -> BTreeMap<String, Vec<String>> {
+        Connection::open(path)
+            .unwrap()
+            .prepare("SELECT id, text FROM block_annotations")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, vec![row.get::<_, String>(1)?]))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<BTreeMap<_, _>>>()
+            .unwrap()
+    }
+
+    fn the_named_sentence(path: &Path) -> String {
+        format!(
+            "Another connection is writing to this database ({}); nothing was changed. \
+             Open it again when that finishes.",
+            path.display()
+        )
+    }
+
+    #[test]
+    fn a_workspace_opener_waits_for_a_migration_in_progress_and_then_finds_it_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+
+        // Another opener partway through bringing the file to schema 2.
+        let migrating = holder(&path);
+        migrating
+            .execute_batch(
+                "ALTER TABLE runs ADD COLUMN task_id TEXT;
+                 ALTER TABLE runs ADD COLUMN spec_hash TEXT;
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+
+        let waiting = opener("workspace-finds-it-done", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["workspace-finds-it-done"]);
+        migrating.execute_batch("COMMIT;").unwrap();
+
+        // An opener that read the file before the lock would add a column the first one
+        // already added, and SQLite refuses a column twice.
+        waiting
+            .join()
+            .unwrap()
+            .expect("an opener that waited for the migration could not open the file");
+        assert_eq!(columns_named(&path, "runs", "task_id"), 1);
+        assert_eq!(columns_named(&path, "runs", "spec_hash"), 1);
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_newer_stamp_committed_while_a_workspace_opener_waits_is_refused_and_left_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        {
+            let store = Store::open(&path).unwrap();
+            let block = stored_block(&store, "ls");
+            store.add_annotation(&block, 1, 1, "kept").unwrap();
+        }
+
+        // A newer build migrating the file while this one waits.
+        let newer = holder(&path);
+        newer
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        let waiting = opener("workspace-newer-stamp", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["workspace-newer-stamp"]);
+        newer.execute_batch("COMMIT;").unwrap();
+        let before = (shape(&path), index_rows_by_annotation(&path));
+
+        // The early, unlocked check passed: the file read 2 when the opener began. Only a
+        // second look under the lock sees what the newer build committed.
+        match waiting.join().unwrap() {
+            Err(StoreError::FutureSchema { found, .. }) => {
+                assert_eq!(found, SCHEMA_VERSION + 1)
+            }
+            Err(other) => panic!("the wrong error came back: {other}"),
+            Ok(()) => panic!("an opener wrote to a file a newer build had just stamped"),
+        }
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION + 1);
+        assert_eq!(
+            before,
+            (shape(&path), index_rows_by_annotation(&path)),
+            "the refused file was changed"
+        );
+    }
+
+    #[test]
+    fn a_workspace_opener_that_cannot_get_the_lock_fails_by_name_and_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+        let before = shape(&path);
+
+        let writing = holder(&path);
+        // Twenty retries: a short wait, so the holder outlasts it.
+        let err = open_waiting(&path, 20).expect_err("an opener got a lock that was held");
+        assert!(
+            matches!(err, StoreError::Busy { .. }),
+            "a held lock came back as something other than the named error: {err}"
+        );
+        assert_eq!(err.to_string(), the_named_sentence(&path));
+        drop(writing);
+
+        assert_eq!(stamped_version(&path), 1, "the file was stamped");
+        assert_eq!(before, shape(&path), "the file's schema changed");
+    }
+
+    #[test]
+    fn opening_a_current_workspace_still_repairs_a_doubled_annotation_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let id = {
+            let store = Store::open(&path).unwrap();
+            let block = stored_block(&store, "make");
+            store
+                .add_annotation(&block, 1, 1, "the flaky step")
+                .unwrap()
+                .id
+        };
+        // What two opens racing without the lock could leave: the annotation indexed twice.
+        Connection::open(&path)
+            .unwrap()
+            .execute(
+                "INSERT INTO annotations_fts (annotation_id, block_id, text)
+                      SELECT id, block_id, text FROM block_annotations",
+                [],
+            )
+            .unwrap();
+        assert_eq!(index_rows_by_annotation(&path)[&id].len(), 2, "no fixture");
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
+
+        // A file already at the current version still gets its maintenance: a lock that
+        // skipped everything on a current file would leave this doubled for good.
+        drop(Store::open(&path).unwrap());
+        assert_eq!(index_rows_by_annotation(&path), annotations_by_id(&path));
+    }
+
+    #[test]
+    fn two_openers_of_a_schema_one_workspace_add_its_attribution_columns_and_indexes_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+
+        let writing = holder(&path);
+        let a = opener("schema-one-a", &path, OUTWAITS_THE_HOLDER);
+        let b = opener("schema-one-b", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["schema-one-a", "schema-one-b"]);
+        writing.execute_batch("ROLLBACK;").unwrap();
+
+        a.join().unwrap().expect("the first opener failed");
+        b.join().unwrap().expect("the second opener failed");
+        // `UPGRADES` is empty, so the claim is about the columns and the three indexes
+        // `migrate` adds outside any numbered step, not about a step.
+        assert_eq!(columns_named(&path, "runs", "task_id"), 1);
+        assert_eq!(columns_named(&path, "runs", "spec_hash"), 1);
+        for index in ["runs_task_seq", "runs_spec_seq", "runs_task_spec_seq"] {
+            assert!(has_index(&path, index), "{index} is missing");
+        }
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn the_annotation_index_holds_each_annotation_once_after_two_opens_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        {
+            let store = Store::open(&path).unwrap();
+            let block = stored_block(&store, "cargo test");
+            store.add_annotation(&block, 1, 1, "first note").unwrap();
+            store.add_annotation(&block, 1, 1, "second note").unwrap();
+        }
+
+        let writing = holder(&path);
+        let a = opener("two-opens-a", &path, OUTWAITS_THE_HOLDER);
+        let b = opener("two-opens-b", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["two-opens-a", "two-opens-b"]);
+        writing.execute_batch("ROLLBACK;").unwrap();
+        a.join().unwrap().expect("the first opener failed");
+        b.join().unwrap().expect("the second opener failed");
+
+        assert_eq!(index_rows_by_annotation(&path), annotations_by_id(&path));
+    }
+
+    #[test]
+    fn a_second_process_holding_the_write_lock_makes_a_workspace_opener_fail_by_name_and_then_open_once_it_lets_go(
+    ) {
+        let sqlite3 = Path::new("/usr/bin/sqlite3");
+        if !sqlite3.exists() {
+            eprintln!("skipped: /usr/bin/sqlite3 is not here to be the second process");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+        let mut other = std::process::Command::new(sqlite3)
+            .arg(&path)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut input = other.stdin.take().unwrap();
+        std::io::Write::write_all(&mut input, b"BEGIN IMMEDIATE;\n").unwrap();
+        // Known held when a probe of our own cannot take it, rather than after a sleep.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let probe = Connection::open(&path).unwrap();
+            probe.busy_timeout(std::time::Duration::ZERO).unwrap();
+            if probe.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").is_err() {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the other process never took the lock"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        let err = open_waiting(&path, 20).expect_err("an opener got a lock another process held");
+        assert_eq!(err.to_string(), the_named_sentence(&path));
+        assert_eq!(stamped_version(&path), 1, "the file was stamped");
+
+        std::io::Write::write_all(&mut input, b"ROLLBACK;\n").unwrap();
+        drop(input);
+        assert!(other.wait().unwrap().success());
+
+        drop(Store::open(&path).expect("the file did not open once the other process let go"));
+        assert_eq!(columns_named(&path, "runs", "task_id"), 1);
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
+    }
+
+    /// Stress, and named as such: it is not the proof, the deterministic tests above are.
+    /// Twenty rounds of two openers released together, each through `Store::open` and its
+    /// own five-second wait, on a schema-1 file holding one annotation.
+    #[test]
+    fn stress_two_workspace_openers_released_together_twenty_times() {
+        for round in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = schema_1_copy(dir.path());
+            Connection::open(&path)
+                .unwrap()
+                .execute_batch(
+                    "INSERT INTO blocks (id, pane_id, session_id, command, cwd, host,
+                         started_at, status, output_inline, output_total, output_truncated,
+                         parsed, tags, artifacts)
+                     VALUES ('blk_stress', 'pane', 'session', 'ls', '/proj', 'local',
+                         '2026-11-16T00:00:00Z', '\"finished\"', x'', 0, 0, '{}', '[]', '[]');
+                     INSERT INTO block_annotations (id, block_id, first_line, last_line,
+                         text, created_at)
+                     VALUES ('ann_stress', 'blk_stress', 1, 1, 'a note',
+                         '2026-11-16T00:00:00Z');",
+                )
+                .unwrap();
+
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let both: Vec<_> = (0..2)
+                .map(|_| {
+                    let (path, barrier) = (path.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        Store::open(&path).map(drop)
+                    })
+                })
+                .collect();
+            for opened in both {
+                if let Err(err) = opened.join().unwrap() {
+                    panic!("round {round}: an opener failed: {err}");
+                }
+            }
+            assert_eq!(columns_named(&path, "runs", "task_id"), 1, "round {round}");
+            assert_eq!(
+                index_rows_by_annotation(&path),
+                annotations_by_id(&path),
+                "round {round}"
+            );
+            assert_eq!(stamped_version(&path), SCHEMA_VERSION, "round {round}");
+        }
     }
 }
 
