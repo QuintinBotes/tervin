@@ -15,9 +15,14 @@ Round 4 ran the same day against `cdf7864` and returned **NO-GO** on seven narro
 three P3 notes (`docs/superpowers/plans/2026-11-16-054-review-round4.md`, recorded unedited), which
 revision 5 answers in "Round 4 findings and answers" below: the coordinating session decided D28 to
 D31 and D33, read D23 as including `AUTO_MERGE` (D32), and confirmed D19's fourth reading (D34),
-and revision 5 takes each form off the Low surface or rests it on D34. Three points are put back to
-the coordinating session ("Decisions recorded"), one of which, D33's residual, leaves round 4
-finding 6 open in part. **Round 5 has not been requested.** The owner runs it, as rounds 1 to 4 were
+and revision 5 takes each form off the Low surface or rests it on D34. Revision 5 put four points
+back to the coordinating session ("Decisions recorded"), one of which, D33's residual, left round 4
+finding 6 open in part. **After revision 5 the coordinating session decided D35 (push is Low only as
+`HEAD` alone, which closes that residual) and D36 (a command that sets shell state asks on every
+line, so D34's reason holds on a line with no git), and confirmed three readings**; revision 6
+applies them, checks D36's kept `set` forms against the three shells (research R21), and lists
+what is still unsettled, with who owns each, at the end of "Decisions recorded". None of it leaves
+a round 4 finding open. **Round 5 has not been requested.** The owner runs it, as rounds 1 to 4 were
 run, with
 `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round5.txt`
 on `spec-054-git-allowlist`. No `[REVIEW]` task in [tasks.md](tasks.md) may start until a round
@@ -57,8 +62,12 @@ under three shells, and `cd`, `echo`, `pwd`, `true` and `false` changing no vari
 passing unchanged, observed; today's classifier on lines with no git that change shell state,
 observed; push's peeling, `AUTO_MERGE`'s deletion, the signature placeholders and atoms, the pager
 and editor special cases, fetch's tag handling and the upstream writes, read at the tag) and a
-correction to R19's push statement. Every observation was made in a scratch directory with git
-2.54.0, zsh 5.9 and bash 3.2.57 on macOS.
+correction to R19's push statement. The evidence added after revision 5 is R21 (a push of a plain
+name that is no local branch replacing a remote annotated tag with its commit, and `HEAD` reaching
+its branch or nothing; each `set` form D36 keeps changing only the options it names; xtrace running
+what `PS4` holds; the other commands that set shell state, and today's classifier on them, all
+observed). Every observation was made in a scratch directory with git 2.54.0, zsh 5.9 and bash
+3.2.57 on macOS.
 
 ## The promise under review (D19, with D21 to D23, D32 and the readings)
 
@@ -388,7 +397,9 @@ After round 3:
   line can show that. (c) Two narrowings revision 4 made beyond D25's subcommand tables, in its
   spirit: git's own options (FR-004) keep only `-C`, `-c`, `--no-pager`, `-P`,
   `--no-optional-locks` and `--version`, so FR-011 loses `GIT_DIR` and `GIT_WORK_TREE`; and `help`
-  and `--help` ask, because they start the manual viewer.
+  and `--help` ask, because they start the manual viewer. Since answered: (b) confirmed as D34
+  after round 4, (a) confirmed after revision 5; (c) is in "Unsettled" below.
+
 After round 4 (by the coordinating session, which holds the architecture and security decisions,
 `CLAUDE.md`; none put to the owner):
 
@@ -411,7 +422,8 @@ After round 4 (by the coordinating session, which holds the architecture and sec
   function, an option, a variable attribute) is not Low and so asks, so such state is either the
   person's own or was approved by them.
 
-**Put back to the coordinating session by revision 5, not yet answered:**
+**Put back to the coordinating session by revision 5**, each answered after it (below) except round
+3's (c), which is in "Unsettled":
 
 - (d) *How far D34's reason reaches.* It is exact for a line that runs git. On a line that runs no
   git, which 054 leaves to the general classifier except for D12's variables, an alias definition
@@ -482,8 +494,33 @@ After revision 5 (by the coordinating session, which holds the architecture and 
   How the "attribute flag" is read: `integer` asks in every form, its name being its attribute,
   and the other four ask with any option, `-p` included, rather than with a table of flags.
 
-- **D20 awaits the owner**: whether a change the index hides with `--assume-unchanged` is protected.
-  It decides no row in revision 5, because every saving stash asks under D27.
+**Unsettled after revision 6, and who owns each.** None is a round 4 finding left open, and each
+either only makes a line ask, decides no row, or rests on the state before the line that D34
+excepts, so none is a P1 or P2 under round 5's rule.
+
+- *Revision 6's reading of D36* (the coordinating session): FR-035's second list, `readonly` given
+  an option, `float`, `autoload` and `functions`, `hash`, `enable`, `disable` and `zmodload` given
+  an argument, and an assignment to zsh's `commands`. Each sets a function or an attribute, or
+  changes which program a word runs or which words are builtins, each is Low today (R20, R21), and
+  `functions -c f git` or `hash -p /tmp/x git` left Low would let an unapproved line make a later
+  `git` run another program, so without them D34's reason is not full for functions. Built
+  meanwhile (T030); declining them takes them off in one commit.
+- *`set -euo pipefail`* (the coordinating session): it asks under D36's words, since `o` is not a
+  cluster letter, though all three shells read it as `-e -u -o pipefail` (R21). Reading a cluster
+  that ends in `o` followed by one of the listed names in would keep the common script form Low.
+- *Round 3's (c)* (the coordinating session): git's own options kept to `-C`, `-c`, `--no-pager`,
+  `-P`, `--no-optional-locks` and `--version`, `GIT_DIR` and `GIT_WORK_TREE` off FR-011, and `help`
+  and `--help` asking. Round 4 found them conservative and sound; not answered in so many words.
+- *Variables a shell or a program git starts runs as code* (the coordinating session, with #166):
+  `PS4` where the person turned xtrace on, `PROMPT_COMMAND` in an interactive bash, `BASH_ENV` for a
+  `#!/bin/bash` hook (observed, R21), beside `PAGER`, `EDITOR` and `VISUAL`, which spec.md already
+  leaves open. D34's reason never named a variable's value, and D12 covers the GIT_* program
+  variables only; whether any of these should ask on a line with no git, as D12's do, is a
+  question for the general classifier.
+- *D20* (the owner): whether a change the index hides with `--assume-unchanged` is protected. It
+  decides no row, because every saving stash asks under D27.
+- *A plain push source made Low again through D4's lookup* (a later revision, not 054): D35 leaves
+  it there.
 
 ## Findings, round 4
 

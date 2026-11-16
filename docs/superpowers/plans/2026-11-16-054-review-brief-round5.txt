@@ -11,9 +11,13 @@ this review ran on 2026-11-16 (against 8972c0a, 650a457, ad1d5c3 and cdf7864) an
 NO-GO; they are recorded unedited in docs/superpowers/plans/2026-11-16-054-review-round1.md to
 -round4.md. Since revision 4 the documents answer a finding by making the Low surface smaller
 rather than by reading more of the shell or of git. Round 4 found seven narrow P2s in revision 4's
-surface; revision 5, the documents on this branch now, takes each form off the Low surface
-(D28 to D33) or rests it on the confirmed fourth reading (D34). Nothing in the specification is
-built.
+surface; revision 5 took each form off the Low surface (D28 to D33) or rested it on the confirmed
+fourth reading (D34), and put four points back to the coordinating session. Revision 6, the
+documents on this branch now, applies its answers: D35 (a push refspec is Low only as HEAD alone),
+D36 (a command that sets shell state asks on every line, so D34's reason holds on a line with no
+git), and the confirmation of revision 5's reading of D29, of its removals beyond D31's list, and of
+FR-009's whole-line reach. review-gate.md "Decisions recorded" ends with what is still unsettled
+and who owns each. Nothing in the specification is built.
 
 THE PROMISE UNDER REVIEW. D19 was decided by the owner after round 1; D21 and D22 after round 2; D23
 after round 3, each through the coordinating session; D32 is the coordinating session's reading of
@@ -55,7 +59,7 @@ files overwritten or removed by checkout, switch, merge, pull or applying a stas
 version; a stash entry removed after it was applied; commits only an operation in progress held;
 and git's own automatic maintenance. spec.md FR-027 gives the SECURITY.md wording.
 
-THE LOW SURFACE UNDER REVIEW, as revision 5 writes it:
+THE LOW SURFACE UNDER REVIEW, as revision 6 writes it:
 
   - Plain words (D24, spec.md FR-005). Single-quoted text with no two single-quoted pieces adjacent;
     double-quoted text holding none of $, backtick, backslash and !; unquoted ASCII letters, digits
@@ -170,5 +174,5 @@ shell state and that FR-035 leaves Low on a line with no git is a P3 note on D34
 Report: findings P1 to P3, P1 and P2 first, each with the requirement or table entry, the git command
 line, the state it runs on, the level the specification gives it, which outcome of the promise it
 does not keep, and the level it should have; then one line per round 4 finding 1 to 7, CLOSED or
-OPEN; then your answers to questions 2 and 4; then GO or NO-GO for the specification as the basis for
-tasks.md, and for a NO-GO exactly what must change.
+OPEN; then your answers to questions 2 and 4; then GO or NO-GO for the specification as the basis
+for tasks.md, and for a NO-GO exactly what must change.

@@ -63,6 +63,12 @@ counter is per call rather than shared (round 3 P3 8). Reaching every word and s
 not only the git command's, is revision 4's reading of D24, which the coordinating session confirmed
 after revision 5.
 
+**Revision 6, after revision 5's questions.** The coordinating session decided D35 (a push refspec
+is Low only as `HEAD` alone) and D36 (a command that sets shell state asks on every line), and
+confirmed revision 5's readings of D29 and D31 and FR-009's reach. What that changes here: `PUSH`'s
+operand rule loses the name form (Design 3); `expand` gains a second check beside D12's, on every
+line, with one kept form of `set` (Design 2); Risks say what each costs.
+
 ## Technical Context
 
 **Language/Version**: Rust 1.82 MSRV, verified on rustc 1.100.0 on this machine.
