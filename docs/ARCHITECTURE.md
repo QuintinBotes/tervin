@@ -970,8 +970,8 @@ and every table keyed on one.
 
 ### The hook client is the same binary
 
-Tervin's hook (on `PreToolUse`, and from Claude Code 2.1.325 on five observed events beside it) is
-Tervin itself, invoked as `tervin --tervin-hook <socket>`, and
+Tervin's hook (on `PreToolUse`, and from Claude Code 2.1.325 on five more events registered beside
+it, of which four have been observed firing and `TaskCompleted` has not) is Tervin itself, invoked as `tervin --tervin-hook <socket>`, and
 `main()` checks for the flag before any window or database opens. This avoids a second artefact to
 install and makes the hook's path exact: `std::env::current_exe()` rather than a `PATH` lookup that
 might resolve to something else. `--tervin-daemon` is dispatched beside it;
