@@ -35,14 +35,13 @@ const TICKS = 6;
 /**
  * How much of the trace one second of playback covers at 1x, as a fraction.
  *
- * A twentieth, so a whole run replays in twenty seconds at 1x, ten at 2x and five at 4x.
- * The design gives the three speeds and no duration, so a number had to be chosen, and the
- * one thing it must not be is the trace's own wall-clock length: a session that ran for
- * forty minutes would take forty minutes to watch, and one that ran for four seconds would
- * be over before the playhead moved. Twenty seconds is long enough to follow a handoff
- * across the graph and short enough to sit through twice.
+ * Six thousandths, the design's own rate (D:593, spec 010 T043): a whole replay takes about
+ * 167 seconds at 1x, 83 at 2x and 42 at 4x. Long enough that a run with many Threads can be
+ * followed node by node at 1x, which is what the slow speed is for, and the faster two are
+ * there for the rest. It must not be the trace's own wall-clock length: a session that ran
+ * for forty minutes would take forty minutes to watch.
  */
-const TRACE_PER_SECOND = 1 / 20;
+const TRACE_PER_SECOND = 0.006;
 
 /**
  * How often the playhead is advanced while it is playing, in milliseconds.
@@ -53,6 +52,9 @@ const TRACE_PER_SECOND = 1 / 20;
  * dock nobody is replaying has no timer at all.
  */
 const PLAY_TICK_MS = 50;
+
+/** Past this, a scrub is the present: the right edge's last half-percent, the design's 0.995. */
+const LIVE_EDGE = 0.995;
 
 /**
  * How many sealed Runs are read to find which Task launched which Thread.
@@ -135,29 +137,25 @@ export function useFleet(fixedView?: FleetView) {
    *
    * It stops at the end rather than wrapping, and it turns itself off there, so the
    * control goes back to Play and the reader is not left with a Pause over a playhead that
-   * has nothing left to do. Live is untouched by playback: pressing Play from the present
-   * is the reader asking to watch, and `onScrub` is what takes the playhead off the
-   * present, which the first step below does through the same door.
+   * has nothing left to do; the end of the track is the present, so it is Live there.
    */
   useEffect(() => {
     if (!playing) return;
     const handle = setInterval(() => {
-      setPosition((was) => {
-        const next = was + (TRACE_PER_SECOND * speed * PLAY_TICK_MS) / 1000;
-        if (next >= 1) {
-          setPlaying(false);
-          return 1;
-        }
-        return next;
-      });
+      setPosition((was) => Math.min(1, was + (TRACE_PER_SECOND * speed * PLAY_TICK_MS) / 1000));
       // The playhead is somewhere the reader put it rather than the present, for the same
       // reason a scrub is: a graph of now under a playhead in the past is two moments side
-      // by side. Set on every step rather than once, because the step that lands on 1 is
-      // the one that must leave it true until the reader asks for Live back.
+      // by side.
       setLive(false);
     }, PLAY_TICK_MS);
     return () => clearInterval(handle);
   }, [playing, speed]);
+  // Reaching the end is the present again (D:593): playback stops there and is Live.
+  useEffect(() => {
+    if (!playing || position < 1) return;
+    setPlaying(false);
+    setLive(true);
+  }, [playing, position]);
 
   const rows = useMemo(() => Object.values(threads), [threads]);
 
@@ -373,8 +371,9 @@ export function useFleet(fixedView?: FleetView) {
     onScrub: (next: number) => {
       setPosition(next);
       // Scrubbing is the act that takes the playhead off the present. Leaving Live on
-      // would put a graph of now under a playhead in the past.
-      setLive(false);
+      // would put a graph of now under a playhead in the past; a scrub to the right edge is
+      // the present asked for (D:610), within the five thousandths a hand cannot hit.
+      setLive(next > LIVE_EDGE);
     },
     playing,
     onPlayPause: () => {

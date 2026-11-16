@@ -241,10 +241,28 @@ describe("the timeline the graph is replayed against", () => {
     expect(result.current.live).toBe(true);
   });
 
-  it("moves_the_playhead_while_play_is_pressed_and_stops_it_at_the_end", () => {
-    // The claim Play makes. The glyph swapped to Pause and the track stood still, which is
-    // an affirmative claim the product could not honour: a control saying the playhead is
-    // running while it is not.
+  it("a_scrub_past_995_thousandths_is_live_again", () => {
+    // Spec 010 T043 (D:610). A scrub dragged to the right edge is the reader asking for the
+    // present, and leaving it Scrubbed there would hold a graph a few pixels short of now.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          events: [event("thread.started", "2026-01-01T00:00:00Z"), event("thread.completed", "2026-01-01T00:01:00Z")],
+        }),
+      },
+    });
+    const { result } = renderHook(useFleet);
+    act(() => result.current.onScrub(0.5));
+    expect(result.current.live).toBe(false);
+    act(() => result.current.onScrub(0.995));
+    expect(result.current.live).toBe(false);
+    act(() => result.current.onScrub(0.996));
+    expect(result.current.live).toBe(true);
+  });
+
+  it("playback_covers_six_thousandths_of_the_track_a_second_at_1x", () => {
+    // The claim Play makes, at the design's rate (D:593): the glyph swapped to Pause and the
+    // track once stood still, a control saying the playhead was running while it was not.
     vi.useFakeTimers();
     try {
       useWorkspace.setState({
@@ -267,17 +285,38 @@ describe("the timeline the graph is replayed against", () => {
       expect(result.current.position).toBe(0);
 
       act(() => void vi.advanceTimersByTime(1000));
-      // A twentieth of the trace a second at 1x, so one second in is a twentieth along.
-      expect(result.current.position).toBeCloseTo(0.05, 5);
+      expect(result.current.position).toBeCloseTo(0.006, 5);
       // A playhead the reader put somewhere is not the present, which is the same fact a
       // scrub reports.
       expect(result.current.live).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-      // And it stops at the end rather than wrapping, turning itself off so the control
-      // goes back to Play rather than leaving a Pause over a playhead with nothing to do.
-      act(() => void vi.advanceTimersByTime(30_000));
+  it("playback_reaching_the_end_is_live", () => {
+    // It stops at the end rather than wrapping, the control goes back to Play, and the
+    // playhead is on the present, which is where the end of a replay is (D:593).
+    vi.useFakeTimers();
+    try {
+      useWorkspace.setState({
+        threads: {
+          thr_one: thread({
+            events: [
+              event("thread.started", "2026-01-01T00:00:00Z"),
+              event("thread.completed", "2026-01-01T00:10:00Z"),
+            ],
+          }),
+        },
+      });
+      const { result } = renderHook(useFleet);
+      act(() => result.current.onPlayPause());
+      act(() => void vi.advanceTimersByTime(100_000));
+      expect([result.current.playing, result.current.live]).toEqual([true, false]);
+      act(() => void vi.advanceTimersByTime(80_000));
       expect(result.current.position).toBe(1);
       expect(result.current.playing).toBe(false);
+      expect(result.current.live).toBe(true);
     } finally {
       vi.useRealTimers();
     }
@@ -331,7 +370,7 @@ describe("the timeline the graph is replayed against", () => {
       act(() => result.current.onSpeed(4));
       act(() => result.current.onPlayPause());
       act(() => void vi.advanceTimersByTime(1000));
-      expect(result.current.position).toBeCloseTo(0.2, 5);
+      expect(result.current.position).toBeCloseTo(0.024, 5);
     } finally {
       vi.useRealTimers();
     }
