@@ -129,8 +129,8 @@ export type BoardView = "tasks" | "specs";
  */
 export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
 
-/** What the Graph surface is showing. One view until spec 053 T009 adds the code map. */
-export type GraphSurfaceView = "agents";
+/** What the Graph surface is showing: this window's agents, or the project's code (spec 053). */
+export type GraphSurfaceView = "agents" | "code";
 
 /**
  * Which picture the Agents view draws. `graph-layout.ts`'s `GraphView` is the same three, and
@@ -1957,6 +1957,21 @@ interface WorkspaceState {
   /** What the Graph surface is showing. Not persisted: a launch opens on the agents. */
   graphView: GraphSurfaceView;
   /**
+   * The code maps read this session, one per source, and which one is drawn (spec 053 T009).
+   *
+   * In the store because the Graph surface is unmounted when it is left, and a map read
+   * there is not read again on return: the cargo source runs a process. Not persisted (D8).
+   * One drawn at a time and never merged (D10): two sources do not say their nodes are one.
+   */
+  codeMaps: Partial<Record<api.CodeMapSource, api.CodeMap>>;
+  codeMapShown: api.CodeMapSource | null;
+  /**
+   * Raised, and `codeMaps` dropped, whenever `environment.project_root` changes (spec 053
+   * FR-016). A press captures it with the root, and its answer is kept only while both are
+   * still what it captured: a root string alone is defeated by A, then B, then A again.
+   */
+  codeMapGeneration: number;
+  /**
    * The Agents view's own view, and the node its inspector is open on (spec 010 T022, T023).
    * In the store rather than the view because the toast that follows an Open brings the reader
    * back to one from another surface, and the view is unmounted while they are away. Not
@@ -3061,6 +3076,14 @@ interface WorkspaceActions {
    * agents rather than wherever it was left.
    */
   showGraph: (view: GraphSurfaceView) => void;
+  /**
+   * Keep a code map, if it answers the press that asked for it: the generation the press
+   * captured is still the store's and the map names the root the press captured. Otherwise
+   * nothing is kept and nothing is said, because nobody is waiting for it any more.
+   */
+  keepCodeMap: (map: api.CodeMap, asked: { root: string; generation: number }) => void;
+  /** Draw a map already held. */
+  showCodeMap: (source: api.CodeMapSource) => void;
   /** Change the Agents view's view, which shuts its inspector. */
   setFleetView: (view: FleetView) => void;
   /** Open the inspector on a node, or shut it with null. */
@@ -4902,6 +4925,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   wantedSpec: null,
   historyView: "commands",
   graphView: "agents",
+  codeMaps: {},
+  codeMapShown: null,
+  codeMapGeneration: 0,
   fleetView: "trace",
   fleetSelection: null,
   // False until `App` has measured the window, which it does in the same effect that
@@ -5080,6 +5106,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     get().setSurface("graph");
     set({ graphView });
   },
+
+  keepCodeMap: (map, asked) =>
+    set((s) =>
+      s.codeMapGeneration === asked.generation && map.root === asked.root
+        ? { codeMaps: { ...s.codeMaps, [map.source]: map }, codeMapShown: map.source }
+        : {},
+    ),
+  showCodeMap: (codeMapShown) => set({ codeMapShown }),
 
   setFleetView: (fleetView) => set({ fleetView, fleetSelection: null }),
   setFleetSelection: (fleetSelection) => set({ fleetSelection }),
@@ -6551,6 +6585,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // alias list is reloaded, or a project is opened. See `dismissedNotices`.
       set((s) => ({
         environment,
+        ...codeMapsAt(s, environment.project_root),
         notices: [
           ...s.notices,
           ...environment.notices.filter(
@@ -6658,7 +6693,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // and will bring the host's own root, which is already this one — because the
     // alternative is inventing a shell, a supervisor and an integration list to hang the
     // path off, which is the honesty rule's exact failure.
-    set((s) => (s.environment ? { environment: { ...s.environment, project_root: root } } : {}));
+    set((s) =>
+      s.environment
+        ? { environment: { ...s.environment, project_root: root }, ...codeMapsAt(s, root) }
+        : {},
+    );
     // The index is rebuilt on the Rust side; git and Blocks are scoped to the
     // project and would otherwise still describe the previous one.
     await get().refreshGit();
@@ -8335,6 +8374,18 @@ function rootMovedNotice(root: string, running: ThreadView[]): string | null {
     ? `${one ? "a Thread" : "Threads"} already running in ${where} ${one ? "keeps" : "keep"} that directory`
     : `${one ? "a Thread already running keeps the directory it" : "Threads already running keep the directories they"} started in`;
   return `The project root is now ${root}; ${kept}, and the move applies to the next Thread started.`;
+}
+
+/**
+ * The code-map fields for a store whose root is about to be `root` (spec 053 FR-016): the
+ * maps dropped and the generation raised when the root moves, nothing otherwise. A map of
+ * the last project under this one's name is a false picture, and a press still in flight
+ * for it is answered into a generation nobody is drawing any more.
+ */
+function codeMapsAt(s: WorkspaceState, root: string): Partial<WorkspaceState> {
+  return s.environment?.project_root === root
+    ? {}
+    : { codeMaps: {}, codeMapShown: null, codeMapGeneration: s.codeMapGeneration + 1 };
 }
 
 export function describeError(error: unknown): string {

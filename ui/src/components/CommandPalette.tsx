@@ -946,6 +946,14 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       },
     });
     out.push({
+      id: "graph.code",
+      label: "Show the code map",
+      category: "Show",
+      // Opening it lists the root and nothing else; a source is read when its row is pressed.
+      hint: "the Graph surface's Code view",
+      run: () => s.showGraph("code"),
+    });
+    out.push({
       id: "sidebar.width",
       label: s.railExpanded ? "Collapse the sidebar to icons" : "Expand the sidebar",
       category: "Show",

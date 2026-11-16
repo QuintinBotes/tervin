@@ -136,6 +136,38 @@ describe("what the preview draws", () => {
 });
 
 describe("what the preview does not do", () => {
+  it("the_terminal_preview_draws_no_code_map", () => {
+    // Spec 053 T009: a map read on the Graph surface stays there. The preview is the agents.
+    useWorkspace.setState({
+      graphView: "code",
+      threads: { thr_one: thread() },
+      codeMaps: {
+        cargo: {
+          source: "cargo",
+          root: "/repo",
+          read_at: "2026-11-16T10:42:13Z",
+          origin: { program: "/usr/local/bin/cargo", file: null, version: null, built_at_commit: null, modified_at: null },
+          nodes: [{ id: "core", name: "tervin-core", dir: "crates/tervin-core", kind: "crate", external_dependencies: 0, dev_dependencies: [] }],
+          edges: [],
+          file_pairs: [],
+          cannot_tell: "Cargo knows crates, not modules",
+          not_drawn: {},
+          truncated: null,
+          outside: [],
+          notes: [],
+        },
+      },
+      codeMapShown: "cargo",
+    });
+    const view = render(<Dock visible />);
+    const dock = view.getByTestId("dock");
+    expect(dock.querySelector('[data-slot="graph-canvas"]')!.getAttribute("aria-label")).toBe(
+      "1 Threads, 0 recorded handoffs",
+    );
+    expect(dock.textContent).not.toContain("tervin-core");
+    expect(dock.querySelector('[data-testid="code-offer"]')).toBeNull();
+  });
+
   it("the_preview_neither_pans_nor_zooms_and_fits_one_node_under_the_ceiling", () => {
     // jsdom lays nothing out, so the column is given a size: wide enough that an unclamped
     // fit would blow one circle up to fill it, which is the defect the ceiling closes.

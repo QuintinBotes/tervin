@@ -2327,6 +2327,35 @@ export const STRINGS = {
   /* ------------------------------------------------------------------ the agent graph */
 
   "graph.preview.open": "Open the graph",
+  "graph.views.label": "What the Graph shows",
+  "graph.views.agents": "Agents",
+  "graph.views.code": "Code",
+
+  // The Code view (spec 053). Each source's row says what pressing it does before anything
+  // runs, and the graph file's says no commit and no time: the root listing knows neither.
+  "graph.code.sources": "Where a map can be read from",
+  "graph.code.cargo.read": "Read the Cargo workspace",
+  "graph.code.cargo.show": "Show the Cargo workspace",
+  "graph.code.cargo.name": "Cargo workspace",
+  "graph.code.cargo.does":
+    "Runs cargo metadata --no-deps --offline with the cargo your environment selects, from your home directory. Nothing in this repository chooses the program.",
+  "graph.code.node.read": "Read the package.json workspace",
+  "graph.code.node.show": "Show the package.json workspace",
+  "graph.code.node.name": "package.json workspace",
+  "graph.code.node.does": "Reads package.json, pnpm-workspace.yaml and tsconfig.json as data. Runs nothing.",
+  "graph.code.graph_file.read": "Read graphify-out/graph.json",
+  "graph.code.graph_file.show": "Show graphify-out/graph.json",
+  "graph.code.graph_file.name": "graphify-out/graph.json",
+  "graph.code.graph_file.does": "Reads a graph graphify wrote, as data. graphify is not run.",
+  "graph.code.reading": "Reading. Nothing is drawn until it answers.",
+  "graph.code.drawn": "Drawn below.",
+  "graph.code.listing": "Looking at this project's root.",
+  "graph.code.unlisted": "This project's root could not be listed: {detail}",
+  "graph.code.readBy": "{name}, read {time} by {program}",
+  "graph.code.readFrom": "{name}, read {time} from {file}",
+  "graph.code.notDrawn": "{n} {what}, not drawn",
+  "graph.code.outside": "Named outside this project and not opened: {paths}",
+  "graph.code.external": "{n, plural, one {# dependency} other {# dependencies}} not drawn",
   "graph.view.label": "Graph view",
   "graph.view.trace": "Trace",
   "graph.view.trace.tip": "One column per Thread, in the order things happened in it",

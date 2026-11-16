@@ -138,13 +138,62 @@ describe("what the Graph surface draws", () => {
     }
   });
 
-  it("no_view_switch_is_drawn_while_agents_is_the_only_view", () => {
+  it("the_switch_offers_agents_and_code_and_keeps_the_timeline_under_both", async () => {
+    // Spec 053 T009: Code joins the one list of views, so the header carries a switch of two.
+    vi.spyOn(api, "fsListDir").mockResolvedValue([]);
     const view = render(<GraphSurface />);
-    // The header holds the surface's name and nothing to press: a switch with one choice in it
-    // is a control that changes nothing. Spec 053 T009 adds Code and the claim for two.
     const header = view.getByRole("banner");
-    expect(within(header).queryAllByRole("button")).toHaveLength(0);
-    expect(view.container.textContent).not.toContain("Code");
+    const group = within(header).getByRole("group", { name: "What the Graph shows" });
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Agents", "Code"]);
+
+    const track = () => view.getByTestId("graph-body").lastElementChild!;
+    expect(track().getAttribute("data-slot")).toBe("dock-track");
+    act(() => fireEvent.click(within(group).getByRole("button", { name: "Code" })));
+    expect(useWorkspace.getState().graphView).toBe("code");
+    await waitFor(() => expect(view.getByTestId("code-offer")).toBeTruthy());
+    // The same track, still last and still the surface's, under the other view.
+    expect(track().getAttribute("data-slot")).toBe("dock-track");
+    expect(track().querySelector('[data-slot="timeline"]')).toBeTruthy();
+    expect(view.container.querySelector('[data-slot="graph-head"]')).toBeNull();
+
+    act(() => fireEvent.click(within(group).getByRole("button", { name: "Agents" })));
+    expect(useWorkspace.getState().graphView).toBe("agents");
+    expect(view.container.querySelector('[data-slot="graph-head"]')).toBeTruthy();
+  });
+
+  it("leaving_the_surface_and_coming_back_keeps_the_maps_read_and_runs_nothing_again", async () => {
+    const root = "/Users/q/Projects/tervin";
+    useWorkspace.setState({ environment: { project_root: root, notices: [] } as unknown as api.ShellEnvironment });
+    vi.spyOn(api, "fsListDir").mockResolvedValue([
+      { name: "Cargo.toml", path: `${root}/Cargo.toml`, is_dir: false, hidden: false, ignored: false, symlink: false },
+    ]);
+    const read = vi.spyOn(api, "codeMapRead").mockResolvedValue({
+      source: "cargo",
+      root,
+      read_at: "2026-11-16T10:42:13Z",
+      origin: { program: "/usr/local/bin/cargo", file: null, version: null, built_at_commit: null, modified_at: null },
+      nodes: [{ id: "a", name: "a", dir: "a", kind: "crate", external_dependencies: 0, dev_dependencies: [] }],
+      edges: [],
+      file_pairs: [],
+      cannot_tell: "Cargo knows crates, not modules",
+      not_drawn: {},
+      truncated: null,
+      outside: [],
+      notes: [],
+    });
+    const view = await mountApp();
+    act(() => useWorkspace.getState().showGraph("code"));
+    const press = await view.findByRole("button", { name: "Read the Cargo workspace" });
+    await act(async () => fireEvent.click(press));
+    expect(view.container.querySelectorAll('[data-slot="graph-node"]')).toHaveLength(1);
+
+    act(() => useWorkspace.getState().setSurface("board"));
+    expect(view.queryByTestId("graph-surface")).toBeNull();
+    act(() => useWorkspace.getState().setSurface("graph"));
+    await waitFor(() => expect(view.container.querySelectorAll('[data-slot="graph-node"]')).toHaveLength(1));
+    expect(useWorkspace.getState().graphView).toBe("code");
+    // Coming back draws the map held in the store and asks cargo nothing.
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("leaving_the_graph_surface_and_returning_keeps_the_view_and_opens_live", async () => {

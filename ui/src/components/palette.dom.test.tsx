@@ -11,7 +11,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, within, type RenderResult } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within, type RenderResult } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
 import { leaf } from "../lib/panes";
@@ -252,5 +252,16 @@ describe("what the design does not draw", () => {
 
     run("prompt", "Prompt history");
     expect(useWorkspace.getState().historyView).toBe("prompts");
+  });
+
+  it("the_palette_row_opens_the_graph_surface_on_the_code_view", async () => {
+    // Spec 053 T009: the code map is a view of the Graph surface, so its row opens that view.
+    vi.spyOn(api, "fsListDir").mockResolvedValue([]);
+    const view = await mountApp();
+    const dialog = open(view, "code map");
+    fireEvent.click(within(dialog).getAllByTestId("palette-result").find((r) => label(r) === "Show the code map")!);
+    expect(useWorkspace.getState().surface).toBe("graph");
+    expect(useWorkspace.getState().graphView).toBe("code");
+    await waitFor(() => expect(view.getByTestId("code-offer")).toBeTruthy());
   });
 });

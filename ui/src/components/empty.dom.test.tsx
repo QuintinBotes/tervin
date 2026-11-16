@@ -616,6 +616,19 @@ const SITES: Site[] = [
     file: "surfaces/terminal/Dock.tsx", says: "No agents running.", testId: "dock",
     kind: "list", routes: [{ chord: "thread.new" }],
   },
+  // The Graph surface's Code view (spec 053 T009), and its two nothings. A root with none of
+  // the files a map is read from cannot be given one by Tervin, which parses no source code,
+  // so it owes the files it looked for and no route; its mounted check is
+  // `a_root_with_no_source_says_which_files_it_looked_for`. A root that has one has not been
+  // read because nobody has pressed it, which owes what a press does: the rows above it say
+  // that, per source (`opening_the_code_view_lists_the_root_and_reads_and_runs_nothing_else`).
+  {
+    file: "design/tervin/CodeMap.tsx", says: "No Cargo.toml, package.json, pnpm-workspace.yaml",
+    kind: "unavailable",
+  },
+  {
+    file: "design/tervin/CodeMap.tsx", says: "No map read yet.", kind: "prompt",
+  },
 
   {
     file: "components/BlocksPanel.tsx",
@@ -1293,8 +1306,9 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/graph/GraphSurface.tsx": {
     sites: false,
     because:
-      "The surface's header, its one view and the track at its foot. It draws no list: the " +
-      "view and the track each say what they hold, and an empty track is a line with no marks.",
+      "The surface's header, its switch between two views and the track at its foot. It draws " +
+      "no list: each view and the track say what they hold (the Code view's two nothings are " +
+      "`design/tervin/CodeMap.tsx`'s, above), and an empty track is a line with no marks.",
   },
   "surfaces/graph/AgentGraph.tsx": {
     sites: false,

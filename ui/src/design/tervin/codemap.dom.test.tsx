@@ -1,0 +1,295 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The Graph surface's Code view (spec 053 T009): what opening it reads, what each source's
+ * row says pressing it does, what a map says about itself, and that an answer is kept only
+ * for the press that asked for it.
+ *
+ * Drawn through `GraphSurface`, so the hook, the store and the markup are the ones the
+ * window runs. The host is absent here, as it is under every jsdom test: `fsListDir` and
+ * `codeMapRead` are given answers in the real shapes (`api.ts`'s mirrors of
+ * `code_map.rs`), and every other command a test names is spied to show it was not asked.
+ *
+ * **Nothing runs on opening the view** (FR-002) is the claim the first test exists for:
+ * the cargo row starts `cargo metadata`, and opening a view is not consent to run anything.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import * as api from "../../lib/api";
+import { installBrowserGaps, resetWorkspace, setWindowWidth } from "../../app.harness";
+import { useWorkspace } from "../../lib/store";
+import { GraphSurface } from "../../surfaces/graph/GraphSurface";
+
+const A = "/Users/q/Projects/tervin";
+const B = "/Users/q/Projects/resume";
+
+function environment(root: string): api.ShellEnvironment {
+  return { project_root: root, notices: [] } as unknown as api.ShellEnvironment;
+}
+
+/** One root listing, in `fs_list_dir`'s shape: a name ending in `/` is a directory. */
+function listing(root: string, names: string[]): api.DirEntry[] {
+  return names.map((name) => {
+    const dir = name.endsWith("/");
+    const bare = dir ? name.slice(0, -1) : name;
+    return { name: bare, path: `${root}/${bare}`, is_dir: dir, hidden: false, ignored: false, symlink: false };
+  });
+}
+
+const EVERY_SOURCE = ["Cargo.toml", "package.json", "graphify-out/", "src/", "README.md"];
+
+function map(source: api.CodeMapSource, root = A, over: Partial<api.CodeMap> = {}): api.CodeMap {
+  const crates = source === "cargo";
+  return {
+    source,
+    root,
+    read_at: "2026-11-16T10:42:13Z",
+    origin: {
+      program: crates ? "/Users/q/.cargo/bin/cargo" : null,
+      file: crates ? null : `${root}/package.json`,
+      version: null,
+      built_at_commit: null,
+      modified_at: null,
+    },
+    nodes: crates
+      ? [
+          { id: "tervin-core", name: "tervin-core", dir: "crates/tervin-core", kind: "crate", external_dependencies: 2, dev_dependencies: [] },
+          { id: "rules-engine", name: "rules-engine", dir: "crates/rules-engine", kind: "crate", external_dependencies: 0, dev_dependencies: [] },
+        ]
+      : [{ id: "tervin", name: "tervin", dir: "", kind: "package", external_dependencies: 40, dev_dependencies: [] }],
+    edges: crates ? [{ from: "rules-engine", to: "tervin-core", kind: "path_dep", label: "path dependency" }] : [],
+    file_pairs: [],
+    cannot_tell: crates ? "Cargo knows crates, not modules" : "package.json knows declared dependencies, not imports",
+    not_drawn: {},
+    truncated: null,
+    outside: [],
+    notes: [],
+    ...over,
+  };
+}
+
+/** A promise the test settles, so an answer can arrive after the window has moved on. */
+function later<T>() {
+  let settle!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
+  });
+  return { promise, settle };
+}
+
+let listDir: MockInstance<typeof api.fsListDir>;
+let read: MockInstance<typeof api.codeMapRead>;
+let unasked: MockInstance[];
+
+beforeAll(() => {
+  installBrowserGaps();
+  setWindowWidth(1400);
+});
+
+beforeEach(() => {
+  resetWorkspace();
+  useWorkspace.setState({ environment: environment(A), surface: "graph", graphView: "code" });
+  listDir = vi.spyOn(api, "fsListDir").mockImplementation(async (path) => listing(path ?? A, EVERY_SOURCE));
+  read = vi.spyOn(api, "codeMapRead").mockImplementation(async (source) => map(source));
+  unasked = [
+    vi.spyOn(api, "threadWorktrees"),
+    vi.spyOn(api, "gitBranches"),
+    vi.spyOn(api, "gitStatus"),
+  ];
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const offer = () => screen.getByTestId("code-offer");
+const rows = () => within(offer()).getAllByTestId("code-source");
+const row = (label: string) => rows().find((el) => el.textContent?.includes(label))!;
+const nodeNames = (container: HTMLElement) =>
+  [...container.querySelectorAll('[data-slot="graph-node"]')].map((el) => el.getAttribute("aria-label"));
+
+async function opened() {
+  const view = render(<GraphSurface />);
+  await waitFor(() => expect(rows().length).toBeGreaterThan(0));
+  return view;
+}
+
+async function press(label: string) {
+  await act(async () => fireEvent.click(within(offer()).getByRole("button", { name: label })));
+}
+
+/** Move the window to another project the way the host's answer does: `refreshEnvironment`. */
+async function moveTo(root: string) {
+  vi.spyOn(api, "environment").mockResolvedValue(environment(root));
+  await act(() => useWorkspace.getState().refreshEnvironment());
+}
+
+describe("what opening the Code view reads", () => {
+  it("opening_the_code_view_lists_the_root_and_reads_and_runs_nothing_else", async () => {
+    await opened();
+    expect(listDir).toHaveBeenCalledTimes(1);
+    expect(listDir).toHaveBeenCalledWith(A);
+    expect(read).not.toHaveBeenCalled();
+    for (const spy of unasked) expect(spy).not.toHaveBeenCalled();
+    // Nothing is drawn as a map before a press, and the view says so.
+    expect(document.querySelector('[data-slot="graph-canvas"]')).toBeNull();
+    expect(screen.getByTestId("code-unread").textContent).toContain("No map read yet");
+  });
+
+  it("each_source_the_root_has_is_offered_with_what_pressing_it_does", async () => {
+    await opened();
+    // One row per source present at the root, in a fixed order, each a button and a sentence.
+    expect(rows().map((el) => within(el).getByRole("button").textContent)).toEqual([
+      "Read the Cargo workspace",
+      "Read the package.json workspace",
+      "Read graphify-out/graph.json",
+    ]);
+    expect(row("package.json").textContent).toContain("Reads package.json, pnpm-workspace.yaml and tsconfig.json as data");
+    expect(row("package.json").textContent).toContain("Runs nothing");
+
+    // A root holding only some of them is offered only those.
+    cleanup();
+    listDir.mockImplementation(async (path) => listing(path ?? A, ["pnpm-workspace.yaml", "src/"]));
+    await opened();
+    expect(rows().map((el) => within(el).getByRole("button").textContent)).toEqual([
+      "Read the package.json workspace",
+    ]);
+  });
+
+  it("the_offer_for_a_graph_file_names_no_commit_and_no_time", async () => {
+    await opened();
+    const text = row("graphify-out").textContent!;
+    expect(text).toContain("a graph graphify wrote");
+    // The listing knows a directory is there and nothing else: no commit, no time.
+    expect(text).not.toMatch(/\b[0-9a-f]{7,40}\b/);
+    expect(text).not.toMatch(/\d{1,2}:\d{2}/);
+    expect(text).not.toMatch(/\b(?:built|written|commit|HEAD)\b/);
+  });
+
+  it("the_cargo_row_says_it_runs_cargo_metadata_from_your_home_directory", async () => {
+    await opened();
+    const text = row("Cargo").textContent!;
+    expect(text).toContain("Runs cargo metadata --no-deps --offline");
+    expect(text).toContain("with the cargo your environment selects");
+    expect(text).toContain("from your home directory");
+  });
+
+  it("a_root_with_no_source_says_which_files_it_looked_for", async () => {
+    listDir.mockImplementation(async (path) => listing(path ?? A, ["src/", "README.md"]));
+    render(<GraphSurface />);
+    const empty = await screen.findByTestId("code-no-source");
+    for (const name of ["Cargo.toml", "package.json", "pnpm-workspace.yaml", "graphify-out/graph.json"]) {
+      expect(empty.textContent).toContain(name);
+    }
+    expect(screen.queryAllByTestId("code-source")).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("what a map says about itself", () => {
+  it("a_map_names_its_source_when_it_was_read_and_what_it_cannot_tell", async () => {
+    const view = await opened();
+    await press("Read the Cargo workspace");
+    expect(read).toHaveBeenCalledWith("cargo");
+
+    const header = screen.getByTestId("code-header");
+    expect(header.textContent).toMatch(/Cargo workspace, read \d\d:\d\d:\d\d by \/Users\/q\/\.cargo\/bin\/cargo/);
+    expect(header.textContent).toContain("Cargo knows crates, not modules");
+    expect(nodeNames(view.container)).toEqual(["rules-engine", "tervin-core"]);
+    expect(view.container.querySelector('[data-slot="graph-canvas"]')!.getAttribute("aria-label")).toBe(
+      "2 packages, 1 dependency",
+    );
+    // A bound the read hit, and what it named and did not open, are said rather than left out.
+    cleanup();
+    useWorkspace.setState({ codeMaps: {}, codeMapShown: null });
+    read.mockImplementation(async (source) =>
+      map(source, A, {
+        truncated: "Stopped at 2,000 packages; the rest are not drawn.",
+        not_drawn: { "path dependencies on crates outside the workspace": 1 },
+        outside: ["/Users/q/Projects/shared"],
+        notes: ["A workspaces form Tervin does not read."],
+      }),
+    );
+    await opened();
+    await press("Read the Cargo workspace");
+    const said = screen.getByTestId("code-header").textContent!;
+    expect(said).toContain("Stopped at 2,000 packages; the rest are not drawn.");
+    expect(said).toContain("1 path dependencies on crates outside the workspace, not drawn");
+    expect(said).toContain("/Users/q/Projects/shared");
+    expect(said).toContain("A workspaces form Tervin does not read.");
+  });
+
+  it("a_read_that_fails_says_the_hosts_sentence_and_draws_no_map", async () => {
+    // US1.5 and US1.6: the binaries sentence, or cargo's status, verbatim; never an empty map.
+    read.mockRejectedValue(new Error("cargo metadata exited with status 101"));
+    const view = await opened();
+    await press("Read the Cargo workspace");
+    expect(row("Cargo").textContent).toContain("cargo metadata exited with status 101");
+    expect(view.container.querySelector('[data-slot="graph-canvas"]')).toBeNull();
+    expect(screen.queryByTestId("code-header")).toBeNull();
+  });
+
+  it("a_second_source_read_is_a_switch_and_never_a_merge", async () => {
+    const view = await opened();
+    await press("Read the Cargo workspace");
+    await press("Read the package.json workspace");
+    // The second source alone: neither says the other's node is the same thing (D10).
+    expect(nodeNames(view.container)).toEqual(["tervin"]);
+    expect(screen.getByTestId("code-header").textContent).toContain("package.json workspace");
+
+    // The first is held, and showing it again reads nothing again.
+    await press("Show the Cargo workspace");
+    expect(nodeNames(view.container)).toEqual(["rules-engine", "tervin-core"]);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("an answer is kept only for the press that asked for it", () => {
+  it("changing_project_drops_the_map_and_returns_to_the_offer", async () => {
+    const view = await opened();
+    await press("Read the Cargo workspace");
+    expect(nodeNames(view.container)).toHaveLength(2);
+
+    await act(() => useWorkspace.getState().adoptProject(B));
+    expect(useWorkspace.getState().codeMaps).toEqual({});
+    await waitFor(() => expect(listDir).toHaveBeenLastCalledWith(B));
+    expect(view.container.querySelector('[data-slot="graph-canvas"]')).toBeNull();
+    expect(screen.getByTestId("code-unread")).toBeTruthy();
+  });
+
+  it("an_answer_for_a_project_left_while_it_was_read_is_dropped", async () => {
+    const answer = later<api.CodeMap>();
+    read.mockReturnValueOnce(answer.promise);
+    const view = await opened();
+    await press("Read the Cargo workspace");
+
+    await moveTo(B);
+    await act(async () => answer.settle(map("cargo", A)));
+    expect(useWorkspace.getState().codeMaps).toEqual({});
+    expect(view.container.querySelector('[data-slot="graph-canvas"]')).toBeNull();
+  });
+
+  it("an_answer_from_before_a_return_to_the_same_project_is_dropped", async () => {
+    // A, press, B, A: the root string is A's again, and the answer is still not this press's.
+    const answer = later<api.CodeMap>();
+    read.mockReturnValueOnce(answer.promise);
+    const view = await opened();
+    await press("Read the Cargo workspace");
+
+    await moveTo(B);
+    await moveTo(A);
+    await act(async () => answer.settle(map("cargo", A)));
+    expect(useWorkspace.getState().codeMaps).toEqual({});
+    expect(view.container.querySelector('[data-slot="graph-canvas"]')).toBeNull();
+  });
+
+  it("an_answer_naming_another_root_than_the_one_asked_about_is_dropped", async () => {
+    read.mockImplementation(async (source) => map(source, "/Users/q/Projects/elsewhere"));
+    const view = await opened();
+    await press("Read the Cargo workspace");
+    expect(useWorkspace.getState().codeMaps).toEqual({});
+    expect(view.container.querySelector('[data-slot="graph-canvas"]')).toBeNull();
+  });
+});
