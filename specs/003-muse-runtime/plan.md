@@ -1,9 +1,12 @@
 # Implementation Plan: Muse Code runtime adapter
 
-**Branch**: `003-muse-runtime` | **Date**: 2026-11-15 | **Spec**: [spec.md](spec.md)
+**Branch**: `003-muse-runtime` | **Date**: 2026-11-15, re-checked 2026-11-16 | **Spec**: [spec.md](spec.md)
 
 **Input**: `specs/003-muse-runtime/spec.md`, checked against the tree at `2336885`
-(`plans-003-004-016-023-026`).
+(`plans-003-004-016-023-026`), then re-checked on 2026-11-16 against `0c4f52c`
+(`origin/v3-p4-models`) and against the installed Muse Code 1.4.20 by running it
+([research.md](research.md)). The re-check's changes are in "Re-plan, 2026-11-16" below; where it
+and an earlier paragraph disagree, the re-plan is the one that holds.
 
 ## Summary
 
@@ -46,7 +49,8 @@ host with `--provider echo`, returning early with `Located`'s reason when `muse`
 `TERVIN_LIVE_MUSE=1` for the real host with a real model and a real denial;
 `crates/tervin-app/tests/capability_surface.rs`; `pnpm exec vitest run --maxWorkers=4`.
 
-**Tool version read**: `muse` was not run in this planning session (execution was refused by the
+**Tool version read**: superseded on 2026-11-16, when `muse` was run (research.md). The paragraph
+as it was: `muse` was not run in this planning session (execution was refused by the
 session's permission system). Read as files instead: `~/.local/bin/.muse-release-info.json` says
 `"version":"1.4.20-R8619.1"`, channel `muse-stable`, and `~/.local/bin/` holds
 `muse-bin-1.4.20-R8619.1` beside the launcher, both dated 2026-11-14. The spec's 1.4.14 is therefore
@@ -135,6 +139,72 @@ and `SubagentFinished`; `Capabilities` with every field FR-004 names, `concurren
     T053 to T055, 030 T013 and T014, 032 T037, 033 T046, 048 T064. Each owns its own half; nothing of
     theirs is built here.
 
+## Re-plan, 2026-11-16
+
+Muse Code 1.4.20 (`1.4.20-R8619.1`) was run on this machine with `MUSE_NO_AUTO_UPDATE=1`: its
+version, every help text the plan depends on, the offline schema export, and two handshakes over a
+real pipe with the echo provider and the network denied ([research.md](research.md) R1 to R6).
+Nobody logged in, no session was started and no model turn ran. What that changed:
+
+11. **`muse acp` exists and the spec does not know it.** It serves ACP v1, and it answered the
+    exact `initialize` Tervin's ACP adapter sends with `protocolVersion: 1`, `loadSession: true`,
+    image prompts and a `muse-login` auth method (R4). Tervin's ACP adapter already gates
+    `session/request_permission` through the arbiter, so one `AcpAgentSpec` row would run a Muse
+    Thread with no new protocol code. Three things decide whether that row would be gated, and
+    none is observed: which modes Muse offers over ACP, which one a session starts in, and whether
+    it asks or runs commands itself. One more is known and is a gate question: the ACP adapter
+    withholds only modes whose name begins "bypass" (`SessionMode::names_a_bypass`), so a Muse
+    mode spelled `allowAll` would be offered. A person can already add `muse acp` under Settings ›
+    Agents › Add an ACP agent, with no code and with both of those true. Q5.
+12. **The fingerprint and the counts moved**: `sha256:283b1b12…07f0`, 75 methods, 47
+    notifications (R5). Every other wire fact in the spec's Context still holds, with additions
+    the approval path has to handle: `-32051 approvalAlreadyResolved`, `-32054
+    approvalReviewerUnavailable`, `-32058 approvalBrokerUnavailable` (retryable), `-32059
+    approvalResolving`, and a seventh subject kind, `computerUseTakeover`.
+13. **`model/list` needs no session.** It answered after `initialize` alone (R6), so FR-005's
+    "short-lived echo session" is `initialize` and `model/list` on `muse serve --provider echo`,
+    with no `session/start` and nothing written to a session log. On this install every row has
+    `variants: "unknown"` and `cost: null`, so the effort control is hidden and no row is priced.
+14. **Plan Q4's test cannot see the wrapper it was written for.** cmux's `muse` passes `--version`
+    through (R1), and this session's inherited PATH finds it first: the discovery test written
+    today read the real Muse line through it. The test still refuses a binary that is not Muse at
+    all. The wrapper also runs `cmux hooks muse install --yes` before `muse acp` inside a cmux
+    terminal, because `acp` is not on its list of one-shot commands; `serve` is.
+15. **Muse's LLM approval judge is on by default** for "Prompt-bound calls" (top-level help), and
+    `serve` takes no flag for it. Whether the judge settles a request before `approval/request`
+    reaches Tervin is not observed; if it does, a request it approves is never Tervin's to answer.
+    US2.4 already draws such a resolution as Muse's. Q6.
+16. **`userShell` has to be requested.** `grantedCapabilities` was empty because none was asked
+    for; US1.2's `userShell` items need `requestedCapabilities: ["userShell"]` in `initialize`.
+17. **The exit-code table was not re-observed** (R5): neither the help nor the schema states it.
+    T005's exit-code test waits on a source for it.
+18. **`session/tokenUsage` now carries a counted-once `promptTokens`** that clients are told to
+    display rather than re-derive. T024 still decides how it maps onto `CostSnapshot`.
+19. **`sandboxAvailability: unavailable` from the probe is the probe's**: the host ran inside the
+    seatbelt profile that denied it the network, and one sandbox cannot be applied inside another.
+    Spec 008 must not read it as this machine's answer.
+
+### What was built on 2026-11-16, and what was not
+
+Built, test first, each test seen failing: `agent-runtime/src/muse/` with discovery through
+`tervin_core::binaries`, the version line parsed from the recorded bytes, a binary that is not Muse
+Code refused with its own words quoted, `MUSE_NO_AUTO_UPDATE=1` on the `--version` spawn, the
+capability declarations with every gap's reason and nothing `Supported`, and the `initialize` and
+`model/list` parsers with the schema drift line, read from the recorded bytes. Nothing registers
+it, so no surface shows it.
+
+Not built, and why:
+
+- **T009, the question events**, moves to land with T032, its first emitter. An event name with no
+  producer would put a count in ARCHITECTURE.md that nothing in the tree can make true; 027 T025's
+  follow-up can pull it forward if Codex's questions emit first.
+- **The framing and the session** (T005's first test, T010, T011) wait on T002's profile id: a
+  `session/start` without an explicit `permissionProfile` takes the host default, which the spec
+  records as `:unrestricted` ("no approval and no sandbox").
+- **Discovery's `model/list` spawn** (T023's half) is review item (i): a spawn of `serve` on every
+  Settings open. Its parser is built.
+- Everything `[REVIEW]` and everything `[BLOCKED: owner]`.
+
 ## Where each interface task lands after spec 048
 
 | Slot | 048 screen | 048 phase |
@@ -159,7 +229,20 @@ Each with this plan's default:
 - **Q4 (new)** A `muse` resolved by the login shell that is a wrapper from another product. Default:
   accept what `tervin_core::binaries` resolves, show the resolved path and the full `--version`
   text on the runtime line, and register nothing as Muse Code when `--version` does not begin
-  "Muse Code". T040.
+  "Muse Code". T040. **Re-plan**: the `--version` test is built and refuses a binary that is not
+  Muse, but it cannot see cmux's wrapper, which passes `--version` through (point 14). Only the
+  resolved path can, so the owner's choice is between accepting a wrapper and refusing a path.
+- **Q5 (re-plan)** `muse acp` exists (point 11). Default: the MSP adapter stays the plan of record,
+  because it carries what ACP cannot: the multi-stage requirement guard, who resolved a request,
+  approvals parked across a restart, the catalogue, token usage and the schema fingerprint.
+  `muse acp` becomes a second, separate known ACP row (the `claude-code` and `claude-code-acp`
+  precedent) only after one ACP session has been observed asking through
+  `session/request_permission`, with `MUSE_NO_AUTO_UPDATE=1` on its spawns, and with Muse's
+  all-allowing mode withheld as a bypass is. T044.
+- **Q6 (re-plan)** The approval judge (point 15). Default: do not turn it off from Tervin, since the
+  setting's key is unread and `-c` refuses an unknown key; T002's live probe records whether a
+  judge decision precedes `approval/request`, and the bridge's note already says Muse's judge can
+  settle a request. T045.
 
 ## Project Structure
 
