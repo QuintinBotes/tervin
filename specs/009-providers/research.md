@@ -111,3 +111,30 @@ below are the tree's now. A builder re-reads each by symbol before editing, beca
   a remote host on a slow link is unmeasured; a timeout reads "Could not establish", which is
   honest and may be frequent.
 - Whether `docs/COMPONENTS.md:746` is held by a test was not established; it is edited either way.
+
+### R4.1 What the three status verbs printed (T012, 2026-11-16, before any verdict was coded)
+
+Read from the installed binaries with stdin closed. Values (addresses, names, plan, paths) were not
+recorded; only field names, types and exit statuses. The signed-out case was produced without
+touching the owner's sign-in, by pointing each CLI at an empty configuration (`CLAUDE_CONFIG_DIR`,
+`CODEX_HOME`, `HOME` for Muse) with its key variable empty.
+
+| Verb | Signed in | Signed out |
+|---|---|---|
+| `claude auth status --json` (Claude Code 2.1.325, `~/.local/bin/claude`) | exit 0; stdout one JSON object: `loggedIn: true`, `authMethod`, `apiProvider`, `analyticsDisabled`, `projectsDirectory`, `configDirectory`, `loginExpiresAt`, `consoleProfileSignInOffered`, `email`, `orgId`, `orgName`, `subscriptionType`, `storedClaudeAiLogin`, `planTier` | exit 1; stdout one JSON object with `loggedIn: false` and the account fields absent |
+| `codex login status` (codex-cli 0.169.0, `~/.local/bin/codex`) | exit 0; stdout empty; stderr "Logged in using ChatGPT" | exit 1; stdout empty; stderr "Not logged in" |
+| `muse usage --json` (Muse Code 1.4.20, the copy inside `/Applications/cmux.app`) | exit 0; stdout one JSON object: `schemaVersion`, `allowance` (an object: `tier`, `window`, `weekly`, `asOfMs`, `source`), `reason: null`, `hint: null` | exit 1; stdout empty; stderr "muse usage: not logged in: run `muse login` first" |
+
+The verdicts `providers::cli_status` recognises are exactly these, and nothing else:
+
+- Claude: exit 0 with `loggedIn: true` is signed in; exit 1 with `loggedIn: false` is not signed
+  in. JSON is what makes the second unambiguous.
+- Codex: exit 0 with nothing on stdout is signed in. Its "Not logged in" is on stderr, which the
+  bounded runner discards, and exit 1 is also what a failure of any other kind would give, so exit
+  1 is "could not check" with the status in the reason, never "not signed in".
+- Muse: exit 0 with an `allowance` object is signed in. Exit 1 with nothing on stdout is, as for
+  Codex, "could not check" with the status.
+- Anything else, including JSON of an unfamiliar shape with exit 0, is "could not check".
+
+Whether any of the three reaches the network was not observed. Each answered well inside 1500 ms
+on this machine; that is one run and not a measurement.

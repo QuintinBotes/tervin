@@ -378,7 +378,7 @@ path is driven at a hand-written server.
     kind alone (`timed out after 1500 ms`, `could not connect`, ...), never its text. The key's
     header value is marked sensitive. The live test, behind `TERVIN_LIVE_PROVIDERS=1`, is
     written here (T015) and was not run.
-- [ ] T011 [REVIEW] [US2] Resolution and the request, in the host. Tests first, in
+- [x] T011 [REVIEW] [US2] Resolution and the request, in the host. Tests first, in
   `crates/tervin-app/tests/providers.rs`, one at a time with `HOME` redirected (the lock of
   `config_reload.rs:45-48`):
   `an_unset_variable_is_reported_by_name_and_the_request_is_not_sent`;
@@ -396,7 +396,13 @@ path is driven at a hand-written server.
   `crates/tervin-app/src/providers.rs`, with `login` returning `Result<LoginVar, String>` and the
   action validated against the row before anything runs; the production caller builds `url` from
   the provider's `ModelsRoute` and from nothing else.
-- [ ] T012 [REVIEW] [US2] The CLI status form. First record, in research.md R4, what the
+  - Built 2026-11-16 with T012, in one commit, because `test_with` dispatches both actions:
+    it also takes the CLI lookup and hands `cli_status` the `cli_status` action, so the one
+    production body (`providers::test`) is what the own-binary no-spawn test drives. A refusal
+    is `Err` with a sentence, which `provider_test` turns into `not_offered`. `checked_at` is
+    to the millisecond, so the arrival test can see the 400 ms delay. Every test failed first
+    to compile.
+- [x] T012 [REVIEW] [US2] The CLI status form. First record, in research.md R4, what the
   installed `claude auth status --json`, `codex login status` and `muse usage --json` print and
   exit with (each skipped with its reason where the binary is absent). Tests first, in
   `crates/tervin-app/tests/providers.rs`, with a stand-in script on a temporary `PATH` (the CLI
@@ -423,6 +429,14 @@ path is driven at a hand-written server.
   in, could not check. The recognised verdicts are
   exactly those recorded first in research.md R4 from the real binaries; anything else is could
   not check.
+  - Built 2026-11-16. research.md R4.1 records the three verbs' output and exit statuses,
+    read from the installed binaries (Claude Code 2.1.325, codex-cli 0.169.0, Muse Code 1.4.20)
+    before any verdict was written, with the signed-out case produced against empty
+    configurations so the owner's sign-in was not touched. Codex writes its verdict to stderr,
+    which the bounded runner discards, and exits 1 for "Not logged in" and for any other
+    failure alike, so exit 1 from Codex or Muse is "could not check" with the status rather
+    than "not signed in". The own-binary no-spawn test gains the round 2 step, the production
+    `cli_status` body for Anthropic: `could_not_check`, no shell.
 - [ ] T013 [REVIEW] [US2] The secret holds across the whole path. Tests, in
   `crates/tervin-app/tests/providers.rs`:
   `a_key_typed_into_the_app_is_in_no_file_under_the_config_dir` (add an endpoint with a typed

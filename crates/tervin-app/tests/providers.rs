@@ -10,7 +10,7 @@
 //! environment is process-wide and the status reads it.
 
 use std::ffi::OsString;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, Mutex as StdMutex, MutexGuard};
 
 use agent_runtime::models::{provider_of, ProviderId, OWN_CONFIGURATION};
 use agent_runtime::runtime::{Discovery, EndpointObservation, Presence};
@@ -495,4 +495,602 @@ async fn a_discovery_that_started_first_and_finished_last_does_not_replace_the_c
             .collect::<Vec<_>>(),
         ["local-second"]
     );
+}
+
+// ------------------------------------------------------------------ one press (T011, T012)
+
+use agent_runtime::models::{Provider, PROVIDERS};
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+use tervin_app::providers::{TestAction, TestOutcome};
+use tervin_core::binaries::LoginVar;
+
+fn provider(id: ProviderId) -> &'static Provider {
+    PROVIDERS.iter().find(|p| p.id == id).unwrap()
+}
+
+fn sentinel_key() -> String {
+    ["test", "key", "SENTINEL0011"].join("-")
+}
+
+/// A loopback server that records every request and answers each with `status` and `body`
+/// after `delay`.
+struct Recorder {
+    port: u16,
+    requests: Arc<StdMutex<Vec<String>>>,
+}
+
+impl Recorder {
+    fn url(&self) -> String {
+        format!("http://127.0.0.1:{}/v1/models", self.port)
+    }
+    fn received(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+async fn recorder(status: &'static str, body: String, delay: Duration) -> Recorder {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let requests = Arc::new(StdMutex::new(Vec::new()));
+    let log = requests.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let (log, body) = (log.clone(), body.clone());
+            tokio::spawn(async move {
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match socket.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => raw.extend_from_slice(&buf[..n]),
+                    }
+                }
+                log.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&raw).into_owned());
+                tokio::time::sleep(delay).await;
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                     Connection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    Recorder { port, requests }
+}
+
+fn never_located(_: &str, _: Instant) -> Option<Located> {
+    panic!("a CLI was looked up for a request test")
+}
+
+fn never_asked(_: &str) -> Result<LoginVar, String> {
+    panic!("the login shell was asked")
+}
+
+#[tokio::test]
+async fn an_unset_variable_is_reported_by_name_and_the_request_is_not_sent() {
+    let server = recorder("200 OK", r#"{"data":[]}"#.into(), Duration::ZERO).await;
+    let result = providers::test_with(
+        provider(ProviderId::Anthropic),
+        TestAction::Request,
+        &server.url(),
+        no_env,
+        |_| Ok(LoginVar::Unset),
+        never_located,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.outcome, TestOutcome::VariableUnset);
+    assert!(server.received().is_empty());
+}
+
+#[tokio::test]
+async fn a_variable_in_tervins_environment_is_used_and_the_login_shell_is_not_asked() {
+    let server = recorder("200 OK", r#"{"data":[{"id":"m"}]}"#.into(), Duration::ZERO).await;
+    let key = sentinel_key();
+    let result = providers::test_with(
+        provider(ProviderId::Anthropic),
+        TestAction::Request,
+        &server.url(),
+        |name: &str| (name == "ANTHROPIC_API_KEY").then(|| OsString::from(&key)),
+        never_asked,
+        never_located,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.outcome, TestOutcome::Answered);
+    assert_eq!(result.models, 1);
+    let wire = serde_json::to_value(&result).unwrap();
+    assert_eq!(wire["from"], "tervin");
+    assert!(server.received()[0].contains(&format!("x-api-key: {key}")));
+}
+
+/// The real login shell (`/bin/sh` with `HOME` at a temporary directory whose `.profile`
+/// exports the key), and every file under the redirected config and data directories
+/// scanned for the value afterwards.
+// The guard covers `HOME` and `SHELL` for the whole press. Every other holder is a synchronous
+// test on its own thread, and this one waits on none of them while holding it.
+#[allow(clippy::await_holding_lock)]
+#[tokio::test]
+async fn a_key_read_from_the_login_shell_is_used_for_one_request_and_written_nowhere() {
+    let _one = one_at_a_time();
+    let home = tempfile::tempdir().unwrap();
+    let key = sentinel_key();
+    std::fs::write(
+        home.path().join(".profile"),
+        format!("export ANTHROPIC_API_KEY='{key}'\n"),
+    )
+    .unwrap();
+    let (old_home, old_shell) = (std::env::var_os("HOME"), std::env::var_os("SHELL"));
+    std::env::set_var("HOME", home.path());
+    std::env::set_var("SHELL", "/bin/sh");
+    std::fs::create_dir_all(tervin_core::paths::config_dir()).unwrap();
+
+    let server = recorder("200 OK", r#"{"data":[{"id":"m"}]}"#.into(), Duration::ZERO).await;
+    let result = providers::test_with(
+        provider(ProviderId::Anthropic),
+        TestAction::Request,
+        &server.url(),
+        no_env,
+        tervin_core::binaries::login_env_var,
+        never_located,
+    )
+    .await
+    .unwrap();
+    let dirs = [
+        tervin_core::paths::config_dir(),
+        tervin_core::paths::data_dir(),
+    ];
+    for (var, old) in [("HOME", old_home), ("SHELL", old_shell)] {
+        match old {
+            Some(value) => std::env::set_var(var, value),
+            None => std::env::remove_var(var),
+        }
+    }
+
+    assert_eq!(result.outcome, TestOutcome::Answered);
+    assert_eq!(
+        serde_json::to_value(&result).unwrap()["from"],
+        "login_shell"
+    );
+    assert_eq!(server.received().len(), 1, "one request");
+    assert!(server.received()[0].contains(&format!("x-api-key: {key}")));
+    for dir in dirs {
+        for file in walk(&dir) {
+            let bytes = std::fs::read(&file).unwrap_or_default();
+            assert!(
+                !String::from_utf8_lossy(&bytes).contains("SENTINEL0011"),
+                "{} holds the key",
+                file.display()
+            );
+        }
+    }
+}
+
+fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(walk(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn a_login_shell_that_did_not_answer_is_could_not_check_and_never_variable_unset() {
+    let server = recorder("200 OK", r#"{"data":[]}"#.into(), Duration::ZERO).await;
+    let result = providers::test_with(
+        provider(ProviderId::OpenAi),
+        TestAction::Request,
+        &server.url(),
+        no_env,
+        |_| Err("`/bin/zsh` did not answer within 10s".to_string()),
+        never_located,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.outcome, TestOutcome::CouldNotCheck);
+    assert_eq!(
+        result.reason.as_deref(),
+        Some("`/bin/zsh` did not answer within 10s")
+    );
+    assert!(server.received().is_empty());
+}
+
+#[test]
+fn a_provider_id_the_table_does_not_hold_is_refused_and_nothing_is_sent() {
+    // The two arguments are closed enums: anything else fails deserialisation, before any
+    // body runs. No test drives Tauri's IPC layer itself; the signature is what holds it.
+    for id in ["mistral", "OpenAi", "open_ai", "", "local-1234"] {
+        assert!(
+            serde_json::from_value::<ProviderId>(id.into()).is_err(),
+            "{id}"
+        );
+    }
+    for action in ["shell", "cli", "request ", "CliStatus"] {
+        assert!(
+            serde_json::from_value::<TestAction>(action.into()).is_err(),
+            "{action}"
+        );
+    }
+    assert_eq!(
+        serde_json::from_value::<TestAction>("cli_status".into()).unwrap(),
+        TestAction::CliStatus
+    );
+}
+
+#[tokio::test]
+async fn the_test_result_wire_type_has_no_field_a_key_could_sit_in() {
+    let key = sentinel_key();
+    for (status, body) in [
+        ("200 OK", format!(r#"{{"data":[{{"id":"{key}"}}]}}"#)),
+        (
+            "401 Unauthorized",
+            format!(r#"{{"error":"bad key {key}"}}"#),
+        ),
+        ("200 OK", format!("not json {key}")),
+    ] {
+        let server = recorder(status, body, Duration::ZERO).await;
+        let result = providers::test_with(
+            provider(ProviderId::Anthropic),
+            TestAction::Request,
+            &server.url(),
+            |_: &str| Some(OsString::from(&key)),
+            never_asked,
+            never_located,
+        )
+        .await
+        .unwrap();
+        let wire = serde_json::to_value(&result).unwrap();
+        // serde_json's map is ordered by key, so this is the set of fields, sorted.
+        let fields: Vec<&str> = wire
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                "checked_at",
+                "from",
+                "kind",
+                "models",
+                "more",
+                "outcome",
+                "reason"
+            ]
+        );
+        assert!(!wire.to_string().contains("SENTINEL0011"), "{wire}");
+    }
+}
+
+#[tokio::test]
+async fn the_time_on_a_result_is_when_the_reply_arrived() {
+    let server = recorder(
+        "200 OK",
+        r#"{"data":[]}"#.into(),
+        Duration::from_millis(400),
+    )
+    .await;
+    let sent = chrono::Utc::now();
+    let result = providers::test_with(
+        provider(ProviderId::OpenAi),
+        TestAction::Request,
+        &server.url(),
+        |_: &str| Some(OsString::from("a-key")),
+        never_asked,
+        never_located,
+    )
+    .await
+    .unwrap();
+    let arrived = chrono::DateTime::parse_from_rfc3339(&result.checked_at)
+        .expect("RFC 3339")
+        .with_timezone(&chrono::Utc);
+    assert!(
+        arrived - sent >= chrono::Duration::milliseconds(400),
+        "{} is not after the reply",
+        result.checked_at
+    );
+}
+
+#[tokio::test]
+async fn an_unusable_value_in_tervins_environment_is_reported_and_the_login_shell_is_not_asked() {
+    let server = recorder("200 OK", r#"{"data":[]}"#.into(), Duration::ZERO).await;
+    let result = providers::test_with(
+        provider(ProviderId::Anthropic),
+        TestAction::Request,
+        &server.url(),
+        |_: &str| Some(OsString::from("abc\nDEF")),
+        never_asked,
+        never_located,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.outcome, TestOutcome::VariableUnusable);
+    assert_eq!(result.reason.as_deref(), Some("holds more than one line"));
+    assert_eq!(serde_json::to_value(&result).unwrap()["from"], "tervin");
+    assert!(server.received().is_empty());
+}
+
+#[tokio::test]
+async fn an_empty_value_in_tervins_environment_is_a_removal_and_the_login_shell_is_asked() {
+    let server = recorder("200 OK", r#"{"data":[]}"#.into(), Duration::ZERO).await;
+    let asked = Cell::new(false);
+    let result = providers::test_with(
+        provider(ProviderId::Anthropic),
+        TestAction::Request,
+        &server.url(),
+        |_: &str| Some(OsString::new()),
+        |_| {
+            asked.set(true);
+            Ok(LoginVar::Set("from-login".into()))
+        },
+        never_located,
+    )
+    .await
+    .unwrap();
+    assert!(asked.get());
+    assert_eq!(result.outcome, TestOutcome::Answered);
+    assert_eq!(
+        serde_json::to_value(&result).unwrap()["from"],
+        "login_shell"
+    );
+}
+
+#[tokio::test]
+async fn an_action_the_row_does_not_offer_is_refused_and_nothing_runs() {
+    let server = recorder("200 OK", r#"{"data":[]}"#.into(), Duration::ZERO).await;
+    for (id, action) in [
+        (ProviderId::Meta, TestAction::Request),
+        (ProviderId::Local, TestAction::CliStatus),
+        (ProviderId::Local, TestAction::Request),
+        (ProviderId::Google, TestAction::CliStatus),
+    ] {
+        let refused = providers::test_with(
+            provider(id),
+            action,
+            &server.url(),
+            |_: &str| Some(OsString::from("a-key")),
+            never_asked,
+            never_located,
+        )
+        .await;
+        assert!(refused.is_err(), "{id:?} {action:?} was not refused");
+    }
+    assert!(server.received().is_empty());
+}
+
+// ------------------------------------------------------------------ the CLI form (T012)
+
+/// A stand-in for a provider's CLI: a script on a temporary directory that prints and exits
+/// as told, and touches `ran` when it starts. The CLI is external; the runner is under test.
+struct StandIn {
+    dir: tempfile::TempDir,
+}
+
+impl StandIn {
+    fn new(script: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cli");
+        std::fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\ntouch '{}'\n{script}\n",
+                dir.path().join("ran").display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Self { dir }
+    }
+    fn path(&self) -> std::path::PathBuf {
+        self.dir.path().join("cli")
+    }
+    fn ran(&self) -> bool {
+        self.dir.path().join("ran").exists()
+    }
+    fn locate(&self) -> impl Fn(&str, Instant) -> Option<Located> + '_ {
+        move |_, _| Some(Located::OnPath(self.path()))
+    }
+}
+
+#[test]
+fn a_cli_status_answer_is_attributed_to_the_command_and_is_signed_in_never_answered() {
+    let cases = [
+        (
+            ProviderId::Anthropic,
+            r#"echo '{"loggedIn":true,"authMethod":"x"}'"#,
+            TestOutcome::SignedIn,
+        ),
+        (
+            ProviderId::Anthropic,
+            r#"echo '{"loggedIn":false}'; exit 1"#,
+            TestOutcome::NotSignedIn,
+        ),
+        (
+            ProviderId::OpenAi,
+            "echo 'Logged in' >&2",
+            TestOutcome::SignedIn,
+        ),
+        (
+            ProviderId::Meta,
+            r#"echo '{"schemaVersion":1,"allowance":{"tier":"x"},"reason":null}'"#,
+            TestOutcome::SignedIn,
+        ),
+    ];
+    for (id, script, expected) in cases {
+        let cli = StandIn::new(script);
+        let result = providers::cli_status(provider(id), cli.locate());
+        assert_eq!(result.outcome, expected, "{id:?}: {script}");
+        let wire = serde_json::to_value(&result).unwrap();
+        assert_eq!(wire["kind"], "cli");
+        assert_ne!(wire["outcome"], "answered");
+        assert!(wire["from"].is_null());
+    }
+}
+
+#[test]
+fn a_cli_that_does_not_answer_in_time_could_not_be_checked() {
+    let cli = StandIn::new("sleep 5");
+    let started = Instant::now();
+    let result = providers::cli_status(provider(ProviderId::Anthropic), cli.locate());
+    assert_eq!(result.outcome, TestOutcome::CouldNotCheck);
+    assert!(
+        started.elapsed() < Duration::from_millis(2000),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_cli_that_exits_in_a_way_tervin_does_not_recognise_could_not_be_checked() {
+    for (id, script) in [
+        (ProviderId::Anthropic, r#"echo '{"unexpected":true}'"#),
+        (ProviderId::Anthropic, r#"echo '{"loggedIn":true}'; exit 2"#),
+        (ProviderId::Anthropic, "echo 'signed in'"),
+        // Codex says "Not logged in" on stderr with exit 1, and exit 1 is also any other
+        // failure: an exit status alone is not a sign-in verdict.
+        (ProviderId::OpenAi, "echo 'Not logged in' >&2; exit 1"),
+        (ProviderId::OpenAi, "echo 'something on stdout'"),
+        (ProviderId::Meta, "exit 1"),
+        (ProviderId::Meta, r#"echo '{"allowance":null}'"#),
+    ] {
+        let cli = StandIn::new(script);
+        let result = providers::cli_status(provider(id), cli.locate());
+        assert_eq!(
+            result.outcome,
+            TestOutcome::CouldNotCheck,
+            "{id:?}: {script}"
+        );
+    }
+}
+
+#[test]
+fn the_cli_is_run_with_stdin_closed() {
+    // Signed in only if standard input is `/dev/null`: a CLI that waited for input would
+    // otherwise hold the press until its deadline. The harness's own stdin may also be
+    // `/dev/null`, so this holds the setting rather than proving it could be anything else.
+    let cli = StandIn::new(
+        r#"if [ "$(stat -L -f %r /dev/stdin)" = "$(stat -L -f %r /dev/null)" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; exit 1; fi"#,
+    );
+    let result = providers::cli_status(provider(ProviderId::Anthropic), cli.locate());
+    assert_eq!(result.outcome, TestOutcome::SignedIn);
+}
+
+#[test]
+fn the_cli_s_own_output_is_not_forwarded_to_the_window() {
+    let cli = StandIn::new(
+        r#"echo '{"loggedIn":true,"email":"person@example.invalid","apiKey":"SENTINEL0012"}'"#,
+    );
+    let result = providers::cli_status(provider(ProviderId::Anthropic), cli.locate());
+    assert_eq!(result.outcome, TestOutcome::SignedIn);
+    let wire = serde_json::to_string(&result).unwrap();
+    assert!(
+        !wire.contains("SENTINEL0012") && !wire.contains("example.invalid"),
+        "{wire}"
+    );
+}
+
+#[test]
+fn a_cli_that_prints_without_end_could_not_be_checked_and_is_stopped() {
+    let cli = StandIn::new("yes 'more output'");
+    let started = Instant::now();
+    let result = providers::cli_status(provider(ProviderId::Meta), cli.locate());
+    assert_eq!(result.outcome, TestOutcome::CouldNotCheck);
+    assert!(
+        result
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.contains("64 KiB")),
+        "{:?}",
+        result.reason
+    );
+    assert!(started.elapsed() < Duration::from_millis(2000));
+}
+
+#[tokio::test]
+async fn with_the_variable_unset_the_cli_status_action_runs_the_verb_and_sends_no_request() {
+    let server = recorder("200 OK", r#"{"data":[]}"#.into(), Duration::ZERO).await;
+    let cli = StandIn::new(r#"echo '{"loggedIn":true}'"#);
+    let result = providers::test_with(
+        provider(ProviderId::Anthropic),
+        TestAction::CliStatus,
+        &server.url(),
+        no_env,
+        never_asked,
+        cli.locate(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.outcome, TestOutcome::SignedIn);
+    assert!(cli.ran());
+    assert!(server.received().is_empty());
+}
+
+#[test]
+fn a_cli_whose_lookup_cannot_answer_in_time_could_not_be_checked_and_nothing_ran() {
+    let cli = StandIn::new(r#"echo '{"loggedIn":true}'"#);
+    for (answer, reason) in [
+        (
+            Some(Located::Unproven {
+                reason: "could not check in time".into(),
+            }),
+            "could not check in time",
+        ),
+        (
+            None,
+            "Tervin has not read your login shell's PATH yet, so it did not look for claude.",
+        ),
+        (Some(Located::NotInstalled), "claude is on neither PATH."),
+    ] {
+        let result = providers::cli_status(provider(ProviderId::Anthropic), |_, _| answer.clone());
+        assert_eq!(result.outcome, TestOutcome::CouldNotCheck);
+        assert_eq!(result.reason.as_deref(), Some(reason));
+    }
+    assert!(!cli.ran());
+}
+
+#[test]
+fn a_lookup_that_answers_after_the_deadline_starts_no_cli() {
+    // `locate_cached_over` runs its resolver only over an answered cache. A failure is
+    // primed, without starting a shell, so the late resolver below is the one that runs.
+    {
+        let _one = one_at_a_time();
+        if !tervin_core::binaries::login_path_is_resolved() {
+            let shell = std::env::var_os("SHELL");
+            std::env::remove_var("SHELL");
+            tervin_core::binaries::prime_login_search_path();
+            if let Some(shell) = shell {
+                std::env::set_var("SHELL", shell);
+            }
+        }
+    }
+    let cli = StandIn::new(r#"echo '{"loggedIn":true}'"#);
+    let path = cli.path();
+    let (answered, resolver_done) = std::sync::mpsc::channel();
+    let result = providers::cli_status(provider(ProviderId::Anthropic), move |binary, deadline| {
+        let (path, answered) = (path.clone(), answered.clone());
+        tervin_core::binaries::locate_cached_over(binary, deadline, move |_, _, _| {
+            std::thread::sleep(Duration::from_millis(1800));
+            let _ = answered.send(());
+            Located::OnPath(path)
+        })
+    });
+    assert_eq!(result.outcome, TestOutcome::CouldNotCheck);
+    assert_eq!(result.reason.as_deref(), Some("could not check in time"));
+    resolver_done
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the late resolver answered");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!cli.ran(), "a CLI started from a lookup that answered late");
 }

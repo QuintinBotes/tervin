@@ -9,6 +9,12 @@
 //! **No field here can hold a key.** A variable is its name, whether Tervin's environment has
 //! a non-empty value for it, and which profiles name it. The wire types are built from those
 //! and from the provider table, never from a value.
+//!
+//! **A test is one press, one act.** [`test_with`] sends one request to the row's own route,
+//! with the key resolved at that moment (Tervin's environment, then the login shell) and not
+//! written, logged, sent to the window or kept; or [`cli_status`] runs the row's own status
+//! verb under one deadline that covers finding the CLI and running it. Nothing in this file
+//! logs or prints, and nothing here can start a shell to find a binary.
 
 use std::ffi::OsString;
 use std::future::Future;
@@ -18,8 +24,8 @@ use std::time::{Duration, Instant};
 use agent_runtime::models::{provider_of, Provider, ProviderId, PROVIDERS};
 use agent_runtime::runtime::{Discovery, EndpointObservation, Presence};
 use agent_runtime::{AgentProfile, RuntimeRegistry, GENERIC_AGENTS};
-use serde::Serialize;
-use tervin_core::binaries::Located;
+use serde::{Deserialize, Serialize};
+use tervin_core::binaries::{Located, LoginVar};
 
 use crate::state::AppState;
 
@@ -291,4 +297,272 @@ fn row(
         tests,
         endpoints,
     }
+}
+
+/// Which of a row's two tests a press asks for. A closed set: anything else fails to
+/// deserialise before a body runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TestAction {
+    Request,
+    CliStatus,
+}
+
+/// What one press established. No field is filled from a key or from a CLI's own output.
+#[derive(Debug, Serialize)]
+pub struct TestResult {
+    pub kind: TestKind,
+    pub outcome: TestOutcome,
+    /// Models listed in this reply.
+    pub models: usize,
+    /// The reply said there are more than it listed.
+    pub more: bool,
+    /// Built from a status, an error's kind or a bound, never from the request or a body.
+    pub reason: Option<String>,
+    pub from: Option<KeySource>,
+    /// RFC 3339, when the reply arrived.
+    pub checked_at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TestKind {
+    Request,
+    Cli,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TestOutcome {
+    Answered,
+    Refused,
+    Undecided,
+    SignedIn,
+    NotSignedIn,
+    VariableUnset,
+    VariableUnusable,
+    CouldNotCheck,
+}
+
+/// Where the key a request carried was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeySource {
+    Tervin,
+    LoginShell,
+}
+
+/// One deadline for finding a CLI and running its status verb together.
+///
+/// The figure the probe of a model endpoint already has: a status verb answers from a file
+/// or one request, and a press is a person waiting. Measured once on this machine for the
+/// three installed verbs, each well inside it (research.md R4.1).
+pub const CLI_DEADLINE: Duration = Duration::from_millis(1500);
+
+/// How much of a CLI's standard output is read. A status verb prints a line or a small JSON
+/// object; argued, not measured.
+pub const CLI_OUTPUT_LIMIT: usize = 64 * 1024;
+
+fn stamp() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+/// Whether `provider`'s row offers `action`; refused before anything runs when it does not.
+fn offered(provider: &Provider, action: TestAction) -> Result<(), String> {
+    let offers = match action {
+        TestAction::Request => provider.route.is_some() && provider.variable.is_some(),
+        TestAction::CliStatus => provider.cli.is_some() && provider.status_verb.is_some(),
+    };
+    if offers {
+        Ok(())
+    } else {
+        Err(format!("{} offers no {action:?} test", provider.name))
+    }
+}
+
+/// One press, with every source given: the URL, the environment, the login shell and the CLI
+/// lookup. `Err` is a refusal of an action the row does not offer; nothing ran.
+///
+/// Production is [`test`], which builds `url` from the provider's route and nothing else.
+pub async fn test_with(
+    provider: &Provider,
+    action: TestAction,
+    url: &str,
+    env: impl Fn(&str) -> Option<OsString>,
+    login: impl Fn(&str) -> Result<LoginVar, String>,
+    locate: impl Fn(&str, Instant) -> Option<Located>,
+) -> Result<TestResult, String> {
+    offered(provider, action)?;
+    let (Some(route), Some(name)) = (provider.route, provider.variable) else {
+        return Ok(cli_status(provider, locate));
+    };
+    if action == TestAction::CliStatus {
+        return Ok(cli_status(provider, locate));
+    }
+    let request = |outcome, reason: Option<String>, from| TestResult {
+        kind: TestKind::Request,
+        outcome,
+        models: 0,
+        more: false,
+        reason,
+        from,
+        checked_at: stamp(),
+    };
+
+    // Tervin's own environment first. An empty value is a removal, as `LaunchConfig.env`
+    // treats one, so the login shell is asked; a value that cannot be a key is reported and
+    // the login shell is not asked, because the user's launch set it.
+    let in_tervin = env(name).filter(|value| !value.is_empty());
+    let (key, from) = match in_tervin {
+        Some(value) => {
+            use std::os::unix::ffi::OsStrExt;
+            match tervin_core::binaries::usable_key(value.as_bytes()) {
+                Ok(key) => (key, KeySource::Tervin),
+                Err(why) => {
+                    return Ok(request(
+                        TestOutcome::VariableUnusable,
+                        Some(why.to_string()),
+                        Some(KeySource::Tervin),
+                    ))
+                }
+            }
+        }
+        None => match login(name) {
+            Ok(LoginVar::Set(key)) => (key, KeySource::LoginShell),
+            Ok(LoginVar::Unset) => return Ok(request(TestOutcome::VariableUnset, None, None)),
+            Ok(LoginVar::Unusable(why)) => {
+                return Ok(request(
+                    TestOutcome::VariableUnusable,
+                    Some(why),
+                    Some(KeySource::LoginShell),
+                ))
+            }
+            Err(reason) => return Ok(request(TestOutcome::CouldNotCheck, Some(reason), None)),
+        },
+    };
+
+    let reply = agent_runtime::models::request_models(url, &route, &key).await;
+    drop(key);
+    let mut result = request(TestOutcome::Undecided, None, Some(from));
+    match reply {
+        agent_runtime::models::ModelsReply::Listed { models, more } => {
+            result.outcome = TestOutcome::Answered;
+            result.models = models;
+            result.more = more;
+        }
+        agent_runtime::models::ModelsReply::Refused => result.outcome = TestOutcome::Refused,
+        agent_runtime::models::ModelsReply::Undecided(reason) => result.reason = Some(reason),
+    }
+    Ok(result)
+}
+
+/// Run the row's status verb, found by `locate` and run under one [`CLI_DEADLINE`] for both.
+///
+/// `locate` never starts a shell (production: `binaries::locate_cached`); anything but a
+/// located path is "could not check" and nothing is spawned. The CLI's own output is read for
+/// the verdicts recorded in research.md R4.1 and then dropped: it never crosses to the window.
+pub fn cli_status(
+    provider: &Provider,
+    locate: impl Fn(&str, Instant) -> Option<Located>,
+) -> TestResult {
+    let deadline = Instant::now() + CLI_DEADLINE;
+    let could_not_check = |reason: String| TestResult {
+        kind: TestKind::Cli,
+        outcome: TestOutcome::CouldNotCheck,
+        models: 0,
+        more: false,
+        reason: Some(reason),
+        from: None,
+        checked_at: stamp(),
+    };
+    let (Some(cli), Some(verb)) = (provider.cli, provider.status_verb) else {
+        return could_not_check(format!("{} has no status verb", provider.name));
+    };
+    let path = match locate(cli, deadline) {
+        Some(Located::OnPath(path) | Located::OnLoginPath(path)) => path,
+        None => {
+            return could_not_check(format!(
+                "Tervin has not read your login shell's PATH yet, so it did not look for {cli}."
+            ))
+        }
+        Some(Located::NotInstalled) => {
+            return could_not_check(format!("{cli} is on neither PATH."))
+        }
+        Some(Located::Unproven { reason }) => return could_not_check(reason),
+    };
+    let mut command = std::process::Command::new(path);
+    command.args(verb).stdin(std::process::Stdio::null());
+    let (status, stdout) = match tervin_core::binaries::run_briefly_bounded(
+        &mut command,
+        deadline,
+        CLI_OUTPUT_LIMIT,
+    ) {
+        Ok(answer) => answer,
+        Err(reason) => return could_not_check(reason),
+    };
+    let outcome = match verdict(provider.id, status.code(), &stdout) {
+        Some(true) => TestOutcome::SignedIn,
+        Some(false) => TestOutcome::NotSignedIn,
+        None => {
+            return could_not_check(match status.code() {
+                Some(code) => {
+                    format!("it exited with status {code} and an answer Tervin does not recognise")
+                }
+                None => "it was stopped by a signal".to_string(),
+            })
+        }
+    };
+    TestResult {
+        kind: TestKind::Cli,
+        outcome,
+        models: 0,
+        more: false,
+        reason: None,
+        from: None,
+        checked_at: stamp(),
+    }
+}
+
+/// Signed in, not signed in, or `None` for anything not recorded in research.md R4.1.
+fn verdict(provider: ProviderId, code: Option<i32>, stdout: &[u8]) -> Option<bool> {
+    let json = || serde_json::from_slice::<serde_json::Value>(stdout).ok();
+    match (provider, code) {
+        // `claude auth status --json`: `loggedIn` true with 0, false with 1.
+        (ProviderId::Anthropic, Some(0)) => json()?
+            .get("loggedIn")?
+            .as_bool()
+            .filter(|signed_in| *signed_in),
+        (ProviderId::Anthropic, Some(1)) => json()?
+            .get("loggedIn")?
+            .as_bool()
+            .filter(|signed_in| !signed_in),
+        // `codex login status`: its words are on stderr; exit 0 with nothing on stdout.
+        (ProviderId::OpenAi, Some(0)) => stdout.trim_ascii().is_empty().then_some(true),
+        // `muse usage --json`: an `allowance` object with 0.
+        (ProviderId::Meta, Some(0)) => json()?.get("allowance")?.is_object().then_some(true),
+        _ => None,
+    }
+}
+
+/// `provider_test`'s body: the row's own URL, Tervin's environment, the login shell, and a
+/// CLI lookup that never starts a shell. Runs on a blocking thread: the login shell and the CLI
+/// are waited for there.
+pub async fn test(provider_id: ProviderId, action: TestAction) -> Result<TestResult, String> {
+    let provider = PROVIDERS
+        .iter()
+        .find(|p| p.id == provider_id)
+        .ok_or_else(|| format!("{provider_id:?} is not in the provider table"))?;
+    let url = provider
+        .route
+        .map(|route| format!("https://{}{}", route.host, route.path))
+        .unwrap_or_default();
+    test_with(
+        provider,
+        action,
+        &url,
+        |name| std::env::var_os(name),
+        tervin_core::binaries::login_env_var,
+        tervin_core::binaries::locate_cached,
+    )
+    .await
 }

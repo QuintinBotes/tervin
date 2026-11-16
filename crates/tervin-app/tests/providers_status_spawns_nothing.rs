@@ -108,6 +108,20 @@ fn the_status_path_spawns_no_shell_and_sends_nothing() {
         "composing the status sent a request"
     );
 
+    // Round 2: the CLI form of a press, through the body `provider_test` runs. With nothing
+    // cached it cannot find `claude` without a shell, so it says so and runs nothing.
+    let pressed = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(providers::test(
+            agent_runtime::models::ProviderId::Anthropic,
+            providers::TestAction::CliStatus,
+        ))
+        .expect("Anthropic offers a CLI test");
+    assert_eq!(pressed.outcome, providers::TestOutcome::CouldNotCheck);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(!sentinel.exists(), "the CLI test ran the login shell");
+    assert_eq!(reached.load(Ordering::SeqCst), 0);
+
     // The control: the ordinary lookup starts the login shell, and the test can see it.
     let _ = tervin_core::binaries::locate("sh");
     assert!(
