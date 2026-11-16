@@ -589,6 +589,23 @@ the audit row says the request went unanswered and the request stays in the pend
 retry is a new request: answering the old one with a grant for the task or the workspace is what
 lets the retry through without asking again.
 
+### What "for this workspace" covers
+
+An approval **for this workspace** is a standing grant for one exact command line, from one
+runtime, in one place, and it ends when Tervin restarts. The text must match byte for byte:
+approving `rm -rf 'build  cache'` does not answer `rm -rf 'build cache'`, because the two delete
+different directories. The place is the Thread's own worktree, when Tervin gave it one and the
+request stands inside it, or else the project root, whichever holds the directory the request
+stands in once links are resolved. Inside that place the grant is broad, and on purpose: it
+answers every Thread of the same runtime, since Claude Code is one runtime however many Threads
+it has, in every directory under the root, so `rm -rf build` approved in `frontend/` also
+answers `rm -rf build` in `backend/`. It never answers the same text in another project, from
+another runtime, or for a command of your own, and a grant you give for your own command never
+answers an agent. A request whose place Tervin cannot tell — no working directory, a directory
+outside the project the window names, or one reached through a link that lands outside it — is
+not offered "for this workspace" at all: it can be approved once, or, inside a Thread, for the
+task.
+
 ### What the hook gate cannot do
 
 On **Claude Code 2.1.295 or later** the hook gate **fails closed**. Tervin writes

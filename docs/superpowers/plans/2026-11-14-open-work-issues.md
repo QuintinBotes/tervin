@@ -39,7 +39,7 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 | H7 | A workflow step can hide a second command behind `\r` or end bracketed paste early **(landed in `5a8bd6d`)** | bug, security | US3 |
 | H8 | Two ACP routes proceed when the arbiter was not answered **(landed in `d9d6ec7`; not put to review, which its message says why)** | bug, security | US4.1 |
 | H9 | #153 "Edit and run" leaves an agent's held request waiting forever **(brief `2026-11-16-037-review-brief-edit-and-run.txt`)** | bug | US4.2 |
-| H10 | #154 A "this workspace" grant ignores the directory and the agent **(brief `2026-11-16-037-review-brief-approvals.txt`, part A)** | bug, security | US5.1 |
+| H10 | ~~#154 A "this workspace" grant ignores the directory and the agent~~ **(fixed: a grant is the exact text, the validated place and the runtime actor, and a request whose place cannot be told is not offered one; spec 037 T048, T049, GO in approvals review round 2, part A)** | bug, security | US5.1 |
 | H11 | #155 Deleting the newest ledger rows still verifies as intact **(brief `…-approvals.txt`, part B; the rows have to be deleted past the `runs_refuse_delete` trigger)** | bug, security | US5.2 |
 | H12 | #156 Reverting a hunk by index can discard a different hunk **(deferred after review rounds 1 and 2, spec 037 plan.md D2; the CRLF and mode defects in today's code are #209)** | bug | US5.3 |
 | H13 | ~~#157 Previewing a launch runs `git fetch --all`, absent from the outbound list~~ **(fixed: the launch fetches, the preview does not, and the fetch is listed)** | bug, honesty | US6.1 |

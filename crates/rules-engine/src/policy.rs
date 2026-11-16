@@ -6,11 +6,18 @@
 //!
 //! Two decisions here are deliberate and load-bearing:
 //!
-//! **Grants are keyed on the exact action.** Approving `rm -rf build` for a
-//! workspace does not approve `rm -rf /`. A looser key — the program name, a
-//! prefix — would turn one considered decision into a standing licence for a
-//! whole family of commands, which is precisely how approval fatigue becomes a
-//! security incident.
+//! **Grants are keyed on the exact action, the validated place and the runtime actor.**
+//! Approving `rm -rf build` for a workspace does not approve `rm -rf /`. A looser key —
+//! the program name, a prefix — would turn one considered decision into a standing
+//! licence for a whole family of commands, which is precisely how approval fatigue
+//! becomes a security incident. The text is compared byte for byte, because two spaces
+//! inside quotes name a different directory. The place is the Thread's own worktree or
+//! the project root that canonically holds the request's working directory, computed by
+//! the engine rather than taken from the window, so a grant given in one project answers
+//! nothing in another and a request whose place cannot be told is offered no workspace
+//! grant at all. The actor is a runtime, not a session: a workspace grant covers every
+//! Thread of that runtime anywhere in the same place, and never the person's own
+//! requests, nor another runtime's.
 //!
 //! **Enforceability is tracked separately from risk.** Tervin genuinely gates
 //! actions routed through it. For a runtime that acts on its own, Tervin can
@@ -28,6 +35,7 @@
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use tervin_core::{RequestId, RiskAssessment, ThreadId, Timestamp};
 
 /// How far an approval extends.
@@ -38,7 +46,9 @@ pub enum ApprovalScope {
     Once,
     /// Every identical action in one Thread.
     Task { thread_id: ThreadId },
-    /// Every identical action in this workspace, until Tervin restarts.
+    /// The identical action from the same runtime anywhere in the same project root or
+    /// Thread worktree, until Tervin restarts. Offered only when the engine could place
+    /// the request in one.
     Workspace,
 }
 
@@ -460,16 +470,56 @@ pub enum ApprovalOutcome {
 /// A standing approval, recorded after a decision.
 #[derive(Debug, Clone)]
 struct Grant {
-    /// Normalised action text. Exact by design — see the module docs.
+    /// The action text exactly as it was asked, not `normalise`d — see the module docs.
     key: String,
     scope: ApprovalScope,
+    /// Where the request stood, from [`place_of`]. A `Workspace` grant always has one,
+    /// because the scope is offered only for a request that does.
+    place: Option<PathBuf>,
+    host: String,
+    actor: String,
+}
+
+/// A held request, and the place it was computed to stand in when it was asked.
+///
+/// Beside the request rather than inside it because `ApprovalRequest` crosses IPC and
+/// the place is the engine's own judgment, made once when the request is held: the
+/// ground moves, and an answer must be about where the request stood when it was shown.
+struct Pending {
+    request: ApprovalRequest,
+    place: Option<PathBuf>,
+}
+
+/// Where a request stands, for a workspace grant: the Thread's own worktree or the
+/// project root, whichever canonically holds its `cwd`, and `None` otherwise.
+///
+/// The window's project is the ground whatever the request's `cwd`, so the place is read
+/// from where the request stands and only confirmed against the ground — a request in
+/// `/repos/Y` must not inherit what was granted in `/repos/X` because the window still
+/// names X. An empty or relative `cwd`, or one or a root that cannot be resolved, is an
+/// unknown place. Canonical rather than lexical, unlike `blast::under`, because the error
+/// lexical placing makes here, a link inside the project that lands outside it, is in the
+/// direction of letting something through. Component-wise containment as `under` has it,
+/// the filesystem root included: `/` as a root would make everywhere one place.
+fn place_of(ctx: &ActionContext) -> Option<PathBuf> {
+    let cwd = Path::new(&ctx.cwd);
+    if !cwd.is_absolute() {
+        return None;
+    }
+    let cwd = std::fs::canonicalize(cwd).ok()?;
+    [&ctx.ground.worktree_root, &ctx.ground.project_root]
+        .into_iter()
+        .flatten()
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .filter(|root| root.parent().is_some())
+        .find(|root| cwd.starts_with(root))
 }
 
 /// Policy, approvals, and the in-flight request set.
 pub struct RulesEngine {
     rules: RwLock<Vec<PolicyRule>>,
     grants: RwLock<Vec<Grant>>,
-    pending: RwLock<HashMap<RequestId, ApprovalRequest>>,
+    pending: RwLock<HashMap<RequestId, Pending>>,
 }
 
 impl Default for RulesEngine {
@@ -628,13 +678,18 @@ impl RulesEngine {
             };
         }
 
+        let place = place_of(ctx);
         let mut available_scopes = vec![ApprovalScope::Once];
         if let Some(thread_id) = &ctx.thread_id {
             available_scopes.push(ApprovalScope::Task {
                 thread_id: thread_id.clone(),
             });
         }
-        available_scopes.push(ApprovalScope::Workspace);
+        // As `Task` is offered only inside a Thread: a grant for "this workspace" needs a
+        // workspace the request was placed in.
+        if place.is_some() {
+            available_scopes.push(ApprovalScope::Workspace);
+        }
         if human_once {
             available_scopes.truncate(1);
         }
@@ -678,9 +733,13 @@ impl RulesEngine {
             once_only: human_once,
         };
 
-        self.pending
-            .write()
-            .insert(request.id.clone(), request.clone());
+        self.pending.write().insert(
+            request.id.clone(),
+            Pending {
+                request: request.clone(),
+                place,
+            },
+        );
         Decision::RequireApproval {
             request: Box::new(request),
         }
@@ -694,18 +753,17 @@ impl RulesEngine {
     pub fn resolve(&self, request_id: &RequestId, outcome: ApprovalOutcome) -> ResolveResult {
         // Checked and removed under one lock: a refused answer leaves the request exactly
         // where it was, so a second answer arriving meanwhile never sees it gone.
-        let request = {
+        let held = {
             let mut pending = self.pending.write();
             if let Some(refusal) = pending
                 .get(request_id)
-                .filter(|r| r.once_only)
-                .and_then(|_| once_only_refusal(&outcome))
+                .and_then(|p| refusal(&p.request, &outcome))
             {
                 return ResolveResult::Refused { reason: refusal };
             }
             pending.remove(request_id)
         };
-        let Some(request) = request else {
+        let Some(Pending { request, place }) = held else {
             return ResolveResult::Unknown;
         };
 
@@ -718,8 +776,11 @@ impl RulesEngine {
             ApprovalOutcome::Approve { scope } => {
                 if scope != ApprovalScope::Once {
                     self.grants.write().push(Grant {
-                        key: normalise(&request.action),
+                        key: request.action.clone(),
                         scope: scope.clone(),
+                        place,
+                        host: request.host.clone(),
+                        actor: request.actor.clone(),
                     });
                 }
                 let command = request.action.clone();
@@ -761,13 +822,18 @@ impl RulesEngine {
     /// the right answer rather than an error — it was answered between the evaluation and
     /// this call, which is a race the hold registry already handles.
     pub fn note_hold(&self, request_id: &RequestId, until: Option<Timestamp>) {
-        if let Some(request) = self.pending.write().get_mut(request_id) {
-            request.holds_until = until;
+        if let Some(held) = self.pending.write().get_mut(request_id) {
+            held.request.holds_until = until;
         }
     }
 
     pub fn pending_requests(&self) -> Vec<ApprovalRequest> {
-        let mut out: Vec<ApprovalRequest> = self.pending.read().values().cloned().collect();
+        let mut out: Vec<ApprovalRequest> = self
+            .pending
+            .read()
+            .values()
+            .map(|p| p.request.clone())
+            .collect();
         out.sort_by_key(|r| r.created_at);
         out
     }
@@ -789,14 +855,24 @@ impl RulesEngine {
     }
 
     fn find_grant(&self, action: &str, ctx: &ActionContext) -> Option<ApprovalScope> {
-        let key = normalise(action);
+        // Placed only once a grant with this text and actor exists, so an evaluation with
+        // nothing to inherit costs no filesystem call.
+        let here = std::cell::OnceCell::new();
         self.grants
             .read()
             .iter()
             .find(|g| {
-                g.key == key
+                g.key == action
+                    && g.actor == ctx.actor
                     && match &g.scope {
-                        ApprovalScope::Workspace => true,
+                        ApprovalScope::Workspace => {
+                            !ctx.actor.is_empty()
+                                && g.host == ctx.host
+                                && here
+                                    .get_or_init(|| place_of(ctx))
+                                    .as_ref()
+                                    .is_some_and(|p| g.place.as_ref() == Some(p))
+                        }
                         ApprovalScope::Task { thread_id } => {
                             ctx.thread_id.as_ref() == Some(thread_id)
                         }
@@ -804,6 +880,26 @@ impl RulesEngine {
                     }
             })
             .map(|g| g.scope.clone())
+    }
+}
+
+/// Why `outcome` cannot answer `request`, or `None` when it can: what a `once_only`
+/// request does not take, then a scope the request was not offered. The sheet offers
+/// only what was offered; this holds it rather than trusting it.
+fn refusal(request: &ApprovalRequest, outcome: &ApprovalOutcome) -> Option<String> {
+    if request.once_only {
+        if let Some(reason) = once_only_refusal(outcome) {
+            return Some(reason);
+        }
+    }
+    match outcome {
+        ApprovalOutcome::Approve { scope } if !request.available_scopes.contains(scope) => {
+            Some(format!(
+                "This request was not offered “{}”, so nothing was decided.",
+                scope.label()
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -826,8 +922,9 @@ pub enum ResolveResult {
     },
     /// No such pending request — already resolved, or expired.
     Unknown,
-    /// An answer a `once_only` request does not take. Nothing was decided: the request
-    /// is still pending, no grant or rule was made, and nobody waiting was woken.
+    /// An answer the request does not take: one a `once_only` request refuses, or a scope
+    /// it was not offered. Nothing was decided: the request is still pending, no grant or
+    /// rule was made, and nobody waiting was woken.
     Refused { reason: String },
 }
 
@@ -851,8 +948,11 @@ pub fn once_only_refusal(outcome: &ApprovalOutcome) -> Option<String> {
     }
 }
 
-/// Collapse whitespace so trivially different spellings share a grant key,
-/// without loosening what the key actually identifies.
+/// Collapse whitespace so trivially different spellings of a rule's command match.
+///
+/// For `Pattern::Exact` and `Pattern::Prefix` only, never for a grant's key: collapsing
+/// whitespace inside quotes makes `rm -rf 'build  cache'` and `rm -rf 'build cache'` one
+/// key though they delete different directories.
 fn normalise(command: &str) -> String {
     command.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -945,11 +1045,31 @@ mod tests {
         )
     }
 
+    /// The person, standing at the root of a real project the window names, so a
+    /// workspace grant can be offered and found.
+    fn in_project(root: &std::path::Path) -> ActionContext {
+        let root = root.display().to_string();
+        ActionContext::user(root.clone()).standing_in(None, Some(root), None)
+    }
+
+    /// A workspace grant for exactly `action` as `ctx` would have been given it.
+    fn granted_here(action: &str, ctx: &ActionContext) -> Grant {
+        Grant {
+            key: action.to_string(),
+            scope: ApprovalScope::Workspace,
+            place: place_of(ctx),
+            host: ctx.host.clone(),
+            actor: ctx.actor.clone(),
+        }
+    }
+
     #[test]
     fn a_human_once_request_is_never_answered_by_a_grant_or_a_rule() {
         let e = engine();
+        let project = tempfile::tempdir().unwrap();
+        let here = in_project(project.path());
         // A standing grant, made the ordinary way, for exactly this action.
-        let first = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
+        let first = require(e.evaluate("rm -rf build", ActionKind::Command, &here));
         e.resolve(
             &first.id,
             ApprovalOutcome::Approve {
@@ -957,7 +1077,7 @@ mod tests {
             },
         );
         assert!(matches!(
-            e.evaluate("rm -rf build", ActionKind::Command, &ctx()),
+            e.evaluate("rm -rf build", ActionKind::Command, &here),
             Decision::Allow { .. }
         ));
         e.add_rule(PolicyRule::new(
@@ -969,7 +1089,12 @@ mod tests {
         ));
 
         for action in ["rm -rf build", "ls"] {
-            let request = require(human_once(&e, action));
+            let request = require(e.evaluate_with(
+                action,
+                ActionKind::Command,
+                &here,
+                tervin_core::Answering::HumanOnce,
+            ));
             assert!(request.once_only, "{action}");
             assert_eq!(
                 request.available_scopes,
@@ -1150,7 +1275,9 @@ mod tests {
         // The core safety property: approving one deletion must never license
         // another. A program-level or prefix-level grant key would fail this.
         let e = engine();
-        let req = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
+        let project = tempfile::tempdir().unwrap();
+        let here = in_project(project.path());
+        let req = require(e.evaluate("rm -rf build", ActionKind::Command, &here));
         e.resolve(
             &req.id,
             ApprovalOutcome::Approve {
@@ -1160,14 +1287,246 @@ mod tests {
 
         // The same command is now allowed.
         assert!(matches!(
-            e.evaluate("rm -rf build", ActionKind::Command, &ctx()),
+            e.evaluate("rm -rf build", ActionKind::Command, &here),
             Decision::Allow { .. }
         ));
         // A different one is not.
         assert!(matches!(
-            e.evaluate("rm -rf /", ActionKind::Command, &ctx()),
+            e.evaluate("rm -rf /", ActionKind::Command, &here),
             Decision::RequireApproval { .. }
         ));
+    }
+
+    // A grant's place is computed from real directories, canonically, so every test about
+    // place stands in temporary ones: a path that does not exist has no place at all.
+
+    fn dir(path: &std::path::Path) -> String {
+        path.display().to_string()
+    }
+
+    /// `runtime` in a fresh Thread, standing in `cwd`, in a window that names `project`.
+    fn agent_in(runtime: &str, cwd: &str, project: &str) -> ActionContext {
+        ActionContext::agent(runtime, cwd, ThreadId::new(), true).standing_in(
+            None,
+            Some(project.to_string()),
+            None,
+        )
+    }
+
+    fn approve_for_the_workspace(e: &RulesEngine, action: &str, ctx: &ActionContext) {
+        let request = require(e.evaluate(action, ActionKind::Command, ctx));
+        let answer = e.resolve(
+            &request.id,
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Workspace,
+            },
+        );
+        assert!(
+            matches!(answer, ResolveResult::Approved { .. }),
+            "the workspace grant this test starts from was not made: {answer:?}"
+        );
+    }
+
+    fn asked(e: &RulesEngine, action: &str, ctx: &ActionContext) -> bool {
+        matches!(
+            e.evaluate(action, ActionKind::Command, ctx),
+            Decision::RequireApproval { .. }
+        )
+    }
+
+    fn offers_the_workspace(request: &ApprovalRequest) -> bool {
+        request.available_scopes.contains(&ApprovalScope::Workspace)
+    }
+
+    #[test]
+    fn a_workspace_grant_does_not_cover_the_same_command_in_another_project() {
+        let (x, y) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (x, y) = (dir(x.path()), dir(y.path()));
+        let e = engine();
+        approve_for_the_workspace(&e, "rm -rf build", &agent_in("claude-code", &x, &x));
+        assert!(
+            asked(&e, "rm -rf build", &agent_in("claude-code", &y, &y)),
+            "a grant given in one repository answered the same text in another"
+        );
+    }
+
+    #[test]
+    fn a_request_standing_outside_the_project_the_window_names_inherits_nothing() {
+        // Round 1, P2-1: the window's project is the ground whatever the request's `cwd`,
+        // so the place must come from where the request stands and not from the window.
+        let (x, y) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (x, y) = (dir(x.path()), dir(y.path()));
+        let e = engine();
+        approve_for_the_workspace(&e, "rm -rf build", &agent_in("claude-code", &x, &x));
+        let request = require(e.evaluate(
+            "rm -rf build",
+            ActionKind::Command,
+            &agent_in("claude-code", &y, &x),
+        ));
+        assert!(
+            !offers_the_workspace(&request),
+            "a request outside the project was offered the project's grant: {:?}",
+            request.available_scopes
+        );
+    }
+
+    #[test]
+    fn a_request_with_no_working_directory_is_not_offered_this_workspace_and_inherits_nothing() {
+        // An empty `cwd` is what a hook's missing field gives, and it must not take the
+        // project's identity from the window.
+        let x = tempfile::tempdir().unwrap();
+        let x = dir(x.path());
+        let e = engine();
+        approve_for_the_workspace(&e, "rm -rf build", &agent_in("claude-code", &x, &x));
+        let request = require(e.evaluate(
+            "rm -rf build",
+            ActionKind::Command,
+            &agent_in("claude-code", "", &x),
+        ));
+        assert!(
+            !offers_the_workspace(&request),
+            "{:?}",
+            request.available_scopes
+        );
+    }
+
+    #[test]
+    fn a_directory_reached_through_a_link_that_lands_outside_the_project_is_not_inside_it() {
+        let (x, y) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::os::unix::fs::symlink(y.path(), x.path().join("out")).unwrap();
+        let (x, through_the_link) = (dir(x.path()), dir(&x.path().join("out")));
+        let e = engine();
+        approve_for_the_workspace(&e, "rm -rf build", &agent_in("claude-code", &x, &x));
+        let request = require(e.evaluate(
+            "rm -rf build",
+            ActionKind::Command,
+            &agent_in("claude-code", &through_the_link, &x),
+        ));
+        assert!(
+            !offers_the_workspace(&request),
+            "a directory outside the project was placed inside it by its spelling: {:?}",
+            request.available_scopes
+        );
+    }
+
+    #[test]
+    fn a_workspace_answer_for_a_request_that_was_not_offered_it_is_refused_and_decides_nothing() {
+        let (x, y) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (x, y) = (dir(x.path()), dir(y.path()));
+        let e = engine();
+        let outside = agent_in("claude-code", &y, &x);
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &outside));
+
+        let answer = e.resolve(
+            &request.id,
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Workspace,
+            },
+        );
+        assert!(
+            matches!(answer, ResolveResult::Refused { .. }),
+            "a scope the request was not offered was taken: {answer:?}"
+        );
+        assert_eq!(e.pending_count(), 1, "the request must still be waiting");
+        assert!(
+            e.grants.read().is_empty(),
+            "a grant was made from a refusal"
+        );
+        assert!(asked(&e, "rm -rf build", &agent_in("claude-code", &x, &x)));
+    }
+
+    #[test]
+    fn a_workspace_grant_does_not_cover_text_that_differs_only_in_quoted_whitespace() {
+        // Round 1, P2-2: two spaces inside the quotes name a different directory.
+        let x = tempfile::tempdir().unwrap();
+        let x = dir(x.path());
+        let e = engine();
+        approve_for_the_workspace(
+            &e,
+            "rm -rf 'build  cache'",
+            &agent_in("claude-code", &x, &x),
+        );
+        assert!(
+            asked(&e, "rm -rf 'build cache'", &agent_in("claude-code", &x, &x)),
+            "a grant for one directory answered the deletion of another"
+        );
+    }
+
+    #[test]
+    fn a_workspace_grant_does_not_cover_another_actor_in_the_same_project() {
+        let x = tempfile::tempdir().unwrap();
+        let x = dir(x.path());
+        let person = ActionContext::user(x.clone()).standing_in(None, Some(x.clone()), None);
+        let e = engine();
+        approve_for_the_workspace(&e, "rm -rf build", &agent_in("claude-code", &x, &x));
+        assert!(
+            asked(&e, "rm -rf build", &agent_in("gemini-acp", &x, &x)),
+            "one runtime's grant answered another's"
+        );
+        assert!(
+            asked(&e, "rm -rf build", &person),
+            "an agent's grant answered for the person"
+        );
+
+        approve_for_the_workspace(&e, "rm -rf dist", &person);
+        assert!(
+            asked(&e, "rm -rf dist", &agent_in("claude-code", &x, &x)),
+            "the person's own grant answered for an agent"
+        );
+    }
+
+    #[test]
+    fn a_workspace_grant_still_covers_the_same_runtime_anywhere_in_the_same_project() {
+        // The breadth said plainly rather than left to be discovered: an actor is a
+        // runtime, not a session, and the place is the project, not the directory.
+        let x = tempfile::tempdir().unwrap();
+        for sub in ["frontend", "backend"] {
+            std::fs::create_dir(x.path().join(sub)).unwrap();
+        }
+        let (root, frontend, backend) = (
+            dir(x.path()),
+            dir(&x.path().join("frontend")),
+            dir(&x.path().join("backend")),
+        );
+        let e = engine();
+        approve_for_the_workspace(
+            &e,
+            "rm -rf build",
+            &agent_in("claude-code", &frontend, &root),
+        );
+        assert!(
+            !asked(
+                &e,
+                "rm -rf build",
+                &agent_in("claude-code", &backend, &root)
+            ),
+            "a second Thread of the same runtime, elsewhere in the project, was asked again"
+        );
+    }
+
+    #[test]
+    fn a_grant_in_a_threads_own_worktree_does_not_cover_the_project_root() {
+        let x = tempfile::tempdir().unwrap();
+        std::fs::create_dir(x.path().join("wt")).unwrap();
+        let (root, worktree) = (dir(x.path()), dir(&x.path().join("wt")));
+        let thread = ThreadId::new();
+        let standing_in = |cwd: &str| {
+            ActionContext::agent("claude-code", cwd, thread.clone(), true).standing_in(
+                Some(worktree.clone()),
+                Some(root.clone()),
+                None,
+            )
+        };
+        let e = engine();
+        approve_for_the_workspace(&e, "rm -rf build", &standing_in(&worktree));
+        assert!(
+            !asked(&e, "rm -rf build", &standing_in(&worktree)),
+            "the grant does not cover the worktree it was given in"
+        );
+        assert!(
+            asked(&e, "rm -rf build", &standing_in(&root)),
+            "a grant given in a Thread's worktree answered at the project root"
+        );
     }
 
     #[test]
@@ -1254,12 +1613,13 @@ mod tests {
         e.add_rule(rule);
 
         // Even after a standing grant, the denial still wins.
-        e.grants.write().push(Grant {
-            key: normalise("git push --force origin main"),
-            scope: ApprovalScope::Workspace,
-        });
+        let project = tempfile::tempdir().unwrap();
+        let here = in_project(project.path());
+        e.grants
+            .write()
+            .push(granted_here("git push --force origin main", &here));
 
-        match e.evaluate("git push --force origin main", ActionKind::Command, &ctx()) {
+        match e.evaluate("git push --force origin main", ActionKind::Command, &here) {
             Decision::Deny { reason, .. } => assert!(reason.contains("disabled")),
             other => panic!("expected denial, got {other:?}"),
         }
@@ -1268,10 +1628,9 @@ mod tests {
     #[test]
     fn a_require_approval_rule_overrides_an_existing_grant() {
         let e = engine();
-        e.grants.write().push(Grant {
-            key: normalise("deploy.sh"),
-            scope: ApprovalScope::Workspace,
-        });
+        let project = tempfile::tempdir().unwrap();
+        let here = in_project(project.path());
+        e.grants.write().push(granted_here("deploy.sh", &here));
         e.add_rule(PolicyRule::new(
             "Always confirm deploys",
             Pattern::Prefix {
@@ -1281,7 +1640,7 @@ mod tests {
         ));
 
         assert!(matches!(
-            e.evaluate("deploy.sh", ActionKind::Command, &ctx()),
+            e.evaluate("deploy.sh", ActionKind::Command, &here),
             Decision::RequireApproval { .. }
         ));
     }
@@ -1658,15 +2017,12 @@ mod tests {
         let e = engine();
         let thread = ThreadId::new();
         e.grants.write().push(Grant {
-            key: normalise("a"),
             scope: ApprovalScope::Task {
                 thread_id: thread.clone(),
             },
+            ..granted_here("a", &ctx())
         });
-        e.grants.write().push(Grant {
-            key: normalise("b"),
-            scope: ApprovalScope::Workspace,
-        });
+        e.grants.write().push(granted_here("b", &ctx()));
 
         e.clear_task_grants(&thread);
         assert_eq!(e.grants.read().len(), 1);
