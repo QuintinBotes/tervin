@@ -3386,6 +3386,42 @@ const ISOLATION_SEGMENT_UNMET: &str = "Phase 4";
 const COST_BASIS: &str =
     "Phase 4 adds pricing sources and cost estimates; this build has no pricing table.";
 
+/// Why a container launch cannot take this profile's environment, or `None` (008 T048).
+///
+/// Each variable crosses into the container by name, `-e NAME`, so a name has to be one;
+/// the refusal does not repeat it, because a malformed entry can hold a value. A `DOCKER_`
+/// name is the docker client's own setting, which could move it off the pinned socket,
+/// and is never the agent's.
+fn container_env_refusal(profile: &agent_runtime::profile::AgentProfile) -> Option<String> {
+    let is_variable = |name: &str| {
+        let mut chars = name.chars();
+        chars
+            .next()
+            .is_some_and(|c| c == '_' || c.is_ascii_alphabetic())
+            && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+    };
+    let names = profile.env.keys().chain(&profile.secrets_from_env);
+    for name in names {
+        if !is_variable(name) {
+            return Some(format!(
+                "Profile {} sets an environment entry whose name is not a variable name, \
+                 which a container launch cannot pass by name. Fix it in Settings, or launch \
+                 in a worktree.",
+                profile.name
+            ));
+        }
+        if name.starts_with("DOCKER_") {
+            return Some(format!(
+                "Profile {} sets {name}, a setting of the docker client rather than of the \
+                 agent; a container launch reaches docker only through the socket Tervin \
+                 pinned. Remove it from the profile, or launch in a worktree.",
+                profile.name
+            ));
+        }
+    }
+    None
+}
+
 fn lifecycle_refusal(options: &agent_runtime::runtime::LaunchOptions) -> Option<String> {
     match &options.observed_termination {
         tervin_core::CapabilityLevel::Supported => None,
@@ -3707,7 +3743,7 @@ pub fn preview_launch(
     }) {
         unmet = Some("Approve the Spec before launching this Task.".into());
     } else if isolation != Isolation::Worktree {
-        unmet = Some(ISOLATION_UNMET.into());
+        unmet = Some(container_env_refusal(&profile).unwrap_or_else(|| ISOLATION_UNMET.into()));
     } else if !options.contains_key(&profile.runtime_id) {
         unmet = Some(
             "This profile has no structured adapter. Run it in a managed pane instead.".into(),

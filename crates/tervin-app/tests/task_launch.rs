@@ -1341,3 +1341,66 @@ fn an_effort_only_the_withdrawn_row_offered_is_refused_for_a_model_the_profile_n
         error.message
     );
 }
+
+// ------------------------------------------- a container launch's environment (008 T048)
+
+/// A container preview of the fixture profile with `env` set on it.
+fn container_preview_with_env(
+    f: &Fixture,
+    env: serde_json::Value,
+) -> tervin_app::work::PreparedLaunch {
+    let profile: AgentProfile = serde_json::from_value(serde_json::json!({
+        "id": "fixture", "name": "Fixture", "runtime_id": "fixture", "binary": "/bin/sh",
+        "model": "fixture-model", "env": env,
+    }))
+    .unwrap();
+    let mut draft = f.draft();
+    draft.isolation = Some(tervin_core::Isolation::Container);
+    preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[profile],
+        &HashMap::from([("fixture".into(), fixture_options())]),
+        &draft,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_profile_env_name_that_is_not_a_variable_name_is_refused_for_a_container_launch() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    for name in ["A=SENTINEL", "--privileged", ""] {
+        let f = Fixture::new();
+        let prepared = container_preview_with_env(&f, serde_json::json!({ name: "value" }));
+        let unmet = prepared.view.launch_unmet.clone().expect("refused");
+        assert!(unmet.contains("not a variable name"), "{name:?}: {unmet}");
+        assert!(
+            !unmet.contains("SENTINEL") && !unmet.contains("value"),
+            "{unmet}"
+        );
+        refused_before_anything_starts(&f, &prepared, &fixture_options());
+    }
+}
+
+#[test]
+fn a_profile_that_sets_a_docker_variable_is_refused_for_a_container_launch() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    for name in ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"] {
+        let f = Fixture::new();
+        let prepared =
+            container_preview_with_env(&f, serde_json::json!({ name: "unix:///tmp/other.sock" }));
+        let unmet = prepared.view.launch_unmet.clone().expect("refused");
+        assert!(
+            unmet.contains(name) && unmet.contains("docker client"),
+            "{unmet}"
+        );
+        assert!(!unmet.contains("other.sock"), "{unmet}");
+        refused_before_anything_starts(&f, &prepared, &fixture_options());
+    }
+}
