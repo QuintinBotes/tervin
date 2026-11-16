@@ -404,6 +404,10 @@ items are at the end of the note.
       `Discovery` does not carry it and has no `checked_at`: both change what
       `agents_discovery` returns, so they wait for the review in
       `specs/007-launch-choices/review-gate.md`, which has not run.
+- [ ] Not observed by a test: what the installed Codex CLI does with the value after
+      `-c model_reasoning_effort=`. The comment in `codex/runtime.rs` `turn_args` cites the
+      upstream override parser (`codex-rs/utils/cli/src/config_override.rs`), read on
+      2026-11-16 and not executed. open (spec 007, T030).
 
 ## Phase 5: the live picture (spec 6)
 

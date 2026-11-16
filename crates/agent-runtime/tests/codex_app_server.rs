@@ -450,6 +450,31 @@ async fn an_effort_reaches_the_app_server_on_thread_start_as_codexs_own_config_k
 }
 
 #[tokio::test]
+async fn an_effort_outside_the_token_syntax_never_reaches_thread_start() {
+    for effort in ["\"high\"", "true", "-x", "HIGH"] {
+        let Some(peer) = Peer::new() else { return };
+        let mut config = peer.config("basic");
+        config.effort = Some(effort.into());
+        let refused = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+            .await
+            .expect("launch timed out");
+        let Err(error) = refused else {
+            panic!("an effort of {effort:?} launched");
+        };
+        // The rule names `true` itself; the quoted value is the one that must not be echoed.
+        assert!(
+            !error.to_string().contains("\"high\""),
+            "the refusal quoted the value: {error}"
+        );
+        let got = peer.received();
+        assert!(
+            !got.iter().any(|m| m["method"] == "thread/start"),
+            "an effort of {effort:?} reached thread/start: {got:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn items_from_the_app_server_reach_the_timeline() {
     let Some(peer) = Peer::new() else { return };
     let mut launched = launch(&peer, "basic").await.expect("launch failed");

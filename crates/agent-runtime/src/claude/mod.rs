@@ -414,7 +414,7 @@ impl ClaudeCodeRuntime {
         config: &LaunchConfig,
         resume: Option<&str>,
         hook_settings: Option<&std::path::Path>,
-    ) -> Vec<String> {
+    ) -> Result<Vec<String>> {
         // A profile's own arguments go first, so it can select a build or pass a
         // flag Tervin does not model, without displacing the protocol flags below.
         let mut args: Vec<String> = config.extra_args.clone();
@@ -441,6 +441,9 @@ impl ClaudeCodeRuntime {
             args.push(model.clone());
         }
         if let Some(effort) = &config.effort {
+            if !crate::runtime::is_effort_token(effort) {
+                return Err(crate::runtime::effort_refusal("claude-code"));
+            }
             args.push("--effort".into());
             args.push(effort.clone());
         }
@@ -470,7 +473,7 @@ impl ClaudeCodeRuntime {
             args.push(path.display().to_string());
         }
 
-        args
+        Ok(args)
     }
 
     async fn start(&self, config: LaunchConfig, resume: Option<&str>) -> Result<LaunchedSession> {
@@ -520,7 +523,7 @@ impl ClaudeCodeRuntime {
                     .to_string(),
             });
         }
-        let args = self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()));
+        let args = self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()))?;
 
         let mut command = tokio::process::Command::new(&program);
         // Removals must remove. An empty `CLAUDE_CONFIG_DIR` is an empty path, not
@@ -1546,7 +1549,7 @@ cat > /dev/null
     #[test]
     fn launch_args_request_a_persistent_structured_session() {
         let rt = ClaudeCodeRuntime::new();
-        let args = rt.build_args(&config(), None, None);
+        let args = rt.build_args(&config(), None, None).unwrap();
         let joined = args.join(" ");
         // Both directions must be stream-json, or the session is one-shot.
         assert!(joined.contains("--input-format stream-json"));
@@ -1558,7 +1561,7 @@ cat > /dev/null
     #[test]
     fn resume_passes_the_runtime_session_id() {
         let rt = ClaudeCodeRuntime::new();
-        let args = rt.build_args(&config(), Some("abc-123"), None);
+        let args = rt.build_args(&config(), Some("abc-123"), None).unwrap();
         let i = args
             .iter()
             .position(|a| a == "--resume")
@@ -1572,14 +1575,14 @@ cat > /dev/null
 
         // Nothing chosen: neither flag appears, so the CLI's own configuration and
         // the user's defaults decide. Passing an empty value would override them.
-        let bare = rt.build_args(&config(), None, None);
+        let bare = rt.build_args(&config(), None, None).unwrap();
         assert!(!bare.iter().any(|a| a == "--model"));
         assert!(!bare.iter().any(|a| a == "--effort"));
 
         let mut cfg = config();
         cfg.model = Some("opus".into());
         cfg.effort = Some("high".into());
-        let args = rt.build_args(&cfg, None, None);
+        let args = rt.build_args(&cfg, None, None).unwrap();
         let m = args
             .iter()
             .position(|a| a == "--model")
@@ -1590,6 +1593,28 @@ cat > /dev/null
             .position(|a| a == "--effort")
             .expect("no --effort");
         assert_eq!(args[e + 1], "high");
+    }
+
+    #[test]
+    fn an_effort_outside_the_token_syntax_never_reaches_claude_argv() {
+        let rt = ClaudeCodeRuntime::new();
+        for effort in ["\"high\"", "true", "-x", "HIGH"] {
+            let mut cfg = config();
+            cfg.effort = Some(effort.into());
+            let refused = rt.build_args(&cfg, None, None);
+            assert!(refused.is_err(), "{effort:?} became argv: {refused:?}");
+        }
+    }
+
+    #[test]
+    fn every_effort_claude_offers_is_a_token() {
+        for effort in effort_choices() {
+            assert!(
+                effort.value.is_empty() || crate::runtime::is_effort_token(&effort.value),
+                "{:?} is offered and would be refused",
+                effort.value
+            );
+        }
     }
 
     #[test]
@@ -1630,7 +1655,7 @@ cat > /dev/null
         let mut cfg = config();
         cfg.allowed_tools = vec!["Bash(git *)".into(), "Read".into()];
         cfg.disallowed_tools = vec!["WebFetch".into()];
-        let args = rt.build_args(&cfg, None, None);
+        let args = rt.build_args(&cfg, None, None).unwrap();
 
         let i = args.iter().position(|a| a == "--allowed-tools").unwrap();
         assert_eq!(args[i + 1], "Bash(git *) Read");
@@ -1649,7 +1674,7 @@ cat > /dev/null
 
         assert_eq!(rt.binary_for(&cfg), "/opt/builds/claude-next");
 
-        let args = rt.build_args(&cfg, None, None);
+        let args = rt.build_args(&cfg, None, None).unwrap();
         assert_eq!(args[0], "--settings");
         assert_eq!(args[1], "/tmp/work.json");
         // The protocol flags must still be there, after the profile's.
@@ -1674,7 +1699,7 @@ cat > /dev/null
         // as much as the file.
         let rt = ClaudeCodeRuntime::new();
         let settings = std::path::Path::new("/run/tervin/hooks-thr_x.json");
-        let args = rt.build_args(&config(), None, Some(settings));
+        let args = rt.build_args(&config(), None, Some(settings)).unwrap();
 
         let i = args
             .iter()
@@ -1690,7 +1715,9 @@ cat > /dev/null
         let rt = ClaudeCodeRuntime::new();
         let mut cfg = config();
         cfg.extra_args = vec!["--settings".into(), "/tmp/mine.json".into()];
-        let args = rt.build_args(&cfg, None, Some(std::path::Path::new("/run/gate.json")));
+        let args = rt
+            .build_args(&cfg, None, Some(std::path::Path::new("/run/gate.json")))
+            .unwrap();
 
         let last = args
             .iter()
@@ -1706,7 +1733,7 @@ cat > /dev/null
     #[test]
     fn no_settings_flag_appears_when_there_is_no_gate() {
         let rt = ClaudeCodeRuntime::new();
-        let args = rt.build_args(&config(), None, None);
+        let args = rt.build_args(&config(), None, None).unwrap();
         assert!(!args.iter().any(|a| a == "--settings"));
     }
 

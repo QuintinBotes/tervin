@@ -179,6 +179,16 @@ fn parse_catalogue(bytes: &[u8]) -> std::result::Result<Vec<crate::runtime::Laun
         Err("The CLI returned no visible models; Tervin could not establish a catalogue.".into())
     } else if models.iter().any(|model| model.value.trim().is_empty()) {
         Err("The CLI returned a model with no slug.".into())
+    } else if models
+        .iter()
+        .flat_map(|model| &model.efforts)
+        .any(|effort| {
+            // The empty row is Tervin's own "override nothing", never sent.
+            !effort.value.is_empty() && !crate::runtime::is_effort_token(&effort.value)
+        })
+    {
+        // Without the value: it is the thing that could not be trusted.
+        Err("The CLI returned a reasoning level Tervin cannot pass as a launch flag.".into())
     } else {
         Ok(models)
     }
@@ -561,7 +571,7 @@ fn turn_args(
     model: Option<&str>,
     effort: Option<&str>,
     prompt: &str,
-) -> Vec<String> {
+) -> Result<Vec<String>> {
     let mut args = vec!["exec".to_string()];
 
     // Resume before the flags, because `resume` is a subcommand of `exec`.
@@ -584,16 +594,21 @@ fn turn_args(
     // that for one invocation. So this is the same control the CLI has, reached the way
     // the CLI reaches it, rather than a Tervin invention layered beside it.
     //
-    // Unquoted on purpose. `-c` parses the value as TOML and falls back to a bare
-    // string, and every accepted effort is a bare word; wrapping it would send the
-    // quotes as part of the value.
+    // Unquoted, and quoting would not change what Codex reads: its override parser
+    // (`codex-rs/utils/cli/src/config_override.rs` upstream, read on 2026-11-16 and not
+    // executed) parses the value as TOML first and falls back to a bare string, so a
+    // quoted string loses its delimiters. What keeps the value the word that was chosen
+    // is `is_effort_token`, which admits nothing TOML reads as anything but a bare word.
     if let Some(effort) = effort {
+        if !crate::runtime::is_effort_token(effort) {
+            return Err(crate::runtime::effort_refusal("codex"));
+        }
         args.push("-c".to_string());
         args.push(format!("model_reasoning_effort={effort}"));
     }
 
     args.push(prompt.to_string());
-    args
+    Ok(args)
 }
 
 impl CodexSession {
@@ -650,7 +665,9 @@ impl CodexSession {
             self.model.as_deref(),
             self.effort.as_deref(),
             &prompt,
-        ) {
+        )
+        .map_err(RuntimeError::not_sent)?
+        {
             command.arg(arg);
         }
 
@@ -1004,7 +1021,7 @@ mod effort_tests {
         // `~/.codex/config.toml` as `model_reasoning_effort`, and `-c key=value` is its
         // own documented way of overriding that for one invocation — so this is the same
         // control the CLI has, reached the way the CLI reaches it.
-        let args = turn_args(None, None, Some("xhigh"), "hi");
+        let args = turn_args(None, None, Some("xhigh"), "hi").unwrap();
         let i = args
             .iter()
             .position(|a| a == "-c")
@@ -1015,10 +1032,18 @@ mod effort_tests {
     }
 
     #[test]
+    fn an_effort_outside_the_token_syntax_never_reaches_codex_argv() {
+        for effort in ["\"high\"", "true", "-x"] {
+            let refused = turn_args(None, None, Some(effort), "hi");
+            assert!(refused.is_err(), "{effort:?} became argv: {refused:?}");
+        }
+    }
+
+    #[test]
     fn no_effort_means_no_override_rather_than_an_empty_one() {
         // An empty selection is "whatever the profile or config.toml already sets", and
         // `-c model_reasoning_effort=` would be a different thing entirely.
-        let args = turn_args(None, None, None, "hi");
+        let args = turn_args(None, None, None, "hi").unwrap();
         assert!(!args.iter().any(|a| a == "-c"), "args were {args:?}");
     }
 
@@ -1282,6 +1307,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_catalogue_offering_a_level_outside_the_token_syntax_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = CodexRuntime::new();
+        let quoted = r#"{"models":[{"slug":"listed","display_name":"Listed","description":"Visible",
+            "visibility":"list","supported_reasoning_levels":[{"effort":"\"high\"","description":"Quoted"}]}]}"#;
+        let binary = fake_codex(dir.path(), &[quoted], 0);
+        let note = runtime.refresh_catalogue(&binary).await.unwrap();
+        assert!(
+            note.contains(
+                "The CLI returned a reasoning level Tervin cannot pass as a launch flag."
+            ),
+            "{note}"
+        );
+        assert!(
+            !note.contains("\"high\""),
+            "the refusal quoted the value: {note}"
+        );
+        assert!(runtime.launch_options().models.is_empty());
+    }
+
+    #[tokio::test]
     async fn the_catalogue_probe_uses_bundled_mode_and_closes_stdin() {
         let dir = tempfile::tempdir().unwrap();
         let binary = fake_codex(dir.path(), &[], 0);
@@ -1333,7 +1379,8 @@ mod tests {
         let launched = runtime.launch(config).await.unwrap();
         assert_eq!(launched.session.session_metadata().model, None);
         for resume in [None, Some("existing-session")] {
-            let args = turn_args(resume, Some("a-model-the-cli-decides-about"), None, "hi");
+            let args =
+                turn_args(resume, Some("a-model-the-cli-decides-about"), None, "hi").unwrap();
             let model_flag = args.iter().position(|arg| arg == "--model").unwrap();
             assert_eq!(args[model_flag + 1], "a-model-the-cli-decides-about");
         }
@@ -1729,7 +1776,8 @@ mod tests {
             None,
             None,
             "hi",
-        );
+        )
+        .unwrap();
         assert!(
             !follow_up.iter().any(|a| a == "-C" || a == "--cd"),
             "a resume turn must not ask Codex for a flag it rejects: {follow_up:?}"
@@ -1750,7 +1798,7 @@ mod tests {
 
     #[test]
     fn a_first_turn_resumes_nothing_and_still_asks_for_json() {
-        let first = turn_args(None, Some("gpt-5"), None, "hi");
+        let first = turn_args(None, Some("gpt-5"), None, "hi").unwrap();
         assert!(!first.iter().any(|a| a == "resume"));
         assert_eq!(
             first,
@@ -1782,7 +1830,8 @@ mod tests {
             None,
             None,
             "say nothing",
-        );
+        )
+        .unwrap();
         let output = tokio::process::Command::new(&binary)
             .args(&args)
             .current_dir(std::env::temp_dir())

@@ -635,6 +635,10 @@ pub async fn open(
         params["model"] = json!(model);
     }
     if let Some(effort) = config.effort.as_deref().filter(|e| !e.trim().is_empty()) {
+        if !crate::runtime::is_effort_token(effort) {
+            let _ = session.shutdown_and_wait().await;
+            return Err(crate::runtime::effort_refusal("codex"));
+        }
         params["config"] = json!({ "model_reasoning_effort": effort });
     }
     // A resume carries the same policy, so a resumed Thread is gated as a new one is.

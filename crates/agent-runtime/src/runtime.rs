@@ -250,6 +250,38 @@ impl Attachment {
     }
 }
 
+/// Whether `value` may reach a runtime as an effort: `^[a-z][a-z0-9_-]{0,31}$`, other than
+/// `true`, `false`, `inf` and `nan`.
+///
+/// Codex reads `-c model_reasoning_effort=<value>` as TOML and falls back to a bare string,
+/// so a value with quotes, a leading digit or one of those four words would be read as
+/// something other than the word sent. A leading letter also keeps a value from reading as a
+/// flag (`-x`). Claude's argv and the app-server's JSON field do not need the grammar on their
+/// own; one contract for every builder means a catalogue's spelling is never trusted past it.
+pub fn is_effort_token(value: &str) -> bool {
+    // Thirty-two: the longest level any catalogue names today is six letters (`xhigh`, `minimal`
+    // is seven), and a bound is what keeps an argument from carrying an essay.
+    const MAX: usize = 32;
+    let bytes = value.as_bytes();
+    matches!(bytes.first(), Some(b'a'..=b'z'))
+        && bytes.len() <= MAX
+        && bytes
+            .iter()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+        && !matches!(value, "true" | "false" | "inf" | "nan")
+}
+
+/// What an argument builder returns for an effort outside [`is_effort_token`]: the rule,
+/// never the value, which came from somewhere that could not be trusted to spell it.
+pub(crate) fn effort_refusal(runtime: &str) -> RuntimeError {
+    RuntimeError::Unsupported {
+        runtime: runtime.into(),
+        feature: "an effort outside the launch-flag syntax (a lower-case letter, then up to \
+                  31 letters, digits, `_` or `-`; never `true`, `false`, `inf` or `nan`)"
+            .into(),
+    }
+}
+
 /// How to start a Thread.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LaunchConfig {
