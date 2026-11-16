@@ -74,6 +74,9 @@ pub struct CodeMap {
     pub truncated: Option<String>,
     /// Paths the source named outside the project, named and never opened.
     pub outside: Vec<String>,
+    /// Sentences about the read itself: a file refused by name, a form not read, a
+    /// cycle stopped, why there is only one node.
+    pub notes: Vec<String>,
 }
 
 /// Where a map came from.
@@ -139,9 +142,8 @@ pub fn read(source: CodeMapSource, root: &Path) -> Result<CodeMap, String> {
         CodeMapSource::Cargo => {
             read_cargo(&binaries::locate_cached("cargo"), root, CARGO_OUTPUT_BYTES)
         }
-        CodeMapSource::Node | CodeMapSource::GraphFile => {
-            Err("This source is not read yet.".to_string())
-        }
+        CodeMapSource::Node => read_node(root),
+        CodeMapSource::GraphFile => Err("This source is not read yet.".to_string()),
     }
 }
 
@@ -278,9 +280,9 @@ fn cargo_map(metadata: Metadata, root: &Path) -> CodeMap {
                     ));
                     break;
                 }
-                members.insert(dir.clone(), rel.clone());
+                members.insert(dir.clone(), node_id(&rel));
                 map.nodes.push(CodeNode {
-                    id: rel.clone(),
+                    id: node_id(&rel),
                     name: package.name.clone(),
                     dir: rel,
                     kind: NodeKind::Crate,
@@ -361,6 +363,7 @@ fn empty_map(source: CodeMapSource, root: &Path, cannot_tell: &str) -> CodeMap {
         not_drawn: BTreeMap::new(),
         truncated: None,
         outside: Vec::new(),
+        notes: Vec::new(),
     }
 }
 
@@ -375,6 +378,517 @@ fn relative(path: &Path, root: &Path) -> Option<String> {
         .ok()
         .or_else(|| resolved.as_deref().and_then(|r| path.strip_prefix(r).ok()))?;
     Some(rel.to_string_lossy().into_owned())
+}
+
+// ============================================================ node
+
+/// The workspace-pattern walk's ceiling, said when hit. Each pattern is walked from its
+/// literal prefix (`packages/` for `packages/*`), not from the root, and never into
+/// `node_modules` or a directory whose name begins with a dot; this bounds what is left.
+pub const MAX_WALK_DIRS: usize = 20_000;
+
+/// How deep `references` are followed. They are transitive, and a chain this long is a
+/// cycle the walk did not recognise or a tree nobody draws by hand; it stops and says so.
+pub const MAX_REFERENCE_DEPTH: usize = 16;
+
+/// The dependency fields a package declares another in. All four make an edge: each is a
+/// declaration, and the edge is worded as one ("declares"), never as a use.
+const DEPENDENCY_FIELDS: [&str; 4] = [
+    "dependencies",
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies",
+];
+
+#[derive(Deserialize)]
+struct PnpmWorkspace {
+    #[serde(default)]
+    packages: Vec<String>,
+}
+
+/// The node arm: `package.json` workspaces or `pnpm-workspace.yaml`, then every
+/// `tsconfig.json` at the root and in each member and the files their `references`
+/// name. Read as data; nothing here names a program.
+fn read_node(root: &Path) -> Result<CodeMap, String> {
+    let mut map = empty_map(
+        CodeMapSource::Node,
+        root,
+        "package.json knows declared dependencies, not imports; tsconfig references are build order, not imports",
+    );
+    let package = manifest(root, "package.json", false, &mut map.notes);
+    let pnpm = workspace_yaml(root, &mut map.notes)?;
+    if package.is_none() && pnpm.is_none() {
+        return Err(match map.notes.pop() {
+            Some(said) => said,
+            None => {
+                "There is no package.json or pnpm-workspace.yaml at the project root.".to_string()
+            }
+        });
+    }
+
+    let (patterns, root_is_member) = match (&pnpm, package.as_ref().map(|p| &p["workspaces"])) {
+        // pnpm: "The root package is always included".
+        (Some(pnpm), _) => (pnpm.packages.clone(), true),
+        (None, Some(serde_json::Value::Array(entries))) => (
+            entries
+                .iter()
+                .filter_map(|e| e.as_str().map(str::to_string))
+                .collect(),
+            false,
+        ),
+        (None, Some(serde_json::Value::Object(_))) => {
+            map.notes.push(
+                "package.json's workspaces is an object, Yarn's form, a form Tervin does not \
+                 read; only the root package is drawn."
+                    .to_string(),
+            );
+            (Vec::new(), true)
+        }
+        _ => {
+            map.notes.push(
+                "package.json declares no workspaces, so this project is one package.".to_string(),
+            );
+            (Vec::new(), true)
+        }
+    };
+
+    let mut members: Vec<(String, serde_json::Value)> = Vec::new();
+    if root_is_member {
+        if let Some(package) = &package {
+            members.push((String::new(), package.clone()));
+        }
+    }
+    for dir in workspace_dirs(root, &patterns, &mut map)? {
+        if let Some(value) = manifest(root, &format!("{dir}/package.json"), false, &mut map.notes) {
+            members.push((dir, value));
+        }
+    }
+
+    let by_name: BTreeMap<String, String> = members
+        .iter()
+        .filter_map(|(dir, v)| v["name"].as_str().map(|n| (n.to_string(), node_id(dir))))
+        .collect();
+    let mut edges: BTreeMap<(String, String, EdgeKind), String> = BTreeMap::new();
+    for (dir, value) in &members {
+        let id = node_id(dir);
+        let mut external = 0;
+        for field in DEPENDENCY_FIELDS {
+            let Some(declared) = value[field].as_object() else {
+                continue;
+            };
+            for (name, range) in declared {
+                match by_name.get(name) {
+                    Some(to) if *to == id => {}
+                    Some(to) => {
+                        let range = range.as_str().unwrap_or("");
+                        edges
+                            .entry((id.clone(), to.clone(), EdgeKind::Declares))
+                            .or_insert_with(|| format!("declares {name} {range}"));
+                    }
+                    None => external += 1,
+                }
+            }
+        }
+        map.nodes.push(CodeNode {
+            id,
+            name: value["name"].as_str().unwrap_or(dir).to_string(),
+            dir: dir.clone(),
+            kind: NodeKind::Package,
+            external_dependencies: external,
+            dev_dependencies: Vec::new(),
+        });
+    }
+
+    let mut visited = BTreeSet::new();
+    let starts: Vec<String> = std::iter::once(String::new())
+        .chain(members.iter().map(|(dir, _)| dir.clone()))
+        .collect();
+    for dir in starts {
+        let config = join_rel(&dir, "tsconfig.json");
+        follow_references(
+            root,
+            &config,
+            0,
+            &mut Vec::new(),
+            &mut visited,
+            &mut map,
+            &mut edges,
+        );
+    }
+    map.edges = edges
+        .into_iter()
+        .map(|((from, to, kind), label)| CodeEdge {
+            from,
+            to,
+            kind,
+            label,
+        })
+        .collect();
+    map.nodes.sort_by(|a, b| a.id.cmp(&b.id));
+    map.outside.sort();
+    map.outside.dedup();
+    Ok(map)
+}
+
+/// `pnpm-workspace.yaml`, when the root has one.
+fn workspace_yaml(root: &Path, notes: &mut Vec<String>) -> Result<Option<PnpmWorkspace>, String> {
+    let Some(bytes) = bounded_file(root, "pnpm-workspace.yaml", notes) else {
+        return Ok(None);
+    };
+    serde_norway::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| format!("pnpm-workspace.yaml could not be read ({e})."))
+}
+
+/// The directories the workspace patterns name, project-relative, sorted. Patterns are
+/// matched with `*` inside one path component; a `!` pattern excludes.
+fn workspace_dirs(
+    root: &Path,
+    patterns: &[String],
+    map: &mut CodeMap,
+) -> Result<Vec<String>, String> {
+    let clean = |p: &str| p.trim_start_matches("./").trim_end_matches('/').to_string();
+    let (excluded, included): (Vec<String>, Vec<String>) = patterns
+        .iter()
+        .map(|p| p.trim().to_string())
+        .partition(|p| p.starts_with('!'));
+    let set = |list: Vec<String>| {
+        let mut builder = globset::GlobSetBuilder::new();
+        for pattern in list {
+            let glob = globset::GlobBuilder::new(&clean(pattern.trim_start_matches('!')))
+                .literal_separator(true)
+                .build()
+                .map_err(|e| format!("the workspace pattern {pattern} could not be read ({e})."))?;
+            builder.add(glob);
+        }
+        builder
+            .build()
+            .map_err(|e| format!("the workspace patterns could not be read ({e})."))
+    };
+    let includes = set(included.clone())?;
+    let excludes = set(excluded)?;
+
+    let mut found = BTreeSet::new();
+    let mut walked = 0;
+    for pattern in included {
+        let pattern = clean(&pattern);
+        let literal: Vec<&str> = pattern
+            .split('/')
+            .take_while(|c| !c.contains(['*', '?', '[', '{']))
+            .collect();
+        let depth = if pattern.contains("**") {
+            usize::MAX
+        } else {
+            pattern.split('/').count()
+        };
+        // The walk below never enters a link, but the literal prefix is joined whole: `..`
+        // or a linked directory partway along it is resolved here and refused by name.
+        let Ok(start) = root.join(literal.join("/")).canonicalize() else {
+            continue;
+        };
+        if !crate::commands::contained_by(&start, root, None) {
+            map.outside.push(format!("{pattern} ({})", start.display()));
+            continue;
+        }
+        let mut queue = vec![(literal.join("/"), literal.len())];
+        while let Some((dir, level)) = queue.pop() {
+            let path = root.join(&dir);
+            match path.symlink_metadata() {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    if includes.is_match(&dir) {
+                        map.notes
+                            .push(format!("{dir} is a symbolic link and was not followed."));
+                    }
+                    continue;
+                }
+                Ok(meta) if meta.is_dir() => {}
+                _ => continue,
+            }
+            walked += 1;
+            if walked > MAX_WALK_DIRS {
+                map.truncated = Some(format!(
+                    "Stopped after {MAX_WALK_DIRS} directories looking for workspace packages; \
+                     the rest are not drawn."
+                ));
+                return Ok(found.into_iter().collect());
+            }
+            if !dir.is_empty()
+                && includes.is_match(&dir)
+                && !excludes.is_match(&dir)
+                && path.join("package.json").exists()
+            {
+                found.insert(dir.clone());
+            }
+            if level >= depth {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&path) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                // pnpm: "A `*` never matches a name beginning with a dot". node_modules is
+                // where a workspace's own packages are linked, not where they live.
+                if name.starts_with('.') || name == "node_modules" {
+                    continue;
+                }
+                queue.push((join_rel(&dir, &name), level + 1));
+            }
+        }
+    }
+    Ok(found.into_iter().collect())
+}
+
+/// Follow one `tsconfig.json`'s `references`, depth first, drawing an edge per reference
+/// between the nodes whose directories hold the two files.
+fn follow_references(
+    root: &Path,
+    config: &str,
+    depth: usize,
+    stack: &mut Vec<String>,
+    visited: &mut BTreeSet<String>,
+    map: &mut CodeMap,
+    edges: &mut BTreeMap<(String, String, EdgeKind), String>,
+) {
+    if !visited.insert(config.to_string()) {
+        return;
+    }
+    let Some(value) = manifest(root, config, true, &mut map.notes) else {
+        return;
+    };
+    let Some(references) = value["references"].as_array() else {
+        return;
+    };
+    stack.push(config.to_string());
+    let here = parent_rel(config);
+    for reference in references {
+        let Some(named) = reference["path"].as_str() else {
+            continue;
+        };
+        let mut target = root.join(&here).join(named);
+        if target.is_dir() {
+            target.push("tsconfig.json");
+        }
+        let Ok(real) = target.canonicalize() else {
+            map.notes
+                .push(format!("{config} references {named}, which is not there."));
+            continue;
+        };
+        // The confinement `fs_read_text` uses: resolved first, so `..` and a link out of
+        // the tree are one case. Outside is named and never opened.
+        if !crate::commands::contained_by(&real, root, None) {
+            map.outside.push(real.display().to_string());
+            continue;
+        }
+        let Some(target) = relative(&real, root) else {
+            continue;
+        };
+        let from = node_for(map, &here);
+        let to = node_for(map, &parent_rel(&target));
+        if from != to {
+            edges
+                .entry((from, to, EdgeKind::References))
+                .or_insert_with(|| "references (tsc --build)".to_string());
+        }
+        if stack.contains(&target) {
+            map.notes.push(format!(
+                "tsconfig references form a cycle at {target}; Tervin followed each file once."
+            ));
+        } else if depth + 1 >= MAX_REFERENCE_DEPTH {
+            map.truncated = Some(format!(
+                "Stopped following tsconfig references {MAX_REFERENCE_DEPTH} deep, at {target}."
+            ));
+        } else {
+            follow_references(root, &target, depth + 1, stack, visited, map, edges);
+        }
+    }
+    stack.pop();
+}
+
+/// The node whose directory is `dir`, or a new TypeScript-project node for it.
+fn node_for(map: &mut CodeMap, dir: &str) -> String {
+    let id = node_id(dir);
+    if !map.nodes.iter().any(|n| n.id == id) {
+        map.nodes.push(CodeNode {
+            id: id.clone(),
+            name: if dir.is_empty() {
+                "tsconfig.json".to_string()
+            } else {
+                dir.to_string()
+            },
+            dir: dir.to_string(),
+            kind: NodeKind::Tsproject,
+            external_dependencies: 0,
+            dev_dependencies: Vec::new(),
+        });
+    }
+    id
+}
+
+/// A JSON manifest under the root, or `None`: absent says nothing, and a file refused
+/// (a symbolic link, over the bound, not JSON) is named in `notes`.
+fn manifest(
+    root: &Path,
+    rel: &str,
+    jsonc: bool,
+    notes: &mut Vec<String>,
+) -> Option<serde_json::Value> {
+    let bytes = bounded_file(root, rel, notes)?;
+    let text = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(_) => {
+            notes.push(format!("{rel} is not UTF-8 text and was not read."));
+            return None;
+        }
+    };
+    let text = if jsonc {
+        match jsonc_to_json(&text) {
+            Ok(text) => text,
+            Err(e) => {
+                notes.push(format!("{rel} could not be read ({e})."));
+                return None;
+            }
+        }
+    } else {
+        text
+    };
+    match serde_json::from_str(&text) {
+        Ok(value) => Some(value),
+        Err(e) => {
+            notes.push(format!("{rel} could not be read as JSON ({e})."));
+            None
+        }
+    }
+}
+
+/// A file under the root, checked before it is opened and bounded while it is read.
+fn bounded_file(root: &Path, rel: &str, notes: &mut Vec<String>) -> Option<Vec<u8>> {
+    use block_engine::workspace_dir::MAX_MEMBER_BYTES;
+    let path = root.join(rel);
+    let meta = path.symlink_metadata().ok()?;
+    if meta.file_type().is_symlink() {
+        notes.push(format!("{rel} is a symbolic link and was not read."));
+        return None;
+    }
+    if !meta.is_file() {
+        return None;
+    }
+    if meta.len() > MAX_MEMBER_BYTES {
+        notes.push(format!(
+            "{rel} is {} bytes, over the {} KiB a manifest may be, and was not read.",
+            meta.len(),
+            MAX_MEMBER_BYTES / 1024
+        ));
+        return None;
+    }
+    match read_bounded(&path, MAX_MEMBER_BYTES) {
+        Ok(bytes) => Some(bytes),
+        Err(said) => {
+            notes.push(said);
+            None
+        }
+    }
+}
+
+/// Read a file through `take(max + 1)`: a byte past `max` refuses it by name, so a file
+/// that grew after its size was checked is refused by the read rather than returned cut.
+pub fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, String> {
+    let unreadable = |e: std::io::Error| format!("{} could not be read ({e}).", path.display());
+    let file = std::fs::File::open(path).map_err(unreadable)?;
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(file, max.saturating_add(1)),
+        &mut bytes,
+    )
+    .map_err(unreadable)?;
+    if bytes.len() as u64 > max {
+        return Err(format!(
+            "{} is larger than {max} bytes; Tervin stopped reading it.",
+            path.display()
+        ));
+    }
+    Ok(bytes)
+}
+
+/// JSON with comments and trailing commas, as `tsc` accepts it, to JSON. Strings are
+/// tracked, so `"@/*"` and `"http://x"` are text; an unterminated `/*` is refused.
+fn jsonc_to_json(text: &str) -> Result<String, String> {
+    let without_comments = outside_strings(text, |rest, out| {
+        if rest.starts_with("//") {
+            Ok(rest.find('\n').unwrap_or(rest.len()))
+        } else if let Some(body) = rest.strip_prefix("/*") {
+            let end = body.find("*/").ok_or("an unterminated /* comment")?;
+            out.push(' ');
+            Ok(end + 4)
+        } else {
+            Ok(0)
+        }
+    })?;
+    outside_strings(&without_comments, |rest, _| {
+        let after = rest[1..].trim_start();
+        Ok(usize::from(
+            rest.starts_with(',') && (after.starts_with('}') || after.starts_with(']')),
+        ))
+    })
+}
+
+/// Copy `text`, handing every position outside a string to `skip`, which answers how many
+/// bytes to drop there (`0` keeps the character).
+fn outside_strings(
+    text: &str,
+    mut skip: impl FnMut(&str, &mut String) -> Result<usize, String>,
+) -> Result<String, String> {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if c == '"' {
+            out.push(c);
+            while let Some((_, d)) = chars.next() {
+                out.push(d);
+                match d {
+                    '\\' => {
+                        if let Some((_, escaped)) = chars.next() {
+                            out.push(escaped);
+                        }
+                    }
+                    '"' => break,
+                    _ => {}
+                }
+            }
+            continue;
+        }
+        let drop = skip(&text[at..], &mut out)?;
+        if drop == 0 {
+            out.push(c);
+            continue;
+        }
+        while chars.peek().is_some_and(|(next, _)| *next < at + drop) {
+            chars.next();
+        }
+    }
+    Ok(out)
+}
+
+/// A node's id: its project-relative directory, and `.` for the root, so no id is empty.
+fn node_id(dir: &str) -> String {
+    if dir.is_empty() {
+        ".".to_string()
+    } else {
+        dir.to_string()
+    }
+}
+
+fn join_rel(dir: &str, name: &str) -> String {
+    if dir.is_empty() {
+        name.to_string()
+    } else {
+        format!("{dir}/{name}")
+    }
+}
+
+fn parent_rel(rel: &str) -> String {
+    rel.rsplit_once('/')
+        .map_or(String::new(), |(dir, _)| dir.to_string())
 }
 
 #[cfg(test)]
@@ -393,6 +907,58 @@ mod tests {
         let end = start + shipped[start..].find("\n}\n").expect("cargo_command ends");
         let builds = shipped.matches("Command::new").count();
         (format!("{}{}", &shipped[..start], &shipped[end..]), builds)
+    }
+
+    #[test]
+    fn a_file_that_grew_past_its_bound_after_the_check_is_refused_by_the_read() {
+        // No metadata check before it: the read itself is what has to refuse.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("package.json");
+        std::fs::write(&path, vec![b'x'; 100]).expect("write");
+        let said = super::read_bounded(&path, 50).expect_err("past the bound");
+        assert!(
+            said.contains("package.json") && said.contains("50"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_file_within_the_bound_is_read_whole() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("package.json");
+        std::fs::write(&path, vec![b'x'; 50]).expect("write");
+        assert_eq!(
+            super::read_bounded(&path, 50).expect("within"),
+            vec![b'x'; 50]
+        );
+    }
+
+    fn jsonc(text: &str) -> serde_json::Value {
+        serde_json::from_str(&super::jsonc_to_json(text).expect("jsonc")).expect("json")
+    }
+
+    #[test]
+    fn a_comment_marker_inside_a_string_is_text() {
+        let value = jsonc(
+            "// head\n{ \"paths\": { \"@/*\": [\"./src/*\"] }, \"url\": \"http://x\", \"q\": \"a\\\"//b\" } /* tail */",
+        );
+        assert_eq!(value["paths"]["@/*"][0], "./src/*");
+        assert_eq!(value["url"], "http://x");
+        assert_eq!(value["q"], "a\"//b");
+    }
+
+    #[test]
+    fn a_trailing_comma_before_a_closing_brace_or_bracket_is_dropped() {
+        let value = jsonc("{ \"a\": [1, 2,], \"b\": { \"c\": 3, }, }");
+        assert_eq!(value["a"][1], 2);
+        assert_eq!(value["b"]["c"], 3);
+        // A comma inside a string is text.
+        assert_eq!(jsonc("{ \"a\": \",]\" }")["a"], ",]");
+    }
+
+    #[test]
+    fn an_unterminated_comment_is_refused() {
+        assert!(super::jsonc_to_json("{ \"a\": 1 } /* open").is_err());
     }
 
     #[test]

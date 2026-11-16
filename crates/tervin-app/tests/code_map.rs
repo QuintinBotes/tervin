@@ -488,3 +488,329 @@ fn this_repository_reads_as_the_eleven_crates_the_architecture_document_draws() 
         .dev_dependencies
         .contains(&"session-manager".to_string()));
 }
+
+// ---------------------------------------------------------------- the node arm (T013)
+
+fn read_node(root: &Path) -> CodeMap {
+    code_map::read(code_map::CodeMapSource::Node, root).expect("a map")
+}
+
+fn notes(map: &CodeMap) -> String {
+    map.notes.join("\n")
+}
+
+#[test]
+fn an_npm_workspace_glob_finds_the_directories_that_hold_a_package_json_and_no_others() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    write(
+        &root.join("package.json"),
+        r#"{ "name": "root", "workspaces": ["packages/*"] }"#,
+    );
+    write(&root.join("packages/a/package.json"), r#"{ "name": "a" }"#);
+    write(&root.join("packages/b/package.json"), r#"{ "name": "b" }"#);
+    write(&root.join("packages/c/README.md"), "not a package\n");
+    let map = read_node(root);
+    assert_eq!(names(&map), ["a", "b"]);
+    assert_eq!(node(&map, "a").dir, "packages/a");
+    assert_eq!(node(&map, "a").kind, code_map::NodeKind::Package);
+    assert_eq!(
+        map.cannot_tell,
+        "package.json knows declared dependencies, not imports; tsconfig references are build order, not imports"
+    );
+}
+
+#[test]
+fn a_pnpm_exclusion_removes_the_directory_it_names_and_the_root_is_always_a_member() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    write(&root.join("package.json"), r#"{ "name": "root" }"#);
+    write(
+        &root.join("pnpm-workspace.yaml"),
+        "packages:\n  - 'packages/*'\n  - '!packages/legacy'\n",
+    );
+    write(&root.join("packages/a/package.json"), r#"{ "name": "a" }"#);
+    write(
+        &root.join("packages/legacy/package.json"),
+        r#"{ "name": "legacy" }"#,
+    );
+    let map = read_node(root);
+    assert_eq!(names(&map), ["root", "a"]);
+}
+
+#[test]
+fn a_star_does_not_match_a_directory_whose_name_begins_with_a_dot() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    write(
+        &root.join("package.json"),
+        r#"{ "name": "root", "workspaces": ["packages/*"] }"#,
+    );
+    write(&root.join("packages/a/package.json"), r#"{ "name": "a" }"#);
+    write(
+        &root.join("packages/.cache/package.json"),
+        r#"{ "name": "cache" }"#,
+    );
+    assert_eq!(names(&read_node(root)), ["a"]);
+}
+
+#[test]
+fn a_declared_dependency_on_a_workspace_name_is_an_edge_labelled_with_its_range() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    write(
+        &root.join("package.json"),
+        r#"{ "name": "root", "workspaces": ["packages/*"] }"#,
+    );
+    write(
+        &root.join("packages/web/package.json"),
+        r#"{ "name": "web", "dependencies": { "ui": "workspace:*", "react": "^19.0.0" } }"#,
+    );
+    write(
+        &root.join("packages/ui/package.json"),
+        r#"{ "name": "ui" }"#,
+    );
+    let map = read_node(root);
+    assert_eq!(
+        edges(&map),
+        [("web".to_string(), "ui".to_string(), EdgeKind::Declares)]
+    );
+    assert_eq!(map.edges[0].label, "declares ui workspace:*");
+    assert_eq!(
+        node(&map, "web").external_dependencies,
+        1,
+        "react is counted, not drawn"
+    );
+}
+
+#[test]
+fn a_tsconfig_reference_is_an_edge_and_comments_and_a_slash_star_in_a_string_do_not_break_the_read()
+{
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    write(
+        &root.join("package.json"),
+        r#"{ "name": "root", "workspaces": ["packages/*"] }"#,
+    );
+    write(
+        &root.join("packages/web/package.json"),
+        r#"{ "name": "web" }"#,
+    );
+    write(
+        &root.join("packages/ui/package.json"),
+        r#"{ "name": "ui" }"#,
+    );
+    // This repository's own files, verbatim: the root one has `"@/*"` in a string, and
+    // the end-to-end one opens with eight `//` lines that `tsc` accepts.
+    let copy = |from: &str, to: &str| {
+        let text = std::fs::read_to_string(repo.join(from)).expect("this repository's file");
+        write(&root.join(to), &text);
+    };
+    copy("tsconfig.json", "tsconfig.json");
+    copy("tests/e2e/tsconfig.json", "packages/ui/tsconfig.json");
+    write(
+        &root.join("packages/web/tsconfig.json"),
+        "// web's build reads ui's output\n{\n  \"compilerOptions\": { \"paths\": { \"@/*\": [\"./src/*\"] } }, /* then */\n  \"references\": [{ \"path\": \"../ui\" },],\n}\n",
+    );
+    let map = read_node(root);
+    assert_eq!(
+        edges(&map),
+        [("web".to_string(), "ui".to_string(), EdgeKind::References)]
+    );
+    assert_eq!(map.edges[0].label, "references (tsc --build)");
+}
+
+#[test]
+fn extends_is_not_an_edge() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    write(
+        &root.join("package.json"),
+        r#"{ "name": "root", "workspaces": ["packages/*"] }"#,
+    );
+    write(
+        &root.join("packages/web/package.json"),
+        r#"{ "name": "web" }"#,
+    );
+    write(
+        &root.join("packages/web/tsconfig.json"),
+        r#"{ "extends": "../base/tsconfig.json" }"#,
+    );
+    write(
+        &root.join("packages/base/tsconfig.json"),
+        r#"{ "compilerOptions": {} }"#,
+    );
+    let map = read_node(root);
+    assert_eq!(names(&map), ["web"]);
+    assert!(map.edges.is_empty(), "{:?}", map.edges);
+}
+
+#[test]
+fn a_reference_outside_the_project_is_named_and_not_read() {
+    let parent = tempfile::tempdir().expect("temp dir");
+    let root = parent.path().join("project");
+    write(
+        &root.join("package.json"),
+        r#"{ "name": "root", "workspaces": ["packages/*"] }"#,
+    );
+    write(
+        &root.join("packages/web/package.json"),
+        r#"{ "name": "web" }"#,
+    );
+    write(
+        &root.join("packages/web/tsconfig.json"),
+        r#"{ "references": [{ "path": "../../../elsewhere" }] }"#,
+    );
+    // Not JSON: a read of it would fail the map, which is how this test sees no read.
+    write(
+        &parent.path().join("elsewhere/tsconfig.json"),
+        "not json at all",
+    );
+    let map = read_node(&root);
+    assert!(map.edges.is_empty(), "{:?}", map.edges);
+    assert!(
+        map.outside.iter().any(|p| p.contains("elsewhere")),
+        "named as outside: {:?}",
+        map.outside
+    );
+}
+
+#[test]
+fn a_reference_cycle_stops_and_says_where() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    write(
+        &root.join("package.json"),
+        r#"{ "name": "root", "workspaces": ["packages/*"] }"#,
+    );
+    write(&root.join("packages/a/package.json"), r#"{ "name": "a" }"#);
+    write(&root.join("packages/b/package.json"), r#"{ "name": "b" }"#);
+    write(
+        &root.join("packages/a/tsconfig.json"),
+        r#"{ "references": [{ "path": "../b" }] }"#,
+    );
+    write(
+        &root.join("packages/b/tsconfig.json"),
+        r#"{ "references": [{ "path": "../a" }] }"#,
+    );
+    let map = read_node(root);
+    assert_eq!(
+        edges(&map),
+        [
+            ("a".to_string(), "b".to_string(), EdgeKind::References),
+            ("b".to_string(), "a".to_string(), EdgeKind::References),
+        ]
+    );
+    let said = notes(&map);
+    assert!(
+        said.contains("cycle") && said.contains("packages/a/tsconfig.json"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_symlinked_workspace_directory_is_not_followed() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let elsewhere = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    write(
+        &root.join("package.json"),
+        r#"{ "name": "root", "workspaces": ["packages/*"] }"#,
+    );
+    write(&root.join("packages/a/package.json"), r#"{ "name": "a" }"#);
+    write(
+        &elsewhere.path().join("package.json"),
+        r#"{ "name": "elsewhere" }"#,
+    );
+    std::os::unix::fs::symlink(elsewhere.path(), root.join("packages/link")).expect("symlink");
+    let map = read_node(root);
+    assert_eq!(names(&map), ["a"]);
+    assert!(notes(&map).contains("packages/link"), "{}", notes(&map));
+}
+
+#[test]
+fn a_manifest_over_the_bound_is_named_without_being_read() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    write(
+        &root.join("package.json"),
+        r#"{ "name": "root", "workspaces": ["packages/*"] }"#,
+    );
+    write(&root.join("packages/a/package.json"), r#"{ "name": "a" }"#);
+    let long = "x".repeat(300 * 1024);
+    write(
+        &root.join("packages/big/package.json"),
+        &format!(r#"{{ "name": "big", "description": "{long}" }}"#),
+    );
+    let map = read_node(root);
+    assert_eq!(names(&map), ["a"]);
+    assert!(
+        notes(&map).contains("packages/big/package.json"),
+        "{}",
+        notes(&map)
+    );
+}
+
+#[test]
+fn a_yarn_object_form_is_named_as_a_form_tervin_does_not_read() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let root = dir.path();
+    write(
+        &root.join("package.json"),
+        r#"{ "name": "root", "workspaces": { "packages": ["packages/*"] } }"#,
+    );
+    write(&root.join("packages/a/package.json"), r#"{ "name": "a" }"#);
+    let map = read_node(root);
+    assert_eq!(names(&map), ["root"]);
+    assert!(
+        notes(&map).contains("a form Tervin does not read"),
+        "{}",
+        notes(&map)
+    );
+}
+
+#[test]
+fn this_repository_reads_as_one_typescript_package_and_says_why() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let map = read_node(&root.canonicalize().expect("the repository root"));
+    assert_eq!(names(&map), ["tervin"]);
+    assert!(map.edges.is_empty(), "{:?}", map.edges);
+    assert!(
+        notes(&map).contains("declares no workspaces"),
+        "{}",
+        notes(&map)
+    );
+}
+
+#[test]
+fn a_workspace_pattern_that_leaves_the_project_is_named_and_not_walked() {
+    let parent = tempfile::tempdir().expect("temp dir");
+    let root = parent.path().join("project");
+    write(
+        &root.join("package.json"),
+        r#"{ "name": "root", "workspaces": ["../neighbour/*", "linked/inner/*"] }"#,
+    );
+    write(
+        &parent.path().join("neighbour/x/package.json"),
+        r#"{ "name": "x" }"#,
+    );
+    // A directory link partway along a pattern's literal prefix.
+    write(
+        &parent.path().join("away/inner/y/package.json"),
+        r#"{ "name": "y" }"#,
+    );
+    std::os::unix::fs::symlink(parent.path().join("away"), root.join("linked")).expect("symlink");
+    let map = read_node(&root);
+    assert!(map.nodes.is_empty(), "{:?}", names(&map));
+    assert!(
+        map.outside.iter().any(|p| p.contains("neighbour")),
+        "{:?}",
+        map.outside
+    );
+    assert!(
+        map.outside.iter().any(|p| p.contains("linked/inner")),
+        "{:?}",
+        map.outside
+    );
+}

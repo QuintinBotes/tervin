@@ -2162,6 +2162,8 @@ export interface CodeMap {
   not_drawn: Record<string, number>;
   truncated: string | null;
   outside: string[];
+  /** Sentences about the read: a file refused by name, a form not read, a cycle stopped. */
+  notes: string[];
 }
 
 /**
