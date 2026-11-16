@@ -5,13 +5,16 @@ command to the IPC surface in `tervin-app`, which CLAUDE.md gates behind a writt
 Codex review. The command also starts a process and reads files a cloned repository supplies, so the
 review is asked to check those as well as the surface.
 
-**Status: reviewed once, NO-GO; amended; round 2 requested.** Round 1 (T003) ran on 2026-11-16 against
-`5f4d4e1` and is recorded unedited in `docs/superpowers/plans/2026-11-16-graphs-review-round1.md`: the
-Cargo invocation holds within the stated trust boundary, and eight findings stand against the rest of
-the path. This file was amended the same day to answer each of them ("Round 1 findings and answers" at
-the end). Round 2 (T022) is a design and correctness review of the amended tasks, with
-`docs/superpowers/plans/2026-11-16-graphs-review-brief-round2.txt`; its answer is written at the end
-before T007 starts.
+**Status: reviewed twice; GO for T007, T008, T010, T013 to T016, T023 and T024; T012 and T026 amended
+and sent to round 3.** Round 1 (T003) ran on 2026-11-16 against `5f4d4e1` and is recorded unedited in
+`docs/superpowers/plans/2026-11-16-graphs-review-round1.md`: the Cargo invocation holds within the stated
+trust boundary, and eight findings stand against the rest of the path. This file was amended the same day
+to answer each of them ("Round 1 findings and answers"). Round 2 (T022) ran against `58504f3` and is
+recorded unedited in `docs/superpowers/plans/2026-11-16-graphs-review-round2.md`: every round-1 finding
+answered but the first, whose production routes are answered and whose test (T026) bootstraps itself into
+the state it asserts against, and one new finding against T012's roots. Both are answered in "Round 2
+findings and answers"; round 3 (T027) reviews those two tasks alone, with
+`docs/superpowers/plans/2026-11-16-graphs-review-brief-round3.txt`.
 
 ## The command
 
@@ -42,14 +45,16 @@ invocation's care does not cover. Each is removed from the path, not bounded:
 
 | Helper the round-1 plan reached | What it starts | What the path does instead |
 |---|---|---|
-| `thread_worktrees` (`commands.rs:4588`), for the overlay's roots | `git status` per kept worktree; a checkout's `core.fsmonitor` or a `.gitattributes` clean filter runs under it | Not called. The roots are the project root and each Thread's recorded `placement` (`ThreadView.placement` in `store.ts`, written from the start response), derived per render, so a Thread launched after the map was read places its paths as soon as it is on the window |
+| `thread_worktrees` (`commands.rs:4588`), for the overlay's roots | `git status` per kept worktree; a checkout's `core.fsmonitor` or a `.gitattributes` clean filter runs under it | Not called. The map has one root, its own; each Thread whose recorded `placement` (`ThreadView.placement` in `store.ts`, written from the start response) is `isolated` adds an alias from `worktree.path` to `worktree.repo`, derived per render, so a Thread launched after the map was read places its paths as soon as it is on the window (round 2's correction to this row: T012) |
 | `git_branches` (`git-service/src/lib.rs:491`), for the graph file's HEAD | `git` | Not called, and the host answer carries no HEAD. The header reads `head_sha` from the window's last `git_status` answer (`gitStatus` in `store.ts`) when its `root` is this project, and says "HEAD not observed in this window" otherwise. Nothing on this path asks for a fresh one |
 | `binaries::locate` (`binaries.rs:232`), for cargo | an interactive login shell on a cold cache (`search_path_from`, `binaries.rs:429`), whose rc files can reach the network | `binaries::locate_cached`, new: the inherited `PATH` first, then the login `PATH` only if the cache already holds an answer; it takes the cache's lock with `try_lock`, polled to `LOOKUP_DEADLINE`, so it neither starts the probe nor waits behind one in flight. No answer is `Located::Unproven` with its reason, the binaries sentence ("could not check"), never `NotInstalled` |
 
 **The one process route is the cargo arm**, and the tests that hold it run the whole path rather than
 scanning one file (T010, T026): a planted `git` and `$SHELL` that write a mark, a checkout with
 `core.fsmonitor` and a clean filter that write a mark, every arm read, and afterwards no mark and
-`binaries::login_path_is_resolved()` still false in that test's own process.
+`binaries::login_path_is_resolved()` still false in that test's own process. That test finds cargo and
+git without any lookup that probes, builds its git fixture before the marks are armed, and asserts the
+cache cold and the marks absent immediately before the readers (round 2, finding 2; T026).
 
 ## The cargo arm: what runs
 
@@ -201,4 +206,24 @@ location, reading sources only on a press, and no new MCP or `ctl` disclosure ro
 
 ## Round 2
 
-Not yet run.
+Run on 2026-11-16 against `58504f3` and recorded unedited in
+`docs/superpowers/plans/2026-11-16-graphs-review-round2.md` (332ac94). **GO for T007, T008, T010, T013,
+T014, T015, T016, T023 and T024; NO-GO for T026; T012's root derivation to be amended before the
+overlay is connected.** Round 1's findings 2 to 8 are answered; finding 1's production routes are
+answered and its proof (T026) is not, which is round 2's second finding. The reviewer found no further
+process-starting helper reachable through the amended design, and confirmed the trust-boundary
+qualification under item 1 as recorded. The individual GO verdicts are built as reviewed; they do not
+clear the whole design, which waits on round 3 for the two tasks below.
+
+## Round 2 findings and answers
+
+| # | Finding (round 2, 2026-11-16) | Answer | Where it is held |
+|---|---|---|---|
+| 1 (P2) | Placement directories are not interchangeable project roots. A `shared` placement records the launch directory, which may be a subdirectory (`place_thread`, `commands.rs:3926`; `useComposer.ts:782`), so the deepest-root rule placed `/repo/crates/rules-engine/src/policy.rs` at `src/policy.rs` and missed its crate; and a Thread of project A kept in the window after a switch to B placed `/A/src/main.ts` at B's `src/main.ts` | One root, the map's own. A `shared` placement adds nothing: its paths are under the map root or under neither, so a subdirectory launch keeps its offset and another project falls outside. An `isolated` placement adds one alias from its recorded provenance: a path under `worktree.path` is translated to the same position under `worktree.repo` and then placed against the map root, so a project opened below its repository root keeps its offset, and a worktree of another repository places nothing. No git call; paths compared as recorded, which can only leave a path outside | T012, rewritten, with `a_shared_thread_launched_in_a_subdirectory_keeps_its_place_under_the_map_root`, `a_thread_from_another_project_kept_in_the_window_places_nothing_on_this_map`, `a_project_opened_below_its_repository_root_places_worktree_paths_by_the_same_offset`, `a_worktree_alias_is_admitted_only_from_a_recorded_isolated_placement`; plan, "The window"; FR-011 |
+| 2 (P2) | T026's bootstrap warms the cache it asserts is cold: the general rule had it find cargo with `binaries::locate`, which runs `login_search_path()` before the inherited PATH and stores the answer, so a correct implementation would fail `login_path_is_resolved() == false` | T026 is exempt from the general rule and never calls `locate`, `which`, `spawn_name` or `search_dirs`. Cargo's path is the `CARGO` variable `cargo test` sets, git's is `resolve_in` over the inherited PATH (pure, no cache); the git fixture is built with that git, with no configuration of the person's, before the marks are armed; the marks directory empty and the cache cold are asserted immediately before the readers, so a setup that marked or warmed it fails as a precondition rather than as the path; the deliberate bad-helper variant stays as the negative control, failing on both marks and the cache | T026, rewritten; the exemption at the top of `tasks.md` |
+
+## Round 3
+
+T027: a design and correctness review of T012's roots and T026's proof alone, with
+`docs/superpowers/plans/2026-11-16-graphs-review-brief-round3.txt`. Not yet run. T012 and T026 are not
+built before its answer is written here.

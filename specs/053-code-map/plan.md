@@ -24,7 +24,7 @@ Three things are built:
    round 1, finding 3). Built in `e994112` (T021); "The read fix" below.
 
 Everything else is reused: `Graph.tsx` and `graph-layout.ts` draw it, `fs_list_dir` is the way into a
-package, the project root and each Thread's recorded `placement` place a path, and the window's last
+package, the map's root and each isolated Thread's recorded worktree place a path, and the window's last
 `git_status` answer gives HEAD. Nothing on the map path asks git anything or starts a login shell
 (review round 1, finding 1; `review-gate.md`, "What this path may start").
 
@@ -189,11 +189,16 @@ project, and says "HEAD not observed in this window" when there is none. A `grap
   spec 010's `fleet.ts` is, so `exports.reachable.test.ts` is not engaged by its internals.
 - `ui/src/surfaces/graph/useCodeMap.ts`: the root listing on open; the read on press, kept only under
   the generation and root it was asked for; maps held per source in the store's `codeMaps`, so they
-  outlive a visit to the surface; the breadcrumb; `fs_list_dir` for the level below. The overlay's roots
-  are the project root and, per render, each Thread's recorded `placement` (`isolated` gives
-  `worktree.path`, `shared` gives `path`), so a Thread launched after the map was read places its paths
-  as soon as it is on the window (round 1, finding 7); a Thread with no recorded placement (an observed
-  session, one from before a restart) has no root of its own and the inspector says so. HEAD for a graph
+  outlive a visit to the surface; the breadcrumb; `fs_list_dir` for the level below. The overlay has
+  one root, the map's own (`CodeMap.root`), and per render one alias for each Thread whose recorded
+  `placement` is `isolated`: a path under `worktree.path` is translated to the same position under
+  `worktree.repo` and then placed against the map root, so a project opened below its repository root
+  keeps its offset and another project's worktree falls outside (round 2, finding 1). A `shared`
+  placement is the launch directory, possibly a subdirectory, and adds nothing: its paths are already
+  under the map root or under neither. A Thread launched after the map was read places its paths as soon
+  as it is on the window (round 1, finding 7); a Thread with no recorded placement (an observed session,
+  one from before a restart) has no alias and the inspector says so. Paths are compared as recorded,
+  without resolving symlinks, which can only leave a path outside (T012 states the limit). HEAD for a graph
   file is the store's `gitStatus.head_sha` when `gitStatus.root` is the project root. It calls neither
   `threadWorktrees` nor `gitBranches` nor `gitStatus`. Dropped when `environment.project_root` changes.
 - `ui/src/design/tervin/CodeMap.tsx`: the offer, the header, the breadcrumb and the inspector, from stock
@@ -232,7 +237,7 @@ and a stream that put another event between the two would draw a completed read 
 
 | Change | Why it is gated | Plan and review | Gated tasks |
 |---|---|---|---|
-| `code_map_read` | A new command in `generate_handler!`; it starts a process and reads somebody else's files | `review-gate.md`, reviewed in T003 (round 1, NO-GO, answered) and again in T022 (round 2) | T007, T008, T010, T013, T014, T015, T016, T023, T024, T026 |
+| `code_map_read` | A new command in `generate_handler!`; it starts a process and reads somebody else's files | `review-gate.md`, reviewed in T003 (round 1, NO-GO, answered), T022 (round 2: GO but for T026, and T012's roots) and T027 (round 3, T012 and T026 only) | T007, T008, T010, T013, T014, T015, T016, T023, T024, T026 |
 
 No task touches the rules engine, the ledger, a SQLite schema or a shell hook. The transcript fix
 changes what an adapter emits, which is not on CLAUDE.md's list, and it narrows a claim rather than
