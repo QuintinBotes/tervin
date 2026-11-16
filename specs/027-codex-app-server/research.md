@@ -114,6 +114,13 @@ against a model.
   else `thread/fork`; both carry the R10 policy fields. The thread's recorded cwd comes from the
   `thread/resume` or `thread/start` response's `thread.cwd` when present; when absent the adapter
   resumes (unverified field, host-codex §3.3).
+- **Settled by the schema (R12, 2026-11-16)**: `thread.cwd` is a required field of `Thread`
+  ("Working directory captured for the thread"), and `thread/read {threadId, includeTurns}` returns
+  `{thread}`, so the recorded cwd can be read *before* choosing, without resuming anything.
+  Decision from that: read it, resume when it names the launch's directory, fork otherwise, and
+  fail the launch with Codex's words when the read is refused, rather than guessing. `thread/fork` takes
+  `threadId` (required), `cwd`, `approvalPolicy`, `approvalsReviewer`, `sandbox`, `model` and
+  `config`; it has no `serviceName`.
 
 ## R9. Contract test against the installed binary
 
@@ -122,8 +129,9 @@ against a model.
   file in it as text, and asserts each method name and decision string in
   [contracts/app-server-wire.md](contracts/app-server-wire.md) appears. Returns early when
   `tervin_core::binaries::which("codex")` is `None`.
-- **Unverified**: whether `generate-json-schema` writes anything outside `--out`. It was not run
-  during planning.
+- **Side effects, looked for on 2026-11-16 (R12)**: one empty directory, `$CODEX_HOME/tmp/arg0-macos`,
+  and nothing that needs the network. The test does not set `CODEX_HOME`, so on a developer's machine
+  that directory is `~/.codex/tmp/arg0-macos`.
 
 ## R10. Policy fields and the sandbox
 
@@ -146,3 +154,40 @@ against a model.
 - **Unverified**: whether the selected Role is reachable at `:3935` without a second board read;
   `LaunchPreview.role_id` is (`:3422`), and `board.roles(&task.project_root)` returns `Role` with
   `glyph` (`tervin-work/src/model.rs:371`).
+
+## R12. The installed schema, read on 2026-11-16
+
+- **Command**, run by hand from an empty working directory in the session's scratchpad, with the
+  output in a fresh directory there:
+  `codex app-server generate-json-schema --out <scratch>/codex-schema/stable`, then the same with
+  `--experimental` into `<scratch>/codex-schema/experimental`. Binary
+  `~/.local/bin/codex`, `codex --version` = `codex-cli 0.169.0`, run at
+  2026-11-16T17:34:26Z. Both exited 0. The stable bundle is 39 top-level files plus `v1/` and
+  `v2/` (290 files in `v2/`): 109 client requests, 86 notifications, 10 server requests.
+- **Files written outside `--out`**: one empty directory, `$CODEX_HOME/tmp/arg0-macos` (mode 700;
+  `~/.codex/tmp/arg0-macos` with the default home). Attributed by a second run with `CODEX_HOME`
+  set to an empty directory, after which that directory held exactly `tmp/arg0-macos` and nothing
+  else, and the schema was byte-identical (`diff -rq`). Two other changes seen under `~/.codex`
+  during the first run were not this command's: `state_5.sqlite-shm` changed 15 s after the run
+  ended and was not written under the empty home. Two `.tmp*` entries seen in `$TMPDIR` were gone
+  a minute later and were not seen on the second run; not attributable either way.
+- **Network**: not needed. A third run under `sandbox-exec -p '(version 1)(allow default)(deny
+  network*)'` exited 0 and wrote a byte-identical bundle. Whether it *tries* to connect when
+  allowed was not observed; nothing it writes depends on it.
+- **What it settled**:
+  - `item/autoApprovalReview/completed` (stable, marked `[UNSTABLE]` and "expected to change
+    soon") carries `threadId`, `turnId`, `reviewId`, `targetItemId` (nullable), `startedAtMs`,
+    `completedAtMs`, `decisionSource` (`"agent"`), `review {status, riskLevel?, userAuthorization?,
+    rationale?}` with `status` one of `inProgress`, `approved`, `denied`, `timedOut`, `aborted`, and
+    `action`, tagged by `type`: `command {command, cwd, source}`, `execve {program, argv, cwd,
+    source}`, `writeStdin`, `applyPatch {cwd, files}`, `networkAccess {host, port, protocol,
+    target}`, `mcpToolCall {server, toolName}`, `requestPermissions`. Decision: `approved` and
+    `denied` are Codex's own decisions; `timedOut`, `aborted` and anything else say nothing about
+    what Codex then did, so they stay `runtime.unclassified` with the body.
+  - `model/rerouted` carries `threadId`, `turnId`, `fromModel`, `toModel` and `reason` (one value
+    today, `highRiskCyberActivity`), all required.
+  - R8's recorded cwd: see R8.
+  - Request ids are `string | int64` in `RequestId`, so a string id is legal on the wire. Tervin
+    still answers one with an error carrying the id (R2); whether Codex sends one is unobserved.
+- **Not settled by a schema**: whether `thread/read` and `thread/fork` behave on a thread with no
+  turns as they do on one with history; what Codex does after an auto-review times out.
