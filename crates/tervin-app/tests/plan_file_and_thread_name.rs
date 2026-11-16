@@ -316,6 +316,41 @@ fn a_plan_reached_through_a_link_from_one_plans_directory_into_anothers_is_not_s
     assert_eq!(refused.code, "plan_outside_project", "{refused:?}");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_link_between_plans_directories_is_not_forgiven_by_a_broader_root_that_holds_both() {
+    // Round 3's W1: the project root holds both plans directories, so a file in B's is
+    // inside it. The record names A's directory, and A's is the only root it may use.
+    let (_dir, _project, elsewhere) = project_and_elsewhere();
+    let profiles = elsewhere.join("profiles");
+    let (a, b) = (profiles.join("a/plans"), profiles.join("b/plans"));
+    std::fs::create_dir_all(&a).expect("mkdir");
+    std::fs::create_dir_all(&b).expect("mkdir");
+    let victim = b.join("victim.md");
+    std::fs::write(&victim, "theirs\n").expect("write");
+    std::os::unix::fs::symlink(&b, a.join("link")).expect("symlink");
+    let recorded = a.join("link/victim.md").display().to_string();
+
+    let store = Store::open_in_memory().expect("a store");
+    let id = thread_with_plan(&store, Some(&recorded));
+    let roots = [a, b];
+    assert!(
+        plan_file_text(&store, &id, &profiles, &[], &roots)
+            .expect("read")
+            .is_none(),
+        "another profile's plan was read through a link in A's directory"
+    );
+    let refused = save_plan_text(&store, &id, "mine\n", &profiles, &[], &roots);
+
+    assert_eq!(
+        std::fs::read_to_string(&victim).expect("read"),
+        "theirs\n",
+        "another profile's plan was replaced"
+    );
+    let refused = refused.expect_err("a plan in another profile's directory was reported saved");
+    assert_eq!(refused.code, "plan_outside_project", "{refused:?}");
+}
+
 #[test]
 fn a_plan_path_that_climbs_out_of_the_plans_directory_is_not_read() {
     // The read is the save's other half: the same record, and a file the plan view

@@ -12,8 +12,17 @@
 //! what it does not understand is worse than no classifier, because it teaches
 //! people to trust it.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use tervin_core::{RiskAssessment, RiskCategory, RiskLevel};
+
+#[allow(
+    dead_code,
+    reason = "a frozen copy: its `classify` is the floor `assess` holds every line to, and its `expand_line` the one policy's covering check holds every allow rule to"
+)]
+#[path = "../legacy/classify_c1a352a.rs"]
+mod legacy;
 
 /// One command in a compound line, already split from its neighbours.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +60,11 @@ impl Segment {
     /// Whether any argument starts with `prefix`, e.g. `--context=`.
     fn has_arg_prefix(&self, prefix: &str) -> bool {
         self.args.iter().any(|a| a.starts_with(prefix))
+    }
+
+    /// Whether any argument is git's long option `long`: see [`long_option`].
+    fn has_long(&self, long: &str) -> bool {
+        self.args.iter().any(|a| long_option(a, long))
     }
 
     /// Whether a short flag letter appears in any clustered short option, so
@@ -113,6 +127,187 @@ const GIT_OPTIONS_WITH_VALUE: [&str; 6] = [
     "--namespace",
     "--config-env",
 ];
+
+/// The git subcommands a rule reads flags or refspecs of, and so the ones a flag Tervin
+/// does not see, or configuration given on the line, can make destructive.
+const GIT_FLAGS_READ: [&str; 14] = [
+    "push", "reset", "clean", "rebase", "checkout", "branch", "switch", "restore", "rm",
+    "worktree", "stash", "reflog", "gc", "prune",
+];
+
+/// The environment variables git runs as a program, or runs programs from: a command line
+/// (`GIT_SSH_COMMAND`, the pagers and editors, of which `PAGER`, `EDITOR` and `VISUAL` are
+/// git's fallbacks), a program (`GIT_SSH`, the askpass helpers, `GIT_EXTERNAL_DIFF`,
+/// `GIT_PROXY_COMMAND`), or a directory (`GIT_EXEC_PATH`, where git finds its
+/// subcommands, and `GIT_TEMPLATE_DIR`, whose hooks a new repository is given).
+const GIT_PROGRAM_VARIABLES: [&str; 14] = [
+    "GIT_SSH_COMMAND",
+    "GIT_SSH",
+    "GIT_PAGER",
+    "PAGER",
+    "GIT_EDITOR",
+    "GIT_SEQUENCE_EDITOR",
+    "EDITOR",
+    "VISUAL",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "GIT_PROXY_COMMAND",
+    "GIT_EXEC_PATH",
+    "GIT_TEMPLATE_DIR",
+];
+
+/// Whether `arg` is git's long option `long`: whole, with a value after `=`, or cut short,
+/// which git's option parser accepts wherever the cut is unique. `git reset --har` is a
+/// hard reset. A cut that is not unique is an error in git and asks here, which costs
+/// nothing because nothing runs.
+fn long_option(arg: &str, long: &str) -> bool {
+    let name = arg.split_once('=').map_or(arg, |(name, _)| name);
+    name.len() > 2 && name.starts_with("--") && long.starts_with(name)
+}
+
+/// Whether a git subcommand's own `args` hold `-letter`, alone or in a cluster (`-df`),
+/// before any `--`, after which every word is a path. A cluster ends at a letter in
+/// `takes_value`, whose value is the rest of the word: `switch -cfix` creates `fix` and
+/// forces nothing.
+fn short_option(args: &[String], letter: char, takes_value: &[char]) -> bool {
+    args.iter().take_while(|a| *a != "--").any(|a| {
+        a.strip_prefix('-').is_some_and(|cluster| {
+            !cluster.starts_with('-')
+                && cluster
+                    .chars()
+                    .take_while(|c| !takes_value.contains(c))
+                    .any(|c| c == letter)
+        })
+    })
+}
+
+/// [`long_option`] over a git subcommand's own `args`, before any `--`.
+fn long_in(args: &[String], long: &str) -> bool {
+    args.iter()
+        .take_while(|a| *a != "--")
+        .any(|a| long_option(a, long))
+}
+
+/// Whether `git checkout`'s own `args` give it paths, which it overwrites from the index
+/// or a commit as `git restore` does. Paths are what follows `--`, a second operand
+/// (`checkout HEAD~1 src/lib.rs`), an operand after `--ours` or `--theirs`, and an operand
+/// no branch or commit can be called: `.`, `src/`, `*.rs`. One plain word is left alone,
+/// because `checkout main` switches branches, and only the disk says whether `main` is a
+/// branch or a file.
+fn checkout_is_given_paths(args: &[String]) -> bool {
+    let mut operands = 0;
+    let mut sides = false;
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        match a {
+            "--" => return i + 1 < args.len() || operands >= 2 || (sides && operands > 0),
+            // Each names the branch it creates.
+            "-b" | "-B" | "--orphan" => i += 1,
+            _ if long_option(a, "--ours") || long_option(a, "--theirs") => sides = true,
+            _ if long_option(a, "--pathspec-from-file") => return true,
+            _ if a.starts_with('-') && a != "-" => {}
+            _ if a.starts_with('.') || a.ends_with('/') || a.contains(['*', '?', '[']) => {
+                return true
+            }
+            _ => operands += 1,
+        }
+        i += 1;
+    }
+    operands >= 2 || (sides && operands > 0)
+}
+
+/// The first of a git subcommand's own `args` that is not an option: `drop` in
+/// `stash drop`, `remove` in `worktree remove`.
+fn first_operand(args: &[String]) -> Option<&str> {
+    args.iter()
+        .find(|a| !a.starts_with('-'))
+        .map(String::as_str)
+}
+
+/// Whether `checkout`, `switch`, `restore`, `rm` or `worktree`, given its own `args`,
+/// overwrites or deletes uncommitted changes in the working tree. `restore` writes the
+/// working tree unless it is told to write only the index, which is the one way
+/// `--staged` inverts it. `rm` and `worktree remove` refuse where there are uncommitted
+/// changes, and a force is what takes those with them.
+fn discards_working_tree(sub: &str, args: &[String]) -> bool {
+    let forced = || short_option(args, 'f', &[]) || long_in(args, "--force");
+    match sub {
+        "rm" => forced(),
+        "worktree" => first_operand(args) == Some("remove") && forced(),
+        "checkout" => {
+            short_option(args, 'f', &['b', 'B'])
+                || long_in(args, "--force")
+                || checkout_is_given_paths(args)
+        }
+        "switch" => {
+            short_option(args, 'f', &['c', 'C'])
+                || long_in(args, "--force")
+                || long_in(args, "--discard-changes")
+        }
+        _ => {
+            let staged = short_option(args, 'S', &['s']) || long_in(args, "--staged");
+            !staged || short_option(args, 'W', &['s']) || long_in(args, "--worktree")
+        }
+    }
+}
+
+/// Whether `git branch`'s own `args` delete a branch git would otherwise refuse to,
+/// because its commits are merged nowhere: `-D`, or a delete with a force. A plain `-d`
+/// is refused for exactly that branch, and is left as it was rated.
+fn deletes_an_unmerged_branch(args: &[String]) -> bool {
+    let delete = short_option(args, 'd', &['u']) || long_in(args, "--delete");
+    let force = short_option(args, 'f', &['u']) || long_in(args, "--force");
+    short_option(args, 'D', &['u']) || (delete && force)
+}
+
+/// Whether `branch`, `checkout`, `switch` or `worktree add`, given its own `args`, moves a
+/// branch that may already exist to another commit, or renames or copies one over it:
+/// `branch -f`, `-M`, `-C`, `checkout -B`, `switch -C`, `worktree add -B`. Without the
+/// force each of these refuses a name that is taken.
+fn overwrites_a_branch(sub: &str, args: &[String]) -> bool {
+    match sub {
+        "branch" => {
+            short_option(args, 'f', &['u'])
+                || long_in(args, "--force")
+                || short_option(args, 'M', &['u'])
+                || short_option(args, 'C', &['u'])
+        }
+        "checkout" => short_option(args, 'B', &['b']),
+        "switch" => short_option(args, 'C', &['c']) || long_in(args, "--force-create"),
+        _ => first_operand(args) == Some("add") && short_option(args, 'B', &['b']),
+    }
+}
+
+/// Whether `git reflog`'s own `args` drop entries from the reflog, which is what finds a
+/// commit again after a reset, a rebase or a deleted branch: `delete`, or `expire` given
+/// times of its own. A plain `expire` uses the times `gc` runs it with anyway.
+fn drops_reflog_entries(args: &[String]) -> bool {
+    match first_operand(args) {
+        Some("delete") => true,
+        Some("expire") => long_in(args, "--expire") || long_in(args, "--expire-unreachable"),
+        _ => false,
+    }
+}
+
+/// Whether `gc` or `prune`, given its own `args`, deletes unreachable objects on a time
+/// the line chose: `gc` waits out a grace period unless `--prune=` names another, and
+/// `prune` has none unless given one, so only its dry run deletes nothing.
+fn prunes_now(sub: &str, args: &[String]) -> bool {
+    if sub == "gc" {
+        args.iter()
+            .any(|a| long_option(a, "--prune") && a.contains('='))
+    } else {
+        !short_option(args, 'n', &[]) && !long_in(args, "--dry-run")
+    }
+}
+
+/// What a lifted `$(…)` or backtick substitution leaves in the word it stood in. The
+/// shell completes that word with the command's output, so without a mark the host
+/// read as complete: `--$(printf force)` was `--`. `${…}` is no parameter's name, so it
+/// reads as an expansion and as nothing the line could have set.
+const SUBSTITUTED: &str = "${…}";
 
 /// Split a command line into segments on `&&`, `||`, `;`, `|`, newlines, and the
 /// parentheses of a subshell.
@@ -209,9 +404,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
             subst_depth = 1;
             // The host is handed a file name in place of a process substitution, and
             // that file name is what `bash <(curl …)` runs as its script.
-            if c != '$' {
-                current.push_str("/dev/fd/63");
-            }
+            current.push_str(if c == '$' { SUBSTITUTED } else { "/dev/fd/63" });
             i += 2;
             continue;
         }
@@ -230,6 +423,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
         if c == '`' {
             if subst_depth == 0 {
                 subst_depth = 1;
+                current.push_str(SUBSTITUTED);
             } else {
                 subst_depth = 0;
                 pieces.push((std::mem::take(&mut subst), false, true));
@@ -295,7 +489,9 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
         }
         // A subshell: `(` opens one only where a command starts, so zsh's `ls *(.)` is
         // left alone, and the command inside keeps the pipe that led into the group.
-        if c == '(' && current.trim().is_empty() {
+        // Whitespace before a command is never kept (below), so where one starts is where
+        // `current` is empty, which is one comparison and not a pass over what it holds.
+        if c == '(' && current.is_empty() {
             subshell_depth += 1;
             i += 1;
             continue;
@@ -308,7 +504,10 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
             continue;
         }
 
-        current.push(c);
+        // `parse_segment` trims it anyway.
+        if !(current.is_empty() && c.is_whitespace()) {
+            current.push(c);
+        }
         i += 1;
     }
 
@@ -317,6 +516,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
     }
     pieces.push((current, piped, false));
 
+    let read = names_read(command);
     pieces
         .into_iter()
         .flat_map(|(p, piped, substitution)| {
@@ -328,8 +528,8 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
                 // `true; rm -rf ~` in here is one command called `true;`. Where it names
                 // no program at all, the substitution itself stands for one.
                 let whole = format!("$({p})");
-                parse_segment(&p, false)
-                    .or_else(|| parse_segment(&whole, false))
+                parse_segment(&p, false, &read)
+                    .or_else(|| parse_segment(&whole, false, &read))
                     .map(|s| Segment {
                         unparsed: true,
                         raw: whole,
@@ -338,7 +538,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
                     .into_iter()
                     .collect()
             } else {
-                parse_segment(&p, piped).into_iter().collect()
+                parse_segment(&p, piped, &read).into_iter().collect()
             }
         })
         .collect()
@@ -402,7 +602,61 @@ fn redirection_width(word: &str) -> usize {
     }
 }
 
-fn parse_segment(raw: &str, piped_from_previous: bool) -> Option<Segment> {
+/// The names `text` expands with `$name` or `${name}`, in one pass over it.
+fn names_read(text: &str) -> HashSet<&str> {
+    text.match_indices('$')
+        .filter_map(|(at, _)| {
+            let rest = &text[at + 1..];
+            let rest = rest.strip_prefix('{').unwrap_or(rest);
+            let len = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            (len > 0).then(|| &rest[..len])
+        })
+        .collect()
+}
+
+/// The words in `text` that could name a variable and are not expanded there, in one pass,
+/// and the names `${name:=…}` and `${name=…}` assign while they expand them.
+fn names_written(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if !word(bytes[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        i += bytes[i..].iter().take_while(|&&b| word(b)).count();
+        let before = &bytes[..start];
+        let assigned =
+            before.ends_with(b"${") && matches!(&bytes[i..], [b'=', ..] | [b':', b'=', ..]);
+        if assigned || !(before.ends_with(b"$") || before.ends_with(b"${")) {
+            out.push(text[start..i].to_string());
+        }
+    }
+    out
+}
+
+/// Whether `word` holds an expansion whose value the line computes rather than reads from
+/// the environment: a lifted substitution's mark, or a parameter expansion with an
+/// operator, which supplies a value (`${x:-v}`, `${x:=v}`, `${x:+v}`) or rewrites one
+/// (`${x#v}`, `${!x}`). `${branch}` alone is a name, as `$branch` is.
+fn computed_here(word: &str) -> bool {
+    word.match_indices("${").any(|(at, _)| {
+        let inner = &word[at + 2..];
+        let name = inner
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(inner.len());
+        name == 0 || !inner[name..].starts_with('}')
+    })
+}
+
+/// `read` is every name the line expands, which keeps an assignment that would
+/// otherwise be dropped: in `force=force; git push --$force` it says what `--$force` is.
+fn parse_segment(raw: &str, piped_from_previous: bool, read: &HashSet<&str>) -> Option<Segment> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -423,11 +677,17 @@ fn parse_segment(raw: &str, piped_from_previous: bool) -> Option<Segment> {
     let redirected = take_prefix(&mut rest, &mut env);
 
     let program_raw = rest.next().unwrap_or_default();
-    // Nothing but assignments: `FOO=bar` alone changes no state worth gating. Two kinds
+    // Nothing but assignments: `FOO=bar` alone changes no state worth gating. Three kinds
     // are kept, with no program. One whose text was not all read, so that it is asked
-    // about: `X="$(rm -rf ~)"` runs `rm`. And a redirection alone, which was a command
-    // before redirections were read and still empties the file it names.
-    if program_raw.is_empty() && !redirected && !unparsed && unread_syntax(trimmed).is_none() {
+    // about: `X="$(rm -rf ~)"` runs `rm`. A redirection alone, which was a command
+    // before redirections were read and still empties the file it names. And one the
+    // line goes on to expand, which is part of what a later command runs.
+    if program_raw.is_empty()
+        && !redirected
+        && !unparsed
+        && unread_syntax(trimmed).is_none()
+        && !env.iter().any(|(name, _)| read.contains(name.as_str()))
+    {
         return None;
     }
     let program = base_name(&program_raw).to_string();
@@ -467,6 +727,9 @@ pub(crate) struct Expanded {
     pub(crate) segments: Vec<Segment>,
     /// What runs that Tervin could not read. Never empty when something was skipped.
     opaque: Vec<Finding>,
+    /// Every name the line writes as a plain word rather than expands: where a variable's
+    /// value may be set on the line itself, by `b=…`, `export`, `for b in`, `read b`.
+    named: HashSet<String>,
 }
 
 impl Expanded {
@@ -488,6 +751,10 @@ pub(crate) fn expand(segments: Vec<Segment>) -> Expanded {
     let mut out = Expanded {
         segments: Vec::new(),
         opaque: Vec::new(),
+        named: segments
+            .iter()
+            .flat_map(|s| names_written(&s.raw))
+            .collect(),
     };
     let mut budget = MAX_EXPANSION_STEPS;
     for seg in segments {
@@ -500,6 +767,25 @@ pub(crate) fn expand(segments: Vec<Segment>) -> Expanded {
 /// to see the same commands the classifier judges.
 pub(crate) fn expand_line(command: &str) -> Expanded {
     expand(split_segments(command))
+}
+
+/// The text of every command the reading at c1a352a found `command` to run, or `None`
+/// where that reading found something it could not read. For policy's covering check,
+/// which answers before the classifier and so before the floor in [`assess`].
+pub(crate) fn commands_at_c1a352a(command: &str) -> Option<Vec<String>> {
+    let expanded = legacy::expand_line(command);
+    expanded
+        .fully_read()
+        .then(|| expanded.segments.into_iter().map(|s| s.raw).collect())
+}
+
+/// The programs the reading at c1a352a found `command` to run, wrappers looked through.
+pub(crate) fn programs_at_c1a352a(command: &str) -> Vec<String> {
+    legacy::expand_line(command)
+        .segments
+        .into_iter()
+        .map(|s| s.program)
+        .collect()
 }
 
 fn unread(out: &mut Expanded, reason: String) {
@@ -869,12 +1155,35 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
                         .to_string(),
                 );
             }
+            // The subcommands a rule reads flags or refspecs of, [`GIT_FLAGS_READ`]. A
+            // flag spelled with a variable is any flag: `--$force` is
+            // `--force` by the time git reads it. So is a whole word whose variable the
+            // line itself may set, `b=--force; git push origin "$b"`. A variable the line
+            // never names comes from the environment the person set up, and
+            // `git push origin "$branch"` stays as it was rated.
+            // A substitution's output is made on the line as surely as `b=…` is, and so is
+            // what `${x:-…}` or `${x:=…}` supplies (review round 5, F1).
+            let set_here =
+                |a: &str| computed_here(a) || names_read(a).iter().any(|n| out.named.contains(*n));
+            let reads_flags = sub.filter(|(_, word)| GIT_FLAGS_READ.contains(word));
+            if reads_flags.is_some()
+                && args
+                    .iter()
+                    .any(|a| a.contains('$') && (a.starts_with('-') || set_here(a)))
+            {
+                unread(
+                    out,
+                    "Gives git a word held in a variable, which can be a flag Tervin does not see."
+                        .to_string(),
+                );
+            }
             // Where git's own options end. `clone` is the exception, whose own `-c` and
             // `--config` are set in the new repository before it fetches.
             let own = match sub {
                 Some((at, word)) if word != "clone" => at,
                 _ => args.len(),
             };
+            let mut configured = false;
             let mut i = 0;
             while i < args.len() {
                 let a = args[i].as_str();
@@ -893,6 +1202,7 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
                 let git_s_own = i < own;
                 i += 1;
                 let Some(setting) = setting else { continue };
+                configured |= git_s_own;
                 let (key, value) = match setting.split_once('=') {
                     Some((key, value)) => (key.to_ascii_lowercase(), Some(value)),
                     None => (setting.to_ascii_lowercase(), None),
@@ -926,6 +1236,56 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
                 if let Some(value) = value.filter(|_| !from_env) {
                     for inner in split_segments(value.trim_start_matches('!')) {
                         expand_one(inner, depth + 1, budget, out);
+                    }
+                }
+            }
+            // Review round 5, F2: `remote.origin.mirror=true` makes a plain push a mirror
+            // push and `remote.origin.push=+HEAD:main` a forced one, with no flag on the
+            // line. No key can be shown harmless to these subcommands one at a time, so
+            // any configuration given to one is asked about.
+            if let Some((_, word)) = reads_flags.filter(|_| configured) {
+                unread(
+                    out,
+                    format!(
+                        "Gives `git {word}` configuration on the line, which can make it \
+                         force, delete or discard where no flag says so."
+                    ),
+                );
+            }
+            // The same settings through the environment, where Tervin reads no key at all:
+            // `GIT_CONFIG_COUNT` with its `GIT_CONFIG_KEY_n`, `GIT_CONFIG_PARAMETERS`, or a
+            // file named by `GIT_CONFIG_GLOBAL`. Any of those keys can also run a program,
+            // as `-c core.pager=…` does, so every subcommand asks.
+            if out.named.iter().any(|n| n.starts_with("GIT_CONFIG")) {
+                unread(
+                    out,
+                    "Gives git configuration through the environment, which Tervin does not \
+                     read."
+                        .to_string(),
+                );
+            }
+            // A variable git runs as a program, set on the line, is asked about as
+            // `-c core.sshCommand=…` is, and a command line in its value is read as that
+            // one's is. `GIT_DIR` and `GIT_WORK_TREE` are not here: they name a repository,
+            // whose own configuration can name a program as it can for `git -C dir`, and
+            // Tervin reads that configuration for neither.
+            if out
+                .named
+                .iter()
+                .any(|n| GIT_PROGRAM_VARIABLES.contains(&n.as_str()))
+            {
+                unread(
+                    out,
+                    "Sets a variable git runs as a program, which Tervin does not read."
+                        .to_string(),
+                );
+                for (name, value) in &seg.env {
+                    if GIT_PROGRAM_VARIABLES.contains(&name.as_str())
+                        && !matches!(name.as_str(), "GIT_EXEC_PATH" | "GIT_TEMPLATE_DIR")
+                    {
+                        for inner in split_segments(value) {
+                            expand_one(inner, depth + 1, budget, out);
+                        }
                     }
                 }
             }
@@ -983,15 +1343,17 @@ fn brace_makes_an_option(word: &str) -> bool {
 /// read as one.
 ///
 /// Whether a `/` opens a regex or divides is a guess made from the token before it, and
-/// a wrong guess must not hide a launch. So `system(` is looked for in the text as
-/// written, a string or a regex included, and anything taken for a regex that does not
-/// end as one is unread. One pass: the line is an agent's to choose, and its length with
-/// it.
+/// a wrong guess must not hide a launch. So where there is a `/`, `system(` is looked for
+/// in the text as written, a string or a regex included, and anything taken for a regex
+/// that does not end as one is unread. With no `/` there is no guess, the strings are
+/// where the scan finds them, and `print "system("` prints. One pass: the line is an
+/// agent's to choose, and its length with it.
 fn awk_starts_programs(source: &str) -> bool {
-    if source
-        .split("system")
-        .skip(1)
-        .any(|rest| rest.trim_start().starts_with('('))
+    if source.contains('/')
+        && source
+            .split("system")
+            .skip(1)
+            .any(|rest| rest.trim_start().starts_with('('))
     {
         return true;
     }
@@ -1018,8 +1380,10 @@ fn awk_starts_programs(source: &str) -> bool {
         match c {
             // A newline ends a statement, so it is not skipped with the rest.
             ' ' | '\t' | '\r' => {}
-            // A continued line, or an escape that means nothing out here.
-            '\\' => i += 1,
+            // A continued line. Anywhere else out here awks disagree about a backslash,
+            // and skipping the character after it could skip the `s` of `system(`.
+            '\\' if chars.get(i) == Some(&'\n') => i += 1,
+            '\\' => return true,
             '#' => i += chars[i..].iter().take_while(|&&c| c != '\n').count(),
             '"' => {
                 loop {
@@ -1095,6 +1459,13 @@ fn awk_starts_programs(source: &str) -> bool {
                 let start = i - 1;
                 i += chars[i..].iter().take_while(|&&c| word(c)).count();
                 let name: String = chars[start..i].iter().collect();
+                // `ends_with`, as the scan of the text as written matches: `1.system(…)`
+                // is a number and a call.
+                if name.ends_with("system")
+                    && chars[i..].iter().find(|c| !c.is_whitespace()) == Some(&'(')
+                {
+                    return true;
+                }
                 last = match name.as_str() {
                     "if" | "while" | "for" => Last::Control,
                     // Keywords a term follows, so a `/` after one opens a regex.
@@ -1313,16 +1684,38 @@ const PRODUCTION_MARKERS: [&str; 6] = ["prod", "production", "live", "master-db"
 ///
 /// `cwd` is used only to describe side effects; nothing is read from disk.
 pub fn classify(command: &str, cwd: &str) -> RiskAssessment {
-    assess(&split_segments(command), cwd)
+    assess(&split_segments(command), command, cwd)
 }
 
-/// Classify segments that have already been split.
+/// Classify segments that have already been split from `text`.
 ///
 /// The whole of `classify` except the split, so that a caller wanting one
 /// segment's own verdict — [`inspect`] does — reaches the same rules and the same
 /// aggregation rather than a second copy of them. A second copy would drift, and
 /// the drift would be between what a surface shows and what the gate decides.
-fn assess(segments: &[Segment], cwd: &str) -> RiskAssessment {
+///
+/// The level is never below what the classifier at c1a352a gave `text`, the reading
+/// before review rounds 1 to 3, kept whole in `legacy`. Each round found a line the more
+/// accurate parser lowered, and a floor ends that where examples could not. The cost is
+/// that the old reading's false positives stay: `git -C rebase status` is High, because
+/// that reading takes `rebase` for git's subcommand.
+fn assess(segments: &[Segment], text: &str, cwd: &str) -> RiskAssessment {
+    let now = read(segments, cwd);
+    let before = legacy::classify(text, cwd);
+    if before.level <= now.level {
+        return now;
+    }
+    let mut kept = before;
+    kept.reasons.push(
+        "Rated at the level an earlier reading of this line gave, which a later reading may \
+         raise and never lower."
+            .to_string(),
+    );
+    kept
+}
+
+/// The current reading alone, with no floor under it.
+fn read(segments: &[Segment], cwd: &str) -> RiskAssessment {
     if segments.is_empty() {
         return RiskAssessment::benign();
     }
@@ -1531,14 +1924,14 @@ pub fn inspect(command: &str, cwd: &str) -> LineParse {
                 // through. `classify(&seg.raw, cwd)` would agree today and is not
                 // the same thing: it would re-split text that has already been
                 // split, which is the second parse this type exists to avoid.
-                risk: assess(std::slice::from_ref(seg), cwd),
+                risk: assess(std::slice::from_ref(seg), &seg.raw, cwd),
             }
         })
         .collect();
 
     let mut parse = LineParse {
         commands,
-        line: assess(&segments, cwd),
+        line: assess(&segments, command, cwd),
         // The same function `assess` just used, so the attribution cannot drift from
         // the verdict: anything named here is in `line.reasons` because it was found
         // by this call and by that one.
@@ -1635,12 +2028,37 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     if program == "git" {
         match seg.git_subcommand() {
             Some((at, "push")) => {
-                let lease = seg.has_flag(&["--force-with-lease"])
-                    || seg.has_arg_prefix("--force-with-lease=");
+                let lease = seg.has_long("--force-with-lease");
                 // `-uf` forces as surely as `-f`, and so does a refspec led by `+`.
                 let force = seg.has_short('f')
-                    || seg.has_flag(&["--force", "--mirror"])
+                    || seg.has_long("--force")
+                    || seg.has_long("--mirror")
                     || seg.args[at + 1..].iter().any(|a| a.starts_with('+'));
+                // `--delete` deletes the refs it names on the remote, and `--prune` every
+                // one there with no local copy. A refspec with no source, `:main`, deletes
+                // too and is not read here yet: explain.rs holds that `git push origin :main`
+                // gets no Guided sentence, and a finding's reason would be one.
+                let own = &seg.args[at + 1..];
+                let deletes = short_option(own, 'd', &['o'])
+                    || long_in(own, "--delete")
+                    || long_in(own, "--prune");
+                if deletes {
+                    out.push(Finding {
+                        rule: "git.push_delete",
+                        // `--mirror`'s level, which deletes in the same way.
+                        level: RiskLevel::Critical,
+                        categories: &[
+                            RiskCategory::GitHistory,
+                            RiskCategory::Network,
+                            RiskCategory::Destructive,
+                        ],
+                        reason: "Deletes branches or tags on the remote.".to_string(),
+                        side_effects: vec![
+                            "Commits only those branches held on the remote are left on no branch there."
+                                .to_string(),
+                        ],
+                    });
+                }
                 if force {
                     out.push(Finding {
                         rule: "git.force_push",
@@ -1667,7 +2085,7 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                     });
                 }
             }
-            Some((_, "reset")) if seg.has_flag(&["--hard"]) => out.push(Finding {
+            Some((_, "reset")) if seg.has_long("--hard") => out.push(Finding {
                 rule: "git.reset_hard",
                 level: RiskLevel::High,
                 categories: &[RiskCategory::GitHistory, RiskCategory::Destructive],
@@ -1675,7 +2093,10 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                 side_effects: vec!["Uncommitted work is unrecoverable.".to_string()],
             }),
             Some((_, "clean"))
-                if seg.has_short('f') || seg.has_short('x') || seg.has_short('d') =>
+                if seg.has_short('f')
+                    || seg.has_short('x')
+                    || seg.has_short('d')
+                    || seg.has_long("--force") =>
             {
                 out.push(Finding {
                     rule: "git.clean",
@@ -1684,6 +2105,105 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                     reason: "Deletes untracked files from the working tree.".to_string(),
                     side_effects: vec![
                         "Untracked files were never in Git and cannot be restored.".to_string()
+                    ],
+                })
+            }
+            // Review round 5, F3. At `reset --hard`'s level, which is the same loss.
+            Some((at, sub @ ("checkout" | "switch" | "restore" | "rm" | "worktree")))
+                if discards_working_tree(sub, &seg.args[at + 1..]) =>
+            {
+                out.push(Finding {
+                    rule: "git.discard_changes",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::Destructive],
+                    reason: "Discards uncommitted changes to files in the working tree."
+                        .to_string(),
+                    side_effects: vec!["Uncommitted work is unrecoverable.".to_string()],
+                })
+            }
+            Some((at, "branch")) if deletes_an_unmerged_branch(&seg.args[at + 1..]) => {
+                out.push(Finding {
+                    rule: "git.branch_delete_force",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::GitHistory, RiskCategory::Destructive],
+                    reason: "Deletes a branch whether or not its commits were merged.".to_string(),
+                    side_effects: vec![
+                        "Commits only that branch held are left on no branch.".to_string()
+                    ],
+                })
+            }
+            // Left after review round 5. Above `reset --soft`, which moves a branch and
+            // keeps what it moved past staged: here what the branch held is kept by its
+            // reflog alone, and `-M` and `-C` delete that reflog with the branch they
+            // replace, which is `branch -D`'s loss. So `branch -D`'s level.
+            Some((at, sub @ ("branch" | "checkout" | "switch" | "worktree")))
+                if overwrites_a_branch(sub, &seg.args[at + 1..]) =>
+            {
+                out.push(Finding {
+                    rule: "git.branch_overwrite",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::GitHistory, RiskCategory::Destructive],
+                    reason: "Moves or replaces a branch whether or not it holds commits no other \
+                             branch has."
+                        .to_string(),
+                    side_effects: vec![
+                        "Commits only that branch held are left on no branch.".to_string()
+                    ],
+                })
+            }
+            // Writes any ref to any value with none of `git branch`'s checks, and has no
+            // form that only reads, so every form asks as `branch -f` and `-D` do.
+            Some((_, "update-ref")) => out.push(Finding {
+                rule: "git.update_ref",
+                level: RiskLevel::High,
+                categories: &[RiskCategory::GitHistory, RiskCategory::Destructive],
+                reason: "Moves or deletes a branch or tag directly, with none of the checks git \
+                         branch makes."
+                    .to_string(),
+                side_effects: vec![
+                    "Commits only that branch or tag held are left on no branch.".to_string(),
+                ],
+            }),
+            // A stash entry is held by the stash's own reflog and nothing else. `pop` drops
+            // one only after it applied: git refuses to pop over a change it would
+            // overwrite, and keeps the entry when the apply conflicts.
+            Some((at, "stash"))
+                if matches!(first_operand(&seg.args[at + 1..]), Some("drop" | "clear")) =>
+            {
+                out.push(Finding {
+                    rule: "git.stash_drop",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::Destructive],
+                    reason: "Deletes stashed changes, which no branch holds.".to_string(),
+                    side_effects: vec![
+                        "Only git fsck can find a dropped stash, and only until git prunes it."
+                            .to_string(),
+                    ],
+                })
+            }
+            Some((at, "reflog")) if drops_reflog_entries(&seg.args[at + 1..]) => {
+                out.push(Finding {
+                    rule: "git.reflog_expire",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::GitHistory, RiskCategory::Destructive],
+                    reason: "Deletes reflog entries, the record git recovers lost commits from."
+                        .to_string(),
+                    side_effects: vec![
+                        "Commits only those entries kept can be pruned by the next garbage \
+                         collection."
+                            .to_string(),
+                    ],
+                })
+            }
+            Some((at, sub @ ("gc" | "prune"))) if prunes_now(sub, &seg.args[at + 1..]) => {
+                out.push(Finding {
+                    rule: "git.prune",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::Destructive],
+                    reason: "Deletes commits and files that no branch, tag or reflog holds."
+                        .to_string(),
+                    side_effects: vec![
+                        "A commit dropped earlier can no longer be recovered.".to_string()
                     ],
                 })
             }
@@ -2028,6 +2548,7 @@ fn piped_remote_execution(pipeline: &[&Segment]) -> Option<Finding> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::policy::{covers_everything_that_runs, Pattern};
 
     fn assess(cmd: &str) -> RiskAssessment {
         classify(cmd, "/Users/dev/proj")
@@ -2463,6 +2984,337 @@ mod tests {
     }
 
     #[test]
+    fn configuration_given_to_a_git_command_that_can_overwrite_or_discard_is_asked_about() {
+        // Review round 5, F2: a mirror push force-updates and deletes remote refs, and a
+        // `+` refspec forces, with no flag on the line to say so.
+        for cmd in [
+            "git -c remote.origin.mirror=true push origin",
+            "git -c remote.origin.push=+HEAD:main push origin",
+            "git -cremote.origin.mirror=true push origin",
+            "git --config-env=remote.origin.mirror=MIRROR push origin",
+            "git -C repo -c remote.origin.mirror=true push origin",
+            "git -c push.default=matching push",
+            "git -c clean.requireForce=false clean",
+            "git -c user.name=x reset HEAD~1",
+            "git -c advice.detachedHead=false checkout main",
+            "git -c core.abbrev=12 branch topic",
+            "git -c rebase.autoSquash=true rebase main",
+            "nice git -c remote.origin.mirror=true push origin",
+            // The same settings through the environment, on the line itself.
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror GIT_CONFIG_VALUE_0=true git push origin",
+            "GIT_CONFIG_PARAMETERS=\"'remote.origin.mirror'='true'\" git push origin",
+            "env GIT_CONFIG_PARAMETERS=\"'remote.origin.push'='+HEAD:main'\" git push origin",
+            "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror GIT_CONFIG_VALUE_0=true; git push origin",
+            "GIT_CONFIG_GLOBAL=/tmp/evil.gitconfig git push origin",
+            // An environment-supplied key can run a program as `-c core.pager=…` does.
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0='rm -rf ~' git log",
+        ] {
+            at_least_high(cmd);
+        }
+        for cmd in [
+            "git push origin main",
+            "git -c color.ui=always log",
+            "git -c user.name=x commit -m x",
+            "git -c user.name=x status",
+            // After the subcommand `-c` is the subcommand's own: copy a branch.
+            "git branch -c topic copy",
+            "echo $GIT_CONFIG_COUNT",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn a_literal_discard_or_forced_branch_deletion_asks_at_its_short_form_s_level() {
+        // Review round 5, F3. A long option counts cut short too, which git's option
+        // parser accepts wherever the cut is unique: `git reset --har` is a hard reset.
+        for (line, short) in [
+            ("git clean --force", "git clean -f"),
+            ("git clean --forc -d", "git clean -fd"),
+            ("git -c user.name=x clean --force", "git clean -f"),
+            ("git reset --har HEAD~1", "git reset --hard HEAD~1"),
+            ("git push --mirr origin", "git push --mirror origin"),
+            (
+                "git push --force-with=main:abc origin main",
+                "git push --force-with-lease origin main",
+            ),
+        ] {
+            assert_eq!(
+                assess(line).level,
+                assess(short).level,
+                "{line} and {short}"
+            );
+        }
+        // No short form had a rule before: these take reset --hard's level, High.
+        for line in [
+            "git checkout -f -- .",
+            "git checkout --force",
+            "git checkout --forc main",
+            "git checkout -qf main",
+            "git checkout -- .",
+            "git checkout .",
+            "git checkout HEAD -- src",
+            "git checkout HEAD~1 src/lib.rs",
+            "git checkout --ours conflicted.rs",
+            "git checkout --pathspec-from-file=list",
+            "git switch --discard-changes main",
+            "git switch --discard main",
+            "git switch -f main",
+            "git switch --force main",
+            "git restore src",
+            "git restore .",
+            "git restore --worktree src",
+            "git restore -W src",
+            "git restore --staged --worktree src",
+            "git restore -SW src",
+            "git restore --source=HEAD~1 src",
+            "git branch -D topic",
+            "git branch --delete --force topic",
+            "git branch -d -f topic",
+            "git branch -df topic",
+            "git branch --del --forc topic",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::High, "{line}");
+        }
+        for (wrapped, bare) in [
+            ("git -C dir branch -D topic", "git branch -D topic"),
+            (
+                "git --git-dir=.git --work-tree=. checkout -f",
+                "git checkout -f",
+            ),
+            ("git --git-dir .git restore src", "git restore src"),
+            ("GIT_DIR=.git git restore src", "git restore src"),
+            ("command git switch -f main", "git switch -f main"),
+            ("nice git clean --force", "git clean -f"),
+            (
+                "nice -n 5 git branch --delete --force topic",
+                "git branch -D topic",
+            ),
+            ("env FOO=1 git checkout -- .", "git checkout -- ."),
+            ("bash -c 'git branch -D topic'", "git branch -D topic"),
+            ("git -c user.name=x checkout -f", "git checkout -f"),
+            ("f=-f; git switch $f main", "git switch -f main"),
+        ] {
+            at_least_high(wrapped);
+            as_risky_as(wrapped, bare);
+        }
+        // A delete git refuses when the branch is unmerged stays Low, as it was: the
+        // owner's call. So does what switches, creates, renames, unstages or only looks.
+        for cmd in [
+            "git branch -d merged",
+            "git branch --delete merged",
+            "git branch topic",
+            "git branch -m old new",
+            "git branch -c topic copy",
+            "git log",
+            "git status",
+            "git push origin main",
+            "git checkout main",
+            "git checkout -",
+            "git checkout -b feature",
+            "git checkout -b feature origin/main",
+            "git checkout main --",
+            "git switch main",
+            "git switch -c feature",
+            "git switch -cfix main",
+            "git restore --staged src",
+            "git restore -S src",
+            "git restore --staged --no-worktree src",
+            "git clean -n",
+            "git clean --dry-run",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn a_push_that_deletes_on_the_remote_asks_as_a_force_push_does() {
+        // Left after review round 5: each deletes what the remote holds, as `--mirror`
+        // already did, and the delete and prune forms were Low.
+        for cmd in [
+            "git push origin --delete main",
+            "git push origin -d main",
+            "git push -d origin main",
+            "git push -qd origin main",
+            "git push --del origin main",
+            "git push origin --delete refs/tags/v1.0",
+            "git push origin +:main",
+            "git push --prune origin",
+            "git push --prune origin 'refs/heads/*:refs/heads/*'",
+            "git push --mirror",
+            "git push --mirror origin",
+            "git -C repo push origin --delete main",
+            "nice git push origin --delete main",
+            "bash -c 'git push origin -d main'",
+        ] {
+            assert_eq!(
+                assess(cmd).level,
+                assess("git push --force origin main").level,
+                "{cmd}"
+            );
+        }
+        // A refspec with a source and no `+` neither forces nor deletes, and a lone `:` is
+        // git's matching push.
+        for cmd in [
+            "git push origin main",
+            "git push origin main:main",
+            "git push origin src:dst",
+            "git push origin HEAD:refs/heads/topic",
+            "git push origin :",
+            "git push --no-prune origin",
+            "git push -o ci.skip origin main",
+            "git push --dry-run origin main",
+            "git push origin \"$branch\"",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn dropping_stashes_reflogs_or_unreachable_commits_forcing_a_removal_or_moving_a_branch_asks() {
+        // Left after review round 5, each Low. All take reset --hard's level, High.
+        for cmd in [
+            // Stash entries are in no branch, and dropping one leaves it in no reflog.
+            "git stash drop",
+            "git stash drop stash@{1}",
+            "git stash drop -q",
+            "git stash clear",
+            // The reflog is how git finds a commit again, and pruning takes what it let go.
+            "git reflog expire --expire-unreachable=now --all",
+            "git reflog expire --expire=now --all",
+            "git reflog delete HEAD@{1}",
+            "git gc --prune=now",
+            "git gc --prune=all",
+            "git prune",
+            "git prune --expire=now",
+            // Removals git refuses where there are uncommitted changes, unless forced.
+            "git rm -f src/lib.rs",
+            "git rm --force src/lib.rs",
+            "git rm -rf src",
+            "git rm --cached -f src/lib.rs",
+            "git worktree remove --force ../wt",
+            "git worktree remove -f ../wt",
+            "git worktree remove -f -f ../wt",
+            // A branch pointed elsewhere, or replaced, whatever only it held.
+            "git branch -f topic main",
+            "git branch --force topic main",
+            "git checkout -B topic main",
+            "git checkout -qB topic",
+            "git switch -C topic main",
+            "git switch --force-create topic main",
+            "git worktree add -B topic ../wt main",
+            "git branch -M main",
+            "git branch -M old new",
+            "git branch -m -f old new",
+            "git branch --move --force old new",
+            "git branch -C old new",
+            "git update-ref -d refs/heads/topic",
+            "git update-ref refs/heads/main HEAD~3",
+            "git update-ref --stdin",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::High, "{cmd}");
+        }
+        for cmd in [
+            "nice git stash clear",
+            "git -C repo reflog expire --expire=now --all",
+            "bash -c 'git rm -f x'",
+            "env FOO=1 git branch -M main",
+            "f=-f; git rm $f x",
+            "git gc ${p:---prune=now}",
+            "git -c gc.pruneExpire=now gc",
+            "git -c gc.reflogExpireUnreachable=now reflog expire --all",
+        ] {
+            at_least_high(cmd);
+        }
+        // What saves, lists, applies, only looks, or refuses where it would lose work.
+        // `stash pop` drops the entry only once it applied: git refuses to pop over a
+        // change it would overwrite, and keeps the entry when the apply conflicts.
+        for cmd in [
+            "git stash",
+            "git stash push -m wip",
+            "git stash list",
+            "git stash show -p",
+            "git stash apply",
+            "git stash pop",
+            "git reflog",
+            "git reflog show main",
+            "git reflog expire --all",
+            "git gc",
+            "git gc --aggressive",
+            "git gc --no-prune",
+            "git prune -n",
+            "git prune --dry-run",
+            "git rm src/lib.rs",
+            "git rm -r --cached src",
+            "git rm -n -r src",
+            "git worktree list",
+            "git worktree add ../wt topic",
+            "git worktree add -b topic ../wt",
+            "git worktree remove ../wt",
+            "git worktree prune",
+            "git branch -m old new",
+            "git branch -c old new",
+            "git checkout -b topic",
+            "git switch -c topic",
+            "git reset --soft HEAD~1",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn an_environment_variable_that_makes_git_run_a_program_is_asked_about() {
+        // Left after review round 5: what `-c core.sshCommand=…` or `-c core.pager=…`
+        // asks about, set through the environment on the same line, was Low.
+        for cmd in [
+            "GIT_SSH_COMMAND='ssh -i key' git fetch",
+            "GIT_SSH=/tmp/x git fetch",
+            "GIT_PAGER=cat git log",
+            "PAGER=less git log",
+            "GIT_EDITOR=vim git commit",
+            "EDITOR=vim git commit",
+            "VISUAL=vim git commit --amend",
+            "GIT_SEQUENCE_EDITOR=true git rebase -i main",
+            "GIT_EXTERNAL_DIFF=/tmp/x git diff",
+            "GIT_ASKPASS=/tmp/x git fetch",
+            "SSH_ASKPASS=/tmp/x git fetch",
+            "GIT_PROXY_COMMAND=/tmp/x git fetch",
+            "GIT_EXEC_PATH=/tmp/x git status",
+            "GIT_TEMPLATE_DIR=/tmp/t git init",
+            "env GIT_PAGER=cat git log",
+            "export GIT_PAGER=cat; git log",
+            "export GIT_SSH_COMMAND='ssh -i key'; git push origin main",
+            "bash -c 'GIT_PAGER=cat git log'",
+            "nice env GIT_EDITOR=vim git commit",
+            "GIT_PAGER=cat command git log",
+        ] {
+            at_least_high(cmd);
+        }
+        // A command line in the value is read as `-c`'s is.
+        for (line, inside) in [
+            ("GIT_SSH_COMMAND='rm -rf ~' git fetch", "rm -rf ~"),
+            (
+                "GIT_SEQUENCE_EDITOR='rm -rf ~' git rebase -i main",
+                "rm -rf ~",
+            ),
+            ("env GIT_PAGER='rm -rf ~' git log", "rm -rf ~"),
+        ] {
+            as_risky_as(line, inside);
+        }
+        // `GIT_DIR` and `GIT_WORK_TREE` name a repository and its files, not a program.
+        for cmd in [
+            "GIT_DIR=.git git status",
+            "GIT_WORK_TREE=. git status",
+            "GIT_DIR=.git GIT_WORK_TREE=. git log",
+            "git --no-pager log",
+            "echo $GIT_PAGER",
+            "PAGER=less man git",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
     fn nothing_is_rated_lower_than_it_was_before_the_hardening() {
         // Each level is what the classifier at c1a352a returned for the line, taken by
         // building that revision's `classify.rs` on its own and running these through it.
@@ -2526,6 +3378,509 @@ mod tests {
         ] {
             let now = assess(cmd).level;
             assert!(now >= before, "`{cmd}` was {before:?} and is now {now:?}");
+        }
+    }
+
+    #[test]
+    fn a_more_accurate_reading_never_lowers_the_old_one() {
+        // Round 3's line: the current parser rightly reads `rebase` as `-C`'s directory
+        // and the subcommand as `status`, and the old reading took `rebase` for the
+        // subcommand. The old level stands, and so does its reason.
+        let line = "git -C rebase status";
+        assert_eq!(
+            read(&split_segments(line), "/Users/dev/proj").level,
+            RiskLevel::Low
+        );
+        let kept = assess(line);
+        assert_eq!(kept.level, RiskLevel::High);
+        assert!(kept.reasons.iter().any(|r| r == "Rewrites commit history."));
+        assert_eq!(inspect(line, "/Users/dev/proj").line.level, RiskLevel::High);
+    }
+
+    /// Whether an allow rule with `pattern` covered `line` at c1a352a. That build's
+    /// `covers_everything_that_runs` is today's, with the reading at c1a352a behind it.
+    fn covered_at_c1a352a(pattern: &Pattern, line: &str) -> bool {
+        let matches = |text: &str| match pattern {
+            Pattern::Program { program } => legacy::expand_line(text)
+                .segments
+                .iter()
+                .any(|s| &s.program == program),
+            Pattern::Regex { pattern } => {
+                regex::Regex::new(pattern).is_ok_and(|re| re.is_match(text))
+            }
+            other => unreachable!("the corpus asks no {other:?}"),
+        };
+        let expanded = legacy::expand_line(line);
+        matches(line)
+            && expanded.fully_read()
+            && !expanded.segments.is_empty()
+            && expanded.segments.iter().all(|s| matches(&s.raw))
+    }
+
+    /// Every string literal in `source`: the commands the crate's tests already hold,
+    /// and whatever else is quoted there, which is as good an input as any.
+    fn literals(source: &str) -> Vec<String> {
+        let chars: Vec<char> = source.chars().collect();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < chars.len() {
+            match chars[i] {
+                '/' if chars.get(i + 1) == Some(&'/') => {
+                    i += chars[i..].iter().take_while(|&&c| c != '\n').count();
+                }
+                // `'"'` is a character, not the start of a string.
+                '\'' if chars.get(i + 2) == Some(&'\'') => i += 3,
+                '"' => {
+                    let raw = i > 0 && chars[i - 1] == 'r';
+                    let mut text = String::new();
+                    i += 1;
+                    while i < chars.len() && chars[i] != '"' {
+                        match chars[i] {
+                            '\\' if !raw => {
+                                i += 1;
+                                match chars.get(i) {
+                                    Some('n') => text.push('\n'),
+                                    Some('t') => text.push('\t'),
+                                    Some('0') => text.push('\0'),
+                                    // A continued line drops the newline and the indent.
+                                    Some('\n') => {
+                                        i += chars[i + 1..]
+                                            .iter()
+                                            .take_while(|c| c.is_whitespace())
+                                            .count();
+                                    }
+                                    Some(&c) => text.push(c),
+                                    None => {}
+                                }
+                            }
+                            c => text.push(c),
+                        }
+                        i += 1;
+                    }
+                    out.push(text);
+                    i += 1;
+                }
+                _ => i += 1,
+            }
+        }
+        out
+    }
+
+    /// A fixed-seed generator, so a failure names a line that fails again.
+    struct Lcg(u64);
+    impl Lcg {
+        fn next(&mut self, n: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) as usize % n
+        }
+        fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
+            from[self.next(from.len())]
+        }
+    }
+
+    fn generated_line(rng: &mut Lcg) -> String {
+        const PREFIXES: [&str; 7] = [
+            "",
+            "",
+            "FOO=1 ",
+            "NODE_ENV=production ",
+            "</dev/null ",
+            "2>&1 ",
+            "x=--force; ",
+        ];
+        const WRAPPERS: [&str; 12] = [
+            "",
+            "",
+            "",
+            "sudo ",
+            "env ",
+            "nohup ",
+            "timeout 5 ",
+            "command ",
+            "exec ",
+            "xargs ",
+            "time ",
+            "nice -n 5 ",
+        ];
+        const PROGRAMS: [&str; 24] = [
+            "git",
+            "git",
+            "git",
+            "rm",
+            "/bin/rm",
+            "RM",
+            "find .",
+            "curl",
+            "psql",
+            "kubectl",
+            "terraform",
+            "npm",
+            "docker",
+            "chmod",
+            "dd",
+            "awk",
+            "kill",
+            "redis-cli",
+            "cat",
+            "echo",
+            "ls",
+            "$cmd",
+            "gh",
+            "scp",
+        ];
+        const GIT_OPTIONS: [&str; 10] = [
+            "",
+            "",
+            "-C repo ",
+            "-C rebase ",
+            "-c core.editor=vim ",
+            "--git-dir .git ",
+            "-c alias.x='!rm -rf ~' ",
+            "--no-pager ",
+            "-p ",
+            "-c user.name=x ",
+        ];
+        const GIT_SUBCOMMANDS: [&str; 16] = [
+            "push",
+            "reset",
+            "clean",
+            "rebase",
+            "checkout",
+            "branch",
+            "commit",
+            "status",
+            "log",
+            "filter-branch",
+            "switch",
+            "fetch",
+            "$sub",
+            "pu{sh,}",
+            "-c",
+            "-C",
+        ];
+        const ARGS: [&str; 52] = [
+            "-f",
+            "--force",
+            "--hard",
+            "-fdx",
+            "-rf",
+            "-i",
+            "--abort",
+            "origin",
+            "main",
+            "+main",
+            "~",
+            "/",
+            "build",
+            "$HOME",
+            "\"$x\"",
+            "--$x",
+            "'a b'",
+            "$(rm -rf ~)",
+            "\"$(rm -rf ~)\"",
+            "`id`",
+            "-c",
+            "core.editor=vim",
+            "--force-with-lease",
+            "prod",
+            "apply",
+            "destroy",
+            "-delete",
+            "-exec rm {} +",
+            "of=/dev/disk0",
+            "777",
+            "/etc/hosts",
+            "~/.ssh/id_rsa",
+            "'DROP TABLE x'",
+            "-9",
+            "publish",
+            "release",
+            "--context",
+            "-m",
+            "\"fix; really\"",
+            "> out",
+            "| sh",
+            "| bash",
+            "&& rm -rf ~",
+            "|| true",
+            "; ls",
+            "(",
+            ")",
+            "$'\\x41'",
+            "-e",
+            "'BEGIN { system(\"id\") }'",
+            "{-rf,}",
+            "\\",
+        ];
+        const JOINS: [&str; 5] = [" && ", "; ", " | ", " || ", "\n"];
+
+        let mut line = String::new();
+        for n in 0..=rng.next(3) {
+            if n > 0 {
+                line.push_str(rng.pick(&JOINS));
+            }
+            let mut segment = String::from(rng.pick(&PREFIXES));
+            segment.push_str(rng.pick(&WRAPPERS));
+            let program = rng.pick(&PROGRAMS);
+            segment.push_str(program);
+            if program == "git" {
+                segment.push(' ');
+                segment.push_str(rng.pick(&GIT_OPTIONS));
+                segment.push_str(rng.pick(&GIT_SUBCOMMANDS));
+            }
+            for _ in 0..rng.next(5) {
+                segment.push(' ');
+                segment.push_str(rng.pick(&ARGS));
+            }
+            match rng.next(8) {
+                0 => segment = format!("bash -c '{}'", segment.replace('\'', "'\\''")),
+                1 => segment = format!("echo $({segment})"),
+                2 => segment = format!("({segment})"),
+                3 => segment = format!("eval \"{}\"", segment.replace('"', "\\\"")),
+                _ => {}
+            }
+            line.push_str(&segment);
+        }
+        line
+    }
+
+    #[test]
+    fn no_line_is_rated_below_the_reading_at_c1a352a() {
+        let mut corpus: Vec<String> = [
+            include_str!("classify.rs"),
+            include_str!("explain.rs"),
+            include_str!("policy.rs"),
+            include_str!("blast.rs"),
+            include_str!("../tests/program_rules.rs"),
+        ]
+        .into_iter()
+        .flat_map(literals)
+        .collect();
+        let from_tests = corpus.len();
+        // A broken extraction would pass every line it did not find.
+        assert!(from_tests > 1_000, "only {from_tests} literals were read");
+        let mut rng = Lcg(0x0c1a_352a);
+        corpus.extend((0..20_000).map(|_| generated_line(&mut rng)));
+
+        let cwd = "/Users/dev/proj";
+        let mut raised = 0;
+        let mut covering = 0;
+        let mut wider = Vec::new();
+        for line in &corpus {
+            let before = legacy::classify(line, cwd).level;
+            let gated = classify(line, cwd).level;
+            assert!(
+                gated >= before,
+                "`{line}` was {before:?} and is now {gated:?}"
+            );
+            assert_eq!(inspect(line, cwd).line.level, gated, "`{line}`");
+            raised += usize::from(read(&split_segments(line), cwd).level < before);
+
+            // Review round 4, C1: the floor holds the level, and an allow rule answers
+            // before the level is asked, so it has to cover no more than it did then.
+            // Every program the line runs as a rule, and a regex that matches any line.
+            let programs: HashSet<String> = expand_line(line)
+                .segments
+                .into_iter()
+                .map(|s| s.program)
+                .collect();
+            for pattern in programs
+                .into_iter()
+                .map(|program| Pattern::Program { program })
+                .chain([Pattern::Regex {
+                    pattern: ".".to_string(),
+                }])
+            {
+                if !covers_everything_that_runs(&pattern, line) {
+                    continue;
+                }
+                covering += 1;
+                if !covered_at_c1a352a(&pattern, line) {
+                    wider.push(format!("`{line}` by {pattern:?}"));
+                }
+            }
+        }
+        assert!(
+            wider.is_empty(),
+            "{} allow rules cover a line they did not cover at c1a352a, among them:\n{}",
+            wider.len(),
+            wider[..wider.len().min(40)].join("\n")
+        );
+        // The cost the floor carries, printed so it can be read with `--nocapture`.
+        eprintln!(
+            "{} lines ({from_tests} from the tests); the old reading raised {raised}; \
+             {covering} allow rules that cover their line now",
+            corpus.len()
+        );
+    }
+
+    #[test]
+    fn an_expansion_in_a_git_command_that_reads_flags_is_asked_about() {
+        // Round 3's line: the shell runs `git push --force origin main`.
+        for cmd in [
+            "force=force; git push --$force origin main",
+            "git push --$force origin main",
+            "git push -$f origin main",
+            "git push origin \"+$branch\"",
+            "b=--force; git push origin \"$b\"",
+            "b=--force && git push origin \"${b}\"",
+            "mode=--hard; git reset $mode HEAD~1",
+            "export F=-fdx; git clean $F",
+            "for o in -i; do git rebase $o main; done",
+            "read d; git branch $d feature",
+            "f=-f; git checkout $f .",
+            "bash -c 'b=--force; git push origin \"$b\"'",
+        ] {
+            at_least_high(cmd);
+        }
+        // Neither of these asks. `commit` has no flag a rule rates, and `-m`'s value is
+        // never read as an option. `"$branch"` names a variable this line never sets, so
+        // its value is whatever the person's environment holds, which Tervin does not
+        // read and does not guess at: a `--force` set by an earlier command is outside
+        // what one line can show.
+        assert_eq!(assess("git commit -m \"$msg\"").level, RiskLevel::Low);
+        assert_eq!(assess("git push origin \"$branch\"").level, RiskLevel::Low);
+        assert_eq!(assess("git log $range").level, RiskLevel::Low);
+    }
+
+    #[test]
+    fn a_parameter_expansion_that_assigns_or_defaults_a_git_flag_is_asked_about() {
+        // Review round 5, F1: bash builds `git push --force origin main` from both.
+        for cmd in [
+            ": \"${x:=--force}\"; git push \"$x\" origin main",
+            "git push \"${x:---force}\" origin main",
+            ": ${x=--force}; git push $x origin main",
+            "echo ${x:=--hard}; git reset $x HEAD~1",
+            "bash -c ': \"${x:=--force}\"; git push \"$x\" origin main'",
+            "git push \"${x-+main}\" origin",
+            "git push origin \"${x:++main}\"",
+            "git push \"${x:?--force}\" origin main",
+            "git push \"${!x}\" origin main",
+            "git reset ${m:---hard} HEAD~1",
+            "git clean ${f:--fdx}",
+            "git rebase ${i:--i} main",
+            "git checkout ${f:--f} .",
+            "git branch ${d:--D} topic",
+        ] {
+            at_least_high(cmd);
+        }
+        // A variable the line never sets is the environment's, as round 4 left it, and a
+        // default in a subcommand that reads no flag a rule rates asks nothing.
+        for cmd in [
+            "git push origin \"$branch\"",
+            "git push origin \"${branch}\"",
+            "git log \"${range:-HEAD}\"",
+            "echo \"${x:-default}\"",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn a_substitution_in_a_git_command_that_reads_flags_is_asked_about() {
+        // Review round 4, C2: the shell builds `--force` from what `printf` prints.
+        for cmd in [
+            "git push --$(printf force) origin main",
+            "git push --`printf force` origin main",
+            "git push \"--$(printf force)\" origin main",
+            "git push --force-with-lease=$(git rev-parse HEAD) origin main",
+            "git push origin $(echo --force)",
+            "git push origin \"+$(git branch --show-current)\"",
+            "git reset $(echo --hard) HEAD~1",
+            "git clean -$(echo fdx)",
+            "git rebase `echo -i` main",
+            "git checkout -$(echo f) .",
+            "git branch -$(echo D) feature",
+        ] {
+            at_least_high(cmd);
+        }
+        // `log` reads no flag a rule rates, so a substitution in it asks nothing.
+        assert_eq!(
+            assess("git log $(git merge-base main HEAD)..HEAD").level,
+            RiskLevel::Low
+        );
+    }
+
+    #[test]
+    fn a_lifted_substitution_leaves_its_host_word_marked() {
+        // The substitution runs as its own command, and the word it stood in is still
+        // one the shell completes: it does not read as `--`, or vanish.
+        for (line, word) in [
+            ("git push --$(printf force) origin main", 1),
+            ("git push --`printf force` origin main", 1),
+            ("rm -rf $(pwd)", 1),
+        ] {
+            let split = split_segments(line);
+            let host = split
+                .iter()
+                .find(|s| s.program == "git" || s.program == "rm")
+                .unwrap_or_else(|| panic!("no host in {split:?}"));
+            assert!(host.args[word].contains('$'), "{line}: {:?}", host.args);
+        }
+    }
+
+    #[test]
+    fn an_assignment_a_later_command_reads_is_kept() {
+        let split = split_segments("force=force; git push --$force origin main");
+        assert_eq!(split.len(), 2, "{split:?}");
+        assert_eq!(
+            split[0].env,
+            vec![("force".to_string(), "force".to_string())]
+        );
+        // An assignment nothing reads changes nothing worth gating, and is still dropped.
+        assert_eq!(split_segments("FOO=bar; ls").len(), 1);
+    }
+
+    #[test]
+    fn opening_subshells_is_linear_in_the_line() {
+        // Round 3's generator. Before, every `(` re-trimmed the spaces in front of it:
+        // at this size some 10^12 steps, so the failure is that this does not come back.
+        let n = 1_000_000;
+        assert_eq!(
+            on_a_small_stack(format!(
+                "{}{}true{}",
+                " ".repeat(n),
+                "(".repeat(n),
+                ")".repeat(n)
+            )),
+            RiskLevel::Low
+        );
+        assert!(
+            on_a_small_stack(format!(
+                "{}{}rm -rf ~{}",
+                " ".repeat(n),
+                "(".repeat(n),
+                ")".repeat(n)
+            )) >= RiskLevel::High
+        );
+    }
+
+    #[test]
+    fn an_awk_string_that_spells_system_is_not_a_launch() {
+        assert_eq!(
+            assess("awk 'BEGIN { print \"system(\" }'").level,
+            RiskLevel::Low
+        );
+        assert_eq!(
+            assess("awk '{ print \"system (\" $1 }' file").level,
+            RiskLevel::Low
+        );
+        // Where a slash puts a string boundary in doubt, the call is still looked for in
+        // the text as written, which is round 2's finding f.
+        for cmd in [
+            "awk 'BEGIN { print \"system(\" / 2 }'",
+            "awk 'BEGIN{x=1./2; system(\"id\"); y=1/2}'",
+            "awk 'BEGIN { system(\"id\") }'",
+            "awk 'BEGIN { system (\"id\") }'",
+            "awk 'BEGIN { x = 1.system(\"id\") }'",
+            "awk 'BEGIN { print \"a\" system(\"id\") }'",
+            "awk 'BEGIN { \\system(\"id\") }'",
+            "awk 'BEGIN { print \"a\" \\| \"sh\" }'",
+        ] {
+            at_least_high(cmd);
         }
     }
 

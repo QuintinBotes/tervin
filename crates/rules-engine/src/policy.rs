@@ -127,7 +127,7 @@ impl Pattern {
 /// part of a line can only hold more back, and narrowing it to lines it covers
 /// entirely would let `echo ok && ssh-keygen …` past a rule written to stop exactly
 /// that.
-fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bool {
+pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bool {
     // Both questions, and this one first. The segment walk is an *additional* demand on
     // an allow rule, never a substitute for matching the line: `Regex` is the pattern
     // that can match every segment of a line it does not match itself, so asking only
@@ -150,7 +150,21 @@ fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bool {
     // No segments is not "every segment": an empty line, or one that is nothing but
     // `VAR=value` assignments, gives the rule nothing to have read. Such a line falls
     // through to the classifier, which is where a line with no command in it belongs.
-    !segments.is_empty() && segments.iter().all(|s| pattern.matches(&s.raw))
+    if segments.is_empty() || !segments.iter().all(|s| pattern.matches(&s.raw)) {
+        return false;
+    }
+    // And as the reading at c1a352a had it (review round 4, C1). The classifier's floor
+    // holds the level, but an allow rule answers before the classifier runs, so a rule
+    // may cover only what it covered under that reading too.
+    let at_c1a352a = |text: &str| match pattern {
+        Pattern::Program { program } => {
+            crate::classify::programs_at_c1a352a(text).contains(program)
+        }
+        _ => pattern.matches(text),
+    };
+    at_c1a352a(action)
+        && crate::classify::commands_at_c1a352a(action)
+            .is_some_and(|commands| !commands.is_empty() && commands.iter().all(|c| at_c1a352a(c)))
 }
 
 /// A user- or policy-defined rule.
@@ -1340,6 +1354,34 @@ mod tests {
             e.evaluate("bash -c 'ls'", ActionKind::Command, &ctx()),
             Decision::Allow { .. }
         ));
+    }
+
+    #[test]
+    fn an_allow_covers_no_line_it_did_not_cover_at_c1a352a() {
+        // Review round 4, C1. The reviewer's line, and two the corpus found: that reading
+        // took `</dev/null` and `(git` for the program, so a rule naming `git` did not
+        // match them and the force push was asked about. The current reading finds `git`.
+        let e = engine();
+        e.add_rule(PolicyRule::new(
+            "Git is fine",
+            Pattern::Program {
+                program: "git".to_string(),
+            },
+            Effect::Allow,
+        ));
+        for line in [
+            "git commit -c core.editor=vim",
+            "</dev/null git push --force origin main",
+            "(git push --force origin main)",
+        ] {
+            require(e.evaluate(line, ActionKind::Command, &ctx()));
+        }
+        match e.evaluate("git status", ActionKind::Command, &ctx()) {
+            Decision::Allow { matched_rule, .. } => {
+                assert_eq!(matched_rule.as_deref(), Some("Git is fine"))
+            }
+            other => panic!("the rule stopped covering a plain line: {other:?}"),
+        }
     }
 
     #[test]

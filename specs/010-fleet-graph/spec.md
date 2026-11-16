@@ -99,7 +99,7 @@ A reader on the Board sees the same 360px aside the Terminal has, with the desig
 
 ### Edge cases
 
-- A run observed only by Orbit, Stint or Forge (specs 018, 025, 023) is not a node: the graph draws Threads an `AgentRuntime` adapter emitted, and those specs say what they emit.
+- A run observed only by Orbit, Stint or SCF (specs 018, 025, 023) is not a node: the graph draws Threads an `AgentRuntime` adapter emitted, and those specs say what they emit.
 - Codex through `codex app-server` (spec 027) and Muse (spec 003) reach this graph through the same events; a Codex `exec` Thread has no gate node and its permission rows read "observed".
 - `prefers-reduced-motion` stops `pulse` and `dash` (D:33); `motion.test.ts` already licenses both loops under live selectors only.
 

@@ -413,6 +413,10 @@ fn dock_rows() -> Vec<MacosRow> {
              only have watched the action. Two limits, both deliberate. It lists Threads \
              Tervin started: an agent you ran yourself in a pane is in the Deck and not \
              here, because Tervin holds no session for it and \"Stop\" would not stop it. \
+             It also lists each pane's latest notification from a program, which only goes \
+             to that pane and stays until pressed, marked read, or its pane closes, because \
+             Tervin is not told which pane you looked at; bells are not listed. Its other \
+             items open the window and run the window's own actions. \
              And the strip itself has been seen by no test, so what the suite holds is \
              the menu Tervin decided on and the decision an item takes, while the item \
              appearing in the bar is a check somebody has to make by hand.",
@@ -470,13 +474,16 @@ fn security_rows() -> Vec<MacosRow> {
              being observed at all, which that pane says rather than keeping the mark. \
              SECURITY.md carries the whole of it.",
         ),
-        MacosRow::absent(
+        MacosRow::caveated(
             "hold_sleep",
             "Hold sleep during long runs",
             "Keep the machine awake until a long agent run or build finishes.",
-            "Nothing in this build asks macOS to stay awake, so a long run is subject to the \
-             machine suspending under it. `caffeinate -i` in a pane does exactly this and \
-             ends when you end it.",
+            "Keep Mac Awake in the menu bar extra holds a `PreventUserIdleSystemSleep` \
+             assertion while it is ticked, and is remembered across launches. It is switched \
+             by hand, not tied to a run ending. It stops idle sleep only: the display can \
+             still sleep, and closing the lid still sleeps the Mac. A test has seen the \
+             assertion appear in `pmset -g assertions` and go when released; nobody has \
+             ticked the item in the built app and watched the Mac stay awake.",
         ),
     ]
 }
@@ -771,6 +778,42 @@ pub mod menu_bar {
     pub const THREAD: &str = "tervin.menu.thread/";
     /// Bring the workspace forward. The answer to everything this surface refuses to be.
     pub const OPEN: &str = "tervin.menu.open";
+    /// Go to the pane a program's notification came from. The pane id follows.
+    pub const NOTIFICATION: &str = "tervin.menu.notification/";
+    /// Empty the list of program notifications, and clear the window's bell marks.
+    pub const MARK_READ: &str = "tervin.menu.mark-read";
+    /// Take or release the idle-sleep assertion. A checkmark.
+    pub const KEEP_AWAKE: &str = "tervin.menu.keep-awake";
+    /// Run one of [`WINDOW_ACTIONS`] in the window. The keymap action id follows.
+    pub const WINDOW: &str = "tervin.menu.window/";
+
+    /// Spec 050: the window's own keymap actions this menu offers, with their labels.
+    ///
+    /// The id travels to the window on [`MENU_ACTION_EVENT`] and reaches `runAction`, the
+    /// function a keystroke reaches, so this list bounds what the event can do: an id not
+    /// in it is not one of this menu's items. None of them answers anything.
+    pub const WINDOW_ACTIONS: &[(&str, &str)] = &[
+        // ⌥⌘U's own action, so the menu and the chord read one derivation, `paneWantsYou`,
+        // which lives in the window. Offered whatever the host knows: when nothing waits
+        // the window says so, rather than this being a silent disabled item.
+        ("pane.focus.waiting", "Go to the Pane Waiting on You"),
+        ("search.everywhere", "Search Everywhere…"),
+        ("surface.agents", "Show Agents"),
+        // Spec 048 renamed the Debug surface Diagnostics, and its keymap id with it.
+        ("surface.diagnostics", "Diagnostics…"),
+        ("settings.open", "Settings…"),
+    ];
+
+    /// `{ action }`: run this keymap action in the window. One of [`WINDOW_ACTIONS`].
+    pub const MENU_ACTION_EVENT: &str = "menu://action";
+    /// The program notifications were marked read: the window clears every bell mark.
+    pub const ATTENTION_CLEARED_EVENT: &str = "pane://attention-cleared";
+
+    /// What sits under the Keep Mac Awake checkmark. An idle-sleep assertion holds
+    /// neither the display nor a closed lid, and the checkmark alone would claim both.
+    const KEEP_AWAKE_LIMITS: &str =
+        "Stops idle sleep only. The display can still sleep, and closing the lid still \
+         sleeps the Mac.";
 
     /// How many requests, and how many Threads, the menu draws before it stops.
     ///
@@ -789,11 +832,16 @@ pub mod menu_bar {
     /// id because it is not a control: `docs/DESIGN.md` rejects a silent disabled
     /// control, and the answer to that is not to give this one an id but to make sure
     /// every one of them is a sentence rather than a greyed-out button.
+    ///
+    /// `Toggle` is a checkmark item and `on` is what is true now, not what was chosen.
+    /// `Quit` is macOS's own Quit item, the path ⌘Q takes, so it carries no id here.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum Entry {
         Separator,
         Statement(String),
         Item(Item),
+        Toggle { id: String, label: String, on: bool },
+        Quit,
     }
 
     /// A named line: clickable when `children` is empty, a submenu when it is not.
@@ -822,9 +870,13 @@ pub mod menu_bar {
         pub fn ids(&self) -> Vec<&str> {
             fn walk<'a>(entries: &'a [Entry], out: &mut Vec<&'a str>) {
                 for entry in entries {
-                    if let Entry::Item(item) = entry {
-                        out.push(&item.id);
-                        walk(&item.children, out);
+                    match entry {
+                        Entry::Item(item) => {
+                            out.push(&item.id);
+                            walk(&item.children, out);
+                        }
+                        Entry::Toggle { id, .. } => out.push(id),
+                        _ => {}
                     }
                 }
             }
@@ -837,18 +889,30 @@ pub mod menu_bar {
         pub fn label(&self, id: &str) -> Option<&str> {
             fn walk<'a>(entries: &'a [Entry], id: &str) -> Option<&'a str> {
                 for entry in entries {
-                    if let Entry::Item(item) = entry {
-                        if item.id == id {
-                            return Some(&item.label);
+                    match entry {
+                        Entry::Item(item) => {
+                            if item.id == id {
+                                return Some(&item.label);
+                            }
+                            if let Some(found) = walk(&item.children, id) {
+                                return Some(found);
+                            }
                         }
-                        if let Some(found) = walk(&item.children, id) {
-                            return Some(found);
-                        }
+                        Entry::Toggle { id: own, label, .. } if own == id => return Some(label),
+                        _ => {}
                     }
                 }
                 None
             }
             walk(&self.entries, id)
+        }
+
+        /// Whether the checkmark item `id` is ticked, or `None` when there is no such item.
+        pub fn toggled(&self, id: &str) -> Option<bool> {
+            self.entries.iter().find_map(|entry| match entry {
+                Entry::Toggle { id: own, on, .. } if own == id => Some(*on),
+                _ => None,
+            })
         }
 
         /// Every line that only says something, in order. What the menu states rather
@@ -859,7 +923,7 @@ pub mod menu_bar {
                     match entry {
                         Entry::Statement(text) => out.push(text),
                         Entry::Item(item) => walk(&item.children, out),
-                        Entry::Separator => {}
+                        Entry::Separator | Entry::Toggle { .. } | Entry::Quit => {}
                     }
                 }
             }
@@ -885,12 +949,60 @@ pub mod menu_bar {
         pub state: ThreadState,
     }
 
-    /// The menu, from what is waiting and what is running.
+    /// Spec 050: the latest notification a program in one pane sent, as the menu lists it.
     ///
-    /// Pure, and takes both lists rather than reading them, so the shape of the surface
+    /// One per pane, held in `AppState::program_notices`, so the list is bounded by the
+    /// panes open. `title` and `body` are the program's words after
+    /// [`super::notify::program::clean`]; `folder` is the last component of the pane's
+    /// working directory, which is what the host observed, and not a project.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ProgramNotice {
+        pub title: String,
+        pub body: String,
+        pub folder: Option<String>,
+        pub at: chrono::DateTime<chrono::Local>,
+    }
+
+    /// Remember a program's notification for the menu, replacing that pane's last one.
+    ///
+    /// Called before `pane://notification` is emitted, because that event is one the
+    /// menu rebuilds on and the rebuild must find this already here.
+    pub fn note_program_notification(
+        state: &AppState,
+        pane: &tervin_core::PaneId,
+        title: &str,
+        body: &str,
+    ) {
+        use super::notify::program::clean;
+        let folder = state.panes.read().get(pane).and_then(|p| {
+            std::path::Path::new(p.builder.cwd())
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        });
+        state.program_notices.lock().insert(
+            pane.clone(),
+            ProgramNotice {
+                title: clean(title),
+                body: clean(body),
+                folder,
+                at: chrono::Local::now(),
+            },
+        );
+    }
+
+    /// The menu, from what is waiting, what is running, what programs said, and whether
+    /// the Mac is being held awake.
+    ///
+    /// Pure, and takes every list rather than reading them, so the shape of the surface
     /// can be asserted against real requests from a real engine without a running
     /// application anywhere. [`deck_menu_for`] is the one-line reader that supplies them.
-    pub fn deck_menu(pending: &[ApprovalRequest], threads: &[MenuThread]) -> DeckMenu {
+    /// `notices` arrive newest first.
+    pub fn deck_menu(
+        pending: &[ApprovalRequest],
+        threads: &[MenuThread],
+        notices: &[(String, ProgramNotice)],
+        keep_awake: bool,
+    ) -> DeckMenu {
         let mut entries = Vec::new();
 
         if pending.is_empty() && threads.is_empty() {
@@ -927,13 +1039,87 @@ pub mod menu_bar {
         }
 
         entries.push(Entry::Separator);
+        if notices.is_empty() {
+            entries.push(Entry::Statement("No program has notified you.".to_string()));
+        } else {
+            // A program's words are only ever shown under this heading, so nothing one
+            // prints can read as Tervin's own line in this menu.
+            entries.push(Entry::Statement("From programs in your panes".to_string()));
+            for (pane, notice) in notices.iter().take(MOST_SHOWN) {
+                entries.push(Entry::Item(Item {
+                    id: format!("{NOTIFICATION}{pane}"),
+                    label: notice_label(notice),
+                    children: Vec::new(),
+                }));
+            }
+            if let Some(more) = overflow(notices.len()) {
+                entries.push(Entry::Statement(format!(
+                    "{more} more panes notified you. Open Tervin to see them."
+                )));
+            }
+        }
+        let (focus_waiting, label) = WINDOW_ACTIONS[0];
+        entries.push(window_item(focus_waiting, label));
+        if !notices.is_empty() {
+            entries.push(Entry::Item(Item {
+                id: MARK_READ.to_string(),
+                label: "Mark Program Notifications Read".to_string(),
+                children: Vec::new(),
+            }));
+        }
+
+        entries.push(Entry::Separator);
+        for (action, label) in &WINDOW_ACTIONS[1..4] {
+            entries.push(window_item(action, label));
+        }
+
+        entries.push(Entry::Separator);
+        entries.push(Entry::Toggle {
+            id: KEEP_AWAKE.to_string(),
+            label: "Keep Mac Awake".to_string(),
+            on: keep_awake,
+        });
+        entries.push(Entry::Statement(KEEP_AWAKE_LIMITS.to_string()));
+
+        entries.push(Entry::Separator);
         entries.push(Entry::Item(Item {
             id: OPEN.to_string(),
             label: "Open Tervin".to_string(),
             children: Vec::new(),
         }));
+        let (settings, label) = WINDOW_ACTIONS[4];
+        entries.push(window_item(settings, label));
+        entries.push(Entry::Quit);
 
         DeckMenu { entries }
+    }
+
+    fn window_item(action: &str, label: &str) -> Entry {
+        Entry::Item(Item {
+            id: format!("{WINDOW}{action}"),
+            label: label.to_string(),
+            children: Vec::new(),
+        })
+    }
+
+    /// "title: body · folder · 14:02", leaving out whatever the program or the host did
+    /// not supply. The program's half is cut by `first_line` for the reason the request
+    /// rows are.
+    fn notice_label(notice: &ProgramNotice) -> String {
+        let said = [notice.title.as_str(), notice.body.as_str()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(": ");
+        let said = if said.is_empty() {
+            "A notification with no text".to_string()
+        } else {
+            first_line(&said)
+        };
+        let mut parts = vec![said];
+        parts.extend(notice.folder.clone());
+        parts.push(notice.at.format("%H:%M").to_string());
+        parts.join(" · ")
     }
 
     /// How many were left out, or `None` when none were.
@@ -1016,7 +1202,29 @@ pub mod menu_bar {
 
     /// The menu for the workspace as it stands.
     pub fn deck_menu_for(state: &Arc<AppState>) -> DeckMenu {
-        deck_menu(&state.rules.pending_requests(), &held_threads(state))
+        deck_menu(
+            &state.rules.pending_requests(),
+            &held_threads(state),
+            &open_notices(state),
+            state.keep_awake.lock().is_some(),
+        )
+    }
+
+    /// The program notices whose pane is still open, newest first.
+    ///
+    /// A closed pane's notice is dropped here rather than in `pty_close`: the pane
+    /// registry is what says a pane is open, so this cannot disagree with it.
+    fn open_notices(state: &AppState) -> Vec<(String, ProgramNotice)> {
+        let panes = state.panes.read();
+        let mut notices = state.program_notices.lock();
+        notices.retain(|pane, _| panes.contains_key(pane));
+        let mut open: Vec<(String, ProgramNotice)> = notices
+            .iter()
+            .map(|(pane, notice)| (pane.as_str().to_string(), notice.clone()))
+            .collect();
+        // Newest first; the pane id breaks a tie so two openings draw one order.
+        open.sort_by(|a, b| b.1.at.cmp(&a.1.at).then_with(|| a.0.cmp(&b.0)));
+        open
     }
 
     /// The Threads Tervin is holding a session for, in the order the menu draws them.
@@ -1086,6 +1294,14 @@ pub mod menu_bar {
         Stop(String),
         /// Bring the workspace forward.
         Open,
+        /// Go to the pane a program's notification came from.
+        Notification(String),
+        /// Empty the program notifications.
+        MarkRead,
+        /// Take or release the idle-sleep assertion.
+        KeepAwake,
+        /// Run one of [`WINDOW_ACTIONS`] in the window.
+        Window(&'static str),
         /// Not one of this menu's items.
         Elsewhere,
     }
@@ -1125,6 +1341,23 @@ pub mod menu_bar {
         if item == OPEN {
             return MenuAction::Open;
         }
+        if let Some(pane) = item.strip_prefix(NOTIFICATION) {
+            return MenuAction::Notification(pane.to_string());
+        }
+        if item == MARK_READ {
+            return MenuAction::MarkRead;
+        }
+        if item == KEEP_AWAKE {
+            return MenuAction::KeepAwake;
+        }
+        // Matched against the list rather than passed through: the id reaches the
+        // window's `runAction`, and only these are this menu's to send.
+        if let Some((action, _)) = item
+            .strip_prefix(WINDOW)
+            .and_then(|asked| WINDOW_ACTIONS.iter().find(|(action, _)| *action == asked))
+        {
+            return MenuAction::Window(action);
+        }
         // Including the two submenu ids, which macOS never sends because a submenu is
         // not a control — and which would still mean nothing if it did.
         MenuAction::Elsewhere
@@ -1147,6 +1380,15 @@ pub mod menu_bar {
         Stop(String),
         /// Show the workspace.
         Open,
+        /// Bring the window forward and put the keyboard in this pane, through
+        /// `pane://focus-request`, the event a banner click already sends.
+        FocusPane(String),
+        /// The program notifications were emptied; the window clears its bell marks.
+        MarkedRead,
+        /// The assertion was taken or released, or why it could not be.
+        KeepAwake(Result<(), String>),
+        /// Bring the window forward and run this keymap action there.
+        Window(&'static str),
         /// The decision was put to [`resolve_request`] and not put through, and why.
         ///
         /// Slice 18.4b's gate is the only thing that produces this: the sensor did not
@@ -1203,6 +1445,22 @@ pub mod menu_bar {
         match action_for(item) {
             MenuAction::Elsewhere => MenuAnswer::Elsewhere,
             MenuAction::Open => MenuAnswer::Open,
+            MenuAction::Notification(pane) => {
+                state
+                    .program_notices
+                    .lock()
+                    .remove(&tervin_core::PaneId::from_external(pane.clone()));
+                MenuAnswer::FocusPane(pane)
+            }
+            MenuAction::MarkRead => {
+                state.program_notices.lock().clear();
+                MenuAnswer::MarkedRead
+            }
+            MenuAction::KeepAwake => {
+                let held = state.keep_awake.lock().is_some();
+                MenuAnswer::KeepAwake(super::keep_awake::set(state, !held))
+            }
+            MenuAction::Window(action) => MenuAnswer::Window(action),
             MenuAction::Stop(thread) => {
                 if !state
                     .threads
@@ -1360,6 +1618,136 @@ pub mod menu_bar {
         let dx = ((x - (left + width / 2.0)).abs() - (width / 2.0 - radius)).max(0.0);
         let dy = ((y - (top + height / 2.0)).abs() - (height / 2.0 - radius)).max(0.0);
         dx.hypot(dy) <= radius
+    }
+}
+
+/// Spec 050: Keep Mac Awake, an IOKit power assertion that stops idle system sleep.
+///
+/// `PreventUserIdleSystemSleep`, the type cmux's item holds (observed in `pmset -g
+/// assertions` on 2026-11-15), and deliberately not display sleep: an agent needs the
+/// machine running, not the screen lit. macOS drops a process's assertions when it
+/// exits, so a crash cannot leave the Mac held awake; `RunEvent::Exit` releases it
+/// anyway. The choice is stored under [`SETTING`] and taken again at launch, and
+/// whether it is *held* is `AppState::keep_awake`, which is what the checkmark reads.
+pub mod keep_awake {
+    use crate::state::AppState;
+
+    /// The name `pmset -g assertions` lists it under.
+    pub const NAME: &str = "Tervin Keep Mac Awake";
+    /// The settings-table row: `"on"` takes it at launch, anything else does not.
+    pub const SETTING: &str = "power.keep_awake";
+
+    /// A held assertion. Dropping it releases it.
+    #[derive(Debug)]
+    pub struct Assertion(u32);
+
+    impl Assertion {
+        /// Ask the power manager to stop idle system sleep until this is dropped.
+        pub fn take() -> Result<Self, String> {
+            platform::create(NAME).map(Self)
+        }
+    }
+
+    impl Drop for Assertion {
+        fn drop(&mut self) {
+            platform::release(self.0);
+        }
+    }
+
+    /// Take or release it, and remember the choice.
+    pub fn set(state: &AppState, on: bool) -> Result<(), String> {
+        let mut held = state.keep_awake.lock();
+        if on && held.is_none() {
+            *held = Some(Assertion::take()?);
+        } else if !on {
+            held.take();
+        }
+        state
+            .store
+            .kv_set(SETTING, if on { "on" } else { "off" })
+            .map_err(|e| format!("Keep Mac Awake could not be remembered: {e}"))
+    }
+
+    /// At launch: take it again if it was on. A refusal reaches the notice rail, so a
+    /// Mac that is not being held awake is not believed to be.
+    pub fn restore(state: &AppState) {
+        let on = matches!(state.store.kv_get(SETTING), Ok(Some(v)) if v == "on");
+        let mut held = state.keep_awake.lock();
+        if !on {
+            held.take();
+        } else if held.is_none() {
+            match Assertion::take() {
+                Ok(assertion) => *held = Some(assertion),
+                Err(why) => {
+                    drop(held);
+                    state.notice(why);
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    mod platform {
+        use std::ffi::c_void;
+
+        use objc2_foundation::NSString;
+
+        /// `kIOPMAssertionLevelOn`.
+        const LEVEL_ON: u32 = 255;
+        /// `kIOReturnSuccess`.
+        const SUCCESS: i32 = 0;
+
+        #[link(name = "IOKit", kind = "framework")]
+        extern "C" {
+            // The two strings are `CFStringRef`; an `NSString` is the same object
+            // (toll-free bridged), which keeps a CoreFoundation crate out of the graph.
+            fn IOPMAssertionCreateWithName(
+                assertion_type: *const c_void,
+                level: u32,
+                name: *const c_void,
+                id: *mut u32,
+            ) -> i32;
+            fn IOPMAssertionRelease(id: u32) -> i32;
+        }
+
+        pub fn create(name: &str) -> Result<u32, String> {
+            let kind = NSString::from_str("PreventUserIdleSystemSleep");
+            let name = NSString::from_str(name);
+            let mut id = 0u32;
+            // SAFETY: both strings outlive the call, and `id` is a valid out pointer.
+            let status = unsafe {
+                IOPMAssertionCreateWithName(
+                    &*kind as *const NSString as *const c_void,
+                    LEVEL_ON,
+                    &*name as *const NSString as *const c_void,
+                    &mut id,
+                )
+            };
+            if status == SUCCESS {
+                Ok(id)
+            } else {
+                Err(format!(
+                    "macOS refused to keep the Mac awake (IOKit returned {status:#x})."
+                ))
+            }
+        }
+
+        pub fn release(id: u32) {
+            // SAFETY: `id` came from a successful create and is released once, on drop.
+            let status = unsafe { IOPMAssertionRelease(id) };
+            if status != SUCCESS {
+                tracing::warn!("the keep-awake assertion was not released: {status:#x}");
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    mod platform {
+        pub fn create(_name: &str) -> Result<u32, String> {
+            Err("Keep Mac Awake exists only on macOS.".to_string())
+        }
+
+        pub fn release(_id: u32) {}
     }
 }
 

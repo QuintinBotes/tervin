@@ -51,7 +51,7 @@ import {
 import { t } from "../lib/strings";
 import { formatClock, formatDuration, formatElapsed } from "../lib/time";
 import { Shortcut } from "./Shortcut";
-import { writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 /**
  * How often the elapsed times in the Running group are redrawn, in milliseconds.
@@ -933,9 +933,10 @@ function BlockRow({
                   s.pushNotice(
                     wrote === null
                       ? "No pane is focused, so there is nowhere to put the command."
-                      : wrote === "notOneLine"
-                        ? t("app.notice.notOneLine")
-                        : "The focused pane has no shell this window can reach, so nothing was typed.",
+                      : paneWriteRefusal(
+                          wrote,
+                          "The focused pane has no shell this window can reach, so nothing was typed.",
+                        ),
                   );
                   return;
                 }

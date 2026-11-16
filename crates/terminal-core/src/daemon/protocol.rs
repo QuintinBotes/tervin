@@ -62,7 +62,13 @@ use tervin_core::PaneId;
 /// 4 adds [`ShellSignal::ProgramStatus`] to the chunk metadata, for the reason 3
 /// was taken: an older app would fail to parse any chunk that carries one, and a
 /// coding agent reports its status on every turn.
-pub const PROTOCOL_VERSION: u32 = 4;
+/// 5 adds [`ControlMessage::Refused`]'s `about`. An older app would read a newer
+/// daemon's refusals well enough, since it ignores the field. The step is for the
+/// other direction: a newer app believes a refusal that names no request is about the
+/// connection, and an older daemon names none on any of them, so its refusal of a
+/// resize would still be read as the answer to a spawn by an app that claims
+/// otherwise.
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// A frame carrying one [`PtyChunk`] of output, daemon to app.
 const KIND_OUTPUT: u8 = 1;
@@ -206,7 +212,57 @@ pub enum ControlMessage {
     ///
     /// A reason is not optional. "Refused" with no explanation leaves a user
     /// looking at a pane that did not open and no way to find out what to do.
-    Refused { reason: String },
+    ///
+    /// `about` is the request being refused, and `None` is a claim rather than a
+    /// default: the refusal is about the connection itself (version skew, a client
+    /// that fell behind, a message the daemon does not accept) and ends or answers
+    /// whatever is in flight. Three requests are never acknowledged when they work,
+    /// resize, close and input, so their refusals arrive when no call is waiting for
+    /// them, or when a different one is. Without the name, the first refusal to
+    /// arrive was the answer to whichever call happened to be waiting.
+    Refused {
+        reason: String,
+        /// Left off the wire when `None`, so the refusal that explains version skew
+        /// reads the same to every release that could receive it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        about: Option<Request>,
+    },
+}
+
+/// A request a daemon can refuse, as [`ControlMessage::Refused`] names it.
+///
+/// The request and its pane, and nothing else of it: a client matches a refusal to
+/// the one call it has in flight, and a client has at most one per pane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "request", rename_all = "snake_case")]
+pub enum Request {
+    Spawn { pane_id: PaneId },
+    Attach { pane_id: PaneId },
+    Resize { pane_id: PaneId },
+    Close { pane_id: PaneId },
+    Input { pane_id: PaneId },
+}
+
+impl Request {
+    /// What a refusal of `message` would name, or `None` for a message no refusal
+    /// names: a hello and a list are refused only by a refusal about the connection.
+    pub fn of(message: &ControlMessage) -> Option<Self> {
+        match message {
+            ControlMessage::Spawn { config } => Some(Self::Spawn {
+                pane_id: config.pane_id.clone(),
+            }),
+            ControlMessage::Attach { pane_id } => Some(Self::Attach {
+                pane_id: pane_id.clone(),
+            }),
+            ControlMessage::Resize { pane_id, .. } => Some(Self::Resize {
+                pane_id: pane_id.clone(),
+            }),
+            ControlMessage::Close { pane_id } => Some(Self::Close {
+                pane_id: pane_id.clone(),
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// What to launch, over the wire.

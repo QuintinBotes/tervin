@@ -828,6 +828,16 @@ export default function App() {
         store().setActivePane(paneId);
         store().setSurface("terminal");
       }),
+      // Spec 050: an item in the menu bar extra that is one of the window's own actions.
+      // The host has brought the window forward and sends only ids from its own list;
+      // `runAction` is the function a keystroke reaches, with the pane a keystroke would
+      // name.
+      api.on<{ action: string }>(api.MENU_ACTION_EVENT, (p) => {
+        const s = store();
+        runAction(p.action, s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null);
+      }),
+      // Spec 050: Mark Program Notifications Read in the menu bar extra.
+      api.on<void>(api.ATTENTION_CLEARED_EVENT, () => store().clearPaneBells()),
       // A trigger matched a line of output, and the three things that can follow. All
       // of `lib/triggers.ts`, called and not awaited: this handler runs at the rate a
       // pane produces output and must not fall behind it.

@@ -3304,6 +3304,11 @@ interface WorkspaceActions {
    */
   markPaneBell: (paneId: string) => void;
   /**
+   * Spec 050: every bell and program-notification mark cleared at once, from the menu
+   * bar's Mark Read. A Thread or a program still waiting is not a mark and stays.
+   */
+  clearPaneBells: () => void;
+  /**
    * A pane started, or stopped, reading input it does not echo.
    *
    * The host's observation of the pty's line discipline, arriving on
@@ -5993,6 +5998,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       if (visiblePanes(s).includes(paneId) && activeTab?.activePaneId === paneId) return {};
       return { panes: { ...s.panes, [paneId]: { ...pane, bell: true } } };
     }),
+
+  clearPaneBells: () => set((s) => ({ panes: withoutBell(s.panes, Object.keys(s.panes)) })),
 
   markPaneSecureInput: (paneId, active) =>
     set((s) => {

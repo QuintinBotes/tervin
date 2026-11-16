@@ -61,3 +61,16 @@ only")]`, each with a note naming what Codex's sandbox allows. `exec` is not off
 | `thread/closed` before `turn/completed` | `thread.state Disconnected` |
 | child exit non-zero | `thread.state Failed` with "codex exited N: <reason_from_stderr>" |
 | anything else | `runtime.unclassified` with raw |
+
+## As built, 2026-11-15, where it differs from the table above
+
+- `native_permission_bridge` is `Unsupported` with no arbiter installed (every request is declined),
+  `Partial` with one, and `Supported` per session after Codex confirms a request Tervin decided. The
+  note names the commands-only gate of review-gate.md, Revision 4, not "every approval".
+- `permissions().tervin_can_intercept` is true only after that confirmation.
+- `interrupt`, `concurrent_turns` and `hooks` are `Partial`, each note saying it was exercised against
+  Tervin's test peer and not observed on a real Codex turn. `interrupt` is not `Supported` for that reason.
+- `image_input` is `Unsupported` on this path: `send_input` refuses every attachment.
+- `subagents` becomes `Partial` on a `collabAgentToolCall` item; `remote_execution` stays `Unknown`.
+- Not built, and so `runtime.unclassified` with the body kept: `item/autoApprovalReview/*` and
+  `model/rerouted`. A hook that holds a turn is named in `hook_runs`, not as a Thread state.

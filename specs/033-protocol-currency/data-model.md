@@ -34,9 +34,11 @@ The index's fields as read; never stored as an installed agent.
 | `id`, `name`, `version`, `description`, `repository`, `license`, `license_url`, `icon` | `String` | As read. Missing fields are `""`, not a failed parse of the whole index. |
 | `website` | `Option<String>` | |
 | `authors` | `Vec<String>` | |
-| `distribution` | `Distribution` | `Npx {package, args, env}`, `Uvx {package, args, env}`, `Binary {platforms: map<platform, {archive, cmd, args, env, sha256}>}`, or `Other {raw}` for a kind this build does not know (kept, drawn as "Tervin does not know this distribution kind"). |
+| `distributions` | `Vec<Distribution>` | One per key of the index's `distribution` object, which may hold several (the 2026-11-15 `claude-acp` has `binary` and `npx`): `Npx(Package {package, args, env})`, `Uvx(Package)`, `Binary(map<platform, {archive, cmd, args, env, sha256: Option}>)` (`sha256` is absent on some entries), or `Other {kind, raw}` for a kind this build does not know (kept, drawn as "Tervin does not know this distribution kind"). |
 
-`RegistryRead { url, read_at, version, entries }`. `env` maps are shown in the picker and never copied into a profile.
+Landed as `RegistryIndex { version, entries, unreadable }` (`unreadable`: members of `agents` that were not
+objects, kept as they came). `RegistryRead { url, read_at, version, entries }` belongs with the fetch, T058.
+`env` maps are shown in the picker and never copied into a profile.
 
 ## New fields on existing types
 

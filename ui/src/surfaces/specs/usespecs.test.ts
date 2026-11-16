@@ -221,7 +221,7 @@ describe("the identity a proposed plan is approved under", () => {
 
 describe("the word a spec status is drawn as", () => {
   it("has_one_for_each_of_the_five_and_none_that_forge_adds", () => {
-    // `SpecStatus` is five arms and is Tervin's own; Forge's eight include three review
+    // `SpecStatus` is five arms and is Tervin's own; SCF's eight include three review
     // decisions a Tervin Spec does not route through. A word here for one of those would
     // be a state the product claims and does not have.
     expect(Object.keys(SPEC_STATUS_WORD).sort()).toEqual(

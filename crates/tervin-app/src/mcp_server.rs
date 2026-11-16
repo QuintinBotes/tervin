@@ -50,6 +50,13 @@
 //! Adding a field to what leaves here has to be a deliberate act, because the next field
 //! somebody adds to a ledger row will not be chosen with an agent's context in mind.
 //!
+//! ## Two revisions, one process
+//!
+//! MCP 2026-07-28 dropped the `initialize` handshake: a modern client names its version
+//! in every request's `_meta`. Claude Code and Codex still handshake at 2025-06-18. This
+//! server answers both from one stdio process, per request, which the revision permits
+//! for a dual-era server; [`handle`] says how it tells them apart.
+//!
 //! ## Off by default, and by its own switch
 //!
 //! Not `ctl`'s switch. Turning on external *control* — a socket that can type at a prompt
@@ -62,14 +69,67 @@ use std::io::{BufRead, Write};
 use block_engine::run::{Actor, Gate, Outcome, Run};
 use block_engine::Store;
 
-/// The protocol version this server speaks.
+/// The modern revision this server speaks: no handshake, the version on every request.
+pub const PROTOCOL_VERSION: &str = "2026-07-28";
+
+/// The legacy revision, answered to `initialize`.
 ///
 /// Answered verbatim to a client that asks for it and answered *anyway* to a client that
 /// asks for something else — the specification's own rule is that a server replies with
 /// the version it supports and the client decides whether to continue. Guessing at the
 /// client's version to seem agreeable would be a compatibility claim nothing behind it
 /// supports.
-pub const PROTOCOL_VERSION: &str = "2025-06-18";
+pub const LEGACY_PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// Both, newest first, as `server/discover` and a version refusal list them.
+const SUPPORTED_VERSIONS: [&str; 2] = [PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION];
+
+/// The revision's `UnsupportedProtocolVersionError` code.
+const UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+
+/// Where the last client's version is kept, for Settings to draw.
+pub const SEEN_KEY: &str = "protocol.seen.tervin-mcp";
+
+/// How long a modern client may cache the tool list and the discovery answer.
+///
+/// A minute. The list changes only with the binary or when the owner flips the switch,
+/// and a minute bounds how long a client keeps a stale list after the owner flips it.
+pub const TOOLS_TTL_MS: u64 = 60_000;
+
+fn server_info() -> Value {
+    json!({ "name": "tervin", "version": env!("CARGO_PKG_VERSION") })
+}
+
+/// Keep what the last client asked for and what it was served, for Settings.
+///
+/// `requested` is the client's own string, so it is kept only when it has the shape of
+/// an MCP revision, a `YYYY-MM-DD` date: anything else is not a version and would put
+/// whatever a client chose to send into a row the owner reads.
+fn record_seen(store: &Store, requested: Option<&str>, served: &str) {
+    let revision = |v: &&str| {
+        v.len() == 10
+            && v.bytes().enumerate().all(|(i, b)| {
+                if i == 4 || i == 7 {
+                    b == b'-'
+                } else {
+                    b.is_ascii_digit()
+                }
+            })
+    };
+    let seen = agent_runtime::ProtocolSeen {
+        family: agent_runtime::ProtocolFamily::Mcp,
+        requested: requested.filter(revision).map(String::from),
+        negotiated: Some(served.to_string()),
+        first_answer_at: None,
+        last_session_at: chrono::Utc::now(),
+    };
+    let written = serde_json::to_string(&seen)
+        .map_err(|e| e.to_string())
+        .and_then(|json| store.kv_set(SEEN_KEY, &json).map_err(|e| e.to_string()));
+    if let Err(e) = written {
+        tracing::warn!("the MCP client's protocol version could not be recorded: {e}");
+    }
+}
 
 /// Where the switch lives. Off unless this says `"on"`, exactly.
 pub const ENABLED_KEY: &str = "mcp.server_enabled";
@@ -325,20 +385,71 @@ pub fn enabled(store: &Store) -> bool {
 /// Notifications — a request with no `id` — are answered with nothing, which the
 /// specification requires and which a server that replied anyway would violate on
 /// `notifications/initialized`, the very first thing every client sends after handshaking.
+///
+/// **Dual-era, decided per request.** A request whose `_meta` names
+/// `io.modelcontextprotocol/protocolVersion` is modern (2026-07-28) and is answered
+/// statelessly; anything else, `initialize` included, is legacy (2025-06-18) and gets
+/// exactly the answers this server gave before the modern revision existed. The revision
+/// allows one stdio process to serve both, and Claude Code and Codex still handshake.
 pub fn handle(store: &Store, cwd: &str, request: &Value) -> Option<Value> {
     let id = request.get("id").cloned();
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
     let is_notification = id.is_none();
+    let asked = request
+        .pointer("/params/_meta/io.modelcontextprotocol~1protocolVersion")
+        .and_then(Value::as_str);
+
+    // A modern request at a version this server does not speak is refused before it is
+    // read, with both lists, so the client can retry at one it can use.
+    let modern = match asked {
+        _ if method == "initialize" => false,
+        None => false,
+        Some(PROTOCOL_VERSION) => true,
+        Some(LEGACY_PROTOCOL_VERSION) => false,
+        Some(other) => {
+            return (!is_notification).then(|| {
+                json!({ "jsonrpc": "2.0", "id": id, "error": {
+                    "code": UNSUPPORTED_PROTOCOL_VERSION,
+                    "message": format!(
+                        "Tervin's MCP server speaks {PROTOCOL_VERSION} and \
+                         {LEGACY_PROTOCOL_VERSION}, not {other}."
+                    ),
+                    "data": { "supported": SUPPORTED_VERSIONS, "requested": other },
+                }})
+            });
+        }
+    };
+    if method == "initialize" {
+        let requested = request
+            .pointer("/params/protocolVersion")
+            .and_then(Value::as_str);
+        record_seen(store, requested, LEGACY_PROTOCOL_VERSION);
+    } else if modern {
+        record_seen(store, asked, PROTOCOL_VERSION);
+    }
 
     let result = match method {
         "initialize" => Ok(json!({
-            "protocolVersion": PROTOCOL_VERSION,
+            "protocolVersion": LEGACY_PROTOCOL_VERSION,
             // Tools and nothing else. Declaring resources or prompts a server does not
             // serve is the fake feature parity the design brief rejects, in a handshake.
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "tervin", "version": env!("CARGO_PKG_VERSION") },
+            "serverInfo": server_info(),
         })),
-        "ping" => Ok(json!({})),
+        // Removed by the modern revision, so a modern `ping` falls through to -32601.
+        "ping" if !modern => Ok(json!({})),
+        "server/discover" if modern => Ok(json!({
+            "supportedVersions": SUPPORTED_VERSIONS,
+            "capabilities": { "tools": {} },
+            "ttlMs": TOOLS_TTL_MS,
+            "cacheScope": "private",
+        })),
+        "tools/list" if modern => Ok(json!({
+            "tools": tools(),
+            "ttlMs": TOOLS_TTL_MS,
+            // One person's ledger: no shared cache may serve it to anybody else.
+            "cacheScope": "private",
+        })),
         "tools/list" => Ok(json!({ "tools": tools() })),
         "tools/call" => {
             let params = request.get("params").cloned().unwrap_or(Value::Null);
@@ -365,7 +476,15 @@ pub fn handle(store: &Store, cwd: &str, request: &Value) -> Option<Value> {
         return None;
     }
     Some(match result {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        Ok(mut result) => {
+            // Every modern result says what kind it is and who answered; a legacy client
+            // was never told about either field and is not sent them.
+            if modern {
+                result["resultType"] = json!("complete");
+                result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info() });
+            }
+            json!({ "jsonrpc": "2.0", "id": id, "result": result })
+        }
         Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }),
     })
 }
@@ -542,7 +661,10 @@ mod tests {
         // which the specification requires and which is the first thing every client
         // sends after handshaking.
         assert_eq!(replies.len(), 2, "{replies:?}");
-        assert_eq!(replies[0]["result"]["protocolVersion"], PROTOCOL_VERSION);
+        assert_eq!(
+            replies[0]["result"]["protocolVersion"],
+            LEGACY_PROTOCOL_VERSION
+        );
         assert_eq!(replies[0]["result"]["serverInfo"]["name"], "tervin");
         // Tools and nothing else. Declaring a capability that is not served is fake
         // feature parity in a handshake.

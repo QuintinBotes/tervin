@@ -180,12 +180,12 @@ different thing before it is a different word, durable and moved through a legal
 table against a row the window draws and forgets when it closes.
 
 `SpecStatus` carries five arms, `Draft`, `Clarifying`, `Approved`, `Executing`, `Done`, and not
-Forge's eight. Forge is the second self-hosted repository the board and spec model is drawn
+SCF's eight. SCF is the second self-hosted repository the board and spec model is drawn
 from, checked out on the machines that build Tervin at `~/Projects/forge`, and its own
 `SpecStatus` enum sits one directory away from an implementer's own working tree, which is
 exactly how a state meant for a different product's review flow gets copied in by reflex. Its
 three extra arms are review decisions and a finer split between validated and closed that
-nothing downstream of a Tervin Spec asks for. The spec does ask for Forge's eight verbatim, in
+nothing downstream of a Tervin Spec asks for. The spec does ask for SCF's eight verbatim, in
 section 8.4, but that instruction is about `TaskStatus`, which belongs to the board and lives in
 `tervin-work`, not `SpecStatus`, which belongs here and answers a narrower question: whether a
 file is still being written, still being reviewed, approved, has work running under it, or is
@@ -197,7 +197,7 @@ sentence naming phase 4, rather than left out of the enum: a tier a launch previ
 describe is the same silent gap the honesty rule forbids everywhere else, worn as an omission
 instead of a disabled control.
 
-## The board's table is Forge's plus three edges, and a column drops into one status
+## The board's table is SCF's plus three edges, and a column drops into one status
 
 `tervin-work` is the eleventh crate and the board's own: `status.rs` is where a Task may go
 next, `model.rs` is the rows, `store.rs` is the SQLite file with its migration and every query,
@@ -208,18 +208,18 @@ breaks a seal. A verdict writes a `verdicts` row with its human actor and note. 
 overrules decision 28's Ledger sentence: a decision about work is not a command outcome,
 so this flow adds nothing to the sealed chain.
 
-`TaskStatus` is Forge's eight verbatim, which is what spec section 8.4 asks for, and
-`TASK_STATUS_TRANSITIONS` is **not** Forge's table verbatim, which is what the same sentence
+`TaskStatus` is SCF's eight verbatim, which is what spec section 8.4 asks for, and
+`TASK_STATUS_TRANSITIONS` is **not** SCF's table verbatim, which is what the same sentence
 asks for and cannot have. Verbatim refuses three moves the specification's own flows require.
 Decision 28's Send back reopens a Task as `in_progress` when its Thread is still alive and as
-`ready_for_agent` when it is not, and Forge's `in_review` row carries the first and not the
+`ready_for_agent` when it is not, and SCF's `in_review` row carries the first and not the
 second, so the case where nobody is listening was the one the table would have refused.
 Decision 25 files every Task under an unapproved Spec in `backlog`, and the board lets a card be
 dragged straight into In progress, so without a `backlog` to `in_progress` edge that drag is
 refused for most cards on a new board. The third is the board's leftward drag, `in_progress` to
 `ready_for_agent`, and it is the one that had to be found rather than read: Backlog's drop status
 is `ready_for_agent` precisely so that a card dragged back out of In progress is handed to an
-agent again, and the table forbade the single gesture that choice exists for. Forge sends a card
+agent again, and the table forbade the single gesture that choice exists for. SCF sends a card
 leaving `IN_PROGRESS` to `READY` instead, which would also make the drag legal and was rejected,
 because `ready` is drawn as "Held" and reachable only by hand on purpose: a drop that parked the
 card where no agent collects it is a control that looks like it worked. Those three edges are
@@ -529,6 +529,19 @@ signal and offset in it, and the pane it feeds goes quiet mid-stream. Version 3 
 `an_app_from_the_release_before_program_status_is_refused_not_half_understood` holds the refusal at
 the handshake, before any pane exists to feed.
 
+**A refusal names what it refuses.** `ControlMessage::Refused` carries `about`, the request and
+its pane, beside the reason. A resize, a close and a write are never acknowledged when they work,
+so the refusal of one arrives whenever it arrives, and until version 5 the client took the first
+refusal to land as the answer to whichever call was waiting: a spawn was reported refused on the
+strength of a resize for a pane that had just gone. The client now takes a refusal as its answer
+only when it names the request in flight, and files any other with `last_unprompted`
+(`a_refusal_about_a_resize_is_not_taken_as_the_answer_to_a_spawn`). A refusal with no `about` is
+about the connection, such as version skew or a client that fell behind, and still answers what is
+waiting. Version 5 was taken for the client's half of that claim, not for the wire: a version 5
+app on a version 4 daemon would read every refusal as about the connection.
+`an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood`
+holds the refusal at the handshake.
+
 ### A lost connection is not an exit
 
 When a daemon goes while panes are live, the window knows it can no longer reach them and does not
@@ -825,10 +838,23 @@ rejects every approval request itself, so nothing on that path can be asked, whi
 asks its client before anything leaves the sandbox. Both paths feed one item mapping,
 `CodexNormalizer`, because the item vocabulary is the same one in two casings. Each command Codex asks
 to run outside its sandbox goes to a person through `Answering::HumanOnce`, and file changes, network
-access and wider grants are declined, because Tervin cannot confine where Codex writes. A resumed
-Thread is held open the same way with `thread/resume`. The fallback to `exec` is said in the session's
+access and wider grants are declined, because Tervin cannot confine where Codex writes. The answer
+is a closed three-variant type, so an answer that widens Codex's own cache has no spelling in the
+adapter, and an unanswered request is `cancel`, never `accept`. A resumed
+Thread is held open the same way with `thread/resume`. A prompt during a turn is `turn/steer`, and
+a message the adapter does not know is `runtime.unclassified` with its whole body behind the
+event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
+
+### The ACP registry is read, never installed
+
+`agent-runtime/src/acp/registry.rs` parses the ACP project's agent index, and is not
+`agent-runtime/src/registry.rs`, which is the `RuntimeRegistry` of adapters this build runs. An
+index entry is somebody else's description of an agent nobody here has run, so it parses into a
+value and nothing more: a missing field is empty rather than a failed index, and a distribution kind
+this build does not know is kept whole rather than dropped from the list. Fetching the index is an
+outbound site, so it waits for its review (spec 033 T053) and is not in the tree.
 
 ### `LaunchConfig.env` uses empty values as removals
 
@@ -983,6 +1009,36 @@ rather than as a second opinion.
 `a_thread_stopped_with_uncommitted_work_keeps_its_worktree_and_names_what_is_in_it` and
 `two_threads_editing_one_file_each_see_only_their_own_change` run against real repositories and real
 `git`.
+
+### A checkpoint is a ref the worktree never notices
+
+`git-service/src/checkpoint.rs` records a worktree's files as a commit named
+`refs/tervin/checkpoints/<thread>/<block>` (spec 017). It writes objects and that one ref and
+nothing else: the commit is built through a *copy* of the worktree's index, handed to `git add -A`
+and `git write-tree` as `GIT_INDEX_FILE`, so the person's index, `HEAD`, branches, stash and working
+files are never touched, and `git status` cannot see that it ran. The copy rather than an empty
+index is the cost argument: files whose stat data still matches are not read again. `git add -A`
+is the untracked-files rule, so an ignored `target/` or `.env` is in no checkpoint. The namespace is
+outside `refs/heads` and `refs/tags`, so `git branch` and a default `git push` neither show nor send
+one. Author and committer are `Tervin <checkpoint@tervin.invalid>` through the environment, the
+`.invalid` rule `merge_squash` already follows, because a repository with no identity of its own
+must not fail here. A Block that changed nothing reuses the newest checkpoint's commit; block ids are
+random, so "newest" is the commit date, and two different commits in the newest second are a tie
+that reuses nothing rather than naming the wrong one. Every step runs under one deadline in a
+bounded runner that kills and reaps its child, which is the only runner in this crate with a
+deadline: the existing ones wait as long as git does.
+`a_checkpoint_holds_the_tracked_and_untracked_files_and_touches_nothing_git_status_can_see` holds
+the byte-identity of status, stash, branches, `HEAD` and the index file before and after.
+
+**The refs leave with the worktree and stay with a kept one.** `work::remove_thread_worktree` is
+the one place a Thread's checkout is removed: `git worktree remove` without `--force`, then every
+ref under the Thread's prefix, before any caller deletes the branch. `thread_stop`, a failed
+`thread_start`, a placement undone, the verdict's cleanup, archive and a failed Task launch all
+reach it, and
+`no_thread_worktree_is_removed_except_through_the_function_that_deletes_its_checkpoints` fails on a
+`remove_worktree` call anywhere else in `tervin-app/src`. The Thread is read off the directory's
+name, which both creators set to the Thread id; a refusal from git keeps the checkout and so keeps
+its refs.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 
@@ -1611,6 +1667,14 @@ row will not be chosen with a model's context in mind. The one thing it states r
 be inferred is whether a gate was real, because "was anything actually stopping this" is the one
 thing an agent must not get wrong about Tervin.
 
+**It speaks two revisions of MCP from one process, decided per request.** A request that names
+`io.modelcontextprotocol/protocolVersion` in its `_meta` is answered as 2026-07-28, statelessly,
+with `server/discover`, `resultType` and a cache lifetime on the tool list; anything else, the
+`initialize` handshake included, gets the 2025-06-18 answers it got before, because Claude Code and
+Codex still handshake. A modern request at another version is refused with both lists. The version
+the last client asked for is kept under `protocol.seen.tervin-mcp`, which is a write the read-only
+surface makes about itself, as the Ledger row is, and never about the machine.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds
@@ -2023,6 +2087,19 @@ notification id, and a click comes back through `commands::answer_from_banner` a
 `BannerAnswer::FocusPane`, which `lib.rs` turns into the emitted event `pane://focus-request`; the
 window translates the backend id and moves the keyboard. The banner says only "a pane": tab order
 and the SSH profile a pane was opened from are webview state the host is never sent.
+
+**The menu bar extra lists what programs said and reaches the window only through its own
+actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest
+program notification in `AppState::program_notices`, cleaned by `program::clean`, before
+`pane://notification` is emitted; the menu lists them newest first under a heading naming them as
+a program's, prunes them to the panes the registry holds, and a row goes to its pane through
+`pane://focus-request`. The host never learns which pane has the keyboard, so a row stays until it
+is pressed, marked read, or its pane closes. Every other item that needs the window sends
+`menu://action` with an id from `menu_bar::WINDOW_ACTIONS`, which `App.tsx` runs through
+`runAction`, the function a keystroke reaches, or `pane://attention-cleared`, which clears the bell
+marks. No command was added. `macos::keep_awake` is Keep Mac Awake: an IOKit
+`PreventUserIdleSystemSleep` assertion held in `AppState::keep_awake`, the choice stored under
+`power.keep_awake`, and the checkmark reads the assertion held rather than the choice.
 
 **Touch ID lives in `commands::resolve_request`, not in the approval sheet.** It runs before
 `RulesEngine::resolve`, whose first act is to take the request out of the pending set, and a
@@ -2803,9 +2880,13 @@ will be sent. There is one, and a second needs an argument this good. `ui/src/li
 runs a sequence whose second step is meaningless until the first has run, so waiting for a Return
 per line would be the same sequence with the user made into its scheduler; the review screen lists
 every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.
-Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and the two
-writers that may send one go through `submitToPane`: this one, and a `terminal.sendText` binding
-whose author wrote the carriage return into it.
+Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and any text
+holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
+Return is not the only key that runs the line: zsh's Ctrl-O does, measured in
+`crates/terminal-core/tests/pty_roundtrip.rs`. The one key it writes is the completion menu's erase,
+a count of DELs it puts ahead of the text rather than bytes carried in it. The two writers that may
+send a carriage return go through `submitToPane`: this one, and a `terminal.sendText` binding whose
+author wrote the carriage return into it.
 A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
 with the installer; judge a new surface by the argument above rather than by precedent.
 

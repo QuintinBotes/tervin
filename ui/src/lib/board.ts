@@ -47,7 +47,7 @@ export type TaskStatus =
   | "done"
   | "cancelled";
 
-/** Every status, in the order Forge writes them, which is `TaskStatus::ALL`. */
+/** Every status, in the order SCF writes them, which is `TaskStatus::ALL`. */
 export const TASK_STATUSES: readonly TaskStatus[] = [
   "backlog",
   "ready",
@@ -72,7 +72,7 @@ export function isTerminal(status: TaskStatus): boolean {
 /**
  * Which statuses a Task may move to from each status.
  *
- * Forge's table plus the three edges ruling R3 adds. Which three, and the flow each one
+ * SCF's table plus the three edges ruling R3 adds. Which three, and the flow each one
  * exists for, is written in `status.rs`; repeating the argument here is what this file is
  * careful not to do.
  */

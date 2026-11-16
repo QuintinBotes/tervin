@@ -83,7 +83,7 @@
 
 use crate::daemon::protocol::{
     control_name, encode_chunk, encode_control, ControlMessage, Decoder, Message, PaneStatus,
-    SpawnConfig, PROTOCOL_VERSION,
+    Request, SpawnConfig, PROTOCOL_VERSION,
 };
 use crate::osc::PrivateMode;
 use crate::pty::{PtyChunk, PtyEvent};
@@ -418,6 +418,7 @@ impl Supervisor {
                 if let Err(err) = self.registry.resize(&pane_id, cols, rows) {
                     client.send_control(&ControlMessage::Refused {
                         reason: format!("could not resize pane {pane_id}: {err}"),
+                        about: Some(Request::Resize { pane_id }),
                     });
                 }
                 true
@@ -442,6 +443,7 @@ impl Supervisor {
                             "{} bytes were not written to pane {pane_id}: {err}",
                             bytes.len()
                         ),
+                        about: Some(Request::Input { pane_id }),
                     });
                 }
                 true
@@ -455,6 +457,7 @@ impl Supervisor {
                         "`{}` is a message the daemon sends, not one it accepts",
                         control_name(&control)
                     ),
+                    about: None,
                 });
                 true
             }
@@ -465,6 +468,7 @@ impl Supervisor {
                          from the daemon",
                         chunk.pane_id
                     ),
+                    about: None,
                 });
                 true
             }
@@ -478,6 +482,7 @@ impl Supervisor {
         if self.registry.get(&pane_id).is_some() {
             client.send_control(&ControlMessage::Refused {
                 reason: format!("pane {pane_id} is already open in this daemon"),
+                about: Some(Request::Spawn { pane_id }),
             });
             return;
         }
@@ -521,6 +526,7 @@ impl Supervisor {
                 self.backlogs.lock().remove(&pane_id);
                 client.send_control(&ControlMessage::Refused {
                     reason: format!("could not open pane {pane_id}: {err}"),
+                    about: Some(Request::Spawn { pane_id }),
                 });
             }
         }
@@ -600,6 +606,7 @@ impl Supervisor {
 
         client.send_control(&ControlMessage::Refused {
             reason: format!("pane {pane_id} is not open in this daemon"),
+            about: Some(Request::Attach { pane_id }),
         });
     }
 
@@ -607,6 +614,7 @@ impl Supervisor {
         if self.registry.get(&pane_id).is_none() {
             client.send_control(&ControlMessage::Refused {
                 reason: format!("pane {pane_id} is not open in this daemon"),
+                about: Some(Request::Close { pane_id }),
             });
             return;
         }
@@ -616,6 +624,7 @@ impl Supervisor {
         if let Err(err) = self.registry.close(&pane_id) {
             client.send_control(&ControlMessage::Refused {
                 reason: format!("could not close pane {pane_id}: {err}"),
+                about: Some(Request::Close { pane_id }),
             });
         }
     }
@@ -1146,7 +1155,12 @@ impl Client {
             out.queued.clear();
             out.bytes = 0;
             let mut wire = Vec::new();
-            if encode_control(&ControlMessage::Refused { reason }, &mut wire).is_ok() {
+            // About the connection, which is what is ending.
+            let refusal = ControlMessage::Refused {
+                reason,
+                about: None,
+            };
+            if encode_control(&refusal, &mut wire).is_ok() {
                 out.bytes = wire.len();
                 out.queued.push_back(Arc::new(wire));
             }

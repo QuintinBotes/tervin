@@ -77,7 +77,7 @@ const FULL: &str = "---\n\
     \n\
     ## Decisions\n\
     \n\
-    R3: the transition table is Tervin's, seeded from Forge's.\n";
+    R3: the transition table is Tervin's, seeded from SCF's.\n";
 
 #[test]
 fn a_spec_file_nobody_has_reviewed_is_listed_as_a_draft_and_keeps_that_id_next_time() {
