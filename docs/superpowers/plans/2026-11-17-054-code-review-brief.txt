@@ -1,0 +1,42 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. A line the classifier rates Low runs without asking anyone, so a line
+rated lower than it should be is the defect this review is for. Read CLAUDE.md first.
+
+This is a design and correctness review of the code that builds specification 054, the git
+allowlist. Its design reached GO at round 7 (docs/superpowers/plans/2026-11-16-054-review-round7.md)
+on revision 9 of specs/054-git-allowlist/ (spec.md FR-001 to FR-037, plan.md, tasks.md, research.md
+R19 to R24, review-gate.md D19 to D40 and the readings (a) to (j) as confirmed). The change is
+`git diff 20602c71..HEAD -- crates` (the merge of the base at dea9f738 is not under review).
+
+Read first:
+  crates/rules-engine/src/git.rs, git_others.rs, repository.rs   the reader and the ref lookup
+  crates/rules-engine/src/classify.rs                             classify_in, inspect_in, plain_line,
+                                                                  message_bodies, FR-035/FR-037 checks
+  crates/rules-engine/src/explain.rs                              the Guided sentences
+and the tests the commits add. The proposed list of corpus lines whose level changes is not in the
+tree; tasks.md T016 describes it: 759 lines, 748 raised, 11 lowered, and names the 11.
+
+Questions:
+1. Is there a line, inside the claimed scope, that the built classifier rates Low and revision 9
+   says must ask? In particular: any push (D38); any line holding one of the seven names, `tervin
+   ctl` outside the read exception, the daemon socket's name or the run directory, in either text
+   form, any case, any attached option value (D40, reading (j)); a state-setting builtin or a `[`
+   assignment (FR-035, D36); a builtin beside git outside FR-009's five; an unquoted `=` outside D29's
+   three places; an option or key outside the inert tables (D24, D25, D31); a format, date or sort
+   key outside D30's lists.
+2. Are the 11 lowered lines each one revision 9 rates Low by a named decision, and nothing more?
+3. Do Claude Code's two commit-message shapes (FR-032, FR-033) rewrite only bodies that never run?
+4. Can the ref lookup (repository.rs) be led by a repository's own files to rate a line lower than
+   the text alone would, or read outside the repository?
+5. Does any Guided sentence state something untrue of a line it matches (FR-025), for example a dry
+   run described as a deletion?
+6. Does any path answer `allow` through a Claude Code hook, or change approvals, audit, the ledger,
+   the SQLite schemas, the IPC command list or the shell-integration hooks?
+
+Severity: a P1 or P2 needs a concrete input (a command line, and any repository or shell state it
+needs) and the level the code gives against the level revision 9 requires. Anything without one is
+P3, including speed.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for merging, and for a
+NO-GO exactly what must change first.
