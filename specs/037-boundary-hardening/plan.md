@@ -123,7 +123,7 @@ bash, fish and PowerShell for the four hooks US8 edits.
 `tervin-work`'s board database at schema 5. **No task in this plan takes a `SCHEMA_VERSION`.**
 US9.1 deletes rows and US9.2 changes how a migration takes its lock; neither adds a column or a
 table. US5.2 adds one small file outside the database (the ledger's anchored head). *After round 1:
-the anchored head is deferred (D1), so no file is added.*
+the anchored head is deferred (D1), so no file is added, and US9.1 deletes nothing (D3, D4).*
 
 **Testing**: `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`,
 `pnpm lint`, `pnpm typecheck`. Per story: real PTYs in `crates/terminal-core/tests`, a real Unix
@@ -158,7 +158,7 @@ tasks, 16 of them a record of committed work.
 | V Out-of-process | Pass | Unchanged. |
 | VI Host neutrality | Pass | No crate below `tervin-app` learns about the UI. The classifier's force test is called by `policy.rs`, inside one crate. |
 | VII One list | Pass | The git force test exists once, in the classifier, and the policy calls it. The temporary-file write exists twice today and T034 makes it one. |
-| VIII Smallest change | Pass | No new crate, dependency or table. One new serialised `Pattern` variant, one optional argument on each of two commands, one field on one daemon message. |
+| VIII Smallest change | Pass | No new crate, dependency or table. One new serialised `Pattern` variant, one optional argument on each of two commands, one field on one daemon message. *After round 1: no new command argument; `git_apply_hunks` is untouched (D2) and `thread_events` keeps its arguments and returns a page with its counts (part 5, C). Four parts were taken out rather than built on (D1 to D6).* |
 
 ## Protected areas, story by story
 
@@ -188,11 +188,12 @@ is `docs/superpowers/plans/2026-11-16-037-review-brief-<name>.txt`.
 | US7.3 | none of the five | The daemon protocol gains a field and a version step; not a Tauri command | none; the version step has its own test | Landed (`98a3d27`) |
 | US8.1 | 5 | Four hooks; the bytes inside OSC 7, not its format | T074 | Round 1 NO-GO; amended as worded; brief `shell-hooks-round2` |
 | US8.2 | none | `SECURITY.md` | none | Landed (`e3fb4a1`) |
-| US9.1 | 1 and 3 | Deletes `blocks` and `audit` rows | T079 | brief `stores`, part A |
-| US9.2 | 3 | Both migrations | T084 | brief `stores`, part B |
+| US9.1 | 1 and 3 | Deletes `blocks` and `audit` rows | T079 | Round 1 NO-GO; Block pruning withdrawn (D3, `809d0a1`), audit aging deferred (D4); the notebook copy left; brief `stores-round2`, part A |
+| US9.2 | 3 | Both migrations | T084 | Round 1 NO-GO; met, "both succeed" narrowed (D5); brief `stores-round2`, part B |
 | US9.4 selectors | none | UI only | none | Landed (`6af8118`) |
-| US9.4 cap | none | UI only, but it is half of one design with the cursor, and 45 readers derive state from the list it shortens | none | brief `stores`, part C, with the cursor |
-| US9.4 load older | 4 | `thread_events` has no cursor today | T089 | brief `stores`, part C |
+| US9.4 cap | none | UI only, but it is half of one design with the cursor, and 45 readers derive state from the list it shortens | none | Deferred (D6) |
+| US9.4 load older | 4 | `thread_events` has no cursor today | T089 | Deferred (D6) |
+| US9.4 newest page | 4 | `thread_events`'s answer changes shape; one new store read | T112 | Round 1 NO-GO on part C; narrowed under decision 3; brief `stores-round2`, part C |
 
 ## Spec claims checked against the tree
 
@@ -310,11 +311,16 @@ Found on 2026-11-16, when the tree was read against tasks.md (each is handled in
 15. **Blocks are not pruned on purpose** (`prune_events`'s doc, `block-engine/src/store.rs:1397-1402`),
     and the Settings hint agrees (`ui/src/lib/strings.ts:1840-1841`), while `docs/ARCHITECTURE.md:1405`
     says notebook output's lifetime is governed by the retention setting. H19 may be a defect in the
-    document rather than in the code. The stores brief asks which.
+    document rather than in the code. The stores brief asks which. *Answered by round 1 (A1): the
+    document. Corrected in `809d0a1`; the notebook's copy is T081.*
 16. **A recorded Thread opens on its oldest events.** `read_thread_events`
     (`block-engine/src/store.rs:2981-3002`) orders by `rowid ASC LIMIT ?`, and the window asks for
     5000 (`ui/src/lib/store.ts:7502`), so a Thread with more opens without its newest. It belongs
-    with US9.4's cursor (stores brief, part C).
+    with US9.4's cursor (stores brief, part C). *After round 1 it is the whole of part C (T112,
+    T113); the cursor is D6.* The same oldest-first read sits under `recorded_plan_path`
+    (`commands.rs:4228-4240`), which looks for a Thread's most recent `plan.proposed` among its
+    oldest 5000 events and so finds an older plan in a longer Thread. Not changed here: it is the
+    plan save's path, which the write-path reviews covered; T108.
 17. **"Re-renders every pane twice" measured as once** under React 19 in jsdom, before `6af8118`.
 18. **The spec save writes by path** (`save_spec_text`, `work.rs:2266`; `specs_dir`, `:1756-1793`;
     `replace_file`, `:2380-2406`), outside `replace_beside`, and `SECURITY.md:521` (after `e3fb4a1`; `:509` at `e5e12e4`) names three saves
@@ -340,7 +346,8 @@ tasks.md and block nothing else.
   alternative. Either way the module's own caveat stands: anyone who can write the database as
   this user can write the anchor. *Deferred with the anchor (D1): no longer asked.*
 - **Q3 (owner)** Whether `audit` ages on the history retention setting or on one of its own
-  (US9.1). Default: the same setting, `history.retention_days`.
+  (US9.1). Default: the same setting, `history.retention_days`. *Deferred with audit aging (D4):
+  no longer asked.*
 - **Q4 (owner)** What "this workspace" means for a grant's directory (US5.1). Default: the project
   root from `ActionContext.ground` when the ground names one, the `cwd` otherwise, plus `host` and
   `actor`. *After round 1 the default is narrower, because the first one let a request outside the
@@ -664,20 +671,132 @@ directory report that follows it, so T072 collects through the prompt drawn afte
 its trailing signals. Directory names are made with escaped shell expressions, not raw control
 bytes typed through the PTY, under a controlled prompt, so what is measured is the hook.
 
-### 5. stores: what retention removes, how a migration locks, and a long Thread (US9.1, US9.2, US9.4; T078 to T091 but T077, T088)
+### 5. stores: what retention keeps, how a migration locks, and a long Thread (US9.1, US9.2, US9.4; T079, T081 to T085, T112, T113)
 
-- **A, retention.** `prune_blocks(days)` and `prune_audit(days)` in `block-engine/src/store.rs`,
-  called beside `prune_history` and `prune_scrollback` (`tervin-app/src/state.rs:1183-1199`);
-  blocks with their FTS and annotation rows in one immediate transaction, spill files removed
-  after the commit. Finding 15 is the first question: the code keeps Blocks on purpose.
-- **B, migrations.** Both `migrate` functions take an immediate transaction and read the stamp
-  again inside it; block-engine's batch, `add_missing_columns`, indexes and `reindex_annotations`
-  move inside it. No step and no `SCHEMA_VERSION` changes.
-- **C, a long Thread.** The cap in `appendThreadEvent` (`ui/src/lib/store.ts:7277-7326`) with a
-  dropped count and derived state computed first, and an optional `before` cursor on
-  `thread_events` (`commands.rs:5293-5306`) with a "Show earlier events" control. The cap touches
-  no protected surface, and is here because it is half of one design with the cursor and 45
-  readers in 12 files derive state from the list it shortens. Finding 16 belongs here.
+*Round 1 NO-GO on all three parts (`reviews/stores-review-round1.md`). After it: part A's Block
+pruning is withdrawn because its premise was a document defect (D3) and audit aging is deferred
+(D4); part B meets the required changes, with the "both succeed" claim narrowed (D5); part C plans
+only the newest-page loading and its coverage line and defers the rest with T087 (D6). Round 2:
+`2026-11-16-037-review-brief-stores-round2.txt`, all three parts.*
+
+**A, retention: Blocks are kept, and the copy that said otherwise is corrected (round 1, A1).**
+Round 1 accepted keeping Blocks permanently, which is what the code does on purpose (`prune_events`'s
+doc, `block-engine/src/store.rs:1397-1402`), and named `docs/ARCHITECTURE.md`'s sentence that the
+retention setting governs a notebook output's lifetime as the defect. That sentence is corrected
+(`809d0a1`). One more place says it: the notebook's unresolved-run copy offers "It may have passed
+the history retention setting" as a reason (`ui/src/components/Notebook.tsx:910-913`), which no
+retention window can now be. T081 removes that clause and keeps the rest: the Block is not in this
+machine's history, and the run may have happened on another machine and arrived with the file.
+No store code, no prune, no Settings hint change: `settings.retention.hint` already says the window
+prunes agent transcripts and saved output (`strings.ts:1840-1841`), which is true. What is said
+instead of pruned: the Blocks store and its spill files grow with every command, by policy, and
+`docs/ARCHITECTURE.md` now says so. Audit aging is deferred (D4): round 1 showed that aging an
+`audit` row can change the gate a later Run is sealed with when another process still holds that
+decision for an unfinished command (A2), and that an aged audit list reads "Nothing recorded yet"
+under an "Append-only" hint (A3); the coordinating session's condition for keeping it, that no
+decision an unfinished execution needs is aged across processes, cannot be met without state shared
+between processes that does not exist (an origin lives in one process's memory, `origin.rs:164-188`,
+and no time margin bounds how long a command runs).
+
+**B, migrations: one lock, the version read under it, and a named failure (round 1, B1 to B4).**
+Both `migrate` functions take their transaction with `TransactionBehavior::Immediate`, so a second
+opener waits for the first rather than reading a stamp the first is about to change. Under that
+lock each reads the stamp again and rejects a future one before any schema or data statement (B1:
+an older build that passed the early check while a newer one migrated must not run its batch and
+stamp the file back). The early, unlocked `refuse_a_future_schema` stays as well. The two stores
+keep their own orders, because each order has a reason that still holds:
+- **workspace** (`block-engine/src/store.rs:251-599`): lock; reject a future stamp; read `from`
+  before the batch, which erases the evidence of what the file was; the batch; `add_missing_columns`
+  and the three indexes; `reindex_annotations`; the numbered steps when `from` is behind; the stamp
+  when it changed; commit. **On a current file this maintenance still runs, under the lock** (B2):
+  block-engine adds objects without a version step and its rebuild of `annotations_fts` repairs a
+  duplicate left by today's race, so an opener that found the stamp current cannot skip it. It
+  skips only the numbered steps and the restamp. The batch is transaction-safe: round 1 ran its 35
+  statements, FTS5 tables included, inside `BEGIN IMMEDIATE` and rolled them back cleanly;
+  `journal_mode` stays in `configure`.
+- **board** (`tervin-work/src/store.rs:668` onward): the unlocked "already current, return" stays as
+  a fast path that writes nothing; otherwise lock; reject a future stamp; return if current; read
+  `from`; the steps **before** the batch, for the reason written at `:694-709` (the batch's indexes
+  need the columns the steps add); the stamp; commit.
+
+**Waiting and failing (round 1, B3).** No fixed wait can promise that a second opener succeeds
+against a migration of unbounded length, so this part no longer claims that both opens succeed
+(D5). The lock waits as long as the connection's busy timeout, the five seconds both `configure`
+functions already set (`block-engine` `:233-241`, `tervin-work` `:646-660`), with no new constant and
+no retry loop. Past it, `BEGIN IMMEDIATE` returns `SQLITE_BUSY` before any statement has run, and
+`migrate` turns that into a named error, "Another Tervin process is updating this database ({path});
+nothing was changed. Open it again when that finishes.", rather than a bare SQLite busy. Where a
+person sees it: `tervin mcp` prints it and exits failed, which its client reports; the app's launch
+returns it through `AppState::with_terminals` to `main.rs`, which prints it and exits 1, the path
+every database open failure takes today, and which a launch from the Finder does not show. A window
+for a failed launch is not this story's (D5). This is no regression: a second opener today meets the
+same five seconds on its first write, without the lock that makes the wait mean anything.
+
+**Tests (round 1, B4).** Deterministic first, then stress. Each is a real file and real connections,
+and each test that waits sets a short busy timeout on its own connection before calling `migrate`, as
+`migrate` already takes `steps` so its tests can reach what production cannot.
+- A lock wait: a third connection holds `BEGIN IMMEDIATE`; an opener on a thread waits, the holder
+  commits, the opener succeeds and ran its work once.
+- A future stamp committed while an opener waits: the holder stamps `SCHEMA_VERSION + 1` and
+  commits; the waiting opener refuses it, and the stamp stays `SCHEMA_VERSION + 1`.
+- Busy past the bound: the opener fails with the named error, and the file's schema and stamp are as
+  they were.
+- Current-file maintenance: a current workspace file with one annotation and two `annotations_fts`
+  rows for it is opened; afterwards each annotation id has exactly one index row and its text
+  matches (grouped by id, not a total count).
+- The workspace's real schema-1 shape (attribution columns `task_id` and `spec_hash` missing; its
+  `UPGRADES` is empty, `:79`), opened by two connections at once: the columns and the three indexes
+  exist once, and the stamp is current.
+- The board one version behind, opened by two connections at once, asserting on the column or row
+  the step adds.
+- The barrier-released twenty-round runs stay as stress coverage, named as such and not as the proof.
+
+**C, a long Thread: a recorded Thread opens on its newest events, and says how much it shows (round
+1, C2 and C4's coverage half; the rest is D6).** Today `thread_events` (`commands.rs:5292-5306`) reads
+`read_thread_events` (`block-engine/src/store.rs:2981-3002`), `ORDER BY rowid ASC LIMIT ?`, and the
+window asks for 5000 (`store.ts:7502`), so a recorded Thread of 6001 events opens on events 1 to 5000
+and derives its state from that prefix (finding 16). The cap, the cursor, semantic summaries and
+bounded browsing need decisions about the 45 places that read a Thread's events (round 1, C1), so
+they are deferred with T087 (D6), and this part changes only what opening a recorded Thread reads:
+- **A new store read, not a changed one.** `Store::thread_events_newest(thread_id, limit)` selects
+  `ORDER BY rowid DESC LIMIT ?` and reverses the page into chronological order, and returns with it,
+  from one hold of the connection as `thread_events_counted` does (`:1498-1511`): the rows read, the
+  rows stored for that Thread now, and the Thread's opening events (its first `thread.started` and
+  first `user.prompted`, found by `kind` in insertion order, at most two rows, and only when they are
+  older than the page). `read_thread_events` and every reader of it keep oldest-first: the handoff
+  says its bounded read is built from the oldest events (`commands.rs:5359-5373`), and round 1 said
+  not to reverse the shared reader under it; `ctl` and the plan lookup are unchanged too.
+- **`thread_events` keeps its name and its two arguments; its answer changes shape** (area 4):
+  `{ events, rowsRead, stored, opening }` in place of a bare list. One caller in `ui/src`
+  (`api.threadEvents`, `store.ts:7502`), plus test mocks (`useledger.test.ts`, `app.link.dom.test.tsx`,
+  `threadpane.route.dom.test.tsx`, `search.filters.dom.test.tsx`, `search.universal.dom.test.tsx`,
+  `tests/e2e/agents.ts`). `ipc.registered.test.ts` stays green: the name has its caller.
+- **`openStoredThread` (`store.ts:7495-7545`)** takes `events` from the newest page, so `state`
+  (`lastThreadState`) is now the Thread's latest; it takes the title, the runtime and the pane from
+  the opening events when the page does not hold them, because a newest page of a long Thread does
+  not start at `thread.started`, and a pane session that lost its `pane_id` would be drawn as one it
+  is not. A failed read pushes a notice naming the failure and leaves the Thread unopened, so opening
+  it again is the retry; today the rejection is unhandled.
+- **The coverage line.** The Thread view keeps `{ rowsRead, decoded, stored }` for a recorded
+  Thread, and the Thread panel draws, above the first event, only what is true of them:
+  `rowsRead < stored`: "Showing the newest {decoded} of the {stored} events this machine holds for
+  this Thread. Earlier ones are not loaded." `decoded < rowsRead`: "{n} stored events could not be
+  read and are not shown." Neither line says why earlier events might be missing from the store,
+  because retention and forgetting cannot be told apart from here, and neither claims the stored
+  count is the Thread's whole life. Nothing is drawn when the page is the whole stored Thread and
+  every row decoded.
+- **What it does not change, and why that is not a regression.** The 45 readers read whatever list
+  the Thread holds; for a recorded Thread of 5000 events or fewer that list is identical to today's.
+  For a longer one, today's readers already draw from a partial list (the oldest 5000: a stale
+  state, the latest plan and cost missing); they now draw from the newest 5000 (the start, the
+  earliest refusals and the first cost baseline missing). Surfaces other than the panel do not say
+  so; that is D6, with T087. Live Threads in this window are not re-read (`openStoredThread` returns
+  early for a Thread that already holds events), so nothing here touches the live path.
+- **Tests.** Round 1's input exactly: a stored Thread of 6001 events whose last is a failure opens
+  on events 1002 to 6001, in order, in state failed, titled from its first prompt, with its pane id,
+  and the panel says it shows the newest 5000 of 6001. Tied timestamps: events sharing one `ts` keep
+  insertion order across the page. Unreadable rows: a page holding undecodable rows counts them and
+  the panel says how many. A short Thread: nothing is drawn. And a handoff still reads oldest-first.
 
 ### 6. pane-writes: one rule on the way into a pane (Phase 11's remainder; T101)
 
@@ -736,6 +855,40 @@ D6 are stores, D7 is the shell hooks. edit-and-run and the MCP server took nothi
   same review in today's code**, independent of this spec: staging one hunk of a file whose
   working copy uses CRLF writes LF into the index, and a mode change made after drawing is staged
   or reverted with the hunk. T108.
+- **D3. Pruning Blocks, their search rows and spill files** (US9.1 as first written; T078's Block
+  tests, T080's `prune_blocks`). Stores round 1, A1: keeping Blocks is a stated policy
+  (`block-engine/src/store.rs:1397-1402`), the review would accept it, and the conflicting sentence
+  was in `docs/ARCHITECTURE.md`. Withdrawn rather than postponed: the premise was a document defect,
+  corrected in `809d0a1`, and the notebook copy follows in T081. The cost, said in the document: the
+  Blocks store and its spill files grow with every command.
+- **D4. Aging the `audit` table** (US9.1; T077 and owner question Q3, T078's audit test, T080's
+  `prune_audit`, T081's audit copy). Stores round 1: A2 (P2), a decision an unfinished command still
+  needs can be aged by another process's launch prune, and the Run sealed when the command finishes
+  then says `Ungated` (`ledger.rs:161`, `store.rs:2022`, `RunTrace.tsx:21`); A3 (P2), an aged audit
+  list reads "Nothing recorded yet" under an "Append-only" hint (`rules.tsx:188`, `strings.ts:1864`).
+  Decision 2's condition, that no decision an unfinished execution needs is aged, across processes,
+  needs every process's in-flight origins (`origin.rs:164-188`, in one process's memory) to be
+  visible to every other, which nothing provides, and no time margin bounds a command's length. So
+  `audit` keeps growing, which is today's behaviour and which no document claims otherwise.
+- **D5. "Both opens succeed", and a window for a failed launch** (US9.2 AS2 as first written).
+  Stores round 1, B3: no fixed wait guarantees a second opener succeeds against a migration of
+  unbounded length. The claim kept is narrower: a second opener never half-migrates, never runs a
+  step twice, never rebuilds the annotation index twice, never stamps a newer file back, and, if the
+  lock outlasts its wait, fails with a named error having changed nothing. Where that error reaches a
+  person is the existing open-failure path (`tervin mcp`'s stderr; the app's `main.rs`, which a
+  Finder launch does not show); a window that says why a launch failed is a separate change to the
+  launch path for every open failure, not this story's.
+- **D6. The cap on a live Thread's events, the cursor, and what goes with them** (US9.4; T086's
+  first half, T087, T089 to T091). Stores round 1: C1 (P2), dropping events changes what the plan,
+  cost, duration, Fleet, refusal and panel readers say, so a cap needs bounded summaries and
+  migrated readers across the 45 reads; C2's cursor half (a Thread-scoped anchor resolved to its
+  `rowid` in the read, with an expired-anchor answer, because `INSERT OR REPLACE` renumbers rows);
+  C3 (P2), bounded browsing that does not replay old pages through the live reducer; C4's paging
+  half (an expired anchor, a page pruned while browsing, live events emitted before they are
+  stored); C5 (P3), scrolling once length is constant. Decision 3 defers all of it with T087. Kept:
+  the newest page and its coverage line (T112, T113). What D6 leaves: a live Thread's list still
+  grows without bound while it runs, and surfaces other than the panel do not say when a recorded
+  Thread's list is partial.
 - **D7. Taking over nushell's OSC 7, or turning its OSC 2 title off** (shell-hooks round 1, P3-6).
   Not taken. Round 1 called the takeover unnecessary for a four-hook change, and noted it would
   not close the title route anyway; turning the title off would change how nushell behaves in a
@@ -770,7 +923,9 @@ crates/tervin-app/src/commands.rs       # US2 (in flux); US4.2 resolve_request; 
 crates/tervin-app/src/state.rs          # US4.2: the other ResolveResult match; US9.1: retention call
 crates/tervin-app/src/work.rs           # US6.1: preview_launch; FR-002: replace_file
 crates/tervin-app/src/mcp_server.rs     # US6.2, US6.3
-crates/tervin-app/src/tasks.rs          # US9.1: prune_history
+crates/tervin-app/src/tasks.rs          # US9.1: prune_history (D3, D4: unchanged)
+ui/src/components/Notebook.tsx          # US9.1: the unresolved-run copy (T081)
+ui/src/components/ThreadPanel.tsx       # US9.4: the coverage line (T113)
 crates/tervin-app/tests/nothing_leaves_this_machine.rs   # US6.1
 crates/block-engine/src/run.rs          # US5.2: verify, Verification (deferred, D1: unchanged)
 crates/block-engine/src/store.rs        # US5.2: a test pinning a tail cut; US9.1: prune; US9.2: migrate

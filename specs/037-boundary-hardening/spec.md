@@ -99,10 +99,10 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 
 **Acceptance Scenarios**:
 
-1. **Given** the retention setting, **Then** it prunes `blocks`, their `blocks_fts` rows and spill files in one transaction, and ages `audit` (`block-engine/src/store.rs`; the only `DELETE FROM blocks` today is in a test). Schema-adjacent: plan and review first.
-2. **Given** the app and a `tervin mcp` process open a database stamped one version behind, **Then** both succeed (`tervin-work/src/store.rs:668-711`: an immediate transaction, the version re-read inside it; `block-engine/src/store.rs:251-599`, with `reindex_annotations` at `:627-634`, likewise).
+1. ~~**Given** the retention setting, **Then** it prunes `blocks`, their `blocks_fts` rows and spill files in one transaction, and ages `audit` (`block-engine/src/store.rs`; the only `DELETE FROM blocks` today is in a test). Schema-adjacent: plan and review first.~~ **Given** the retention setting, **Then** it prunes agent transcripts and saved pane output and never a Block, and every place that describes a Block's or a notebook output's lifetime says so: `docs/ARCHITECTURE.md` (corrected in `809d0a1`) and the notebook's unresolved-run copy (`Notebook.tsx:910-913`), which stops offering retention as a reason. *Rewritten after review round 1: keeping Blocks is the code's stated policy and the document was the defect (plan.md D3); aging `audit` is deferred (D4).*
+2. **Given** the app and a `tervin mcp` process open a database stamped one version behind, **Then** neither half-migrates, runs a step twice, indexes an annotation twice or stamps a newer file back; the second waits for the first under one lock and then opens the migrated file, or, if the lock outlasts its wait, fails with an error that names the update in progress and changes nothing (`tervin-work/src/store.rs:668`: an immediate transaction, the version re-read and a future version refused inside it; `block-engine/src/store.rs:251-599`, with `reindex_annotations` at `:627-634`, likewise, its maintenance kept on a current file). *Narrowed after review round 1: "both succeed" cannot be promised against a migration of unbounded length (plan.md D5).*
 3. **Given** `agents.toml`, a terminal profile or a notebook is saved and the process dies mid-write, **Then** the old file or the new one is on disk, never an empty one (`paths.rs:202-219`).
-4. **Given** a Thread streaming for hours, **Then** its in-memory events are capped and older ones load on demand (`ui/src/lib/store.ts:7277-7326`), and one agent event does not re-render every pane twice (`App.tsx:502`, `TerminalSurface.tsx:57`; landed in `6af8118`, where it measured once, not twice).
+4. **Given** a Thread streaming for hours, **Then** ~~its in-memory events are capped and older ones load on demand (`ui/src/lib/store.ts:7277-7326`), and~~ one agent event does not re-render every pane twice (`App.tsx:502`, `TerminalSurface.tsx:57`; landed in `6af8118`, where it measured once, not twice). **Given** a recorded Thread with more events than one read returns, **Then** it opens on its newest events, in order, with its state, title and pane taken correctly, and the Thread panel says how many of the stored events it shows and how many could not be read. *Narrowed after review round 1: the cap and loading older events need the 45 readers of a Thread's events decided first, and are deferred with T087 (plan.md D6).*
 5. **Given** two `plan.proposed` events, **Then** the notice appears once (`store.ts:7300-7304`; landed in `5a8bd6d`).
 
 ### Edge Cases
@@ -121,7 +121,7 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 - **FR-004**: The home directory is never a project root by way of a link.
 - **FR-005**: The refusal of a line break lives in `writeToPane`; the two writers that submit use a second, named write.
 - **FR-006**: `Unanswered` is a refusal on every agent route.
-- **FR-007**: Principle IV applies to US1's `policy.rs` regex, US5 (grants, the ledger's seal), US6 (the MCP surface), US8 (the hooks) and US9.1 (the schema): each has a written plan and an adversarial review before code. *After review round 1, US5's seal work is the narrowed US5.2, which changes no seal code but is still reviewed.*
+- **FR-007**: Principle IV applies to US1's `policy.rs` regex, US5 (grants, the ledger's seal), US6 (the MCP surface), US8 (the hooks) and US9.1 (the schema): each has a written plan and an adversarial review before code. *After review round 1, US5's seal work is the narrowed US5.2, which changes no seal code but is still reviewed. US9.1 deletes nothing now; US9.2's migration lock and US9.4's `thread_events` answer are reviewed with the stores.*
 - **FR-008**: Each fix lands with a test that fails without it, named as the claim, against the real thing.
 
 ## Success Criteria
@@ -180,7 +180,7 @@ lists every commit; this is the summary.
 | US7 | Landed (`20e96e6`, `a0feb9a`, `98a3d27`); US7.4 did not reproduce on macOS (`8d1fb38`) |
 | US8.1 | Round 1 NO-GO (`b0b8d36`); amended as worded; round 2: `…-review-brief-shell-hooks-round2.txt` |
 | US8.2 | Landed (`e3fb4a1`) |
-| US9.1, US9.2, US9.4's cap and cursor | Under review: `…-review-brief-stores.txt`, three parts. US9.1's premise is the first question: the code keeps Blocks on purpose (`block-engine/src/store.rs:1397-1402`) |
+| US9.1, US9.2, US9.4's cap and cursor | Round 1 NO-GO on all three parts (`b0b8d36`). US9.1: Blocks are kept, `docs/ARCHITECTURE.md` corrected (`809d0a1`), the notebook copy left (T081), audit aging deferred (plan.md D3, D4). US9.2: met, "both succeed" narrowed (D5). US9.4: the newest page and its coverage line only (T112, T113); the cap and cursor deferred with T087 (D6). Round 2: `…-review-brief-stores-round2.txt`, three parts |
 | US9.3, US9.5 | Landed (`1cc632c`; `5a8bd6d`) |
 | US9.4's selectors | Landed (`6af8118`) |
 
