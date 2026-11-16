@@ -54,12 +54,14 @@ its own `tasks.md`:
   elsewhere: T029 (a live Gemini), T038 (spec 030), T046 (Muse unregistered, no recorded Codex
   version, spec 048), T049 to T052 (spec 014). Interface, waiting for spec 048: T036, T040, T044,
   T057, T061.
-  Counts on 2026-11-15 after these commits: `cargo test --workspace --no-fail-fast` 2,682 passed
-  and 1 failed in 95 binaries. The failure is `a_nested_sh_still_reports_and_a_nested_zsh_does_not`
-  (`shell-integration`), which passed when run alone. Vitest 5,479 passed and 1 failed in 383 files.
-  The failure is `tests/e2e/app-launcher.test.ts`'s quote-and-space exec case, which fails alone too
-  and is in a file none of these commits touched. clippy, `pnpm lint` and `pnpm typecheck` are
-  clean. The NUL sweep found only `ui/src/lib/markdown.test.ts`.
+  Counts on 2026-11-16 (033 T063) on `e5e12e4`'s code, the commits after it being documents only:
+  `cargo test --workspace --no-fail-fast` 2,865 passed, 0 failed in 97 test binaries; Vitest 5,501
+  passed in 386 files, none timed out; `pnpm lint` and `pnpm typecheck` exit 0; clippy exit 0 with
+  cargo 1.100.0's manifest warnings only. `cargo fmt --all --check` differs in
+  `crates/tervin-core/src/ids.rs` and `work.rs`, untouched by 033: the installed rustfmt splits the
+  `define_id!` arguments. The NUL sweep found only `ui/src/lib/markdown.test.ts`. The 2026-11-15
+  run's two failures (`a_nested_sh_still_reports_and_a_nested_zsh_does_not`, and
+  `tests/e2e/app-launcher.test.ts`'s quote-and-space exec case) did not recur.
 - [x] 029 US1, the fail-closed half: Tervin's Claude hook carries `"onFailure": "block"` when the
   binary being launched is 2.1.295 or later, observed live on 2.1.318. The 60 s hold is not landed.
 - [x] 027 US1: a new Codex Thread is held open over `codex app-server`, declining every approval until
