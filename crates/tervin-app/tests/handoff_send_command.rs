@@ -256,8 +256,7 @@ async fn refused_before_the_packet_is_taken(world: &World, target: HandoffTarget
             unreachable!("a launch the runtime does not offer started something")
         })
         .await
-        .err()
-        .expect("the launch was accepted");
+        .expect_err("the launch was accepted");
     assert_eq!(
         world.state.threads.read().len(),
         threads,
