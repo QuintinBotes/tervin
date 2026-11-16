@@ -358,6 +358,7 @@ impl LineVerdict {
 /// `message_bodies` alone writes. A line that holds that character itself is not rewritten,
 /// and [`plain_line`] accepts the mark only on a line that was.
 pub(crate) const MESSAGE_MARK: &str = "\"${…}\u{E054}\"";
+pub(crate) const MESSAGE_SENTINEL: char = '\u{E054}';
 
 /// FR-005's unquoted characters: what every shell R19 ran hands a program as written.
 fn plain_char(c: char) -> bool {

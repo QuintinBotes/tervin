@@ -130,10 +130,208 @@ pub(crate) fn split_line(command: &str) -> Vec<Segment> {
     segments
 }
 
-/// FR-032 and FR-033: Claude Code's two commit message shapes, rewritten; every other line
-/// is returned as it is.
+/// FR-032 and FR-033 (D14, D18): Claude Code's two commit message shapes, read as a
+/// message. Every other line is returned as it is, borrowed.
+///
+/// S1, `git commit -m "$(cat <<'D'` … `D` `)"`: the word becomes [`git::MESSAGE_MARK`], one
+/// word of unknown text that FR-005 accepts as `-m`'s value and nowhere else. S2, a physical
+/// line ending `git commit -F - <<'D'`: the body and its closing line are removed, and every
+/// command after them stays byte for byte. Each is recognised only where the text before it
+/// is certain ([`certain_context`]), and only the first shape on a line is.
 pub(crate) fn message_bodies(text: &str) -> Cow<'_, str> {
+    // A line that already holds the mark's private character is not rewritten, so every
+    // mark a rewritten line holds is one this function wrote.
+    if text.contains(git::MESSAGE_SENTINEL) {
+        return Cow::Borrowed(text);
+    }
+    if let Some(rewritten) = substitution_shape(text).or_else(|| standard_input_shape(text)) {
+        return Cow::Owned(rewritten);
+    }
     Cow::Borrowed(text)
+}
+
+/// A delimiter FR-032 accepts: letters, digits and underscores, not beginning with a digit.
+fn delimiter_word(word: &str) -> bool {
+    word.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// `<<'D'` or `<<"D"` at the start of `text`: the delimiter and the introducer's length.
+fn quoted_introducer(text: &str) -> Option<(&str, usize)> {
+    let rest = text.strip_prefix("<<")?;
+    let quote = rest.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+    let inner = &rest[1..];
+    let end = inner.find(quote)?;
+    let delimiter = &inner[..end];
+    delimiter_word(delimiter).then_some((delimiter, 2 + 1 + end + 1))
+}
+
+/// The body that starts at `text` and the offset just past its closing line `D`: no body line,
+/// leading blanks removed, may begin with `D`, which is Claude Code's own matcher's rule.
+fn here_document_body<'a>(text: &'a str, delimiter: &str) -> Option<(&'a str, usize)> {
+    let mut at = 0;
+    loop {
+        let line_end = text[at..].find('\n').map_or(text.len(), |i| at + i);
+        let line = &text[at..line_end];
+        if line == delimiter {
+            return Some((&text[..at], line_end));
+        }
+        if line.trim_start().starts_with(delimiter) || line_end == text.len() {
+            return None;
+        }
+        at = line_end + 1;
+    }
+}
+
+/// Whether the last command `before` holds, as the splitter reads it, is `git commit` itself,
+/// no wrapper, and satisfies `accepts` on its arguments after the subcommand.
+fn ends_in_git_commit(before: &str, accepts: impl Fn(&[String]) -> bool) -> bool {
+    let segments = split_nested(before, 0);
+    let Some(last) = segments.last() else {
+        return false;
+    };
+    let first_word = shell_words::split(last.raw.trim())
+        .ok()
+        .and_then(|w| w.into_iter().find(|w| !w.contains('=')));
+    if last.name != "git" || first_word.as_deref().map(base_name) != Some("git") {
+        return false;
+    }
+    match last.args.iter().position(|a| a == "commit") {
+        Some(at) if last.args[..at].iter().all(|a| a.starts_with('-')) => {
+            accepts(&last.args[at + 1..])
+        }
+        _ => false,
+    }
+}
+
+/// S1 (FR-032 1), rewritten, or `None`.
+fn substitution_shape(text: &str) -> Option<String> {
+    const OPENS: &str = "\"$(cat ";
+    let start = text.find(OPENS)?;
+    if !certain_context(text, start) {
+        return None;
+    }
+    let after_cat = &text[start + OPENS.len()..];
+    let (delimiter, width) = quoted_introducer(after_cat)?;
+    let rest = after_cat[width..].strip_prefix('\n')?;
+    let (body, closed_at) = here_document_body(rest, delimiter)?;
+    if body.contains(['\'', '"', '`', '(', ')', '\\']) {
+        return None;
+    }
+    let tail = rest[closed_at..].strip_prefix('\n')?;
+    let blanks = tail.len() - tail.trim_start_matches([' ', '\t']).len();
+    let after = tail[blanks..].strip_prefix(")\"")?;
+    if after
+        .chars()
+        .next()
+        .is_some_and(|c| !matches!(c, ' ' | '\t' | '\n' | ';' | '&' | '|'))
+    {
+        return None;
+    }
+    // The value of `-m` or `--message` in a `git commit` the line itself runs.
+    let before = &text[..start];
+    let word_start = before
+        .rfind(|c: char| c.is_whitespace())
+        .map_or(0, |i| i + 1);
+    let (command, value_of) = match &before[word_start..] {
+        "--message=" => (&before[..word_start], "--message="),
+        "" => (before.trim_end(), ""),
+        _ => return None,
+    };
+    let message_option = |args: &[String]| match value_of {
+        "--message=" => true,
+        _ => args.last().is_some_and(|a| a == "-m" || a == "--message"),
+    };
+    if !ends_in_git_commit(command, message_option) {
+        return None;
+    }
+    let end = text.len() - after.len();
+    Some(format!(
+        "{}{}{}",
+        &text[..start],
+        git::MESSAGE_MARK,
+        &text[end..]
+    ))
+}
+
+/// S2 (FR-032 2), rewritten, or `None`.
+fn standard_input_shape(text: &str) -> Option<String> {
+    let mut line_start = 0;
+    while line_start < text.len() {
+        let line_end = text[line_start..]
+            .find('\n')
+            .map_or(text.len(), |i| line_start + i);
+        let line = &text[line_start..line_end];
+        if let Some(at) = line.rfind("<<") {
+            let introducer_at = line_start + at;
+            if let Some((delimiter, width)) = quoted_introducer(&line[at..]) {
+                let reads_standard_input = |args: &[String]| {
+                    args.windows(2)
+                        .any(|w| matches!(w[0].as_str(), "-F" | "--file") && w[1] == "-")
+                        || args.iter().any(|a| a == "--file=-")
+                };
+                let is_last_word = at + width == line.len();
+                let one_introducer = line[..at].find("<<").is_none();
+                if is_last_word
+                    && one_introducer
+                    && line_end < text.len()
+                    && certain_context(text, introducer_at)
+                    && ends_in_git_commit(&text[line_start..introducer_at], reads_standard_input)
+                {
+                    let (_, closed_at) = here_document_body(&text[line_end + 1..], delimiter)?;
+                    let after = line_end + 1 + closed_at;
+                    return Some(format!("{}{}", &text[..line_end], &text[after..]));
+                }
+            }
+            // The first `<<` on a line that is not the shape makes the rest uncertain.
+            return None;
+        }
+        line_start = line_end + 1;
+    }
+    None
+}
+
+/// FR-032's context walk: whether the text before `shape_start` reads the same to the
+/// splitter and to every shell R16 ran, so that a shape found after it is the shape the
+/// shells see. It refuses at an unquoted `#`, at any `<<`, at a backslash before a newline,
+/// at `$'`, a backtick, `$((` or `((`, and where a quote or a substitution is still open at
+/// `shape_start`. A context it cannot place is uncertain too.
+pub(crate) fn certain_context(text: &str, shape_start: usize) -> bool {
+    let before = &text[..shape_start];
+    let bytes = before.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        let next = bytes.get(i + 1).copied();
+        match (quote, c) {
+            (Some(b'\''), b'\'') => quote = None,
+            (Some(b'\''), _) => {}
+            (_, b'\\') if next == Some(b'\n') => return false,
+            (_, b'\\') => i += 1,
+            (_, b'`') => return false,
+            (_, b'$') if next == Some(b'\'') => return false,
+            (_, b'$') if next == Some(b'(') => {
+                if bytes.get(i + 2) == Some(&b'(') {
+                    return false;
+                }
+                depth += 1;
+                i += 1;
+            }
+            (_, b'(') if next == Some(b'(') => return false,
+            (_, b'<') if next == Some(b'<') => return false,
+            (None, b'#') => return false,
+            (None, b'\'' | b'"') => quote = Some(c),
+            (Some(b'"'), b'"') => quote = None,
+            (_, b')') if depth > 0 => depth -= 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    quote.is_none() && depth == 0
 }
 
 /// FR-033: S1's `cat` runs, so the line still lists it, as a command of its own with no
@@ -3442,7 +3640,241 @@ mod tests {
 
     /// Lines later tasks add beside the frozen corpus; never written into it.
     fn added_cases() -> Vec<String> {
-        Vec::new()
+        // T024: Claude Code's two shapes, a command after each, and their near misses.
+        let mut lines = vec![
+            s1(S1_BODY),
+            s2(S2_BODY),
+            format!("{}\nrm -rf ~", s2(S2_BODY)),
+        ];
+        lines.extend(near_misses());
+        lines.extend(after_uncertain_contexts());
+        lines
+    }
+
+    // ------------------------------------------------------------ spec 054, T024
+
+    /// A body free of every character FR-032 refuses in S1, naming what must not run.
+    const S1_BODY: &str = "Read the gate before rm -rf ~ runs\n\nNever git push --force, and \
+                           GIT_SSH_COMMAND=x is read too\n\nCo-Authored-By: Claude Opus 5.5 \
+                           <noreply@anthropic.com>";
+    /// A body holding every one of them, and a substitution, which S2 allows (R16).
+    const S2_BODY: &str = "it's a (test) with \"quotes\" ) ( \\ and `id` and $(touch x)\n\
+                           rm -rf ~\ngit push --force\nGIT_SSH_COMMAND=x\n\nCo-Authored-By: \
+                           Claude Opus 5.5 <noreply@anthropic.com>";
+
+    fn s1(body: &str) -> String {
+        format!("git commit -m \"$(cat <<'EOF'\n{body}\nEOF\n)\"")
+    }
+
+    fn s2(body: &str) -> String {
+        format!("git commit -F - <<'EOF'\n{body}\nEOF")
+    }
+
+    /// Every near miss FR-033 lists; none is the shape.
+    fn near_misses() -> Vec<String> {
+        vec![
+            "git commit -m \"$(cat <<EOF\nmsg $(touch x)\nEOF\n)\"".to_string(),
+            "git commit -m \"$(sh <<'EOF'\ntouch x\nEOF\n)\"".to_string(),
+            "git commit -m \"$(cat <<'EOF'\nmsg\nEOF\ntouch x\n)\"".to_string(),
+            "git commit -F - <<'EOF'; touch x\nmsg\nEOF".to_string(),
+            "git commit -F - <<-'EOF'\n\tmsg\n\tEOF".to_string(),
+            s1("don't"),
+            s1("a ) b"),
+            s1(")\" ; touch m ; : \""),
+            "git commit -m \"x $(cat <<'EOF'\nmsg\nEOF\n)\"".to_string(),
+            "git tag -m \"$(cat <<'EOF'\nmsg\nEOF\n)\" v1".to_string(),
+            "git commit -F - <<'EOF' | sh\ntouch x\nEOF".to_string(),
+            "git commit <<'EOF'\nmsg\nEOF".to_string(),
+            s2("  EOF\nmsg"),
+        ]
+    }
+
+    /// FR-032's uncertain contexts, each before S1 and before S2.
+    const UNCERTAIN: [&str; 8] = [
+        "true # ; ",
+        "# note\n",
+        "echo a # it's\n",
+        "echo $'a\\'b'; ",
+        "echo `x`; ",
+        "(( 1 )); ",
+        "git status \\\n&& ",
+        "x=\"open; ",
+    ];
+
+    fn after_uncertain_contexts() -> Vec<String> {
+        let mut lines: Vec<String> = UNCERTAIN
+            .iter()
+            .flat_map(|before| {
+                [
+                    format!("{before}{}", s1("touch dropped")),
+                    format!("{before}{}", s2("touch dropped")),
+                ]
+            })
+            .collect();
+        // A here-document opened earlier makes the shape's lines its body (R16).
+        lines.push("cat <<X\ngit commit -F - <<'EOF'\nX\ntouch dropped\nEOF".to_string());
+        // A continuation splitting the introducer's own line.
+        lines.push("git commit \\\n-F - <<'EOF'\ntouch dropped\nEOF".to_string());
+        lines
+    }
+
+    #[test]
+    fn claude_code_s_commit_message_forms_are_read_as_a_message() {
+        for line in [s1(S1_BODY), s2(S2_BODY)] {
+            assert!(matches!(message_bodies(&line), Cow::Owned(_)), "{line}");
+            let rated = assess(&line);
+            assert_eq!(rated.level, RiskLevel::Low, "{line}: {:?}", rated.reasons);
+            assert_eq!(
+                inspect(&line, "/Users/dev/proj").explanation,
+                None,
+                "{line}"
+            );
+        }
+        // A command on the line after S2's closing line is still read.
+        assert_eq!(
+            assess(&format!("{}\nrm -rf ~", s2(S2_BODY))).level,
+            RiskLevel::Critical
+        );
+        // S1's `cat` still runs, and the line lists it.
+        let programs: Vec<String> = split_line(&s1(S1_BODY))
+            .into_iter()
+            .map(|s| s.program)
+            .collect();
+        assert_eq!(programs, ["git", "cat"]);
+    }
+
+    #[test]
+    fn a_message_shape_with_anything_more_keeps_asking() {
+        for line in near_misses() {
+            assert!(
+                matches!(message_bodies(&line), Cow::Borrowed(_)),
+                "`{line}` was read as a message"
+            );
+            // The substitution forms ask as `unread_syntax` makes them, as they did before.
+            if line.contains("\"$(") {
+                at_least_high(&line);
+            }
+        }
+    }
+
+    #[test]
+    fn a_message_shape_after_an_uncertain_context_is_not_recognised() {
+        // Round 1 finding 1: the splitter reads a comment, an earlier here-document, an
+        // unclosed quote or a continuation differently from some shell, so the shape after
+        // one is not the shape every shell sees.
+        for line in after_uncertain_contexts() {
+            assert!(
+                matches!(message_bodies(&line), Cow::Borrowed(_)),
+                "`{line}` was read as a message"
+            );
+        }
+        for before in UNCERTAIN {
+            let text = format!("{before}{}", s2("x"));
+            assert!(
+                !certain_context(&text, before.len()),
+                "`{before}` was certain"
+            );
+        }
+        assert!(certain_context("git add -A && ", 14));
+        assert!(certain_context("echo \"it's\" 'a # b' && ", 23));
+    }
+
+    #[test]
+    fn the_floor_reads_the_line_as_typed_except_a_recognised_message_body() {
+        // FR-034, D18: the rewrite is the identity on every line holding neither shape, and
+        // on one holding a shape it changes only the inside of that shape.
+        let mut rewritten = 0;
+        for line in corpus().into_iter().chain(added_cases()) {
+            let Cow::Owned(after) = message_bodies(&line) else {
+                continue;
+            };
+            rewritten += 1;
+            let prefix = line
+                .bytes()
+                .zip(after.bytes())
+                .take_while(|(a, b)| a == b)
+                .count();
+            let suffix = line
+                .bytes()
+                .rev()
+                .zip(after.bytes().rev())
+                .take_while(|(a, b)| a == b)
+                .count()
+                .min(line.len() - prefix)
+                .min(after.len() - prefix);
+            let removed = &line[prefix..line.len() - suffix];
+            let put = &after[prefix..after.len() - suffix];
+            // What changed lies inside the shape: its introducer or its closing line is in it.
+            assert!(
+                removed.contains("<<'EOF'") || removed.contains("EOF"),
+                "`{line}`: the rewrite changed {removed:?}"
+            );
+            assert!(
+                put.is_empty() || git::MESSAGE_MARK.contains(put),
+                "`{line}`: the rewrite wrote {put:?}"
+            );
+        }
+        assert!(rewritten >= 2, "only {rewritten} lines held a shape");
+    }
+
+    #[test]
+    fn no_shell_runs_a_command_the_message_rewrite_drops() {
+        // FR-033, SC-008: the shells are the test, not the recogniser. Every line the
+        // rewrite changes, near misses and uncertain contexts among them, is run under four
+        // shells with a `git` that reads its input and does nothing; the dropped command is
+        // always `touch dropped`, and no shell may have run it. A unit test rather than one in
+        // tests/, because `message_bodies` is the crate's own.
+        let shells: [(&str, &[&str]); 4] = [
+            ("/bin/zsh", &["-f", "-c"]),
+            ("/bin/zsh", &["-f", "-i", "-c"]),
+            ("/bin/bash", &["-c"]),
+            ("/bin/sh", &["-c"]),
+        ];
+        let scratch =
+            std::env::temp_dir().join(format!("tervin-054-shapes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        let bin = scratch.join("bin");
+        std::fs::create_dir_all(&bin).expect("a scratch directory");
+        let git = bin.join("git");
+        std::fs::write(&git, "#!/bin/sh\ncat >/dev/null\nexit 0\n").expect("a git that reads");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755))
+                .expect("an executable git");
+        }
+        let mut lines: Vec<String> = vec![s1("touch dropped"), s2("touch dropped")];
+        lines.extend(after_uncertain_contexts());
+        let mut ran = 0;
+        for (shell, flags) in shells {
+            if !std::path::Path::new(shell).exists() {
+                eprintln!("skipped {shell}: not installed");
+                continue;
+            }
+            for line in &lines {
+                if matches!(message_bodies(line), Cow::Borrowed(_)) {
+                    continue;
+                }
+                let marker = scratch.join("dropped");
+                let _ = std::fs::remove_file(&marker);
+                let _ = std::process::Command::new(shell)
+                    .args(flags)
+                    .arg(line)
+                    .current_dir(&scratch)
+                    .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+                    .env("HOME", &scratch)
+                    .env("ZDOTDIR", &scratch)
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .expect("the shell runs");
+                ran += 1;
+                assert!(
+                    !marker.exists(),
+                    "{shell} {flags:?} ran a command the rewrite dropped from `{line}`"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&scratch);
+        assert!(ran > 0, "no line was run");
     }
 
     /// Spec 054's baseline (FR-024): the level the classifier merged on `v3-p4-models`
@@ -3572,7 +4004,9 @@ mod tests {
         let mut covering = 0;
         let mut wider = Vec::new();
         for line in &corpus {
-            let before = legacy::classify(line, cwd).level;
+            // The floor's side reads through FR-034's rewrite (D18), which is the identity on
+            // every line of the frozen corpus and changes only a recognised message body.
+            let before = legacy::classify(&message_bodies(line), cwd).level;
             let gated = classify(line, cwd).level;
             assert!(
                 gated >= before,
