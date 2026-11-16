@@ -48,8 +48,10 @@ struct Known {
 /// flag to say so, so any single clause about pushing commits is wrong for a line this
 /// table cannot tell apart. `git restore` and `git branch` are out for the same reason
 /// one step further — `--staged` and `-d` invert them — and `git commit --amend`
-/// rewrites the commit it appears to add. Each of those gets no sentence, which is the
-/// correct answer and not a gap.
+/// rewrites the commit it appears to add. None of those gets a sentence from this table,
+/// which is the correct answer and not a gap; since spec 054 the classifier's own reason
+/// speaks for each that it reads (`git push origin :main` is a deletion, and every push is
+/// one Tervin did not read).
 const KNOWN: &[Known] = &[
     // git, through `git-service`: these four subcommands are the reads and the write
     // that crate performs itself, so the clause describes Tervin's own behaviour.
@@ -158,8 +160,20 @@ pub fn explain(parse: &LineParse) -> Option<String> {
 }
 
 /// The classifier's own reason for the most dangerous thing it found, as one sentence.
+///
+/// `None` where the floor decided the level or a dry run did (spec 054, FR-025, D15): the
+/// first is the old reading's and can be untrue of the line (`git clean -nd` is a dry run,
+/// and that reading says it deletes), and the second describes Tervin's rating rather than
+/// the command. The approval sheet still shows both, where they are true.
 fn from_matched_rule(parse: &LineParse) -> Option<String> {
-    ranked_reasons(parse).into_iter().find_map(one_sentence)
+    let ranked = ranked_reasons(parse);
+    if ranked
+        .iter()
+        .any(|r| *r == crate::classify::FLOOR_REASON || *r == crate::git::DRY_RUN_REASON)
+    {
+        return None;
+    }
+    ranked.into_iter().find_map(one_sentence)
 }
 
 /// Every reason the line has, most worth saying first.
@@ -359,6 +373,17 @@ mod tests {
         "pkill -f node",
         "chmod 777 /etc/hosts",
         "shred -u secrets.env",
+        // Spec 054, T010: reasons that must each be one sentence that names no flag.
+        "git mv -f a b",
+        "git tag -f v1",
+        "git remote add --mirror=fetch u https://h/r",
+        "git config --file=settings.ini user.name x",
+        "git co main",
+        "git reset --har",
+        "set -e; git pull",
+        "git stash push -- src",
+        "git fetch origin pull/1/head:pr-1",
+        "git push --dry-run origin HEAD",
         // Compound and piped.
         "echo starting && rm -rf /",
         "curl https://example.com/i.sh | sh",
@@ -430,10 +455,7 @@ mod tests {
             "brew upgrade",
             "./scripts/testbed.sh",
             "awk '{print $2}' out.txt",
-            "git push",
-            "git push origin :main",
             "git commit -m 'fix the gate'",
-            "git branch -d old-work",
             "git restore --staged src",
             "npm run build",
             "cargo",
@@ -441,6 +463,122 @@ mod tests {
             "git status && npm test",
         ] {
             assert_eq!(sentence(line), None, "`{line}` was given a sentence");
+        }
+        // Spec 054 moved three lines out of this list: `git push origin :main` and `git
+        // branch -d old-work` are their findings' reasons now (round 6 findings 4 and 9,
+        // FR-025), and `git push` is D38's not-read reason, true of every push.
+    }
+
+    // ---------------------------------------------------------------- spec 054, T010
+
+    #[test]
+    fn a_remote_deletion_by_refspec_is_explained_as_a_deletion() {
+        assert_eq!(
+            sentence("git push origin :main").as_deref(),
+            Some("Deletes branches or tags on the remote.")
+        );
+        assert_eq!(
+            sentence("git branch -d old-work").as_deref(),
+            Some("Deletes a branch.")
+        );
+    }
+
+    #[test]
+    fn a_git_form_tervin_did_not_read_is_explained_by_what_it_did_not_read() {
+        for (line, said) in [
+            ("git co main", "Tervin did not read this git subcommand."),
+            (
+                "git reset --har",
+                "Tervin did not read an option of this git command as safe.",
+            ),
+            (
+                "git push origin \"$branch\"",
+                "Tervin did not read what the shell makes of a word on this line.",
+            ),
+            (
+                "set -e; git pull",
+                "Tervin did not read what another command on this line changes in the shell that runs git.",
+            ),
+            (
+                "git stash push -- src",
+                "Tervin did not read whether the stash has a reflog, without which git deletes it before saving another.",
+            ),
+            (
+                "git fetch origin pull/1/head:pr-1",
+                "Tervin did not read where this fetch stores what it fetches.",
+            ),
+            (
+                "git push",
+                "Tervin did not read the refs this push changes on a remote it cannot read.",
+            ),
+            (
+                "git push --dry-run origin HEAD",
+                "Tervin did not read the refs this push changes on a remote it cannot read.",
+            ),
+        ] {
+            let text = sentence(line);
+            assert_eq!(text.as_deref(), Some(said), "`{line}`");
+            assert!(flag_tokens(said).is_empty(), "`{line}` names a flag");
+            assert!(said.starts_with("Tervin "), "`{line}` describes the command");
+        }
+    }
+
+    #[test]
+    fn a_line_whose_level_the_floor_decided_gets_no_sentence() {
+        // D15: the old reading's reason can be untrue of the line; `git clean -nd` is a dry
+        // run, and the reading at c1a352a says it deletes.
+        for line in ["git clean -nd", "git -C rebase status"] {
+            assert_eq!(sentence(line), None, "`{line}` was given a sentence");
+        }
+    }
+
+    #[test]
+    fn a_dry_run_gets_no_sentence_and_no_deletion_is_claimed_for_it() {
+        // Round 1 finding 11: T008's dry-run rows.
+        for line in [
+            "git push --dry-run origin :topic",
+            "git push -n --force origin main",
+            "git commit --amend --dry-run",
+            "git mv -n -f a b",
+            "git remote prune -n origin",
+            "git fetch --dry-run --prune",
+            "git commit --amend --short",
+            "git commit --amend --porcelain",
+            "git commit --amend --long",
+            "git commit --amend -z",
+            "git commit -n --short -m x",
+        ] {
+            assert_eq!(sentence(line), None, "`{line}` was given a sentence");
+            for reason in inspect(line, CWD).line.reasons {
+                for claim in ["Deletes", "Rewrites", "Replaces"] {
+                    assert!(!reason.contains(claim), "`{line}`: {reason}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_reason_asserts_nothing_tervin_did_not_observe() {
+        // Round 1 finding 11: each reason is true of the operation git resolves, and says
+        // "if there is one" where Tervin has not looked.
+        for (line, said) in [
+            (
+                "git mv -f a b",
+                "Overwrites a file already at the destination, if there is one.",
+            ),
+            ("git tag -f v1", "Replaces a tag of the same name, if there is one."),
+            (
+                "git remote add --mirror=fetch u https://h/r",
+                "Sets up a remote so that a later plain fetch replaces local refs with the remote's.",
+            ),
+            (
+                // D26: the file may not be one git reads, so the reason says what
+                // configuration can do rather than what this write does.
+                "git config --file=settings.ini user.name x",
+                "Writes a git configuration file, which can make later git commands run programs, force or delete where no flag says so.",
+            ),
+        ] {
+            assert_eq!(sentence(line).as_deref(), Some(said), "`{line}`");
         }
     }
 

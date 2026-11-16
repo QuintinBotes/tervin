@@ -12178,9 +12178,11 @@ mod tests {
                 seen.parse.commands[0].risk.level,
                 tervin_core::RiskLevel::Critical
             );
+            // Spec 054 asks before every push, because no reading of a push's line settles
+            // which refs it changes on the remote (D38): High, and below the `sudo` row.
             assert_eq!(
                 seen.parse.commands[1].risk.level,
-                tervin_core::RiskLevel::Low
+                tervin_core::RiskLevel::High
             );
             // Nothing was aliased, so the strip shows the line as it was typed.
             assert!(seen.expansion.is_none());

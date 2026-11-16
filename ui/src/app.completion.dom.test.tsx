@@ -129,8 +129,9 @@ const COMMIT_PARSE: api.CommandInspection = {
 /**
  * The same, for `sudo rm -rf /tmp/x && git push` — the line 03.8 exists for.
  *
- * Two commands from one line, one critical and one low, and every assessment
- * unenforceable because nothing gates what a user types at their own prompt.
+ * Two commands from one line, one critical and one high (spec 054 asks before every
+ * push), and every assessment unenforceable because nothing gates what a user types at
+ * their own prompt.
  */
 const SUDO_AND_PUSH_PARSE: api.CommandInspection = {
   commands: [
@@ -162,11 +163,11 @@ const SUDO_AND_PUSH_PARSE: api.CommandInspection = {
       arguments: [{ text: "push", role: "first" }],
       unparsed: false,
       risk: {
-        level: "low",
+        level: "high",
         categories: [],
-        reasons: [],
-        side_effects: [],
-        matched_rule: null,
+        reasons: ["Tervin did not read the refs this push changes on a remote it cannot read."],
+        side_effects: ["Unknown: Tervin could not read what this runs."],
+        matched_rule: "execution.unread",
         enforceable: false,
       },
     },
@@ -174,8 +175,14 @@ const SUDO_AND_PUSH_PARSE: api.CommandInspection = {
   line: {
     level: "critical",
     categories: ["privilege"],
-    reasons: ["Runs with elevated privileges via `sudo`."],
-    side_effects: ["Can modify any file on the system, outside this project."],
+    reasons: [
+      "Runs with elevated privileges via `sudo`.",
+      "Tervin did not read the refs this push changes on a remote it cannot read.",
+    ],
+    side_effects: [
+      "Can modify any file on the system, outside this project.",
+      "Unknown: Tervin could not read what this runs.",
+    ],
     matched_rule: "privilege.escalation",
     enforceable: false,
   },
@@ -573,7 +580,7 @@ describe("the command inspector", () => {
     await waitFor(() => expect(inspected(container)).toHaveLength(2));
     expect(inspected(container)).toEqual([
       { program: "sudo", tier: "critical", gate: "observed" },
-      { program: "git", tier: "low", gate: "observed" },
+      { program: "git", tier: "high", gate: "observed" },
     ]);
     // Asked about the line as typed and about the pane's directory: `rm -rf .` in the
     // project root is a different sentence from `rm -rf .` anywhere else, and the
