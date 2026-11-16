@@ -335,3 +335,44 @@ describe("the fit", () => {
     expect(fitTransform(laid, room, 120)).toEqual(fitTransform({ width: laid.width, height: laid.height }, room, 120));
   });
 });
+
+describe("the code view (spec 053 T006)", () => {
+  /** Three crates as the cargo arm draws them: `app` depends on `core` and `rules`, `rules` on `core`. */
+  const CRATES: GraphNodeInput[] = [
+    { id: "core", tag: "crate", role: "tervin-core", caption: "", state: "idle" },
+    { id: "rules", tag: "crate", role: "rules-engine", caption: "", state: "idle" },
+    { id: "app", tag: "crate", role: "tervin-app", caption: "", state: "idle" },
+  ];
+  const DEPS: GraphEdgeInput[] = [
+    { from: "app", to: "core", label: "path dependency" },
+    { from: "app", to: "rules", label: "path dependency" },
+    { from: "rules", to: "core", label: "path dependency" },
+  ];
+
+  it("the_code_view_is_laid_out_by_dagre_left_to_right_and_the_same_twice", () => {
+    const once = layoutGraph({ view: "code", nodes: CRATES, edges: DEPS, clusters: [] });
+    const shuffled = layoutGraph({
+      view: "code",
+      nodes: [...CRATES].reverse(),
+      edges: [...DEPS].reverse(),
+      clusters: [],
+    });
+    expect(shuffled).toEqual(once);
+    // Left to right: a dependent stands left of what it depends on, rank by rank.
+    const x = (id: string) => once.nodes.find((node) => node.id === id)!.x;
+    expect(x("app")).toBeLessThan(x("rules"));
+    expect(x("rules")).toBeLessThan(x("core"));
+  });
+
+  it("an_edge_to_a_package_that_is_not_on_the_map_is_dropped_rather_than_creating_one", () => {
+    // `serde` is a registry dependency: counted on its node by the host, never a node here.
+    const laid = layoutGraph({
+      view: "code",
+      nodes: CRATES,
+      edges: [...DEPS, { from: "core", to: "serde", label: "registry dependency" }],
+      clusters: [],
+    });
+    expect(laid.nodes.map((node) => node.id).sort()).toEqual(["app", "core", "rules"]);
+    expect(laid.edges).toHaveLength(3);
+  });
+});

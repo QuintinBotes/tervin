@@ -38,8 +38,11 @@
 import dagre from "dagre";
 import type { Role as RoleGlyph } from "./roles";
 
-/** Which picture is being laid out. Threads and Roles are `dagre`'s; Trace is lanes. */
-export type GraphView = "trace" | "threads" | "roles";
+/**
+ * Which picture is being laid out. Threads, Roles and spec 053's Code are `dagre`'s; Trace is
+ * lanes. In Code a node is a package, crate or directory, never an agent.
+ */
+export type GraphView = "trace" | "threads" | "roles" | "code";
 
 /** What a node is doing, which decides its ring rather than its position. */
 export type GraphNodeState = "idle" | "running" | "waiting" | "done" | "failed" | "stalled";
@@ -87,6 +90,12 @@ export interface GraphNodeInput {
   meter?: string;
   /** When it happened, in ms: its row down its Thread's column in Trace. */
   at?: number;
+  /**
+   * Which Threads touched it, in the Code view (spec 053 FR-012): a count and its word, drawn
+   * beside the node and in its name. Its own field rather than a state, because a package is
+   * never "Running" for a running Thread having read it.
+   */
+  overlay?: { count: number; word: string };
 }
 
 export interface GraphEdgeInput {

@@ -187,7 +187,15 @@ export function Graph({
   resetKey = 0,
   onZoom,
 }: GraphProps) {
-  const laid = layoutGraph({ view, nodes, edges, clusters });
+  // Spec 053: a package is in no agent's state, so the Code view draws every node idle,
+  // whatever it was handed. Its overlay is a count and a word, never a ring.
+  const code = view === "code";
+  const laid = layoutGraph({
+    view,
+    nodes: code ? nodes.map((node) => ({ ...node, state: "idle" as const })) : nodes,
+    edges,
+    clusters,
+  });
 
   // The panel's size, measured, and measured again when it changes: a fit computed against
   // a stale size is a picture off-centre. jsdom has no ResizeObserver outside the harness.
@@ -273,7 +281,7 @@ export function Graph({
             data-slot="graph-empty"
             className="absolute inset-0 grid place-items-center text-sm text-muted-foreground"
           >
-            No agents running
+            {code ? "No packages on this map" : "No agents running"}
           </div>
         ) : (
           <svg
@@ -291,12 +299,18 @@ export function Graph({
             // Threads and handoffs only: Trace's tools, its subagents (an agent that is not its
             // Thread's own node) and their edges are neither, and counting them would name more
             // Threads and handoffs than there are.
-            aria-label={`${
-              laid.nodes.filter((node) => (node.kind ?? "agent") === "agent" && (node.thread ?? node.id) === node.id)
-                .length
-            } ${
-              view === "roles" ? "roles" : "Threads"
-            }, ${laid.edges.filter((edge) => (edge.kind ?? "handoff") === "handoff").length} recorded handoffs`}
+            aria-label={
+              code
+                ? `${laid.nodes.length} ${laid.nodes.length === 1 ? "package" : "packages"}, ${laid.edges.length} ${
+                    laid.edges.length === 1 ? "dependency" : "dependencies"
+                  }`
+                : `${
+                    laid.nodes.filter((node) => (node.kind ?? "agent") === "agent" && (node.thread ?? node.id) === node.id)
+                      .length
+                  } ${
+                    view === "roles" ? "roles" : "Threads"
+                  }, ${laid.edges.filter((edge) => (edge.kind ?? "handoff") === "handoff").length} recorded handoffs`
+            }
           >
             <defs>
               {/* Two markers rather than one, because a `<marker>` does not inherit paint
@@ -362,16 +376,21 @@ export function Graph({
                   )}
                   d={edge.d}
                   markerEnd={`url(#${edge.live ? "graph-arrow-live" : "graph-arrow"})`}
-                />
-                <text
-                  data-slot="graph-edge-label"
-                  className="fill-muted-foreground text-xs"
-                  x={edge.labelX}
-                  y={edge.labelY}
-                  textAnchor="middle"
                 >
-                  {edge.label}
-                </text>
+                  {/* A map has dozens of edges, so its words are the line's title, not text on it. */}
+                  {code && <title>{edge.label}</title>}
+                </path>
+                {!code && (
+                  <text
+                    data-slot="graph-edge-label"
+                    className="fill-muted-foreground text-xs"
+                    x={edge.labelX}
+                    y={edge.labelY}
+                    textAnchor="middle"
+                  >
+                    {edge.label}
+                  </text>
+                )}
               </g>
             ))}
             {laid.nodes.map((node) => (
@@ -383,7 +402,9 @@ export function Graph({
                 {...(!preview && {
                   role: "button",
                   tabIndex: 0,
-                  "aria-label": node.role ? `${node.role}: ${node.name ?? node.caption}` : (node.name ?? node.caption),
+                  "aria-label": `${
+                    node.role && !code ? `${node.role}: ${node.name ?? node.caption}` : (node.name ?? node.caption)
+                  }${node.overlay ? `, ${node.overlay.count} ${node.overlay.word}` : ""}`,
                   // A toggle: pressing it opens the inspector on it, pressing again shuts it.
                   "aria-pressed": node.selected === true,
                   onClick: () => onNodeClick?.(node.id),
@@ -446,6 +467,17 @@ export function Graph({
                 >
                   {node.tag}
                 </text>
+                {node.overlay && (
+                  // Beside the circle, as words: a count of Threads is not a state of the package.
+                  <text
+                    data-slot="graph-node-overlay"
+                    className="fill-foreground text-xs font-medium"
+                    x={node.x + node.r + 6}
+                    y={node.y + 4}
+                  >
+                    {`${node.overlay.count} ${node.overlay.word}`}
+                  </text>
+                )}
                 {node.role && (
                   <text
                     data-slot="graph-node-label"

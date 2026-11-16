@@ -488,3 +488,73 @@ describe("pan and zoom", () => {
     expect(canvas(container).hasAttribute("data-dragging")).toBe(false);
   });
 });
+
+describe("the code view (spec 053 T006)", () => {
+  const CRATES: GraphNodeInput[] = [
+    { id: "core", tag: "crate", role: "tervin-core", name: "tervin-core", caption: "", state: "idle" },
+    {
+      id: "rules",
+      tag: "crate",
+      role: "rules-engine",
+      name: "rules-engine",
+      caption: "",
+      state: "idle",
+      overlay: { count: 3, word: "Threads" },
+    },
+  ];
+  const DEPS: GraphEdgeInput[] = [{ from: "rules", to: "core", label: "path dependency" }];
+  const code = (props: Partial<Parameters<typeof Graph>[0]> = {}) =>
+    graph({ view: "code", nodes: CRATES, edges: DEPS, clusters: [], ...props });
+  const canvas = (container: HTMLElement) => container.querySelector('[data-slot="graph-canvas"]')!;
+  const node = (container: HTMLElement, name: string) =>
+    [...container.querySelectorAll('[data-slot="graph-node"]')].find((el) =>
+      el.getAttribute("aria-label")?.startsWith(name),
+    )!;
+
+  it("an_overlay_is_a_count_and_a_word_beside_the_node_and_in_its_name", () => {
+    const { container } = code();
+    const rules = node(container, "rules-engine");
+    // Words beside the node, and the same words in what a screen reader hears for it.
+    expect(rules.querySelector('[data-slot="graph-node-overlay"]')!.textContent).toBe("3 Threads");
+    expect(rules.getAttribute("aria-label")).toBe("rules-engine, 3 Threads");
+    // A node nobody touched carries neither.
+    const core = node(container, "tervin-core");
+    expect(core.querySelector('[data-slot="graph-node-overlay"]')).toBeNull();
+    expect(core.getAttribute("aria-label")).toBe("tervin-core");
+  });
+
+  it("a_package_is_never_drawn_running_or_waiting", () => {
+    // Even handed a state, a package is in none: a running Thread touching it does not make it run.
+    const { container } = code({
+      nodes: [
+        { ...CRATES[0]!, state: "running" },
+        { ...CRATES[1]!, state: "waiting" },
+      ],
+    });
+    expect(container.querySelectorAll('[data-slot="graph-node-state"]')).toHaveLength(0);
+    expect(container.querySelectorAll("[data-live]")).toHaveLength(0);
+    for (const el of container.querySelectorAll('[data-slot="graph-node"]')) {
+      expect(el.getAttribute("data-state")).toBe("idle");
+    }
+  });
+
+  it("in_the_code_view_an_edges_word_is_its_paths_title", () => {
+    const { container } = code();
+    // A title on the line, not text on it: a map with dozens of edges would be a wall of words.
+    expect(container.querySelectorAll('[data-slot="graph-edge-label"]')).toHaveLength(0);
+    const edge = container.querySelector('[data-slot="graph-edge"]')!;
+    expect(edge.querySelector("title")!.textContent).toBe("path dependency");
+    // The agents' views keep the word on the line.
+    cleanup();
+    expect(graph().container.querySelectorAll('[data-slot="graph-edge-label"]')).toHaveLength(2);
+  });
+
+  it("the_canvas_names_packages_and_dependencies_in_the_code_view", () => {
+    const { container } = code();
+    expect(canvas(container).getAttribute("aria-label")).toBe("2 packages, 1 dependency");
+    cleanup();
+    // An empty map says so in its own words, not the agents'.
+    const empty = code({ nodes: [], edges: [] });
+    expect(empty.container.textContent).toBe("No packages on this map");
+  });
+});
