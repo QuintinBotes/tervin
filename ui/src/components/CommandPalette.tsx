@@ -597,6 +597,16 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       },
     });
 
+    // Its own row rather than the generic keyboard one, for the glyph: it leads the untyped
+    // Terminal group, and the design draws the `+` there.
+    out.push({
+      id: "tab.new",
+      label: "New tab",
+      category: "Workspace",
+      icon: Plus,
+      hint: chord("tab.new"),
+      run: () => void runAction("tab.new", focusedPane()),
+    });
     out.push({
       id: "pane.new",
       label: "New pane",

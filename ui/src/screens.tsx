@@ -603,7 +603,8 @@ async function stage(): Promise<void> {
   }
   if (scenario.secondTab) {
     const first = store().activeTabId;
-    pressChord("n", true);
+    // ⌘T, New tab since spec 051.
+    pressChord("t");
     await until("the second tab's shell", () => spawned.length >= 2);
     if (first) store().setActiveTab(first);
   }
