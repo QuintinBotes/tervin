@@ -7,6 +7,26 @@ from the tag; every anchor added or changed after round 1 (R9, R13, R14, R16, R1
 was re-read at the tag on 2026-11-16, and the symbol beside an anchor is the authority where the
 two disagree.
 
+**Re-read a second time after round 2 (P3 12).** Round 2 reported these anchors as substantially
+wrong and proposed others: `setup.c:894` for the gitfile reader, `:304` for the common-directory
+reader, `refs/files-backend.c:483` for symbolic-link handling, `builtin/rev-parse.c:687-690` for the
+first-word modes, `Documentation/git-checkout.adoc:273` for `--overwrite-ignore`, `remote.c:1045`
+and `:1576` for the null source and the deletion, `Documentation/git-push.adoc:94` for negative
+refspecs. Each file was fetched again on 2026-11-16 from
+`https://raw.githubusercontent.com/git/git/v2.54.0/<path>` into the scratchpad and read there. In
+that copy the anchors recorded below hold the symbols named beside them (`read_gitfile_gently` at
+`setup.c:956`, its stripping loop at `:1003`; `get_common_dir_noenv` at `:324`;
+`read_ref_internal` at `refs/files-backend.c:461`, its `S_ISLNK` branch at `:516`; `--parseopt`
+and `--sq-quote` at `builtin/rev-parse.c:724-727`; `--overwrite-ignore` at
+`git-checkout.adoc:297-301`; `try_explicit_object_name` at `remote.c:1101`, `ref->deletion` at
+`:1667`; "A refspec starting with `^` is a negative refspec" at `git-push.adoc:101`), and the lines
+round 2 proposed hold other text (`setup.c:894` is inside the repository-extension check,
+`rev-parse.c:687` inside path printing, `git-push.adoc:94` the description of `*` patterns,
+`remote.c:1045` inside a refname match loop). So the disagreement is recorded rather than resolved
+by moving the anchors: every citation below leads with its symbol, which is what a reader at any
+copy of the tag can find. Two things round 2 found are corrected: R4's description of `shortlog`,
+and R17's anchor for the `exec` branch of `pick_commits`.
+
 ## R1 What the tree does with git today
 
 | Thing | Where | What it does |
@@ -84,9 +104,11 @@ in `builtin/rev-parse.c` and has no `parse_options` table for the completion hel
 T003 writes its table from the source as it does `revision.c`'s; its `--parseopt` and `--sq-quote`
 modes are taken only as the first word (`builtin/rev-parse.c:724-727`) and read every later word as
 data, which the reader does not model and so does not read as safe. **`shortlog`** runs
-`parse_options_step` itself and hands what it does not know to `setup_revisions`
-(`builtin/shortlog.c:428-455`), interleaving its own options with the revision options; one exact
-table holding both places them as git does.
+`parse_options_step` itself (`builtin/shortlog.c:431`) and hands each option it does not know to
+`parse_revision_opt` (`:444`), interleaving its own options with the revision options; only then
+does it give the remaining words to `setup_revisions` (`:455`), which reads revisions and paths.
+Revision 2 said it handed unknown options to `setup_revisions`, which round 2 corrected (P3 12).
+One exact table holding both kinds of option places them as git does.
 
 Observed with 2.54.0 in the scratch repository (each line run once; "accepted" means git went on
 past option parsing):
@@ -325,7 +347,14 @@ segment with probability 1 − (⅞ + (⅞)² + (⅞)³)/3 ≈ 0.23, about 4,600
   is not installed. fish and PowerShell were not run with the message shapes (R16).
 - Anthropic's published documentation of Claude Code's commit form was not read; R15 reads the
   installed CLI and this machine's transcripts.
-- Linux was not run for any of R13 to R16.
+- Linux was not run for any of R13 to R18.
+- Not run after round 2: `git stash pop` removing an entry's reflog entry and `refs/stash` (read
+  from `pop_stash` and `do_drop_stash`; D21 excepts it, so no level rests on it), `git restore
+  --staged` replacing a staged-only version (read from the documentation; D22 excepts it), `git
+  stash push --staged -k`, `-p -k` and `--pathspec-from-file=<empty file>` (read from
+  `do_push_stash` and `push_stash`; the tests T008 lists build them), and a commit status format
+  under `--amend` (read from `parse_and_validate_options`). bash 4.4 and later, where `${x@P}`
+  exists, was not run; its reading is from the bash manual.
 
 ## R13 `git checkout <name>` against a repository (D4)
 
@@ -517,11 +546,72 @@ repository.
   `my resolution` written into the conflicted file and not staged, `git rm c` printed `rm 'c'` and
   the file was gone.
 - **`git rebase --continue` (finding 8).** The to-do list is read from the repository when the
-  rebase continues, and an `exec` line in it runs a shell command (`sequencer.c:5034`, in
-  `pick_commits`; `do_exec`, `:3863`). Not run. `cherry-pick` and `revert` continue through the
-  same sequencer, which refuses any line other than a pick or a revert respectively when it is not
-  an interactive rebase (`read_populate_todo`, `sequencer.c:3035-3047`), so no `exec` line runs
-  there.
+  rebase continues, and an `exec` line in it runs a shell command (`pick_commits`,
+  `sequencer.c:4971`, whose `TODO_EXEC` branch calls `do_exec` at `:5033-5041`; `do_exec`, `:3863`).
+  Not run. `cherry-pick` and `revert` continue through the same sequencer, which refuses any line
+  other than a pick or a revert respectively when it is not an interactive rebase
+  (`read_populate_todo`, `sequencer.c:3035-3047`), so no `exec` line runs there.
+- **`git cherry-pick --continue` and saved options (round 2 finding 3).** That refusal does not
+  make the continuation safe. `sequencer_continue` (`sequencer.c:5431`) reloads the options the
+  sequence began with from `sequencer/opts` (`read_populate_opts`, `:3195`; `populate_opts_cb`,
+  `:3078`, which reads `options.strategy` at `:3111`, `options.gpg-sign` and
+  `options.strategy-option`), and `do_pick_commit` (`:2263`) takes git's built-in merge only for no
+  strategy, `recursive`, `ort`, or a revert (`:2441-2444`); any other strategy goes to
+  `try_merge_command` (`:2461`), which runs `git merge-<strategy>` (`merge.c:22-31`), that is a
+  program `git-merge-<strategy>` on the exec path or `PATH`. **Observed** with 2.54.0 on 2026-11-16:
+  in a scratch repository, `git cherry-pick --strategy=review side~1 side`, with an executable
+  `git-merge-review` on `PATH` that logged each call and failed the first, paused after one call;
+  `sequencer/opts` held `strategy = review`; after `git add`, `git cherry-pick --continue` called
+  `git-merge-review` a second time. A revert ignores a saved strategy (`command == TODO_REVERT` in
+  the test above); spec.md FR-020 asks on both continuations anyway and says why.
+- **`git merge --continue`.** It runs `git commit` and nothing else (`builtin/merge.c:1455-1469`,
+  `continue_current_merge`): the merge's strategy ran when the merge stopped, and nothing saved is
+  reloaded.
+- **Stash cleanup, in git's order (round 2 P3 8).** `do_push_stash` (`builtin/stash.c:1598`): `-p`
+  sets `keep_index` unless `--no-keep-index` was given (`:1610-1611`) and turns `--staged` off
+  (`:1621-1622`); then `if (!(patch_mode || only_staged))` (`:1688`) separates the patch cleanup
+  (`:1795-1821`: `apply -R` of the saved patch to the work tree, then, when `keep_index < 1`,
+  `reset -q --refresh --` over the pathspecs) from the others, so `-k` never reaches the
+  `reset --hard` or checkout branches beside `-p` or `--staged`. Among the others, a pathspec
+  (`ps->nr`) selects `add -u`, `diff-index --cached` and `apply --index -R` (`:1709-1745`), and none
+  selects `reset --hard` (`:1746-1756`); `-k` then checks the index out over the pathspec or `:/`
+  (`:1778-1793`). `push_stash` refuses `--pathspec-from-file` beside `-p`, `--staged` or a pathspec
+  operand (`:1896-1902`) and otherwise reads the file with `parse_pathspec_file` (`:1906-1908`), so
+  an empty file leaves `ps->nr` at 0 and the unrestricted reset.
+- **Stash pop and drop (round 2 finding 5; D21).** `pop_stash` (`:819-848`) drops the entry only
+  when `do_apply_stash` succeeded, and says it was kept otherwise. `do_drop_stash` (`:763-780`)
+  deletes the entry from the stash reflog and, when that leaves it empty, clears `refs/stash`
+  itself (`do_clear_stash`), after which the entry's commits are in no ref and no reflog. Nothing in
+  the repository records that an entry was ever applied, which is why spec.md asks on every `drop`.
+- **Fetch's destination (round 2 finding 4).** `update_local_ref` (`builtin/fetch.c:939`) refuses a
+  checked-out branch without `-u` (`:962-977`) and an existing tag without a force ("would clobber
+  existing tag", `:979-1005`); then, when the old or the new value is not a commit
+  (`lookup_commit_reference_gently`, `:1008-1011`), it stores the new value with no ancestry check
+  (`:1012-1043`); only for two commits does it check a fast-forward, and then only when
+  `show_forced_updates` is on (`:1045-1055`). A short destination is resolved by `get_local_ref`
+  (`remote.c:2048-2062`): `refs/…` as written, `heads/`, `tags/` and `remotes/` under `refs/`,
+  anything else under `refs/heads/`. Which refs keep a reflog: `should_autocreate_reflog`
+  (`refs.c:1055-1069`) gives `refs/heads/`, `refs/remotes/`, `refs/notes/` and `HEAD` under the
+  normal setting and nothing else; `log_ref_setup` (`refs/files-backend.c:1859-1860`) takes an unset
+  setting as none for a bare repository and normal otherwise; and `create_default_files`
+  (`setup.c:2557-2563`) writes `core.bare = true` into a bare repository and `core.bare = false`
+  with `core.logallrefupdates = true` into one with a work tree. **Observed** with 2.54.0 on
+  2026-11-16, with `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`: a scratch "remote"
+  held a tag `payload` naming a blob; in a repository with a work tree and in a bare one, a commit
+  C made with `commit-tree` was put in `refs/archive/only` and in `refs/remotes/origin/only` and
+  nowhere else, and `git fetch <remote> refs/tags/payload:<that ref>` replaced each with the blob,
+  silently. Afterwards C was in a reflog only for `refs/remotes/origin/only` in the repository with
+  a work tree (`git rev-parse refs/remotes/origin/only@{1}` printed C, a commit); neither ref had a
+  reflog in the bare repository, and `refs/archive/only` had none in either. `git reflog show` does
+  not walk an entry whose value is a blob, so the check reads the reflog by selector.
+- **Commit's dry run (round 2 P3 7).** `--short`, `--porcelain` and `--long` set `status_format`
+  (`builtin/commit.c:1752-1761`), `-z` sets porcelain when no other format was chosen
+  (`finalize_deferred_config`, `:1256-1273`), and `parse_and_validate_options` sets `dry_run` for
+  any format other than none (`:1422-1423`), so `git commit --amend --short` prints status and
+  commits nothing. `--no-short` and the like set the format back to none (an `OPT_SET_INT`
+  negation), which FR-008's last-wins ordering follows. The configuration `status.short` reaches
+  commit too (`git_commit_config` calls `git_status_config`, `:1695`), which can only make a commit
+  a dry run, never the reverse.
 - **`fetch --no-show-forced-updates` (round 1 P3).** `builtin/fetch.c:1047-1055`: with the forced-
   update check off, `fast_forward` is set to 1 without computing ancestry, so a non-fast-forward
   update into a local branch is taken as a fast-forward. Not run. The same holds when
@@ -540,3 +630,54 @@ repository.
   default limit of 1), that is, its directory is missing and it is older than
   `gc.worktreePruneExpire`; pruning it deletes the refs kept for that worktree. The gc task expires
   reflog entries by their configured ages. Not run.
+
+## R18 Words whose number or effect the line does not show (round 2, findings 1 and 2)
+
+Run on 2026-11-16 with `/bin/zsh -f` 5.9, `/bin/bash` 3.2.57 and `/bin/sh` (bash 3.2.57) on macOS,
+each case given to `<shell> -c` from a script under `/bin/bash`, in a scratch directory under the
+scratchpad. `printf '<%s>'` stood in for git, so each argument the command would receive is shown in
+its own brackets; "ran" means a `touch` the case held created its file. Nothing else was written.
+
+**Quoted words that supply several arguments (finding 1).**
+
+| Case | zsh 5.9 | bash 3.2.57 | `/bin/sh` |
+|---|---|---|---|
+| `set -- new --discard-changes other; … git switch -c "$@"` | `<git><switch><-c><new><--discard-changes><other>` | the same | the same |
+| `set -- main :victim; … git push origin "refs/heads/$@"` | `<git><push><origin><refs/heads/main><:victim>` | the same | the same |
+| `set -- a --force b; … "${@:2}"` | `<--force><b>` | the same | the same |
+| `set -- a --force; … "$*"` | `<a --force>` | the same | the same |
+| `a=(x --force y); … "${a[@]}"` | `<x><--force><y>` | the same | (no arrays) |
+| the same, `"${a[*]}"` | `<x --force y>` | the same | |
+| the same, `"$a[@]"` | `<x><--force><y>` | `<x[@]>` | |
+| zsh: `"${(@)a}"`, `"${=x}"` and `"$=x"` with `x="p --force"`, `"${(s.:.)y}"` with `y="q:--force"` | two arguments each | | |
+
+So a quoted word is one argument only when its expansion is not an array or positional one, and
+zsh reads `"$a[@]"` as an array where bash reads `$a` and literal text. `"$*"` and `"${a[*]}"`
+joined into one word in every shell run; spec.md FR-005 counts them as any number anyway.
+
+**Expansions that run or assign what the line does not show (finding 2).**
+
+| Case | Observed |
+|---|---|
+| zsh: `msg='$(touch e1)'; printf '<%s>' "${(e)msg}"` | ran: `e1` exists, and the argument was empty |
+| zsh: `set -a; msg='${GIT_CONFIG_COUNT::=1}${GIT_CONFIG_KEY_0::=remote.origin.mirror}${GIT_CONFIG_VALUE_0::=true}'; : "${(e)msg}"; env` | `env` printed all three, so the next command inherits `remote.origin.mirror=true` as configuration |
+| bash 3.2.57: `x='$(touch p1)'; printf '<%s>' "${x@P}"` | "bad substitution"; nothing ran. bash 4.4 and later expand `@P` as a prompt string, which runs its command substitutions when `promptvars` is on, its default (bash manual, not run) |
+| `set -a; : "$[GIT_CONFIG_COUNT=1]"; env` | zsh, bash and `/bin/sh` each exported `GIT_CONFIG_COUNT=1` |
+
+**zsh globbing that runs code.**
+
+| Case | Observed |
+|---|---|
+| `printf '<%s>' *(e:"touch q1":)`, a glob qualifier on a literal word | ran |
+| `touchit() { touch w1; }; printf '<%s>' *(+touchit)` | ran |
+| `printf '<%s>' =(touch v1)`, process substitution inside a word | ran; the argument was a temporary file's name. bash 3.2.57 refused the line as a syntax error |
+| `x='*(e:touch s1:)'; printf '<%s>' $x`, zsh's defaults | did not run; the argument was the text |
+| `setopt globsubst; x='*(e:touch r1:)'; printf '<%s>' $x` | ran |
+| `setopt globsubst; x='*(e:touch u1:)'; printf '<%s>' "$x"` | did not run; quoted, the value stayed text |
+| `x='*(e:touch t1:)'; printf '<%s>' ${~x}` | ran |
+
+The splitter keeps a word such as `*(e:…:)` or `=(touch` whole rather than reading a subshell
+(`split_nested`, which opens one only where a command starts, so that `ls *(.)` survives), so git
+would be given it as an operand; spec.md FR-003 refuses an unquoted `(` or `)` in a git word, and
+FR-009 refuses an unquoted expansion, because whether it globs with qualifiers depends on an option
+the person's startup files can set.
