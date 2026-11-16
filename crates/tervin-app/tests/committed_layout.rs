@@ -28,11 +28,14 @@
 //! without the target's text, which cannot tell never opened from opened and refused. The
 //! reader's construction holds those halves, with its own tests in `workspace_dir.rs`.
 //!
-//! Not here, because no test can make it happen on demand: a file that grows, or is replaced
-//! by a FIFO, between the reader's `fstat` and its read. The races below are the ones a test
-//! can order, between discovery and the route returning; the in-read ones are held by the
-//! reader's construction (one handle, a bound while reading, a non-blocking open) and by its
-//! own tests in `workspace_dir.rs`, which T039 writes with it.
+//! Not here, because no test can make it happen on demand: a file that grows between the
+//! reader's `fstat` and its read, or a FIFO swapped in for a listed file between the walk and
+//! the open. (Replacing the path with a FIFO *after* the `fstat` changes nothing: the handle
+//! is already open on the regular file, so the dangerous replacement is the one before the
+//! open, as round 2 noted.) The races below are the ones a test can order, between discovery
+//! and the route returning; the in-read ones are held by the reader's construction (one
+//! handle, a bound while reading, a non-blocking open, the type read from the handle) and by
+//! its own tests in `workspace_dir.rs`, a FIFO handed to the reader directly among them.
 
 use block_engine::workspace_dir::{discover, MAX_MEMBER_BYTES};
 use block_engine::{Store, Workspace};

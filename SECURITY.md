@@ -490,7 +490,14 @@ member text a route hands back to the window to open panes with, so it is reache
 one component at a time with no link followed at any of them, read through a handle that is
 `fstat`ed and refused unless it is a regular file, and bounded while reading, so a file that grew
 after it was measured is refused rather than read to its end. Every member gets the handle, the
-regular-file check and the bound; only a layout loses the link admission.
+regular-file check and the bound; only a layout loses the link admission. The directories a layout
+names are answered by a second route, `workspace_layout_dirs`, against the repository on disk: a
+directory is accepted only when it resolves inside the repository, and that is a statement about
+**the last check before the shell starts** and no more. The shell is then started by path, so a
+directory replaced by a link after that check is followed, and one removed after it starts the
+shell in your home directory without saying so. Closing that needs the spawn itself to take the
+checked directory, through the daemon too, and is a separate piece of work; the committed-layout
+review (spec 051, T041, not yet built) is to say the same thing on its own screen.
 
 **A hostile one is a fixture rather than a thought experiment.**
 `crates/block-engine/tests/fixtures/hostile-project/` commits every shape at once: a workflow

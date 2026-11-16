@@ -472,6 +472,8 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
       ROOT,
     );
     expect([...review.panes[0]!.dropped].sort()).toEqual(FORBIDDEN);
+    // Named, and also absent from what opens (round 2, (h): the names alone were asserted).
+    for (const field of FORBIDDEN) expect(field in review.config!.panes[0]!, field).toBe(false);
   });
 
   it("every_saved_pane_field_is_classified_for_a_committed_file", () => {
@@ -543,6 +545,8 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
     ]);
     expect(review.panes[0]!.opensAt).toBe(ROOT);
     expect(review.panes[0]!.fallback).toContain("deleted");
+    // The sentence the name promises: that the command is typed at the root instead.
+    expect(review.panes[0]!.fallback).toMatch(/typed/);
     expect(review.panes[0]!.command).toBe("make");
     expect(review.config!.panes[0]).toMatchObject({ cwd: ROOT, command: "make" });
   });
@@ -597,6 +601,45 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
     });
     expect(review.panes.at(-1)!.commandRefused).toBeNull();
     expect(review.config!.panes.at(-1)!.command).toBe("npm run dev");
+
+    // Every one of the 65, not eight representatives (round 2, (h)). Thirty-two panes a
+    // file at most, so three files.
+    const every = [
+      ...Array.from({ length: 32 }, (_, c) => c),
+      0x7f,
+      ...Array.from({ length: 32 }, (_, c) => 0x80 + c),
+    ];
+    for (let at = 0; at < every.length; at += 30) {
+      const chunk = every.slice(at, at + 30);
+      const many = fromCommitted(
+        committedText(chunk.map((c) => ({ id: `c${c}`, cwd: "", command: `echo ${String.fromCharCode(c)}` }))),
+        ROOT,
+      );
+      chunk.forEach((c, i) => {
+        const hex = `U+${c.toString(16).toUpperCase().padStart(4, "0")}`;
+        expect(many.panes[i]!.commandRefused, hex).toContain(hex);
+        expect(many.config!.panes[i]!.command, hex).toBeUndefined();
+      });
+    }
+  });
+
+  it("a_committed_command_with_a_bidirectional_formatting_character_is_refused_rather_than_typed", () => {
+    // Round 2, question e: no Cc character, and drawn in an order other than the one typed.
+    // The coordinating session's decision: refused at review like a control character.
+    const bidi = [0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069, 0x200e, 0x200f, 0x061c];
+    const review = fromCommitted(
+      committedText([
+        ...bidi.map((c) => ({ id: `b${c}`, cwd: "", command: `printf '%s' '${String.fromCharCode(c)}abc'` })),
+        { id: "ok", cwd: "", command: "npm run dev" },
+      ]),
+      ROOT,
+    );
+    bidi.forEach((c, i) => {
+      const hex = `U+${c.toString(16).toUpperCase().padStart(4, "0")}`;
+      expect(review.panes[i]!.commandRefused, hex).toContain(hex);
+      expect(review.config!.panes[i]!.command, hex).toBeUndefined();
+    });
+    expect(review.config!.panes.at(-1)!.command).toBe("npm run dev");
   });
 
   it("a_pane_named_by_two_tabs_opens_in_one_of_them", () => {
@@ -624,8 +667,10 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
       committedText([{ id: "p", cwd: "" }, { id: "q", cwd: "" }], tabs),
       ROOT,
     );
-    // One sentence for each tab that lost a pane to an earlier one.
+    // One sentence for each tab that lost a pane to an earlier one, naming that tab.
     expect(review.notes).toHaveLength(2);
+    expect(review.notes.join("\n")).toContain("two");
+    expect(review.notes.join("\n")).toContain("three");
   });
 
   it("a_tree_nested_past_the_bound_is_refused_without_recursing_through_it", () => {

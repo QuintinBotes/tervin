@@ -1,16 +1,19 @@
 # Spec 051: the review gate (T037, T057)
 
-**Status (2026-11-16): round 1 has run twice and every finding is answered; round 2 has not
-run.** Two independent runs of the round 1 brief, against `a559ac9`, are recorded unedited:
-[review-round1.md](review-round1.md) (run A) and [review-round1b.md](review-round1b.md) (run B).
-Both say NO-GO for T039 and T041. They split on T036: GO in A, NO-GO pending specification in
-B. Each finding of both is answered in "Round 1 findings and answers" below, and the brief is
-amended to the design those answers produce.
+**Status (2026-11-16): round 2 has run, and T041 goes to round 3.** Round 1 ran twice against
+`a559ac9`, recorded unedited as [review-round1.md](review-round1.md) (run A) and
+[review-round1b.md](review-round1b.md) (run B), and every finding of both is answered in "Round 1
+findings and answers" below. Round 2 ran against `a32d5b4` and is recorded unedited as
+[review-round2.md](review-round2.md): T036 GO, T039 GO, T042 GO as validation after T041 and
+#190, T043 GO for design only (blocked on the owner's Q7), and T041 NO-GO on four points. Each of
+its findings is answered in "Round 2 findings and answers" below, and the brief is amended.
 
-T038 and T040, GO in both runs, are written and committed skipped until T039 and T041 are built
-(tasks.md). Nothing else this gate covers is built. T036, T039, T041, T042 and T043 do not start
-until round 2 (T057, `docs/superpowers/plans/2026-11-16-051-review-brief-round2.txt`) has run
-against this amended brief and its verdicts are recorded beside round 1's.
+**Built since:** T036 (broadcast membership) and T039 (the reader and both routes), each after
+its GO; and, ahead of the rest of T041, the shared normaliser round 2 found unsound, because it
+is not a protected area and it fixes every local snapshot too. T038's tests now run against
+T039's cores. T040's tests stay skipped until T041. **T041 is not built**, and waits on round 3
+(T058, `docs/superpowers/plans/2026-11-16-051-review-brief-round3.txt`), which reviews its
+amended design alone. T042 runs after T041 and #190. T043 stays blocked on Q7.
 
 Requested as `CLAUDE.md` requires for a change to the IPC command surface in `tervin-app`: a
 read-only Codex review (`codex exec --sandbox read-only`), given this file, `spec.md`,
@@ -88,8 +91,16 @@ read in `crates/block-engine/src/workspace_dir.rs`).
    could not already learn.
 2. The spawn is given the resolved path. **Not closed:** `pty_spawn` changes directory by path
    (`commands.rs:339-352`), so a link swapped into that path after the answer and before the
-   spawn is followed, as it is for every caller. Claim to check: whether that residual needs
-   closing for a committed layout in particular.
+   spawn is followed, as it is for every caller, and a directory removed in that window starts
+   the shell in `$HOME`, silently (`portable-pty`, plan.md "What T007 observed"). **Decided
+   after round 2** by the coordinating session, which holds architecture decisions: the promise
+   is narrowed rather than the race closed. The review screen says each directory was
+   **resolved and contained at the last check before the shell starts**, and that a directory
+   moved, replaced or removed after that check is not re-checked; SECURITY.md says the same.
+   Closing it — a host-held directory handle the spawn consumes, through the daemon too, and no
+   silent fallback to `$HOME` — is a separate, reviewed spec, recorded in tasks.md as a
+   follow-up and not a task here. Claim to check: the review screen, SECURITY.md or any other
+   text in this spec promises more than containment at the last check.
 
 **(b) `fromCommitted(text, root, answers?)`** (T041; `ui/src/lib/layouts.ts`), the only reader
 of a committed layout's panes, and the shared path it opens through.
@@ -106,33 +117,79 @@ of a committed layout's panes, and the shared path it opens through.
    sentence, and is not sent to the host; an empty one opens at the root. A relative one is
    answered by (a′), and nothing can open until it is. A refused answer opens at the root, and
    the review says why: missing, not a directory, or outside with where it led. The review shows
-   where each pane opens. Claim to check: a pane's shell starts anywhere other than where the
-   review says, or outside the repository.
+   where each pane opens, as of the last check before the shell starts ((a′)2). Claim to check:
+   the review shows a pane opening somewhere that was not resolved and contained at that check,
+   or its words promise containment through the spawn. (Amended after round 2: the claim was "a
+   pane's shell starts anywhere other than where the review says", which does not hold against
+   a directory swapped after the last check, and is not promised.)
 3. A command holding any Unicode control character (C0, which takes in CR, LF, tab and ESC; DEL;
    C1) is refused: the review shows it with its code point and the reason, the pane opens with
    nothing typed, and the rest of the file is unaffected. At delivery, `writeToPane` refuses the
-   same class (#190). Claim to check: a stored or committed command reaches a pane carrying a
-   control character, or the review shows as typed a command that will not be.
+   same class (#190). **Added after round 2:** a command holding a bidirectional formatting
+   character — U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F and U+061C — is refused the
+   same way, with its code point and the reason (it changes the order the command is drawn in
+   without changing what would be typed). Refused at the review only: these are not terminal
+   controls, and #190's delivery predicate is not widened for them. Claim to check: a stored or
+   committed command reaches a pane carrying a control character; the review shows as typed a
+   command that will not be; or a committed command is drawn on the review in an order other
+   than the order it would be typed.
 4. Before anything recurses: each tab's tree is parsed in a `try` and walked with an explicit
    stack, and depth past 16, more than 128 nodes, or more than 32 panes refuses the file whole.
-   Claim to check: a layout within `MAX_MEMBER_BYTES` makes the window recurse past a bound,
-   throw, or open more than 32 panes.
+   **Counted across the whole file** (made explicit after round 2): depth per tree, and nodes
+   and panes summed over every tab, so 33 one-pane tabs is 33 panes. T040 holds both edges
+   (`the_pane_and_node_bounds_are_counted_across_the_whole_file_at_their_boundaries`). Claim to
+   check: a layout within `MAX_MEMBER_BYTES` makes the window recurse past a bound, throw, or
+   open more than 32 panes.
 5. A pane belongs to one tab. `planRestore` gives a pane to the first tab whose tree names it and
    drops later references, which collapse as a missing pane's do, for every snapshot: a restored
    session, a launch configuration saved here, and a committed layout, whose review names each.
    Claim to check: one pane in two tabs' trees after `planRestore`.
-6. `fromShape` takes a share only when it is a finite positive number, and an equal share
-   otherwise, for every snapshot. Claim to check: a share that is negative, zero or not finite
-   reaches `PaneTree`.
+6. Every share a rebuilt tree holds is finite and strictly positive, and each split's shares sum
+   to one, for every snapshot. **Amended after round 2, and built** (`ab858f3`): checking the
+   inputs was not enough, because division and flattening can still make a zero. `rebalance` in
+   `panes.ts`, through which every split's shares pass in `normalise`: (1) if the largest share
+   is not finite and positive, equal shares; (2) shares are divided by the largest before they
+   are summed when the largest is past 1, so `[1e308, 1e308]` cannot sum to Infinity, and summed
+   as they are otherwise, so an ordinary tree's fractions keep their exact values; (3) each is
+   divided by that sum; (4) if any result is not finite and strictly positive — a negative,
+   zero or NaN input, a share too small to survive the division as in `[5e-324, 1e308]`, or a
+   flattened product that underflowed — the split is laid out in equal shares. `fromShape`
+   passes a missing or non-number share as NaN, so step 4 equalises that split as well.
+   `MIN_FRACTION` is not applied. Held by `panes.test.ts`, "a share is never zero, negative or
+   infinite": every share finite and positive, each split summing to one within 1e-9, and the
+   fallback's value. Claim to check: a share that is negative, zero or not finite, or a split
+   whose shares do not sum to one, reaches `PaneTree`.
 7. `paneFromSaved` copies `name`, for every launch configuration. `id`, `name`, `title` and
-   `command` are drawn as React text, as the existing sinks draw them (held in both runs). Claim
-   to check: any of them is rendered as markup or reaches a notice as anything but text.
-8. Open re-reads (a) and (a′) and compares the text, the root and every directory answer with
-   the ones the review was drawn from. On any difference, or a refusal, nothing opens and the
-   review is redrawn from what is there now, saying what changed. Otherwise it opens the
-   configuration that review drew, through `openLayout`, and nothing else. Claim to check: Open
-   opens anything other than the snapshot on screen, or opens after consent was withdrawn or
-   went stale, or after the file, the root or a directory changed.
+   `command` are drawn as React text, as the existing sinks draw them (held in both runs).
+   **Added after round 2:** text is escaping, not faithful presentation. Every other string the
+   review draws from the file — a pane's `name` and `title`, the layout's `name`, a tab's
+   `title`, a directory as written — has each bidirectional formatting character of (b)3 drawn as
+   a visible escape (`U+202E`) rather than as itself, and is drawn in its own `<bdi>`, so neither
+   a formatting character nor a right-to-left letter in it can reorder the review's own words
+   beside it. Claim to check: any of them is rendered as markup, reaches a notice as anything but
+   text, or changes the order of the text the review draws around it.
+8. Open re-reads (a) and (a′) and compares the text, the digest, the root and every directory
+   answer with the ones the review was drawn from. **Amended after round 2**, which found "or a
+   refusal" would stop a reviewed root fallback from ever opening. Four things are told apart:
+   - **A route failure** — either route answers an error (`workspace_not_enabled`,
+     `no_such_layout`, `layout_unusable`, `too_many_directories`, or the call itself failing):
+     nothing opens, and the review is redrawn saying which route refused and its sentence.
+   - **A whole-file refusal** — the text read again is refused whole by `fromCommitted` (a parse
+     failure, a bound): nothing opens, and the review is redrawn from it.
+   - **A refused command** — a pane whose command the review showed refused: not a reason to
+     stop. That pane opens with nothing typed, as the review said.
+   - **An accepted directory fallback** — a directory answer that is a refusal (`missing`,
+     `not_a_directory`, `outside`, `not_relative`, `too_long`) and is **unchanged**, sentence
+     and all, from the one the review showed: not a reason to stop. That pane opens at the root,
+     as the review said.
+   Any difference between the second reading and the first — the text, the digest, the root, or
+   any directory answer, a fallback whose reason or destination moved included — opens nothing,
+   and the review is redrawn saying what changed. Otherwise Open opens the configuration that
+   review drew, through `openLayout`, and nothing else. This is a revalidation point, not a
+   transaction through the spawn ((a′)2). Claim to check: Open opens anything other than the
+   snapshot on screen; opens after a route failure, after consent was withdrawn or went stale,
+   or after the file, the root or a directory answer changed; or refuses to open an unchanged,
+   reviewed fallback.
 
 **(c) Broadcast membership** (T036; `ui/src/lib/store.ts`).
 
@@ -179,7 +236,9 @@ of a committed layout's panes, and the shared path it opens through.
 code appends CR or LF (`steprunner.ts` stays the only appender in `ui/src`), and no stored or
 committed command carrying a control character is typed: refused at the review by T041 and at
 `writeToPane` by #190. Claim to check: any path in this spec writes a C0, DEL or C1 byte from a
-stored or committed command, or a CR or LF of its own.
+stored or committed command, or a CR or LF of its own. (Round 2 held it, and noted its scope: it
+is a claim about this concrete invariant, not about whatever a person has bound in their own
+shell's line editor.)
 
 ## Round 1 findings and answers
 
@@ -221,3 +280,27 @@ Run A is [review-round1.md](review-round1.md); run B is [review-round1b.md](revi
 | 31 | B (P2) | T042's `ZDOTDIR` check can pass with the environment leaked: zsh integration restores its own `ZDOTDIR` (`commands.rs:403`) | Accepted: an inert sentinel variable nothing else sets, asserted unset | T042 |
 | 32 | A | T042 needs the control-character case and the shell's real directories against the review | Accepted | T042 |
 | 33 | A, B | Verdicts: T038 GO, T040 GO; T039, T041 NO-GO; T036 GO (A) / NO-GO (B); T042 GO after the fixes (A) / NO-GO as specified (B); T043 blocked on the owner (both) | T038 and T040 written and skipped. T036, T039, T041, T042 amended and go to round 2. T043's wording corrected; still blocked on Q7 | tasks.md |
+
+## Round 2 findings and answers
+
+Round 2 is [review-round2.md](review-round2.md), one run against `a32d5b4`. Every round 1 row
+above but 30 was CLOSED there, some with a stated limit; those limits are rows here. "Where"
+names the claim above, the section of plan.md, the commit or the test that holds it.
+
+| # | Round 2 | Finding | Answer | Where |
+|---|---|---|---|---|
+| 1 | Row 30 OPEN; (b)6 DOES NOT HOLD; P2 | Rejecting non-finite or non-positive *inputs* does not ensure valid *output* fractions: `sizes:[1e308,1e308]` sums to Infinity and divides to `[0,0]`, `[5e-324,1e308]` to `[0,1]`, and flattening's products underflow (`panes.ts:579, 595`). The disagreement with `MIN_FRACTION` is sound | Accepted, and built at once because it fixes every local snapshot too and is not a protected area. The computation is in (b)6: equal shares unless the largest is finite and positive; divide by the largest before summing when it is past 1; divide by the sum; equal shares if any result is not finite and strictly positive. `MIN_FRACTION` still not applied | Gate (b)6; plan US10 (5); `ab858f3`; `panes.test.ts` "a share is never zero, negative or infinite"; `layouts.test.ts` `a_share_that_is_not_a_positive_fraction_is_taken_as_an_equal_one` |
+| 2 | (b)2 DOES NOT HOLD; (a′)2 holds as an acknowledgement; question d; P2 | Containment does not extend through the spawn: `src` swapped for a link after the last answer starts the shell outside the repository, and deleted starts it in `$HOME` | **Narrowed, not closed**, by the coordinating session's decision: the promise is "resolved and contained at the last check before the shell starts", on the review screen and in SECURITY.md. Closing it (a host-held directory handle the spawn consumes, through the daemon, and no silent `$HOME` fallback) is a separate, reviewed spec: a follow-up note in tasks.md, not a task here, since FR-013 keeps the PTY and the daemon out of this spec | Gate (a′)2, (b)2; plan US10 (3), (6); SECURITY.md; tasks.md, "Follow-up, outside this spec" |
+| 3 | (b)8 DOES NOT HOLD unqualified; rows 28, 29 closed with this limit | "Nothing opens after a directory changed" fails for a change after Open's last answer | Accepted with row 2: Open's comparison is a revalidation point, not a transaction through the spawn, and (b)8 says so | Gate (b)8 |
+| 4 | (b)8; P3 | "On any difference, or a refusal" would refuse an unchanged `missing` answer at Open, so a reviewed root fallback could never open | Accepted: route failure, whole-file refusal, refused command and accepted directory fallback are told apart; an unchanged, reviewed fallback opens at the root; any difference opens nothing | Gate (b)8; plan US10 (6); T041's `open_opens_the_reviewed_root_fallback_when_nothing_changed` and `open_opens_nothing_when_a_route_fails_and_says_which` |
+| 5 | Question e; (b)3 and (b)7 notes; P2 | Bidirectional formatting characters pass the Cc refusal and draw a command in an order other than the one typed; React text escapes and does not present faithfully; labels can reorder adjacent review text | Accepted, by the coordinating session's decision: refused in a committed command, with its code point and the reason (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C), at the review only; in a name, title or directory, drawn as visible escapes and inside `<bdi>`. #190's delivery predicate is not widened | Gate (b)3, (b)7; plan US10 (4), (6); spec US10 AS6, FR-009; T040 `a_committed_command_with_a_bidirectional_formatting_character_is_refused_rather_than_typed`; T041's `a_label_holding_a_bidirectional_formatting_character_is_drawn_escaped_and_isolated` |
+| 6 | (b)4 holds; question f | Make the counter scope explicit: a per-tab pane counter admits 33 one-pane tabs. T040 does not tell the readings apart. The depth explanation is illustrative, not a geometric proof | Accepted: counted across the whole file, written into (b)4, and held at 32/33 panes and 128/129 nodes. The depth argument is kept as an illustration of scale and not presented as a proof | Gate (b)4; plan US10 (4); T040 `the_pane_and_node_bounds_are_counted_across_the_whole_file_at_their_boundaries` |
+| 7 | (a)3 holds, guard weaker; question b; P3 | The needle list matches spellings, not capabilities: `use rustix::fs::OFlags as F` with `F::RDWR \| F::TRUNC` passes. Keep it as a tripwire, or check an audited opener positively | Accepted and built in T039: called a tripwire in its comment, SECURITY.md and ARCHITECTURE.md; one opener, `open_read_only`, with fixed read-only flags; and a positive check that every `openat` and `OFlags` in the shipped file sits inside it, seen failing on that alias | `8057095`; `workspace_dir.rs` `no_route_here_writes_or_runs_anything` |
+| 8 | (c)2 DOES NOT HOLD literally; P3 | "Fans out to nobody" is false as written: A and B eligible, typing in a left-out C; or two eligible members both exited | Accepted and corrected: switching on promises at least two eligible members; delivery state is disclosed on each member's mark and skipped at delivery | Gate (c)2; plan US9; `ca71e72` |
+| 9 | Question g | Leaving broadcast off is defensible; say the cost | Kept as Q5's default; the cost is written: one shell and one agent cannot broadcast, and the Add row is not offered with no broadcast in force | Plan US9; T050 |
+| 10 | Question h | T038's helpers must become calls to the production cores; the read fixture lacks the digest; empty and NUL directories, the list and string bounds are untested. Several T038 and T040 names claim more than their assertions | Accepted. T039 made each helper one call into its core; the digest is asserted; `""` and a NUL string are refused; the list is held at 32/33 and a string at 4096/4097 bytes. T040, still skipped: forbidden fields asserted absent from what opens, the missing-directory sentence asserted to say the command is typed, every one of the 65 Cc characters rather than eight, and the two-tab notes asserted to name their tabs. What no assertion here can show — no filesystem read, never opened rather than refused, an iterative walk, a real shell's directory — is written in each file's header and left to the reader's construction and T042 | `committed_layout.rs`; `layouts.test.ts` |
+| 11 | Question h, header detail | A FIFO replacing the path after `fstat` cannot change an open regular-file handle; the dangerous replacement is before the open | Accepted; T038's header corrected | `committed_layout.rs` header |
+| 12 | Question a | Layout-only "no link at any component" is sound for this scope; other members' limits are preserved, not claimed closed | Kept | Gate (a)3 |
+| 13 | Question c | (a′) needs no consent gate | Kept | Gate (a′)1; `workspace_layout_dirs`' doc comment |
+| 14 | (e) holds | Holds for the stated invariant; not a guarantee about owner-defined shell keybindings | Kept, with that scope written into (e) | Gate (e) |
+| 15 | Verdicts | T036 GO; T039 GO; T041 NO-GO; T042 GO after T041 and #190; T043 GO for design, blocked on Q7 | T036 and T039 built. T041 amended here and goes to round 3 (T058) alone. T042 waits on T041 and #190. T043 waits on Q7 | tasks.md |
