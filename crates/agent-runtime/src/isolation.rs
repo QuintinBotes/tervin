@@ -1099,6 +1099,497 @@ fn judge(
     }
 }
 
+// ------------------------------------------------- a launch's container (A1 as decided)
+
+/// What cleanup needs to find a launch's container again: its name, the Thread it was
+/// started for, the pinned docker it was started on, and the record that outlives this
+/// process.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContainerIdentity {
+    pub name: String,
+    pub thread: ThreadId,
+    pub docker: Docker,
+    pub record: PathBuf,
+}
+
+impl ContainerIdentity {
+    /// The sentence Stop and the reaper publish when the container was not seen gone.
+    pub fn unconfirmed(&self, worktree: &str, why: &str) -> String {
+        format!(
+            "The docker client stopped; container {} could not be removed: {why}. It may still \
+             be running with {worktree} mounted.",
+            self.name
+        )
+    }
+}
+
+/// The docker client as the kernel reported it once it was spawned. A command line is
+/// never evidence of whose process something is; these three are (A1 part 8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientIdentity {
+    pub pid: u32,
+    /// `pbi_start_tvsec` and `pbi_start_tvusec` from `proc_pidinfo(PROC_PIDTBSDINFO)`.
+    pub start_sec: u64,
+    pub start_usec: u64,
+    /// The executable as `proc_pidpath` reported it.
+    pub path: String,
+}
+
+/// What one read of a pid answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KernelRead {
+    Running(ClientIdentity),
+    /// Exited, waiting for its parent to reap it: runs nothing and sends nothing.
+    Zombie,
+    /// `ESRCH`.
+    NoSuchProcess,
+    /// Any other failure, said.
+    Refused(String),
+}
+
+/// What a recorded client is now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientState {
+    Gone,
+    /// The pid answers with the recorded start time and path.
+    Recorded,
+    /// Nothing may be signalled, and why.
+    Ambiguous(String),
+}
+
+/// The longest executable path a record keeps: `PATH_MAX` on macOS.
+const PATH_MAX: usize = 1024;
+
+/// Read `pid` from the kernel: its start time, its state and its executable.
+#[cfg(target_os = "macos")]
+pub fn read_process(pid: u32) -> KernelRead {
+    let Ok(id) = i32::try_from(pid) else {
+        return KernelRead::Refused(format!("{pid} is not a process id"));
+    };
+    // SAFETY: `info` is plain data sized for the call, and the kernel writes at most
+    // `size` bytes into it.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let got = unsafe {
+        libc::proc_pidinfo(
+            id,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            size,
+        )
+    };
+    if got <= 0 {
+        let error = std::io::Error::last_os_error();
+        return match error.raw_os_error() {
+            Some(libc::ESRCH) => KernelRead::NoSuchProcess,
+            _ => KernelRead::Refused(format!("proc_pidinfo({pid}) failed: {error}")),
+        };
+    }
+    if got < size {
+        return KernelRead::Refused(format!("proc_pidinfo({pid}) answered short"));
+    }
+    if info.pbi_status == libc::SZOMB {
+        return KernelRead::Zombie;
+    }
+    let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: the buffer is as long as the length passed.
+    let len = unsafe { libc::proc_pidpath(id, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+    if len <= 0 {
+        let error = std::io::Error::last_os_error();
+        return match error.raw_os_error() {
+            Some(libc::ESRCH) => KernelRead::NoSuchProcess,
+            _ => KernelRead::Refused(format!("proc_pidpath({pid}) failed: {error}")),
+        };
+    }
+    buffer.truncate(len as usize);
+    match String::from_utf8(buffer) {
+        Ok(path) => KernelRead::Running(ClientIdentity {
+            pid,
+            start_sec: info.pbi_start_tvsec,
+            start_usec: info.pbi_start_tvusec,
+            path,
+        }),
+        Err(_) => KernelRead::Refused(format!("process {pid}'s executable path is not UTF-8")),
+    }
+}
+
+/// Only macOS's calls are read, and macOS is the only platform claimed.
+#[cfg(not(target_os = "macos"))]
+pub fn read_process(_pid: u32) -> KernelRead {
+    KernelRead::Refused("a process's identity cannot be read on this platform".into())
+}
+
+/// What the recorded client is now, from one read of its pid. Gone, reissued and exited
+/// are not signalled; a differing path, a refused read or no identity are ambiguous.
+pub fn classify(recorded: Option<&ClientIdentity>, read: &KernelRead) -> ClientState {
+    let Some(recorded) = recorded else {
+        return ClientState::Ambiguous("the record holds no docker client".into());
+    };
+    match read {
+        KernelRead::NoSuchProcess | KernelRead::Zombie => ClientState::Gone,
+        KernelRead::Running(now)
+            if (now.start_sec, now.start_usec) != (recorded.start_sec, recorded.start_usec) =>
+        {
+            ClientState::Gone
+        }
+        KernelRead::Running(now) if now.path != recorded.path => ClientState::Ambiguous(format!(
+            "process {} started when the client did but runs {}, not {}",
+            now.pid, now.path, recorded.path
+        )),
+        KernelRead::Running(_) => ClientState::Recorded,
+        KernelRead::Refused(why) => ClientState::Ambiguous(why.clone()),
+    }
+}
+
+/// The launch's outcome, as `attempt_launch` records it (A1 part 9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Launched,
+    Failed,
+}
+
+/// One container launch, on disk before its client is spawned (A1 part 7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContainerRecord {
+    pub container: String,
+    pub docker: PathBuf,
+    pub socket: String,
+    pub daemon_id: String,
+    pub task: String,
+    pub thread: String,
+    pub worktree: PathBuf,
+    pub branch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    pub owner_pid: u32,
+    pub written_at: chrono::DateTime<chrono::Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<Outcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleaned_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Last, because TOML writes a table after every plain value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<ClientIdentity>,
+}
+
+impl ContainerRecord {
+    /// The pinned docker the container was started on.
+    pub fn pinned(&self) -> Docker {
+        Docker {
+            path: self.docker.clone(),
+            destination: Destination {
+                socket: self.socket.clone(),
+                daemon_id: self.daemon_id.clone(),
+            },
+        }
+    }
+}
+
+/// The largest record read. The two paths are each at most `PATH_MAX` (1024 bytes) and
+/// at most 2 KiB as TOML, where a `"` or `\` is escaped to two bytes; the socket (at most
+/// 104, `sun_path`), the ids, the name, the daemon `ID`, the port, the outcome and the
+/// times stay under 1 KiB. 8 KiB holds that with room, and anything larger is not ours.
+pub const RECORD_LIMIT: u64 = 8 * 1024;
+
+/// Where the records live: one directory every build on this machine shares.
+pub fn records_dir() -> PathBuf {
+    tervin_core::paths::config_dir().join("containers")
+}
+
+/// A launch's record: `<task-id>.<thread-id>.toml`.
+pub fn record_path(dir: &Path, task: &str, thread: &str) -> PathBuf {
+    dir.join(format!("{task}.{thread}.toml"))
+}
+
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::File::open(dir)?.sync_all()
+}
+
+/// Write `record` whole at `path`, in a directory only its owner can enter, and sync
+/// the directory, because `write_private` syncs the file and not the rename.
+pub fn write_record(path: &Path, record: &ContainerRecord) -> Result<(), String> {
+    let text = toml::to_string(record).map_err(|e| format!("could not compose: {e}"))?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    tervin_core::paths::create_private_dir(dir)
+        .and_then(|()| tervin_core::paths::write_private(path, text))
+        .and_then(|()| sync_dir(dir))
+        .map_err(|e| {
+            format!(
+                "the container record {} could not be written: {e}",
+                path.display()
+            )
+        })
+}
+
+/// Read one record, refusing one larger than [`RECORD_LIMIT`] or whose Task id differs
+/// from its file name's.
+pub fn read_record(path: &Path) -> Result<ContainerRecord, String> {
+    use std::io::Read;
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(RECORD_LIMIT + 1).read_to_string(&mut text))
+        .map_err(|e| format!("it could not be read: {e}"))?;
+    if text.len() as u64 > RECORD_LIMIT {
+        return Err(format!("it is larger than {} KiB", RECORD_LIMIT / 1024));
+    }
+    let record: ContainerRecord =
+        toml::from_str(&text).map_err(|e| format!("it is not a container record: {e}"))?;
+    let named = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.split('.').next())
+        .unwrap_or_default();
+    if record.task != named {
+        return Err(format!(
+            "it names Task {} but its file name names {named}",
+            record.task
+        ));
+    }
+    Ok(record)
+}
+
+/// Remove a record and sync its directory.
+pub fn remove_record(path: &Path) -> Result<(), String> {
+    std::fs::remove_file(path)
+        .and_then(|()| sync_dir(path.parent().unwrap_or(Path::new("."))))
+        .map_err(|e| {
+            format!(
+                "the container record {} could not be removed: {e}",
+                path.display()
+            )
+        })
+}
+
+/// One file in the records directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecordEntry {
+    Record {
+        path: PathBuf,
+        record: Box<ContainerRecord>,
+    },
+    /// Named like a record and not readable as one: it quarantines the Task its name names.
+    Unreadable {
+        path: PathBuf,
+        task: String,
+        why: String,
+    },
+    /// A name Tervin never writes: whose it is cannot be told.
+    Stray { path: PathBuf },
+}
+
+/// Every record in `dir`. A missing directory holds none; one that cannot be listed is
+/// `Err`, which quarantines every claimed Task. A `write_private` temporary file is not
+/// a record: the launch spawns nothing until the rename has returned.
+pub fn read_records(dir: &Path) -> Result<Vec<RecordEntry>, String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("{} could not be listed: {e}", dir.display())),
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        let path = entry
+            .map_err(|e| format!("{} could not be listed: {e}", dir.display()))?
+            .path();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        if name.contains(".toml.tmp-") {
+            continue;
+        }
+        let parts: Vec<&str> = name.split('.').collect();
+        if parts.len() != 3 || parts[2] != "toml" || parts[0].is_empty() || parts[1].is_empty() {
+            found.push(RecordEntry::Stray { path });
+            continue;
+        }
+        let task = parts[0].to_string();
+        found.push(match read_record(&path) {
+            Ok(record) => RecordEntry::Record {
+                path,
+                record: Box::new(record),
+            },
+            Err(why) => RecordEntry::Unreadable { path, task, why },
+        });
+    }
+    Ok(found)
+}
+
+/// Read the client the kernel reports for `pid` and rewrite `record` with it, before the
+/// adapter does anything else with the client (A1 part 8).
+pub fn record_client(record: &Path, pid: u32) -> Result<ClientIdentity, String> {
+    let fail = |why: String| format!("the docker client's identity could not be recorded: {why}");
+    let client = match read_process(pid) {
+        KernelRead::Running(client) => client,
+        KernelRead::Zombie | KernelRead::NoSuchProcess => {
+            return Err(fail(format!("process {pid} had already exited")))
+        }
+        KernelRead::Refused(why) => return Err(fail(why)),
+    };
+    if client.path.len() > PATH_MAX || client.path.chars().any(char::is_control) {
+        return Err(fail(
+            "its executable path is too long or holds a control character".into(),
+        ));
+    }
+    let mut written = read_record(record).map_err(fail)?;
+    written.client = Some(client.clone());
+    write_record(record, &written).map_err(fail)?;
+    Ok(client)
+}
+
+/// Rewrite `record` without its client, before a later client of the same record is
+/// spawned, so a crash between that spawn and its `record_client` is never read as the
+/// previous, finished client (A1 part 8).
+pub fn clear_client(record: &Path) -> Result<(), String> {
+    let mut written = read_record(record)?;
+    written.client = None;
+    write_record(record, &written)
+}
+
+type ReapedWatch = crate::runtime::Reaped;
+
+/// From a container launch's spawn until its session is handed over, the client's stop
+/// sender and its `reaped` observation, with the container's identity (A1 part 6).
+pub struct LaunchGuard {
+    container: ContainerIdentity,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    reaped: ReapedWatch,
+}
+
+/// A guard dropped before hand-over: what the reaper on `AppState` takes and finishes.
+pub struct Abandoned {
+    pub container: ContainerIdentity,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    reaped: ReapedWatch,
+}
+
+impl Abandoned {
+    /// Stop the client and wait until its reaper published: the client reaped, and the
+    /// container's removal observed or not. `Err` is the reaper's sentence.
+    pub async fn finish(mut self) -> std::result::Result<(), String> {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        crate::runtime::wait_for_reaped(&self.reaped)
+            .await
+            .map_err(|e| e.to_string())
+    }
+}
+
+static ABANDONED: parking_lot::Mutex<Vec<Abandoned>> = parking_lot::Mutex::new(Vec::new());
+static ABANDONED_NOTIFY: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Take every abandoned launch, for the reaper that owns them from then on.
+pub fn take_abandoned() -> Vec<Abandoned> {
+    std::mem::take(&mut *ABANDONED.lock())
+}
+
+/// Woken each time a launch is abandoned.
+pub fn abandoned_notify() -> &'static tokio::sync::Notify {
+    &ABANDONED_NOTIFY
+}
+
+impl LaunchGuard {
+    /// Hold a spawned client. Its identity is recorded first; when it cannot be, the
+    /// client is stopped and the launch fails with that sentence, through [`abort`].
+    ///
+    /// [`abort`]: LaunchGuard::abort
+    pub async fn arm(
+        container: ContainerIdentity,
+        pid: Option<u32>,
+        stop: tokio::sync::oneshot::Sender<()>,
+        reaped: ReapedWatch,
+    ) -> crate::runtime::Result<Self> {
+        let record = container.record.clone();
+        let guard = Self {
+            container,
+            stop: Some(stop),
+            reaped,
+        };
+        let recorded = match pid {
+            Some(pid) => tokio::task::spawn_blocking(move || record_client(&record, pid))
+                .await
+                .unwrap_or_else(|e| {
+                    Err(format!(
+                        "the docker client's identity could not be recorded: {e}"
+                    ))
+                }),
+            None => Err("the docker client's identity could not be recorded: it has no pid".into()),
+        };
+        match recorded {
+            Ok(_) => Ok(guard),
+            Err(why) => Err(guard
+                .abort(crate::runtime::RuntimeError::Protocol(why))
+                .await),
+        }
+    }
+
+    /// The failure path before hand-over: stop the client, wait for its reaper, which
+    /// removes the container after the client is reaped. `cause` unchanged when the
+    /// removal was observed; otherwise [`RuntimeError::ContainerUnconfirmed`].
+    ///
+    /// [`RuntimeError::ContainerUnconfirmed`]: crate::runtime::RuntimeError::ContainerUnconfirmed
+    pub async fn abort(
+        mut self,
+        cause: crate::runtime::RuntimeError,
+    ) -> crate::runtime::RuntimeError {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        match crate::runtime::wait_for_reaped(&self.reaped).await {
+            Ok(()) => cause,
+            Err(removal) => crate::runtime::RuntimeError::ContainerUnconfirmed {
+                container: Box::new(self.container.clone()),
+                cause: cause.to_string(),
+                removal: removal.to_string(),
+            },
+        }
+    }
+
+    /// The session takes the stop sender; the guard is disarmed. `None` only for a guard
+    /// whose sender was already used, which `abort` and `hand_over` both consume.
+    pub fn hand_over(mut self) -> Option<tokio::sync::oneshot::Sender<()>> {
+        self.stop.take()
+    }
+}
+
+impl Drop for LaunchGuard {
+    fn drop(&mut self) {
+        // `Drop` cannot await: the client, its observation and the container go to the
+        // process-wide list the reaper on `AppState` drains, and are lost only if the
+        // process ends, which the record covers.
+        if let Some(stop) = self.stop.take() {
+            ABANDONED.lock().push(Abandoned {
+                container: self.container.clone(),
+                stop: Some(stop),
+                reaped: self.reaped.clone(),
+            });
+            ABANDONED_NOTIFY.notify_one();
+        }
+    }
+}
+
+/// What a container launch's reaper publishes once its client has been reaped: the
+/// container removed and confirmed, or the sentence saying it was not (A1 part 4).
+pub async fn after_client_reaped(
+    container: Option<&ContainerIdentity>,
+    worktree: &str,
+) -> std::result::Result<(), String> {
+    let Some(container) = container else {
+        return Ok(());
+    };
+    let (docker, name) = (container.docker.clone(), container.name.clone());
+    let removed =
+        tokio::task::spawn_blocking(move || remove(&docker, &name, Instant::now() + REMOVE_LIMIT))
+            .await
+            .unwrap_or_else(|e| Err(format!("the removal did not finish: {e}")));
+    removed.map_err(|why| container.unconfirmed(worktree, &why))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1862,5 +2353,214 @@ mod tests {
         assert!(destination
             .sentence()
             .contains("local socket; where its daemon runs is not checked"));
+    }
+
+    // ---------------------------------------------- a launch's container, recorded
+
+    fn identity(record: PathBuf) -> ContainerIdentity {
+        ContainerIdentity {
+            name: "tervin-launch-thr_1".into(),
+            thread: ThreadId::from_external("thr_1"),
+            docker: pinned(),
+            record,
+        }
+    }
+
+    fn record_for(task: &str) -> ContainerRecord {
+        ContainerRecord {
+            container: "tervin-launch-thr_1".into(),
+            docker: "/usr/local/bin/docker".into(),
+            socket: SOCKET.into(),
+            daemon_id: "daemon-a".into(),
+            task: task.into(),
+            thread: "thr_1".into(),
+            worktree: "/w/thread".into(),
+            branch: "task/t-1".into(),
+            port: Some(50123),
+            owner_pid: std::process::id(),
+            written_at: chrono::Utc::now(),
+            outcome: None,
+            error_code: None,
+            cleaned_at: None,
+            client: None,
+        }
+    }
+
+    #[test]
+    fn container_unconfirmed_carries_the_identity_cleanup_needs() {
+        let error = crate::runtime::RuntimeError::ContainerUnconfirmed {
+            container: Box::new(identity("/r/task_1.thr_1.toml".into())),
+            cause: "initialize timed out".into(),
+            removal: "no answer within 10s".into(),
+        };
+        let said = error.to_string();
+        for part in [
+            "initialize timed out",
+            "tervin-launch-thr_1",
+            "no answer within 10s",
+        ] {
+            assert!(said.contains(part), "{said}");
+        }
+        let crate::runtime::RuntimeError::ContainerUnconfirmed { container, .. } = error else {
+            unreachable!()
+        };
+        assert_eq!(container.thread.as_str(), "thr_1");
+        assert_eq!(container.docker.destination.socket, SOCKET);
+        assert_eq!(container.docker.destination.daemon_id, "daemon-a");
+        assert_eq!(container.record, PathBuf::from("/r/task_1.thr_1.toml"));
+    }
+
+    #[test]
+    fn a_client_is_gone_signalled_or_ambiguous_by_its_pid_start_time_and_path() {
+        let recorded = ClientIdentity {
+            pid: 8123,
+            start_sec: 1_763_300_000,
+            start_usec: 250,
+            path: "/usr/local/bin/docker".into(),
+        };
+        let later = ClientIdentity {
+            start_usec: 251,
+            ..recorded.clone()
+        };
+        let python = ClientIdentity {
+            path: "/usr/bin/python3".into(),
+            ..recorded.clone()
+        };
+        let r = Some(&recorded);
+        assert_eq!(classify(r, &KernelRead::NoSuchProcess), ClientState::Gone);
+        assert_eq!(classify(r, &KernelRead::Running(later)), ClientState::Gone);
+        assert_eq!(classify(r, &KernelRead::Zombie), ClientState::Gone);
+        assert_eq!(
+            classify(r, &KernelRead::Running(recorded.clone())),
+            ClientState::Recorded
+        );
+        assert!(matches!(
+            classify(r, &KernelRead::Running(python)),
+            ClientState::Ambiguous(_)
+        ));
+        assert!(matches!(
+            classify(r, &KernelRead::Refused("EPERM".into())),
+            ClientState::Ambiguous(_)
+        ));
+        assert!(matches!(
+            classify(None, &KernelRead::Running(recorded)),
+            ClientState::Ambiguous(_)
+        ));
+
+        // And the kernel's own answer for a process that is running: this one.
+        let KernelRead::Running(me) = read_process(std::process::id()) else {
+            panic!("this process could not be read");
+        };
+        assert_eq!(me.path, std::env::current_exe().unwrap().to_string_lossy());
+        assert_eq!(
+            classify(Some(&me), &read_process(me.pid)),
+            ClientState::Recorded
+        );
+    }
+
+    #[test]
+    fn a_temporary_record_file_is_not_a_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = record_path(dir.path(), "task_1", "thr_1");
+        write_record(&path, &record_for("task_1")).unwrap();
+        std::fs::write(dir.path().join("task_2.thr_2.toml.tmp-4242"), "half").unwrap();
+        let read = read_records(dir.path()).unwrap();
+        assert_eq!(read.len(), 1, "{read:?}");
+        let RecordEntry::Record { record, .. } = &read[0] else {
+            panic!("{read:?}");
+        };
+        assert_eq!(
+            **record,
+            record_for("task_1").clone_with_time(record.written_at)
+        );
+    }
+
+    impl ContainerRecord {
+        fn clone_with_time(mut self, at: chrono::DateTime<chrono::Utc>) -> Self {
+            self.written_at = at;
+            self
+        }
+    }
+
+    #[test]
+    fn the_records_directory_reads_each_file_as_a_record_an_unreadable_one_or_a_stray() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let at = |task: &str| record_path(dir.path(), task, "thr_1");
+        write_record(&at("task_ok"), &record_for("task_ok")).unwrap();
+        std::fs::write(at("task_malformed"), "container = ").unwrap();
+        std::fs::write(
+            at("task_closed"),
+            toml::to_string(&record_for("task_closed")).unwrap(),
+        )
+        .unwrap();
+        std::fs::set_permissions(at("task_closed"), std::fs::Permissions::from_mode(0o0)).unwrap();
+        let mut large = toml::to_string(&record_for("task_large")).unwrap();
+        large.push_str(&format!("# {}\n", "x".repeat(9 * 1024)));
+        std::fs::write(at("task_large"), large).unwrap();
+        std::fs::write(
+            at("task_other"),
+            toml::to_string(&record_for("task_else")).unwrap(),
+        )
+        .unwrap();
+        let mut odd = toml::to_string(&record_for("task_word")).unwrap();
+        odd = format!("outcome = \"maybe\"\n{odd}");
+        std::fs::write(at("task_word"), odd).unwrap();
+        std::fs::write(dir.path().join("notes.txt"), "mine").unwrap();
+
+        let read = read_records(dir.path()).unwrap();
+        let unreadable: std::collections::BTreeSet<_> = read
+            .iter()
+            .filter_map(|entry| match entry {
+                RecordEntry::Unreadable { task, .. } => Some(task.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            unreadable,
+            [
+                "task_closed",
+                "task_large",
+                "task_malformed",
+                "task_other",
+                "task_word"
+            ]
+            .into()
+        );
+        assert!(read
+            .iter()
+            .any(|e| matches!(e, RecordEntry::Record { record, .. } if record.task == "task_ok")));
+        assert!(read
+            .iter()
+            .any(|e| matches!(e, RecordEntry::Stray { path } if path.ends_with("notes.txt"))));
+        std::fs::set_permissions(at("task_closed"), std::fs::Permissions::from_mode(0o600))
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_guard_hands_its_client_and_container_to_the_list_the_reaper_drains() {
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let (reaped_tx, reaped) = tokio::sync::watch::channel(None);
+        // Stands in for an adapter's reaper task: it publishes only once told to stop.
+        tokio::spawn(async move {
+            let _ = stopped.await;
+            let _ = reaped_tx.send(Some(Ok(())));
+        });
+        let guard = LaunchGuard {
+            container: identity("/r/task_9.thr_9.toml".into()),
+            stop: Some(stop),
+            reaped: reaped.clone(),
+        };
+        drop(guard);
+        let mut taken = take_abandoned();
+        assert_eq!(taken.len(), 1);
+        let abandoned = taken.pop().unwrap();
+        assert_eq!(abandoned.container.name, "tervin-launch-thr_1");
+        assert!(
+            reaped.borrow().is_none(),
+            "nothing stopped the client before the reaper took it"
+        );
+        assert_eq!(abandoned.finish().await, Ok(()));
+        assert!(take_abandoned().is_empty());
     }
 }

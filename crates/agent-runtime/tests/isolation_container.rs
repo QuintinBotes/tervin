@@ -413,3 +413,109 @@ fn docker_reports_the_endpoint_each_single_selector_names() {
         ask(None, Some("default"))
     );
 }
+
+/// A real child standing in for a docker client, with a reaper like an adapter's: it
+/// stops on the sender and publishes once `wait` returned.
+type Reaped = tokio::sync::watch::Receiver<Option<Result<(), String>>>;
+
+fn stand_in_client() -> (u32, tokio::sync::oneshot::Sender<()>, Reaped) {
+    let mut child = tokio::process::Command::new("/bin/sleep")
+        .arg("30")
+        .kill_on_drop(true)
+        .spawn()
+        .expect("sleep starts");
+    let pid = child.id().expect("a pid");
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let (reaped_tx, reaped) = tokio::sync::watch::channel(None);
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = child.wait() => {}
+            _ = stopped => { let _ = child.kill().await; }
+        }
+        let _ = child.wait().await;
+        let _ = reaped_tx.send(Some(Ok(())));
+    });
+    (pid, stop, reaped)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn arming_a_launch_guard_records_the_clients_identity_before_it_returns() {
+    use isolation::{ContainerIdentity, ContainerRecord, KernelRead};
+    let (_dir, dir) = scratch();
+    let records = dir.join("containers");
+    let record = isolation::record_path(&records, "task_1", "thr_1");
+    let written = ContainerRecord {
+        container: "tervin-launch-thr_1".into(),
+        docker: "/usr/local/bin/docker".into(),
+        socket: "unix:///nowhere.sock".into(),
+        daemon_id: "daemon-a".into(),
+        task: "task_1".into(),
+        thread: "thr_1".into(),
+        worktree: dir.clone(),
+        branch: "task/t-1".into(),
+        port: None,
+        owner_pid: std::process::id(),
+        written_at: chrono::Utc::now(),
+        outcome: None,
+        error_code: None,
+        cleaned_at: None,
+        client: None,
+    };
+    isolation::write_record(&record, &written).unwrap();
+    let identity = |record: &Path| ContainerIdentity {
+        name: "tervin-launch-thr_1".into(),
+        thread: ThreadId::from_external("thr_1"),
+        docker: isolation::Docker {
+            path: "/usr/local/bin/docker".into(),
+            destination: isolation::Destination {
+                socket: "unix:///nowhere.sock".into(),
+                daemon_id: "daemon-a".into(),
+            },
+        },
+        record: record.to_path_buf(),
+    };
+
+    let (pid, stop, reaped) = stand_in_client();
+    let guard = isolation::LaunchGuard::arm(identity(&record), Some(pid), stop, reaped)
+        .await
+        .expect("armed");
+    let KernelRead::Running(kernel) = isolation::read_process(pid) else {
+        panic!("the stand-in client is not running");
+    };
+    let held = isolation::read_record(&record)
+        .unwrap()
+        .client
+        .expect("a client table");
+    assert_eq!(held, kernel);
+    assert_eq!(held.path, "/bin/sleep");
+    let _ = guard.hand_over().map(|stop| stop.send(()));
+
+    // With the record impossible to replace, arming fails, and the client is stopped and
+    // reaped before it returns. The writer makes its directory 0700 again whatever mode it
+    // finds, so the file is made immutable instead (`chflags uchg`, its owner's flag).
+    let flag = |flag: &str| {
+        assert!(Command::new("chflags")
+            .arg(flag)
+            .arg(&record)
+            .status()
+            .unwrap()
+            .success());
+    };
+    flag("uchg");
+    let (pid, stop, reaped) = stand_in_client();
+    let watch = reaped.clone();
+    let refused = isolation::LaunchGuard::arm(identity(&record), Some(pid), stop, reaped).await;
+    flag("nouchg");
+    let error = refused
+        .err()
+        .expect("arming without a writable record failed");
+    assert!(
+        error.to_string().contains("could not be recorded"),
+        "{error}"
+    );
+    assert_eq!(*watch.borrow(), Some(Ok(())), "the client was not reaped");
+    assert!(matches!(
+        isolation::read_process(pid),
+        KernelRead::NoSuchProcess | KernelRead::Zombie
+    ));
+}

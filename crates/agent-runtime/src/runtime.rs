@@ -50,6 +50,18 @@ pub enum RuntimeError {
         reached: Reached,
         cause: Box<RuntimeError>,
     },
+    /// A container launch failed for `cause`, and its container was not observed gone,
+    /// for `removal`. Distinct from every other failure, because what the host does next
+    /// differs: nothing the container has mounted may be retired (008, A1 part 1).
+    #[error(
+        "The launch failed: {cause}. Container {} could not be confirmed removed: {removal}.",
+        container.name
+    )]
+    ContainerUnconfirmed {
+        container: Box<crate::isolation::ContainerIdentity>,
+        cause: String,
+        removal: String,
+    },
 }
 
 /// How far a failed send got.
@@ -369,6 +381,10 @@ pub struct LaunchConfig {
     /// bare launch it was.
     #[serde(default)]
     pub isolation: tervin_core::Isolation,
+    /// The container a container launch starts, and its record: what an adapter's
+    /// reaper removes after the docker client is reaped (spec 008, A1 as decided).
+    #[serde(default)]
+    pub container: Option<crate::isolation::ContainerIdentity>,
 }
 
 /// Apply a launch environment to a command, honouring removals.
@@ -404,6 +420,7 @@ impl LaunchConfig {
             task_title: None,
             env: Vec::new(),
             isolation: tervin_core::Isolation::Worktree,
+            container: None,
         }
     }
 
