@@ -1,0 +1,62 @@
+You are reviewing, read-only, a specification in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; its rules engine reads a shell
+command before a coding agent runs it and asks the person first when the command is destructive (a
+force push, a hard reset, a deleted branch). This is a design and correctness review of a change to
+how that safeguard reads git, written by the project's owner. Read CLAUDE.md first.
+
+Background. Review rounds 1 to 7 are recorded in docs/superpowers/plans/ as
+2026-11-14-r1-review-round1.md to -round4.md, 2026-11-15-r1-review-round5.md,
+2026-11-16-r1-review-round6.md and 2026-11-16-r1-review-round7.md. Each round found more destructive
+git forms rated Low by a classifier that lists dangerous forms; round 6 found ten (findings 1 to 10).
+On 2026-11-16 the owner merged what existed and decided that git classification becomes an
+allowlist: Low only for read-only subcommands and reviewed safe forms of the common ones, and
+anything unrecognised asks. Spec 054 specifies that. Nothing in it is built.
+
+Read, in this order:
+  specs/054-git-allowlist/spec.md          the requirements (FR-001 to FR-027) and decisions D1 to D17
+  specs/054-git-allowlist/research.md      git 2.54.0's option parsers and tables, with source lines
+  specs/054-git-allowlist/plan.md          how the reading is built and wired
+  specs/054-git-allowlist/tasks.md         the tests, each named as a claim
+  specs/054-git-allowlist/review-gate.md   the questions below, in full
+and the code they describe: crates/rules-engine/src/classify.rs (expand_one's "git" arm,
+classify_segment's git block, assess, parse_segment), crates/rules-engine/src/policy.rs
+(covers_everything_that_runs, default_rules), crates/rules-engine/src/explain.rs, and
+crates/rules-engine/legacy/classify_c1a352a.rs. Git's source at the tag v2.54.0 is the reference for
+what git does: https://github.com/git/git/tree/v2.54.0. If git 2.54.0 is installed, you may run it
+in a temporary repository you create; do not run anything in this repository that changes it.
+
+What the review decides: whether the specification is a sound basis for implementation. Answer:
+
+1. Can a git segment reach Low without every word having been read by a Low table entry or a Low
+   operand shape (FR-001, FR-013, FR-023)?
+2. For each fail-closed rule (FR-002 to FR-012, FR-017): a git command line it misses that git would
+   run so that it discards uncommitted work, deletes a branch or ref, rewrites or deletes remote
+   history, destroys data git cannot recover, or runs a program Tervin did not read.
+3. For each entry the tables mark Low (FR-019, FR-020, research R8): is any form of it one of those
+   outcomes? review-gate.md question 3 names the entries worth a second look.
+4. Exact matching of long options (FR-007, D3): does any subcommand on the tables parse options in a
+   way research R4 does not describe?
+5. The operand rules (FR-014 to FR-016): a refspec, remote, URL or checkout operand the rules accept
+   as Low that git reads as a deletion, a forced update, a path to overwrite, or a transport that
+   runs a program.
+6. The floor and the coverage property (FR-021, FR-022, FR-024): can anything specified rate a line
+   below the reading at c1a352a, or let an allow rule cover a line it did not cover at c1a352a? Is
+   the reviewed list of FR-024 enough to hold decision D6?
+7. Guided (FR-025, D15): is any new reason false for a line its rule matches, or a sentence about a
+   form that can mean opposite things? CLAUDE.md, "Guided's sentence is an Option", is the rule.
+8. Round 6 findings 1 to 10: CLOSED or OPEN by the specification as written, each with a command.
+9. Decisions D1 to D17: for each default, a consequence the specification does not state.
+10. Spot-check research.md's citations of git v2.54.0 in R4, R5, R7, R9 and R10.
+11. Approval fatigue: is the estimate in spec.md sound; which forms that now ask could be Low on an
+    argument as strong as the specification's own; which Low forms matter most if wrong.
+
+A finding blocks GO only if it is one of these: a git command line the specification would rate Low
+that has an outcome named in question 2; a line rated below c1a352a or an allow rule wider than at
+c1a352a; a round 6 finding the specification says it closes and does not; a citation that does not
+support the claim built on it; or a Guided reason untrue for a line it matches. Report anything else
+at P3; it goes to the tasks rather than holding the specification.
+
+Report: findings P1 to P3, blocking first, each with the requirement or table entry, a git command
+line, the level the specification gives it and the level it should have; then one line per round 6
+finding, CLOSED or OPEN with a command; then GO or NO-GO for the specification as the basis for
+tasks.md, and for a NO-GO exactly what must change.
