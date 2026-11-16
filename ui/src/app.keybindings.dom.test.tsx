@@ -283,13 +283,14 @@ function pendingRequest(): api.ApprovalRequest {
 }
 
 /**
- * The three places under More in the sidebar, which have an action and no default chord.
+ * The four places under More in the sidebar, which have an action and no default chord.
  *
  * `keys: ""` in `DEFAULT_BINDINGS` since spec 048: the digits stop at the four primary
- * places, and these three are bound by whoever wants them bound. Written out so that a
- * fourth action losing its chord is a failure here rather than one fewer press.
+ * places, and these are bound by whoever wants them bound. Usage joined when spec 011 built
+ * it. Written out so that a fifth action losing its chord is a failure here rather than one
+ * fewer press.
  */
-const NO_DEFAULT_CHORD = ["surface.diagnostics", "surface.history", "surface.settings"];
+const NO_DEFAULT_CHORD = ["surface.diagnostics", "surface.history", "surface.settings", "surface.usage"];
 
 /**
  * The chords spec 048 took away from surfaces and gave to nothing: ⌘5 to ⌘0, ⇧⌘8, ⇧⌘9.
@@ -365,6 +366,7 @@ describe("which bindings actually do something", () => {
       ["surface.history", "5", "history"],
       ["surface.diagnostics", "6", "diagnostics"],
       ["surface.settings", "7", "settings"],
+      ["surface.usage", "8", "usage"],
     ];
     expect(given.map(([id]) => id).sort()).toEqual(NO_DEFAULT_CHORD);
     for (const [id] of given) expect(ACTION_STATUS[id]?.where, id).toBe("window");
@@ -494,31 +496,23 @@ describe("which bindings actually do something", () => {
   });
 
   // Was `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does`. An
-  // action rather than a chord, because three of them have no default chord, and every
-  // surface but the hidden one, because no route may reach that.
+  // action rather than a chord, because four of them have no default chord. Every surface,
+  // since spec 011 built Usage, the one that was hidden while it was not built.
   it("every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does", () => {
     // The two files this claim spans cannot see each other: `App.tsx` imports
     // `lib/keymap.ts`, so the keymap writes the surface ids a second time and something
     // outside both has to hold them together. This is that something, and it is the
     // guard CLAUDE.md's one-list rule needs where a literal was unavoidable.
-    const ids = SURFACES.filter((surface) => !surface.hidden)
-      .map((surface) => `surface.${surface.id}`)
-      .sort();
-    const hidden = SURFACES.filter((surface) => surface.hidden).map((s) => `surface.${s.id}`);
-    // Usage, which is not built and is hidden until it is. Named so that the two
-    // assertions below are known to have had a hidden surface to leave out.
-    expect(hidden).toEqual(["surface.usage"]);
-    for (const id of hidden) expect(ids).not.toContain(id);
+    const ids = SURFACES.map((surface) => `surface.${surface.id}`).sort();
+    expect(ids, "Usage is in the list and has an action").toContain("surface.usage");
 
     expect(
       DEFAULT_BINDINGS.filter((b) => b.id.startsWith("surface.")).map((b) => b.id).sort(),
-      "a surface in the one list with no action, an action for the hidden surface, or an " +
-        "action naming a surface that is gone",
+      "a surface in the one list with no action, or an action naming a surface that is gone",
     ).toEqual(ids);
     expect(
       Object.keys(ACTION_STATUS).filter((id) => id.startsWith("surface.")).sort(),
-      "a surface in the one list with no ACTION_STATUS row, a row for the hidden surface, " +
-        "or a row for a surface that is gone",
+      "a surface in the one list with no ACTION_STATUS row, or a row for a surface that is gone",
     ).toEqual(ids);
   });
 
@@ -532,16 +526,12 @@ describe("which bindings actually do something", () => {
     // cannot be imported into a WebDriver spec without pulling the whole application into
     // a Node process, and it takes the chord off the same row. That derivation is sound
     // exactly while this passes.
-    //
-    // Every surface but the hidden one, which has no binding to label.
     expect(
       DEFAULT_BINDINGS.filter((b) => b.id.startsWith("surface."))
         .map((b) => `${b.id} is "${b.label}"`)
         .sort(),
     ).toEqual(
-      SURFACES.filter((surface) => !surface.hidden)
-        .map((surface) => `surface.${surface.id} is "${surface.label} surface"`)
-        .sort(),
+      SURFACES.map((surface) => `surface.${surface.id} is "${surface.label} surface"`).sort(),
     );
   });
 

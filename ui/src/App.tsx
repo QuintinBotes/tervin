@@ -109,10 +109,6 @@ import { KeyReference } from "./components/KeyReference";
 // "failed" looks like, so they read the status through the same function — and the
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
 import { progressLabel, progressTitle, toneForStatus } from "./components/BlocksPanel";
-// Static: it draws the one surface nobody has written, and a chunk of its own would be
-// a fetch to say a place does not exist yet. It was what a launch opened on until phase 3
-// built the Board, which is the import below.
-import { UnbuiltSurface } from "./components/UnbuiltSurface";
 // Board is kept in the first chunk, and the reason it arrived with no longer holds: every
 // launch opened here until `store.ts` moved the default to the Terminal, and a lazy Board
 // then would have put a fetch in front of the first frame. It is static still because
@@ -178,6 +174,9 @@ const HistorySurface = lazy(() =>
 );
 const DiagnosticsSurface = lazy(() =>
   import("./surfaces/diagnostics/DebugSurface").then((m) => ({ default: m.DebugSurface })),
+);
+const UsageSurface = lazy(() =>
+  import("./surfaces/usage/UsageSurface").then((m) => ({ default: m.UsageSurface })),
 );
 const SettingsSurface = lazy(() =>
   import("./surfaces/settings/SettingsSurface").then((m) => ({ default: m.SettingsSurface })),
@@ -313,12 +312,10 @@ const triggerFirePorts: TriggerFirePorts = {
  * Board, Runs and the Ledger are views of History, and each reads the commands it read as
  * a surface. Overview is removed.
  *
- * **`hidden` is the one member no route reaches.** Usage is not built, and the owner's
- * decision is that it is not offered until it is: no sidebar row, no palette row, no
- * action in the keymap. It keeps its place in the list and its sentence in
- * `UnbuiltSurface`, so building it is a component and the removal of one flag.
+ * **All eight are built and reached the same way.** Usage was hidden, offered by no route,
+ * while it was not built; spec 011 built it, and the flag went with its only member.
  */
-export const SURFACES: { id: Surface; label: string; primary: boolean; hidden?: true }[] = [
+export const SURFACES: { id: Surface; label: string; primary: boolean }[] = [
   // What a launch opens on, which is `store.ts`'s default.
   { id: "terminal", label: "Terminal", primary: true },
   { id: "board", label: "Board", primary: true },
@@ -329,7 +326,8 @@ export const SURFACES: { id: Surface; label: string; primary: boolean; hidden?: 
   { id: "review", label: "Review", primary: true },
   // Commands, runs and decisions: what ran, what was launched, and what was answered.
   { id: "history", label: "History", primary: false },
-  { id: "usage", label: "Usage", primary: false, hidden: true },
+  // What was recorded about tokens, money and gates, and what is not drawn yet.
+  { id: "usage", label: "Usage", primary: false },
   { id: "diagnostics", label: "Diagnostics", primary: false },
   { id: "settings", label: "Settings", primary: false },
 ];
@@ -1207,11 +1205,8 @@ export default function App() {
           {/* Commands, runs and decisions. Runs and the Ledger were surfaces of their own
               until spec 048 and are views of this one, each fetched when its tab opens. */}
           {s.surface === "history" && <HistorySurface />}
+          {s.surface === "usage" && <UsageSurface />}
           {s.surface === "settings" && <SettingsSurface />}
-          {/* The one surface not written yet, Usage. It draws nothing on the seven above,
-              which is why there is no condition here: the list of which one is the
-              component's, and a copy of it in this switch would be the second list. */}
-          <UnbuiltSurface surface={s.surface} />
           {/* The pinned Agents panel, at the Terminal's right. Inside the boundary because it
               is lazy and conditional; on the Terminal surface nothing else in here is drawn,
               so its first fetch hides nothing. */}
@@ -3405,8 +3400,8 @@ export function dispatchAction(
   // The surface moves, answered from the one list before the switch rather than as a case
   // each inside it. Written out, the pair that has to agree, the action id and the surface
   // it moves to, was a copied line away from disagreeing, and that is the defect the
-  // one-list rule exists to stop. A hidden surface has no action: nothing reaches it.
-  const moveTo = SURFACES.find((entry) => !entry.hidden && `surface.${entry.id}` === action);
+  // one-list rule exists to stop.
+  const moveTo = SURFACES.find((entry) => `surface.${entry.id}` === action);
   if (moveTo) {
     s.setSurface(moveTo.id);
     return "done";

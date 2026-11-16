@@ -135,22 +135,21 @@ describe("one sidebar, and nothing else", () => {
     expect(head.querySelector('svg[data-slot="mark"]')!.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("more_opens_history_diagnostics_and_settings_and_does_not_offer_usage", () => {
+  it("more_opens_history_usage_diagnostics_and_settings", () => {
     mountShell();
     const menu = openMore();
     const places = within(menu).getAllByTestId("more-place").map((item) => item.textContent);
-    // Usage is not built, and the owner's decision is that it is hidden until it is.
-    expect(places).toEqual(["History", "Diagnostics", "Settings⌘,"]);
-    expect(menu.textContent).not.toContain("Usage");
-    expect(SURFACES.find((surface) => surface.id === "usage")?.hidden).toBe(true);
+    // The brief's four, in its order. Usage was left out while it was not built, which was
+    // the owner's decision; spec 011 built it, so it is offered like the others.
+    expect(places).toEqual(["History", "Usage", "Diagnostics", "Settings⌘,"]);
 
-    act(() => fireEvent.click(within(menu).getByText("Diagnostics")));
-    expect(useWorkspace.getState().surface).toBe("diagnostics");
+    act(() => fireEvent.click(within(menu).getByText("Usage")));
+    expect(useWorkspace.getState().surface).toBe("usage");
   });
 
   it("marks_the_place_you_are_on_exactly_once_with_more_open_or_closed", () => {
     mountShell();
-    for (const surface of SURFACES.filter((entry) => !entry.hidden)) {
+    for (const surface of SURFACES) {
       act(() => useWorkspace.getState().setSurface(surface.id));
 
       // Closed. A place under More is the case that could mark nothing: the row that

@@ -90,8 +90,8 @@ describe("the keyboard reference sheet", () => {
         missing.push(`${binding.id}: chord reads “${chord?.textContent}”, not “${expected}”`);
       }
     }
-    // The three places under More in the sidebar, which spec 048 left without a digit.
-    expect(noChord.sort()).toEqual(["surface.diagnostics", "surface.history", "surface.settings"]);
+    // The four places under More in the sidebar, which spec 048 left without a digit.
+    expect(noChord.sort()).toEqual(["surface.diagnostics", "surface.history", "surface.settings", "surface.usage"]);
 
     expect(
       missing,

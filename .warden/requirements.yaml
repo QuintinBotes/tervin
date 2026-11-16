@@ -48,10 +48,9 @@
 # the list, and a test per surface would be eight copies of one rule, free to disagree.
 # So each requirement links to the tests that walk every member, and the eight entries
 # exist so that Warden's coverage answer is per surface rather than one row for all of
-# them. The four that are places link to the test that finds each as a row; the three
-# under More link to the one that opens the menu; and Usage, which is not built and is
-# hidden until it is, links to the tests that prove nothing offers it and that its
-# absence is written down.
+# them. The four that are places link to the test that finds each as a row; the four
+# under More link to the one that opens the menu. Usage was hidden while it was not built
+# and linked to the tests that proved nothing offered it; spec 011 built it.
 #
 # Twelve entries stood here until spec 048 phase 2. Overview was removed, Specs became a
 # view of Board, and Runs and the Ledger became views of History, so those four have no
@@ -69,7 +68,6 @@
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-board
   title: >-
@@ -81,7 +79,6 @@
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-agents
   title: >-
@@ -93,7 +90,6 @@
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-review
   title: >-
@@ -105,7 +101,6 @@
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-history
   title: >-
@@ -114,21 +109,21 @@
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
-    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_diagnostics_and_settings_and_does_not_offer_usage"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_usage_diagnostics_and_settings"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-usage
   title: >-
-    The Usage surface is in the one list and is not built, so it is hidden: no sidebar row, no
-    More row and no keymap action reaches it, and its absence is written where the switch
-    would draw it
+    The Usage surface is in the one list, has an action and a status, is reached from the
+    More menu, draws only what was recorded or reported, and says what it cannot show
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
-    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_diagnostics_and_settings_and_does_not_offer_usage"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_usage_diagnostics_and_settings"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/surfaces/usage/usage.dom.test.tsx::Usage draws_this_windows_agents_and_the_ledgers_gate_results_from_one_read"
+    - "ui/src/surfaces/usage/usage.dom.test.tsx::Usage draws_no_progress_bar_no_meter_no_percentage_and_no_rate"
+    - "ui/src/surfaces/usage/usage.dom.test.tsx::Usage says_what_it_cannot_show_on_its_face"
 
 - id: REQ-SURFACE-diagnostics
   title: >-
@@ -137,9 +132,8 @@
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
-    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_diagnostics_and_settings_and_does_not_offer_usage"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_usage_diagnostics_and_settings"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-settings
   title: >-
@@ -148,9 +142,8 @@
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
-    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_diagnostics_and_settings_and_does_not_offer_usage"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_usage_diagnostics_and_settings"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 # ---------------------------------------------------------------------------------------
 # The load-bearing invariants CLAUDE.md names a test for.
@@ -270,14 +263,13 @@
 - id: REQ-INV-one-navigation
   title: >-
     The sidebar is the one navigation and there is no top bar, it marks the place you are
-    on exactly once whether More is open or closed, and More does not offer a surface that
-    is not built
+    on exactly once whether More is open or closed, and More offers the four surfaces under it
   type: story
   tests:
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
     - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else there_is_no_top_bar"
-    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_diagnostics_and_settings_and_does_not_offer_usage"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_usage_diagnostics_and_settings"
 
 - id: REQ-INV-waiting-slot
   title: >-

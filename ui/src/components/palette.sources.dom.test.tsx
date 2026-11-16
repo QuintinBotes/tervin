@@ -180,13 +180,13 @@ describe("the palette sources that read state the workspace already holds", () =
     // literal the palette used to hold, which is the defect: five surfaces in the nav,
     // four in the palette, and no way to tell from either list which one was missing.
     //
-    // Every surface but the hidden one. Usage is not built and is hidden until it is, so
-    // it is in neither the sidebar nor the palette, and the two still cannot disagree:
-    // the last assertion holds the palette's half of that.
+    // Every surface, Usage included since spec 011 built it: it was hidden from both lists
+    // while it was not built.
     const view = await mountApp();
     const keymap = keymapFor({}, []);
 
-    for (const surface of SURFACES.filter((s) => !s.hidden)) {
+    expect(SURFACES.map((s) => s.id)).toContain("usage");
+    for (const surface of SURFACES) {
       search(view, `Go to ${surface.label}`);
       expect(paletteRows(view)[0]).toEqual({
         category: "Surface",
@@ -207,14 +207,6 @@ describe("the palette sources that read state the workspace already holds", () =
       expect(useWorkspace.getState().paletteOpen).toBe(false);
     }
 
-    const hidden = SURFACES.filter((s) => s.hidden);
-    expect(hidden.map((s) => s.id)).toEqual(["usage"]);
-    for (const surface of hidden) {
-      search(view, `Go to ${surface.label}`);
-      expect(paletteRows(view).map((row) => row.label)).not.toContain(`Go to ${surface.label}`);
-      search(view, surface.label);
-      expect(paletteRows(view).filter((row) => row.category === "Surface")).toEqual([]);
-    }
   });
 
   it("a_second_tab_is_found_by_the_name_the_strip_shows_it_under", async () => {

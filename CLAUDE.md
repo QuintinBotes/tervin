@@ -302,13 +302,14 @@ Breaking one of these looks harmless and is not.
   taken on 19.2.8 under jsdom; it fails when React changes rather than when Tervin does,
   which is precisely the event that would put this argument back in question.
   `app.codesplit.test.ts` holds the arrangement in `App.tsx` and the reason written beside
-  each exception; the other two are `UnbuiltSurface`, which is what the one unwritten
-  surface is drawn with, and `BoardSurface`, which was the surface every launch opened on
+  each exception; the other is `BoardSurface`, which was the surface every launch opened on
   and has stayed in the first chunk since `store.ts` moved the launch to the Terminal,
-  because nobody has measured the launch with it split out. Both are *inside* the
+  because nobody has measured the launch with it split out. It is *inside* the
   boundary and conditional, which is the half the Terminal's exception is not about: what
-  the Terminal buys by sitting outside is a pane that is never unmounted. Review, History,
-  Diagnostics, Settings and Agents are the five lazy ones. The three surfaces spec 048
+  the Terminal buys by sitting outside is a pane that is never unmounted. `UnbuiltSurface`
+  was a third, static so that saying a place did not exist cost no fetch, and it went when
+  spec 011 built the last surface it drew. Review, History, Usage, Diagnostics, Settings and
+  Agents are the six lazy ones. The three surfaces spec 048
   folded into another are lazy one level down: `BoardSurface` fetches `SpecsSurface` when
   its Specs view is opened, and `HistorySurface` fetches `RunsSurface` and `LedgerSurface`
   when theirs are, so a view nobody opens costs the launch nothing and Board's own place
@@ -323,11 +324,11 @@ Breaking one of these looks harmless and is not.
 
   **Four carry `primary: true`, which is where in the sidebar a surface is drawn rather
   than a second list.** Terminal, Board, Agents and Review are rows of their own, on ⌘1 to
-  ⌘4; History, Diagnostics and Settings are in the More menu at the sidebar's foot, with
+  ⌘4; History, Usage, Diagnostics and Settings are in the More menu at the sidebar's foot, with
   an action each and no default chord. The sidebar is the only navigation in the frame:
   the top bar went in spec 048 phase 2, and its tab row before it on 2026-11-14.
   `marks_the_place_you_are_on_exactly_once_with_more_open_or_closed` in
-  `shell/shell.dom.test.tsx` walks every reachable surface with More open and closed,
+  `shell/shell.dom.test.tsx` walks every surface with More open and closed,
   because a place you are standing on is marked once wherever it is drawn.
   **Twelve became eight in spec 048, and what the four did is still drawn.** Specs is a
   view of Board (`boardView` in `store.ts`), Runs and the Ledger are views of History
@@ -337,25 +338,19 @@ Breaking one of these looks harmless and is not.
   an orphan, where Settings lists it.
   **A launch opens on the Terminal**, which is `store.ts`'s default and is every launch
   rather than a first one, since no surface is persisted.
-  **Three files write surface ids a second time, and each of the three is bound back to
-  the one list.** `lib/keymap.ts`'s action table writes the seven that can be reached and
-  cannot avoid it, because `App.tsx` imports that module and the reverse would be a cycle;
+  **Two files write surface ids a second time, and each is bound back to the one list.**
+  `lib/keymap.ts`'s action table writes all eight and cannot avoid it, because `App.tsx` imports that module and the reverse would be a cycle;
   `every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does` in
   `app.keybindings.dom.test.tsx` sees both files and fails when they disagree.
   `shell/nav-icons.ts` writes all eight as the keys of the glyph table, and what binds it
   is a type rather than a test: the table is a `Record<Surface, LucideIcon>`, so a surface
-  with no glyph fails to compile. `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the
-  one that has nothing behind it, and `empty.dom.test.tsx` fails both ways on it: on an id
-  `SURFACES` does not hold, which nothing would ever reach, and on one `App.tsx` renders a
-  surface for anyway, which would draw the absence over something built. **One is not
-  built yet and is hidden until it is**, Usage, which was Insights. It carries
-  `hidden: true`, the owner's decision: no sidebar row, no palette row and no keymap
-  action reaches it, so nothing offers a place that is not there. That is a different
-  answer from the one this paragraph used to give, which was to draw the unbuilt surface
-  in the navigation and have it say so on its own face, and it is still not a silent
-  disabled control, because nothing is drawn to be disabled. Its sentence stays in
-  `UNBUILT`, naming the specification, so building it is a component and the removal of
-  one flag. Seven are built and reachable.
+  with no glyph fails to compile. A third, `UNBUILT` in the deleted `UnbuiltSurface`, held
+  the surfaces with nothing behind them and was deleted with its last entry. **All eight
+  are built and reachable.** Usage, which was Insights, was the last: it carried
+  `hidden: true` while it was not built, the owner's decision that nothing offers a place
+  that is not there, and spec 011 built it from what Tervin already records, so the flag
+  went with it. Usage says on its own face what it cannot show yet and why, which is the
+  form an absence takes on a built surface.
 - **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
   created and cleared only after a frame paints; a surviving marker steps down
   `webgl → dom` on next launch. Two rungs since xterm.js 6.0.0, which published no

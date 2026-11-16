@@ -856,11 +856,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // four members to the switcher's five, and the missing one was History — bound to
     // ⌘5, listed in the nav, dispatched by `runAction`, and unfindable in the one
     // surface whose whole job is to find things.
-    //
-    // A hidden surface gets no row: Usage is not built, and the owner's decision is that
-    // nothing offers it until it is.
     for (const surface of SURFACES) {
-      if (surface.hidden) continue;
       out.push({
         id: `surface.${surface.id}`,
         label: `Go to ${surface.label}`,

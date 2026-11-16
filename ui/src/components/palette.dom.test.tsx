@@ -74,12 +74,12 @@ describe("the palette's four groups", () => {
 
     // Go to is the places, from the one list, in the design's words, and nothing else
     // while untyped: Specs, Runs and Decisions are what History's own row names, and are
-    // found by typing. Usage is not among them. Typed, a place is "Go to …" again.
+    // found by typing. Usage is among them since spec 011 built it. Typed, a place is
+    // "Go to …" again.
     expect(labels(groups[1]!)).toEqual([
       "Terminal", "Board", "Agents", "Review",
-      "History: commands, runs, and decisions", "Diagnostics", "Settings",
+      "History: commands, runs, and decisions", "Usage", "Diagnostics", "Settings",
     ]);
-    expect(labels(dialog).join("\n")).not.toContain("Usage");
     // Three Terminal rows, the design's first three that this build has, so Show is in view.
     expect(labels(groups[2]!)).toEqual(["New pane", "Split right", "New Thread"]);
     expect(labels(groups[3]!).slice(0, 3)).toEqual([

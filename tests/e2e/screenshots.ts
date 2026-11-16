@@ -127,14 +127,15 @@ Three surfaces are compared. Everything else in these frames is only photographe
   keyboard reference's card together with the ring that sets it off from the page.
 
   Only photographed, with nothing deciding whether any of it is right: the terminal well
-  and the pane drawn in it below its header, the bodies of the seven surfaces this tree has
-  built (Terminal, Board, Agents, Review, History, Diagnostics, Settings), the file
+  and the pane drawn in it below its header, the bodies of the eight surfaces this tree has
+  built (Terminal, Board, Agents, Review, History, Usage, Diagnostics, Settings), the file
   explorer, the tab strip, the keyboard hint bar, the notice rail, the inspector, the
   permission sheet, and eighteen of the nineteen dialogs in the product. For those, a frame
   in this directory is the whole of the evidence, and reading it is the whole of the check.
 
-  SURFACES in ui/src/App.tsx is eight since spec 048, and the one this list omits is
-  omitted because nothing is built behind it: Usage is marked hidden and drawn nowhere.
+  SURFACES in ui/src/App.tsx is eight since spec 048. Usage was hidden and drawn nowhere
+  until spec 011 built it on 2026-11-16, which is when it joined this list; no run has
+  photographed it since, so no frame of it is in this directory yet.
 
   This paragraph named twelve surfaces until 2026-11-16, months after spec 048 made them
   eight, which is the third time it has fallen behind.

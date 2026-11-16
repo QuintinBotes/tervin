@@ -48,7 +48,6 @@
 @source "../components/TokenSparkline.tsx";
 @source "../quick.tsx";
 @source "../components/Mark.tsx";
-@source "../components/UnbuiltSurface.tsx";
 @source "../components/PaneTree.tsx";
 @source "../components/ContextInspector.tsx";
 @source "../components/ThreadPanel.tsx";

@@ -37,7 +37,6 @@ export const REDRAWN_FILES: readonly string[] = [
   "components/TokenSparkline.tsx",
   "quick.tsx",
   "components/Mark.tsx",
-  "components/UnbuiltSurface.tsx",
   "components/PaneTree.tsx",
   "components/ApprovalSheet.tsx",
   "components/LaunchModal.tsx",

@@ -51,6 +51,7 @@ const LAZY: { module: string; from: string; as: string }[] = [
     "./surfaces/review/ReviewSurface",
     "./surfaces/history/HistorySurface",
     "./surfaces/diagnostics/DebugSurface",
+    "./surfaces/usage/UsageSurface",
     "./surfaces/settings/SettingsSurface",
     "./surfaces/agents/AgentsSurface",
   ].map((module) => ({ module, from: "App.tsx", as: module })),
@@ -75,6 +76,7 @@ const LAZY_MARKERS: Record<string, string> = {
   "./surfaces/runs/RunsSurface": "runs-surface",
   "./surfaces/history/HistorySurface": "history-count",
   "./surfaces/diagnostics/DebugSurface": "debug-surface",
+  "./surfaces/usage/UsageSurface": "usage-surface",
   "./surfaces/settings/SettingsSurface": "settings-surface",
   "./surfaces/agents/AgentsSurface": "agents-search",
 };
@@ -100,10 +102,6 @@ const STATIC: { module: string; because: string }[] = [
   {
     module: "./surfaces/board/BoardSurface",
     because: "kept in the first chunk",
-  },
-  {
-    module: "./components/UnbuiltSurface",
-    because: "a fetch to say a place does not exist yet",
   },
   {
     module: "./surfaces/terminal/TerminalSurface",

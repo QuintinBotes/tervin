@@ -40,7 +40,7 @@ export function MoreMenu({ keymap, rail, rowClass }: { keymap: Keymap; rail: boo
   const about = useAbout();
   // Controlled, because where the current-place mark sits depends on it.
   const [open, setOpen] = useState(false);
-  const places = SURFACES.filter((surface) => !surface.primary && !surface.hidden);
+  const places = SURFACES.filter((surface) => !surface.primary);
   const here = places.find((surface) => surface.id === s.surface);
   const referenceChord = keymap.keysFor("keybindings.reference");
 
