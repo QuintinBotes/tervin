@@ -912,6 +912,15 @@ Board launch in `tervin-app/src/work.rs` reads the probe `AppState` holds rather
 at preview, and holds Container back for Claude profiles (`container_hold`) until a Claude in a
 container has been observed asking for permission through Tervin.
 
+A project's saved defaults (the tier, the image pinned by the id docker printed when it was
+chosen, and extra mounts) live in `config_dir()/isolation.toml`, read and written by
+`tervin-app/src/isolation_defaults.rs`, and not in the board, so no other build sharing the board
+is made to refuse it. A file that cannot be read is never read as no defaults: with no tier
+chosen in the launch modal the preview refuses and names the file. The store keeps what Settings
+chose; the precedence is the preview's: the modal's choice, otherwise the highest of the Task's
+tier, the saved default and what a `.tervin/Dockerfile` the person consented to proposes, so a
+file that arrived with `git clone` can raise the tier and never lower it.
+
 ### A Task's port is a recorded number, and archive keeps it
 
 `tervin-app/src/ports.rs` exists to give each Task's server a different number without

@@ -5509,6 +5509,8 @@ export interface LaunchPreview {
   mounts: string[];
   /** `null` for the worktree tier; derived from the retained Plan, as the argv is. */
   isolation_detail: IsolationDetail | null;
+  /** What set the tier when anything but the Task did, said in the host's words. */
+  isolation_note: string | null;
   cost_basis: string;
   isolation_options: { value: Isolation; label: string; unmet: string | null }[];
   prompt: string;

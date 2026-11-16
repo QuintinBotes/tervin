@@ -32,6 +32,7 @@ pub mod ctl;
 pub mod disclosure;
 pub mod handoff_snapshots;
 pub mod hotkey;
+pub mod isolation_defaults;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;

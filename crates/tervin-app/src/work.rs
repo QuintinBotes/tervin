@@ -1889,7 +1889,7 @@ fn read_snapshot(path: &Path) -> Snapshot {
 /// has gone still needs its Specs to be findable rather than to silently become a
 /// second set. The path a summary *shows* is built from the root as the user named it,
 /// which is what they would paste into an editor.
-fn project_key(root: &Path) -> String {
+pub(crate) fn project_key(root: &Path) -> String {
     std::fs::canonicalize(root)
         .unwrap_or_else(|_| root.to_path_buf())
         .display()
@@ -3442,11 +3442,18 @@ fn container_env_refusal(profile: &agent_runtime::profile::AgentProfile) -> Opti
 /// Composed at preview, before the worktree exists: the mount is the checkout path with
 /// its longest existing ancestor made canonical, so docker is told the path that will
 /// exist, and the `uid:gid` is the repository's, which `attempt_launch` checks the new
-/// checkout against. Nothing here runs docker.
+/// checkout against. The image is the saved one's pinned id while its tag still names it
+/// (T037), and each saved extra mount's source is made canonical, refused when it does not
+/// resolve. Nothing here runs docker.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Each is a separate fact the Plan is composed from, and the preview holds them apart."
+)]
 fn container_plan(
     tier: Isolation,
     docker: &LaunchIsolation,
     profile: &agent_runtime::profile::AgentProfile,
+    root: &Path,
     repo: &Path,
     worktree: &Path,
     project_subdir: &Path,
@@ -3457,10 +3464,18 @@ fn container_plan(
     if let Some(hold) = iso::container_hold(&profile.runtime_id, &profile.binary) {
         return Err(hold.into());
     }
+    let saved = crate::isolation_defaults::image(&docker.defaults, &docker.probe, root);
+    if let Some(Err(why)) = saved {
+        return Err(why);
+    }
     if let Some(why) = iso::unmet(&docker.probe, tier) {
         return Err(why);
     }
-    let (Some(pinned), Some(image)) = (docker.probe.pinned(), docker.probe.image.clone()) else {
+    let image = match saved {
+        Some(Ok(image)) => Some(image),
+        _ => docker.probe.image.clone(),
+    };
+    let (Some(pinned), Some(image)) = (docker.probe.pinned(), image) else {
         return Err(iso::COULD_NOT_CHECK.into());
     };
     let agent = Path::new(&profile.binary)
@@ -3496,12 +3511,31 @@ fn container_plan(
     }
     .named("launch", thread.as_str());
     plan.add_mount(iso::Mount::same_path(mount, iso::Mode::Rw))?;
+    for written in extra_mounts(docker) {
+        if let Some(why) = iso::reaches_a_config_location(written, &docker.config_locations) {
+            return Err(why);
+        }
+        let host = std::fs::canonicalize(&written.host)
+            .map_err(|_| format!("the mount source {} does not exist", written.host.display()))?;
+        plan.add_mount(iso::Mount {
+            host,
+            ..written.clone()
+        })?;
+    }
     for mount in &plan.mounts {
         if let Some(why) = iso::reaches_a_config_location(mount, &docker.config_locations) {
             return Err(why);
         }
     }
     Ok(plan)
+}
+
+/// The saved extra mounts as the person wrote them, in the order the Plan mounts them.
+fn extra_mounts(docker: &LaunchIsolation) -> &[agent_runtime::isolation::Mount] {
+    docker
+        .defaults
+        .defaults()
+        .map_or(&[], |d| d.extra_mounts.as_slice())
 }
 
 /// What the preview and the Ledger row say about `plan`, from it and from what the probe
@@ -3511,6 +3545,9 @@ fn isolation_detail(
     docker: &LaunchIsolation,
     runtime_id: &str,
 ) -> IsolationDetail {
+    // Each mount as the Plan holds it and, for an extra one, as it was written, so a link
+    // cannot carry `~/.ssh` past the sentence.
+    let spellings = plan.mounts.iter().chain(extra_mounts(docker));
     let probe = &docker.probe;
     let observed = docker.observations.iter().rev().find(|o| {
         o.destination == plan.docker.destination
@@ -3533,14 +3570,16 @@ fn isolation_detail(
         agent_in_image: probe.agent_in_image.clone().filter(|_| read_for_this_agent),
         git: GIT_IN_CONTAINER.into(),
         gate_note: agent_runtime::isolation::gate_note(runtime_id).map(String::from),
-        widened: plan
-            .mounts
-            .iter()
-            .filter_map(|m| {
-                agent_runtime::isolation::widens_reach(m)
-                    .map(|why| format!("{}: {why}", m.host.display()))
-            })
-            .collect(),
+        widened: {
+            let mut widened: Vec<String> = spellings
+                .filter_map(|m| {
+                    agent_runtime::isolation::widens_reach(m)
+                        .map(|why| format!("{}: {why}", m.host.display()))
+                })
+                .collect();
+            widened.dedup();
+            widened
+        },
         level: observed.map_or(configured, |o| o.level.clone()),
         evidence: observed.map(|o| Evidence {
             check: o.check.clone(),
@@ -3677,6 +3716,8 @@ pub struct LaunchIsolation {
     pub observations: Vec<agent_runtime::isolation::Observation>,
     pub records: PathBuf,
     pub config_locations: Vec<PathBuf>,
+    /// This project's saved defaults as `isolation.toml` was read for this preview (T037).
+    pub defaults: crate::isolation_defaults::Saved,
 }
 
 impl Default for LaunchIsolation {
@@ -3695,6 +3736,7 @@ impl Default for LaunchIsolation {
             observations: Vec::new(),
             records: agent_runtime::isolation::records_dir(),
             config_locations: config_locations(&[]),
+            defaults: Default::default(),
         }
     }
 }
@@ -3739,6 +3781,9 @@ pub struct LaunchPreview {
     pub mounts: Vec<String>,
     /// `None` for the worktree tier. Derived from the retained `Plan`, as the argv is.
     pub isolation_detail: Option<IsolationDetail>,
+    /// What set the tier, when anything but the Task did: the saved default, a consented
+    /// `.tervin/Dockerfile`, the modal lowering it, or saved defaults that could not be read.
+    pub isolation_note: Option<String>,
     pub cost_basis: String,
     pub isolation_options: Vec<IsolationOption>,
     pub prompt: String,
@@ -3771,6 +3816,9 @@ pub struct PreparedLaunch {
     /// placement's tier and the Ledger's detail are derived from it, and the submit never
     /// composes another. `None` for a worktree launch.
     pub plan: Option<agent_runtime::isolation::Plan>,
+    /// Each saved extra mount's source as written, in the Plan's order after the worktree's,
+    /// so the submit can resolve it again and refuse one that moved.
+    mount_sources: Vec<PathBuf>,
 }
 
 /// Tickets survive out-of-order completion of previews for the same Task. The
@@ -3958,7 +4006,11 @@ pub fn preview_launch(
         .filter(|s| !s.trim().is_empty());
     // Not trimmed or case-folded: `" high "` and `"HIGH"` are in no list, so both are refused.
     let effort = draft.effort.clone().filter(|s| !s.trim().is_empty());
-    let isolation = draft.isolation.unwrap_or(task.isolation);
+    // The precedence rule (T037): the modal's choice, else the highest of the Task's tier,
+    // the saved default and a consented `.tervin/Dockerfile`'s proposal.
+    let decided =
+        crate::isolation_defaults::tier(draft.isolation, task.isolation, &docker.defaults, root);
+    let isolation = decided.tier;
     let role_id = draft
         .role_id
         .as_deref()
@@ -3985,6 +4037,7 @@ pub fn preview_launch(
             tier,
             docker,
             &profile,
+            root,
             &repo,
             Path::new(&worktree),
             &project_subdir,
@@ -4005,6 +4058,8 @@ pub fn preview_launch(
             || !matches!(s.status, SpecStatus::Approved | SpecStatus::Executing)
     }) {
         unmet = Some("Approve the Spec before launching this Task.".into());
+    } else if let Some(why) = decided.unmet.clone() {
+        unmet = Some(why);
     } else if let Some(why) = plan
         .as_ref()
         .and_then(|plan| container_env_refusal(&profile).or_else(|| plan.as_ref().err().cloned()))
@@ -4135,10 +4190,10 @@ pub fn preview_launch(
             } else {
                 vec![format!("Worktree: {worktree}"), format!("Working directory: {wd}"), "Direct host access; no container mounts or container sandbox.".into()]
             }
-        }, isolation_detail, worktree,
+        }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
         prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, plan })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
 
 fn launch_prompt(
@@ -4379,6 +4434,32 @@ pub fn attempt_launch<T>(
                         plan.workdir.display()
                     ),
                 ));
+            }
+            // Each extra mount's source, resolved again from its written spelling, must be the
+            // one the preview mounted, and still reach no Claude configuration location.
+            for (written, mounted) in prepared.mount_sources.iter().zip(&plan.mounts[1..]) {
+                let now = std::fs::canonicalize(written).ok();
+                if now.as_ref() != Some(&mounted.host) {
+                    return Err(CommandError::new(
+                        "stale_preview",
+                        format!(
+                            "The mount source {} no longer resolves to the {} the preview mounted. Nothing was started; preview again.",
+                            written.display(),
+                            mounted.host.display()
+                        ),
+                    ));
+                }
+            }
+            for mount in &plan.mounts {
+                if let Some(why) = agent_runtime::isolation::reaches_a_config_location(
+                    mount,
+                    &docker.config_locations,
+                ) {
+                    return Err(CommandError::new(
+                        "stale_preview",
+                        format!("{why}. Nothing was started; preview again."),
+                    ));
+                }
             }
             use std::os::unix::fs::MetadataExt;
             let owner = checkout_root.metadata()?;

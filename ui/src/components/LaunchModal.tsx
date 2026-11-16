@@ -245,7 +245,8 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
             // A segment cannot hold a sentence, so the probe's own reason is said here,
             // once per distinct reason, naming the tiers it holds back.
             <p className="glow-reason" key={line}>{line}</p>
-          ))}</div>
+          ))}
+          {preview.isolation_note && <p className="meta">{preview.isolation_note}</p>}</div>
         {profile?.conversational && <p className="meta">Conversational: this runtime writes no files.</p>}
         {profile && <p className="meta" data-located={profile.located?.kind}>
           {profile.runtime_id}

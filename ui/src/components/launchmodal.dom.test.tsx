@@ -12,6 +12,7 @@ const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   profile_id: "claude", model: "model-a", effort: null, role_id: "implementer", isolation: "worktree", branch: "task/parser", base_branch: "main", base_sha: "abc123", base_choices: ["main", "develop"], fetch_note: "Fetched origin.", worktree: "/repo/.worktrees/task-parser", mounts: ["/repo/.worktrees/task-parser"], cost_basis: "Prices are not available until phase 4.",
   isolation_options: [{ value: "worktree", label: "Worktree", unmet: null }, { value: "container", label: "Container", unmet: "Container isolation is phase 4." }, { value: "gvisor", label: "gVisor", unmet: "gVisor isolation is phase 4." }],
   isolation_detail: null,
+  isolation_note: null,
   prompt: "Implement the parser from the approved Spec.", launch_unmet: null, approval_note: "Merge approval is required; changing this is not implemented.", ...over,
 });
 function deferred<T>() { let resolve!: (value:T)=>void; const promise=new Promise<T>((r)=>{resolve=r;}); return {promise,resolve}; }
