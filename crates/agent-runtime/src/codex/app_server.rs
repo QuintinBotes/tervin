@@ -640,7 +640,8 @@ pub async fn open(
     if let Some(effort) = config.effort.as_deref().filter(|e| !e.trim().is_empty()) {
         params["config"] = json!({ "model_reasoning_effort": effort });
     }
-    // A resume carries the same policy, so a resumed Thread is gated as a new one is.
+    // A resume or a fork carries the same policy, so it is gated as a new thread is.
+    let mut forked_from = None;
     let method = match resume {
         Some(thread_id) => {
             params["threadId"] = json!(thread_id);
@@ -648,7 +649,39 @@ pub async fn open(
                 // `serviceName` is `thread/start`'s alone.
                 object.remove("serviceName");
             }
-            "thread/resume"
+            // Where the thread ran decides: the same directory resumes it, another one (a
+            // Task relaunched in a fresh worktree) forks it, so the earlier history stays
+            // bound to the earlier worktree. A thread Codex cannot read is not guessed at.
+            let read = shared
+                .request(
+                    "thread/read",
+                    json!({ "threadId": thread_id, "includeTurns": false }),
+                    REQUEST_TIMEOUT,
+                )
+                .await;
+            let recorded = match read {
+                Ok(read) => read
+                    .pointer("/thread/cwd")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                Err(e) => {
+                    let _ = session.shutdown_and_wait().await;
+                    return Err(e);
+                }
+            };
+            match recorded {
+                Some(recorded) if same_dir(&recorded, &config.cwd) => "thread/resume",
+                Some(recorded) => {
+                    forked_from = Some(format!("{thread_id}, which ran in {recorded}"));
+                    "thread/fork"
+                }
+                None => {
+                    let _ = session.shutdown_and_wait().await;
+                    return Err(RuntimeError::Protocol(format!(
+                        "codex app-server read thread {thread_id} and did not say which directory it ran in, so Tervin cannot tell a resume from a fork"
+                    )));
+                }
+            }
         }
         None => "thread/start",
     };
@@ -670,6 +703,12 @@ pub async fn open(
         ));
     };
     *shared.codex_thread.lock() = Some(thread_id.clone());
+    if let Some(from) = forked_from {
+        shared.note(
+            Severity::Info,
+            format!("Forked from thread {from}, so this Thread continues as {thread_id} and the earlier one keeps its own history."),
+        );
+    }
     let events = shared.normalizer.lock().app_server_thread(&thread_id);
     shared.emit(events);
 
@@ -835,6 +874,16 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
     }
     shared.running.store(false, Ordering::SeqCst);
     shared.pending.lock().clear();
+}
+
+/// One directory, however it is spelled: Codex records an absolute path it does not
+/// canonicalise, and `/var/…` and `/private/var/…` are one directory on macOS.
+fn same_dir(a: &str, b: &str) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(x), Ok(y)) if x == y
+        )
 }
 
 fn numeric_id(id: &Value) -> Option<u64> {

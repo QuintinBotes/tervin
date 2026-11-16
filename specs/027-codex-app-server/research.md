@@ -189,5 +189,11 @@ against a model.
   - R8's recorded cwd: see R8.
   - Request ids are `string | int64` in `RequestId`, so a string id is legal on the wire. Tervin
     still answers one with an error carrying the id (R2); whether Codex sends one is unobserved.
-- **Not settled by a schema**: whether `thread/read` and `thread/fork` behave on a thread with no
-  turns as they do on one with history; what Codex does after an auto-review times out.
+- **Not settled by a schema, and then observed (2026-11-16, codex-cli 0.169.0, the owner's login)**:
+  with a thread that had one one-word turn, a fresh `codex app-server` answers `thread/read` with
+  the recorded `thread.cwd`, `thread/resume` keeps the id, and `thread/fork` into another directory
+  answers a new id whose `thread.cwd` is that directory. A thread that never had a turn is refused
+  all three: `thread/read` says "thread not loaded", `thread/resume` and `thread/fork` say "no
+  rollout found". Probed by hand with a scratch script, then held by
+  `a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`.
+- **Still unsettled**: what Codex does after an auto-review times out or is aborted.

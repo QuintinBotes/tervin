@@ -55,8 +55,14 @@ this paragraph is exercised against a test peer speaking the protocol over a rea
 (`crates/agent-runtime/tests/codex_app_server.rs`); none of it has been observed on a real Codex
 turn yet, and the capability strip says partial for each.
 
-A resumed Thread is held open the same way, with `thread/resume` and the same policy, so it is
-gated as a new one is. When the binary does not answer as an app-server it runs on
+A resumed Thread is held open the same way and with the same policy, so it is gated as a new one
+is. Tervin first reads where the thread ran (`thread/read`): in that directory it is a
+`thread/resume`; anywhere else, such as a Task's fresh worktree, it is a `thread/fork`, so the
+earlier history stays with the earlier directory and the Thread continues as the fork, which its
+diagnostics name. A thread Codex cannot read is not resumed on a guess; the launch fails in
+Codex's words. Observed on codex-cli 0.169.0 after one real turn
+(`a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`); a thread that never had a turn
+cannot be resumed at all, because Codex wrote nothing for it. When the binary does not answer as an app-server it runs on
 `codex exec --json` instead, and the session's diagnostics say so. `codex exec --json` prints
 structured JSONL, so Tervin reads every message, command, file change and token count as data
 rather than scraping a screen. That makes it a strong integration for *reading*.

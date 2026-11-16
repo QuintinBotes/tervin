@@ -21,6 +21,7 @@ const METHODS: &[&str] = &[
     "thread/start",
     "thread/resume",
     "thread/fork",
+    "thread/read",
     "turn/start",
     "turn/steer",
     "turn/interrupt",
@@ -68,6 +69,7 @@ const STRINGS: &[&str] = &[
     "rationale",
     "fromModel",
     "toModel",
+    "includeTurns",
 ];
 
 fn schema_text(dir: &Path) -> String {
@@ -283,8 +285,19 @@ while True:
         if scenario == "mute":
             continue
         send({"jsonrpc": "2.0", "id": mid, "result": {"userAgent": "fake"}})
+    elif method == "thread/read":
+        tid = msg["params"]["threadId"]
+        if scenario == "unreadable":
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32600, "message": "thread not loaded: " + tid}})
+            continue
+        # The directory the thread was recorded in: this one, as the OS spells it, unless
+        # the scenario is a Task relaunched somewhere else.
+        cwd = "/somewhere/else" if scenario == "fork-elsewhere" else os.getcwd()
+        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": tid, "cwd": cwd}}})
     elif method == "thread/resume":
         send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": msg["params"]["threadId"]}}})
+    elif method == "thread/fork":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": "thr_fork"}}})
     elif method == "thread/start":
         if scenario == "refuse-start":
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "model gpt-x is not available"}})
@@ -707,12 +720,62 @@ async fn the_real_app_server_accepts_tervins_handshake_and_thread() {
         .session_metadata()
         .resume_id
         .expect("the real app-server named no thread");
+    assert!(!thread.is_empty());
+    let _ = launched.session.shutdown_and_wait().await;
+    // Not resumed here: on codex-cli 0.169.0 a thread that never had a turn has no rollout,
+    // and `thread/read`, `thread/resume` and `thread/fork` all refuse it. The next test
+    // spends one turn to have something to resume.
+}
+
+/// One one-word turn, then the thread resumed where it ran and forked into another
+/// directory. Costs that one turn, so it runs only under `TERVIN_LIVE_CODEX`.
+#[tokio::test]
+async fn a_real_thread_resumes_where_it_ran_and_forks_anywhere_else() {
+    if std::env::var("TERVIN_LIVE_CODEX").is_err() {
+        return;
+    }
+    let Some(codex) = tervin_core::binaries::which("codex") else {
+        eprintln!("skipped: codex is not on this PATH");
+        return;
+    };
+    /// A one-word answer, many times over, and still finite.
+    const TURN: Duration = Duration::from_secs(120);
+    let project = tempfile::tempdir().unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), project.path().display().to_string())
+        .with_prompt("Reply with the single word: one");
+    config.binary = Some(codex.clone());
+    config.permission_mode = Some("read-only".into());
+    let mut launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("the real app-server refused Tervin's thread/start");
+    let ended = tokio::time::timeout(TURN, async {
+        while let Some(event) = launched.events.recv().await {
+            if let EventPayload::ThreadCompleted { .. } | EventPayload::ThreadFailed { .. } =
+                event.payload
+            {
+                return Some(event.payload);
+            }
+        }
+        None
+    })
+    .await
+    .expect("the turn did not end");
+    assert!(
+        matches!(ended, Some(EventPayload::ThreadCompleted { .. })),
+        "{ended:?}"
+    );
+    let thread = launched
+        .session
+        .session_metadata()
+        .resume_id
+        .expect("the real app-server named no thread");
     let _ = launched.session.shutdown_and_wait().await;
 
-    // And the same thread resumed, still with no prompt: the real server must take
-    // Tervin's `thread/resume` and its policy as it took `thread/start`.
+    // The same directory: the real server must take Tervin's `thread/resume` and its
+    // policy as it took `thread/start`.
     let mut config = LaunchConfig::new(ThreadId::new(), project.path().display().to_string());
-    config.binary = tervin_core::binaries::which("codex");
+    config.binary = Some(codex.clone());
     let resumed = tokio::time::timeout(TIMEOUT, CodexRuntime::new().resume(&thread, config))
         .await
         .expect("resume timed out")
@@ -727,9 +790,25 @@ async fn the_real_app_server_accepts_tervins_handshake_and_thread() {
     );
     assert_eq!(
         resumed.session.session_metadata().resume_id.as_deref(),
-        Some(thread.as_str())
+        Some(thread.as_str()),
+        "the thread's own directory, read back with thread/read, must resume and not fork"
     );
     let _ = resumed.session.shutdown_and_wait().await;
+
+    // And into another directory, a Task's fresh worktree: forked, under a new id.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), elsewhere.path().display().to_string());
+    config.binary = Some(codex);
+    let forked = tokio::time::timeout(TIMEOUT, CodexRuntime::new().resume(&thread, config))
+        .await
+        .expect("fork timed out")
+        .expect("the real app-server refused Tervin's thread/fork");
+    let fork_id = forked.session.session_metadata().resume_id;
+    assert!(
+        fork_id.is_some() && fork_id.as_deref() != Some(thread.as_str()),
+        "a resume into another directory must fork: {fork_id:?}"
+    );
+    let _ = forked.session.shutdown_and_wait().await;
 }
 
 #[tokio::test]
@@ -1143,11 +1222,21 @@ async fn a_resumed_thread_is_held_on_the_app_server_with_the_same_policy() {
     drain(&mut launched).await;
     let got = peer.received();
     let methods: Vec<&str> = got.iter().filter_map(|m| m["method"].as_str()).collect();
+    // The thread's recorded directory is read first. The peer spells it as the OS does
+    // (`/private/var/…` for `/var/…` on macOS), so this also holds that one directory
+    // under two spellings is still the same directory and is not forked.
     assert_eq!(
         methods,
-        ["initialize", "initialized", "thread/resume", "turn/start"]
+        [
+            "initialize",
+            "initialized",
+            "thread/read",
+            "thread/resume",
+            "turn/start"
+        ]
     );
-    let resume = &got[2]["params"];
+    assert_eq!(got[2]["params"]["threadId"], "thr_old");
+    let resume = &got[3]["params"];
     assert_eq!(resume["threadId"], "thr_old");
     assert_eq!(resume["approvalPolicy"], "on-request");
     assert_eq!(resume["approvalsReviewer"], "user");
@@ -1161,6 +1250,82 @@ async fn a_resumed_thread_is_held_on_the_app_server_with_the_same_policy() {
         Some("thr_old")
     );
     let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn resume_into_a_new_worktree_forks_and_rebinds_the_resume_id() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = tokio::time::timeout(
+        TIMEOUT,
+        CodexRuntime::new().resume("thr_old", peer.config("fork-elsewhere")),
+    )
+    .await
+    .expect("resume timed out")
+    .expect("resume failed");
+    drain(&mut launched).await;
+    let got = peer.received();
+    let methods: Vec<&str> = got.iter().filter_map(|m| m["method"].as_str()).collect();
+    assert_eq!(
+        methods,
+        [
+            "initialize",
+            "initialized",
+            "thread/read",
+            "thread/fork",
+            "turn/start"
+        ],
+        "a thread recorded in another directory is forked, never resumed into this one"
+    );
+    let fork = &got[3]["params"];
+    assert_eq!(fork["threadId"], "thr_old");
+    assert_eq!(fork["cwd"], peer.dir.path().display().to_string());
+    assert_eq!(fork["approvalPolicy"], "on-request");
+    assert_eq!(fork["approvalsReviewer"], "user");
+    assert_eq!(fork["sandbox"], "workspace-write");
+    assert!(fork.get("serviceName").is_none(), "{fork}");
+    // From here the Thread is the fork, and its first prompt goes there.
+    assert_eq!(got[4]["params"]["threadId"], "thr_fork");
+    assert_eq!(
+        launched.session.session_metadata().resume_id.as_deref(),
+        Some("thr_fork")
+    );
+    assert!(launched
+        .session
+        .diagnostics()
+        .iter()
+        .any(|d| d.message.contains("thr_old") && d.message.contains("thr_fork")));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_thread_codex_cannot_read_is_neither_resumed_nor_forked_on_a_guess() {
+    let Some(peer) = Peer::new() else { return };
+    let error = match tokio::time::timeout(
+        TIMEOUT,
+        CodexRuntime::new().resume("thr_old", peer.config("unreadable")),
+    )
+    .await
+    .expect("resume timed out")
+    {
+        Ok(_) => panic!("a thread Codex could not read was resumed anyway"),
+        Err(e) => e.to_string(),
+    };
+    assert!(error.contains("thread not loaded"), "{error}");
+    let methods: Vec<String> = peer
+        .received()
+        .iter()
+        .filter_map(|m| m["method"].as_str().map(String::from))
+        .collect();
+    assert!(
+        !methods
+            .iter()
+            .any(|m| m == "thread/resume" || m == "thread/fork"),
+        "{methods:?}"
+    );
+    assert!(
+        !peer.log_lines().iter().any(|l| l.starts_with("EXEC")),
+        "nor handed to the ungated path"
+    );
 }
 
 #[test]

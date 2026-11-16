@@ -557,9 +557,11 @@ What is not claimed:
 - [ ] **An auto-review that timed out or was aborted is unclassified**, with its body kept: the
       schema says it ended and not what Codex then did. A command Codex's auto-review denied and
       whose item later completes `declined` is two rows, both credited to Codex. open.
-- [ ] **`thread/fork` on a changed cwd is not built**: the choice needs the thread's recorded
-      cwd, from a response field research R8 marks unverified. A resume into another directory is
-      a `thread/resume` with the new cwd. open.
+- [x] A resume reads where the thread ran with `thread/read`, resumes there and forks anywhere
+      else, observed on codex-cli 0.169.0 after one real turn. done, 2026-11-16.
+- [ ] **A Thread whose first launch had no prompt cannot be resumed**: codex-cli 0.169.0 writes
+      no rollout for a thread with no turn, and refuses to read, resume or fork it ("no rollout
+      found"). The launch fails in Codex's words. 0.163.0 accepted that resume. open.
 - [ ] **File changes stay declined** (T015) and `apply_patch` is not an arbiter tool name
       (T003): both wait on a plan and a review for a route that judges paths. open.
 - [ ] **A Reviewer role does not yet launch Codex read-only** (T036, T038): the Board launch in
