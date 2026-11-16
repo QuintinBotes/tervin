@@ -827,11 +827,18 @@ could.
   bodies and nothing else: a single-quoted `-m` message would still be read. Revision 9 builds
   D40's words, with the bodies read, and asks whether the relief should be taken.
 
+**Answered by the coordinating session, 2026-11-16, before round 7.**
+
+- (j) is confirmed as read, all five parts, with their costs. Each only makes a line ask.
+- (k) is not taken in this spec. The relief would add Low surface, and this spec has converged by
+  removing surface, never adding it. A commit body that names a terminal program asking is friction,
+  not harm. Taking (k) is a later revision's, after this spec reaches GO, with its own review.
+
 **Unsettled after revision 9, and who owns each.** None is a round 6 finding left open, and each
 either decides no row, only makes a line ask, rests on state D34, D37 or D39 places outside what is
 claimed, or is work the tasks already hold, so none is a P1 or P2 under round 7's rule.
 
-- *Readings (j) and (k)* (the coordinating session), above.
+- *(k)* (a later revision, after GO), above.
 - *Programs that run a text `expand` does not read* (#166, the general classifier): `watch`,
   `script`, `flock`, `su -c`, `parallel`, `ssh` and `busybox`, and code given to an interpreter on
   its input. A route name FR-037 matches in such a text asks under D40; one the shell or a program
