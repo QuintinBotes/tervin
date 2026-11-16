@@ -41,7 +41,46 @@ the Summary below, which is kept as it was written on 2026-11-14.
 - **Waiting on a review.** Every other open task that changes a protected surface, grouped into
   seven briefs in "The open protected work, grouped for review" below.
 - **Waiting on the owner.** T047 (Q4), T051 (Q2), T077 (Q3), and the `CLAUDE.md` half of T026,
-  which an agent's instruction cannot authorise.
+  which an agent's instruction cannot authorise. *After round 1: T051 and T077 are deferred with
+  the parts that asked them (D1, D4), so T047 and T026's half are what is left.*
+
+## Round 1 of the seven reviews, and what round 2 asks (2026-11-16)
+
+Round 1 ran on 2026-11-16 against `4e1e97d` and is on record in
+`specs/037-boundary-hardening/reviews/<surface>-review-round1.md` (`b0b8d36`). file-writes (T034)
+and pane-writes (T101) said GO; another agent builds those two in its own worktree, and nothing in
+this pass changes their sections or tasks. edit-and-run, mcp-server, shell-hooks, approvals (parts
+A, B, C) and stores (parts A, B, C) said NO-GO. Their sections in "The open protected work, grouped
+for review" are amended below, documents only, and each has a round 2 brief,
+`docs/superpowers/plans/2026-11-16-037-review-brief-<surface>-round2.txt`, which asks CLOSED or OPEN
+for every round 1 finding and GO or NO-GO per part. Where a part was taken out, the finding that
+took it out is its reason under "Deferred".
+
+**The coordinating session's decisions, recorded as its own.** An agent's instruction does not make
+an architecture decision; these were made by the session that holds them, and are written here so a
+reader can tell them from this plan's own reasoning.
+
+1. **Converge by narrowing.** Where a finding can be met either by more mechanism or by taking a
+   feature out of this spec, it is taken out, unless that leaves a story with nothing. Each removal
+   is in "Deferred" with the finding as its reason, and nothing kept claims more than the round 1
+   review accepts. Spec 054 is the precedent: seven rounds of adding did not converge it, and
+   removing did.
+2. **Stores, part A.** Blocks are kept permanently, which is what the code does on purpose
+   (`prune_events`'s doc, `block-engine/src/store.rs:1397-1402`). The review accepted it, and
+   `docs/ARCHITECTURE.md`'s contrary sentence was the defect; it is corrected (`809d0a1`). Audit
+   aging is deferred unless it can be specified so that no decision an unfinished execution needs
+   is aged, across processes.
+3. **Stores, part C.** A recorded Thread opens on its newest events. If the full design round 1
+   lists (semantic summaries, newest-page loading, an insertion-order cursor with expiry, bounded
+   browsing, coverage messages) cannot be planned without touching the 45 places that read a
+   Thread's event list, only the newest-page loading and its coverage message are planned, and the
+   rest is deferred with T087.
+4. **Approvals.** Each part meets the review's required changes as worded, or is deferred. Part B is
+   the ledger's seal, the most protected surface here, and deferring it is preferred over a design
+   with open cross-process questions.
+5. **Edit-and-run, MCP server, shell hooks.** Each meets its review's amendments as worded. The
+   shell hooks are protected; whether the amendments change the hooks' wire format is said in their
+   section and in their brief.
 
 ## Summary
 
@@ -409,6 +448,13 @@ through the notebook walk (`commands.rs:9908-9961`, made general over the direct
 (`commands.rs:7190-7233`), with `inside` true only for that directory. `work::replace_file`
 (`work.rs:2380-2406`) goes. `SECURITY.md` names four saves. **Why it is reviewed.** It changes
 confinement code rounds 1 to 7 reviewed, and it is the one save they did not cover (finding 18).
+
+## Deferred (2026-11-16, after review round 1)
+
+Each entry is a part of this spec taken out under decision 1 ("Round 1 of the seven reviews"),
+with the round 1 finding that took it out. A deferred task in tasks.md names its entry. Nothing here
+is closed: each is a known gap, and where the finding is a defect in today's code rather than in a
+design, T108 carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
 
 ## Project Structure
 

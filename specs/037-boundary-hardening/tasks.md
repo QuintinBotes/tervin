@@ -38,6 +38,12 @@ both landed; a line cited before 2026-11-16 in a task's own text is corrected wh
 > on (plan.md, "The open protected work, grouped for review"), and each task spec 054 also changes
 > names spec 054.
 
+> **Round 1 of the seven reviews is on record** (`b0b8d36`, `specs/037-boundary-hardening/reviews/`).
+> file-writes and pane-writes said GO; T034 and T101 are another agent's and are not changed here.
+> edit-and-run, mcp-server, shell-hooks, approvals and stores said NO-GO. Their tasks below name the
+> round 2 brief they wait on, or are `[DEFERRED]` with the plan.md entry that says which finding
+> took them out (plan.md, "Round 1 of the seven reviews, and what round 2 asks").
+
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency on an incomplete task)
@@ -48,6 +54,12 @@ both landed; a line cited before 2026-11-16 in a task's own text is corrected wh
   no code, and no failing test committed, until that brief's review says GO
 - **[BLOCKED: spec 054, in design review round 7; the coordinating session]**: spec 054 changes the
   same classifier, so this is not planned twice
+- **[BLOCKED: review owed, brief <path>-round2.txt (round 2); the coordinating session runs it]**:
+  the round 1 review of that brief said NO-GO (`b0b8d36`), the design was amended, and round 2 is
+  owed; no code, and no failing test committed, until it says GO for the part the task belongs to
+- **[DEFERRED: plan.md D<n>]**: taken out of this spec after review round 1, under the coordinating
+  session's decision to converge by narrowing; the entry names the finding. Not done, and not
+  waiting on anything in this spec
 
 ---
 

@@ -2,7 +2,7 @@
 
 **Feature Branch**: `037-boundary-hardening`
 **Created**: 2026-11-14 (written against `c1a352a`)
-**Status**: Draft, converged with the code on 2026-11-16 at `e5e12e4`. US1 (but US1.2's policy half), US2, US3, US4.1, US6.1, US7, US8.2, US9.3, US9.5 and US9.4's selectors have landed; "State on 2026-11-16" at the foot says where, and plan.md says what each open story waits on
+**Status**: Draft, converged with the code on 2026-11-16 at `e5e12e4`. US1 (but US1.2's policy half), US2, US3, US4.1, US6.1, US7, US8.2, US9.3, US9.5 and US9.4's selectors have landed; "State on 2026-11-16" at the foot says where, and plan.md says what each open story waits on. Review round 1 of the seven open designs is on record (`b0b8d36`); the five that said NO-GO were narrowed or amended for round 2 the same day, and plan.md "Deferred" lists what was taken out and why
 **Input**: A whole-repository audit on 2026-11-14 (five parallel readers over the IPC boundary, the rules engine and agent gates, `terminal-core` and the shell hooks, the stores and file writes, and the UI), each top finding re-read on its lines. Findings 3 to 5 below were proven by calling `rules_engine::classify` with `default_rules()`; the daemon write block was measured on a real PTY; the rest are read from the code and not reproduced.
 
 ## Context
