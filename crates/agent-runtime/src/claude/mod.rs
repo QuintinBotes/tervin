@@ -150,6 +150,30 @@ pub const CONTAINER_GATE_NOTE: &str =
      permission request has arrived over stdio; actions are observed, not gated. Use an \
      ACP profile for a gated container run.";
 
+/// Normalize, hand on the raws and publish the events in one hold of the normalizer's lock.
+///
+/// The stream reader and the hook observer share the normalizer and its one raw sink. A
+/// producer that let go between normalizing and draining had its raw taken by the other,
+/// and its event could reach the consumer before that raw did, which persists the event
+/// with no body (code review round 1, finding 1). Both channels are unbounded, so nothing
+/// held here waits on the consumer.
+fn publish(
+    normalizer: &Mutex<Normalizer>,
+    events: &mpsc::UnboundedSender<TervinEvent>,
+    raws: &mpsc::UnboundedSender<(String, String)>,
+    step: impl FnOnce(&mut Normalizer) -> Vec<TervinEvent>,
+) {
+    let mut n = normalizer.lock();
+    let out = step(&mut n);
+    // Raw first, so nothing reads an event whose payload has not been handed on.
+    for raw in std::mem::take(&mut n.raw_sink) {
+        let _ = raws.send(raw);
+    }
+    for event in out {
+        let _ = events.send(event);
+    }
+}
+
 /// Shared state between the session handle and its reader task.
 struct Shared {
     /// Shared with the hook gate's observer, because the hook and the stream describe the
@@ -178,18 +202,9 @@ struct Shared {
 }
 
 impl Shared {
-    /// Emit events and hand off any raw payloads they reference.
-    fn emit(&self, events: Vec<TervinEvent>) {
-        let raws: Vec<(String, String)> = {
-            let mut n = self.normalizer.lock();
-            std::mem::take(&mut n.raw_sink)
-        };
-        for raw in raws {
-            let _ = self.raw_out.send(raw);
-        }
-        for event in events {
-            let _ = self.events.send(event);
-        }
+    /// Run one normalizer step and publish what it produced. See [`publish`].
+    fn publish(&self, step: impl FnOnce(&mut Normalizer) -> Vec<TervinEvent>) {
+        publish(&self.normalizer, &self.events, &self.raw_out, step);
     }
 }
 
@@ -515,20 +530,7 @@ impl ClaudeCodeRuntime {
             let normalizer = normalizer.clone();
             let events = events_tx.clone();
             let raws = raw_tx.clone();
-            Box::new(move |payload| {
-                let (out, stashed) = {
-                    let mut n = normalizer.lock();
-                    let out = n.hook_event(payload);
-                    (out, std::mem::take(&mut n.raw_sink))
-                };
-                // Raw first, so nothing reads an event whose payload has not been handed on.
-                for raw in stashed {
-                    let _ = raws.send(raw);
-                }
-                for event in out {
-                    let _ = events.send(event);
-                }
-            })
+            Box::new(move |payload| publish(&normalizer, &events, &raws, |n| n.hook_event(payload)))
         };
 
         let binary = self.binary_for(&config);
@@ -709,8 +711,7 @@ impl ClaudeCodeRuntime {
                     Ok(s) => format!("agent process exited with status {s}"),
                     Err(e) => format!("could not reap agent process: {e}"),
                 };
-                let events = shared.normalizer.lock().disconnected(&detail);
-                shared.emit(events);
+                shared.publish(|n| n.disconnected(&detail));
             });
         }
 
@@ -922,15 +923,15 @@ impl AgentSession for ClaudeSession {
 
         // Emitted before the write, so a reply can never land on the timeline ahead of the
         // prompt it answers; from here a failure may have sent something.
-        let events = self
-            .shared
-            .normalizer
-            .lock()
-            .user_prompt(&content, &attachments);
-        let prompt_event = crate::runtime::prompted(&events).ok_or_else(|| {
+        let mut prompt_event = None;
+        self.shared.publish(|n| {
+            let events = n.user_prompt(&content, &attachments);
+            prompt_event = crate::runtime::prompted(&events);
+            events
+        });
+        let prompt_event = prompt_event.ok_or_else(|| {
             RuntimeError::not_sent(RuntimeError::Protocol("no prompt event".into()))
         })?;
-        self.shared.emit(events);
 
         self.write_line(&json!({
             "type": "user",
@@ -946,8 +947,7 @@ impl AgentSession for ClaudeSession {
 
     async fn interrupt(&self) -> Result<()> {
         let result = self.control_request("interrupt", json!({})).await;
-        let events = self.shared.normalizer.lock().interrupted();
-        self.shared.emit(events);
+        self.shared.publish(|n| n.interrupted());
         result.map(|_| ())
     }
 
@@ -1188,8 +1188,7 @@ async fn read_stream(
             }
 
             _ => {
-                let events = shared.normalizer.lock().ingest(&value);
-                shared.emit(events);
+                shared.publish(|n| n.ingest(&value));
             }
         }
     }
@@ -1262,16 +1261,17 @@ async fn handle_inbound_control(
             ArbiterDecision::Unanswered { reason } => ("deny", reason.clone(), false),
         };
 
-        let events = shared.normalizer.lock().tervin_decision(
-            &tool_name,
-            allowed,
-            if allowed {
-                "Allowed by Tervin Rules"
-            } else {
-                &message
-            },
-        );
-        shared.emit(events);
+        shared.publish(|n| {
+            n.tervin_decision(
+                &tool_name,
+                allowed,
+                if allowed {
+                    "Allowed by Tervin Rules"
+                } else {
+                    &message
+                },
+            )
+        });
 
         if allowed {
             json!({ "subtype": "success", "request_id": request_id, "response": { "behavior": "allow", "updatedInput": input } })
@@ -1815,6 +1815,121 @@ cat > /dev/null
             notes.iter().any(|n| n.contains("cannot gate")),
             "the user must be told the gate is absent: {notes:?}"
         );
+    }
+
+    /// `thread_start`'s rule in tervin-app, which is what persists: on each event, take
+    /// every raw already sent, then store the event with the body its pointer names.
+    fn consume(
+        events: &mut mpsc::UnboundedReceiver<TervinEvent>,
+        raws: &mut mpsc::UnboundedReceiver<(String, String)>,
+    ) -> Vec<(TervinEvent, Option<String>)> {
+        let mut bodies = HashMap::new();
+        let mut persisted = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            while let Ok((pointer, body)) = raws.try_recv() {
+                bodies.insert(pointer, body);
+            }
+            let body = event.raw.as_ref().and_then(|r| bodies.remove(&r.pointer));
+            persisted.push((event, body));
+        }
+        persisted
+    }
+
+    #[test]
+    fn a_stream_event_keeps_its_raw_when_the_hook_observer_arrives_before_it_is_published() {
+        // Code review round 1, finding 1, on its recorded inputs: line 22 of the recorded
+        // stream and the same subagent's `SubagentStart`. The stream is held where the
+        // review's interleaving put the observer, its start normalized and its raw in the
+        // sink, and the observer arrives then. Rendezvous channels and no sleep: with one
+        // critical section the answer cannot depend on scheduling.
+        //
+        // Against a split one it can, because the gap is a window no test can hold the
+        // stream in, so this is a race there and not a proof. Measured 2026-11-16 against
+        // the shape this fixed (the drain under a second hold, the sends after it): one
+        // pass failed 40 of 300 runs, and these passes 46 of 50.
+        for _ in 0..REPEATS {
+            observer_arrives_while_the_stream_is_mid_turn();
+        }
+    }
+
+    /// Passes per run. More passes raise the odds of catching a split critical section and
+    /// cost about 0.1 ms each.
+    const REPEATS: usize = 200;
+
+    fn observer_arrives_while_the_stream_is_mid_turn() {
+        let line: Value = serde_json::from_str(
+            include_str!("../../tests/fixtures/claude-stream/subagent-with-hooks.jsonl")
+                .lines()
+                .nth(21)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(line["subtype"], "task_started");
+        let hook: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/claude-hooks/SubagentStart.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            hook["agent_id"], line["task_id"],
+            "one subagent, two sources"
+        );
+
+        let normalizer = Arc::new(Mutex::new(Normalizer::new(
+            ThreadId::new(),
+            AgentIdentity::new("claude-code", "Claude Code", Tier::Structured),
+            "/repo",
+            None,
+        )));
+        let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+        let (raws_tx, mut raws_rx) = mpsc::unbounded_channel();
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+
+        let stream = std::thread::spawn({
+            let (normalizer, events_tx, raws_tx) =
+                (normalizer.clone(), events_tx.clone(), raws_tx.clone());
+            let line = line.clone();
+            move || {
+                publish(&normalizer, &events_tx, &raws_tx, |n| {
+                    let out = n.ingest(&line);
+                    held_tx.send(()).unwrap();
+                    go_rx.recv().unwrap();
+                    out
+                })
+            }
+        });
+        held_rx.recv().unwrap();
+
+        // The observer's turn, and in it the first moment anything but the stream can act:
+        // what the sink and the consumer hold then is what the review's observer found.
+        let observer = std::thread::spawn(move || {
+            let mut found = None;
+            publish(&normalizer, &events_tx, &raws_tx, |n| {
+                found = Some((n.raw_sink.clone(), consume(&mut events_rx, &mut raws_rx)));
+                n.hook_event(&hook)
+            });
+            (found.unwrap(), events_rx, raws_rx)
+        });
+        go_tx.send(()).unwrap();
+        stream.join().unwrap();
+        let ((sink, persisted), mut events_rx, mut raws_rx) = observer.join().unwrap();
+
+        assert!(
+            sink.is_empty(),
+            "the stream's raw was left to be taken: {sink:?}"
+        );
+        let persisted: Vec<(&str, Option<String>)> = persisted
+            .iter()
+            .map(|(e, body)| (e.kind(), body.clone()))
+            .collect();
+        assert_eq!(
+            persisted,
+            [("subagent.progress", Some(line.to_string()))],
+            "the start is persisted with the stream's line as its body"
+        );
+        // The hook's start is the same subagent: it says nothing and stashes nothing.
+        assert!(consume(&mut events_rx, &mut raws_rx).is_empty());
+        assert!(raws_rx.try_recv().is_err());
     }
 
     #[test]
