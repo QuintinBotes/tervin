@@ -1328,6 +1328,75 @@ async fn a_thread_codex_cannot_read_is_neither_resumed_nor_forked_on_a_guess() {
     );
 }
 
+/// Set in the copy of this binary that runs the relative-directory test.
+const RELATIVE_CWD_CHILD: &str = "TERVIN_TEST_RELATIVE_CWD_CHILD";
+
+/// Code review round 1's input: Tervin runs in `/w`, the launch directory is `repo`, the
+/// thread was recorded in `/w/repo`, and `/w/repo/repo` exists. Codex reads a relative
+/// `cwd` against its own directory, so `repo` sent to a child already in `/w/repo` names
+/// `/w/repo/repo`: the old thread continued, unforked, somewhere else.
+#[tokio::test]
+async fn a_relative_launch_directory_reaches_codex_as_one_absolute_directory() {
+    const NAME: &str = "a_relative_launch_directory_reaches_codex_as_one_absolute_directory";
+    // Tervin's directory is the process's, shared by every test in this binary, so the
+    // claim is run in a copy of the binary that runs this test and nothing else.
+    if std::env::var_os(RELATIVE_CWD_CHILD).is_none() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture", "--test-threads=1"])
+            .env(RELATIVE_CWD_CHILD, "1")
+            .output()
+            .expect("run this test in a copy of the binary");
+        let said = String::from_utf8_lossy(&out.stdout).to_string()
+            + &String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "the copy ran nothing: {said}");
+        return;
+    }
+    let Some(peer) = Peer::new() else { return };
+    let w = peer.dir.path();
+    std::fs::create_dir_all(w.join("repo").join("repo")).unwrap();
+    std::env::set_current_dir(w).unwrap();
+    let relative = |scenario| {
+        let mut config = peer.config(scenario);
+        config.cwd = "repo".into();
+        config
+    };
+    let runtime = CodexRuntime::new();
+    // The peer answers `thread/read` with its own directory, so the resume, rather than a
+    // fork, also says the child ran in the directory the requests name.
+    for (resume, scenario) in [
+        (None, "basic"),
+        (Some("thr_old"), "basic"),
+        (Some("thr_old"), "fork-elsewhere"),
+    ] {
+        let config = relative(scenario);
+        let launched = match resume {
+            Some(id) => runtime.resume(id, config).await,
+            None => runtime.launch(config).await,
+        };
+        let mut launched = launched.expect("launch failed");
+        drain(&mut launched).await;
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+
+    let got = peer.received();
+    let methods: Vec<&str> = got.iter().filter_map(|m| m["method"].as_str()).collect();
+    for method in ["thread/start", "thread/resume", "thread/fork"] {
+        assert!(
+            methods.contains(&method),
+            "{method} was not sent: {methods:?}"
+        );
+    }
+    let repo = std::fs::canonicalize(w.join("repo")).unwrap();
+    for message in &got {
+        let Some(cwd) = message["params"]["cwd"].as_str() else {
+            continue;
+        };
+        assert!(Path::new(cwd).is_absolute(), "a relative cwd: {message}");
+        assert_eq!(std::fs::canonicalize(cwd).unwrap(), repo, "{message}");
+    }
+}
+
 #[test]
 fn what_codex_says_before_a_launch_is_the_gate_a_launch_gets() {
     let ungated = CodexRuntime::new().capabilities();

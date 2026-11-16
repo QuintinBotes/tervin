@@ -411,6 +411,13 @@ async fn start(
     resume: Option<String>,
     arbiter: Option<Arc<dyn crate::runtime::PermissionArbiter>>,
 ) -> Result<LaunchedSession> {
+    // Resolved once, against Tervin's own directory, and used for everything after: Codex
+    // reads a relative `cwd` against the directory its child already runs in, so `repo`
+    // spawned in `/w/repo` and sent as `repo` means `/w/repo/repo` to it.
+    let config = LaunchConfig {
+        cwd: absolute_cwd(&config.cwd)?,
+        ..config
+    };
     let (tx, rx) = mpsc::unbounded_channel();
     let binary = config
         .binary
@@ -493,6 +500,26 @@ async fn start(
         }),
         events: rx,
     })
+}
+
+/// The launch directory as an absolute path, read against Tervin's own when it is relative.
+/// Symlinks are kept: the comparison with `thread/read`'s answer resolves those itself.
+fn absolute_cwd(cwd: &str) -> Result<String> {
+    let launch = |source| RuntimeError::Launch {
+        runtime: "codex".into(),
+        source,
+    };
+    // A lossy spelling would name a directory nobody asked for, so it is refused instead.
+    std::path::absolute(cwd)
+        .map_err(launch)?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| {
+            launch(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Tervin's working directory is not valid UTF-8, so a relative launch directory cannot be named to Codex",
+            ))
+        })
 }
 
 /// Which conversation a turn continues.
