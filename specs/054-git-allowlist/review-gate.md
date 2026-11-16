@@ -94,8 +94,11 @@ coordinating session after round 2.
 variables, exported variables, set by an earlier line or the person's startup files) is the
 person's, as configuration is. Its recorded reason is that under FR-009 a line that changes shell
 state asks, so such state is the person's or was approved; that is exact for a line that runs git,
-and on a line that runs none `setopt`, `shopt -s`, `set -o` and `typeset -i` are Low today (R20),
-which spec.md "How D19 is read" states and "Decisions recorded" puts back. The promise is made of
+and on a line that runs none `setopt`, `shopt -s`, `set -o` and `typeset -i` were Low at `9645c00`
+(R20), which revision 5 put back. **D36, decided by the coordinating session after revision 5,
+makes those ask on every line** (spec.md FR-035), so the reason reaches both kinds of line, with the
+exceptions FR-035 argues (`set` with only its control-flow options; removing an alias, a function or
+a hash entry); a variable's value was never in it. The promise is made of
 what the git commands on a Low line do; another command on the line, and a redirection, are rated
 as what they are, and a file either writes under `.git` is one git did not write.
 
@@ -110,7 +113,8 @@ FR-020) every option is on the subcommand's everyday table, with formats, date f
 keys only by name (D30), configuration and environment only from the narrowed inert tables (D31),
 and push refspecs only as `HEAD` alone (D35, narrowing D33). Claude Code's two commit
 message shapes are the one exception, as reviewed (D14, D18). Every `git config` write asks (D26),
-and every saving `git stash` asks (D27).
+and every saving `git stash` asks (D27). On a line with no git, a command that sets shell state asks
+(D36, FR-035), except `set` with only `errexit`, `nounset` or `pipefail`, or xtrace turned off.
 
 ## What D4, D14 and round 1 add to the protected surface
 
@@ -135,7 +139,13 @@ and every saving `git stash` asks (D27).
 - **D24 changes what a git line's neighbours can do to its verdict.** Under FR-009 a git segment's
   verdict depends on every other segment on the line: a builtin, a reserved word or a non-inert
   assignment anywhere on it makes the git segments not read. The builtin and reserved-word lists
-  are captured from zsh 5.9 and bash 3.2.57 (T003), and a line with no git is unchanged.
+  are captured from zsh 5.9 and bash 3.2.57 (T003), and a line with no git is unchanged except
+  D12's variables and D36's builtins.
+- **D36 changes how a line with no git is rated.** A segment whose program sets shell state (an
+  option, a variable attribute, and by revision 6's reading a function, the command hash table or
+  the set of builtins) is not read on every line, at High, so `set -a`, `setopt globsubst` and
+  `set -euo pipefail; npm test` ask where today they are Low (FR-035; observed, R21). It is the one
+  change to such lines beside D12's, made so that D34's reason is true of them.
 - **Unchanged:** policy, approvals, audit, the ledger's seal, the SQLite schema, the IPC command
   surface (its commands keep their signatures; `command_inspect` keeps calling `inspect`) and the
   shell-integration hooks.
@@ -152,7 +162,8 @@ consequence of a decision, a property of the lookup or the floor that no Low lin
 unprotected is not a finding unless the specification claims it; a view that an exception or a
 reading leaves too little of the promise is P3, addressed to the owner. Shell state set before the
 line is excepted by D34, so a finding that rests only on it is a P3 note on D34, unless the state
-was set by a Low line that runs git, which FR-009 says cannot happen. D33's residual (spec.md
+was set by a Low line that runs git, which FR-009 says cannot happen. A command that sets shell
+state and that FR-035 leaves Low on a line with no git is a P3 note on D34 and D36. D33's residual (spec.md
 FR-014), which revision 5 stated as not closed, is closed by D35: a reviewer who finds a push
 refspec rated Low that is not `HEAD` alone reports it as round 4 finding 6 OPEN.
 
@@ -304,7 +315,7 @@ coordinating session's reading of the owner's D23, not a new owner decision.
 | 4 | P2: `-c commit.gpgsign=true`, `-c tag.gpgsign=true` and `-c log.showSignature=true` were "inert" and turn on signing or verification | **Closed by D31**: every key or value that can turn on signing, verification or any program leaves the tables, and each that stays says why it cannot. Configuration keeps `user.name`, `user.email`, `color.ui`, `core.quotepath`, `core.abbrev`, `init.defaultBranch`; the environment keeps `GIT_PAGER=cat`, `GIT_PAGER=`, `PAGER=cat`, `GIT_EDITOR=:`, `GIT_SEQUENCE_EDITOR=:`, `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `GIT_FLUSH=0`, `GIT_FLUSH=1`, `GIT_ADVICE=0` and the six identity names. Off: the three of round 4, `core.pager`, `pager.<command>`, `GIT_EDITOR=true`, `GIT_SEQUENCE_EDITOR=true` (each can start a program); and, as revision 5's own removals in the decision's direction, `column.ui` (starts `git column`), `core.autocrlf` (changes the comparison outcome 2's refusals rest on) and the families `color.*` and `advice.*` | spec FR-011, FR-012, US2 scenario 12, D7, D8, D31; research R20; plan Design 3; tasks T007 (`configuration_on_the_line_is_low_only_for_an_inert_key`) |
 | 5 | P2: `git reset` deletes `AUTO_MERGE`, and a commit C only it held, with no reflog, is lost; D23 did not name it | **Closed by D32**, the coordinating session's reading of D23 and not a new owner decision: `AUTO_MERGE` is git-written operation state of the same kind, so it is in D23's list, written into D19's text, the promise above and FR-027. Read at the tag: `remove_merge_branch_state` and `sequencer_post_commit_cleanup` each delete it, a pathless reset runs both, and `cmd_commit` runs the second; `MERGE_AUTOSTASH` is saved rather than dropped there (R20) | spec "What a Low git line promises", US2 scenario 11, FR-020 (commit, reset), FR-027, D19, D23, D32; research R20; tasks T008 (`a_pathless_reset_and_a_commit_delete_auto_merge`), T017 |
 | 6 | P2: `git push origin HEAD:refs/archive/release` replaces a remote annotated tag outside `refs/heads/` and `refs/tags/` with the commit it points to, without a force; FR-014 and R19 said such a non-commit value needs a force | **Closed for round 4's input by D33**, with a residual **left open and put to the coordinating session**. D33: a push refspec is Low only as `HEAD` or a plain branch name, never a `refs/…` path or a tag; revision 5 reads that as a source alone, so every destination asks, round 4's input among them. FR-014 and R19 are corrected: git asks that each value *peel* to a commit, and documents replacing a tag by its commit outside branches and tags; under `refs/heads/` both ref backends refuse a non-commit, so a branch moves only by a fast-forward. **The residual**: a plain name that is not a local branch resolves, by `count_refspec_match`, to `refs/<name>` outside `refs/heads/` and `refs/tags/` (or only to a remote-tracking ref), and then `git push origin archive/release` does what round 4's line did. The text cannot tell such a name from a branch; the closures are `HEAD` alone, or a plain name only where D4's lookup confirms `refs/heads/<name>`, and each changes D33. **Residual closed after revision 5 by D35**, the coordinating session's: only `HEAD` is a Low push source, so `git push origin archive/release` and `git push origin main` ask; the resolution was observed (R21) | spec FR-014, FR-020 (push), US2 scenario 13, FR-027's note, D33; research R19 (corrected), R20; plan Design 3, Risks; tasks T008 (`a_push_refspec_is_low_only_as_head_or_a_plain_branch_name_alone`, `a_push_replaces_an_annotated_tag_outside_branches_and_tags_with_its_commit`) |
-| 7 | P2, conditional on the fourth reading: with an integer attribute given before the line, the inert `GIT_AUTHOR_DATE=n; git push origin` evaluates `n` and activates mirror configuration | **Closed by D34**: the coordinating session confirmed the fourth reading, and round 4 said that dispositions this finding as an accepted exclusion. Its recorded reason is exact for a line that runs git; on a line with no git, `typeset -i GIT_AUTHOR_DATE` and `n='GIT_CONFIG_COUNT=1'` are each Low today (R20), so the attribute could have come from an unapproved Low line, though the `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` the input also needs ask under D12 on such a line. Stated in spec.md "How D19 is read" and put back ("Decisions recorded") | spec "How D19 is read", "What this does not read", FR-027, D19, D34; research R20; tasks T007 (the FR-009 rows' comment), T017 |
+| 7 | P2, conditional on the fourth reading: with an integer attribute given before the line, the inert `GIT_AUTHOR_DATE=n; git push origin` evaluates `n` and activates mirror configuration | **Closed by D34**: the coordinating session confirmed the fourth reading, and round 4 said that dispositions this finding as an accepted exclusion. Its recorded reason is exact for a line that runs git; on a line with no git, `typeset -i GIT_AUTHOR_DATE` and `n='GIT_CONFIG_COUNT=1'` are each Low today (R20), so the attribute could have come from an unapproved Low line, though the `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` the input also needs ask under D12 on such a line. Stated in spec.md "How D19 is read" and put back ("Decisions recorded"). **Answered after revision 5 by D36**: a line giving the attribute asks on every line now (FR-035), so the attribute is the person's or was approved | spec "How D19 is read", "What this does not read", FR-027, D19, D34; research R20; tasks T007 (the FR-009 rows' comment), T017 |
 | 8 | P3: `git fetch origin main` can create tags pointing into the fetched history; `git fetch origin tag v1` is a destination with no `:` | FR-014's storage argument is corrected: a source-only fetch stores into `FETCH_HEAD`, the configured refspecs' refs, and the tags it follows, which it only creates (`find_non_local_tags`, `update_local_ref`). The word `tag` among fetch's or pull's operands asks, as `tag <name>` already did for push | spec FR-014, FR-020 (fetch); research R20; tasks T008 (`a_fetch_refspec_with_a_destination_asks`) |
 | 9 | P3: `git branch -m` moves the branch's configuration section; tracking setup can write `branch.<name>.rebase` | FR-012 now lists every configuration a Low subcommand writes, with the argument that none names a program, turns on signing or a mirror, or makes a later plain command force or delete; FR-020's `branch`, `push` and `branch` creation entries say so. Read at the tag (R20). Low stays, as round 4 found | spec FR-012, FR-020 (push, branch); research R20; tasks T028 ("stated, not tested") |
 | 10 | P3: FR-027's "a substitution or a pattern anywhere … asks" ignores S1 and S2; its opening is a whole-line promise while `git log > notes.txt` is Low | FR-027's wording now says the promise is made of what the git commands on the line do, that another command and a redirection are rated as what they are and that a file either writes under `.git` is one git did not write (D19's third reading, extended in spec.md to a file written on the same line); names Claude Code's two message forms as the one exception to plain words; adds `AUTO_MERGE`; and rests its last sentence on D34. Its note says the opening sentence is true of the tables except D33's residual, which must be closed before the wording is committed; D35 closed it after revision 5, and the note now says the sentence is true | spec FR-027, "How D19 is read", "What this does not read"; tasks T017 |
@@ -314,7 +325,8 @@ coordinating session's reading of the owner's D23, not a new owner decision.
 line ask (`git status || test -f f`), is stated in FR-009 and the edge cases. (b) The fourth reading:
 confirmed as D34. Round 4's example of its cost, an earlier Low `alias -g main=+main`, asks today
 (the classifier reads an `alias` with an `=` as unread, observed at `9645c00`, R20); the cost it
-describes is real through `setopt` and `typeset -i`, which do not ask, and is stated. (c) The
+describes is real through `setopt` and `typeset -i`, which do not ask, and is stated; after
+revision 5, D36 makes both ask on every line (FR-035). (c) The
 narrowings of FR-004 and FR-011, and `help` asking: round 4 found them conservative and sound;
 their consequences, that `git --no-replace-objects log` asks though it reduces behaviour and that
 `git help log` asks where configuration would send it to a viewer already excepted, are accepted
@@ -408,7 +420,7 @@ After round 4 (by the coordinating session, which holds the architecture and sec
   `export -i` and `readonly -i` are Low (observed at `9645c00`, R20). Either D34 is kept with its
   reason narrowed to say so, which spec.md now does, or D12's check is extended to those builtins on
   a line with no git, which would make the reason true as recorded and is a change to how lines
-  with no git are rated.
+  with no git are rated. **Answered after revision 5 by D36** (below).
 - (e) *D33's residual.* Revision 5 reads D33 as a source alone, which closes round 4's input. A
   plain name that is not a local branch can still resolve to `refs/<name>` outside `refs/heads/` and
   `refs/tags/`, or to a remote-tracking ref, and be pushed to the same name on the remote, where git
@@ -449,6 +461,26 @@ After revision 5 (by the coordinating session, which holds the architecture and 
   from a branch, while `HEAD` is pushed to the branch it names or refused. Widening this through
   D4's lookup is a later revision, not this one. FR-027's opening sentence is now true of the
   tables for push, and its note that held the wording back is gone.
+- **D36 decided** (question (d)): a builtin that sets shell state asks on every line, not only
+  lines with git, extending D12: `setopt`, `unsetopt`, `set -o`/`+o`, `set -a`, `shopt`, `emulate`,
+  and `typeset`, `declare`, `local`, `integer` and `export` with an attribute flag. One exception
+  keeps everyday scripts Low: `set` whose only arguments are from `-e`, `-u`, `-x`, `+e`, `+u`,
+  `+x`, `-o`/`+o` with `pipefail`, `errexit`, `nounset` or `xtrace`, and short clusters of those
+  letters, which change control flow and tracing, not expansion or variables. Reason: an earlier
+  Low line nobody approved could set the state D34 counts as the owner's; with D36, D34 keeps its
+  full reason. The coordinating session asked revision 6 to check each kept form against zsh 5.9,
+  bash 3.2.57 and `/bin/sh` and take out any that changes expansion, aliasing, globbing or a
+  variable git reads. **Revision 6's checks** (research R21; spec.md FR-035): each kept form
+  changed only the options it names, no exported name, no positional parameter and none of R19's
+  plain words, the only variable that changed being zsh's `$-` or bash's `SHELLOPTS`, which git
+  does not read and which reaches a child shell only when exported before the line. **`-x` and
+  `-o xtrace` are taken out** (and `-eux` with them): xtrace makes the shell expand `PS4` before
+  every command, and bash 3.2.57 and `/bin/sh` do so by default with command substitution and
+  arithmetic, which ran `touch m` and handed the next program `GIT_CONFIG_COUNT=1`; zsh does so
+  under `PROMPT_SUBST`. `PS4` is a variable a Low line with no git can set, so a Low `set -x`
+  would let an unapproved line make it run. `+x` and `+o xtrace` stay, since they turn that off.
+  How the "attribute flag" is read: `integer` asks in every form, its name being its attribute,
+  and the other four ask with any option, `-p` included, rather than with a table of flags.
 
 - **D20 awaits the owner**: whether a change the index hides with `--assume-unchanged` is protected.
   It decides no row in revision 5, because every saving stash asks under D27.

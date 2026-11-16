@@ -940,3 +940,67 @@ So a plain name that is not a local branch is pushed to the ref it resolves to, 
 `refs/heads/` and `refs/tags/`, and the annotated tag there is replaced by its commit without a
 force, as R20 read from `count_refspec_match` and `set_ref_status_for_push`; `HEAD` alone reached
 the branch it names or nothing.
+
+**The `set` forms D36 keeps Low (spec.md FR-035).** Each form was given to `<shell> -c` with two
+positional parameters, in a directory holding empty files named `--discard-changes`, `other`,
+`HEAD`, `1` and `x`. Before and after it the probe listed every option (`set -o`, and `shopt` under
+bash), every variable (`set`, less those that change by themselves), the exported environment
+(`/usr/bin/env`) and `$#`, and printed R19's plain words with `printf '<%s>'`.
+
+| Form | Options changed, in all three shells | Variables changed | Exported names, `$#`, plain words |
+|---|---|---|---|
+| `-e`, `-o errexit` | `errexit` on | zsh `$-`; bash and `/bin/sh` `SHELLOPTS` | unchanged |
+| `-u`, `-o nounset` | `nounset` on | the same | unchanged |
+| `-eu` | `errexit`, `nounset` on | the same | unchanged |
+| `-o pipefail` | `pipefail` on | bash and `/bin/sh` `SHELLOPTS`; zsh none | unchanged |
+| `+e`, `+u`, `+x`, `+eux`, `+o errexit`, `+o nounset`, `+o pipefail`, `+o xtrace` | none (each was off) | none | unchanged |
+| `-x`, `-o xtrace` | `xtrace` on | zsh `$-`; `SHELLOPTS` | unchanged, the trace aside |
+| `-eux` | `errexit`, `nounset`, `xtrace` on | the same | unchanged |
+| `-euo pipefail` | `errexit`, `nounset`, `pipefail` on | the same | unchanged |
+
+`SHELLOPTS` reached a child `/bin/sh` only when exported: `bash -c 'set -u; /bin/sh -c "echo \$-"'`
+printed `hBc`, and with `export SHELLOPTS` first, `huBc`. `nounset` abandoned the rest of the command
+list in all three shells: `set -u; echo $nope || echo fallback; echo after` printed only the error
+(`parameter not set` under zsh, `unbound variable` under bash and `/bin/sh`).
+
+**What xtrace evaluates (spec.md FR-035, why `-x` asks).**
+
+| Case | zsh 5.9 (`-f`) | bash 3.2.57 | `/bin/sh` |
+|---|---|---|---|
+| `PS4='$(touch m)+ '; set -x; true` | `m` not created | `m` created | `m` created |
+| the same without `set -x` | not created | not created | not created |
+| `export GIT_CONFIG_COUNT=0; PS4='$((GIT_CONFIG_COUNT=1))+ '; set -x; /usr/bin/env > e` | `0` in `e` | `1` in `e` | `1` in `e` |
+| the same without `set -x` | not run | `0` in `e` | `0` in `e` |
+| zsh with `setopt promptsubst` first | `m` created; `1` in `e` | | |
+
+zsh's default `PS4` is `+%N:%i> ` and `PROMPT_SUBST` is off; `shopt promptvars` printed `on` under
+`/bin/bash` and `/bin/sh`.
+
+**Other commands that set shell state (spec.md FR-035's second list).** Under `zsh -f -c` unless
+marked:
+
+| Case | Observed |
+|---|---|
+| `options[globsubst]=on; [[ -o globsubst ]]` | true: the assignment set the option |
+| `aliases[zz]='print alias-ran'`, then a sourced file running `zz hi` | `alias-ran hi` |
+| `galiases[main]=+main; alias -L main` | `alias -g main=+main` |
+| `commands[zzcmd]=/bin/echo; zzcmd x` | `x`: the word ran `/bin/echo` |
+| `hash zzh=/bin/echo; zzh x`; bash `hash -p /bin/echo zzh; zzh x` | `x` in both |
+| `n='GIT_CONFIG_COUNT=1'; export GIT_CONFIG_COUNT=0; float x; x=n` | `GIT_CONFIG_COUNT=1` exported |
+| the same with `readonly -i y=n`; bash 3.2.57 `readonly -i y=1` | `GIT_CONFIG_COUNT=1`; bash refuses `-i` |
+| `fpath=(./fp $fpath); autoload -U zzf; zzf`, with a file `fp/zzf` | defined (`${+functions[zzf]}` is 1) and ran |
+| `f() { print copied-ran; }; functions -c f zzcopy; zzcopy` | `copied-ran` |
+| `zmodload zsh/stat` | `${+builtins[stat]}` went from 0 to 1 |
+| bash `enable -f /nonexistent.so x` | `dlopen` was attempted, and failed on the missing file |
+| bash: `BASH_ENV=./f` before a `#!/bin/bash` script, and before a `#!/bin/sh` one | the first ran `f`, the second did not |
+
+**Today's classifier on them.** Through a scratch binary linking `rules-engine` from this branch,
+whose `crates/` tree is `9645c00`'s (`git rev-parse HEAD:crates` equals `9645c00:crates`), with
+`classify(line, "/tmp")`: Low for every `set` form above, `set -a`, `set -o globsubst`,
+`setopt globsubst`, `unsetopt nomatch`, `shopt -s extglob`, `emulate ksh`,
+`typeset -i GIT_AUTHOR_DATE`, `declare -i x`, `local -i x`, `integer x`, `export -i x`,
+`export FOO=1`, `readonly -i x`, `float x`, `commands[git]=/tmp/evil`, `hash git=/tmp/evil`,
+`hash -p /tmp/evil git`, `autoload -U chpwd`, `functions -c f git`, `zmodload zsh/stat`,
+`enable -f /tmp/x.so x`, `disable cd`, `unalias g`, `PS4='$(touch m)+ '`, `set -e; npm test` and
+`set -euo pipefail; npm test`; High for `options[globsubst]=on`, `aliases[main]=+main` and
+`galiases[main]=+main`.

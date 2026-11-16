@@ -197,6 +197,27 @@ for prefix assignments on the git command (FR-011), and the set of names git rea
 D12 is one check in `expand`: if a line that runs no git assigns a GIT_* program variable with a
 value that is not inert, push one `unread`.
 
+D36 (spec.md FR-035) is a second check in the same place, on every line whether or not it runs git:
+
+```rust
+pub(crate) fn sets_shell_state(seg: &Segment) -> bool;   // FR-035's three lists
+fn set_keeps_only_control_flow(args: &[String]) -> bool; // FR-035's one kept form of `set`
+```
+
+A segment for which `sets_shell_state` holds pushes one `unread` with "Tervin did not read what this
+command changes in the shell that runs later commands.". It holds for a program in `STATE_BUILTINS`
+under that entry's condition (every form, any option, or any argument, as FR-035 lists them), for
+`set` when `set_keeps_only_control_flow` is false, and for an assignment to zsh's `commands`.
+`set_keeps_only_control_flow` compares each argument with FR-035's exact strings, or checks it is a
+`-` cluster of `e` and `u` or a `+` cluster of `e`, `u` and `x`; it reads no `-o` name beyond
+equality, so `-o ERR_EXIT` and `-euo pipefail` are false. `STATE_BUILTINS` is written by hand, each
+entry with a one-line reason as the git tables have, because it is the part of the captured
+builtins that sets state; `every_state_builtin_is_a_builtin_of_zsh_or_bash` holds it against
+`SHELL_WORDS` so a misspelt entry fails. On a line that runs git, `line_beside_git` refuses these
+already; the check runs there too, so the builtin's own segment carries its reason. Its entries
+from revision 6's reading of D36 are built with the rest, since each only makes a line ask, and
+come off in one commit if the coordinating session declines them.
+
 ### 3. The reader (`git.rs`)
 
 ```rust
@@ -501,6 +522,7 @@ its comment says why.
 | `rebase_continuations_are_not_treated_as_rewrites` | `git rebase --abort`, `git rebase --skip`, `git rebase --continue` | Low | High: the first two by round 6 finding 8, `--continue` by round 1 finding 8 (not read); the test's claim no longer holds for any of its lines, so it is replaced by `continuing_a_rebase_asks_because_its_to_do_list_was_not_read` and `continuing_a_cherry_pick_or_revert_asks_because_its_saved_options_were_not_read` (revision 2 named the second `a_cherry_pick_or_revert_continues_without_asking`, whose claim round 2 finding 3 overturned) |
 | any test asserting `git checkout -`, `git checkout @{-N}`, any saving `git stash`, `git rm <path>` Low (T004 lists them) | those lines | Low | High (round 1 findings 5 and 7; D27) |
 | any test asserting Low for a git line holding a word that is not plain (FR-005), a builtin beside git (FR-009), `git cherry-pick --continue`, `git revert --continue`, a fetch refspec with a destination, a `git config` write, or an option off a D25 table (T004 lists them) | those lines | Low | High (FR-005, FR-009, round 2 findings 3 and 4, D25, D26) |
+| any test asserting Low for a line with no git that runs a command FR-035 names (none in `crates/rules-engine/src` on 2026-11-16, searched; T004 lists any elsewhere) | those lines | Low | High (D36) |
 | `a_command_the_classifier_cannot_describe_gets_no_sentence` (`explain.rs`) | `git push origin :main`, `git branch -d old-work` | None | their finding's reason |
 
 Every other git assertion in `classify.rs` was read and keeps its level under the tables, including
@@ -552,11 +574,14 @@ that assert a git line's level are found and listed by T004 before anything chan
   itself a form: a quoted piece there left `=` at the word's start after quote removal. Revision 5
   names the three places an `=` may stand instead (D29), and takes `printf` off the builtins beside
   git (D28), for the same reason.
-- **The fourth reading of D19 is confirmed (D34), and its recorded reason reaches only part of a
-  line with no git.** The reason holds exactly where FR-009 applies; on a line that runs no git,
-  `setopt globsubst` and `typeset -i GIT_AUTHOR_DATE` are Low today (R20), so state before a Low git
-  line can come from an agent's earlier Low line. The plan builds nothing for that until the
-  coordinating session says whether D12's check should reach those builtins.
+- **D34's reason on a line with no git.** D36 (FR-035) makes the option and attribute builtins ask
+  on every line, so the reason reaches both kinds of line (Design 2). What stays outside it is a
+  variable's value (`n`, `PS4`, `BASH_ENV`), which the reason never named. Revision 6's additions to
+  D36's list wait on the coordinating session; the plan builds them, since each only makes a line
+  ask.
+- **FR-035 asks on lines that run no git.** It is the one change in 054, beside D12, to how such a
+  line is rated, and `set -euo pipefail; npm test` is among what newly asks. T016's reviewed list
+  shows every corpus line it moves, and the fatigue table names the common ones.
 - **D35 costs the commonest named push.** D33's residual, a plain name git resolves to a ref
   outside `refs/heads/` and `refs/tags/` (FR-014; observed, R21), is closed by taking the name form
   off `PUSH`'s operand rule: `git push origin main` asks, and `git push origin HEAD` and `git push`

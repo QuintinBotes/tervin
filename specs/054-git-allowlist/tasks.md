@@ -80,7 +80,12 @@ protects.
   - **Decided 2026-11-16 by the coordinating session after revision 5**, not put to the owner: D35
     only `HEAD` is a Low push source, alone, with no destination, which closes D33's residual and
     makes `git push origin main` ask; widening it through D4's lookup is a later revision (T006,
-    T008, T013).
+    T008, T013). D36 a builtin that sets shell state asks on every line, extending D12, with one
+    form of `set` kept Low for its control-flow options; revision 6's shell checks took `-x` and
+    `-o xtrace` out of that form, and its reading adds `readonly`, `float`, `autoload`,
+    `functions`, `hash`, `enable`, `disable`, `zmodload` and zsh's `commands`, which waits on the
+    coordinating session and is built meanwhile, since each only makes a line ask (spec.md FR-035;
+    T029, T030).
   - **Confirmed 2026-11-16 by the coordinating session, after round 2** (not by the owner
     directly): D19's three readings. Configuration and what it runs are the owner's, as hooks are,
     which makes outcomes 1 to 3 conditional on configuration (FR-027's wording says so, T017);
@@ -156,7 +161,8 @@ protects.
 - [ ] T004 [P] Find every test outside `crates/rules-engine` that asserts the level, tier, reason or
   Guided sentence of a line running git (`crates/tervin-app/tests`, `crates/tervin-app/src`,
   `ui/src`, `tests/e2e`), and list each here with the level it asserts and the level the tables give
-  it. List too every caller of `rules_engine::classify` and `rules_engine::inspect` outside the crate
+  it, and every test anywhere that asserts a level for a line with no git that runs a command
+  spec.md FR-035 names (none in `crates/rules-engine/src`, searched on 2026-11-16). List too every caller of `rules_engine::classify` and `rules_engine::inspect` outside the crate
   (read 2026-11-16: `tervin-app/src/commands.rs`, `agent-runtime` `claude/mod.rs`, `claude/normalize.rs`,
   `acp/mod.rs`, `acp/normalize.rs`, `codex/app_server.rs`, and `agent-runtime/tests/acp_session.rs`)
   with where its directory comes from, which is what T027 decides on. No code change.
@@ -251,7 +257,8 @@ protects.
     first, `set -a; : "$[n]"; git push origin`, `(( n )); git push origin`, `[[ n -eq 1 ]] && git status`,
     `a[n]=1; git status`, `(cd sub && git status)`, `{ git status; }`, `f() { :; }; git status`.
     Round 4 finding 7's `GIT_AUTHOR_DATE=n; git push origin` is Low by D34, and the test's comment
-    says so and names the state (an attribute given before the line) that D34 excepts.
+    says so, names the state (an attribute given before the line) that D34 excepts, and says that
+    a line giving that attribute asks on every line since D36 (T029).
     Low: `cd /work/repo && git status`, `cd - && git status`, `npm test && git add -A && git commit -m 'fix'`,
     `git log --oneline | head -5`, `echo done; git status`, `pwd && git status`, `true && git status`,
     `GIT_PAGER=cat git log`, `export GIT_PAGER=cat; git log`, `GIT_PAGER=cat; git log`,
@@ -622,6 +629,44 @@ belong to, and the earlier IDs are unchanged.
   - `the_floor_reads_the_line_as_typed_except_a_recognised_message_body`: plan.md Design 11, over
     `corpus()`, `added_cases()` and this task's lines.
 
+### Shell state on a line with no git (D36)
+
+T029 and T030 were added after revision 5 with D36; the earlier IDs are unchanged.
+
+- [ ] T029 [P] [REVIEW] [US1] In `classify.rs`'s tests, each failing first:
+  - `a_command_that_sets_shell_state_asks_on_a_line_with_no_git` (spec.md FR-035, D36): each at
+    High with "Tervin did not read what this command changes in the shell that runs later
+    commands.", and `covers_everything_that_runs` false for each: `setopt globsubst`,
+    `unsetopt nomatch`, `set -a`, `set -o globsubst`, `set +o nomatch`, `shopt -s extglob`,
+    `emulate ksh`, `typeset -i GIT_AUTHOR_DATE`, `declare -i x`, `local -i x`, `integer x`,
+    `export -i x`, `export -p`, `set -x`, `set -o xtrace`, `set -eux`, `set -euo pipefail`,
+    `set -o ERR_EXIT`, `set -e --`, `set -e foo`, `setopt globsubst; npm test`; and, from revision
+    6's reading of D36, `readonly -i x`, `float x`, `autoload -U chpwd`, `functions -c f git`,
+    `hash -p /tmp/x git`, `hash git=/tmp/x`, `enable -f /tmp/x.so x`, `disable cd`,
+    `zmodload zsh/stat`, `commands[git]=/tmp/x`, the test's comment naming the reading.
+    `setopt globsubst; git status` asks with FR-035's reason and FR-009's. Each was Low at
+    `9645c00` (research R20, R21).
+  - `set_keeps_only_its_control_flow_options_low` (FR-035): `set`, `set -e`, `set -u`, `set -eu`,
+    `set -ue`, `set +e`, `set +x`, `set +eux`, `set -o errexit`, `set +o errexit`,
+    `set -o nounset`, `set -o pipefail`, `set +o pipefail`, `set +o xtrace`, `set -e -o pipefail`
+    and `set -e; npm test` stay Low; `unalias g`, `unset -f f`, `alias` and `hash` keep today's
+    level.
+  - `every_state_builtin_is_a_builtin_of_zsh_or_bash`: every entry of `STATE_BUILTINS` is in T003's
+    captured shell fixtures (plan.md Design 2).
+  - `the_set_forms_kept_low_change_only_the_options_they_name`, in
+    `crates/rules-engine/tests/plain_words_in_real_shells.rs` (R21 as a test): for every form
+    `set_keeps_only_its_control_flow_options_low` keeps, under `/bin/zsh -f -c`, `/bin/bash -c`
+    and `/bin/sh -c`, the option listing (`set -o`, and `shopt` under bash) differs only in the
+    options the form names, `/usr/bin/env`'s output and `$#` are unchanged, and R19's plain words
+    reach `printf '<%s>'` unchanged; and `set -a; y=1` changes `env`'s output, which shows the case
+    can fail. Returns early, naming the shell, when one is absent. It fails when a shell gives a
+    kept form an effect beyond its options, which is when FR-035's kept list must shrink.
+  - `xtrace_runs_what_ps4_holds_before_each_command`, in the same file (R21 as a test): under
+    `/bin/bash -c` and `/bin/sh -c`, `PS4='$(touch m)+ '; set -x; true` creates `m`, and with
+    `GIT_CONFIG_COUNT=0` exported, `PS4='$((GIT_CONFIG_COUNT=1))+ '; set -x; /usr/bin/env` prints
+    `GIT_CONFIG_COUNT=1`; without `set -x`, neither; under `/bin/zsh -f -c`, only after
+    `setopt promptsubst`. The premise for `-x` asking; it fails when a shell stops doing this.
+
 **Checkpoint**: every test above is written and seen failing, each failure noted on its task.
 
 ---
@@ -640,6 +685,11 @@ belong to, and the earlier IDs are unchanged.
   builtins it lets stand (D28); D12's check in `expand` (plan.md, Design 2). `names_written`
   and `computed_here` are removed and revision 3's `environment_written` is not built. T007's
   `the_rest_of_the_line_…` and environment rows and T008's D12 rows pass.
+- [ ] T030 [REVIEW] `git::sets_shell_state`, `set_keeps_only_control_flow` and `STATE_BUILTINS`, each
+  entry with its one-line reason, and the check in `expand` on every line beside D12's (spec.md
+  FR-035, D36; plan.md Design 2). After T012, whose `SHELL_WORDS` and check site it shares. T029
+  passes. The entries from revision 6's reading of D36 are built with the rest and come off in one
+  commit, with their T029 rows, if the coordinating session declines them.
 - [ ] T013 [REVIEW] `crates/rules-engine/src/git.rs`: the tables (FR-004, FR-019, FR-020) with a
   one-line reason on every entry, and `read` (plan.md, Design 3). T007, T008 and T009's table test
   pass on the module alone.
@@ -745,6 +795,6 @@ belong to, and the earlier IDs are unchanged.
 ## Dependencies
 
 T001 and T002 first. T003 to T006 before Phase 3; T005 before any change to the reading. Phase 3
-(T007 to T010, T022 to T024) before Phase 4. T011 and T012 before T013's wiring; T013 before T014 and
-T025; T025 before T027; T026 after T013 and before T016; T014 before T015 and T016. T016 before T019
-and T021. T028 before T020.
+(T007 to T010, T022 to T024, T029) before Phase 4. T011 and T012 before T013's wiring; T012 before
+T030; T013 before T014 and T025; T025 before T027; T026 after T013 and before T016; T030 before
+T016; T014 before T015 and T016. T016 before T019 and T021. T028 before T020.
