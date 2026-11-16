@@ -2,7 +2,10 @@
 
 Branch `spec-054-git-allowlist` from `origin/v3-p4-models` at `9645c00`. Line numbers in Tervin's
 files are as read on 2026-11-16 and will move; a builder re-reads by symbol. Line numbers in git's
-files are at the tag `v2.54.0` and do not move.
+files are at the tag `v2.54.0` and do not move. Round 1 found several of revision 1's anchors off
+from the tag; every anchor added or changed after round 1 (R9, R13, R14, R16, R17 and the R4 note)
+was re-read at the tag on 2026-11-16, and the symbol beside an anchor is the authority where the
+two disagree.
 
 ## R1 What the tree does with git today
 
@@ -75,6 +78,15 @@ reads too (`-calias.wipe=…`), recorded in `git_configuration_is_asked_about_wh
    table is `diff.c`'s `parseopts` (captured through `git diff --git-completion-helper-all`, 99
    options) plus the hand-parsed words in `revision.c:2316-2757` and `handle_revision_pseudo_opt`
    (`:2758`), which no helper prints. **That second list was not extracted here**; T003 does it.
+
+Two frontends fit none of the three exactly (round 1 P3). **`rev-parse`** compares its words by hand
+in `builtin/rev-parse.c` and has no `parse_options` table for the completion helper to print, so
+T003 writes its table from the source as it does `revision.c`'s; its `--parseopt` and `--sq-quote`
+modes are taken only as the first word (`builtin/rev-parse.c:724-727`) and read every later word as
+data, which the reader does not model and so does not read as safe. **`shortlog`** runs
+`parse_options_step` itself and hands what it does not know to `setup_revisions`
+(`builtin/shortlog.c:428-455`), interleaving its own options with the revision options; one exact
+table holding both places them as git does.
 
 Observed with 2.54.0 in the scratch repository (each line run once; "accepted" means git went on
 past option parsing):
@@ -231,8 +243,31 @@ The entries 054 reads as not Low, with where git defines them:
 `refspec.c:29-30`: a leading `+` sets `force`. `:45-48`: the lone `:` is the matching refspec.
 `:122`: for push, an empty source "means delete". `Documentation/git-push.adoc:109-111`: "If `<src>`
 is empty, it deletes the `<dst>` ref from the remote repository. For example, `git push origin :dev`
-will delete the `dev` branch." `:104-108`: negative refspecs (`^…`) must be patterns. `:112`:
-`tag <tag>` expands to `refs/tags/<tag>:refs/tags/<tag>`.
+will delete the `dev` branch." `:112`: `tag <tag>` expands to `refs/tags/<tag>:refs/tags/<tag>`.
+
+**Negative refspecs, corrected after round 1 (finding 13).** Revision 1 said negative refspecs
+(`^…`) must be patterns. They need not be: `refspec.c:76-95`, the negative branch of
+`parse_refspec` (`:19`), accepts "a simple ref, or a glob pattern", and refuses only an empty one
+(`:86`) and an exact object name (`:88`); `Documentation/git-push.adoc:101-104` says "Negative
+refspecs can be pattern refspecs". 054 still reads every negative refspec as not safe (FR-014),
+which is unaffected; only the claim was wrong.
+
+**A source that is the null object id deletes (round 1 finding 2).** `remote.c:1101-1110`,
+`try_explicit_object_name`: an empty source becomes a deletion, and any other source is resolved
+with `repo_get_oid`, so forty `0`s resolve to the null object id; `:1667` then marks the update a
+deletion because the new id is null. Observed with 2.54.0 on 2026-11-16, in a scratch repository
+pushing to a scratch bare one: `git push origin 0000000000000000000000000000000000000000:refs/heads/topic`
+printed `- [deleted] topic`, and `git ls-remote` no longer listed it. Two further observations, the
+same day and the same way:
+
+- A reflog selector does not reach the null id: on a branch whose reflog held one entry,
+  `fresh@{1}` failed "log for 'fresh' only has 1 entries", and so did a push naming it.
+- **A ref file does.** With `0000000000000000000000000000000000000000` written into
+  `.git/refs/heads/z` by `printf`, `git rev-parse z` printed forty `0`s, and
+  `git push origin z:refs/heads/topic` printed `- [deleted] topic`. git does not write such a ref,
+  but it reads one without complaint, so any push source that names a branch can be a deletion
+  in a repository something else has written into. spec.md reads D19 as not covering repository
+  files git did not write, and the lookup refuses an all-`0` ref (FR-030).
 
 ## R10 A name git does not have built in
 
@@ -256,6 +291,11 @@ no_line_is_rated_below_the_reading_at_c1a352a -- --nocapture`), it printed: **"2
 from the tests); the old reading raised 79; 16634 allow rules that cover their line now"**, and
 passed. It prints nothing per line or per program; the per-line baseline needs T005.
 
+The 2,122 test literals are read from the source files 054 edits, so removing old tests and adding
+new ones changes the corpus itself (round 1 P3): revision 1's "same 22,122 lines" would not have
+stayed the same. T005 writes the corpus out once, before any change, as a committed fixture, and
+the floor's assertions read that fixture; new cases are a second list beside it.
+
 Estimated, not measured: about 429 string literals in those five files contain `git ` (a count of
 literals, some of which are not command lines); in the generated part, a line carries a git
 segment with probability 1 − (⅞ + (⅞)² + (⅞)³)/3 ≈ 0.23, about 4,600 lines.
@@ -271,6 +311,16 @@ segment with probability 1 − (⅞ + (⅞)² + (⅞)³)/3 ≈ 0.23, about 4,600
   D12 is argued from a pane's shell, where they do persist.
 - Whether Claude Code's hook payload `cwd` follows a `cd` made in an earlier Bash call was not
   observed; FR-028 keeps the hook on `classify` until T027 has seen it.
+- Whether the hook client and the Bash tool's shells inherit the same environment from the Claude
+  Code process, and whether a variable exported in one Bash call reaches the next, was not
+  observed; FR-028 keeps the hook without environment evidence until T027 has seen both.
+- Nothing in Tervin records a pane's environment; that was read (shell integration reports the
+  directory and command metadata), and FR-028 leaves the strip without D4's lookup because of it.
+- Not run after round 1: the stash case round 1 named (an untracked directory in place of a staged
+  deletion), `stash -p`, a rebase continuing into an `exec` line, `fetch --no-show-forced-updates`,
+  git's automatic maintenance pruning a worktree, a gitfile whose path holds a line ending, a bare
+  repository, and a logical path that is a symbolic link into another repository. Each is read from
+  git's source (R14, R17), and the lookup's cases are T022's to build.
 - No bash 4 or 5 was run: `bash` on this machine's `PATH` is `/bin/bash` 3.2.57 and Homebrew bash
   is not installed. fish and PowerShell were not run with the message shapes (R16).
 - Anthropic's published documentation of Claude Code's commit form was not read; R15 reads the
@@ -291,9 +341,25 @@ repository with one commit, branches `main` and `other`, and tracked files `main
 | `git checkout nosuch --`, `git checkout README.md --` | `:1463-1466` | "fatal: invalid reference", exit 128, both. |
 | A tracked file with a local change and no branch of its name (`git checkout README.md`) | `:1463-1466` returns without consuming the word, which becomes a pathspec | "Updated 1 path from the index", exit 0: the change was gone. |
 
-So the only shape that loses work is a word that is not a revision when git runs and is a path in
-the directory git runs in. A confirmed local branch with no path of its name cannot be that at the
-moment of the lookup (FR-031).
+Two further cases, observed with 2.54.0 on 2026-11-16 in a scratch repository with one commit and
+no earlier checkout, holding tracked files named `@{-1}` and `-`, each with a local change:
+
+| Case | git's code | Observed |
+|---|---|---|
+| `git checkout '@{-1}'` | `:1424` fails to resolve it; `:1463-1466` returns without consuming the word | "Updated 1 path from the index": the change was gone |
+| `git checkout -` | `:1421-1422` turns `-` into `@{-1}` for resolving, but the word left for the pathspec is still `-` | "Updated 1 path from the index": the change was gone |
+
+**Corrected after round 1 (findings 4 and 5).** Revision 1 concluded that the only shape that loses
+work is a word that is not a revision when git runs and is a path in the directory git runs in.
+That holds for an uncommitted change to a tracked file, and it includes `-` and `@{-N}` when no
+earlier branch resolves, which revision 1 had Low. It does not hold for ignored files: a switch to a
+branch that tracks a path the current commit ignores overwrites the ignored file there, by default
+and silently (`Documentation/git-checkout.adoc:297-301`, `--overwrite-ignore`: "Silently overwrite
+ignored files when switching branches. This is the default behavior."), and a merge, `--ff-only`
+included, does the same (`builtin/merge.c:80`, `overwrite_ignore = 1`, used at `:1679`). No change
+to the repository after the lookup is needed for that. D19 does not protect ignored files, and
+spec.md FR-027 says so; a confirmed branch with no path of its name still cannot lose a tracked
+file's uncommitted change at the moment of the lookup (FR-031).
 
 ## R14 How git stores and finds branches, as the lookup reads them (D4)
 
@@ -305,8 +371,25 @@ and observed with 2.54.0 in scratch repositories:
   read by `read_gitfile_gently` (`:956`), which allows 1 MiB (`:958`, `:983`) and requires the
   prefix `gitdir: ` (`:999`). The walk stops at `GIT_CEILING_DIRECTORIES` (`:1552`) and, unless
   `GIT_DISCOVERY_ACROSS_FILESYSTEM` is set, at a filesystem boundary (`:1601`).
+- **The order at each directory** (`setup.c:1590-1599`): `.git` as a file, `.git` as a directory,
+  then the directory itself as a bare repository (`:1678-1686`, `GIT_DIR_BARE`), then the parent.
+- **The two path files are read whole, not by line (corrected after round 1, finding 10).**
+  `read_gitfile_gently` (`:956`) reads the whole file, requires the prefix `gitdir: ` (`:999`),
+  removes trailing `\n` and `\r` (`:1003`), and takes everything after the prefix as the path;
+  `get_common_dir_noenv` (`:324-335`) does the same for `commondir`, then uses the result as a C
+  string, so a NUL ends it. Revision 1's lookup read the first line of each, which disagrees with
+  git for a file whose path holds a line ending: `gitdir: /scratch/g1`, a newline, `suffix` is
+  `/scratch/g1\nsuffix` to git. The lookup now strips as git does and refuses a carriage return, line
+  feed or NUL left in the path (FR-030).
 - **The common directory.** `get_common_dir_noenv` (`:324`) reads `commondir` from the git
   directory when it exists.
+- **The directory git starts from is physical.** git starts discovery from `getcwd`, which reports
+  the directory with symbolic links resolved; a pane's OSC 7 path is the shell's logical `$PWD`.
+  Not run here; the lookup canonicalises `dir` before walking (FR-030).
+- **Symbolic links in `refs/heads` (round 1 P3).** `refs/files-backend.c:515-537`: a loose ref
+  that is a symbolic link whose target begins `refs/` and is a valid ref name is read as a symbolic
+  ref; any other symbolic link is "treat[ed] like a non-symlink", that is, followed as a filesystem
+  link and its target read. The lookup refuses both.
 - **Observed layouts.** A loose ref is 40 hexadecimal digits and a newline (SHA-1 repository).
   After `git pack-refs --all`, `packed-refs` begins `# pack-refs with: peeled fully-peeled sorted `
   and holds one `<hex> <refname>` line per ref. A linked worktree's `.git` is a file
@@ -371,3 +454,89 @@ quote, a backtick, a parenthesis or a backslash, and in one of those shapes it r
 none of `'`, `"`, `` ` ``, `(`, `)` and `\` in the body both shells gave the same word, which is why
 FR-032 requires that for S1. The standard-input form was read alike by both with every character
 tried, which is why S2 has no such rule.
+
+**What comes before the shape (after round 1, finding 1).** Run on 2026-11-16 with a script under
+`/bin/bash` that gave each case to four invocations in a scratch directory, with a `git` on `PATH`
+that read its input and did nothing; "ran" means `touch m` in the case created `m`.
+
+| Case | `zsh -f -c` | `zsh -f -i -c` | `bash -c` | `sh -c` |
+|---|---|---|---|---|
+| `true # ; git commit -F - <<'EOF'`, `touch m`, `EOF` (round 1's case, `rm` replaced) | ran | did not run | ran | ran |
+| `cat <<X`, `git commit -F - <<'EOF'`, `X`, `touch m`, `EOF` | ran | did not run | ran | ran |
+| `git commit -F - \`, then `<<'EOF'` on the next line, `touch m`, `EOF` | did not run | did not run | did not run | did not run |
+| `echo a # it's`, then S2 with `touch m` as its body | did not run | did not run | did not run | did not run |
+| S2 alone, `touch m` as its body | did not run | did not run | did not run | did not run |
+
+The first two rows are the defect: the splitter would recognise S2 on the second physical line
+and drop `touch m`, which three of the four invocations run. The `-i` column is interactive zsh,
+whose `interactivecomments` is off by default, so `#` is an ordinary character there and the
+here-document is real: the same text is read two ways by the same shell in two modes. That is why
+FR-032 refuses any unquoted `#` before the shape rather than deciding which reading applies. The
+third and fourth rows ran nothing, but in each the splitter's view of the line differs from the
+shells' (a continuation joins two physical lines; the apostrophe inside the comment opens a quote
+the shells never see), and FR-032 refuses them as uncertain rather than relying on that.
+
+## R17 Forms whose outcome depends on state the line does not show (round 1, under D19)
+
+Round 1 found Low forms that lose work or run a program because of repository state rather than
+anything on the line. Each was read at `v2.54.0` (fetched 2026-11-16) and, where marked, observed
+with 2.54.0 on 2026-11-16 in scratch repositories under the scratchpad, with `GIT_CONFIG_GLOBAL=/dev/null`
+and `GIT_CONFIG_NOSYSTEM=1` so no configuration of this machine applied. Nothing was run in a real
+repository.
+
+- **`git stash` and the index's `--assume-unchanged` bit (finding 6; D20).** A saving stash with no
+  pathspec and without `--staged` or `-p` cleans up with `git reset --hard`
+  (`builtin/stash.c:1688`, `:1749-1750`, under the comment "BUG: this nukes untracked files in the
+  way"); with a pathspec it adds, diffs and reverse-applies exactly what it saved (`:1709-1745`),
+  unless `-k` then checks the index out over the pathspec (`:1778-1790`); `--staged` and `-p`
+  reverse-apply their own patch (`:1799`). The stash records what `diff` reports, and `diff` does
+  not report a change to a file marked `--assume-unchanged`. Observed, a tracked file `a` changed and
+  marked, `b` changed and staged, then one stash form each in a fresh repository:
+
+  | Form | `--assume-unchanged` | `--skip-worktree` |
+  |---|---|---|
+  | `git stash` | change lost | kept |
+  | `git stash push` | change lost | kept |
+  | `git stash push -u` | change lost | kept |
+  | `git stash push -k` | change lost | kept |
+  | `git stash push -- a b` | kept | kept |
+  | `git stash push -k -- a b` | change lost | kept |
+  | `git stash push --staged` | kept | kept |
+
+  `-p` was read, not run (it is interactive). The untracked case round 1 named (a staged deletion of
+  `f` and an untracked directory `f/` in its place) was not run; the source comment above states it.
+- **Switching with a hidden change.** In the same setup, `git switch other`, where `other` changes
+  `a`, refused with "Your local changes to the following files would be overwritten by checkout"
+  for both bits: a switch checks the file itself whatever the index says.
+- **`--autostash`.** `create_autostash_internal` (`sequencer.c:4658-4706`) runs `stash create` and
+  then a hard reset (`RESET_HEAD_HARD`). Observed once: a fast-forward `git merge --autostash other`
+  with `a` changed and marked `--assume-unchanged` kept the change. One case is not a rule, and
+  spec.md does not claim one.
+- **`git rm` during a merge (finding 7).** `builtin/rm.c:126-138` skips an unmerged entry's check
+  for local changes, except a populated submodule's. Observed: after a conflicting merge, with
+  `my resolution` written into the conflicted file and not staged, `git rm c` printed `rm 'c'` and
+  the file was gone.
+- **`git rebase --continue` (finding 8).** The to-do list is read from the repository when the
+  rebase continues, and an `exec` line in it runs a shell command (`sequencer.c:5034`, in
+  `pick_commits`; `do_exec`, `:3863`). Not run. `cherry-pick` and `revert` continue through the
+  same sequencer, which refuses any line other than a pick or a revert respectively when it is not
+  an interactive rebase (`read_populate_todo`, `sequencer.c:3035-3047`), so no `exec` line runs
+  there.
+- **`fetch --no-show-forced-updates` (round 1 P3).** `builtin/fetch.c:1047-1055`: with the forced-
+  update check off, `fast_forward` is set to 1 without computing ancestry, so a non-fast-forward
+  update into a local branch is taken as a fast-forward. Not run. The same holds when
+  `fetch.showForcedUpdates=false` is configured, which is configuration (spec.md, D19's reading).
+- **Message expansions and `set -a` (finding 3).** Observed: under `/bin/zsh` and `/bin/bash`, with
+  `GIT_CONFIG_COUNT` unset, `set -a; printf '%s\n' "${GIT_CONFIG_COUNT:=1}"` left
+  `GIT_CONFIG_COUNT=1` in the environment of the next command (`env` printed it in both). git then
+  reads `GIT_CONFIG_COUNT` and its keys as configuration (round 1 cites `builtin/push.c` for the
+  mirror push it causes; not run here).
+- **git's own maintenance (finding 12).** `commit`, `fetch` and `merge` start
+  `git maintenance run --auto` (`builtin/commit.c:1965`, `builtin/fetch.c:2859-2876`,
+  `builtin/merge.c:509`), unless `maintenance.auto` is false (`run-command.c:1949`), which no flag
+  on those commands overrides. `fetch --auto-maintenance` and `--auto-gc` set the same variable
+  that is already on by default (`builtin/fetch.c:2485`, `:2573-2576`). The worktree-pruning task
+  runs when at least one worktree is prunable (`builtin/gc.c:391`, `worktree_prune_condition`, a
+  default limit of 1), that is, its directory is missing and it is older than
+  `gc.worktreePruneExpire`; pruning it deletes the refs kept for that worktree. The gc task expires
+  reflog entries by their configured ages. Not run.
