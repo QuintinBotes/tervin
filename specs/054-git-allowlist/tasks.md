@@ -325,7 +325,8 @@ protects.
     `set -a; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror GIT_CONFIG_VALUE_0=true; git push origin`
     (round 6 finding 2), `GIT_PAGER=less git log`, `GIT_CONFIG_GLOBAL=/dev/null git commit -m x`,
     `HOME=/tmp/x git status`, `GIT_DIR=.git git status` (off FR-011's table since revision 4),
-    `declare -n r=GIT_PAGER; r=x; git log` ask; `GIT_PAGER=cat git log`, `env GIT_PAGER=cat git log`,
+    `declare -n r=GIT_PAGER; r=x; git log` and `env GIT_PAGER=cat git log` (D29: `env`'s operand is
+    an argument, as the equals test above says; round 5 P3 7) ask; `GIT_PAGER=cat git log`,
     `GIT_OPTIONAL_LOCKS=0 git status`, `GIT_AUTHOR_NAME='A B' git commit -m x`,
     `git commit -m 'set EDITOR'`, `git commit -m "fix GIT_DIR handling"` stay Low, and
     `echo $GIT_PAGER`, which runs no git, keeps today's level.
@@ -685,7 +686,10 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
     `set -o ERR_EXIT`, `set -e --`, `set -e foo`, `setopt globsubst; npm test`; and, from revision
     6's reading of D36, `readonly -i x`, `float x`, `autoload -U chpwd`, `functions -c f git`,
     `hash -p /tmp/x git`, `hash git=/tmp/x`, `enable -f /tmp/x.so x`, `disable cd`,
-    `zmodload zsh/stat`, `commands[git]=/tmp/x`, the test's comment naming the reading.
+    `zmodload zsh/stat`, `commands[git]=/tmp/x`, the test's comment naming the reading; and, from
+    round 5's P3 4, `readonly x=1`, `readonly x`, `readonly`, `echo on | read 'options[globsubst]'`,
+    `echo 'print f' | read 'functions[git]'`, `echo 'print a' | read 'aliases[git]'`,
+    `echo /bin/echo | read 'commands[git]'` and `read 'x[1]'`.
     `setopt globsubst; git status` asks with FR-035's reason and FR-009's. Each was Low at
     `9645c00` (research R20, R21).
   - `set_keeps_only_its_control_flow_options_low` (FR-035): `set`, `set -e`, `set -u`, `set -eu`,
@@ -693,8 +697,8 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
     `set -o nounset`, `set -o pipefail`, `set +o pipefail`, `set +o xtrace`, `set -e -o pipefail`,
     `set -e; npm test`, and the relief accepted after revision 6, `set -euo pipefail`,
     `set -ueo pipefail`, `set -eo pipefail`, `set -uo nounset`, `set -euo errexit` and
-    `set -euo pipefail; npm test`, stay Low; `unalias g`, `unset -f f`, `alias` and `hash` keep today's
-    level.
+    `set -euo pipefail; npm test`, stay Low; `unalias g`, `unset -f f`, `alias`, `hash`, `read x` and
+    `read -r line` keep today's level.
   - `every_state_builtin_is_a_builtin_of_zsh_or_bash`: every entry of `STATE_BUILTINS` is in T003's
     captured shell fixtures (plan.md Design 2).
   - `the_set_forms_kept_low_change_only_the_options_they_name`, in
@@ -759,21 +763,30 @@ asked. Each Low row is a P2 against D39 that revision 8 closes by specifying FR-
 T031 was added after revision 6 with D37; the earlier IDs are unchanged. It changes no verdict: it
 is the observation FR-036 bounds D34's reason by, and its results decide FR-027's wording (T017).
 
-- [ ] T031 [P] [REVIEW] An `export` in one command is absent from the next, observed per runtime
-  (spec.md FR-036, D37; research R22). Each test drives the runtime's real command path, exports
-  `TERVIN_D37_PROBE=1` in one command, prints the variable in the next, and asserts it is empty;
-  each records here the runtime's version, the shell it used and the configuration it ran under,
-  and a runtime is named in FR-027 as checked only under that record. Each returns early, saying
+- [ ] T031 [P] [REVIEW] State set by one command is absent from later ones, observed per runtime
+  (spec.md FR-036, D37; research R22; round 5 P3 5). Each test drives the runtime's real command
+  path within one runtime session. The first command exports `TERVIN_D37_PROBE=1`, turns on a shell
+  option (`setopt globsubst` under zsh, `shopt -s extglob` under bash, `set -o noglob` under `sh`;
+  the test reads which shell ran first and picks the line for it), defines an alias
+  `tervin_d37_alias` and a function `tervin_d37_fn`; at least two later commands in the same
+  session each print the variable, the option's state, and whether the alias and the function are
+  defined, and the test asserts all four absent in each. Where the runtime supports resuming a
+  session, the same is asserted across a resume. Each records here the runtime's version, the shell
+  it used and the configuration it ran under, and a runtime is named in FR-027 as checked only under
+  that record, and only for those four kinds of state across those commands. Each returns early, saying
   so, when its binary or credentials are absent (CLAUDE.md's testing standard):
   - Claude Code's Bash tool: T027's `a_variable_exported_in_one_bash_call_is_absent_from_the_next`
-    is this observation, gated by `TERVIN_LIVE_CLAUDE=1`; it is not written twice.
+    is this observation for the variable, gated by `TERVIN_LIVE_CLAUDE=1`; it gains the option, the
+    alias and the function here rather than being written twice.
   - `codex_exec_starts_each_command_in_a_fresh_shell` and
     `codex_app_server_starts_each_command_in_a_fresh_shell`, gated by `TERVIN_LIVE_CODEX=1`: both
     modes the adapter drives (`codex/runtime.rs`, `codex/app_server.rs`), since they need not share
     a shell model.
   - `acp_terminal_create_keeps_no_shell_between_commands`: a scripted ACP agent over a real pipe asks
-    for `/bin/sh -c 'export TERVIN_D37_PROBE=1'` and then `/bin/sh -c 'printf %s "$TERVIN_D37_PROBE"'`
-    through `terminal/create`, which `handle_terminal_create` spawns with no shell of its own. In
+    for `/bin/sh -c` with the first command above and then for the later ones through
+    `terminal/create`, which `handle_terminal_create` spawns with no shell of its own. It establishes
+    that separately spawned commands share no shell, and its record says it cannot establish that no
+    request supplies an `env` (issue #200). In
     the same file, `acp_terminal_create_applies_an_env_no_classified_line_shows` records today's
     behaviour for the owner's finding (FR-036): a request for `git status` with `env` naming
     `GIT_CONFIG_COUNT` is classified as `git status` while the process sees the variable. It
@@ -895,12 +908,15 @@ rather than seen failing first.
   owner before merge. If the 4 MiB lookup measures above 10 ms, FR-030's 100 ms time limit is
   revisited before merge; record whether a caller in the gate's path can start a second lookup
   while a first is blocked (plan.md Risks).
-- [ ] T028 Rounds 1 to 4's answers, one row each: for round 1's findings 1 to 13 and each P3
-  note, round 2's findings 1 to 12, round 3's findings 1 to 10 and round 4's findings 1 to 10, the
+- [ ] T028 Rounds 1 to 5's answers, one row each: for round 1's findings 1 to 13 and each P3
+  note, round 2's findings 1 to 12, round 3's findings 1 to 10, round 4's findings 1 to 10 and
+  round 5's findings 1 to 8, the
   requirement that answers it and the test row above that holds it, or "stated, not tested" with
-  where it is stated (review-gate.md "Round 1 findings and answers" to "Round 4 findings and
-  answers" are the source). Round 4's P3 9 is "stated, not tested": FR-012's list of the
-  configuration Low subcommands write, and FR-020's `branch -m` entry. For every git citation it names, the blob hash at the tag
+  where it is stated (review-gate.md "Round 1 findings and answers" to "Round 5 findings and
+  answers" are the source). Round 4's P3 9 and round 5's P3 6 are
+  "stated, not tested": FR-012's list of the configuration Low subcommands write, called the writes
+  found rather than complete, `worktree add`'s copy of `config.worktree` and a submodule `mv`'s
+  `.gitmodules` write among them, and FR-020's `branch -m` entry. For every git citation it names, the blob hash at the tag
   from T003's `provenance.txt` (round 3 P3 7). No code; it is checked before T020's brief is written
   (SC-009).
 

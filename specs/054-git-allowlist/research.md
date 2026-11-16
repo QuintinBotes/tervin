@@ -1055,6 +1055,7 @@ or `HOME`, and the line rated is `git push origin`. Read, not observed; it preda
 | `tervin ctl send-text` without `--submit` | fills; every control character, `\r` and `\n` among them, is refused (`ctl.rs` `send_text`, `fill`) | the person's Return |
 | AppleScript | no `do script` or `write text`; `run workflow` opens `steprunner`'s consent surface (`macos.rs` `scripting`) | consented to |
 | Tervin's MCP server | two tools, `tervin_recent_runs` and `tervin_verify_ledger`, both reads (`mcp_server.rs`) | writes nothing to a pane |
+| a `terminal.sendText` key binding (added after round 5, its note on R22) | sends the bytes its author wrote, `\r` included, when the person presses the chord; `parseSendText` refuses any byte the binding's label cannot show (`keymap.ts`; `App.tsx`; `submitToPane` in `TerminalPane.tsx`, whose comment names it beside `steprunner.ts` as the two writes that can submit) | the person's: the authored binding. A binding a same-user process wrote into the person's settings is D39's |
 | `tervin ctl send-text --submit` | see below | **not covered**; D39 after round 5 |
 | the PTY daemon's socket (added after round 5, finding 3) | a same-user process connects, exchanges protocol version 5, enumerates panes and sends an input frame; the server hands `Message::Input` to `registry.write` with neither Rules nor consent consulted, External control on or off (`terminal-core` `daemon/server.rs`, `daemon/protocol.rs`'s same-user authority) | **not covered**; D39 |
 | another tmux client on a control-mode pane (added after round 5, finding 3) | Tervin shares a `tmux -CC` pane with tmux's other clients (`SECURITY.md`), and any of them can `send-keys` into it | **not covered**; D39 |
@@ -1132,3 +1133,15 @@ which is why D39's honesty rests on the lines that name a route and not on what 
 only where the person runs screen inside the pane; it is not one of D39's routes and is listed as
 unsettled rather than added. The last row is what a line through one of the routes would carry;
 D12 makes the third ask in 054, and the first two are #166's.
+
+**Round 5's P3 4: `read` and `readonly` (spec.md FR-035).** Under `zsh -f -c`, `echo on | read
+"options[globsubst]"; [[ -o globsubst ]]` was true, and `readonly ZZ=1; typeset -p ZZ` printed
+`typeset -r ZZ=1`; round 5 observed the `functions`, `aliases` and `commands` forms of `read` too.
+The scratch binary above rated `echo on | read 'options[globsubst]'`, the three other forms,
+`read x`, `read -r line`, `readonly TERVIN_REVIEW_PROBE=x`, `readonly x` and `readonly -i x` Low.
+Found while checking, and not assigned: zsh's `printf -v 'options[globsubst]' on` and `print -v
+'options[globsubst]' on` each set the option, and `getopts a 'functions[zz]'` defined a function
+`zz` whose body is the option letter; the scratch binary rated `printf -v x y`, both `-v` forms and
+`getopts a 'functions[git]'` Low. They are the same shape as `read` into a special parameter and are
+listed as unsettled (review-gate.md) rather than added, because FR-035's list is the coordinating
+session's.
