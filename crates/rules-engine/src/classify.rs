@@ -2545,6 +2545,274 @@ fn piped_remote_execution(pipeline: &[&Segment]) -> Option<Finding> {
     }
 }
 
+/// What a requester asks for when it is not a command line (spec 003 FR-012).
+///
+/// Rated from its kind by [`classify_subject`], never by [`classify`] over a rendering of
+/// it: `fileAccess {"access":"write",…}` read as a shell line is a program called
+/// `fileAccess` that no rule knows, which is Low, and Low is defined as read-only.
+/// Provider-neutral, so this crate still knows no runtime: `kind` is the requester's own
+/// name for what it asks, carried verbatim into the reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subject<'a> {
+    /// A file. `access` as sent; only exactly `read` reads, and anything else, absence
+    /// included, is rated as a write.
+    File {
+        kind: &'a str,
+        access: Option<&'a str>,
+        path: Option<&'a str>,
+    },
+    Network {
+        kind: &'a str,
+        host: Option<&'a str>,
+    },
+    /// Control of the screen, keyboard and pointer.
+    ScreenControl { kind: &'a str },
+    /// Anything whose payload Tervin does not read, an unknown kind included.
+    Opaque { kind: &'a str },
+}
+
+/// Rate a [`Subject`] from its kind. Pure: it reads its two arguments and nothing else.
+///
+/// A path is placed by the same lexical fold [`crate::blast`] uses for a command's paths,
+/// with its limit: by name, symlinks not followed, and a path that cannot be placed counts
+/// as outside the project.
+pub fn classify_subject(subject: &Subject<'_>, ground: &crate::blast::Ground) -> RiskAssessment {
+    use crate::blast::{fold, place, Reach};
+    let rated = |level, categories: Vec<RiskCategory>, reason: String| RiskAssessment {
+        level,
+        categories,
+        reasons: vec![reason],
+        ..RiskAssessment::benign()
+    };
+    match *subject {
+        Subject::File { kind, access, path } => {
+            let lower = path.map(str::to_ascii_lowercase);
+            // Read against the path, case-insensitively, as `credentials.access` reads a
+            // command line: leaving it out would lower a `.env` read from High to Low.
+            if let Some(lower) = &lower {
+                if CREDENTIAL_MARKERS.iter().any(|m| lower.contains(m)) {
+                    let mut kept = rated(
+                        RiskLevel::High,
+                        vec![RiskCategory::Credentials],
+                        format!(
+                            "`{kind}` asks for `{}`: touches a path that normally holds \
+                             credentials or key material.",
+                            path.unwrap_or_default()
+                        ),
+                    );
+                    kept.matched_rule = Some("credentials.access".to_string());
+                    return kept;
+                }
+            }
+            let reach = path.map(|p| place(&fold(&ground.cwd, ground.home.as_deref(), p), ground));
+            let inside = matches!(reach, Some(Reach::InsideWorktree | Reach::InsideProject));
+            let reads = access == Some("read");
+            let level = match (reads, inside) {
+                (true, true) => RiskLevel::Low,
+                (true, false) | (false, true) => RiskLevel::Moderate,
+                (false, false) => RiskLevel::High,
+            };
+            let asked = match access {
+                Some(word) => format!("`{word}`"),
+                None => "names no access, so is rated as a write,".to_string(),
+            };
+            let at = match (path, reach) {
+                (Some(path), Some(reach)) => format!("of `{path}`, {}", reach.label()),
+                _ => "and names no path".to_string(),
+            };
+            rated(level, Vec::new(), format!("`{kind}` {asked} {at}."))
+        }
+        Subject::Network { kind, host } => rated(
+            RiskLevel::Moderate,
+            vec![RiskCategory::Network],
+            match host {
+                Some(host) => format!("`{kind}` asks to reach `{host}`."),
+                None => format!("`{kind}` asks to reach the network and names no host."),
+            },
+        ),
+        Subject::ScreenControl { kind } => rated(
+            RiskLevel::High,
+            Vec::new(),
+            format!(
+                "`{kind}` asks to control the screen; Tervin cannot inspect what is done with it."
+            ),
+        ),
+        Subject::Opaque { kind } => rated(
+            RiskLevel::High,
+            Vec::new(),
+            format!(
+                "`{kind}` is a request Tervin does not read, so it cannot inspect what it does."
+            ),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod subject_tests {
+    use super::*;
+    use crate::blast::Ground;
+
+    /// A Thread in its own worktree inside a project, as the arbiter's ground reads it.
+    fn ground() -> Ground {
+        Ground {
+            cwd: "/p/.worktrees/t1".into(),
+            worktree_root: Some("/p/.worktrees/t1".into()),
+            project_root: Some("/p".into()),
+            home: Some("/Users/dev".into()),
+        }
+    }
+
+    fn file<'a>(access: Option<&'a str>, path: Option<&'a str>) -> RiskAssessment {
+        classify_subject(
+            &Subject::File {
+                kind: "fileAccess",
+                access,
+                path,
+            },
+            &ground(),
+        )
+    }
+
+    #[test]
+    fn a_file_read_inside_the_project_is_low_and_its_reason_names_the_kind() {
+        for path in ["src/lib.rs", "/p/README.md"] {
+            let rated = file(Some("read"), Some(path));
+            assert_eq!(rated.level, RiskLevel::Low, "{path}: {rated:?}");
+            let reason = rated.reasons.join(" ");
+            assert!(reason.contains("`fileAccess`"), "{reason}");
+            assert!(reason.contains("read") && reason.contains(path), "{reason}");
+        }
+        let rated = file(Some("read"), Some("src/lib.rs"));
+        assert!(rated.reasons.join(" ").contains("in this worktree"));
+    }
+
+    #[test]
+    fn a_file_read_outside_the_project_or_on_unknown_ground_is_moderate() {
+        for path in [Some("/etc/hosts"), Some("/Users/dev/notes.txt"), None] {
+            assert_eq!(
+                file(Some("read"), path).level,
+                RiskLevel::Moderate,
+                "{path:?}"
+            );
+        }
+        let nowhere = Ground {
+            cwd: "/p".into(),
+            ..Ground::default()
+        };
+        let rated = classify_subject(
+            &Subject::File {
+                kind: "fileAccess",
+                access: Some("read"),
+                path: Some("src/lib.rs"),
+            },
+            &nowhere,
+        );
+        assert_eq!(rated.level, RiskLevel::Moderate, "{rated:?}");
+    }
+
+    #[test]
+    fn a_file_write_inside_the_project_is_moderate_and_outside_it_is_high() {
+        let inside = file(Some("write"), Some("src/lib.rs"));
+        assert_eq!(inside.level, RiskLevel::Moderate, "{inside:?}");
+        assert!(inside.reasons.join(" ").contains("write"), "{inside:?}");
+        for path in [Some("/etc/hosts"), Some("/Users/dev/.zshrc"), None] {
+            assert_eq!(file(Some("write"), path).level, RiskLevel::High, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn an_access_that_is_not_exactly_read_is_rated_as_a_write() {
+        for access in [Some("Read"), Some("control"), Some(" read"), None] {
+            let rated = file(access, Some("src/lib.rs"));
+            assert_eq!(rated.level, RiskLevel::Moderate, "{access:?}");
+            // The access is quoted as it was sent, so a reader sees what was asked.
+            let reason = rated.reasons.join(" ");
+            match access {
+                Some(word) => assert!(reason.contains(&format!("`{word}`")), "{reason}"),
+                None => assert!(reason.contains("names no access"), "{reason}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_path_that_holds_credentials_is_high_whatever_the_access() {
+        // Case-insensitive, as the command reading's search is (review round 2).
+        for path in [
+            ".env",
+            "config/.ENV",
+            "/Users/dev/.ssh/id_ed25519",
+            "deploy/Secrets.yaml",
+        ] {
+            for access in [Some("read"), Some("write"), None] {
+                let rated = file(access, Some(path));
+                assert_eq!(rated.level, RiskLevel::High, "{path} {access:?}");
+                assert!(rated.categories.contains(&RiskCategory::Credentials));
+                assert_eq!(rated.matched_rule.as_deref(), Some("credentials.access"));
+                assert!(rated.reasons.join(" ").contains("`fileAccess`"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_dot_dot_path_that_leaves_the_project_is_outside_it() {
+        assert_eq!(
+            file(Some("read"), Some("../../../elsewhere/x")).level,
+            RiskLevel::Moderate
+        );
+        assert_eq!(
+            file(Some("write"), Some("../../../elsewhere/x")).level,
+            RiskLevel::High
+        );
+        // And one that folds back inside stays inside.
+        assert_eq!(
+            file(Some("read"), Some("src/../Cargo.toml")).level,
+            RiskLevel::Low
+        );
+    }
+
+    #[test]
+    fn a_network_request_is_moderate_and_names_its_host() {
+        let rated = classify_subject(
+            &Subject::Network {
+                kind: "network",
+                host: Some("example.com"),
+            },
+            &ground(),
+        );
+        assert_eq!(rated.level, RiskLevel::Moderate);
+        assert!(rated.categories.contains(&RiskCategory::Network));
+        let reason = rated.reasons.join(" ");
+        assert!(
+            reason.contains("`network`") && reason.contains("example.com"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn a_screen_takeover_is_high() {
+        let rated = classify_subject(
+            &Subject::ScreenControl {
+                kind: "computerUseTakeover",
+            },
+            &ground(),
+        );
+        assert_eq!(rated.level, RiskLevel::High);
+        assert!(rated.reasons.join(" ").contains("`computerUseTakeover`"));
+    }
+
+    #[test]
+    fn an_opaque_kind_is_high_and_its_reason_keeps_its_own_name() {
+        for kind in ["unixSocket", "process", "tool", "somethingNew"] {
+            let rated = classify_subject(&Subject::Opaque { kind }, &ground());
+            assert_eq!(rated.level, RiskLevel::High, "{kind}");
+            assert!(
+                rated.reasons.join(" ").contains(&format!("`{kind}`")),
+                "{kind}"
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
