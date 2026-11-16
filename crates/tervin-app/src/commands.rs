@@ -12050,7 +12050,7 @@ mod tests {
         // ran with every argument twice. The spec and profile come from Add's own
         // construction, and the launch copies the profile as `thread_start` does; the
         // argv is the one a real ACP agent over pipes records for itself.
-        use agent_runtime::{AgentRuntime, LaunchConfig, RuntimeRegistry};
+        use agent_runtime::{LaunchConfig, RuntimeRegistry};
         use std::time::Duration;
 
         let python = "/usr/bin/python3";
