@@ -3719,6 +3719,71 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_line_splits_into_the_words_the_shells_give() {
+        // T007, plan.md Design 1: for a plain line `shell_words` and the shells cannot
+        // disagree on the words, since nothing that splits, expands or escapes is left in
+        // it. Every segment of every plain corpus line becomes `printf`'s arguments, one
+        // script per shell, so nothing the corpus names runs; a segment with a redirection
+        // is left out, because the shell would perform it. A unit test rather than one in
+        // tests/, because `plain_line` is the crate's own.
+        let mut segments: Vec<String> = Vec::new();
+        for line in corpus() {
+            if git::plain_line(&line, false).is_err() {
+                continue;
+            }
+            for seg in split_line(&line) {
+                if !seg.raw.contains(['<', '>']) && !seg.raw.contains('\n') {
+                    segments.push(seg.raw);
+                }
+            }
+        }
+        segments.sort();
+        segments.dedup();
+        assert!(
+            segments.len() > 500,
+            "only {} plain segments",
+            segments.len()
+        );
+        let script: String = segments
+            .iter()
+            .map(|s| format!("printf '<%s>' {s}; printf '\\n'\n"))
+            .collect();
+        let expected: Vec<String> = segments
+            .iter()
+            .map(|s| {
+                shell_words::split(s)
+                    .expect("a plain segment splits")
+                    .iter()
+                    .map(|w| format!("<{w}>"))
+                    .collect()
+            })
+            .collect();
+        for (shell, flags) in [("/bin/bash", &["-c"][..]), ("/bin/zsh", &["-f", "-c"][..])] {
+            if !std::path::Path::new(shell).exists() {
+                eprintln!("skipped {shell}: not installed");
+                continue;
+            }
+            let out = std::process::Command::new(shell)
+                .args(flags)
+                .arg(&script)
+                .current_dir(std::env::temp_dir())
+                .stdin(std::process::Stdio::null())
+                .output()
+                .expect("the shell runs");
+            let given = String::from_utf8_lossy(&out.stdout);
+            let given: Vec<&str> = given.lines().collect();
+            assert_eq!(
+                given.len(),
+                expected.len(),
+                "{shell} printed another number of lines"
+            );
+            for ((seg, want), got) in segments.iter().zip(&expected).zip(given) {
+                assert_eq!(*want, got, "{shell} split `{seg}` otherwise");
+            }
+        }
+    }
+
+    #[test]
     fn claude_code_s_commit_message_forms_are_read_as_a_message() {
         for line in [s1(S1_BODY), s2(S2_BODY)] {
             assert!(matches!(message_bodies(&line), Cow::Owned(_)), "{line}");
