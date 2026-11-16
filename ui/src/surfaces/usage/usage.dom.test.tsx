@@ -23,7 +23,7 @@ beforeEach(() => {
       return command === "ledger_recent" ? ledger() : Promise.reject(new Error(`unstubbed command: ${command}`));
     },
   };
-  useWorkspace.setState({ threads: {}, costPoints: {} });
+  useWorkspace.setState({ threads: {} });
 });
 afterEach(() => {
   cleanup();
@@ -49,10 +49,7 @@ function reporting(id: string, snapshot: Record<string, unknown>): ThreadView {
 
 describe("Usage", () => {
   it("draws_this_windows_agents_and_the_ledgers_gate_results_from_one_read", async () => {
-    useWorkspace.setState({
-      threads: { a: reporting("a", { input_tokens: 1200, total_cost_usd: 0.25 }) },
-      costPoints: { a: [{ delta: 1200, at: Date.parse("2026-11-16T10:00:00Z") }] },
-    });
+    useWorkspace.setState({ threads: { a: reporting("a", { input_tokens: 1200, total_cost_usd: 0.25 }) } });
     render(<UsageSurface />);
     const agents = within(screen.getByTestId("usage-agents"));
     expect(agents.getByText("Fix a")).toBeTruthy();
@@ -103,10 +100,7 @@ describe("Usage", () => {
   });
 
   it("draws_no_progress_bar_no_meter_no_percentage_and_no_rate", async () => {
-    useWorkspace.setState({
-      threads: { a: reporting("a", { input_tokens: 9, total_cost_usd: 1 }) },
-      costPoints: { a: [{ delta: 9, at: 0 }] },
-    });
+    useWorkspace.setState({ threads: { a: reporting("a", { input_tokens: 9, total_cost_usd: 1 }) } });
     const { container } = render(<UsageSurface />);
     await waitFor(() => expect(screen.getByTestId("usage-gates").textContent).toContain("of 3"));
     expect(container.querySelector('[role="progressbar"], progress, meter, [aria-valuenow]')).toBeNull();

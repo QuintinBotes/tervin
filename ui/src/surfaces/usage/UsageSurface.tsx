@@ -23,6 +23,7 @@ function Section({ title, testId, children }: { title: string; testId: string; c
 const SENTENCE = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
 const TH = "py-1.5 pr-4 text-left text-xs font-medium whitespace-nowrap text-muted-foreground";
 const TD = "py-1.5 pr-4 align-top";
+const NOTE = "text-xs text-muted-foreground";
 
 export function UsageSurface() {
   const usage = useUsage();
@@ -48,7 +49,7 @@ export function UsageSurface() {
                 <table aria-label={t("usage.agents")} className="w-full border-collapse text-sm">
                   <thead>
                     <tr>
-                      {(["agent", "tokens", "turns", "lastTurn", "cost"] as const).map((column) => (
+                      {(["agent", "reports", "tokens", "cost"] as const).map((column) => (
                         <th key={column} scope="col" className={TH}>{t(`usage.column.${column}`)}</th>
                       ))}
                     </tr>
@@ -58,12 +59,20 @@ export function UsageSurface() {
                       <tr key={row.id} data-testid="usage-agent" className="border-t">
                         <td className={TD}>
                           <div>{row.title}</div>
-                          <div className="text-xs text-muted-foreground">{row.runtime}</div>
+                          <div className={NOTE}>{row.runtime}</div>
                         </td>
-                        <td className={`${TD} tabular-nums`} title={row.breakdown ?? undefined}>{row.tokens}</td>
-                        <td className={`${TD} text-xs`}>{row.turns}</td>
-                        <td className={`${TD} text-xs tabular-nums`}>{row.lastTurn ?? ""}</td>
-                        <td className={`${TD} tabular-nums`}>{row.cost}</td>
+                        <td className={`${TD} tabular-nums`}>
+                          <div>{row.reports}</div>
+                          <div className={NOTE}>{row.newest}</div>
+                        </td>
+                        <td className={`${TD} tabular-nums`} title={row.breakdown ?? undefined}>
+                          <div>{row.tokens}</div>
+                          {row.tokensAt && <div className={NOTE}>{row.tokensAt}</div>}
+                        </td>
+                        <td className={`${TD} tabular-nums`}>
+                          <div>{row.cost}</div>
+                          {row.costAt && <div className={NOTE}>{row.costAt}</div>}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

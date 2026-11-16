@@ -87,11 +87,10 @@ Read from `specs/048-redesign-shadcn/design/PROMPT.md` (the brief), `spec.md` de
 
 | Figure | Source | Drawn as | When absent |
 |---|---|---|---|
-| A row per agent in this window | `threads` in the store, each with a `cost.updated` among its loaded events (`railCost`) or with `costPoints` | title and runtime name | a Thread that reported nothing is not a row; with no row at all, an `Empty`: "No agent in this window has reported tokens or a cost" with the chord that starts a Thread |
-| Tokens reported | the newest snapshot's four token fields, summed (`railCost.tokens`, the rule on `CostSnapshot`), the breakdown in the cell's title | exact count | "no tokens reported" (a runtime that priced the work without counting tokens) |
-| Tokens per turn | `costPoints[threadId]`: each `cost.updated`'s added tokens, clamped at zero, with the runtime's own time (`withCostPoint`) | the last turn's count and the time the runtime gave it; the number of turns seen | "no turn seen in this window" for a Thread read back from disk; the count says "the last 60" when it is at `COST_SERIES_POINTS` |
-| Cost | `railCost.usd`, only what the runtime priced | `$x.xx` | "no cost reported", never `$0.00` |
-| Cost in this window | the sum of the rows' `usd` | the palette's sentence: "$X reported by N of M agents in this window" and how many priced nothing | "No agent in this window has reported a cost." |
+| A row per agent in this window | `threads` in the store, each with a `cost.updated` among its events | title and runtime name | a Thread that reported nothing is not a row; with no row at all, an `Empty`: "No agent in this window has reported tokens or a cost" with the chord that starts a Thread |
+| Reports | every `cost.updated` among the Thread's events, money-only ones included (round 4) | "N reports", and the newest one's own time | |
+| Tokens | the newest report that carried a token field, its four fields summed (`railCost` on that one report, the rule on `CostSnapshot`), the breakdown in the cell's title | exact count, and that report's own time | "no tokens reported" (a runtime that priced the work without counting tokens) |
+| Cost | the newest report that carried `total_cost_usd`, only what the runtime priced | `$x.xx`, and that report's own time | "no cost reported", never `$0.00` || Cost in this window | the sum of the rows' `usd` | the palette's sentence: "$X reported by N of M agents in this window" and how many priced nothing | "No agent in this window has reported a cost." |
 | Gate results | `ledger_recent(200)`, the `gate` column, one row per `LedgerGate` in `GATE_LABEL`'s words | "N of M", M being the runs read | each of the five is drawn at zero too, because the set is the vocabulary and not the data; an empty ledger is an `Empty` with the chord that opens a shell; a failed read is an `Empty` with a control that reads again and the host's words |
 | Which runs | the count of rows returned against the 200 asked for | "All M runs in this machine's ledger", or "The newest 200 runs in this machine's ledger" when the page is full | |
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LedgerGate, SealedRun, TervinEvent } from "../../lib/api";
-import { COST_SERIES_POINTS, type CostPoint, type ThreadView } from "../../lib/store";
+import type { ThreadView } from "../../lib/store";
 import { agentRows, costSentence, gateResults, NOT_DRAWN, LEDGER_PAGE } from "./useUsage";
 
 function costEvent(snapshot: Record<string, unknown>, ts = "2026-11-16T10:00:00Z"): TervinEvent {
@@ -37,71 +37,108 @@ function run(gate: LedgerGate): SealedRun {
   return { gate } as SealedRun;
 }
 
+/** A report's time as a row writes it, in the zone the test runs in. */
+function at(ts: string): string {
+  return `at ${new Date(Date.parse(ts)).toLocaleTimeString()}`;
+}
+
 describe("this window's agents", () => {
   it("an_agent_that_reported_tokens_is_one_row_with_its_newest_report_as_reported", () => {
-    const at = Date.parse("2026-11-16T10:02:11Z");
-    const rows = agentRows(
-      [thread("t1", [costEvent({ input_tokens: 10_000, output_tokens: 2_345 })])],
-      { t1: [{ delta: 8_443, at: at - 60_000 }, { delta: 3_902, at }] },
-    );
+    const rows = agentRows([
+      thread("t1", [
+        costEvent({ input_tokens: 8_000 }, "2026-11-16T10:01:11Z"),
+        costEvent({ input_tokens: 10_000, output_tokens: 2_345 }, "2026-11-16T10:02:11Z"),
+      ]),
+    ]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       title: "Thread t1",
       runtime: "Claude Code",
+      reports: "2 reports",
+      newest: `the newest ${at("2026-11-16T10:02:11Z")}`,
       tokens: "12,345",
-      turns: "2 reports seen in this window",
-      lastTurn: `at ${new Date(at).toLocaleTimeString()}`,
+      tokensAt: at("2026-11-16T10:02:11Z"),
     });
     // The composition goes where a reader can ask for it, so the total is not taken on trust.
     expect(rows[0]!.breakdown).toBe("10,000 input\n2,345 output");
   });
 
-  it("no_turn_figure_is_derived_from_two_reports", () => {
+  it("a_report_with_money_and_no_tokens_is_counted_and_says_no_tokens_reported", () => {
+    // Review round 4 of 011: one report of `{total_cost_usd: 0.4}` drew "$0.40" beside "no
+    // report seen in this window", because the count was the token series' and that series
+    // skips a report with no token field.
+    const rows = agentRows([thread("t1", [costEvent({ total_cost_usd: 0.4 })])]);
+    expect(rows[0]).toMatchObject({
+      reports: "1 report",
+      tokens: "no tokens reported",
+      tokensAt: null,
+      cost: "$0.40",
+      usd: 0.4,
+    });
+    expect(JSON.stringify(rows)).not.toMatch(/no report/);
+  });
+
+  it("tokens_are_the_newest_report_that_carried_them_at_that_reports_own_time", () => {
+    // A money-only report after a token report is the newest report and carries no tokens,
+    // so the token figure is the earlier report's and says when that was.
+    const rows = agentRows([
+      thread("t1", [
+        costEvent({ input_tokens: 100 }, "2026-11-16T10:00:00Z"),
+        costEvent({ total_cost_usd: 0.4 }, "2026-11-16T10:05:00Z"),
+      ]),
+    ]);
+    expect(rows[0]).toMatchObject({
+      reports: "2 reports",
+      newest: `the newest ${at("2026-11-16T10:05:00Z")}`,
+      tokens: "100",
+      tokensAt: at("2026-11-16T10:00:00Z"),
+      cost: "$0.40",
+      costAt: at("2026-11-16T10:05:00Z"),
+    });
+  });
+
+  it("cost_is_the_newest_report_that_carried_money_at_that_reports_own_time", () => {
+    const rows = agentRows([
+      thread("t1", [
+        costEvent({ total_cost_usd: 0.4 }, "2026-11-16T10:00:00Z"),
+        costEvent({ output_tokens: 50 }, "2026-11-16T10:05:00Z"),
+      ]),
+    ]);
+    expect(rows[0]).toMatchObject({ cost: "$0.40", costAt: at("2026-11-16T10:00:00Z"), tokens: "50", usd: 0.4 });
+  });
+
+  it("no_figure_is_derived_from_two_reports", () => {
     // Review round 3 of 011: a runtime reporting one turn at a time (Codex exec) sends 100
-    // then 80; a difference of the two would show 0 where the runtime reported 80. Nothing
-    // derived from two reports may appear in a row.
-    const rows = agentRows(
-      [thread("t1", [costEvent({ input_tokens: 80 })])],
-      { t1: [{ delta: 100, at: 1 }, { delta: 0, at: 2 }] },
-    );
+    // then 80; a difference of the two would show 0 where the runtime reported 80, and a sum
+    // would show 180 where it reported neither.
+    const rows = agentRows([thread("t1", [costEvent({ input_tokens: 100 }), costEvent({ input_tokens: 80 })])]);
     expect(rows[0]!.tokens).toBe("80");
-    expect(JSON.stringify(rows[0])).not.toMatch(/"(lastTurn|turns)":"[^"]*\b(0|100) tokens?/);
+    expect(JSON.stringify(rows[0])).not.toMatch(/"(0|100|180)"/);
   });
 
   it("an_agent_that_reported_nothing_is_not_a_row_and_not_a_zero", () => {
     // A Claude Code hook reports no usage at all. A row of zeroes would be a measurement
     // nobody took.
-    expect(agentRows([thread("t1", [])], {})).toEqual([]);
+    expect(agentRows([thread("t1", [])])).toEqual([]);
   });
 
   it("a_runtime_that_priced_nothing_says_no_cost_reported_and_never_zero_dollars", () => {
-    const rows = agentRows([thread("t1", [costEvent({ input_tokens: 5 })])], { t1: [{ delta: 5, at: NaN }] });
-    expect(rows[0]!.cost).toBe("no cost reported");
-    expect(rows[0]!.usd).toBeNull();
+    const rows = agentRows([thread("t1", [costEvent({ input_tokens: 5 })])]);
+    expect(rows[0]).toMatchObject({ cost: "no cost reported", costAt: null, usd: null });
     expect(JSON.stringify(rows)).not.toContain("$0");
   });
 
-  it("money_without_tokens_says_no_tokens_reported", () => {
-    const rows = agentRows([thread("t1", [costEvent({ total_cost_usd: 0.4 })])], {});
-    expect(rows[0]).toMatchObject({ tokens: "no tokens reported", cost: "$0.40", usd: 0.4 });
+  it("a_thread_read_back_from_disk_is_counted_from_the_events_its_timeline_loaded", () => {
+    const rows = agentRows([thread("t1", [costEvent({ output_tokens: 7 })], { storedOnly: true })]);
+    expect(rows[0]).toMatchObject({ tokens: "7", reports: "1 report" });
   });
 
-  it("a_turn_count_at_the_kept_bound_says_it_is_the_last_sixty_and_not_every_turn", () => {
-    const points: CostPoint[] = Array.from({ length: COST_SERIES_POINTS }, (_, i) => ({ delta: i, at: i }));
-    const rows = agentRows([thread("t1", [costEvent({ output_tokens: 1 })])], { t1: points });
-    expect(rows[0]!.turns).toBe(`the last ${COST_SERIES_POINTS} reports this window saw; older ones are not kept`);
-  });
-
-  it("a_thread_read_back_from_disk_has_no_turn_seen_in_this_window", () => {
-    // Its events arrive when its timeline is opened, and `costPoints` is filled only by
-    // turns arriving live, so the window holds a total and no turn.
-    const rows = agentRows([thread("t1", [costEvent({ output_tokens: 7 })], { storedOnly: true })], {});
-    expect(rows[0]).toMatchObject({ tokens: "7", turns: "no report seen in this window", lastTurn: null });
-  });
-
-  it("the_newest_report_is_its_time_alone_and_never_a_rate", () => {
-    const rows = agentRows([thread("t1", [costEvent({ output_tokens: 1 })])], { t1: [{ delta: 1, at: NaN }] });
-    expect(rows[0]!.lastTurn).toBe("at a time that did not parse");
+  it("a_report_time_that_does_not_parse_says_so_and_nothing_is_a_rate", () => {
+    const rows = agentRows([thread("t1", [costEvent({ output_tokens: 1 }, "yesterday")])]);
+    expect(rows[0]).toMatchObject({
+      newest: "the newest at a time that did not parse",
+      tokensAt: "at a time that did not parse",
+    });
     expect(JSON.stringify(rows)).not.toMatch(/\/s|per second|per minute|per hour|tok\/s/);
   });
 });
@@ -112,13 +149,13 @@ describe("the cost sentence", () => {
     const tokens = thread("b", [costEvent({ output_tokens: 3 })]);
     const pricedToo = thread("c", [costEvent({ total_cost_usd: 0.3 })]);
 
-    expect(costSentence(agentRows([tokens], {}))).toBe(
+    expect(costSentence(agentRows([tokens]))).toBe(
       "No agent in this window has reported a cost. Most runtimes report tokens and no price.",
     );
-    expect(costSentence(agentRows([priced, tokens], {}))).toBe(
+    expect(costSentence(agentRows([priced, tokens]))).toBe(
       "$1.20 reported by 1 of 2 agents in this window. The rest reported tokens and no price.",
     );
-    expect(costSentence(agentRows([priced, pricedToo], {}))).toBe(
+    expect(costSentence(agentRows([priced, pricedToo]))).toBe(
       "$1.50 reported by all 2 agents in this window.",
     );
   });
