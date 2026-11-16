@@ -41,10 +41,12 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Key } from "webdriverio";
 import { DEFAULT_BINDINGS, parseChord } from "../../ui/src/lib/keymap";
 import { ARRANGE_PRESETS, type ArrangePreset } from "../../ui/src/lib/panes";
-import { waitForWorkspace } from "./ipc";
+import { profileIdFor } from "./agents";
+import { ipc, waitForWorkspace } from "./ipc";
 import {
   blockOutput,
   openScratchPane,
@@ -54,6 +56,23 @@ import {
   waitForBlock,
 } from "./pane";
 import { clearNoticeRail, settle } from "./visual";
+
+/** The ACP fixture agent, which answers a prompt in words unless it starts with `run `. */
+const ACP_AGENT = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "acp-agent.py");
+
+/** A `python3` that runs the fixture's imports, or null: `permission-gate.e2e.ts`'s rule. */
+function usablePython(): string | null {
+  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  for (const candidate of ["/usr/bin/python3", ...dirs.map((d) => path.join(d, "python3"))]) {
+    try {
+      execFileSync(candidate, ["-c", "import json, shlex, sys"], { stdio: "ignore" });
+      return candidate;
+    } catch {
+      // Absent, or the macOS stub with nothing behind it.
+    }
+  }
+  return null;
+}
 
 /** Unique per run, so a Block this spec waits for cannot be one an earlier run left. */
 const RUN = Date.now().toString(36);
@@ -296,17 +315,81 @@ interface Box {
   left: number;
   top: number;
   width: number;
+  height: number;
 }
 
 async function boxes(ids: string[]): Promise<Record<string, Box>> {
   return await browser.execute((wanted: string[]) => {
-    const out: Record<string, { left: number; top: number; width: number }> = {};
+    const out: Record<string, { left: number; top: number; width: number; height: number }> = {};
     for (const id of wanted) {
       const r = document.querySelector(`[data-pane="${id}"]`)?.getBoundingClientRect();
-      if (r) out[id] = { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width) };
+      if (r && r.width > 0) {
+        out[id] = {
+          left: Math.round(r.left),
+          top: Math.round(r.top),
+          width: Math.round(r.width),
+          height: Math.round(r.height),
+        };
+      }
     }
     return out;
   }, ids);
+}
+
+/**
+ * Carry a pane by its header to a point and let go, answering which zone was drawn there.
+ *
+ * Pointer events built in the page, as `resize.e2e.ts` builds them for the divider and as
+ * `press` builds a chord, because the WebDriver plugin's pointer actions are `mousedown`,
+ * `mousemove` and `mouseup` dispatched at `elementFromPoint` (`executor.rs:1390-1430`) and no
+ * `PointerEvent` at all, so they cannot start a pointer-event gesture; the scenario below
+ * shows that. The press goes to the header's empty stretch, its flex spacer, where a hand
+ * picking the pane up would put it; the moves and the release go to whatever is under the
+ * point, as a real pointer's would, and bubble to `window`, where the gesture listens.
+ */
+async function carry(paneId: string, x: number, y: number): Promise<string> {
+  return await browser.execute(
+    (id: string, toX: number, toY: number) => {
+      const spacer = document.querySelector(`[data-pane="${id}"] [data-testid="pane-head"] > .flex-1`);
+      if (!spacer) throw new Error(`pane ${id}'s header has no empty stretch to press`);
+      const from = spacer.getBoundingClientRect();
+      const fire = (type: string, target: EventTarget, cx: number, cy: number) =>
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            clientX: cx,
+            clientY: cy,
+            pointerId: 1,
+            pointerType: "mouse",
+            isPrimary: true,
+            button: 0,
+            buttons: type === "pointerup" ? 0 : 1,
+          }),
+        );
+      const at = (cx: number, cy: number) => document.elementFromPoint(cx, cy) ?? window;
+      const startX = from.left + from.width / 2;
+      const startY = from.top + from.height / 2;
+      fire("pointerdown", spacer, startX, startY);
+      // Two moves: the first crosses the threshold, the second is where the drop is aimed.
+      fire("pointermove", at(startX + 20, startY + 20), startX + 20, startY + 20);
+      fire("pointermove", at(toX, toY), toX, toY);
+      const zone = document.querySelector<HTMLElement>('[data-testid="pane-drop-zone"]');
+      const drawn = zone && !zone.hidden ? (zone.dataset.zone ?? "?") : "none";
+      fire("pointerup", at(toX, toY), toX, toY);
+      return drawn;
+    },
+    paneId,
+    x,
+    y,
+  );
+}
+
+/** A point inside one of a pane's five zones, a tenth of the way in from that edge. */
+function zonePoint(box: Box, edge: "left" | "right" | "top" | "bottom" | "centre") {
+  const x = { left: 0.1, right: 0.9, top: 0.5, bottom: 0.5, centre: 0.5 }[edge];
+  const y = { left: 0.5, right: 0.5, top: 0.1, bottom: 0.9, centre: 0.5 }[edge];
+  return { x: box.left + box.width * x, y: box.top + box.height * y };
 }
 
 /** How many different positions, two pixels counting as one: a divider is not a column. */
@@ -602,5 +685,187 @@ describe("Pane layouts in the real window (spec 051)", () => {
       `a pane no longer holds its own 50th line: ` +
         lost.map(({ said, i }) => `pane ${i} says "${said}"`).join(", "),
     );
+  });
+
+  it("a_pane_carried_by_its_header_onto_each_edge_and_onto_a_tab_keeps_every_shell", async () => {
+    const a = await openScratchPane();
+    opened.push(a);
+    const b = await openBy(() => pressHandled("pane.split.right"), "⌘D");
+    opened.push(b);
+    for (const id of [a, b]) await waitForShell(id);
+    const pids = [await shellPid(a, "t028-a"), await shellPid(b, "t028-b")];
+
+    // WebDriver's own pointer, first: a press, a move and a release from a's header to b's
+    // centre. It is three `MouseEvent`s, so no drag begins and nothing moves.
+    const head = await $(`[data-pane="${a}"] [data-testid="pane-head"] > .flex-1`);
+    const centre = zonePoint((await boxes([b]))[b]!, "centre");
+    const laidBefore = await boxes([a, b]);
+    await browser
+      .action("pointer")
+      .move({ origin: head })
+      .down()
+      .move({ x: Math.round(centre.x), y: Math.round(centre.y) })
+      .up()
+      .perform();
+    await settle();
+    const laidAfter = await boxes([a, b]);
+    const webdriverMoved = JSON.stringify(laidAfter) !== JSON.stringify(laidBefore);
+
+    // Then the gesture itself, onto each of b's edges in turn. Where a lands is read off
+    // the real boxes the window laid out.
+    const landed: string[] = [];
+    const besides: Record<string, (pa: Box, pb: Box) => boolean> = {
+      right: (pa, pb) => pa.left > pb.left && Math.abs(pa.top - pb.top) <= 2,
+      left: (pa, pb) => pa.left < pb.left && Math.abs(pa.top - pb.top) <= 2,
+      bottom: (pa, pb) => pa.top > pb.top && Math.abs(pa.left - pb.left) <= 2,
+      top: (pa, pb) => pa.top < pb.top && Math.abs(pa.left - pb.left) <= 2,
+    };
+    for (const edge of ["right", "bottom", "left", "top"] as const) {
+      const target = zonePoint((await boxes([b]))[b]!, edge);
+      const drawn = await carry(a, target.x, target.y);
+      await settle();
+      const laid = await boxes([a, b]);
+      landed.push(`${edge}: zone ${drawn}, a at ${laid[a]!.left},${laid[a]!.top} b at ${laid[b]!.left},${laid[b]!.top}`);
+      claim(drawn === edge, `over b's ${edge} band the zone drawn was "${drawn}"`);
+      claim(besides[edge]!(laid[a]!, laid[b]!), `a dropped on b's ${edge} edge landed at ${JSON.stringify(laid)}`);
+    }
+
+    // And onto a tab: a second tab with a shell of its own, then a carried onto it.
+    const c = await openBy(() => pressHandled("tab.new"), "⌘T");
+    opened.push(c);
+    await waitForShell(c);
+    await giveKeyboardTo(a);
+    // ⌘T put c's tab last, and the keyboard is back in a's tab, so the last tab is c's.
+    const tab = await browser.execute(() => {
+      const last = Array.from(document.querySelectorAll('[data-testid="pane-tab-strip"] [data-tab]')).at(-1);
+      const r = last?.getAttribute("aria-selected") === "true" ? null : last?.getBoundingClientRect();
+      return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+    });
+    claim(tab !== null, "the strip draws no second tab to carry the pane onto");
+    const onTab = await carry(a, tab!.x, tab!.y);
+    await settle();
+    const together = (await shown(a)) && (await shown(c)) && !(await shown(b));
+    landed.push(`tab: zone ${onTab}, a beside c ${together}`);
+    claim(onTab === "tab", `over the other tab the zone drawn was "${onTab}"`);
+    claim(together, "a dropped on the other tab is not drawn beside c in a tab without b");
+
+    const after = [await shellPid(a, "t028-a-after"), await shellPid(b, "t028-b-after")];
+    console.log(
+      `[e2e] T028 WebDriver's pointer actions moved a pane: ${webdriverMoved}; ` +
+        `${landed.join("; ")}; pids before ${pids.join(" ")}, after ${after.join(" ")}`,
+    );
+    claim(!webdriverMoved, "WebDriver's MouseEvents moved a pane, which this file says they cannot");
+    claim(
+      after.every((pid, i) => pid === pids[i]),
+      `a shell was ended and replaced: pids ${pids.join(" ")} became ${after.join(" ")}`,
+    );
+  });
+
+  it("a_tasks_terminal_is_a_shell_of_the_persons_own_in_the_worktree_its_launch_cut", async function () {
+    const python = usablePython();
+    if (!python) {
+      console.log("[e2e] T034 not run: no working python3, so the ACP fixture agent cannot start");
+      this.skip();
+      return;
+    }
+    // A worktree needs a commit to be cut from.
+    const repo = path.join(scratch, "repo");
+    execFileSync("git", ["-C", repo, "-c", "user.name=e2e", "-c", "user.email=e2e@localhost", "commit", "-q", "--allow-empty", "-m", "init"]);
+
+    // The project root follows the focused pane, so a pane standing in the repository is
+    // what makes it the project the Task is filed under and the Board shows.
+    const here = await openScratchPane();
+    opened.push(here);
+    await waitForShell(here);
+    await run(here, "t034-cd", `cd ${repo}`);
+    await browser.waitUntil(async () => (await whereTitle(here)).includes(repo), {
+      timeout: 15_000,
+      timeoutMsg: `the pane never reported ${repo}`,
+    });
+
+    // Registered over IPC rather than through Settings: what is claimed here is the
+    // Task's tab, and `permission-gate.e2e.ts` holds the Settings route.
+    const name = `Layouts ACP ${RUN}`;
+    await ipc("agents_add_acp", { displayName: name, binary: python, args: [ACP_AGENT] });
+    const card = await ipc<{ task: { id: string } }>("task_create", {
+      draft: { title: `T034 ${RUN}`, body: "Say hello. Change nothing." },
+    });
+    console.log(`[e2e] T034 filed ${card.task.id} under ${repo}; launching with ${profileIdFor(name)}`);
+    // The preview first, as the launch dialog takes it: a launch names the preview it was
+    // consented under, and one without is refused ("This launch preview expired or was
+    // already submitted").
+    const preview = await ipc<{
+      preview_id: string;
+      profiles: { id: string; models: { value: string }[]; default_model: string | null }[];
+    }>("launch_preview", { draft: { taskId: card.task.id, profileId: profileIdFor(name) } });
+    // A launch names a model its profile offers (`work.rs`, "Pick a model to launch."), and
+    // on 2026-11-16 the fixture's profile offered none: `"models": []`. Until an ACP agent
+    // added here can name one, no Task can be launched in this harness, and the claims are
+    // the DOM tests' (`board.dom.test.tsx`, `agents.dom.test.tsx`). Skipped with the reason
+    // read from the preview rather than assumed, so a profile that gains a model runs this.
+    const offered = preview.profiles.find((p) => p.id === profileIdFor(name));
+    const model = offered?.default_model ?? offered?.models[0]?.value ?? null;
+    if (model === null) {
+      console.log(
+        `[e2e] T034 not run: a launch needs a model its profile offers, and the ACP fixture's ` +
+          `profile offers none: ${JSON.stringify(offered?.models)}`,
+      );
+      this.skip();
+      return;
+    }
+    // Stashed as JSON text and parsed here: `ipc` reads its answer back as an object, and the
+    // plugin could not serialise the refusal the first launch got, so every poll failed with
+    // "WebDriverError: [object Object]" and the refusal itself was never seen (2026-11-16).
+    await browser.execute(
+      (draft: Record<string, unknown>) => {
+        const w = window as unknown as { __t034?: string; __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } };
+        w.__t034 = undefined;
+        w.__TAURI_INTERNALS__.invoke("task_launch", { draft }).then(
+          (value) => (w.__t034 = JSON.stringify({ ok: value })),
+          (error) => (w.__t034 = JSON.stringify({ error: String(error?.message ?? error) })),
+        );
+      },
+      { taskId: card.task.id, profileId: profileIdFor(name), model, previewId: preview.preview_id },
+    );
+    let launched = "";
+    await browser.waitUntil(
+      async () => {
+        launched = await browser.execute(() => (window as unknown as { __t034?: string }).__t034 ?? "");
+        return launched !== "";
+      },
+      { timeout: 60_000, timeoutMsg: "task_launch never answered" },
+    );
+    const answer = JSON.parse(launched) as {
+      ok?: { id: string; worktree: string | null; branch: string | null; thread_id: string | null };
+      error?: string;
+    };
+    claim(answer.ok !== undefined, `task_launch refused: ${answer.error}`);
+    const task = answer.ok!;
+    claim(task.worktree !== null && task.branch !== null, `the launch cut no worktree: ${JSON.stringify(task)}`);
+
+    await pressHandled("surface.board");
+    const control = await $(`[data-testid="board-card-${task.id}"] [data-testid="board-terminal"]`);
+    await control.waitForDisplayed({ timeout: 20_000, timeoutMsg: "the launched Task's card offers no Open terminal" });
+    const shell = await openBy(() => control.click(), "the card's Open terminal");
+    opened.push(shell);
+    await waitForShell(shell);
+
+    const worktree = fs.realpathSync(task.worktree!);
+    const pwd = await run(shell, "t034-pwd", "pwd -P");
+    const branch = await run(shell, "t034-branch", "git branch --show-current");
+    const line = `: ${RUN}-t034-true; true`;
+    await runInNamedPane(shell, line);
+    const block = (await waitForBlock(line)) as unknown as { thread_id?: string | null };
+    const title = await browser.execute(
+      () => document.querySelector('[data-testid="pane-tab-strip"] [role="tab"][aria-selected="true"]')?.textContent ?? "",
+    );
+    console.log(
+      `[e2e] T034 worktree ${worktree}, branch ${task.branch}, Thread ${task.thread_id}; in the tab ` +
+        `"${title}": pwd -P ${pwd}, branch ${branch}, the Block for \`true\` has thread_id ${block.thread_id ?? null}`,
+    );
+    claim(pwd === worktree, `the Task's shell started in ${pwd}, not its worktree ${worktree}`);
+    claim(branch === task.branch, `the Task's shell is on ${branch}, not ${task.branch}`);
+    claim((block.thread_id ?? null) === null, `the person's Block was counted as Thread ${block.thread_id}`);
+    claim(title.includes(`T034 ${RUN}`), `the tab is called "${title}", not after the Task`);
   });
 });
