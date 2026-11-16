@@ -545,3 +545,98 @@ describe("What a broadcast is allowed to carry", () => {
     await waitFor(() => expect(writes()).toHaveLength(3));
   });
 });
+
+/**
+ * Broadcast leaves agents out unless you add them (spec 051, US9; Q5's default).
+ *
+ * A broadcast `y` and Return answers an agent's own in-terminal permission prompt in every
+ * member showing one, and a full-screen program reads keys as commands. So a pane bound to
+ * a Thread, or on the alternate screen, is left out when the mode is switched on, named in
+ * the sentence, and joins only from its own row.
+ *
+ * **Skipped until T036 is built, and T036 waits on T037**, the adversarial review in
+ * `specs/051-pane-layouts/review-gate.md`: membership decides what reaches a pane, so it
+ * is built only after that review has been run. Run unskipped on 2026-11-16, three failed as
+ * written (every pane joined, so the agent's and the full-screen pane were members and the
+ * left-out one was already in), and `a_member_that_starts_an_agent_later_stays_a_member`
+ * passed, because membership is already fixed at switch-on: it is a guard on T036, not a
+ * test that could fail first. Switched on through `runAction`, the route the chord takes,
+ * because the alternate screen is known to `TerminalPane` and not to the store.
+ */
+describe.skip("Broadcast leaves agents and full-screen programs out (T036, after the T037 review)", () => {
+  /** The action T036 adds, reached by a cast so this file compiles before it exists. */
+  function addToBroadcast(paneId: string): void {
+    (useWorkspace.getState() as unknown as { addToBroadcast: (id: string) => void }).addToBroadcast(paneId);
+  }
+
+  async function switchOn(): Promise<void> {
+    const { runAction } = await import("../App");
+    await act(async () => {
+      runAction("input.broadcast", null);
+    });
+  }
+
+  function bindToThread(paneId: string): void {
+    useWorkspace.setState((s) => ({
+      panes: { ...s.panes, [paneId]: { ...s.panes[paneId]!, threadId: "thr_agent" } },
+    }));
+  }
+
+  it("a_pane_running_an_agent_is_left_out_and_named", async () => {
+    const { container } = await openPanes();
+    bindToThread(C);
+
+    await switchOn();
+
+    expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([A, B].sort());
+    expect(useWorkspace.getState().notices.some((n) => n.includes("1 pane running an agent was left out"))).toBe(true);
+    forget();
+    type(surfaces(container)[0]!, "y", 89);
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes().map(([id]) => id).sort()).toEqual(["backend_pane_a", "backend_pane_b"]);
+  });
+
+  it("a_pane_on_the_alternate_screen_is_left_out_and_named", async () => {
+    await openPanes();
+    act(() => feeds.get(C)!(new TextEncoder().encode("\x1b[?1049hFULL-SCREEN")));
+    await waitFor(() => expect(serialisePane(C)).toContain("FULL-SCREEN"));
+
+    await switchOn();
+
+    expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([A, B].sort());
+    expect(
+      useWorkspace.getState().notices.some((n) => n.includes("1 pane on the alternate screen was left out")),
+    ).toBe(true);
+  });
+
+  it("a_left_out_pane_joins_only_from_its_row", async () => {
+    const { container } = await openPanes();
+    bindToThread(C);
+    await switchOn();
+    // Switching it off and on again is not a way in: the same rule leaves it out again.
+    await switchOn();
+    await switchOn();
+    expect(useWorkspace.getState().broadcast?.paneIds).not.toContain(C);
+
+    act(() => addToBroadcast(C));
+
+    expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([A, B, C].sort());
+    await waitFor(() => expect(mark(surfaces(container)[2]!)).toBe("Broadcast · 3 panes"));
+    forget();
+    type(surfaces(container)[0]!, "y", 89);
+    await waitFor(() => expect(writes()).toHaveLength(3));
+  });
+
+  it("a_member_that_starts_an_agent_later_stays_a_member", async () => {
+    // Membership is fixed when the mode is switched on and only shrinks (`Broadcast`); an
+    // agent starting in a member afterwards does not take it out. Q5 may change this.
+    const { container } = await openPanes();
+    await switchOn();
+    bindToThread(C);
+
+    expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([A, B, C].sort());
+    forget();
+    type(surfaces(container)[0]!, "y", 89);
+    await waitFor(() => expect(writes()).toHaveLength(3));
+  });
+});
