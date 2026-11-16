@@ -80,7 +80,7 @@ import {
 } from "../lib/store";
 import { chooseProject, runAction, SURFACES } from "../App";
 import { sshDetail } from "./ConnectionsPanel";
-import { writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 /** A row. Exported with {@link rank}, which cannot be tested without one. */
 export interface Entry {
@@ -421,9 +421,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         s.pushNotice(
           wrote === null
             ? t("palette.fill.noPane", { text: command })
-            : wrote === "notOneLine"
-              ? t("app.notice.notOneLine")
-              : t("palette.fill.noShell", { text: command }),
+            : paneWriteRefusal(wrote, t("palette.fill.noShell", { text: command })),
         );
         return;
       }
@@ -1176,9 +1174,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           s.pushNotice(
             wrote === null
               ? t("palette.fill.noPane", { text })
-              : wrote === "notOneLine"
-                ? t("app.notice.notOneLine")
-                : t("palette.fill.noShell", { text }),
+              : paneWriteRefusal(wrote, t("palette.fill.noShell", { text })),
           );
           return;
         }
@@ -1250,11 +1246,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     if (focusedPaneId === null) return;
     const wrote = writeToPane(focusedPaneId, query);
     if (wrote !== "written") {
-      s.pushNotice(
-        wrote === "notOneLine"
-          ? t("app.notice.notOneLine")
-          : t("palette.fill.noShell", { text: query }),
-      );
+      s.pushNotice(paneWriteRefusal(wrote, t("palette.fill.noShell", { text: query })));
       return;
     }
     s.setSurface("terminal");

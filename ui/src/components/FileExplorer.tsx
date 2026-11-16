@@ -108,7 +108,7 @@ import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
-import { writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 
 interface Node {
@@ -1055,9 +1055,7 @@ function RowMenu({
         // prompt where it can be read before it is submitted.
         const wrote = writeToPane(pane, quoteForShell(state.path));
         if (wrote !== "written") {
-          s.pushNotice(
-            wrote === "notOneLine" ? t("app.notice.notOneLine") : t("app.notice.noShellForText"),
-          );
+          s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
           return;
         }
         if (where === "agents") s.setSurface("terminal");

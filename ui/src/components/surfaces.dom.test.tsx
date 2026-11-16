@@ -2280,11 +2280,11 @@ describe("the completion menu's three ways of having nothing", () => {
 
 describe("what the menu types when a candidate is accepted", () => {
   it("sends_only_the_characters_that_are_missing", () => {
-    expect(insertionFor("git commit -", "--amend")).toBe("-amend");
-    expect(insertionFor("git ", "commit")).toBe("commit");
-    expect(insertionFor("git chec", "checkout")).toBe("kout");
+    expect(insertionFor("git commit -", "--amend")).toEqual({ erase: 0, text: "-amend" });
+    expect(insertionFor("git ", "commit")).toEqual({ erase: 0, text: "commit" });
+    expect(insertionFor("git chec", "checkout")).toEqual({ erase: 0, text: "kout" });
     // The first word of the line is a word like any other.
-    expect(insertionFor("car", "cargo")).toBe("go");
+    expect(insertionFor("car", "cargo")).toEqual({ erase: 0, text: "go" });
   });
 
   it("erases_the_word_when_the_candidate_does_not_extend_it", () => {
@@ -2292,12 +2292,11 @@ describe("what the menu types when a candidate is accepted", () => {
     // all, so a candidate that is not a continuation of what was typed is a real case
     // rather than a defensive one. Appending would leave `git checCheckout` on the line.
     //
-    // DEL, not backspace: `\x7f` is what the Backspace key sends and what readline and
-    // ZLE read as "erase behind the cursor". `\b` is cursor-left, which would move over
-    // the word and then type on top of it.
-    expect(insertionFor("git chec", "Checkout")).toBe("\x7f\x7f\x7f\x7fCheckout");
+    // A count, which `writeToPane` writes as DEL ahead of the text: the bytes that reach
+    // the pane are `pane-oneline.dom.test.tsx`'s claim.
+    expect(insertionFor("git chec", "Checkout")).toEqual({ erase: 4, text: "Checkout" });
     // fish's case-insensitive path matching, which is where this actually arrives from.
-    expect(insertionFor("cd doc", "Documents/")).toBe("\x7f\x7f\x7fDocuments/");
+    expect(insertionFor("cd doc", "Documents/")).toEqual({ erase: 3, text: "Documents/" });
   });
 
   it("reads_the_word_as_everything_after_the_last_space", () => {

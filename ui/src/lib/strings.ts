@@ -134,6 +134,12 @@ export const STRINGS = {
     "The focused pane has no shell this window can reach, so nothing was sent.",
   "app.notice.notOneLine":
     "The command is more than one line, and a pane runs every line a line break ends, so nothing was typed and nothing ran.",
+  "app.notice.controlCharacter":
+    "The text holds a control character, which a shell reads as a key press and some of which run the line, so nothing was typed and nothing ran.",
+  "app.notice.dropNoShell":
+    "The pane the files were dropped on has no shell this window can reach, so nothing was typed.",
+  "app.notice.storedCommandNoShell":
+    "The pane this command was restored into has no shell this window can reach, so it was not typed.",
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",
   "app.notice.noPaneWaiting": "No other pane is waiting on you.",
@@ -2162,6 +2168,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "app.notice.noPaneForText",
   "app.notice.noShellForText",
   "app.notice.notOneLine",
+  "app.notice.controlCharacter",
+  "app.notice.dropNoShell",
+  "app.notice.storedCommandNoShell",
   "app.notice.noThreadToInterrupt",
   "app.notice.noPaneToClear",
   "app.notice.noPaneToSelect",

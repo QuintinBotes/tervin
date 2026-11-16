@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type SyntheticEvent } from "react";
 import { describeError, useWorkspace } from "../../lib/store";
-import { writeToPane } from "../../components/TerminalPane";
+import { paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
 import { t } from "../../lib/strings";
 import { formatClock, formatDuration } from "../../lib/time";
 import { sealState } from "../../lib/seal";
@@ -224,9 +224,7 @@ export function useLedger() {
       pushNotice(
         wrote === null
           ? t("ledger.fill.noPane")
-          : wrote === "notOneLine"
-            ? t("app.notice.notOneLine")
-            : t("ledger.fill.noShell"),
+          : paneWriteRefusal(wrote, t("ledger.fill.noShell")),
       );
       return;
     }

@@ -42,7 +42,7 @@ import { t } from "../lib/strings";
 import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import { PathComplete } from "./PathComplete";
 import { Shortcut } from "./Shortcut";
-import { writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 /**
  * Where the composer's next send goes. Two values and no third: an "auto" arm would be
@@ -606,12 +606,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
       s.pushNotice(
         wrote === null
           ? t("thread.fill.noPane")
-          : wrote === "notOneLine"
-            ? // Names both ways out without assuming the text is a command that could be
-              // split. It routinely is not: a prepared briefing lands in this same
-              // composer, and "send it one line at a time" is advice nobody can act on.
-              t("thread.fill.multiline")
-            : t("thread.fill.noShell"),
+          : // `multiline` names both ways out without assuming the text is a command that
+            // could be split. It routinely is not: a prepared briefing lands in this same
+            // composer, and "send it one line at a time" is advice nobody can act on.
+            paneWriteRefusal(wrote, t("thread.fill.noShell"), t("thread.fill.multiline")),
       );
       return;
     }
