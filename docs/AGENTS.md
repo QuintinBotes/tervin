@@ -268,6 +268,17 @@ An agent the probe could not reach a conclusion about is reported as **unknown**
 probe's own sentence, rather than as not installed. An absence Tervin observed and a
 question it could not answer are different facts, and only the first is an observation.
 
+**Settings says which of those answers each discovered runtime holds, and when it was
+checked.** A row's first note is "Checked HH:MM", the full stamp in its title, taken when
+that row's probe returned and never cached. Its dot reads two things together: whether the
+runtime was found (located, spawned, or an endpoint that answered) and whether discovery
+found it ready, so a row is *Found*, *Found, not ready*, *Not found* or *Could not be
+checked*, with the reason in the title of the last. Look again counts found, not found and
+could not be checked separately, so "could not be checked" is never counted as absent
+(`every_discovery_says_when_it_was_checked_and_which_of_three_answers_it_is`,
+`never_labels_a_row_that_could_not_be_checked_as_having_no_binary`,
+`says_how_many_were_found_how_many_were_not_and_how_many_could_not_be_checked`).
+
 ## Where a Thread works
 
 **A Thread gets a git worktree of its own.** That is what lets two agents work in one
@@ -353,6 +364,31 @@ Codex and a local endpoint have no list until discovery has read one. A Thread s
 before that, or after a failed read, runs on the profile's model, or on whatever the
 runtime picks for itself when the profile names none. Switching profile clears whatever
 was selected, because an alias one runtime understands means nothing to another.
+
+**An empty list says why, in the picker's place.** Each adapter that reads its list writes
+its own sentence for an empty one: that discovery has not run yet, that it is being read,
+the failed read's reason, or that an endpoint answered with no model loaded. The composer
+and the Board's launch modal draw it where the picker would be, never nothing
+(`before_discovery_has_run_codex_says_its_catalogue_has_not_been_read`,
+`an_endpoint_nothing_answers_at_says_so_where_its_models_would_be`,
+`states_the_runtimes_own_reason_for_an_empty_model_list_rather_than_nothing`). An endpoint
+is named in those sentences by its origin, `scheme://host[:port]`, because a key can sit in
+a configured path or query.
+
+**A Task launched from the Board chooses an effort too.** The launch modal offers the
+chosen model's own efforts, or the runtime's where the model carries none, and the host
+checks the same rule at the preview, again at submit against the catalogue as it is then,
+and on the composer's and a handoff's launch, refusing before anything starts
+(`the_effort_shown_in_the_preview_is_the_one_the_runtime_receives`,
+`an_effort_withdrawn_from_the_catalogue_after_the_preview_is_refused_and_nothing_starts`,
+`an_effort_the_runtime_does_not_offer_is_refused_before_the_packet_is_taken`). An effort
+reaches a runtime only as a lower-case word
+(`an_effort_outside_the_token_syntax_never_reaches_codex_argv`).
+
+**The top bar names no model for a runtime that cannot be told one.** An ACP agent reads
+its own configuration, so the default-agent chip leaves a profile's model out for it and
+ends its title with the adapter's reason
+(`omits_the_model_for_a_runtime_that_declared_it_cannot_choose_one`).
 
 **They are launch flags, so they apply to the next Thread rather than the one running.**
 The pickers stay visible while a Thread works, with *next Thread* beside them. They were

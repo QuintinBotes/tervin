@@ -376,7 +376,7 @@ items are at the end of the note.
       only use of that list is `.next()`. done 2026-09-19, `e91103d`. The probe's answer is cached and offered, and a failed refresh clears it rather than going on offering the previous server's catalogue.
 - [x] Stop reporting a requested model as a reported one, on codex and local, so the status
       bar's "the model this session reports using" is true wherever it is drawn. done 2026-09-19, `e91103d`. Codex's `session_metadata` returns `model: None` with the reason written beside it — *"`exec --json` has not reported a model. A launch request is no report."* — and the local adapter reports what the endpoint's own response named, clearing it at the start of every turn because a new turn may be routed differently.
-- [ ] Read `config.model` in the ACP adapter or stop drawing it for ACP profiles; and re-check
+- [x] Read `config.model` in the ACP adapter or stop drawing it for ACP profiles; and re-check
       `docs/AGENTS.md:303` against ACP's session config options, stabilised 2026-06-24. open, and
       **narrowed 2026-09-19 to one element, because the adapter turned out to be honest already**:
       `acp/mod.rs:239` declares `model_selection: Unsupported` with the reason *"The model is
@@ -390,12 +390,19 @@ items are at the end of the note.
       made and will not act on — the same defect the codex and local adapters were just fixed for,
       arriving from the interface's side instead. The fix is one condition: draw the model only
       where the profile's runtime does not declare `model_selection: Unsupported`, and say why at
-      the line. Held back only because another task owns that file this afternoon.
-- [ ] The composer's missing branch: an empty list at `supported` or `partial` draws the
-      runtime's own sentence where the picker would be, never nothing. open.
-- [ ] **A Task launched from the Board cannot choose a reasoning effort at all.** open, found 2026-09-19 while the per-model efforts landed: `grep -rn effort crates/tervin-work/src/` returns nothing, and `LaunchDraft`/`LaunchPreview` carry `model` with no `effort`. The per-model lists already reach that modal in `LaunchProfile.models[].efforts` and are ignored. A fix touches `crates/tervin-work/src/`, `crates/tervin-app/src/work.rs` (IPC surface, so a plan and an adversarial review first), `ui/src/lib/api.ts` and `ui/src/components/LaunchModal.tsx`. `LaunchConfig.effort` already exists, so `agent-runtime` needs nothing.
-- [ ] `Discovery` gains a typed discriminant for "could not establish" and a `checked_at`;
-      not a match on the note's text, which `binaries.rs:99-111` forbids by name. open.
+      the line. Held back only because another task owns that file this afternoon. done
+      2026-11-16, `c7164f4` (spec 007 T013 to T015, with `d94d35e` carrying the declaration on
+      `agents_overview`): the chip leaves the model out where the overview's `model_selection`
+      says `unsupported`, and its title ends with the adapter's reason.
+- [x] The composer's missing branch: an empty list at `supported` or `partial` draws the
+      runtime's own sentence where the picker would be, never nothing. done 2026-11-16,
+      `4c6f185` (the adapters' `models_absent`) and `70c4ad6` (the composer and the modal draw
+      it), spec 007 T016 to T020.
+- [x] **A Task launched from the Board cannot choose a reasoning effort at all.** done 2026-11-16, `d373a9f` (the host, with revalidation at submit) and `e58faf7` (the modal's Effort row, the composed form), spec 007 T008 to T011; `tervin-work` needed nothing, because the effort is checked and sent by `work.rs` and never stored. Found 2026-09-19 while the per-model efforts landed: `grep -rn effort crates/tervin-work/src/` returns nothing, and `LaunchDraft`/`LaunchPreview` carry `model` with no `effort`. The per-model lists already reach that modal in `LaunchProfile.models[].efforts` and are ignored. A fix touches `crates/tervin-work/src/`, `crates/tervin-app/src/work.rs` (IPC surface, so a plan and an adversarial review first), `ui/src/lib/api.ts` and `ui/src/components/LaunchModal.tsx`. `LaunchConfig.effort` already exists, so `agent-runtime` needs nothing.
+- [x] `Discovery` gains a typed discriminant for "could not establish" and a `checked_at`;
+      not a match on the note's text, which `binaries.rs:99-111` forbids by name. done
+      2026-11-16, `a3fd53c` (spec 007 T021 to T025): `Discovery.presence` and
+      `Discovery.checked_at`, drawn in Settings. What follows is the record of how it got there.
       **The type landed on 2026-11-15 and is a field of nothing yet** (spec 007, T005 and
       T006): `agent_runtime::Presence` has the three arms and is built from `Located` and from
       the local adapter's `ProbeOutcome`, held by
@@ -403,7 +410,8 @@ items are at the end of the note.
       `an_endpoint_that_answered_is_observed_a_refusal_is_absent_and_an_undecided_one_says_why`.
       `Discovery` does not carry it and has no `checked_at`: both change what
       `agents_discovery` returns, so they wait for the review in
-      `specs/007-launch-choices/review-gate.md`, which has not run.
+      `specs/007-launch-choices/review-gate.md`, which has not run. (That review returned GO
+      in round 4 on 2026-11-16.)
 - [ ] Not observed by a test: what the installed Codex CLI does with the value after
       `-c model_reasoning_effort=`. The comment in `codex/runtime.rs` `turn_args` cites the
       upstream override parser (`codex-rs/utils/cli/src/config_override.rs`), read on
