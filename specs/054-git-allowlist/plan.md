@@ -19,6 +19,13 @@ before anything looks at it, and the measurement fixture records the merged clas
 before anything changes. The floor, the coverage check, `policy.rs` and `explain.rs`'s shape are
 untouched. Nothing is built until [review-gate.md](review-gate.md)'s review has run.
 
+The owner's decisions of 2026-11-16 add two parts. **D4**: a second new module,
+`crates/rules-engine/src/repository.rs`, answers whether one name is a local branch with no path of
+that name, by reading git's ref files with no process (Design 9). Its answer is an argument to
+`assess`, computed by two new entry points, `classify_in` and `inspect_in`; `classify` and `inspect`
+read nothing, as now. **D14**: the splitter reads Claude Code's two commit message forms as a message
+(Design 10), and under D18 the floor is given the same rewritten line (Design 11).
+
 ## Technical Context
 
 **Language/Version**: Rust 1.82 MSRV, verified on rustc 1.100.0 on this machine.
@@ -26,35 +33,48 @@ untouched. Nothing is built until [review-gate.md](review-gate.md)'s review has 
 **Primary Dependencies**: none new. `shell-words` stays the word splitter; the shapes are a second,
 narrower scan checked against its output.
 
-**Storage**: none. No schema, IPC, seal or shell-hook change.
+**Storage**: none. No schema, IPC, seal or shell-hook change. The IPC commands keep their
+signatures; `command_inspect`'s body chooses `inspect_in` or `inspect` (Design 9).
 
 **Testing**: `cargo test --workspace --no-fail-fast`. The classifier's tests are tests of the thing
 itself: they call `classify` and `inspect` on strings, which is what the gate does, so nothing is
 mocked. The table capture runs the real `git` and returns early, naming what was absent, when git is
-missing or is not 2.54.0. `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck` for the
-documents the change touches.
+missing or is not 2.54.0. The lookup's tests build real temporary repositories with the real `git`
+(loose and packed refs, a linked worktree, a submodule, a reftable repository) in each test's own
+directory and return early, naming the absence, without git; the classifier's own D4 tests pass a
+lookup answer built by hand, so they read no disk. The message-shape tests are classifier tests on
+strings; what the shells do with the shapes is research R16, observed by hand, not a test.
+`pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck` for the documents the change
+touches.
 
 **Constraints**: the honesty rule (a Low git line is a claim that Tervin read all of it); Guided's
 sentence is an `Option` and `KNOWN` gains nothing; nothing rated below `c1a352a`; no allow rule wider
 than at `c1a352a`; every bound and table carries its reason.
 
-**Scale**: `git.rs` with its tables, est. 1,200 to 1,600 lines including tests; about 600 lines
-removed from `classify.rs`; three fixture files; edits to `classify.rs`, `explain.rs`, one script,
+**Scale**: `git.rs` with its tables, est. 1,200 to 1,600 lines including tests; `repository.rs`,
+est. 250 to 400 lines including tests; the message-shape rewrite in `classify.rs`, est. 100 to 150
+lines; about 600 lines removed from `classify.rs`; three fixture files; edits to `classify.rs`,
+`explain.rs`, `crates/tervin-app/src/commands.rs` (`command_inspect`), one script,
 `docs/ARCHITECTURE.md`, `SECURITY.md`.
 
 ## Checks against CLAUDE.md
 
 - **Protected area.** The rules engine. The review in [review-gate.md](review-gate.md) runs before
-  any `[REVIEW]` task in [tasks.md](tasks.md), and its findings are answered in that file.
+  any `[REVIEW]` task in [tasks.md](tasks.md), and its findings are answered in that file. D4 changes
+  the rules engine's inputs: a verdict from `classify_in` depends on the repository's ref files and
+  one `lstat` of the work tree, not only on the line. D18 changes the floor's input. review-gate.md
+  "What D4 and D14 add to the protected surface" says what the review checks for each.
 - **Honesty rule.** Every not-read verdict says what Tervin did not read; no reason claims what a
   command does unless the reader recognised the form. "Low" is reachable only through a table entry
   (FR-023's assertion).
 - **Guided.** `explain.rs`'s two sources are unchanged. Two lines gain their finding's reason (FR-025).
   D15 adds one condition that returns `None`.
-- **Testing standard.** Each test is named as a claim; the capture runs the real git.
-- **Atomic changes.** `docs.cratemap.test.ts` requires `rules-engine/src/git.rs` to be named in
-  `docs/ARCHITECTURE.md` in the commit that adds it. The tests whose claims change (below) move in the
-  commit whose code changes them.
+- **Testing standard.** Each test is named as a claim; the capture runs the real git; the lookup is
+  tested against real repositories, and a caller opts into it only with a test that observed its
+  directory (T027).
+- **Atomic changes.** `docs.cratemap.test.ts` requires `rules-engine/src/git.rs` and
+  `rules-engine/src/repository.rs` to be named in `docs/ARCHITECTURE.md` in the commit that adds
+  each. The tests whose claims change (below) move in the commit whose code changes them.
 
 ## Design
 
@@ -113,8 +133,11 @@ pub(crate) struct Reading {
     pub(crate) lifted: Vec<String>,       // command lines from configuration or environment values
     pub(crate) consumed_by: Vec<Entry>,   // for FR-023: which table entry read each word
 }
-pub(crate) fn read(seg: &Segment, written: Option<&Written>) -> Reading;
+pub(crate) fn read(seg: &Segment, written: Option<&Written>, lookup: &Lookup) -> Reading;
 ```
+
+`lookup` is D4's answer (Design 9); it is read only by the `checkout` operand rule, and only when
+`checkout_question` named this segment.
 
 Steps, each one a function with its own tests:
 
@@ -150,17 +173,20 @@ completeness test (step 6 of the order below) holds the whole of git's list and 
 
 ### 4. Wiring
 
-- `expand_one`, `"git"` arm: `let r = git::read(&seg, Some(&out.written))`; each `not_read` is
-  `unread(out, reason)`; each `lifted` line is split and expanded at `depth + 1`, as configuration
-  values are today. The arm keeps nothing else.
-- `classify_segment`, git block: `out.extend(git::read(seg, None).findings)`. Findings never depend
-  on the environment, so `None` is enough here, and the reading is a pure function of the segment.
+- `expand_one`, `"git"` arm: `let r = git::read(&seg, Some(&out.written), lookup)`; each `not_read`
+  is `unread(out, reason)`; each `lifted` line is split and expanded at `depth + 1`, as configuration
+  values are today. The arm keeps nothing else. `expand` gains the `&Lookup` parameter and passes it
+  down; `expand_line` (policy's covering check) passes `Lookup::NotAsked`.
+- `classify_segment`, git block: `out.extend(git::read(seg, None, &Lookup::NotAsked).findings)`.
+  Findings never depend on the environment or the repository, so neither is needed here, and the
+  reading is a pure function of the segment.
 - Removed from `classify.rs`: `GIT_OPTIONS_WITH_VALUE`, `GIT_FLAGS_READ`, `GIT_PROGRAM_VARIABLES`
   (moves to `git.rs`), `long_option`, `short_option`, `long_in`, `checkout_is_given_paths`,
   `first_operand`, `discards_working_tree`, `deletes_an_unmerged_branch`, `overwrites_a_branch`,
   `drops_reflog_entries`, `prunes_now`, `computed_here`, `names_written`, `Segment::has_long`,
   `Segment::git_subcommand`, and their doc comments. `git_key_runs_a_program` moves to `git.rs`.
-- `assess`, `inspect`, `legacy`, `policy.rs`: unchanged.
+- `assess` gains the `&Lookup` parameter (Design 9) and gives `legacy::classify` the rewritten line
+  (Design 11). `classify` and `inspect` pass `Lookup::NotAsked`. `legacy` and `policy.rs`: unchanged.
 
 ### 5. Guided (FR-025, D15)
 
@@ -199,8 +225,69 @@ needs no git at test time.
 `docs/ARCHITECTURE.md` "Rules": a paragraph after "Unparseable is `Moderate`…": git is read against
 2.54.0's tables and is Low only when every word was read; what it does not read (configuration,
 earlier lines); the module name. `SECURITY.md` "Known gaps": one entry for configuration and the
-environment before the line, with what would close it (D4's repository read). The doc comments in
-`explain.rs` about `git push origin :main` and in `classify.rs`'s module header.
+environment before the line, and FR-031's stated residual for the lookup. The doc comments in
+`explain.rs` about `git push origin :main` and in `classify.rs`'s module header; `classify_in`'s doc
+comment says what it reads, and `classify`'s "nothing is read from disk" stays as it is because it
+stays true. ARCHITECTURE.md names `repository.rs` as the one place the crate reads the disk.
+
+### 9. The repository lookup (D4; FR-016, FR-028 to FR-031)
+
+```rust
+// classify.rs
+pub fn classify_in(command: &str, dir: &str) -> RiskAssessment;   // reads, then assess
+pub fn inspect_in(command: &str, dir: &str) -> LineParse;         // reads once for the line
+fn assess(segments: &[Segment], text: &str, cwd: &str, lookup: &Lookup) -> RiskAssessment;
+
+// git.rs (pure)
+pub(crate) fn checkout_question(segments: &[Segment]) -> Option<&str>;   // FR-029
+
+// repository.rs (the only filesystem reads in the crate)
+pub(crate) enum Lookup { NotAsked, Branch(String), NotConfirmed }
+pub(crate) fn look(name: Option<&str>, dir: &str) -> Lookup;            // FR-030
+```
+
+`classify_in` is `split_segments`, then `look(checkout_question(&segments), dir)`, then `assess` with
+that answer and `dir` as `cwd`. `look(None, _)` returns `NotAsked` and touches nothing, so a line
+with no candidate costs nothing it did not cost before. `git::read` rates the candidate Low only for
+`Branch(name)` with the same name, and not read with FR-031's reason for anything else.
+
+`repository.rs` uses `std::fs::symlink_metadata`, `std::fs::metadata` and `File::open` with
+`Read::take` for the bounded reads, and nothing else from `std::fs`; no `std::process`. The test
+`the_lookup_starts_no_process_and_writes_nothing` reads the module's own source and fails on
+`std::process`, `Command`, `OpenOptions`, `File::create`, `fs::write`, `create_dir`, `remove_`,
+`rename`, `set_permissions` or `hard_link`, in the manner of `no_route_here_writes_or_runs_anything`.
+Each bound (4 KiB, 256 bytes, 4 MiB, 65,536 lines) is a named constant with its reason, as FR-030
+gives it.
+
+Callers (FR-028). `command_inspect` calls `inspect_in` when the pane reported its directory and
+`inspect` when it fell back to the project root; `inspect_line` takes which one as an argument so its
+existing tests keep calling the pure form. The Claude Code hook's decision moves to `classify_in`
+with the payload's `cwd` only after `the_hook_payload_cwd_follows_a_cd_made_in_an_earlier_call` has
+been seen passing against the real CLI (T027); until then it stays on `classify`. Every other caller
+in `agent-runtime` and `tervin-app` stays on `classify`. A timeline row from a caller on `classify` can
+then rate a line higher than the hook did; its reason says Tervin could not confirm the branch, which
+is true of that caller's reading.
+
+### 10. Claude Code's commit message (D14; FR-032, FR-033)
+
+One function in `classify.rs`, `message_bodies(text: &str) -> Cow<str>`, finds FR-032's two shapes
+and returns the line rewritten as FR-033 says, borrowing the input when neither is present.
+`split_segments` calls it first. It walks the text with the quote rules `split_nested` already uses,
+so it sees `<<` and `$(` only outside single quotes, and it accepts a shape only when every
+condition of FR-032 holds; anything else returns the text unchanged, and the reading that follows is
+today's. S1 is found as the six characters `"$(cat` after `-m `, `--message ` or `--message=` in a
+segment whose program is `git` and whose subcommand is `commit`; S2 by the physical line's last word.
+For S2 the function needs the segment the line ends in, which it gets by splitting that one physical
+line with `split_nested` and reading its last segment, so the condition is decided by the same reader
+the rest of the line gets.
+
+### 11. The floor's input (D18; FR-034)
+
+`assess` calls `legacy::classify(&message_bodies(text), cwd)`. The test
+`the_floor_reads_the_line_as_typed_except_a_recognised_message_body` runs over `corpus()` plus T024's
+lines and asserts that `message_bodies` returns its input unchanged for every line holding neither
+shape, and that on the others the text outside the shape is unchanged. The legacy module is not
+edited.
 
 ## Tests whose claims change
 
@@ -210,7 +297,7 @@ its comment says why.
 | Test | Line | Today | After |
 |---|---|---|---|
 | `a_literal_discard_or_forced_branch_deletion_asks_at_its_short_form_s_level` | `git push --mirr origin` equals `--mirror` | Critical = Critical | High (not read) ≠ Critical: moves to at-least-High |
-| same | `git branch -d merged`, `git branch --delete merged`, `git checkout main` | Low | High (D5, D4) |
+| same | `git branch -d merged`, `git branch --delete merged`, `git checkout main` | Low | High (D5; D4: through `classify`, which reads no repository; Low through `classify_in` where `main` is a local branch with no path of that name, held by T022 and T023) |
 | `a_push_that_deletes_on_the_remote_asks_as_a_force_push_does` | `git push --del origin main` equals force push | Critical | High (not read): moves to at-least-High |
 | same | `git push origin "$branch"` | Low | High (FR-009) |
 | `dropping_stashes_reflogs_or_unreachable_commits_forcing_a_removal_or_moving_a_branch_asks` | `git reflog expire --all`, `git gc`, `git gc --aggressive`, `git gc --no-prune`, `git prune -n`, `git prune --dry-run`, `git worktree remove ../wt`, `git worktree prune` | Low | High |
@@ -226,11 +313,13 @@ that assert a git line's level are found and listed by T004 before anything chan
 ## Order
 
 1. Capture the tables and the merged levels (no classifier change).
-2. Write the failing tests for each requirement group.
+2. Write the failing tests for each requirement group, D4's and D14's included.
 3. Shapes, then the environment scan, then the reader, then the wiring, each with its tests.
-4. Move the tests whose claims change; regenerate nothing by hand: `changed.tsv` is produced by the
+4. The lookup and `classify_in`/`inspect_in`; the message-shape rewrite and the floor's input; then
+   the callers, each only with its observation (T027).
+5. Move the tests whose claims change; regenerate nothing by hand: `changed.tsv` is produced by the
    test's own output, then read and reviewed line by line by the owner before it is committed.
-5. Guided, documents, the full suite.
+6. Guided, documents, the full suite.
 
 ## Risks
 
@@ -242,3 +331,16 @@ that assert a git line's level are found and listed by T004 before anything chan
   lookups in slices of at most about a hundred entries.
 - **The review returns findings that need the tables reshaped.** The tables are data, so a finding
   about an entry is a one-line change and its test row.
+- **The lookup's answer is stale when the line runs** (FR-031). Stated, not removed: a loss needs
+  the branch removed and a path of its name created after the lookup. `SECURITY.md` says so.
+- **A caller passes a directory that is not the shell's.** The lookup would then read the wrong
+  repository. FR-028 limits the `_in` forms to callers whose directory was observed following a `cd`,
+  and `command_inspect`'s fallback to the project root stays on `inspect`.
+- **A shell reads S1 differently from zsh and bash 3.2.57.** Only those two were run (R16). The
+  character rule is what made them agree; a shell neither of them predicts is the review's question
+  13 and stays in "Not claimed".
+- **D18 not confirmed.** Then Design 11 is dropped and D14's lines keep the floor's High; the rest
+  of Design 10 still lands, and the reviewed list shows no D14 line lowered.
+- **Speed in the gate's path.** `classify_in` adds, for a candidate line only, one `lstat` per
+  ancestor of the directory, two small reads and at most one bounded scan of `packed-refs`; T018
+  measures it against a 4 MiB `packed-refs`.
