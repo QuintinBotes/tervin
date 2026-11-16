@@ -140,16 +140,15 @@ pub fn capabilities() -> Capabilities {
              settle a request, and those are Muse's decisions, not Tervin's.",
         ),
         mcp: unobserved("MCP servers are passed when the session starts."),
-        hooks: CapabilityLevel::partial(
-            "Muse runs its own hooks and reports them as hookRun items; Tervin-authored hooks \
-             are spec 029.",
+        hooks: unobserved(
+            "Muse reports its own hooks as hookRun items; Tervin-authored hooks are spec 029.",
         ),
         subagents: unobserved("Muse reports a subagent as an item with its own session."),
         reasoning_text: unobserved("Muse streams reasoning as items."),
         image_input: unobserved("A prompt can carry an image."),
-        cost_reporting: CapabilityLevel::partial(
+        cost_reporting: unobserved(
             "Muse reports tokens for each model call. Every model in this install's catalogue \
-             has no price, so Tervin shows tokens and never derives money.",
+             has no price, so Tervin would show tokens and never derive money.",
         ),
         model_selection: unobserved(
             "The list is Muse's own `model/list`; the model a Thread runs is the one Muse \
@@ -159,8 +158,8 @@ pub fn capabilities() -> Capabilities {
             "One `muse serve` per Thread on this machine; the `--listen` daemon is not used.",
         ),
         multi_turn: unobserved("One `muse serve` stays open for the whole Thread."),
-        concurrent_turns: CapabilityLevel::partial(
-            "A prompt sent while a turn runs is queued for the next turn.",
+        concurrent_turns: unobserved(
+            "Muse queues a prompt sent while a turn runs (`ifBusy: queue`).",
         ),
         interrupt: unobserved("MSP has `turn/interrupt`."),
     }
@@ -285,6 +284,16 @@ mod tests {
                     other.note().is_some_and(|n| !n.trim().is_empty()),
                     "{name} has no reason"
                 ),
+            }
+            // A note describes what Muse's protocol says, so each one that is not the
+            // bridge's own says it has not been seen working here (review round 1, P3).
+            if let CapabilityLevel::Partial { note } = level {
+                if name != "Permission bridge" {
+                    assert!(
+                        note.ends_with("Not yet observed in a Muse Thread in Tervin."),
+                        "{name}: {note}"
+                    );
+                }
             }
         }
         assert!(matches!(
