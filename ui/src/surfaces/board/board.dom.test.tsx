@@ -1010,3 +1010,96 @@ it("a_review_task_cannot_be_archived_while_its_verdict_is_pending", async () => 
   fireEvent.click(row);
   expect(archive).not.toHaveBeenCalled();
 });
+
+/**
+ * A Task has a tab (spec 051, US8): "Open terminal" on the card opens a login shell in the
+ * worktree the launch cut, under the Task's title, and the second press finds it again.
+ * The store is read rather than a pane mounted: what is claimed is the tab and the pane the
+ * press asked for, and the shell's own `pwd` is the real window's (T034).
+ */
+describe("a Task has a tab", () => {
+  beforeEach(() => {
+    useWorkspace.setState({ tabs: [], panes: {}, activeTabId: null, notices: [], surface: "board" });
+  });
+
+  const launched = (id: string, over: Partial<api.Task> = {}) =>
+    card(id, "in_progress", { worktree: `/wt/terv-${id}`, branch: `terv-${id}`, thread_id: `thr_${id}`, ...over });
+
+  function terminalButton(container: HTMLElement, id: string): HTMLElement | null {
+    const own = container.querySelector(`[data-testid="board-card-${id}"]`)!;
+    return [...own.querySelectorAll("button")].find((b) => b.textContent === "Open terminal") ?? null;
+  }
+
+  it("a_tasks_terminal_opens_in_its_worktree_under_its_title", async () => {
+    vi.spyOn(api, "fsListDir").mockResolvedValue([]);
+    const view = await open([launched("a")]);
+
+    fireEvent.click(terminalButton(view.container, "a")!);
+
+    await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
+    const s = useWorkspace.getState();
+    const tab = s.tabs[0]!;
+    expect(tab.title).toBe("Task a");
+    expect(tab.titlePinned).toBe(true);
+    expect(s.activeTabId).toBe(tab.id);
+    expect(tab.root).toEqual({ type: "leaf", id: expect.any(String), paneId: tab.activePaneId });
+    expect(s.panes[tab.activePaneId!]!.cwd).toBe("/wt/terv-a");
+    // A login shell, not the default profile's program: the profile could be an ssh.
+    expect(s.panes[tab.activePaneId!]!.program).toBeUndefined();
+    expect(s.surface).toBe("terminal");
+  });
+
+  it("the_tasks_shell_is_not_bound_to_its_thread", async () => {
+    // A bound pane's Blocks are counted as the agent's (`builder.set_thread`); these are
+    // the person's, run beside the agent's work.
+    vi.spyOn(api, "fsListDir").mockResolvedValue([]);
+    const view = await open([launched("a")]);
+
+    fireEvent.click(terminalButton(view.container, "a")!);
+
+    await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
+    const s = useWorkspace.getState();
+    expect(s.panes[s.tabs[0]!.activePaneId!]!.threadId).toBeNull();
+  });
+
+  it("pressing_it_again_brings_the_open_tab_forward", async () => {
+    vi.spyOn(api, "fsListDir").mockResolvedValue([]);
+    const view = await open([launched("a")]);
+    fireEvent.click(terminalButton(view.container, "a")!);
+    await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
+    const first = useWorkspace.getState().tabs[0]!.id;
+    // Somewhere else in between: another tab in front, and the Board up again.
+    act(() => {
+      const s = useWorkspace.getState();
+      s.addTab();
+      s.setSurface("board");
+    });
+
+    fireEvent.click(terminalButton(view.container, "a")!);
+
+    await waitFor(() => expect(useWorkspace.getState().activeTabId).toBe(first));
+    const s = useWorkspace.getState();
+    expect(s.tabs.filter((t) => t.title === "Task a")).toHaveLength(1);
+    expect(s.surface).toBe("terminal");
+  });
+
+  it("a_task_without_a_worktree_offers_no_terminal_and_says_why", async () => {
+    // Before a launch there is no worktree: no control, and nothing opens in the project
+    // root dressed as one. A worktree that has been removed since is said by its path when
+    // pressed, and nothing opens: a spawn into a missing directory starts in $HOME (T007).
+    vi.spyOn(api, "fsListDir").mockRejectedValue({
+      code: "no_such_path",
+      message: "/wt/terv-b cannot be read: No such file or directory (os error 2)",
+    });
+    const view = await open([card("a", "ready"), launched("b")]);
+    expect(terminalButton(view.container, "a")).toBeNull();
+
+    fireEvent.click(terminalButton(view.container, "b")!);
+
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.some((n) => n.includes("/wt/terv-b"))).toBe(true),
+    );
+    expect(useWorkspace.getState().tabs).toHaveLength(0);
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(0);
+  });
+});

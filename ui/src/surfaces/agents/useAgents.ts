@@ -355,6 +355,11 @@ export interface AgentRow {
   stop: (() => void) | null;
   /** Open Review on the worktree Tervin gave it, for a finished agent. Null otherwise. */
   review: (() => void) | null;
+  /**
+   * A terminal of the person's own in the worktree Tervin placed this agent in, the tab
+   * the Task's card opens (spec 051, US8). Null where Tervin placed it in no worktree.
+   */
+  terminal: (() => void) | null;
 }
 
 /** A Thread waiting on you with no request behind it: a question, or a review. */
@@ -680,6 +685,13 @@ export function useAgents() {
         review:
           DRAWN_GROUP[group] === "finished" && view.placement?.kind === "isolated"
             ? () => s.setSurface("review")
+            : null,
+        terminal:
+          view.placement?.kind === "isolated"
+            ? (() => {
+                const worktree = view.placement.worktree.path;
+                return () => void s.openTaskTab({ title: view.title, worktree });
+              })()
             : null,
       };
     },

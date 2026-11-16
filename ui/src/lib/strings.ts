@@ -856,6 +856,8 @@ export const STRINGS = {
   "agents.stop.why": "Stop the turn in flight. The session stays open.",
   "agents.reviewChanges": "Review changes",
   "agents.reviewChanges.why": "Tervin gave this agent a worktree of its own; Review reads it.",
+  "agents.terminal": "Open terminal",
+  "agents.terminal.why": "A shell of your own in this agent's worktree. What you run there is yours and is not counted against the agent.",
   "agents.outside": "Not started by Tervin",
   "agents.outside.note": "Tervin can see this agent's commands but cannot pause or stop them.",
   "agents.observedAt": "observed {time}",

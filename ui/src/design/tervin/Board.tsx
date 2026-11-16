@@ -150,10 +150,20 @@ function BoardCard({
           </span>
         )}
         <AgentLine card={card} />
-        {card.openReview && (
-          <Button variant="outline" size="sm" className="self-start" onClick={card.openReview}>
-            Open review
-          </Button>
+        {(card.openReview || card.openTerminal) && (
+          <div className="flex flex-wrap gap-2">
+            {card.openReview && (
+              <Button variant="outline" size="sm" onClick={card.openReview}>
+                Open review
+              </Button>
+            )}
+            {/* A shell of the person's own in the worktree the launch cut (spec 051, US8). */}
+            {card.openTerminal && (
+              <Button variant="outline" size="sm" onClick={card.openTerminal} data-testid="board-terminal">
+                Open terminal
+              </Button>
+            )}
+          </div>
         )}
       </article>
     </div>

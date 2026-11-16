@@ -509,6 +509,14 @@ export interface Tab {
    * `%window-renamed` can find it and a `%window-close` can end it.
    */
   tmuxCc?: { connectionId: string; window: string };
+  /**
+   * Set on a Task's tab (spec 051, US8): the worktree it was opened in, which is how the
+   * control on the Board card and on the Agents row finds it again. The worktree rather
+   * than the Task id because the Agents row is a Thread and holds the worktree Tervin
+   * placed it in, not the Task. Not saved: after a relaunch it comes back as an ordinary
+   * pinned tab in the same directory, which is true.
+   */
+  worktree?: string;
 }
 
 /**
@@ -3271,6 +3279,12 @@ interface WorkspaceActions {
    * not, because its shell has only moved.
    */
   movePaneToTab: (paneId: string, tabId: string) => void;
+  /**
+   * The tab of a Task's worktree (spec 051, US8): brought forward when it is open, or a
+   * new one, pinned under the Task's title, holding one login shell there and bound to no
+   * Thread. Says so and opens nothing when the worktree is not on disk any more.
+   */
+  openTaskTab: (task: { title: string; worktree: string }) => Promise<void>;
   swapFocusedPane: () => void;
   /**
    * Move a pane out of its split and into a tab of its own.
@@ -5950,6 +5964,60 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({ tabs, activeTabId: to.id, broadcast: survivingBroadcast(s.broadcast, tabs) });
     if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
     // As `detachPane` does: a tab nothing has drawn yet mounts only on the Terminal surface.
+    get().setSurface("terminal");
+  },
+
+  openTaskTab: async ({ title, worktree }) => {
+    const open = get().tabs.find((t) => t.worktree === worktree);
+    if (open) {
+      get().setActiveTab(open.id);
+      get().setSurface("terminal");
+      return;
+    }
+    // Asked first, because a spawn into a directory that has gone succeeds and starts the
+    // shell in $HOME with nothing said (T007), under a header claiming the worktree. Only
+    // `no_such_path` is evidence of absence: a worktree this process did not cut is refused
+    // as outside the project, which says it exists.
+    try {
+      await api.fsListDir(worktree);
+    } catch (e) {
+      if (errorCode(e) === "no_such_path") {
+        get().pushNotice(
+          `${title}'s worktree, ${worktree}, is not on disk any more, so no terminal was ` +
+            `opened there. ${describeError(e)}`,
+        );
+        return;
+      }
+    }
+    // A login shell and not the default profile: a profile can name a program, and an
+    // ssh session would not be this worktree. No Thread: a bound pane's Blocks are counted
+    // as the agent's (`builder.set_thread`), and these are the person's.
+    const pane: Pane = {
+      id: crypto.randomUUID(),
+      title: "Shell",
+      cwd: worktree,
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+    };
+    const id = nextTabId();
+    set((s) => ({
+      tabs: [
+        ...s.tabs,
+        {
+          id,
+          title,
+          titlePinned: true,
+          root: leaf(pane.id),
+          activePaneId: pane.id,
+          zoomedPaneId: null,
+          worktree,
+        },
+      ],
+      panes: { ...s.panes, [pane.id]: pane },
+      activeTabId: id,
+    }));
     get().setSurface("terminal");
   },
 
