@@ -1,16 +1,16 @@
 {
   "conditions": {
-    "chrome": "paper",
-    "cssWidth": 1280,
+    "theme": "light",
+    "cssWidth": 900,
     "cssHeight": 900,
     "scaleFactor": 2,
-    "macos": "26.6.2"
+    "macos": "27.2.1"
   },
   "crop": {
     "x": 0,
     "y": 0,
-    "width": 2560,
-    "height": 112
+    "width": 128,
+    "height": 1800
   },
   "renderer": "webgl"
 }

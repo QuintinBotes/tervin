@@ -1,101 +1,85 @@
 # Committed pictures
 
-**Twelve, and this is the commit that recorded them.**
+**Twelve, recorded on 2026-11-16 and not yet looked at by the owner.**
 
-Three surfaces, two chromes, two widths: the top bar, the status bar, and the keyboard
-reference's card together with the shadow it casts, each photographed under Paper and
-Graphite at 1280 and 1440 CSS pixels. `paper/` and `graphite/` hold six PNGs and six
-sidecars apiece.
+Three surfaces, two themes, two widths: the sidebar, the header of the first terminal pane,
+and the keyboard reference's card with the 4px margin that holds the ring it is set off by,
+each photographed under the dark and the light theme at 900 and 1440 CSS pixels. `dark/` and
+`light/` hold six PNGs and six sidecars apiece.
 
-The directory was empty before this commit, and what emptied it is worth keeping rather than
-replacing with a count. The v3 frame replaced the footer dock with a rail of twelve
-surfaces down the left edge, the status rail along the bottom of the window with a 28px band
-under the terminal well, and the top bar's contents with a mark, a tab row and a palette
-pill (the tab row was removed again on 2026-11-14, and quiet chrome took five readouts off the
-status bar and two off the top bar by default, so any picture of either band stored before
-that date is of a bar the product no longer draws); and the window minimum went from 720 to the design's 1280 by 760, which is a width no
-stored picture had been taken at. Every one of the twelve was a picture of a shell the
-product no longer had, so they were deleted rather than left failing, and the commit that
-deleted them could not replace them: the visual harness drives an assembled application
-through a WebDriver session, which is a lane that work did not run.
+**They replace twelve that spec 048 made into pictures of nothing.** The set recorded on
+2026-09-13 was the top bar, the status bar and the same card, under the Graphite and Paper
+chromes at 1280 and 1440. Spec 048 removed both bands, deleted the three chromes for a dark
+and a light theme, moved the window minimum to 900, and put every overlay on the stock
+dialog, which casts a ring rather than `--shadow-overlay`. The old twelve were deleted in
+the commit that added these. The history of the sets before them is in this file's git log.
 
-A branch did record them afterwards, `v3-2d-baselines` at 0060313, and it was never merged.
-`e28a534` then gave the top bar's right cluster an exact elision order, which moves the
-identity, the agent chip and the branch at 1280, so those frames are of a bar the product no
-longer draws. They are replaced here rather than merged, which is the same answer the
-deletion gave for the same reason.
+**What these were taken on.** The interface at `57ee73c`, whose `ui/src` this commit leaves alone,
+on macOS 27.2.1 at devicePixelRatio 2, in a viewport of 900x900 and 1440x900, under a
+throwaway profile whose HOME is resolved (see `wdio.conf.ts`). Those are the conditions in
+every sidecar, and a run on a different scale factor or a different macOS major release
+refuses to compare rather than reporting a difference that is about the machine. Whether the
+screen was locked was not recorded for this run.
 
-**What these were taken on.** The shell at `58acc65`, on macOS 26.6.2 at devicePixelRatio 2,
-in a viewport of 1280x900 and 1440x900. Those are the conditions recorded in every sidecar
-here, and a run on a different scale factor or a different macOS major release refuses to
-compare rather than reporting a difference that is about the machine. The machine's screen
-was unlocked for the recording run and for the run that verified it, read before and after
-each: WebKit treats the window of a locked session as not visible and services no animation
-frame for it, so a picture taken there is of a window nothing was painting.
+**What each one shows, as read when it was written.** Spec 048's task T112 leaves these for
+the owner to look at after T116 compares the real window with the design pack; until then
+they are what the window drew, not what it should draw.
+
+- `sidebar@1440`: the 256px column. The mark and "Tervin" at the top right of the head, the
+  outlined "Nothing is waiting on you" slot with its check, Terminal current on the accent
+  with its icon in the primary colour, Board, Agents, Review with a count of 1 (the fixture
+  repository's one changed file), then Search with its ⌘K key cap and More at the foot.
+- `sidebar@900`: the 64px rail. The mark, the waiting slot as a square with the check
+  alone, the four places as icons with Terminal's on the accent, Search and More.
+- `pane-header@1440` and `@900`: `~/fixture/widget-service`, the branch glyph and `main`,
+  and the split button at the right. No close button: the pane is alone in its tab.
+- `key-reference@1440` and `@900`: the card at 700x660, "Keys", the focused filter field
+  (its ring and caret are ignored), Close, the line under the title, the "Everywhere" group
+  from New pane to Move tab later, and the foot with Open Settings. The 4px margin shows the
+  scrim over the Board surface, so the two widths are not the same bytes: the Board behind
+  the card's left edge differs between them.
 
 **The terminal was on the WebGL renderer for all twelve, and no renderer was pinned.** Each
 sidecar records which one drew it and nothing compares that, for the reason
-`BaselineRecord.renderer` gives. What makes the pin unnecessary rather than merely untried is
-that no picture here holds a well: `NEVER_IN_A_BASELINE` refuses a crop that overlaps one,
-which is why the keyboard reference's card is photographed over the Specs surface. A well is
-the frame a `WKWebView` snapshot cannot read under WebGL, and there is no well in this
-directory.
-
-**Two pairs are byte-identical, and it is the card's own width saying so.**
-`key-reference@1280.png` and `key-reference@1440.png` are the same bytes in each chrome,
-because the card is `min(720px, 96vw)` wide and 96vw at 1280 is still wider than 720. Both
-are kept: a frame is filed under the width the page reported, and a run at 1280 compares
-against the 1280 file. What a second width would have shown of this card is the thing that
-cannot be stored anyway, since the card is not photographed over the bar that elides.
+`BaselineRecord.renderer` gives. What makes the pin unnecessary is that no picture here holds
+a terminal's grid: `NEVER_IN_A_BASELINE` refuses a crop that overlaps one, which is why the
+keyboard reference's card is photographed over the Board surface. The pane header is inside
+the well's box and outside its grid, which is the line that rule draws since spec 048, and a
+picture whose text holds this run's temporary profile is refused by its words.
 
 **A stored frame is a claim nobody but a person can check.** The run that took these going
-green afterwards proves they are reproducible; it does not prove they are correct. Every one
-of the twelve was opened and looked at before this commit, and what a reader should still do
-with a diff against one of them is open it rather than accept it.
+green afterwards proves they are reproducible; it does not prove they are correct. What a
+reader should do with a diff against one of them is open it rather than accept it.
 
 ## What to store, and the two widths to store it at
 
-- `<chrome>/top-bar@<width>.png`: the 56px band above every surface.
-- `<chrome>/status-bar@<width>.png`: the 28px band under the terminal well. It is drawn on
-  the Terminal surface only, which is the surface every picture here is taken over. It is
-  not full bleed, and the stored crops say so rather than leaving it to be assumed: 448x28
-  CSS pixels at 1280 and 608x28 at 1440, the width of the column the well sits in on a
-  surface that draws three of them, against the top bar's 1280x56 and 1440x56.
-- `<chrome>/key-reference@<width>.png` — one overlay card with a 60px margin around it, so
-  `--shadow-overlay` is inside the picture. A card that stopped lifting off the page matches
-  an unpadded crop of itself exactly, which is why the margin is there.
+- `<theme>/sidebar@<width>.png`: the navigation, head to foot, at the window's height.
+- `<theme>/pane-header@<width>.png`: the 34px line the first terminal pane opens with, as
+  wide as the pane: 1184x34 CSS pixels at 1440 and 836x34 at 900.
+- `<theme>/key-reference@<width>.png`: one overlay card with a 4px margin around it, so the
+  one-pixel ring that sets the card off from the page is inside the picture.
 
-**1280 and 1440.** Both come from `tauri.conf.json`: `minWidth` and the `width` the window
-opens at. They were 720 and 1440, one on each side of `NARROW`: the 860 in `ui/src/App.tsx`
-below which every two-column surface dropped its supporting column, and they were two
-*arrangements* of the shell rather than two sizes of one, which was the whole argument for
-the second six pictures. That threshold is unreachable under a 1280 minimum and the branch
-it chose was deleted with it, so the second width is now simply the narrowest window a
-person can make, and what it shows is the same arrangement with less room in it. Two things
-in the frame spend that room, and `e28a534` is why the second of them is worth a picture.
-The palette pill gives way as far as it is allowed to. Then the right cluster gives way in
-an exact order rather than in proportion to the chips' widths: the identity's project name
-first, the agent chip's runtime id second, the branch last. At 1280 only the first of those
-has started, which the stored frames show as `widget-s…` beside a whole `main [!?]`, and the
-status bar spends its own room the same way, to `…/fixture/widget-se…` and `Standard m…`.
+**900 and 1440.** Both come from `tauri.conf.json`: `minWidth` and the `width` the window
+opens at. Since spec 048 they are two arrangements of the shell again rather than two sizes
+of one: below `RAIL_BELOW`, 1000 in `ui/src/App.tsx`, the sidebar is its 64px rail whatever
+the person chose, and at 1440 it is the column they chose, 256px by default.
 
 **2560, the third width the design pass names, is not stored, and not because it could not
 be.** It was expected to be impossible: a window cannot be wider than the display, and the
 machine this was surveyed on has 1728 CSS pixels, and it is not: `set_window_rect` grants
 the viewport, the window hangs off the screen, and the frame comes back whole because it is
-a `WKWebView` snapshot rather than a capture of the display. Six pictures were taken at it,
-looked at, and deleted: both bands were the 1440 arrangement with a wider gap in the middle,
-nothing branched, nothing stretched, and the one overlay card is `min(720px, 96vw)` and
-therefore the same 720 pixels it is at 1440. The width is still asked for on every run and
-the answer read back and printed with the display, so the day a machine refuses the size it
-says so instead of filing a frame under a width nobody got.
+a `WKWebView` snapshot rather than a capture of the display. Pictures at it were taken under
+the v3 shell, looked at, and deleted because nothing branched or stretched; nothing has been
+taken at it under spec 048. The width is still asked for on every run and the answer read
+back and printed with the display, so the day a machine refuses the size it says so instead
+of filing a frame under a width nobody got.
 
 `tests/e2e/visual.ts` holds the reasoning for all of it: which surfaces and why so few, what
 may never appear in one (`NEVER_IN_A_BASELINE`), the comparison threshold
 (`BASELINE_COLOUR_THRESHOLD`, zero, measured), and the ignore-list (`IGNORED_REGIONS`, one
 entry, measured). That entry is the keyboard reference's filter field, which draws a caret
 and a focus ring on a window that holds the keyboard and neither on one that does not, and
-what it costs is 34,560 of the card's 2,558,400 device pixels: no committed picture here says
+what it costs is 38,400 of the card's 1,891,776 device pixels: no committed picture here says
 anything about that field. `tests/e2e/visual.e2e.ts` is what takes the pictures and
 `tests/e2e/visual.test.ts` is what tests the deciding.
 
@@ -106,13 +90,13 @@ Each PNG has a `.json` beside it recording what was true when it was taken:
 ```json
 {
   "conditions": {
-    "chrome": "graphite",
+    "theme": "dark",
     "cssWidth": 1440,
     "cssHeight": 900,
     "scaleFactor": 2,
-    "macos": "26.6.2"
+    "macos": "27.2.1"
   },
-  "crop": { "x": 0, "y": 0, "width": 2880, "height": 112 },
+  "crop": { "x": 0, "y": 0, "width": 512, "height": 1800 },
   "renderer": "webgl"
 }
 ```
@@ -120,7 +104,7 @@ Each PNG has a `.json` beside it recording what was true when it was taken:
 `renderer` is the one field written and never compared. It says which renderer was drawing
 the terminal when the shutter went, so a difference nobody can explain has one more fact
 beside it; a mismatch is reported on the failure and does not decide it, because the
-renderer paints inside the well and no crop here contains one.
+renderer paints inside the grid and no crop here contains one.
 
 A frame does not carry the display it was taken on. This one is a `WKWebView` snapshot at
 the backing scale, so a 1440x900 window is 2880x1800 device pixels here and 1440x900 on a
@@ -166,7 +150,7 @@ review.
 ## When a run goes red
 
 Four files land in `artifacts/e2e/visual/` for the surface that differed:
-`<chrome>--<surface>@<width>.{diff,actual,baseline}.png` and a `.json`. The failure names
+`<theme>--<surface>@<width>.{diff,actual,baseline}.png` and a `.json`. The failure names
 the three pictures. Open the diff first: differing pixels are red over a faded copy of the
 committed frame, so it reads as a picture of the surface rather than as a page with holes
 in it. The message also carries the differing-pixel count and the box they fell in, which
@@ -185,7 +169,7 @@ per-pixel comparison of two frames that are not the same size. The failure says 
 
 ```sh
 pnpm e2e:baseline                                 # prints every diff; accepts nothing
-pnpm e2e:baseline -- paper--key-reference@1280    # accepts that one, by name
+pnpm e2e:baseline -- light--key-reference@900     # accepts that one, by name
 ```
 
 The first command lists each pending difference — the diff's path, how many of its pixels
@@ -226,10 +210,11 @@ pictures is eleven nobody was looking at.
 A pane. A terminal draws the developer's own `user@host` prompt and the run's temporary
 profile path, which is non-deterministic and is a person's identity in a committed file.
 `NEVER_IN_A_BASELINE` enforces that rather than leaving it to care, and it is why the
-overlay's picture is taken over the Specs surface rather than over a workspace. That surface
-was called Plan and this line went on saying so after the switcher stopped naming it;
+overlay's picture is taken over the Board surface rather than over a workspace. That surface
+was Specs, and Plan before that, and this line went on naming one after the switcher stopped;
 `visual.e2e.ts` reads the name and the chord off the action the product dispatches now, for
-exactly the reason this sentence had gone stale.
+exactly the reason this sentence had gone stale. The pane header is the one part of a pane
+stored here, and it is refused if its text holds the run's temporary profile.
 
 The command palette, for the same reason found the same way: its `Open a different
 project` row draws the project's directory as its hint, which under this harness is a

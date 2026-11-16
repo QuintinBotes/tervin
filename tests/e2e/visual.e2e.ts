@@ -17,14 +17,14 @@
  * it inherits whatever was wrong with the window on the day the picture was taken, and
  * stronger, because it notices things nobody thought to write a rule about.
  *
- * **What is stored, and why so little.** Three surfaces at two widths under two chromes:
+ * **What is stored, and why so little.** Three surfaces at two widths under two themes:
  * see `BASELINED_SURFACES` and `BASELINE_WIDTHS`. Every baseline is a picture somebody
  * has to look at when it changes, and a suite of thirty is one whose diffs are approved
  * by reflex — the failure mode §23.7 names, and worse than having no baselines at all.
- * The two widths are 1280 and 1440: the narrowest window `tauri.conf.json` permits and the
- * one it opens at. They were 720 and 1440, one on each side of a collapse threshold, and
- * that threshold went with the v3 window minimum, so the second width is the pixel budget
- * the bar is measured against rather than a second arrangement of the shell.
+ * The two widths are 900 and 1440: the narrowest window `tauri.conf.json` permits and the
+ * one it opens at. Since spec 048 they are two arrangements of the shell again, because
+ * below 1000 the sidebar is its 64px rail; the surfaces are the sidebar, a pane header and
+ * the keyboard reference, which replaced the top bar and the status bar spec 048 removed.
  *
  * **What is not stored is 2560**, the third width the design pass names. Not because it
  * cannot be photographed — it can, on a display narrower than it, and that surprised the
@@ -57,6 +57,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { compare } from "./image";
 import { paneCount } from "./pane";
 import {
@@ -76,7 +77,7 @@ import {
   ignoredRectsIn,
   ignoredRegionsFor,
   observedConditions,
-  pinChrome,
+  pinTheme,
   pinTheWindow,
   setCssWidth,
   settle,
@@ -84,17 +85,18 @@ import {
   tryCssWidth,
   verifyAgainstBaseline,
   type BaselineSubject,
-  type ChromeId,
+  type ThemeId,
 } from "./visual";
 
 /**
- * The two chromes, in the order they are pinned.
+ * The two themes, in the order they are pinned.
  *
- * Graphite last on purpose, matching `appearance.e2e.ts`: the specs after this file have
- * always run under it, and a spec that left the window in the other chrome would be the
- * reason a later one changed without ever appearing in its failure.
+ * Dark last on purpose, matching `appearance.e2e.ts`: `pinTheWindow` pins it and the specs
+ * after this file run under it, and a spec that left the window in the other theme would
+ * be the reason a later one changed without ever appearing in its failure. They were the
+ * chromes Paper and Graphite until spec 048 left two themes.
  */
-const CHROMES: readonly ChromeId[] = ["paper", "graphite"];
+const THEMES: readonly ThemeId[] = ["light", "dark"];
 
 /**
  * The one overlay a picture is stored of, and the chord that opens it.
@@ -148,71 +150,43 @@ const OVERLAY_SURFACE = surfaceRoute("surface.board");
 /** The terminal surface, which every other picture in this file is taken over. */
 const TERMINAL_SURFACE = surfaceRoute("surface.terminal");
 
-/*
- * `NARROW_DECLARED_IN_APP = 860` was here, pinned on purpose so that dragging the threshold
- * in `App.tsx` turned a scenario in this file red as well.
- *
- * It is gone with the threshold. The v3 window minimum is the design's 1280 by 760, so
- * `window.innerWidth < 860` cannot be true of a window a person can make, and the branch it
- * chose: a two-column surface dropping its supporting column, the bar dropping its second
- * route to the palette: went with it. What is left is the claim below, which is the same
- * claim in the other direction: the shell is one arrangement at both stored widths.
- */
+/** `App.tsx` source, read rather than imported: importing it would pull React into Node. */
+const APP = fs.readFileSync(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "ui", "src", "App.tsx"),
+  "utf8",
+);
+
+/** The sidebar, which is where the shell branches on width since spec 048. */
+const SIDEBAR = '[data-testid="sidebar"]';
 
 /**
- * The surface the two-column arrangement is watched on.
+ * Every control in the sidebar and the box it was drawn in, in CSS pixels.
  *
- * Review rather than Specs or Agents, and that was decided by what this run contains rather
- * than by preference: `TwoColumn` is what a collapse would have taken, and Specs and Agents
- * both return a single empty-state column when there is no Thread, which is the state a
- * run that has not yet reached `permission-gate.e2e.ts` is in. Review draws its two columns
- * off the fixture repository, which `wdio.conf.ts` builds before the first window.
- *
- * Its label never moved and its chord did, from ⌘4 to ⌘9 when the switcher grew to twelve
- * surfaces, and this file went on pressing ⌘4 until the run said the rail "never reached
- * Review". Both come off the action now, for the reason `surfaceRoute` gives.
- */
-const CROSSING_SURFACE = surfaceRoute("surface.review");
-
-/** The heading on Review's supporting column, which is what has to still be there. */
-const CROSSING_COLLAPSE_LABEL = "Repository";
-
-/**
- * Every control in the top bar and the box it was drawn in, in CSS pixels.
- *
- * Buttons rather than "the bar's children", because buttons are the things that can be
- * pressed and they do not nest here: the identity, the surfaces nav, the agent profile,
- * `Search` where it exists, and Settings. Two of those sharing a pixel is one control
+ * Buttons rather than "the column's children", because buttons are the things that can be
+ * pressed and they do not nest here: the four places, Search and More, and the waiting
+ * slot's own rows when something is waiting. Two of those sharing a pixel is one control
  * drawn over another, which is the failure `ui/src/app.density.dom.test.tsx` says in its
  * own header it cannot see — "jsdom lays nothing out. It cannot tell you that two boxes
  * overlap".
  *
- * The agent profile *menu* is subtracted, and it has to be named rather than reasoned
- * away: it is a popover, but it is rendered inside the `<header>` — the button it hangs
- * off is positioned, so the card is a child of the bar in the document even though it is
- * drawn over the window. Left in, its rows became two more "top bar controls" the moment
- * it was open, and this scenario's count went from 4 to 6 with nothing about the bar
- * having changed. A control this scenario measures is one the bar draws at every moment,
- * not one a menu contributes while it happens to be up.
+ * More's menu is not in the count, and nothing has to be subtracted for it: it is a Base UI
+ * popup portalled out of the sidebar, so its rows are not the column's while it is up.
  *
- * Named by testid where there is one, because the identity's label is this run's
- * temporary profile path and a failure message is not somewhere to put one.
+ * Named by testid where there is one, and by accessible name or text otherwise, because
+ * the rail draws its rows as icons whose only words are their names.
  */
-function probeForTopBarControls() {
-  const bar = document.querySelector('header[role="banner"]');
-  const menu = bar?.querySelector('[data-testid="agent-profile-menu"]') ?? null;
-  const inTheBar = Array.from(bar?.querySelectorAll("button") ?? []).filter(
-    (el) => menu === null || !menu.contains(el),
-  );
+function probeForSidebarControls() {
+  const bar = document.querySelector('[data-testid="sidebar"]');
   return {
     cssWidth: window.innerWidth,
-    controls: inTheBar.map((el) => {
+    controls: Array.from(bar?.querySelectorAll("button") ?? []).map((el) => {
       const box = el.getBoundingClientRect();
       const testid = el.getAttribute("data-testid");
       return {
         what: testid !== null
           ? `[data-testid="${testid}"]`
-          : (el.textContent ?? "").replace(/\s+/g, " ").trim() || "(no label)",
+          : (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim() ||
+            "(no label)",
         left: box.left,
         right: box.right,
         top: box.top,
@@ -226,13 +200,12 @@ function probeForTopBarControls() {
  * Every pair of controls that share a pixel, named, with how much they share.
  *
  * The *pair* is the claim and the size is the diagnosis, which is why they are separated:
- * how far one control reaches under another moves with the length of a project path and
- * the width of an agent profile's name, and an assertion on that number would go red for
- * a fixture change while saying "the top bar overlaps" — a true sentence about the wrong
- * thing.
+ * how far one control reaches under another moves with the length of a label, and an
+ * assertion on that number would go red for a wording change while saying "the sidebar
+ * overlaps" — a true sentence about the wrong thing.
  */
 function overlappingControls(
-  controls: ReturnType<typeof probeForTopBarControls>["controls"],
+  controls: ReturnType<typeof probeForSidebarControls>["controls"],
 ): { readonly pair: string; readonly by: string }[] {
   const found: { pair: string; by: string }[] = [];
   for (let i = 0; i < controls.length; i++) {
@@ -260,33 +233,25 @@ function overlappingControls(
  * A top-level function because `browser.execute` serialises it: it closes over nothing,
  * and everything it hands back has to survive JSON.
  *
- * The `Search` button is found by its own text rather than by a testid because it has
- * none, and giving it one to be measured would be adding a hook for a test rather than for
- * a user. It is scoped to the top bar so the palette's own Search row cannot answer for it.
- * The supporting column's heading is counted rather than found, because zero and one are
- * the two answers and "how many" is the one that fails legibly.
+ * `Search` is found by its accessible name or its text rather than by a testid because it
+ * has none, and giving it one to be measured would be adding a hook for a test rather than
+ * for a user. In the rail its name is its `aria-label`; in the column it is its words.
  */
-function probeForTheNarrowShell(collapseLabel: string) {
-  function words(el: Element): string {
-    return (el.textContent ?? "").replace(/\s+/g, " ").trim();
-  }
-  const bar = document.querySelector('header[role="banner"]');
-  const area = document.querySelector('[data-testid="surface-area"]');
-  const chip = document.querySelector('[data-testid="bell-badge"]');
+function probeForTheShell() {
+  const bar = document.querySelector('[data-testid="sidebar"]');
+  const slot = document.querySelector('[data-testid="waiting-slot"]');
   return {
     cssWidth: window.innerWidth,
-    searchInTheBar:
+    sidebarWidth: bar === null ? 0 : Math.round(bar.getBoundingClientRect().width),
+    searchInTheSidebar:
       bar === null
         ? false
-        : Array.from(bar.querySelectorAll("button")).some((b) => words(b).startsWith("Search")),
-    collapseControls:
-      area === null
-        ? 0
-        : Array.from(area.querySelectorAll(".label")).filter((b) => words(b) === collapseLabel)
-            .length,
-    // Null on every run this harness produces; see the scenario for why it is read at all.
-    // The bell's badge since the v3 cluster, which is where the waiting chip's count went.
-    waitingChip: chip === null ? null : words(chip),
+        : Array.from(bar.querySelectorAll("button")).some((b) =>
+            (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().startsWith("Search"),
+          ),
+    // Read for the same reason the bell's badge was: the day a waiting agent reaches this
+    // scenario the sentence says what appeared instead of an absence quietly turning untrue.
+    waiting: slot !== null && slot.hasAttribute("data-waiting"),
   };
 }
 
@@ -296,15 +261,12 @@ function probeForTheNarrowShell(collapseLabel: string) {
  * `setCssWidth` proves the *page* is that wide: it reads `window.innerWidth` back. That is
  * not the same as the shell having noticed, and on this window a `resize` arrives late,
  * measured, not supposed: with a fixed quarter-second pause after the resize, about one run
- * in four read the previous arrangement, in both directions, and it was still reading it
- * after the pause rather than mid-flight. It is the same lateness as the suspended timeline
- * and the deferred repaint, and it has one cause: WebKit treats this webview as not visible.
+ * in four read the previous arrangement, in both directions. It has one cause: WebKit treats
+ * this webview as not visible and runs no rendering update to deliver it, which is why
+ * `tryCssWidth` now dispatches the event itself once the page reports the new size.
  *
- * **What is waited for changed with the shell and the waiting did not.** It used to be the
- * bar's `Search` button appearing or disappearing across `NARROW`, which was the one thing
- * on screen that said the resize had been answered. Nothing in this shell branches on width
- * any more, so what is waited on is the page reporting the width itself and the bar still
- * holding the control that must be there at both: an arrangement that failed to arrive
+ * What is waited on is the page reporting the width and the sidebar still holding the
+ * control that must be there at both widths, Search: an arrangement that failed to arrive
  * fails here, naming the width.
  */
 async function pinWidth(cssWidth: number): Promise<void> {
@@ -312,16 +274,16 @@ async function pinWidth(cssWidth: number): Promise<void> {
   const from = Date.now();
   await browser.waitUntil(
     async () => {
-      const shell = await browser.execute(probeForTheNarrowShell, CROSSING_COLLAPSE_LABEL);
-      return shell.cssWidth === cssWidth && shell.searchInTheBar;
+      const shell = await browser.execute(probeForTheShell);
+      return shell.cssWidth === cssWidth && shell.searchInTheSidebar;
     },
     {
       timeout: 15_000,
       interval: 100,
       timeoutMsg:
-        `at ${cssWidth} CSS pixels the top bar never reached the arrangement it has at ` +
-        `every width: its palette pill is still missing 15s after the window became that ` +
-        `wide. Either the bar stopped drawing it or the shell stopped answering resize.`,
+        `at ${cssWidth} CSS pixels the sidebar never reached an arrangement with Search in ` +
+        `it, 15s after the window became that wide. Either the sidebar stopped drawing it ` +
+        `or the shell stopped answering resize.`,
     },
   );
   const waited = Date.now() - from;
@@ -358,25 +320,23 @@ async function closeOverlay(): Promise<void> {
 }
 
 /**
- * What the surface switcher currently says it is showing, in either arrangement.
+ * What the sidebar currently says it is showing, in either arrangement.
  *
  * A top-level function because `browser.execute` serialises it, and one round trip because
- * the question is one: which surface does the shell say is on screen. The rail marks it
- * with `aria-current="page"`, and it is the only place that says: the top bar's tab row
- * was removed on 2026-11-14, and a folded surface is drawn on the rail while it is the one
- * on screen whether or not More is open. A collapsed nav was a third answer once and is not one any more, since
- * nothing in this shell branches on width.
+ * the question is one: which surface does the shell say is on screen. The sidebar marks it
+ * with `aria-current`, and it is the only place that says: "page" on one of the four rows,
+ * or "true" on More for a place under it, named "More, on History" (`MoreMenu.tsx`).
  *
- * `null` is "the rail says nothing yet", which is a wait rather than an answer.
+ * The accessible name where there is one and the text otherwise: in the rail a row's name
+ * is its `aria-label`, and in the 256px column it is its words. An item with a badge is
+ * named "Review, 1 changed file", so the caller matches on the leading label.
+ *
+ * `null` is "the sidebar says nothing yet", which is a wait rather than an answer.
  */
 function probeForTheSurfaceOnScreen(): string | null {
-  const nav = document.querySelector('nav[aria-label="Surfaces"]');
-  const showing = nav?.querySelector('button[aria-current="page"]');
-  // The accessible name, not the text: the rail draws its labels only when it is expanded
-  // and the name is there either way, which is what makes a collapsed rail answerable at
-  // all. An item with a badge is named "Agents, 2 decisions waiting on you", so the caller
-  // matches on the leading label rather than on equality.
-  return (showing?.getAttribute("aria-label") ?? "").replace(/\s+/g, " ").trim() || null;
+  const showing = document.querySelector('[data-testid="sidebar"] [aria-current]');
+  const name = showing?.getAttribute("aria-label") ?? showing?.textContent ?? "";
+  return name.replace(/\s+/g, " ").trim() || null;
 }
 
 /**
@@ -405,8 +365,8 @@ async function goToSurface(surface: { label: string; chord: readonly string[] })
     {
       timeout: 20_000,
       timeoutMsg:
-        `the surface rail never reached ${surface.label}: no item in it carries ` +
-        `aria-current="page" with that name`,
+        `the sidebar never reached ${surface.label}: no item in it carries ` +
+        `aria-current with that name`,
     },
   );
   await settle();
@@ -488,9 +448,9 @@ describe("The pictures committed beside this suite", () => {
   });
 
   after(async () => {
-    // Graphite and the window's own size put back, for the reason `appearance.e2e.ts`
-    // gives in its teardown: every spec after this one has always run under both.
-    await pinChrome("graphite");
+    // Dark and the window's own size put back, for the reason `appearance.e2e.ts` gives in
+    // its teardown: every spec after this one runs under both.
+    await pinTheme("dark");
     await browser.setWindowRect(asFound.x, asFound.y, asFound.width, asFound.height);
   });
 
@@ -502,7 +462,7 @@ describe("The pictures committed beside this suite", () => {
     const failures: string[] = [];
 
     // Width outermost, because it is the expensive pin and the one a failure is hardest
-    // to read without: a resize is a round trip through the compositor, and a chrome that
+    // to read without: a resize is a round trip through the compositor, and a theme that
     // was pinned at the wrong width would produce six plausible diffs of the other
     // arrangement. The narrow width first and the wide one last, so the window is left at
     // `BASELINE_CSS_WIDTH` for every scenario and every spec after this one.
@@ -510,13 +470,13 @@ describe("The pictures committed beside this suite", () => {
       await pinWidth(width.cssWidth);
       console.log(`[e2e] at ${width.cssWidth} CSS pixels — ${width.what}`);
 
-      for (const chromeId of CHROMES) {
-        await pinChrome(chromeId);
+      for (const theme of THEMES) {
+        await pinTheme(theme);
 
         for (const subject of BASELINED_SURFACES) {
           await stage(subject);
           try {
-            console.log(`[e2e] ${await expectSurfaceMatchesBaseline(subject, chromeId)}`);
+            console.log(`[e2e] ${await expectSurfaceMatchesBaseline(subject, theme)}`);
           } catch (e) {
             failures.push((e as Error).message);
           } finally {
@@ -545,18 +505,19 @@ describe("The pictures committed beside this suite", () => {
     // point: the frame is genuine, so a run that compared anyway would produce a real
     // diff of a real difference that is about the display and not about Tervin — which
     // is exactly the red run this refusal exists to prevent.
-    await pinChrome("graphite");
-    const shot = await capture(BASELINED_SURFACES[0]!.selector);
-    const observed = observedConditions("graphite", shot.viewport);
+    await pinTheme("dark");
+    const subject = BASELINED_SURFACES[0]!;
+    const shot = await capture(subject.selector);
+    const observed = observedConditions("dark", shot.viewport);
 
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "tervin-visual-scale-"));
     const baselineRoot = path.join(root, "baselines");
     const artefactRoot = path.join(root, "artifacts");
-    fs.mkdirSync(path.join(baselineRoot, "graphite"), { recursive: true });
+    fs.mkdirSync(path.join(baselineRoot, "dark"), { recursive: true });
     // Written through the module's own rewrite path, so this baseline is stored exactly
     // the way a committed one is rather than by a second writer that could drift from it.
     verifyAgainstBaseline({
-      name: "top-bar",
+      name: subject.name,
       image: shot.image,
       conditions: { ...observed, scaleFactor: observed.scaleFactor + 1 },
       crop: shot.rect,
@@ -566,7 +527,7 @@ describe("The pictures committed beside this suite", () => {
     });
 
     const verdict = verifyAgainstBaseline({
-      name: "top-bar",
+      name: subject.name,
       image: shot.image,
       conditions: observed,
       crop: shot.rect,
@@ -590,7 +551,7 @@ describe("The pictures committed beside this suite", () => {
   });
 
   it("a_surface_holding_a_pane_is_refused_before_any_picture_is_taken", async () => {
-    await pinChrome("graphite");
+    await pinTheme("dark");
 
     // Split first, and that is the half of this scenario worth explaining. The guard's
     // way of failing is not "it did not see the well" — one well is easy — it is "it did
@@ -624,19 +585,20 @@ describe("The pictures committed beside this suite", () => {
     // case the guard exists for.
     await openOverlay();
 
-    // The one-word mistake `NEVER_IN_A_BASELINE` exists to catch, made on purpose:
-    // `card` dropped, so this photographs the scrim — which is the whole viewport, with
-    // the terminal behind it drawing the developer's own prompt and this run's temporary
-    // profile path.
+    // The mistake `NEVER_IN_A_BASELINE` exists to catch, made on purpose: the scrim named
+    // instead of the card, so this photographs the whole viewport, with the terminal behind
+    // it drawing the developer's own prompt and this run's temporary profile path. It was
+    // a one-word mistake while the scrim carried the card's testid; since spec 048 the scrim
+    // is the stock dialog's own sibling (`dialog-overlay`), and naming it is the mistake.
     const scrim: BaselineSubject = {
       name: OVERLAY.name,
       what: "the keyboard reference's scrim",
-      selector: OVERLAY.dialog,
+      selector: '[data-slot="dialog-overlay"]',
     };
 
     let refusal: Error | null = null;
     try {
-      await expectSurfaceMatchesBaseline(scrim, "graphite");
+      await expectSurfaceMatchesBaseline(scrim, "dark");
     } catch (e) {
       refusal = e as Error;
     } finally {
@@ -645,10 +607,10 @@ describe("The pictures committed beside this suite", () => {
 
     try {
       expect(refusal).not.toBeNull();
-      // Both wells, by count, so this scenario fails if the guard goes back to inspecting
-      // the first match. A message naming one well while two are on screen is the state
-      // that lets the wrong crop through.
-      expect(refusal!.message).toContain('[data-testid="pane-well"] (2 of them)');
+      // Both grids, by count, so this scenario fails if the guard goes back to inspecting
+      // the first match. A message naming one while two are on screen is the state that
+      // lets the wrong crop through.
+      expect(refusal!.message).toContain('[data-testid="pane-well"] .xterm (2 of them)');
       expect(refusal!.message).toContain("in which case photograph the card");
       // Refused before the shutter, let alone before the comparison: nothing was read
       // from disk and no frame of a pane was taken at all, which is the point of the
@@ -684,9 +646,9 @@ describe("The pictures committed beside this suite", () => {
     // which element it runs on. Its keyframes hold `opacity` at 1, so nothing it is
     // attached to changes by a pixel and a passing capture is a capture of the ordinary
     // window.
-    await pinChrome("graphite");
+    await pinTheme("dark");
     const TERMINAL_PART = ".xterm-screen";
-    const CHROME_PART = 'header[role="banner"]';
+    const CHROME_PART = SIDEBAR;
 
     try {
       expect(await loopOn(TERMINAL_PART)).toBe(true);
@@ -737,7 +699,7 @@ describe("The pictures committed beside this suite", () => {
     // that only moves at the narrow end: a field that starts ellipsizing, a pill that has
     // given way further: would be invisible to a sweep taken at 1440 alone, and its entry
     // would then be missing from the list every narrow picture is compared under.
-    await pinChrome("graphite");
+    await pinTheme("dark");
 
     for (const width of BASELINE_WIDTHS) {
       await pinWidth(width.cssWidth);
@@ -789,23 +751,19 @@ describe("The pictures committed beside this suite", () => {
     }
   });
 
-  it("draws_one_arrangement_at_both_stored_widths_rather_than_collapsing_between_them", async () => {
-    // **The reversal of the scenario that stood here.** It asserted a threshold between the
-    // two stored widths that neither picture could see: a baseline at 720 showed the
-    // collapsed shell, one at 1440 showed the whole shell, and both would have kept
-    // matching if `NARROW` had moved anywhere inside the 140 pixels between them.
-    //
-    // The v3 window minimum is 1280 by 760, which put 860 out of reach, and the collapse
-    // went with it: a branch nothing can enter is a rendering nobody sees. So the claim is
-    // the other one now, and it is the claim a pair of pictures still cannot make, that
-    // the two widths are one arrangement, reached from either direction, with the
-    // supporting column and the palette pill present at both.
-    //
-    // `ui/src/app.layout.dom.test.tsx` declares both halves of this and cannot render
-    // either: jsdom lays nothing out, and it drives the width by writing
-    // `window.innerWidth` rather than by resizing a window. This is the same claim against
-    // a real compositor, a real resize event and a real React re-render.
-    await goToSurface(CROSSING_SURFACE);
+  it("draws_the_rail_at_the_narrow_width_and_the_same_column_back_at_the_wide_one", async () => {
+    // **The reversal of the reversal.** This asserted, under the v3 shell, that the two
+    // stored widths were one arrangement: nothing in that shell branched on width. Spec 048
+    // put a branch back, at `RAIL_BELOW` (1000) in `App.tsx`: below it the sidebar is its
+    // 64px rail whatever the person chose, and at and above it their choice applies. So the
+    // claim is what a pair of pictures still cannot make about that branch: each width is
+    // reached from the other, the narrow one draws the rail, the wide one draws the same
+    // column it drew before the window was ever narrowed, and Search is in the sidebar at
+    // both. `shell-width.e2e.ts` holds the widths from cold; this is the crossing.
+    const rail = Number(/SIDEBAR_W = \{ rail: (\d+)/.exec(APP)?.[1]);
+    if (!Number.isInteger(rail)) throw new Error("App.tsx no longer declares SIDEBAR_W");
+    await pinWidth(BASELINE_CSS_WIDTH);
+    const cold = (await browser.execute(probeForTheShell)).sidebarWidth;
 
     const seen: string[] = [];
     // Each width is reached from the other, which is the crossing a person makes by
@@ -817,73 +775,51 @@ describe("The pictures committed beside this suite", () => {
     ] as const) {
       await pinWidth(from);
       await pinWidth(cssWidth);
-      const shell = await browser.execute(probeForTheNarrowShell, CROSSING_COLLAPSE_LABEL);
+      const shell = await browser.execute(probeForTheShell);
       seen.push(
-        `${shell.cssWidth}: the bar has ${shell.searchInTheBar ? "a" : "no"} Search button ` +
-          `and the surface has ${shell.collapseControls} "${CROSSING_COLLAPSE_LABEL}" ` +
-          `heading${shell.collapseControls === 1 ? "" : "s"}` +
+        `${shell.cssWidth}: the sidebar is ${shell.sidebarWidth}px and has ` +
+          `${shell.searchInTheSidebar ? "a" : "no"} Search button` +
           // In the sentence rather than in a separate assertion, so the day a waiting agent
           // does reach this scenario the failure says what appeared instead of the absence
           // quietly becoming untrue.
-          `; the bell badge is ${shell.waitingChip === null ? "absent" : `"${shell.waitingChip}"`}`,
+          `; the waiting slot is ${shell.waiting ? "waiting" : "quiet"}`,
       );
     }
 
-    await goToSurface(TERMINAL_SURFACE);
     await setCssWidth(BASELINE_CSS_WIDTH, BASELINE_CSS_HEIGHT);
-    console.log(`[e2e] ${seen.join(" | ")}`);
+    console.log(`[e2e] ${cold}px from cold at ${BASELINE_CSS_WIDTH} | ${seen.join(" | ")}`);
 
-    // A collapse re-added at any width inside the range turns one of these red, and so
-    // does a supporting column that stopped being drawn for some other reason.
     expect(seen).toEqual([
-      `${BASELINE_WIDTHS[0]!.cssWidth}: the bar has a Search button and the surface has 1 ` +
-        `"${CROSSING_COLLAPSE_LABEL}" heading; the bell badge is absent`,
-      `${BASELINE_CSS_WIDTH}: the bar has a Search button and the surface has 1 ` +
-        `"${CROSSING_COLLAPSE_LABEL}" heading; the bell badge is absent`,
+      `${BASELINE_WIDTHS[0]!.cssWidth}: the sidebar is ${rail}px and has a Search button; ` +
+        `the waiting slot is quiet`,
+      `${BASELINE_CSS_WIDTH}: the sidebar is ${cold}px and has a Search button; ` +
+        `the waiting slot is quiet`,
     ]);
   });
 
-  it("the_top_bar_draws_no_control_over_another_at_either_stored_width", async () => {
-    // This scenario was written in the direction it failed — `top-bar@720.png` showed the
-    // nav's `History` label drawn underneath the agent profile button, spec 20.14 found it
-    // and did not fix it, and no test in this repository could see it: `app.density.dom.
-    // test.tsx` asserts only that nothing inside zone 2 *declares* a box wider than the
-    // window and says in its own header that jsdom "cannot tell you that two boxes
-    // overlap"; `design/columns.test.ts` measures the bar's rigid content in the real face
-    // and concluded it fits, which it did not once an agent profile was registered.
-    //
-    // It said so, and then it was fixed twice. d0896d8 collapsed the surfaces nav to a
-    // single button below `NARROW`, and the v3 shell took the navigation out of the bar
-    // altogether: the twelve surfaces are a rail down the left edge, the tab row of five
-    // that also stood in the bar is gone since 2026-11-14, and the bar's own arithmetic is measured against the 1280 minimum in
-    // `ui/src/design/columns.test.ts`.
-    //
-    // The claim is the plain one and it still goes red the moment the bar overlaps itself
-    // at either width.
+  it("the_sidebar_draws_no_control_over_another_at_either_stored_width", async () => {
+    // This scenario was the top bar's, written in the direction it failed: `top-bar@720.png`
+    // showed the nav's `History` label drawn underneath the agent profile button, and no
+    // test in this repository could see it, because `app.density.dom.test.tsx` says in its
+    // own header that jsdom "cannot tell you that two boxes overlap". Spec 048 removed the
+    // bar and put every control it held that survived into the sidebar, which is the one
+    // band at both widths now and the one that changes shape between them, so the same
+    // claim is made of it.
     const seen: string[] = [];
     for (const width of BASELINE_WIDTHS) {
       await pinWidth(width.cssWidth);
-      const bar = await browser.execute(probeForTopBarControls);
-      // A bar with nothing in it would report no overlap and pass, which is the one way
-      // this could be green about nothing. Six at both widths, because nothing in this
-      // bar branches on width any more: the mark's button,
-      // the palette pill, and the four buttons of the right cluster (the default agent chip,
-      // the git chip, the bell and the identity trigger). The health dot and the sparkline
-      // are readouts, not buttons. The git chip is drawn only inside a repository, so a
-      // harness whose window is not in one counts five; this one launches from the checkout.
-      // It was eleven while the bar held a tab row of five.
-      //
-      // **Derived from the composition rather than from a run**, and saying so is the
-      // honest form: the commit that rebuilt this shell could not take a picture, so the
-      // number below is a count of what `ui/src/shell/TopBar.tsx` renders and not one
-      // anybody has seen. It fails loudly and legibly the first time the harness is run,
-      // which is the right way for an unverified number to be wrong.
+      const bar = await browser.execute(probeForSidebarControls);
+      // A column with nothing in it would report no overlap and pass, which is the one way
+      // this could be green about nothing. Six at both widths, from the composition in
+      // `ui/src/shell/Sidebar.tsx`: the four places, Search and More. The quiet waiting slot
+      // is not a button, and the problem row is drawn only while something is wrong, so a
+      // run that reaches this with a problem standing counts seven and says so.
       expect(`${width.cssWidth}: ${bar.controls.length} controls`).toBe(
         `${width.cssWidth}: 6 controls`,
       );
       const overlaps = overlappingControls(bar.controls);
       console.log(
-        `[e2e] the top bar at ${bar.cssWidth}: ` +
+        `[e2e] the sidebar at ${bar.cssWidth}: ` +
           `${overlaps.map((o) => `${o.pair} share ${o.by}`).join("; ") || "nothing overlaps"}`,
       );
       seen.push(

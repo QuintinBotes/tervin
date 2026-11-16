@@ -106,35 +106,38 @@ change moves — spacing, a label's wording, a border — turns no run red, and 
 this directory will tell you about it unless you open it and look.
 
 There is a place for baselines and there are twelve in it. tests/e2e/baselines/ stores the
-top bar, the status bar and one overlay card, under both chromes, at 1280 and 1440 CSS
+sidebar, the first pane's header and one overlay card, under both themes, at 900 and 1440 CSS
 pixels, the window minimum and the width the window opens at. It was empty until 2026-09-13:
 the v3 shell replaced both bands and moved the minimum, so the twelve pictures stored before
 that were pictures of something the product no longer draws, and they were deleted rather
-than left failing. The twelve in it now were recorded against the v3 shell.
+than left failing. Spec 048 did the same to the twelve recorded then, removing the top bar,
+the status bar and the three chromes they were taken under, and the twelve in it now were
+recorded against that interface on 2026-11-16.
 tests/e2e/visual.e2e.ts photographs those three surfaces at both widths and requires each to
 match the picture beside it, so a run does go red for what a window looked like.
 A failure writes its diff to artifacts/e2e/visual/, not to this directory, and names the
-surface, the chrome and the width in the filename. pnpm e2e:baseline is what accepts one: it
+surface, the theme and the width in the filename. pnpm e2e:baseline is what accepts one: it
 prints every diff it found, with how many pixels are marked in each, and refuses to touch a
 picture nobody named. tests/e2e/baselines/README.md is why it works that way, and it says
 what each picture was taken on.
 
 Three surfaces are compared. Everything else in these frames is only photographed.
 
-  Compared, against a committed picture: the top bar, the status bar, and the keyboard
-  reference's card together with the shadow it casts.
+  Compared, against a committed picture: the sidebar, the header of the first pane, and the
+  keyboard reference's card together with the ring that sets it off from the page.
 
   Only photographed, with nothing deciding whether any of it is right: the terminal well
-  and the pane drawn in it, the bodies of the eleven surfaces this tree has built
-  (Overview, Terminal, Board, Agents, Specs, Runs, Review, Ledger, History, Debug, Settings), the file
+  and the pane drawn in it below its header, the bodies of the seven surfaces this tree has
+  built (Terminal, Board, Agents, Review, History, Diagnostics, Settings), the file
   explorer, the tab strip, the keyboard hint bar, the notice rail, the inspector, the
   permission sheet, and eighteen of the nineteen dialogs in the product. For those, a frame
   in this directory is the whole of the evidence, and reading it is the whole of the check.
 
-  SURFACES in ui/src/App.tsx is twelve, and the one this list omits is omitted because
-  nothing is built behind it: Insights draws an Empty naming the specification it is
-  waiting on. Photographing it photographs the absence, which is worth doing once and is
-  not worth a row here.
+  SURFACES in ui/src/App.tsx is eight since spec 048, and the one this list omits is
+  omitted because nothing is built behind it: Usage is marked hidden and drawn nowhere.
+
+  This paragraph named twelve surfaces until 2026-11-16, months after spec 048 made them
+  eight, which is the third time it has fallen behind.
 
   This paragraph has now fallen behind twice, which is worth saying plainly. It named
   Tasks and omitted Ledger until 2026-08-31; it named seven surfaces and called Specs
@@ -149,7 +152,7 @@ Three surfaces are compared. Everything else in these frames is only photographe
   Read it as prose that was true when somebody last checked, and check it.
 
 A committed picture holds for one display and one operating system, which is another
-reason none of them is kept here. Each carries the chrome, the CSS viewport, the scale
+reason none of them is kept here. Each carries the theme, the CSS viewport, the scale
 factor and the macOS version it was taken under, and a run on a machine that differs
 refuses to compare rather than reporting a difference that is about the machine: a 1x
 display photographs the same window at half the size, and text rasterisation moves with a
@@ -158,9 +161,9 @@ nothing compares them under any.
 
 Three further claims go red for what the window looked like, and they are measured off
 the live window rather than off anything stored. tests/e2e/appearance.e2e.ts asserts,
-under both chromes, that every overlay draws the corner --radius-modal specifies, that the
-well is a surface of its own and nothing the window paints reaches the floor, and that no
-text outside the terminal renders below 10.5px. They read the running document and the frame it produced and compare
+under both themes, that every overlay draws the corner --radius specifies, that the
+well is a surface of its own and under the dark theme nothing the window paints is as dark
+as it, and that no text outside the terminal renders below 10.5px. They read the running document and the frame it produced and compare
 them against the design system's own tokens, never against a stored picture.
 
 One scenario also compares two frames, and it is not a baseline.
