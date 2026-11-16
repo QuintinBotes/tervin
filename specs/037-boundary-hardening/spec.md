@@ -2,10 +2,13 @@
 
 **Feature Branch**: `037-boundary-hardening`
 **Created**: 2026-11-14 (written against `c1a352a`)
-**Status**: Draft. Part built on 2026-11-14, uncommitted and unreviewed; the foot of this file says which stories
+**Status**: Draft, converged with the code on 2026-11-16 at `e5e12e4`. US1 (but US1.2's policy half), US2, US3, US4.1, US6.1, US7, US8.2, US9.3, US9.5 and US9.4's selectors have landed; "State on 2026-11-16" at the foot says where, and plan.md says what each open story waits on
 **Input**: A whole-repository audit on 2026-11-14 (five parallel readers over the IPC boundary, the rules engine and agent gates, `terminal-core` and the shell hooks, the stores and file writes, and the UI), each top finding re-read on its lines. Findings 3 to 5 below were proven by calling `rules_engine::classify` with `default_rules()`; the daemon write block was measured on a real PTY; the rest are read from the code and not reproduced.
 
 ## Context
+
+The line numbers in this section are `c1a352a`'s, where the audit read them. The scenarios below
+cite `e5e12e4`'s for every story still open.
 
 Tervin's claim is a gate that holds and a product that stays inside the project and on this machine. Each story is a place where the tree does less than that.
 
@@ -38,7 +41,7 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 
 1. **Given** a repository commits `src/main.tervin-tmp -> <outside file>` and the person saves `src/main.rs`, **Then** the outside file is byte-identical and `main.rs` holds the new text.
 2. **Given** `.tervin/notebooks/setup.md` is a symlink, or `.tervin` or `notebooks` is a directory symlink, **Then** saving a notebook there is refused, says why, and writes nothing.
-3. **Given** `tervin://project/Users/<name>`, **Then** the project root does not change and the refusal says to open it from the palette.
+3. **Given** `tervin://project/Users/<name>`, **Then** the project root does not change and the refusal says to open it from the palette. (A link's refusal is logged and never drawn, by design: `crates/tervin-app/src/lib.rs:625-643`.)
 
 ### User Story 3 - Filling a pane never presses Return (Priority: P1)
 
@@ -58,23 +61,23 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 **Acceptance Scenarios**:
 
 1. **Given** the arbiter returns `Unanswered` for `fs/write_text_file` or `terminal/create`, **Then** the agent is told it was not answered, nothing is written or spawned, and the audit row says unanswered, not approved.
-2. **Given** "edit and run" on an agent's held request (`commands.rs:2964`), **Then** the held request is released as denied with "edited and re-run by the user" rather than left waiting forever.
+2. **Given** "edit and run" on an agent's held request (`commands.rs:3029-3031`, the `ReEvaluate` arm of `resolve_request`), **Then** the held request is released as denied with "edited and re-run by the user" rather than left waiting forever.
 
 ### User Story 5 - An approval covers what was looked at (Priority: P2)
 
 **Acceptance Scenarios**:
 
-1. **Given** `rm -rf build` approved "for this workspace" for agent A in repository X, **When** agent B in repository Y sends the same string, **Then** it is classified and asked about (`policy.rs:745-761`; a `Grant` carries its directory and actor).
-2. **Given** the newest ledger rows are deleted (`DELETE FROM runs WHERE seq > 40`), **Then** verification does not say intact (`block-engine/src/run.rs:646-708`; the head `(seq, hash)` is anchored outside the SQLite file), or the result names the head it checked to.
-3. **Given** a reverted or staged hunk, **Then** it is the hunk that was shown: selection travels as header and content, and a diff that changed since it was drawn is refused (`commands.rs:2174-2202`, `git-service/src/model.rs:197`).
+1. **Given** `rm -rf build` approved "for this workspace" for agent A in repository X, **When** agent B in repository Y sends the same string, **Then** it is classified and asked about (`find_grant`, `policy.rs:791-807`; a `Grant` carries its directory and actor).
+2. **Given** the newest ledger rows are deleted (`DELETE FROM runs WHERE seq > 40`, after dropping the `runs_refuse_delete` trigger that otherwise refuses it, `block-engine/src/store.rs:562-566`), **Then** verification does not say intact (`block-engine/src/run.rs:646-708`; the head `(seq, hash)` is anchored outside the SQLite file), or the result names the head it checked to.
+3. **Given** a reverted or staged hunk, **Then** it is the hunk that was shown: selection travels as header and content, and a diff that changed since it was drawn is refused (`git_apply_hunks`, `commands.rs:2239-2271`; `git-service/src/model.rs:197-230`).
 
 ### User Story 6 - What leaves this machine is listed, and a switch that is off is off (Priority: P2)
 
 **Acceptance Scenarios**:
 
 1. **Given** a launch preview, **Then** no `git fetch` runs (`work.rs:3545`); the fetch belongs to the launch, and `nothing_leaves_this_machine.rs`'s constructs include git's network verbs.
-2. **Given** the MCP server is switched off while a `tervin mcp` process is running, **Then** its next `tools/call` is refused (`mcp_server.rs:443`, `:328`).
-3. **Given** an MCP client writes with no newline, **Then** the read is bounded as `ctl`'s is (`mcp_server.rs:388`; `ctl.rs:127`).
+2. **Given** the MCP server is switched off while a `tervin mcp` process is running, **Then** its next `tools/call` is refused (`mcp_server.rs:454`, and the switch read once at `:562`).
+3. **Given** an MCP client writes with no newline, **Then** the read is bounded as `ctl`'s is (`mcp_server.rs:507`; `ctl.rs:127`, `:531-555`).
 
 ### User Story 7 - One pane cannot stop the others (Priority: P2)
 
@@ -97,10 +100,10 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 **Acceptance Scenarios**:
 
 1. **Given** the retention setting, **Then** it prunes `blocks`, their `blocks_fts` rows and spill files in one transaction, and ages `audit` (`block-engine/src/store.rs`; the only `DELETE FROM blocks` today is in a test). Schema-adjacent: plan and review first.
-2. **Given** the app and a `tervin mcp` process open a database stamped one version behind, **Then** both succeed (`tervin-work/src/store.rs:668-711`: an immediate transaction, the version re-read inside it; `block-engine/src/store.rs:627-633`, `:651-690` likewise).
+2. **Given** the app and a `tervin mcp` process open a database stamped one version behind, **Then** both succeed (`tervin-work/src/store.rs:668-711`: an immediate transaction, the version re-read inside it; `block-engine/src/store.rs:251-599`, with `reindex_annotations` at `:627-634`, likewise).
 3. **Given** `agents.toml`, a terminal profile or a notebook is saved and the process dies mid-write, **Then** the old file or the new one is on disk, never an empty one (`paths.rs:202-219`).
-4. **Given** a Thread streaming for hours, **Then** its in-memory events are capped and older ones load on demand (`ui/src/lib/store.ts:7230`), and one agent event does not re-render every pane twice (`App.tsx:507`, `TerminalSurface.tsx:57`).
-5. **Given** two `plan.proposed` events, **Then** the notice appears once (`store.ts:7208-7211`).
+4. **Given** a Thread streaming for hours, **Then** its in-memory events are capped and older ones load on demand (`ui/src/lib/store.ts:7277-7326`), and one agent event does not re-render every pane twice (`App.tsx:502`, `TerminalSurface.tsx:57`; landed in `6af8118`, where it measured once, not twice).
+5. **Given** two `plan.proposed` events, **Then** the notice appears once (`store.ts:7300-7304`; landed in `5a8bd6d`).
 
 ### Edge Cases
 
@@ -156,3 +159,30 @@ Built, uncommitted, each with a test that was seen failing before its fix. On th
 - None of it was run in the real application.
 
 US1.2's policy half, US4.2, US5, US6.2, US6.3, US8 and the rest of US9 are open. US6.1, US7.1 and US7.3 were built and committed on 2026-11-15; US7.4 did not reproduce on macOS and changed no code (AS4 says why).
+
+## State on 2026-11-16
+
+Converged with the code at `e5e12e4` on branch `wave-3-boundary-hardening`, cut from
+`origin/v3-p4-models`, which holds all of `wave-0-land-what-exists`. plan.md "State on 2026-11-16"
+lists every commit; this is the summary.
+
+| Story | State on 2026-11-16 |
+|---|---|
+| US1.1, US1.3, US1.2's classifier half, H24 | Landed (`f9dfd89`, `e9fb098`, `cf0388c`, `446ac4b`, and six commits after round 5). Rounds 3 to 6 said NO-GO; rounds 5 and 6 found nothing rated lower than at `c1a352a`. The owner merged it on that evidence on 2026-11-16 and moved the classifier's completeness for git to spec 054 (`docs/superpowers/plans/2026-11-16-r1-review-round7.md`) |
+| US1.2's policy half | The policy plan's revision 4 is GO (round 4). Waits on spec 054, which replaces the git reading the new rules would call |
+| US2.1 to US2.3 | Landed (`5a8bd6d` and the answers to rounds 3 to 6); GO in round 7 (`d6a043a`). The spec save is a fourth save the rounds did not cover; it is T034, under review |
+| US3 | Landed (`5a8bd6d`, `baa2418`, `359965c`). One copy of the newline test is left in `useLedger.ts` (T101, under review) |
+| US4.1 | Landed (`d9d6ec7`) |
+| US4.2 | Under review: `docs/superpowers/plans/2026-11-16-037-review-brief-edit-and-run.txt` |
+| US5 | Under review: `…-review-brief-approvals.txt`, three parts |
+| US6.1 | Landed (`b76503c`) |
+| US6.2, US6.3 | Under review: `…-review-brief-mcp-server.txt` |
+| US7 | Landed (`20e96e6`, `a0feb9a`, `98a3d27`); US7.4 did not reproduce on macOS (`8d1fb38`) |
+| US8.1 | Under review: `…-review-brief-shell-hooks.txt` |
+| US8.2 | Landed (`e3fb4a1`) |
+| US9.1, US9.2, US9.4's cap and cursor | Under review: `…-review-brief-stores.txt`, three parts. US9.1's premise is the first question: the code keeps Blocks on purpose (`block-engine/src/store.rs:1397-1402`) |
+| US9.3, US9.5 | Landed (`1cc632c`; `5a8bd6d`) |
+| US9.4's selectors | Landed (`6af8118`) |
+
+Three owner questions are open (plan.md Q2 to Q4), and the `CLAUDE.md` half of T026. Nothing that
+landed in this pass was run in the real application.

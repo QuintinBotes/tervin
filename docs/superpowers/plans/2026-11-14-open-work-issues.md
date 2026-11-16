@@ -30,39 +30,41 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 
 | # | Title | Labels | Story |
 |---|---|---|---|
-| H1 | The classifier rates a wrapped, upper-cased or interpreter-run command as Low **(built in `classify.rs`, unreviewed)** | bug, security | US1 |
-| H2 | #152 "Force push" policy misses `git -C … push --force`, `-uf` and `+refspec` (`policy.rs:837`; needs plan and review) | bug, security | US1.2 |
-| H3 | A committed symlink at `<name>.tervin-tmp` redirects a save outside the project **(built, unreviewed)** | bug, security | US2.1 |
-| H4 | `notebook_save` follows committed symlinks **(built, unreviewed)** | bug, security | US2.2 |
-| H5 | A `tervin://project/…` link can make the home directory the project root **(built, unreviewed)** | bug, security | US2.3 |
-| H6 | `writeToPane` accepts a line break, so an insert can run a command **(built, unreviewed)** | bug, security | US3 |
-| H7 | A workflow step can hide a second command behind `\r` or end bracketed paste early **(built, unreviewed)** | bug, security | US3 |
-| H8 | Two ACP routes proceed when the arbiter was not answered **(built, unreviewed)** | bug, security | US4.1 |
-| H9 | #153 "Edit and run" leaves an agent's held request waiting forever | bug | US4.2 |
-| H10 | #154 A "this workspace" grant ignores the directory and the agent | bug, security | US5.1 |
-| H11 | #155 Deleting the newest ledger rows still verifies as intact | bug, security | US5.2 |
-| H12 | #156 Reverting a hunk by index can discard a different hunk | bug | US5.3 |
+| H1 | The classifier rates a wrapped, upper-cased or interpreter-run command as Low **(landed: `f9dfd89` to `6c64f50`; rounds 3 to 6 NO-GO, merged on the owner's decision of 2026-11-16 that nothing rates lower than at `c1a352a`; completeness for git moves to spec 054)** | bug, security | US1 |
+| H2 | #152 "Force push" policy misses `git -C … push --force`, `-uf` and `+refspec` (`policy.rs:880-886`; the plan's revision 4 is GO in round 4; waits on spec 054) | bug, security | US1.2 |
+| H3 | A committed symlink at `<name>.tervin-tmp` redirects a save outside the project **(landed in `5a8bd6d`; GO in round 7)** | bug, security | US2.1 |
+| H4 | `notebook_save` follows committed symlinks **(landed in `5a8bd6d` and the answers to rounds 3 to 6; GO in round 7)** | bug, security | US2.2 |
+| H5 | A `tervin://project/…` link can make the home directory the project root **(landed in `5a8bd6d`; GO in round 7)** | bug, security | US2.3 |
+| H6 | `writeToPane` accepts a line break, so an insert can run a command **(landed in `5a8bd6d`, `baa2418`, `359965c`; no review on record, brief `2026-11-16-037-review-brief-pane-writes.txt`)** | bug, security | US3 |
+| H7 | A workflow step can hide a second command behind `\r` or end bracketed paste early **(landed in `5a8bd6d`)** | bug, security | US3 |
+| H8 | Two ACP routes proceed when the arbiter was not answered **(landed in `d9d6ec7`; not put to review, which its message says why)** | bug, security | US4.1 |
+| H9 | #153 "Edit and run" leaves an agent's held request waiting forever **(brief `2026-11-16-037-review-brief-edit-and-run.txt`)** | bug | US4.2 |
+| H10 | #154 A "this workspace" grant ignores the directory and the agent **(brief `2026-11-16-037-review-brief-approvals.txt`, part A)** | bug, security | US5.1 |
+| H11 | #155 Deleting the newest ledger rows still verifies as intact **(brief `…-approvals.txt`, part B; the rows have to be deleted past the `runs_refuse_delete` trigger)** | bug, security | US5.2 |
+| H12 | #156 Reverting a hunk by index can discard a different hunk **(brief `…-approvals.txt`, part C)** | bug | US5.3 |
 | H13 | ~~#157 Previewing a launch runs `git fetch --all`, absent from the outbound list~~ **(fixed: the launch fetches, the preview does not, and the fetch is listed)** | bug, honesty | US6.1 |
-| H14 | #158 Switching the MCP server off does not stop a running `tervin mcp`; its read is unbounded | bug | US6.2, US6.3 |
+| H14 | #158 Switching the MCP server off does not stop a running `tervin mcp`; its read is unbounded **(brief `2026-11-16-037-review-brief-mcp-server.txt`)** | bug | US6.2, US6.3 |
 | H15 | ~~#159 One blocked PTY write freezes every pane on the daemon connection~~ **(fixed: a writer thread per pane, and input past the bound is refused)** | bug | US7.1 |
-| H16 | Synchronized output can be held forever and grow without limit **(built, unreviewed)** | bug | US7.2 |
+| H16 | Synchronized output can be held forever and grow without limit **(landed in `a0feb9a`)** | bug | US7.2 |
 | H17 | ~~#160 A stray `Refused` is taken as the answer to a spawn; a child outliving its PTY stalls the registry~~ **(the first fixed with daemon protocol 5; the second not reachable on macOS, where the child is a session leader that holds its terminal while it runs; see plan.md finding 4)** | bug | US7.3, US7.4 |
-| H18 | #161 The shell hooks emit raw `$PWD`, and a Block's exit status can be forged from the stream | bug, security | US8 |
-| H19 | #162 Blocks, spill files and `audit` are never pruned | bug | US9.1 |
-| H20 | #163 Two processes opening a database one version behind: one fails; the annotation index can double | bug | US9.2 |
-| H21 | `agents.toml`, terminal profiles and notebooks are overwritten in place **(built for `write_private` and the notebook save, unreviewed)** | bug | US9.3 |
-| H22 | #164 Thread events grow without limit in memory, and each one re-renders every pane twice | bug, performance | US9.4 |
-| H23 | The plan notice skips de-duplication **(built)** | bug | US9.5 |
+| H18 | #161 The shell hooks emit raw `$PWD`, and a Block's exit status can be forged from the stream **(the second half said in `SECURITY.md`, `e3fb4a1`; the hooks, brief `2026-11-16-037-review-brief-shell-hooks.txt`)** | bug, security | US8 |
+| H19 | #162 Blocks, spill files and `audit` are never pruned **(brief `2026-11-16-037-review-brief-stores.txt`, part A, which first asks whether this is the code's defect or `ARCHITECTURE.md`'s: `prune_events`'s doc keeps Blocks on purpose)** | bug | US9.1 |
+| H20 | #163 Two processes opening a database one version behind: one fails; the annotation index can double **(brief `…-stores.txt`, part B)** | bug | US9.2 |
+| H21 | `agents.toml`, terminal profiles and notebooks are overwritten in place **(landed: `write_private` in `1cc632c`; the notebook save through US2, GO in round 7)** | bug | US9.3 |
+| H22 | #164 Thread events grow without limit in memory, and each one re-renders every pane twice **(the re-render fixed in `6af8118`, where it measured once per event; the cap and the load-older cursor, brief `…-stores.txt`, part C)** | bug, performance | US9.4 |
+| H23 | The plan notice skips de-duplication **(landed in `5a8bd6d`)** | bug | US9.5 |
 
-| H24 | The six forms round 1's fixes left Low (a function defined then called, brace expansion, a variable as a program word or as git's subcommand, `coproc`, `trap`, an alias) **(closed by the round 2 fixes: each is unread and asks; awaiting review round 3)** | bug, security | US1 |
+| H24 | The six forms round 1's fixes left Low (a function defined then called, brace expansion, a variable as a program word or as git's subcommand, `coproc`, `trap`, an alias) **(closed by the round 2 fixes, `e9fb098`: each is unread and asks; round 3 found all six CLOSED)** | bug, security | US1 |
 | H26 | #166 Still rated Low after the round 2 fixes, and Low before the hardening too: wrappers the classifier does not know (`busybox`, `setsid`, `watch`, `flock`, `parallel`, `ssh host …`); environment that runs a program (`GIT_SSH_COMMAND`, `PAGER`); options that run a program (`vim -c '!…'`, `tar --checkpoint-action=exec=`, `ssh -o ProxyCommand=`, `sed …/e`, `git submodule foreach`, `git bisect run`); a variable as an argument (`x=-rf; rm $x ~/y`); abbreviated long options (`git reset --har`); code piped to an interpreter | bug, security | US1 |
-| H25 | #165 Ordinary commands that ask now and did not before the hardening: `IFS=$'\n' read`, `sort -t$'\t'`, `VERSION="$(git describe)"`, `trap cleanup EXIT`, `alias ll=…`, a function definition, `if (cd x && make); then`, any `case`, `awk -f file`, awk with `/` inside brackets. Decide which are worth an exemption | follow-up | US1 |
+| H25 | #165 Ordinary commands that ask now and did not before the hardening: `IFS=$'\n' read`, `sort -t$'\t'`, `VERSION="$(git describe)"`, `trap cleanup EXIT`, `alias ll=…`, a function definition, `if (cd x && make); then`, any `case`, `awk -f file`, `find … -exec {} \;` with the braces as the program (High, measured at `e5e12e4`), awk with `/` inside brackets. Whether ordinary work asks too often is to be watched in use; nothing is claimed until it is. Decide which are worth an exemption | follow-up | US1 |
 
 ## Reviews owed
 
 | # | Title | Labels |
 |---|---|---|
-| R1 | #167 Adversarial review of the classifier diff, the write-path diff and the policy plan (`2026-11-14-037-policy-follows-the-classifier.md`); the Codex call was declined twice, and a third time on 2026-11-14 after the goal was set, at the step that only asks whether `codex` is installed. The owner then ran round 1 (`2026-11-14-r1-review-round1.md`): NO-GO on all three. Fixes are written against it; **round 2 is owed** | review |
+| R1 | #167 Adversarial review of the classifier diff, the write-path diff and the policy plan (`2026-11-14-037-policy-follows-the-classifier.md`); the Codex call was declined twice, and a third time on 2026-11-14 after the goal was set, at the step that only asks whether `codex` is installed. The owner then ran round 1 (`2026-11-14-r1-review-round1.md`): NO-GO on all three. Fixes are written against it; **round 2 is owed**. *2026-11-16: rounds 2 to 7 are on record. The write paths are GO (round 7); the policy plan is GO (round 4); the classifier merged on the owner's decision after round 6, its completeness moved to spec 054* | review |
+
+| R2 | Seven reviews owed for the rest of spec 037, each a design and correctness review before code: `docs/superpowers/plans/2026-11-16-037-review-brief-{edit-and-run,approvals,mcp-server,shell-hooks,stores,pane-writes,file-writes}.txt`. The coordinating session runs them | review |
 
 ## Carried from the spec 028 handover
 
