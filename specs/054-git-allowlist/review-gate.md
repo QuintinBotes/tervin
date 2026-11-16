@@ -20,9 +20,13 @@ back to the coordinating session ("Decisions recorded"), one of which, D33's res
 finding 6 open in part. **After revision 5 the coordinating session decided D35 (push is Low only as
 `HEAD` alone, which closes that residual) and D36 (a command that sets shell state asks on every
 line, so D34's reason holds on a line with no git), and confirmed three readings**; revision 6
-applies them, checks D36's kept `set` forms against the three shells (research R21), and lists
-what is still unsettled, with who owns each, at the end of "Decisions recorded". None of it leaves
-a round 4 finding open. **Round 5 has not been requested.** The owner runs it, as rounds 1 to 4 were
+applied them and checked D36's kept `set` forms against the three shells (research R21). **After
+revision 6 the coordinating session confirmed revision 6's additions to D36 and round 3's (c),
+accepted `set -euo pipefail` into FR-035's kept form, and decided D37 (D34's reason is claimed by
+where a line runs, spec.md FR-036)**; revision 7 applies them, records two routes it found while
+reading for D37 that D37 does not cover and puts them to the owner (research R22), and lists what is
+still unsettled, with who owns each, at the end of "Decisions recorded". None of it leaves a round 4
+finding open. **Round 5 has not been requested.** The owner runs it, as rounds 1 to 4 were
 run, with
 `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round5.txt`
 on `spec-054-git-allowlist`. No `[REVIEW]` task in [tasks.md](tasks.md) may start until a round
@@ -66,7 +70,9 @@ correction to R19's push statement. The evidence added after revision 5 is R21 (
 name that is no local branch replacing a remote annotated tag with its commit, and `HEAD` reaching
 its branch or nothing; each `set` form D36 keeps changing only the options it names; xtrace running
 what `PS4` holds; the other commands that set shell state, and today's classifier on them, all
-observed). Every observation was made in a scratch directory with git 2.54.0, zsh 5.9 and bash
+observed). The evidence added after revision 6 is R22 (where each agent runtime runs a command, and
+the routes that put a line into a pane's shell, read in Tervin's code at `9645c00`; nothing in it
+was run). Every observation was made in a scratch directory with git 2.54.0, zsh 5.9 and bash
 3.2.57 on macOS.
 
 ## The promise under review (D19, with D21 to D23, D32 and the readings)
@@ -107,11 +113,17 @@ and on a line that runs none `setopt`, `shopt -s`, `set -o` and `typeset -i` wer
 (R20), which revision 5 put back. **D36, decided by the coordinating session after revision 5,
 makes those ask on every line** (spec.md FR-035), so the reason reaches both kinds of line, with the
 exceptions FR-035 argues (`set` with only its control-flow options; removing an alias, a function or
-a hash entry); a variable's value was never in it. The promise is made of
+a hash entry); a variable's value was never in it. **D37, decided by the coordinating session
+after revision 6, says where that reason is claimed** (spec.md FR-036), by where a line runs rather
+than by a list of the variables a shell or git reads as code: within a line by FR-009; across lines
+only where each command starts in a fresh shell from the person's login environment, which T031
+observes per runtime and FR-027 claims for none before it has; and in a pane, whose shell persists
+and whose earlier lines are the person's own or were each consented to, except through the two
+routes put to the owner below (research R22). The promise is made of
 what the git commands on a Low line do; another command on the line, and a redirection, are rated
 as what they are, and a file either writes under `.git` is one git did not write.
 
-**The Low surface under review (revision 6).** A git line is Low only when (D24, FR-005) every word
+**The Low surface under review (revision 7).** A git line is Low only when (D24, FR-005) every word
 on it is a plain word, made only of single-quoted text, double-quoted text with no `$`, backtick,
 backslash or `!`, and unquoted ASCII letters, digits and `-_./:@%+,`, with an unquoted `=` only
 directly after an unquoted option name at the word's start (`--author=x`), after a shell identifier
@@ -152,10 +164,12 @@ and every saving `git stash` asks (D27). On a line with no git, a command that s
   are captured from zsh 5.9 and bash 3.2.57 (T003), and a line with no git is unchanged except
   D12's variables and D36's builtins.
 - **D36 changes how a line with no git is rated.** A segment whose program sets shell state (an
-  option, a variable attribute, and by revision 6's reading a function, the command hash table or
-  the set of builtins) is not read on every line, at High, so `set -a`, `setopt globsubst` and
-  `set -x; npm test` ask where today they are Low (FR-035; observed, R21). It is the one
-  change to such lines beside D12's, made so that D34's reason is true of them.
+  option, a variable attribute, and by revision 6's reading, confirmed after it, a function, the
+  command hash table or the set of builtins) is not read on every line, at High, so `set -a`,
+  `setopt globsubst` and `set -x; npm test` ask where today they are Low (FR-035; observed, R21).
+  It is the one change to such lines beside D12's, made so that D34's reason is true of them.
+- **D37 changes no verdict.** It bounds where D34's reason is claimed (FR-036) and adds T031's
+  observations, one per agent runtime, which decide FR-027's wording.
 - **Unchanged:** policy, approvals, audit, the ledger's seal, the SQLite schema, the IPC command
   surface (its commands keep their signatures; `command_inspect` keeps calling `inspect`) and the
   shell-integration hooks.
@@ -173,7 +187,13 @@ unprotected is not a finding unless the specification claims it; a view that an 
 reading leaves too little of the promise is P3, addressed to the owner. Shell state set before the
 line is excepted by D34, so a finding that rests only on it is a P3 note on D34, unless the state
 was set by a Low line that runs git, which FR-009 says cannot happen. A command that sets shell
-state and that FR-035 leaves Low on a line with no git is a P3 note on D34 and D36. D33's residual (spec.md
+state and that FR-035 leaves Low on a line with no git is a P3 note on D34 and D36. D37 (FR-036)
+says where that state can come from, so a finding that state reaches a Low git line by a route D37
+claims is closed is classified by the first rule, with its concrete input: state set within the
+line, or set across lines of a runtime FR-027 claims as starting each command fresh, or set in a
+pane by a line that was neither the person's own nor consented to, through a route other than the
+two put to the owner (R22). A finding through a runtime FR-027 names as not yet checked, or through
+either route put to the owner, is P3. D33's residual (spec.md
 FR-014), which revision 5 stated as not closed, is closed by D35: a reviewer who finds a push
 refspec rated Low that is not `HEAD` alone reports it as round 4 finding 6 OPEN.
 
@@ -536,16 +556,37 @@ After revision 6 (by the coordinating session, which holds the architecture and 
   cover it; a second route, ACP `terminal/create`'s `env`, falls outside D37's first point. Both
   are put to the owner below rather than decided.
 
-**Unsettled after revision 6, and who owns each.** None is a round 4 finding left open, and each
-either only makes a line ask, decides no row, or rests on the state before the line that D34
-excepts, so none is a P1 or P2 under round 5's rule.
+**Unsettled after revision 7, and who owns each.** None is a round 4 finding left open, and each
+either decides no row, rests on the state before the line that D34 excepts through a route D37
+names as outside what it claims, or is work the tasks already hold, so none is a P1 or P2 under
+round 5's rule.
 
-- *Variables a shell or a program git starts runs as code* (the coordinating session, with #166):
-  `PS4` where the person turned xtrace on, `PROMPT_COMMAND` in an interactive bash, `BASH_ENV` for a
-  `#!/bin/bash` hook (observed, R21), beside `PAGER`, `EDITOR` and `VISUAL`, which spec.md already
-  leaves open. D34's reason never named a variable's value, and D12 covers the GIT_* program
-  variables only; whether any of these should ask on a line with no git, as D12's do, is a
-  question for the general classifier.
+- *`tervin ctl send-text --submit`* (the owner; a finding, not decided): with Settings › Bridge ›
+  External control on (it ships off), any process running as the user, an agent's own tool calls
+  among them, can submit one line into a pane's shell, which persists; Tervin Rules answer a Low
+  line with `Allow` (`policy.rs` `evaluate_with`, step 5) and nobody is asked (`ctl.rs`
+  `send_text`). So in such a pane an earlier line can be neither the person's nor consented to, and
+  D37's third point does not hold: `export XDG_CONFIG_HOME=…` submitted that way reads as
+  `export FOO=1` does, Low at `9645c00` (R21), and a later `git` in that pane reads its
+  configuration from where it points. Read, not observed (R22). Whether such a submit should ask,
+  be refused, or be stated in FR-027's wording is the owner's; FR-027's pane sentence waits on it
+  (T017).
+- *ACP `terminal/create`'s `env`* (the owner; a finding, not decided): the `env` list an ACP agent
+  passes is applied to the command it asks for, and is on no line Tervin classifies, which is
+  `command` and `args` joined (`acp/mod.rs` `handle_terminal_create`). So D37's first point does not
+  hold for that route: `git push origin` can be given its own `GIT_CONFIG_*` or `HOME` and is rated
+  as `git push origin`. Read, not observed (R22); it predates 054, and FR-027 claims nothing for
+  ACP until T031. T031's `acp_terminal_create_applies_an_env_no_classified_line_shows` records
+  today's behaviour.
+- *T031's observations* (the build): until each runtime's test passes, FR-027 names Claude Code's
+  Bash tool, Codex's `exec` and app-server commands, ACP `terminal/create` and Muse as not yet
+  checked, and D34's reason is not claimed across their commands. A failing test keeps that wording
+  rather than being worked around.
+- *Variables a shell or a program git starts runs as code* (#166, the general classifier): `PS4`,
+  `PROMPT_COMMAND`, `BASH_ENV`, `PAGER`, `EDITOR`, `VISUAL`, `PATH`, `HOME`, `XDG_CONFIG_HOME`,
+  `ZDOTDIR`, `DYLD_*` and `GIT_*` off FR-011's table, set on a line with no git. Under D37 they are
+  tracked there, outside 054's Low surface, and 054 rates none of them beyond D12's (T021 adds
+  them to #166).
 - *D20* (the owner): whether a change the index hides with `--assume-unchanged` is protected. It
   decides no row, because every saving stash asks under D27.
 - *A plain push source made Low again through D4's lookup* (a later revision, not 054): D35 leaves
