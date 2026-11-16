@@ -264,10 +264,15 @@ describe("writeToPane types text and no key", () => {
   it("writes_the_erase_it_was_asked_for_ahead_of_the_text_and_nothing_else", async () => {
     focusOnPane();
     await mountPane();
-    // The completion menu replacing `chec` with `Checkout`: the DEL is the door's, counted,
-    // not carried in the text, so the text is still held to the rule above.
-    expect(writeToPane(PANE, "Checkout", 4)).toBe("written");
-    expect(writeToPane(PANE, "x\x0f", 4)).toBe("controlCharacter");
+    // The completion menu replacing `chec` with `Checkout`: the DEL is the door's, one per
+    // character of the word it names, not carried in the text, so the text is still held
+    // to the rule above.
+    expect(writeToPane(PANE, "Checkout", "chec")).toBe("written");
+    expect(writeToPane(PANE, "x\x0f", "chec")).toBe("controlCharacter");
+    // A word past printable ASCII has no count every line editor agrees on, so none is
+    // guessed: not two for the two UTF-16 units of one emoji, and not one either.
+    expect(writeToPane(PANE, "X", "\u{1F600}")).toBe("cannotErase");
+    expect(writeToPane(PANE, "X", "caf\u00e9")).toBe("cannotErase");
     await waitFor(() => expect(written()).toEqual(["\x7f\x7f\x7f\x7fCheckout"]));
   });
 });
@@ -480,6 +485,36 @@ describe("a refused picker stays where it was", () => {
     // showed an empty prompt as the place the text had gone.
     expect(useWorkspace.getState().surface).toBe("board");
     expect(useWorkspace.getState().universalSearchOpen).toBe(true);
+  });
+});
+
+/**
+ * Pane-writes review round 1, finding 3: the erase reached past the word.
+ *
+ * The count was UTF-16 units and a line editor deletes a character per DEL, so the two
+ * units of one emoji took the space before it too. What that does to a real zsh is
+ * `two_erases_for_one_emoji_reach_the_space_before_it_in_a_real_zsh` in
+ * `crates/terminal-core/tests/pty_roundtrip.rs`, on this same line.
+ */
+describe("a completion erases the word it completes and nothing else", () => {
+  it("a_completion_replacing_a_word_after_an_emoji_types_nothing_and_says_why", async () => {
+    // U+0065 U+0063 U+0068 U+006F U+0020 U+1F600, completed to U+0058, which a bash
+    // completion function may answer with whatever it likes.
+    vi.spyOn(api, "shellComplete").mockResolvedValue({
+      candidates: [{ value: "X", description: null }],
+      support: { level: "supported" },
+      help_program: null,
+    });
+    const subject = { paneId: PANE, line: "echo \u{1F600}", cwd: "/proj" };
+    focusOnPane({ completionMenu: subject });
+    await mountPane(<CompletionMenu key="menu" subject={subject} />);
+    await screen.findByTestId("completion-count");
+
+    fireEvent.keyDown(screen.getByTestId("completion-menu"), { key: "Enter" });
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.cannotErase"));
+    expect(useWorkspace.getState().completionMenu).toEqual(subject);
   });
 });
 

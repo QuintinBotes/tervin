@@ -68,16 +68,19 @@ export function wordBeingCompleted(line: string): string {
  * word, and a bash completion function may return anything at all). Appending a suffix
  * that was never a suffix would produce `git checCheckout`, so the word is deleted first.
  *
- * The deletion is a count rather than bytes, because `writeToPane` refuses text holding a
- * control character and writes the erase itself: as DEL rather than backspace, since
- * `\x7f` is what the terminal sends for the Backspace key and what readline and ZLE both
- * read as "erase the character behind the cursor", where `\b` is cursor-left, which would
- * move over the word and then type on top of it.
+ * The deletion is the word rather than bytes or a count, because `writeToPane` refuses
+ * text holding a control character and writes the erase itself: as DEL rather than
+ * backspace, since `\x7f` is what the terminal sends for the Backspace key and what
+ * readline and ZLE both read as "erase the character behind the cursor", where `\b` is
+ * cursor-left, which would move over the word and then type on top of it. Not a count,
+ * because how many DELs a word takes is a question about the shell's line editor and
+ * locale: `word.length` counted UTF-16 units, and the second unit of an emoji erased the
+ * space before it. `writeToPane` answers it for the words it can and refuses the rest.
  */
-export function insertionFor(line: string, candidate: string): { erase: number; text: string } {
+export function insertionFor(line: string, candidate: string): { replacing: string; text: string } {
   const word = wordBeingCompleted(line);
-  if (candidate.startsWith(word)) return { erase: 0, text: candidate.slice(word.length) };
-  return { erase: word.length, text: candidate };
+  if (candidate.startsWith(word)) return { replacing: "", text: candidate.slice(word.length) };
+  return { replacing: word, text: candidate };
 }
 
 /** What the backend has said so far about the line in front of us. */
@@ -151,10 +154,11 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     // the check is what tells the compiler so as well.
     if (line === null) return;
     // A candidate is a name the shell found or a program's `--help` text, and either can
-    // hold a line break or another byte that would act as a key. The menu stays open over
-    // a refusal so it does not look like a completion that landed.
-    const { erase, text } = insertionFor(line, candidate.value);
-    const wrote = writeToPane(subject.paneId, text, erase);
+    // hold a line break or another byte that would act as a key, and the word it replaces
+    // can be one no count of DELs is known to erase. The menu stays open over a refusal so
+    // it does not look like a completion that landed.
+    const { replacing, text } = insertionFor(line, candidate.value);
+    const wrote = writeToPane(subject.paneId, text, replacing);
     if (wrote !== "written") {
       useWorkspace
         .getState()

@@ -267,6 +267,75 @@ fn a_line_ending_in_ctrl_o_runs_in_a_real_zsh_without_a_return() {
     );
 }
 
+/// The bytes the completion menu wrote before pane-writes review round 1 for one line and
+/// one candidate, written to a real zsh after `prefix`, and Return; what the shell printed.
+///
+/// `en_US.UTF-8` so ZLE counts characters rather than bytes. `None` when this machine's
+/// zsh would not take that locale, because the claim below is about a UTF-8 line editor
+/// and under `C` the same DELs take bytes of the emoji instead, a different wrong answer.
+fn line_after_erases(typed: &str, erases: &str, done: &str) -> Option<String> {
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &[
+            "bindkey -e\n",
+            "export LC_ALL=en_US.UTF-8\n",
+            // One character, counted by the shell: the precondition, said in the output.
+            "print -r -- WIDTH-${#${:-\u{1F600}}}\n",
+            typed,
+            erases,
+            "\r",
+        ],
+        |text| plain(text).contains(done),
+    );
+    let text = collected.plain();
+    if !text.contains("WIDTH-1") {
+        eprintln!("this zsh did not count an emoji as one character under en_US.UTF-8; not exercised:\n{text}");
+        return None;
+    }
+    Some(text)
+}
+
+#[test]
+fn two_erases_for_one_emoji_reach_the_space_before_it_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // The evidence behind `writeToPane`'s refusal to erase a word that is not printable
+    // ASCII, held in `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_replacing_a_word_after_an_emoji_types_nothing_and_says_why` on the
+    // review's line, `echo 😀` completed to `X`. The menu counted the word in UTF-16 units,
+    // two for one emoji, and wrote U+007F U+007F U+0058. A line editor erases a character
+    // per DEL, so the second one took the space: `echo 😀` became `echoX`. The same here,
+    // with `print` so the result can be read: the two halves joined.
+    let Some(text) = line_after_erases("print -r -- ER''ASED \u{1F600}", "\x7f\x7fX", "ERASEDX")
+    else {
+        return;
+    };
+    assert!(
+        text.contains("ERASEDX"),
+        "two DELs after an emoji did not reach the space before it:\n{text}"
+    );
+}
+
+#[test]
+fn one_erase_per_printable_ascii_character_stays_inside_the_word_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // The case `writeToPane` still erases: a word of printable ASCII, one DEL per
+    // character. Three for `abc`, and the space before it is still there.
+    let Some(text) = line_after_erases("print -r -- KE''PT abc", "\x7f\x7f\x7fX", "KEPT X")
+    else {
+        return;
+    };
+    assert!(
+        text.contains("KEPT X"),
+        "three DELs for a three-letter word did not leave the space before it:\n{text}"
+    );
+}
+
 #[test]
 fn bracketed_paste_switched_on_mid_session_is_seen_in_a_later_read() {
     // Half of the paste-safety answer. The other half is not here, and saying which

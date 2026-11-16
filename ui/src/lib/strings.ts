@@ -136,6 +136,8 @@ export const STRINGS = {
     "The command is more than one line, and a pane runs every line a line break ends, so nothing was typed and nothing ran.",
   "app.notice.controlCharacter":
     "The text holds a control character, which a shell reads as a key press and some of which run the line, so nothing was typed and nothing ran.",
+  "app.notice.cannotErase":
+    "Accepting this replaces a word holding characters beyond plain ASCII, and how many Backspaces erase those depends on the shell and its locale, which Tervin cannot see, so nothing was typed and nothing ran.",
   "app.notice.dropNoShell":
     "The pane the files were dropped on has no shell this window can reach, so nothing was typed.",
   "app.notice.storedCommandNoShell":
@@ -2174,6 +2176,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "app.notice.noShellForText",
   "app.notice.notOneLine",
   "app.notice.controlCharacter",
+  "app.notice.cannotErase",
   "app.notice.dropNoShell",
   "app.notice.storedCommandNoShell",
   "app.notice.noThreadToInterrupt",

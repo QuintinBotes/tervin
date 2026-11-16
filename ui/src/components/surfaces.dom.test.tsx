@@ -2280,11 +2280,11 @@ describe("the completion menu's three ways of having nothing", () => {
 
 describe("what the menu types when a candidate is accepted", () => {
   it("sends_only_the_characters_that_are_missing", () => {
-    expect(insertionFor("git commit -", "--amend")).toEqual({ erase: 0, text: "-amend" });
-    expect(insertionFor("git ", "commit")).toEqual({ erase: 0, text: "commit" });
-    expect(insertionFor("git chec", "checkout")).toEqual({ erase: 0, text: "kout" });
+    expect(insertionFor("git commit -", "--amend")).toEqual({ replacing: "", text: "-amend" });
+    expect(insertionFor("git ", "commit")).toEqual({ replacing: "", text: "commit" });
+    expect(insertionFor("git chec", "checkout")).toEqual({ replacing: "", text: "kout" });
     // The first word of the line is a word like any other.
-    expect(insertionFor("car", "cargo")).toEqual({ erase: 0, text: "go" });
+    expect(insertionFor("car", "cargo")).toEqual({ replacing: "", text: "go" });
   });
 
   it("erases_the_word_when_the_candidate_does_not_extend_it", () => {
@@ -2292,11 +2292,11 @@ describe("what the menu types when a candidate is accepted", () => {
     // all, so a candidate that is not a continuation of what was typed is a real case
     // rather than a defensive one. Appending would leave `git checCheckout` on the line.
     //
-    // A count, which `writeToPane` writes as DEL ahead of the text: the bytes that reach
-    // the pane are `pane-oneline.dom.test.tsx`'s claim.
-    expect(insertionFor("git chec", "Checkout")).toEqual({ erase: 4, text: "Checkout" });
+    // The word, which `writeToPane` erases with DELs ahead of the text when it knows how
+    // many: the bytes that reach the pane are `pane-oneline.dom.test.tsx`'s claim.
+    expect(insertionFor("git chec", "Checkout")).toEqual({ replacing: "chec", text: "Checkout" });
     // fish's case-insensitive path matching, which is where this actually arrives from.
-    expect(insertionFor("cd doc", "Documents/")).toEqual({ erase: 3, text: "Documents/" });
+    expect(insertionFor("cd doc", "Documents/")).toEqual({ replacing: "doc", text: "Documents/" });
   });
 
   it("reads_the_word_as_everything_after_the_last_space", () => {

@@ -2865,10 +2865,13 @@ every line the run will submit, rendered by the host, and `steprunner` appends t
 Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and any text
 holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
 Return is not the only key that runs the line: zsh's Ctrl-O does, measured in
-`crates/terminal-core/tests/pty_roundtrip.rs`. The one key it writes is the completion menu's erase,
-a count of DELs it puts ahead of the text rather than bytes carried in it. The two writers that may
-send a carriage return go through `submitToPane`: this one, and a `terminal.sendText` binding whose
-author wrote the carriage return into it.
+`crates/terminal-core/tests/pty_roundtrip.rs`. The one key it writes is the completion menu's erase:
+the caller names the word being replaced, and `writeToPane` puts one DEL per character ahead of the
+text, only for a word of printable ASCII, the one text every line editor in every locale erases a
+character per DEL. Past that it refuses rather than guess a count, because a count taken in UTF-16
+units erased the space before an emoji in a real zsh, measured in the same file. The two writers
+that may send a carriage return go through `submitToPane`: this one, and a `terminal.sendText`
+binding whose author wrote the carriage return into it.
 A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
 with the installer; judge a new surface by the argument above rather than by precedent.
 
