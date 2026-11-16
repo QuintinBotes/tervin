@@ -9840,6 +9840,10 @@ fn save_notebook(
 /// it opens there. Before that, the walk asks where every directory it holds is, and
 /// not only the last: `.tervin` can be renamed out of the project while it is held,
 /// everything made below it then goes with it, and the last can be moved back in alone.
+/// Each is asked separately, one after another, so that is a sample per directory and
+/// not one moment: an ancestor found inside can be moved out for good before the next is
+/// asked, and a success does not show that every directory held was inside at once, nor
+/// that none the walk made, `.tervin` included, was left outside without being named.
 /// A directory the walk makes is opened only if it is still the one `fstatat` found
 /// there, so the walk never goes on through one put at that name in the meantime, and
 /// one whose identity `fstatat` cannot read is not opened at all: the walk is refused
@@ -10015,14 +10019,19 @@ fn notebook_directory_inside_after(
     // directories made after that are then outside. So every directory held below the
     // project is asked again, and not only the last: one moved out takes what was made in
     // it along, and the last can be moved back in on its own. A walk that failed is undone
-    // too, wherever it is, because a refused save keeps nothing it made.
+    // too, wherever it is, because a refused save keeps nothing it made. Each is asked on
+    // its own, so one found inside can move out for good before the next is asked, and
+    // the walk still succeeds: SECURITY.md says so rather than this sampling more.
     let mut away = None;
     let mut ended = None;
     let mut asked = root.to_path_buf();
     for (dir, name) in chain[1..].iter().zip(below_root) {
         asked.push(name);
         match held_directory_path(dir) {
-            Ok(real) if inside_tervin(root, &real) => ended = Some(real),
+            Ok(real) if inside_tervin(root, &real) => {
+                ended = Some(real);
+                interference(WalkMoment::Sampled);
+            }
             place => {
                 away = Some((asked, place));
                 break;
@@ -10142,6 +10151,9 @@ enum WalkMoment {
     Made,
     /// The walk has stopped, finished or not, and has not asked where it ended.
     Ended,
+    /// The final check has found one held directory inside `.tervin/`, and has not asked
+    /// about the next.
+    Sampled,
     /// The cleanup has found at a name the identity it recorded there, and has not
     /// removed it.
     Removing,
@@ -14634,7 +14646,10 @@ mod tests {
             "notebooks/new/plan.md",
             |moment| match moment {
                 WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
-                WalkMoment::Unrecorded | WalkMoment::Made | WalkMoment::Removing => {}
+                WalkMoment::Unrecorded
+                | WalkMoment::Made
+                | WalkMoment::Sampled
+                | WalkMoment::Removing => {}
                 WalkMoment::Ended => {
                     std::fs::rename(notebooks.join("new"), notebooks.join("saved")).unwrap();
                     std::fs::create_dir(notebooks.join("new")).unwrap();
@@ -14728,7 +14743,10 @@ mod tests {
             "notebooks/new/plan.md",
             |moment| match moment {
                 WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
-                WalkMoment::Unrecorded | WalkMoment::Made | WalkMoment::Removing => {}
+                WalkMoment::Unrecorded
+                | WalkMoment::Made
+                | WalkMoment::Sampled
+                | WalkMoment::Removing => {}
                 WalkMoment::Ended => {
                     std::fs::create_dir_all(tervin.join("notebooks")).unwrap();
                     let new = tervin.join("notebooks/new");
@@ -14905,6 +14923,47 @@ mod tests {
         assert!(
             refused.message.contains("Nothing was written"),
             "{refused:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_successful_save_does_not_show_every_held_directory_was_inside_at_once() {
+        // Round 6's finding 12, documented in SECURITY.md rather than closed: the walk
+        // makes `.tervin/notebooks`, and once `.tervin` has been sampled inside it is moved
+        // out for good, a replacement `.tervin` made, and only `notebooks` moved into it
+        // before its own sample. Every sample passes and the save succeeds, with the
+        // `.tervin` Tervin made outside and named nowhere. A change that alters this fails
+        // here, so the sentence describing it is changed with it.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        let moved = outside.join("moved");
+
+        let saved = notebook_directory_inside_after(
+            &project,
+            &tervin.join("notebooks/plan.md"),
+            "notebooks/plan.md",
+            |moment| {
+                // After `.tervin`'s sample and before that of `notebooks`, once.
+                if matches!(moment, WalkMoment::Sampled) && !moved.exists() {
+                    std::fs::rename(&tervin, &moved).unwrap();
+                    std::fs::create_dir(&tervin).unwrap();
+                    std::fs::rename(moved.join("notebooks"), tervin.join("notebooks")).unwrap();
+                }
+            },
+        );
+
+        assert_eq!(
+            saved.expect("the sequence SECURITY.md describes was refused"),
+            tervin.join("notebooks/plan.md")
+        );
+        assert!(
+            moved.is_dir() && names_in(&moved).is_empty(),
+            "the .tervin the walk made is not where SECURITY.md says it can be left: {:?}",
+            names_in(&outside)
         );
     }
 

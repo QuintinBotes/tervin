@@ -514,10 +514,11 @@ a file that has become a link is not followed. A notebook's missing directories,
 itself included, are made one name at a time below the held project directory, never by path.
 Each one is recorded with its device and inode as soon as it is made, and is opened to go on
 only while it still has them; one whose device and inode cannot be read is not opened, and the
-walk is refused there. If the walk is refused at any point, the notebook's own name being
-a link included, or any directory it holds is outside the project's `.tervin/` by the end, not
-only the last, the save is refused and the directories that walk made are removed, deepest first,
-by name while empty and only where the name still has the recorded identity.
+walk is refused there. If the walk is refused at any point, the notebook's own name being a link
+included, or any directory it holds, not only the last, is found outside the project's `.tervin/`
+when its location is sampled at the end, the save is refused and the directories that walk made
+are removed, deepest first, by name while empty and only where the name still has the recorded
+identity.
 
 **A refused notebook save can still leave a directory behind, and says so.** One that cannot be
 removed, one whose identity could not be read, and one renamed away so that its name holds
@@ -541,9 +542,15 @@ sample finds it outside, Tervin attempts to unlink the destination name there an
 so, reporting any error from the unlink, and saying whether a file already had the name, since by
 then the rename has replaced it. The unlink is by name, so a process that renamed the new file
 first keeps it. That is detection after the fact, and such a process could already write to both
-places. The confined write is built for macOS and Linux; on any other
-platform the save is refused rather than made by path, and Linux is as unexercised here as
-[Known gaps](#known-gaps) says it is everywhere.
+places. The notebook walk's check before that write has a gap of its own: the locations of the
+directories it holds are sampled separately, one after another, so an ancestor such as `.tervin`
+can be moved out of the project for good after its final sample, with no move back, while a
+directory below it is moved into a replacement before its own sample. Every sample then passes and
+the save reports success. So a successful notebook save does not establish that every directory it
+held was inside `.tervin/` at the same moment, and a directory the walk made, `.tervin` included,
+can be left outside the project by a save that reports success and names nothing it left. The
+confined write is built for macOS and Linux; on any other platform the save is refused rather than
+made by path, and Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
 
 ### Triggers, which act with nobody at the keyboard
 
