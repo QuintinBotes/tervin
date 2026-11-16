@@ -162,7 +162,7 @@ Local pill.
   `key_variable_is_unset` it already holds, and set `None` at every other `Discovery { .. }`
   construction (the compiler lists them). Same commit: `Discovery` in `ui/src/lib/api.ts:614`
   gains `endpoint?`.
-- [ ] T007 [REVIEW] [US1] Status composition. Tests first, in
+- [x] T007 [REVIEW] [US1] Status composition. Tests first, in
   `crates/tervin-app/tests/providers.rs`:
   `every_registered_runtime_appears_in_exactly_one_row_or_in_the_own_configuration_line`;
   `a_variable_is_reported_by_name_and_presence_and_by_the_profiles_that_name_it`;
@@ -179,6 +179,12 @@ Local pill.
   `Fn(&str) -> Option<Located>`, the shape of T023's `locate_cached`), and `mod providers;` in
   `crates/tervin-app/src/lib.rs`. No command yet. Same commit: `docs/ARCHITECTURE.md` names
   `tervin-app/src/providers.rs` (`docs.cratemap.test.ts`).
+  - Built 2026-11-16. `status` also takes the registered runtimes (`providers::registered`,
+    the adapters and the generic panes no adapter answers for), because a row's runtimes are
+    the registry's and must be listed before the first discovery has returned. The module is
+    `pub mod` so `tests/providers.rs` can reach it, as every other module in the crate is.
+    Added `before_any_discovery_the_local_row_says_so_and_lists_no_endpoint`, named in
+    `review-gate.md` item 1.
 - [ ] T008 [REVIEW] [US1] `providers_status` and the panel in place of the absence. One commit,
   bound by `ipc.registered.test.ts`, `exports.reachable.test.ts`, `settings.nav.dom.test.tsx`
   and `usesettings.test.ts`. After spec 007's T018 as amended in round 2 (round 2: the cached

@@ -980,6 +980,11 @@ ACP agent the user added is in neither, whatever its name starts with. A unit te
 when a registered runtime is in both or in neither. Google's route is the Gemini API's public
 reference and has not been observed from this machine.
 
+`tervin-app/src/providers.rs` composes the rows Settings draws from that table, and composing them
+sends nothing and spawns nothing: the endpoints come from the discovery the window last asked for,
+cached on `AppState`, a CLI from a lookup that never starts a login shell, and a variable from
+Tervin's own environment by name and presence. No field on the wire can hold a key.
+
 ### The hook client is the same binary
 
 Tervin's `PreToolUse` hook is Tervin itself, invoked as `tervin --tervin-hook <socket>`, and

@@ -39,6 +39,7 @@ pub mod origin;
 pub mod pane_agents;
 pub mod ports;
 pub mod preview;
+pub mod providers;
 pub mod quick;
 pub mod state;
 pub mod system_load;
