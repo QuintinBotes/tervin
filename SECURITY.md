@@ -188,6 +188,9 @@ ACP, `fs/read_text_file` and `fs/write_text_file` are confined to the session's 
 enforced after symlink resolution, and files matching credential shapes (`.env*`, `id_rsa`,
 `id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and others) are
 refused even inside the root. If such a file is genuinely needed, the user attaches it explicitly.
+A session launched in a container is offered neither, and one it asks for anyway is refused
+before Tervin Rules with the reason: Tervin opens host paths, and a file in the mounted checkout
+swapped for a link while an approval is pending would send the write outside the mounts.
 **An error message never contains a credential**: only the *presence* of a credential variable is
 reported, and only a config directory's path. There is a test for this.
 

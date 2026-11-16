@@ -335,6 +335,16 @@ maps each finding to one of these:
    retirement, the only automatic one; no outcome is uncertain, keeps everything, and leaves the
    record as the Task's mark for the person. The in-process reaper follows the same field.
 
+### Code review round 2 amendments (2026-11-16)
+
+The code review's round 2 (`docs/superpowers/plans/2026-11-16-wave1-code-review-round2.md`)
+closed round 1's six findings and found two more. The coordinating session decided both:
+
+1. **N1: a container session is offered no Tervin-hosted file methods**, as round 1 decided for
+   terminals. `fs/read_text_file` and `fs/write_text_file` are refused before Tervin Rules and
+   any filesystem call, with the reason, and a session on the host keeps them unchanged. A writer
+   confined by descriptor is a new design with its own review (T053, for the owner).
+
 ## Open questions
 
 Each is a `[BLOCKED: owner]` task in tasks.md with the default above.

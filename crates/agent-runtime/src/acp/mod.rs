@@ -22,8 +22,9 @@
 //!
 //! ## What Tervin offers the agent in return
 //!
-//! Tervin declares three client capabilities and implements all three, because an
-//! agent that is told a method exists and then gets an error has no way to recover:
+//! Tervin declares three client capabilities to a session on the host and implements all
+//! three, because an agent that is told a method exists and then gets an error has no way
+//! to recover:
 //!
 //! - `fs/read_text_file` and `fs/write_text_file`, confined to the session's own
 //!   project root and refusing credential-shaped files. Confinement is enforced
@@ -32,13 +33,15 @@
 //!   goes through Tervin Rules first, so the gate covers execution too, and the
 //!   command and its output land in the timeline.
 //!
-//! A container session (spec 008: its launch's tier is not Worktree) is offered no
-//! terminal, and a `terminal/create` it sends anyway is refused with the reason: Tervin
-//! starts a terminal on the host, outside the container and its mounts, so hosting one
-//! would undo the containment the person chose. Running them inside the container is a
-//! design of its own, listed in `specs/008-isolation/tasks.md`. The file methods need no
-//! such rule: they are confined to the session's root, which for a container launch is
-//! the mounted checkout.
+//! A container session (spec 008: its launch's tier is not Worktree) is offered none of
+//! the three, and a request for one it sends anyway is refused with the reason, before
+//! Tervin Rules and before any filesystem call. Tervin starts a terminal on the host,
+//! outside the container and its mounts, so hosting one would undo the containment the
+//! person chose. The file methods open host paths: the agent can swap a file in its
+//! mounted checkout for a link to one outside while an approval is pending, and the write
+//! would then follow it (wave 1 code review round 2, N1). A container agent reads, writes
+//! and runs with its own tools inside the container. Hosting either inside the container's
+//! confinement is a design of its own, listed in `specs/008-isolation/tasks.md`.
 
 pub mod normalize;
 pub mod protocol;
@@ -55,8 +58,8 @@ use normalize::{Ending, Normalizer};
 use parking_lot::Mutex;
 use protocol::{
     agent_method, classify, client_method, parse_permission_request, parse_session_update,
-    ClientCapabilities, Incoming, InitializeResult, Outgoing, StopReason, PROTOCOL_VERSION,
-    UNSUPPORTED_PROTOCOL_VERSION,
+    ClientCapabilities, FsCapabilities, Incoming, InitializeResult, Outgoing, StopReason,
+    PROTOCOL_VERSION, UNSUPPORTED_PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -121,6 +124,13 @@ const CONTAINED_TERMINAL: &str = "This session runs in a container. A terminal T
      starts runs on the host, outside the container and its mounts, so none is offered to a \
      container session and no command was started. Run it with your own tools inside the \
      container.";
+
+/// What a container session is told when it asks Tervin to read or write a file anyway.
+const CONTAINED_FILES: &str = "This session runs in a container. Tervin reads and writes \
+     files on the host, where a file in the checkout can be swapped for a link to one outside \
+     the container's mounts while an approval is pending, so none is offered to a container \
+     session and no file was read or written. Read and write files with your own tools inside \
+     the container.";
 
 /// JSON-RPC error codes Tervin returns.
 const ERR_INVALID_PARAMS: i64 = -32602;
@@ -489,8 +499,11 @@ impl AcpRuntime {
                     json!({
                         "protocolVersion": PROTOCOL_VERSION,
                         "clientCapabilities": ClientCapabilities {
+                            fs: FsCapabilities {
+                                read_text_file: !shared.contained,
+                                write_text_file: !shared.contained,
+                            },
                             terminal: !shared.contained,
-                            ..ClientCapabilities::default()
                         },
                     }),
                 )
@@ -1691,6 +1704,12 @@ fn handle_notification(conn: &Arc<Conn>, method: &str, params: &Value) {
 async fn handle_request(conn: Arc<Conn>, id: u64, method: String, params: Value) {
     match method.as_str() {
         client_method::REQUEST_PERMISSION => handle_permission(conn, id, params).await,
+        // Before the gate and any filesystem call, as `handle_terminal_create` refuses.
+        client_method::FS_READ_TEXT_FILE | client_method::FS_WRITE_TEXT_FILE
+            if conn.shared.contained =>
+        {
+            conn.respond_error(id, ERR_REFUSED, CONTAINED_FILES).await
+        }
         client_method::FS_READ_TEXT_FILE => handle_read(conn, id, params).await,
         client_method::FS_WRITE_TEXT_FILE => handle_write(conn, id, params).await,
         client_method::TERMINAL_CREATE => handle_terminal_create(conn, id, params).await,

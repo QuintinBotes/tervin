@@ -864,7 +864,10 @@ the gate cover them:
 
 - `fs/read_text_file` and `fs/write_text_file` are confined to the session's project
   root, enforced **after** symlink resolution: a link inside the project cannot reach
-  outside it.
+  outside it. A session launched in a container is offered neither, and a request it
+  sends is refused with the reason: Tervin opens the path on the host, where a file the
+  agent swaps for a link while the approval is pending would lead outside the mounts. It
+  reads and writes with its own tools inside the container.
 - Credential-shaped files are refused even inside the root: `.env*`, `id_rsa`,
   `id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and
   others. If one is genuinely needed, attach it explicitly: the decision stays yours.
