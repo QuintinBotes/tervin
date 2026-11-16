@@ -13,8 +13,9 @@ arm and `classify_segment`'s git block both call it and keep nothing of their ow
 with nothing in any list is Low, and the reader can say which table entry consumed each of its
 words.
 
-Three smaller changes make that reading possible: each word of a segment carries its quoting
-(`Segment::shapes`), an assignment-only segment that sets a variable git reads is no longer dropped
+Three smaller changes make that reading possible: one scan of the line's source text decides whether
+every word on it is plain and whether everything beside git is allowed there (Design 1, Design 2;
+revision 3's per-word `Segment::shapes` are gone), an assignment-only segment is no longer dropped
 before anything looks at it, and the measurement fixture records the merged classifier's levels
 before anything changes. The floor, the coverage check, `policy.rs` and `explain.rs`'s shape are
 untouched. Nothing is built until [review-gate.md](review-gate.md)'s review has run.
@@ -48,12 +49,27 @@ flags, zsh's flag characters and bash's transformations make a line's git segmen
 status formats are dry runs (Design 3); a missing environment report is `Unknown`, T027's
 observations bind a CLI version and configuration, and the no-read test counts opens (Design 9).
 
+**Revision 4, after review round 3** (NO-GO on six P2 findings and four P3 notes, answered in
+[review-gate.md](review-gate.md) "Round 3 findings and answers"). Three rounds each found a shell
+form or a git option the revision before had read wrong, so this revision removes Low forms rather
+than reading more of them. The coordinating session decided D24 (plain literal words only), D25
+(everyday options only), D26 (every `git config` write asks) and D27 (every saving `git stash`
+asks); the owner decided D23 (commits held only by git's transient operation state are not
+protected by outcome 3). What that changes here: Design 1 is one character scan of the line instead
+of per-word shapes and counts; Design 2 is a short list of what may stand beside git instead of an
+enumeration of expansions; Design 3's tables shrink, `git.stash_reset` and `git.fetch_destination`
+are not built, and the saving stash forms and fetch destinations are not read; Design 9's disk-call
+counter is per call rather than shared (round 3 P3 8). Reaching every word and segment on the line,
+not only the git command's, is revision 4's reading of D24, and the coordinating session is asked to
+confirm it.
+
 ## Technical Context
 
 **Language/Version**: Rust 1.82 MSRV, verified on rustc 1.100.0 on this machine.
 
 **Primary Dependencies**: none new to the workspace. `shell-words` stays the word splitter; the
-shapes are a second, narrower scan checked against its output. `libc` 0.2, already a dependency of
+plain-line scan (Design 1) is a second, narrower pass over the same text, checked against the shells
+rather than against the splitter. `libc` 0.2, already a dependency of
 `terminal-core` and `tervin-app`, is added to `rules-engine` for the lookup's `O_NONBLOCK`,
 `O_NOFOLLOW` and `statfs` (Design 9).
 
@@ -113,67 +129,67 @@ interface sentence T017 places.
 
 ## Design
 
-### 1. Word shapes (FR-005)
+### 1. Plain words (FR-005, D24)
 
-`Segment` gains `pub(crate) shapes: Vec<WordShape>`, one per entry of `args`:
+Revision 3's `WordShape` (quoting, count, glob, redirection and parenthesis flags per word, sliced
+through `child_of`) is not built. In its place one function in `git.rs`:
 
 ```rust
-pub(crate) struct WordShape {
-    expansion: Option<Quoting>,   // None, Quoted, Unquoted (may split and glob)
-    count: Count,                 // One, Any: kept apart from quoting (round 2 finding 1)
-    begins_with_expansion: bool,
-    unquoted_glob_or_brace: bool,
-    unquoted_redirection: bool,   // an unquoted `<` or `>` anywhere in the word
-    unquoted_paren: bool,         // an unquoted `(` or `)`: zsh glob qualifiers, `=(…)` (FR-003)
-}
+pub(crate) fn plain_line(text: &str) -> Result<(), usize>;   // Err(byte offset of the first refusal)
 ```
 
-`parse_segment` computes them by scanning `raw` with the quote rules `split_nested` already follows
-(single quotes literal, double quotes expand, backslash escapes outside single quotes, the
-`SUBSTITUTED` mark counts as a quoted or unquoted expansion by where it stands). `count` is `Any`
-for a word with an unquoted expansion, and for a quoted one holding `$@`, `${@`, `$*`, `${*`, a
-subscript `[@]` or `[*]` after a name with or without braces, a zsh flag group `${(`, or `$=`, `${=`,
-`$^`, `${^`, `$~`, `${~`; otherwise `One`. The test is on characters, so it errs toward `Any`. If
-the scan finds a different number of words than `shell_words::split`, every shape is `Unquoted`,
-`Any` and `begins_with_expansion`, which over-asks and never under-reads. `child_of` slices `shapes` exactly as
-it slices `args`, so `nice git push origin "$b"` keeps the knowledge that `"$b"` was quoted, which a
-re-quoted `raw` loses. The legacy copy has its own `Segment` and is not touched.
+It walks the line's source text once, after `message_bodies` (Design 10) has rewritten a recognised
+S1 or S2 shape, with three states: unquoted, inside single quotes, inside double quotes. Unquoted,
+every character must be an ASCII letter or digit, one of `-_./:@%+,`, `=` other than as a word's
+first character or directly after `=` or `:`, a blank or newline, or part of an operator (`;`,
+`&&`, `||`, `|`, `&`, and FR-003's redirection operators with their descriptor digits). Inside
+single quotes anything but `'` is allowed, and a closing `'` directly followed by an opening `'` is
+refused (zsh's `rcquotes`). Inside double quotes `$`, `` ` ``, `\` and `!` are refused. Any other
+character, or a quote left open at the end, is a refusal. The S1 mark is the one sequence it accepts
+outside that list, and only where `message_bodies` put it, as the value of `-m` or `--message` of
+the segment it was recognised in; it carries a private sentinel `message_bodies` alone writes, so a
+line cannot spell it.
+
+Because the rule is a property of the line, nothing is carried through wrappers: `expand_one` asks
+`plain_line` once for the line and once more for each text it reads as shell (`bash -c`, `sh -c`,
+`zsh -c`, `env -S`), and `git::read` takes the answer as an argument. `shell_words::split` still
+gives the words their text after quote removal, which is what the tables compare against; for a
+plain line the two cannot disagree on the number of words, because no character that splits or
+expands is left in it. The test `a_plain_line_splits_into_the_words_the_shells_give` holds that
+over the corpus's plain lines against `printf` under the shells (T007).
 
 A child made by `xargs`, or by `find` with `{}` or `+`, is marked `continues_from_input: bool`
 (FR-017), set in the two arms of `expand_one` that build such a child.
 
-### 2. Environment the line may set (FR-010, FR-011, D12)
+### 2. What else may stand on the line (FR-009, FR-010, FR-011, D12)
 
-`parse_segment` keeps an assignment-only segment when any assignment in it names a variable git
-reads (the `read` set it already keeps for, widened by `git::reads_variable`). Then `expand`'s
-`named` sees it, wherever on the line it was and whatever `set -a` said. `names_written` is replaced
-by `git::environment_written(raws) -> Written`, which:
+`parse_segment` keeps an assignment-only segment rather than dropping it before anything looks at it
+(round 6 finding 2). Then one function decides the rest of the line:
 
-- collects every token naming a variable git reads (prefix `GIT_`, and the eleven names of FR-010)
-  that is not a plain read `$NAME`/`${NAME}`;
-- records, for each prefix assignment, assignment-only word and `export`/`declare`/`typeset`/`local`/
-  `readonly` operand of the form `NAME=literal`, the name and the literal value;
-- sets `indirect` for a nameref declaration, `${!…}`, or an assignment builtin with an expanded operand;
-- returns `Written { names: Vec<(String, Option<String>)>, indirect: bool }`, `None` for a value
-  that is not a literal.
+```rust
+pub(crate) fn line_beside_git(segments: &[Segment]) -> Result<(), &'static str>;  // Err(reason)
+```
 
-The free-text exemption is applied by `git::read`, which knows which words are free text, by
-removing the tokens that fall in those words' *literal* text before it asks whether anything
-non-inert was written. `environment_written` records, for each token, whether it stood inside an
-expansion (a `${…}` other than a plain read, a `$(…)`, a backtick, a `$((…))`), and a token that
-did is never removed, so `-m "${GIT_CONFIG_COUNT:=1}"` counts (round 1 finding 3). When the
-mapping from a token to a word is uncertain the token counts. `indirect` is also set for an
-arithmetic assignment whose target holds an expansion, and `$[…]` is scanned as `$((…))` is.
+For every segment that is not a git command it requires one of FR-009's three forms: a program that
+is in neither `SHELL_WORDS` (the union of zsh 5.9's and bash 3.2.57's builtins and reserved words,
+read from the fixture T003 captures) nor a wrapper `expand` looks through, with no assignment before
+it except an inert one; `cd` with at most one operand, `echo`, `printf` without `-v`, `pwd`, `true`
+or `false`, with no assignment; or an assignment, or `export` of one, on FR-011's inert table. A
+wrapper is judged by the program `expand` finds behind it. Anything else is
+`Err("Tervin did not read what another command on this line changes in the shell that runs git.")`,
+and `git::read` turns it into a not-read verdict for every git segment on the line. A function
+definition, a subshell or a group cannot reach this function on a plain line, because `(`, `)`,
+`{` and `}` are refused first; the function refuses a reserved word anyway, so the order of the two
+checks does not matter.
 
-`Written` gains `opaque_expansion: bool` (FR-010, round 2 finding 2), set by one scan of the whole
-line outside single quotes, before any segment is dropped, for `${(` (any zsh flag group, `(e)` and
-`(P)` among them), `$=`, `${=`, `$~`, `${~`, `$^`, `${^`, and `${name@`, a name followed directly by
-`@` (bash's transformations; `${a[@]}` and `${@}` are not this form and are FR-005's count). It is a property of the line, like `indirect`, and either makes every git segment
-on the line not read, with the reason "Tervin did not read what an expansion on this line evaluates
-to." The scan is of the form and not of the flag, so a flag zsh adds later is already refused.
+`names_written`, `computed_here` and revision 3's `environment_written` with its token scan,
+`indirect` and `opaque_expansion` are not built: an expansion cannot reach this function, and an
+assignment builtin is refused by name. What remains of the environment is the inert table, read
+for prefix assignments on the git command (FR-011), and the set of names git reads (FR-010), which
+`checkout_question` (FR-029's fifth condition) and D12 use.
 
-D12 is one check in `expand`: if `Written` names a GIT_* program variable with a value that is not
-inert and the line runs no git, push one `unread`.
+D12 is one check in `expand`: if a line that runs no git assigns a GIT_* program variable with a
+value that is not inert, push one `unread`.
 
 ### 3. The reader (`git.rs`)
 
@@ -184,7 +200,8 @@ pub(crate) struct Reading {
     pub(crate) lifted: Vec<String>,       // command lines from configuration or environment values
     pub(crate) consumed_by: Vec<Entry>,   // for FR-023: which table entry read each word
 }
-pub(crate) fn read(seg: &Segment, written: Option<&Written>, lookup: &Lookup) -> Reading;
+pub(crate) fn read(seg: &Segment, line: &LineVerdict, lookup: &Lookup) -> Reading;
+pub(crate) struct LineVerdict { plain: Result<(), usize>, beside: Result<(), &'static str> }  // Design 1, 2
 ```
 
 `lookup` is D4's answer (Design 9); it is read only by the `checkout` operand rule, and only when
@@ -193,19 +210,19 @@ pub(crate) fn read(seg: &Segment, written: Option<&Written>, lookup: &Lookup) ->
 Steps, each one a function with its own tests:
 
 1. `unparsed` or `continues_from_input`: not read.
-2. Remove redirections (FR-003) using `shapes[i].unquoted_redirection` and a table of the operator
-   forms; a word with an unquoted `<`/`>` that is not one of them is not read, and so is a word with
-   `unquoted_paren`.
-3. Git's own options against `GLOBAL` (R3), exact; `-c`/`--config-env` to the configuration check.
-4. The subcommand: literal and on `SUBCOMMANDS`, else not read (FR-006).
-5. The subcommand's arguments against its `Sub`: a left-to-right walk that consumes values first
+2. The line: `line.plain` or `line.beside` an error, not read with that rule's reason (FR-005,
+   FR-009). The walk below still runs, so a destructive form on a line that is not plain keeps its
+   finding and its level (`git push "$r" --force` is Critical, not only unread).
+3. Remove redirections (FR-003) with a table of the operator forms; a `<` or `>` left inside a word
+   is not read.
+4. Git's own options against `GLOBAL` (FR-004, D25), exact; `-c` to the configuration check.
+5. The subcommand: on `SUBCOMMANDS`, else not read (FR-006).
+6. The subcommand's arguments against its `Sub`: a left-to-right walk that consumes values first
    (FR-008), resolves toggles last-wins, selects a mode where the first operand names one (`stash`,
-   `remote`, `config`, `worktree`, `reflog`), applies FR-009 to every word with an expansion, reading
-   `expansion` and `count` as two questions (an `Unquoted` word is never read; an `Any` word only as
-   pathspecs after `--`, and never in a subcommand on FR-009's list), and applies the operand rule
-   (FR-014 to FR-016).
-6. Environment: if `written` names anything not inert outside free-text words, or has `indirect`
-   or `opaque_expansion`, not read; values of program variables go to `lifted`.
+   `remote`, `config`, `worktree`, `reflog`), and applies the operand rule (FR-014 to FR-016). Every
+   word is plain by step 2, so the walk reads text and never asks how many words one stands for.
+7. Prefix assignments on the git command: on FR-011's inert table, or not read; values of program
+   variables go to `lifted`.
 
 Tables are `static` slices:
 
@@ -226,38 +243,42 @@ Options git lists that the review has not classified sit in the table as `NotRea
 completeness test (step 6 of the order below) holds the whole of git's list and not only the Low part.
 
 `Sub` also names its dry-run options (`dry_run: &'static [&'static str]`, empty where there are
-none). After the walk, if the final state of those is on, every finding the walk produced keeps its
-rule and level and has its reason replaced by `DRY_RUN_REASON`; for `rm` and `clean` the walk's
-findings are dropped instead (FR-018). For `commit` the dry-run state is git's own derivation, not
+none), whether or not they are Low entries (D25 keeps most of them off the Low class). After the
+walk, if the final state of those is on, every finding the walk produced keeps its rule and level
+and has its reason replaced by `DRY_RUN_REASON`; for `clean` alone the walk's findings are dropped
+instead (FR-018). For `commit` the dry-run state is git's own derivation, not
 one option: `--dry-run`, or a final status format from `--short`, `--porcelain`, `--long`, or `-z`
 where no format was chosen (spec.md FR-020, research R17; round 2 P3 7), so `dry_run` is a small
 function per subcommand rather than a list where git derives it. Operand rules decide forms the
-option walk cannot: the null object id as a push source and `--repo`'s value (FR-014), each fetch
-or pull refspec's destination resolved as `get_local_ref` resolves it (FR-014), `checkout`'s `-`
-and `@{-N}` (FR-016), `stash`'s cleanup chosen in git's order (`-p` or `--staged` first, then a
-pathspec operand, then `--pathspec-from-file`, then none; spec.md FR-020), `rm` without `--cached`,
-`remote add --mirror`'s value.
+option walk cannot: the null object id as a push source (FR-014), a fetch or pull refspec with a
+destination (FR-014: not read), `checkout`'s `-` and `@{-N}` (FR-016), `rm` without `--cached`,
+`remote add --mirror`'s value, a `config` operand count that makes a write (D26).
 
 The rules revision 2 adds or splits, each with its id, level and reason as spec.md FR-020 gives
-them: `git.rm_worktree`, `git.stash_reset` (D20's default; under its alternative the entry is
-`Low` and the rule is not built), `git.remote_mirror_push` and `git.remote_mirror_fetch` (replacing
+them: `git.rm_worktree`, `git.remote_mirror_push` and `git.remote_mirror_fetch` (replacing
 `git.remote_mirror`, with clone's `--mirror` on the first), `git.remote_remove`,
-`git.worktree_prune`. Revision 3 adds `git.fetch_destination` (FR-014). Not read: `rebase
---continue`, `cherry-pick --continue` and `revert --continue` (revision 3), `checkout -` and
-`@{-N}`, a saving `stash` whose only pathspecs come from `--pathspec-from-file` (revision 3). Not
-read as safe: `fetch`/`pull --no-show-forced-updates`, `rev-parse --parseopt` and `--sq-quote`.
+`git.worktree_prune`. Revision 4 builds neither `git.stash_reset` (revision 2, for D20) nor
+`git.fetch_destination` (revision 3): every saving stash is not read (D27) and every fetch
+destination is not read (FR-014), each with its own not-read reason. `git.config_write` keeps its id
+and takes the reason spec.md FR-020 gives it, and matches every write (D26). Not read: `rebase
+--continue`, `cherry-pick --continue` and `revert --continue`, `checkout -` and `@{-N}`, every form
+of `stash` that saves, a fetch or pull refspec with a destination. Not read as safe: every option
+off a Low table that has no finding (D25), `rev-parse --parseopt` and `--sq-quote` among them.
 `stash pop` stays Low under D21 and `drop` and `clear` keep today's finding; `add`, `restore
---staged`, `reset <path>` and `rm --cached` stay Low under D22.
+--staged`, `reset <path>` and `rm --cached` stay Low under D22; `commit`, `reset`, `fetch` and
+`merge --continue` stay Low under D23.
 
 ### 4. Wiring
 
-- `expand_one`, `"git"` arm: `let r = git::read(&seg, Some(&out.written), lookup)`; each `not_read`
+- `expand`: `plain_line` and `line_beside_git` once per line and once per text it reads as shell,
+  into a `LineVerdict` it passes down (Design 1, 2).
+- `expand_one`, `"git"` arm: `let r = git::read(&seg, &verdict, lookup)`; each `not_read`
   is `unread(out, reason)`; each `lifted` line is split and expanded at `depth + 1`, as configuration
   values are today. The arm keeps nothing else. `expand` gains the `&Lookup` parameter and passes it
   down; `expand_line` (policy's covering check) passes `Lookup::NotAsked`.
-- `classify_segment`, git block: `out.extend(git::read(seg, None, &Lookup::NotAsked).findings)`.
-  Findings never depend on the environment or the repository, so neither is needed here, and the
-  reading is a pure function of the segment.
+- `classify_segment`, git block: `out.extend(git::read(seg, &LineVerdict::PLAIN, &Lookup::NotAsked).findings)`.
+  Findings never depend on the line around the segment or the repository, so neither is needed
+  here, and the reading is a pure function of the segment.
 - Removed from `classify.rs`: `GIT_OPTIONS_WITH_VALUE`, `GIT_FLAGS_READ`, `GIT_PROGRAM_VARIABLES`
   (moves to `git.rs`), `long_option`, `short_option`, `long_in`, `checkout_is_given_paths`,
   `first_operand`, `discards_working_tree`, `deletes_an_unmerged_branch`, `overwrites_a_branch`,
@@ -284,6 +305,14 @@ is not 2.54.0 and says which version it found. The revision options are written 
 `fixtures/git-2.54.0/revision-options.txt`, each with the `revision.c` line it came from. The test
 `the_tables_hold_exactly_the_options_git_2_54_0_lists` reads the fixtures with `include_str!`, so it
 needs no git at test time.
+
+The same script writes `fixtures/shells/zsh-5.9.txt` (`zsh -f -c 'print -l ${(k)builtins}
+${(k)reswords}'`) and `fixtures/shells/bash-3.2.57.txt` (`bash -c 'enable -a; compgen -k'`), each
+refusing a shell of another version, and `SHELL_WORDS` (Design 2) is their union, read with
+`include_str!`. It also writes `fixtures/git-2.54.0/provenance.txt`: the tag's commit
+(`git rev-parse v2.54.0^{commit}` in a clone of git at the tag) and, for every git source file a
+citation in spec.md or research.md names, `git rev-parse v2.54.0:<path>`, so a reader of another
+copy can check that it holds the same text (round 3 P3 7).
 
 ### 7. Measurement (FR-024, SC-004)
 
@@ -364,11 +393,20 @@ non-blocking open needs, so the test forbids its write flags instead. Each bound
 
 Every call that touches the disk goes through four private helpers, `physical` (`canonicalize`),
 `is_local` (`statfs`), `lstat_here` (`symlink_metadata`) and `open_regular` (the open, the `fstat`
-and the bounded read), and each increments one `#[cfg(test)]` atomic counter of disk calls. The
-source test above also fails on a disk call written outside those four, so the counter sees every
-one. That is what lets T022 observe that `git_location: Unknown` reads nothing: the count is zero
-after `classify_in`, which a timeout could not show, since a non-blocking open of a FIFO returns
-at once (round 2 P3 10).
+and the bounded read), and each increments a counter of disk calls. The source test above also fails
+on a disk call written outside those four, so the counter sees every one. That is what lets T022
+observe that `git_location: Unknown` reads nothing: the count is zero after `classify_in`, which a
+timeout could not show, since a non-blocking open of a FIFO returns at once (round 2 P3 10).
+
+The counter belongs to one call, not to the process (round 3 P3 8: a shared atomic is incremented by
+other tests' lookups running at the same time, and by a detached worker after the test that started
+it has reset it). Under `#[cfg(test)]`, `look` creates an `Arc<AtomicUsize>` for the call, moves a
+clone into its worker, and returns it beside the answer through a test-only entry point,
+`look_counted`; the helpers take the counter as a parameter rather than reading a static. A test that
+asserts a count waits for its own worker to finish (`look_counted` joins it in tests, which a test
+of the deadline does not use), so a late increment is counted before the assertion and cannot reach
+another test. `classify_in` has the same test-only twin, `classify_in_counted`, which returns the
+count of the one lookup it made, or zero when it made none.
 
 Callers (FR-028). Each needs a directory and environment evidence, each observed:
 
@@ -439,13 +477,13 @@ its comment says why.
 | `a_literal_discard_or_forced_branch_deletion_asks_at_its_short_form_s_level` | `git push --mirr origin` equals `--mirror` | Critical = Critical | High (not read) ≠ Critical: moves to at-least-High |
 | same | `git branch -d merged`, `git branch --delete merged`, `git checkout main` | Low | High (D5; D4: through `classify`, which reads no repository; Low through `classify_in` with `Observed` environment evidence where `main` is a local branch with no path of that name, held by T022 and T023) |
 | `a_push_that_deletes_on_the_remote_asks_as_a_force_push_does` | `git push --del origin main` equals force push | Critical | High (not read): moves to at-least-High |
-| same | `git push origin "$branch"` | Low | High (FR-009) |
+| same | `git push origin "$branch"` | Low | High (FR-005) |
 | `dropping_stashes_reflogs_or_unreachable_commits_forcing_a_removal_or_moving_a_branch_asks` | `git reflog expire --all`, `git gc`, `git gc --aggressive`, `git gc --no-prune`, `git prune -n`, `git prune --dry-run`, `git worktree remove ../wt`, `git worktree prune` | Low | High |
-| `configuration_given_to_a_git_command_that_can_overwrite_or_discard_is_asked_about` | `git -c user.name=x reset HEAD~1`, `git -c core.abbrev=12 branch topic` | High | Low (D8) |
+| `configuration_given_to_a_git_command_that_can_overwrite_or_discard_is_asked_about` | `git -c core.abbrev=12 branch topic` | High | Low (D8). Its other line, `git -c user.name=x reset HEAD~1`, stays High under revision 4 because `~` is not plain (FR-005); revision 3 had it Low |
 | `an_environment_variable_that_makes_git_run_a_program_is_asked_about` | `GIT_PAGER=cat git log`, `env GIT_PAGER=cat git log`, `export GIT_PAGER=cat; git log`, `bash -c 'GIT_PAGER=cat git log'`, `GIT_PAGER=cat command git log` | High | Low (D7) |
 | `rebase_continuations_are_not_treated_as_rewrites` | `git rebase --abort`, `git rebase --skip`, `git rebase --continue` | Low | High: the first two by round 6 finding 8, `--continue` by round 1 finding 8 (not read); the test's claim no longer holds for any of its lines, so it is replaced by `continuing_a_rebase_asks_because_its_to_do_list_was_not_read` and `continuing_a_cherry_pick_or_revert_asks_because_its_saved_options_were_not_read` (revision 2 named the second `a_cherry_pick_or_revert_continues_without_asking`, whose claim round 2 finding 3 overturned) |
-| any test asserting `git checkout -`, `git checkout @{-N}`, `git stash`, `git stash push`, `git rm <path>` Low (T004 lists them) | those lines | Low | High (round 1 findings 5, 6 under D20's default, 7) |
-| any test asserting Low for a git line with an unquoted expansion, `git cherry-pick --continue`, `git revert --continue`, or a fetch refspec whose destination is outside `refs/remotes/` and `refs/tags/` (T004 lists them) | those lines | Low | High (FR-009, round 2 findings 3 and 4) |
+| any test asserting `git checkout -`, `git checkout @{-N}`, any saving `git stash`, `git rm <path>` Low (T004 lists them) | those lines | Low | High (round 1 findings 5 and 7; D27) |
+| any test asserting Low for a git line holding a word that is not plain (FR-005), a builtin beside git (FR-009), `git cherry-pick --continue`, `git revert --continue`, a fetch refspec with a destination, a `git config` write, or an option off a D25 table (T004 lists them) | those lines | Low | High (FR-005, FR-009, round 2 findings 3 and 4, D25, D26) |
 | `a_command_the_classifier_cannot_describe_gets_no_sentence` (`explain.rs`) | `git push origin :main`, `git branch -d old-work` | None | their finding's reason |
 
 Every other git assertion in `classify.rs` was read and keeps its level under the tables, including
@@ -456,7 +494,8 @@ that assert a git line's level are found and listed by T004 before anything chan
 
 1. Capture the tables and the merged levels (no classifier change).
 2. Write the failing tests for each requirement group, D4's and D14's included.
-3. Shapes, then the environment scan, then the reader, then the wiring, each with its tests.
+3. The plain-line scan and the rule for what stands beside git, then the reader, then the wiring,
+   each with its tests.
 4. The lookup and `classify_in`/`inspect_in`; the message-shape rewrite and the floor's input; then
    the callers, each only with its observation (T027).
 5. Move the tests whose claims change; regenerate nothing by hand: `changed.tsv` is produced by the
@@ -467,8 +506,10 @@ that assert a git line's level are found and listed by T004 before anything chan
 
 - **Fatigue larger than estimated.** The reviewed list shows it before merge; D16's smaller first
   table is the fallback.
-- **A shape scan that disagrees with `shell_words`.** Fails toward not read; T015 holds it over the
-  corpus (no git line Low whose shapes were defaulted).
+- **A plain line that `shell_words` splits differently from the shells.** For the characters FR-005
+  allows the two cannot differ (no character that splits, expands or escapes is left), and
+  `a_plain_line_splits_into_the_words_the_shells_give` holds it against the shells over the corpus's
+  plain lines (T007). A disagreement fails that test rather than lowering a line.
 - **Speed.** `benches/classify.rs` is run before and after; the reader is one pass over the words with
   lookups in slices of at most about a hundred entries.
 - **The review returns findings that need the tables reshaped.** The tables are data, so a finding
@@ -484,15 +525,22 @@ that assert a git line's level are found and listed by T004 before anything chan
 - **A shell reads S1 differently from zsh and bash 3.2.57.** Only those two were run (R16), each
   also with and without interactive comments for zsh. The character rule and the context walk are
   what made them agree; a shell neither predicts stays in "Not claimed".
-- **A shell form nobody has named.** Revision 2 named zsh's `(P)` and round 2 found `(e)`.
-  Revision 3 refuses by form instead (any flag group, any flag character, any bash transformation,
-  any unquoted `(`), which is the allowlist's own argument applied to the shell, but the forms are
-  still the ones zsh 5.9 and bash 3.2.57 were run with (R18). bash 4 and 5 were not run, and fish
-  and PowerShell are not read as shells at all; a form only they have would be found by a review
-  rather than by this plan.
-- **D20 declined.** Then `git.stash_reset` is not built, the plain stash forms are Low, and
-  `SECURITY.md` names a change hidden by `--assume-unchanged` beside ignored files; one table entry,
-  its rows in T008 and T006, and one sentence change.
+- **A shell form nobody has named.** Revision 2 named zsh's `(P)` and round 2 found `(e)`;
+  revision 3 refused by form and round 3 found `$[n]` and `""*`. Revision 4 names no form: it lists
+  the characters a Low line may hold (FR-005) and the segments that may stand beside git (FR-009),
+  and refuses everything else, so a form nobody named is refused because nobody listed it. What it
+  still rests on is that the listed characters mean nothing to a shell, observed for zsh 5.9,
+  bash 3.2.57 and `/bin/sh` under the options R19 set; bash 4 and 5 were not run, and fish and
+  PowerShell are not read as shells at all.
+- **The coordinating session does not confirm FR-009's reach.** If D24 is kept to the git command's
+  words only, `set -a; let n; git push origin` and `set -a; : "$[n]"; git push origin` are Low again
+  (round 3 finding 2's second input, moved off the git segment), and FR-010 needs its revision 3 scan
+  back. The plan builds FR-009 as written until told otherwise.
+- **The fourth reading of D19 is not confirmed.** Then a plain line's meaning under shell state set
+  before it (a global alias, `typeset -i` on an inert name) is a finding rather than a stated limit,
+  and the only fix is not to rate any git line Low, because no line can show that state.
+- **D20 declined.** No table entry changes in revision 4: every saving stash asks under D27 whatever
+  D20 says. `SECURITY.md` names a change hidden by `--assume-unchanged` beside ignored files.
 - **T027 does not pass.** Then no caller has D4's evidence, `git checkout <name>` asks everywhere,
   and the lookup is built and tested but reached by no caller. That is the honest result and the
   fatigue table says so; the alternative is evidence that has not been observed.

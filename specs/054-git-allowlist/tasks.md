@@ -17,8 +17,8 @@ editing the source files they were read from cannot change them (T005; round 1 P
 `corpus()` from that fixture and `added_cases()` beside it.
 
 **Gate**: T002 (the review in [review-gate.md](review-gate.md)) must have returned GO, with every
-finding answered in that file, before any task marked `[REVIEW]`. Rounds 1 and 2 each returned
-NO-GO and are answered; round 3 has not run. Every task that touches
+finding answered in that file, before any task marked `[REVIEW]`. Rounds 1, 2 and 3 each returned
+NO-GO and are answered; round 4 has not run. Every task that touches
 `crates/rules-engine/` is marked: the classifier is part of the rules engine, which CLAUDE.md
 protects.
 
@@ -51,13 +51,26 @@ protects.
     - D22 (after round 2): outcome 2 protects the contents of tracked files in the work tree; a
       staged-only version is not protected, and `git add`, `git restore --staged` and
       `git reset <path>` stay Low (T008).
+    - D23 (after round 3, through the coordinating session's question prompt): commits held only by
+      git's transient operation state (`MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`,
+      `FETCH_HEAD`, `ORIG_HEAD`, the sequencer's to-do list and saved options, a merge's saved
+      autostash) are not protected by outcome 3, the automatic application of a saved autostash
+      included; `commit`, `reset`, `fetch` and `merge --continue` stay Low (T008, T017).
+  - **Decided 2026-11-16 by the coordinating session after round 3**, which holds the architecture
+    and security decisions (`CLAUDE.md`), not put to the owner: D24 plain literal words only
+    (FR-005); D25 everyday options only (FR-004, FR-019, FR-020); D26 every `git config` write asks;
+    D27 every saving `git stash` asks. **Asked of the coordinating session, not yet answered:**
+    whether D24 reaches every word and segment on the line, as FR-009 reads it, and whether D19's
+    proposed fourth reading (the shell's state before the line is the person's) holds. The tasks
+    build both as written until answered.
   - **Confirmed 2026-11-16 by the coordinating session, after round 2** (not by the owner
     directly): D19's three readings. Configuration and what it runs are the owner's, as hooks are,
     which makes outcomes 1 to 3 conditional on configuration (FR-027's wording says so, T017);
     repository files git did not write are outside the promise.
-  - **Default, needs the owner's confirmation:** D20, new, follows from D19: a change the index hides
-    with `--assume-unchanged` is protected, so the plain `git stash` asks (`git.stash_reset`). If
-    declined, T008's stash rows and T006's become Low and `SECURITY.md` names the exception.
+  - **Default, needs the owner's confirmation:** D20, follows from D19: a change the index hides
+    with `--assume-unchanged` is protected. It decides no row in revision 4: every saving stash asks
+    under D27 whatever D20 says, so `git.stash_reset` is not built. If declined, `SECURITY.md` names
+    the exception and nothing else changes.
   - **Defaults, not yet decided:** D1 unrecognised forms High. D2 not read, so no allow rule covers
     them. D3 no abbreviation read. D6 lowering below `v3-p4-models` allowed above `c1a352a`, each
     line on the reviewed list. D7 and D8 the inert tables of FR-011 and FR-012. D11 FR-014's remote
@@ -73,10 +86,14 @@ protects.
     `docs/superpowers/plans/2026-11-16-054-review-round2.md`: NO-GO on six P2 findings and six P3
     notes, each answered in review-gate.md "Round 2 findings and answers" by revision 3 of these
     documents.
-  - [ ] Round 3: the owner runs
-    `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round3.txt`
+  - [x] Round 3: run 2026-11-16 against `ad1d5c3`, recorded unedited in
+    `docs/superpowers/plans/2026-11-16-054-review-round3.md`: NO-GO on six P2 findings and four P3
+    notes, each answered in review-gate.md "Round 3 findings and answers" by revision 4, which
+    shrinks the Low surface (D24 to D27) rather than adding cases.
+  - [ ] Round 4: the owner runs
+    `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round4.txt`
     against this branch and records the answer unedited as
-    `docs/superpowers/plans/2026-11-1X-054-review-round3.md`; each finding gets a disposition in
+    `docs/superpowers/plans/2026-11-1X-054-review-round4.md`; each finding gets a disposition in
     review-gate.md. A new P1 or P2 stops every `[REVIEW]` task until the documents are revised and
     reviewed again.
 
@@ -102,7 +119,10 @@ protects.
   `commit` git's derivation rather than a list: `--dry-run`, or a final status format from
   `--short`, `--porcelain`, `--long`, or `-z` where none was chosen, with the `builtin/commit.c`
   lines it comes from (`finalize_deferred_config`, `parse_and_validate_options`; round 2 P3 7).
-  Record in this task the git version and date of the capture.
+  The same script writes `fixtures/shells/zsh-5.9.txt` and `fixtures/shells/bash-3.2.57.txt`, the
+  builtins and reserved words FR-009 reads (plan.md Design 6), and `fixtures/git-2.54.0/provenance.txt`,
+  the tag's commit and the blob hash at the tag of every git source file spec.md and research.md
+  cite (round 3 P3 7). Record in this task the git version and date of the capture.
 - [ ] T004 [P] Find every test outside `crates/rules-engine` that asserts the level, tier, reason or
   Guided sentence of a line running git (`crates/tervin-app/tests`, `crates/tervin-app/src`,
   `ui/src`, `tests/e2e`), and list each here with the level it asserts and the level the tables give
@@ -147,96 +167,103 @@ protects.
     is false for each.
   - `an_abbreviated_long_option_asks_whatever_git_would_take_it_for`: `git reset --har`,
     `git push --mirr origin`, `git push --forc origin main`, `git commit --am`,
-    `git clone --conf core.sshCommand='git -C /p reset --hard; ssh' host:repo` (round 6 finding 7).
+    `git clone --conf core.sshCommand='git -C /p reset --hard; ssh' host:repo` (round 6 finding 7);
+    and `git fetch --prefetch origin main`, which is not an abbreviation but is off fetch's table
+    (D25; round 3 finding 3).
   - `an_option_value_is_consumed_before_the_option_after_it_is_read`: `git restore --pathspec-from-file --staged`,
-    `git restore --pathspec-from-file -S` ask (round 6 finding 5); `git restore --staged --pathspec-from-file=list`
-    stays Low.
+    `git restore --pathspec-from-file -S` ask (round 6 finding 5), and the reason is the off-table
+    option's, not the restore mode's; `git commit -m --amend` is a commit whose message is
+    `--amend`, Low.
   - `a_redirection_anywhere_in_a_git_command_is_removed_before_the_subcommand_is_found`:
     `git </dev/null checkout -f -- .`, `git </dev/null push --force origin main`,
     `git 2>/dev/null branch -D topic`, each as risky as the line without the redirection (round 6
-    finding 3); `git status>out` asks; `git log > notes.txt` stays Low.
-  - `a_word_that_could_become_an_option_asks_where_the_subcommand_has_one_that_is_not_low`:
-    `: "${x[0]:=--force}"; git push "$x" origin main`, `: "${x::=--force}"; git push "$x" origin main`
-    (round 6 finding 1), `git log "$base"..HEAD`, `git push origin "$branch"`; `git add "$file"`,
-    `git status "$dir"`, `git push origin "refs/heads/$b"` stay Low.
-  - `a_quoted_expansion_in_a_value_position_is_one_word_and_is_read`: `b=x; git switch -c "$b"`,
-    `git commit -m "$msg"`, `git -C "$dir" status` Low.
-  - `an_unquoted_expansion_asks_wherever_it_stands_in_a_git_command` (FR-009; revision 3 widens
-    revision 2's value-position test): `git commit -m $msg`, `git switch -c $b`, `git add $file`,
-    `git status $dir`, `git log -- $f` ask.
-  - `a_quoted_word_that_can_supply_several_arguments_asks_where_their_number_matters` (round 2
-    finding 1; FR-005, FR-009): `git switch -c "$@"` (its comment: with the positional parameters
-    `new`, `--discard-changes`, `other` this is `git switch -c new --discard-changes other`, R18),
-    `git push origin "refs/heads/$@"` (with `main`, `:victim`, the deletion `:victim`, R18),
-    `git push origin "${a[@]}"`, `git push origin "${@:2}"`, `git commit -m "$@"`,
-    `git checkout "${a[*]}"`, `git stash push -- "$@"`, `git restore --staged -- "$@"`, and zsh's
-    `git push origin "$a[@]"`, `git push "${(@)a}" origin` and `git switch -c "${=b}"` ask;
-    `git add -- "$@"`, `git log -- "${files[@]}"`, `git switch -c "$b"` and
-    `git push origin "refs/heads/$b"` stay Low.
-  - `quoted_positional_and_array_words_supply_several_arguments_in_every_shell`, in
-    `crates/rules-engine/tests/expansion_counts_in_real_shells.rs`: the premise of the row above,
-    against the shells rather than the reader. Under `/bin/zsh -f -c`, `/bin/bash -c` and
-    `/bin/sh -c`, `set -- new --discard-changes other; printf '<%s>' git switch -c "$@"` prints six
-    arguments with `--discard-changes` the fifth, and `set -- main :victim; printf '<%s>' git push
-    origin "refs/heads/$@"` prints `:victim` as an argument of its own (R18). Returns early, naming
-    the shell, when one is absent. It fails when a shell stops doing this, which is when FR-005's
-    count could be relaxed and not before.
-  - `an_expansion_whose_effect_the_line_does_not_show_makes_every_git_segment_ask` (round 2
-    finding 2; FR-010): `git commit -m "${(e)msg}"`; `set -a; git commit -m "${(e)msg}"; git push origin`;
-    the same with the mirror-assignment string on the line,
-    `msg='${GIT_CONFIG_COUNT::=1}${GIT_CONFIG_KEY_0::=remote.origin.mirror}${GIT_CONFIG_VALUE_0::=true}'; set -a; : "${(e)msg}"; git push origin`;
-    `git log "${(P)n}"`, `x=${(e)y}; git status`, `git status ${~x}`, `git add "$=x"`,
-    `git commit -m "${msg@P}"` and `: "$[GIT_CONFIG_COUNT=1]"; git push origin` ask, each with the
-    reason "Tervin did not read what an expansion on this line evaluates to." except the last, whose
-    reason is the variable's; `git commit -m 'use ${(e)x}'` and `git commit -m "fix ${name}"` stay
-    Low.
-  - `a_zsh_expansion_flag_runs_what_the_value_holds`, in the same file as the shell test above: under
-    `/bin/zsh -f -c`, `msg='$(touch m)'; : "${(e)msg}"` creates `m`, and
-    `set -a; msg='<the mirror-assignment string>'; : "${(e)msg}"; env` prints all three
-    `GIT_CONFIG_*` values (R18). Returns early without zsh.
-  - `a_word_holding_an_unquoted_parenthesis_asks` (FR-003): `git add *(e:'touch m':)`,
-    `git add *(+f)`, `git add =(touch m)` and `git status *(.)` ask; `git add '*(x)'` stays Low.
-  - `a_variable_git_reads_set_anywhere_on_the_line_asks_unless_it_is_inert`:
+    finding 3); `git status>out` asks; `git log > notes.txt` stays Low; `git log > "$f"` asks
+    (FR-005: a target is a word).
+  - `a_word_that_is_not_plain_makes_the_line_s_git_segments_ask` (FR-005, D24), each asking with
+    "Tervin did not read what the shell makes of a word on this line.": round 3's
+    `git switch -c topic ""*` and `git commit -m "$[n]"`; round 2's `git switch -c "$@"`,
+    `git push origin "refs/heads/$@"`, `git commit -m "${(e)msg}"`; round 6's
+    `: "${x[0]:=--force}"; git push "$x" origin main` and `: "${x::=--force}"; git push "$x" origin main`;
+    revision 2's and 3's Low rows `git add "$file"`, `git status "$dir"`, `git commit -m "$msg"`,
+    `git -C "$dir" status`, `b=x; git switch -c "$b"`, `git add -- "$@"`,
+    `git push origin "refs/heads/$b"`; and `git add $file`, `git log "$base"..HEAD`, `git add *.ts`,
+    `git add *(e:'touch m':)`, `git add =(touch m)`, `git reset --soft HEAD~1`, `git show HEAD^`,
+    `git stash apply stash@{1}`, `git add {a,b}`, `git add ~/x`, `git add =ls`, `git add a==b`,
+    `git add a:=b`, `git commit -m "fix!"`, `git commit -m "a \"b\""`, `git commit -m fix #1`,
+    `git commit -m 'it''s'`, `git add café`. A destructive form keeps its finding beside the
+    not-read reason: `git push --force "$r" main` is Critical. Low: `git commit -m 'use ${(e)x}'`,
+    `git commit -m "fix the gate"`, `git reset --soft 'HEAD~1'`, `git stash apply 1`,
+    `git add src/a.ts`, `git log --format=%h -1`, `git -c user.name=x commit -m x`,
+    `git push origin main:refs/heads/topic`.
+  - `the_rest_of_the_line_may_not_change_the_shell_git_runs_in` (FR-009), each asking with "Tervin
+    did not read what another command on this line changes in the shell that runs git.":
+    `set -a; let n; git push origin` (round 3 finding 2 with no `$`, R19),
+    `set -a; typeset -i x; x=n; git push origin`, `set -e; git pull`, `test -f x && git add x`,
+    `export FOO=1; git push`, `source .env && git push`, `eval 'git status'`, `alias g=git; git status`,
+    `setopt globsubst; git add x`, `x=1; git status`, `FOO=1 npm test && git add -A`,
+    `cd a b && git status`, `printf -v x y; git status`, `time git status`; and, refused by FR-005
+    first, `set -a; : "$[n]"; git push origin`, `(( n )); git push origin`, `[[ n -eq 1 ]] && git status`,
+    `a[n]=1; git status`, `(cd sub && git status)`, `{ git status; }`, `f() { :; }; git status`.
+    Low: `cd /work/repo && git status`, `cd - && git status`, `npm test && git add -A && git commit -m 'fix'`,
+    `git log --oneline | head -5`, `echo done; git status`, `pwd && git status`, `true && git status`,
+    `GIT_PAGER=cat git log`, `export GIT_PAGER=cat; git log`, `GIT_PAGER=cat; git log`,
+    `bash -c 'git status'`, `nice git status`. A text read as shell is a line of its own:
+    `bash -c 'let n; git push origin'` and `bash -c "git add $f"` ask.
+  - `plain_words_reach_the_program_unchanged_in_every_shell`, in
+    `crates/rules-engine/tests/plain_words_in_real_shells.rs`: FR-005's premise against the shells
+    rather than the reader, R19 as a test. In a temporary directory holding files named
+    `--discard-changes`, `other`, `HEAD`, `1` and `x`, every character FR-005 allows, in words
+    unquoted, single-quoted and double-quoted, reaches `printf '<%s>'` as one unchanged argument under
+    `/bin/zsh -f -c` with no options and with `extendedglob globsubst magicequalsubst rcquotes
+    kshglob braceccl shwordsplit` set in a startup file the shell reads before the line (a temporary
+    `ZDOTDIR`, never the person's), `/bin/bash -c` with and without `extglob`, and `/bin/sh -c`; and
+    `^x` under `extendedglob` and `=ls` do not, which shows the case can fail. Returns early, naming
+    the shell, when one is absent. It fails when a shell starts giving a listed character a meaning,
+    which is when FR-005's list must shrink.
+  - `a_plain_line_splits_into_the_words_the_shells_give`, in the same file: for every corpus line
+    `plain_line` accepts, `shell_words::split` gives the same words `printf '<%s>'` receives under
+    `/bin/bash -c` and `/bin/zsh -f -c` (plan.md Design 1).
+  - `arithmetic_evaluates_a_name_s_value_with_no_dollar_sign`, in the same file: with
+    `n='GIT_CONFIG_COUNT=1'` and `set -a`, `let n`, `(( n ))`, `[[ n -eq 1 ]]`, `typeset -i x; x=n`
+    and `a[n]=1` each leave `GIT_CONFIG_COUNT=1` in `env`'s output under the three shells (R19). It
+    is the premise of FR-009's builtin rule, and it fails when a shell stops doing this.
+  - `a_variable_git_reads_set_anywhere_on_the_line_asks_unless_it_is_inert` (FR-010, FR-011):
     `set -a; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror GIT_CONFIG_VALUE_0=true; git push origin`
     (round 6 finding 2), `GIT_PAGER=less git log`, `GIT_CONFIG_GLOBAL=/dev/null git commit -m x`,
-    `HOME=/tmp/x git status`, `declare -n r=GIT_PAGER; r=x; git log`, `export "$n"=x; git log` ask;
-    `GIT_PAGER=cat git log`, `env GIT_PAGER=cat git log`, `GIT_OPTIONAL_LOCKS=0 git status`,
-    `GIT_DIR=.git git status`, `git commit -m 'set EDITOR'`, `echo $GIT_PAGER` stay Low.
-  - `an_expansion_inside_a_commit_message_is_read_like_any_other` (round 1 finding 3):
-    `set -a; git commit -m "${GIT_CONFIG_COUNT:=1}${GIT_CONFIG_KEY_0:=remote.origin.mirror}${GIT_CONFIG_VALUE_0:=true}"; git push origin`,
-    `git commit -m "$((GIT_CONFIG_COUNT=1))"`, `git commit -m "$(export GIT_DIR=x)"`,
-    zsh's `git commit -m "${(P)n::=x}"`, `: $(( $n = 1 )); git log` ask;
-    `git commit -m "fix GIT_DIR handling"`, `git commit -m 'GIT_CONFIG_COUNT=1'`,
-    `git commit -m "see $GIT_DIR"` stay Low.
-  - `a_literal_start_that_can_begin_an_option_is_an_option` (round 1 P3): `git push --"$flag" origin main`,
-    `git log -"$n"` ask; `git push origin "refs/heads/$b"` stays Low.
-  - `push_operands_after_a_double_dash_are_still_refspecs` (round 1 P3): `git push -- origin :topic`
-    is the deletion finding, Critical; `git push --repo="$r" main` and `git push --repo=ext::x main`
-    ask; `git push --repo=origin main` is Low.
+    `HOME=/tmp/x git status`, `GIT_DIR=.git git status` (off FR-011's table since revision 4),
+    `declare -n r=GIT_PAGER; r=x; git log` ask; `GIT_PAGER=cat git log`, `env GIT_PAGER=cat git log`,
+    `GIT_OPTIONAL_LOCKS=0 git status`, `GIT_AUTHOR_NAME='A B' git commit -m x`,
+    `git commit -m 'set EDITOR'`, `git commit -m "fix GIT_DIR handling"` stay Low, and
+    `echo $GIT_PAGER`, which runs no git, keeps today's level.
+  - `push_operands_after_a_double_dash_are_still_refspecs` (round 1 P3; FR-008): `git push -- origin :topic`
+    asks and is the deletion finding, Critical; `git push -- origin main` asks (`--` is off push's
+    table); `git push --repo=origin main` asks (off the table since revision 4).
   - `a_program_variable_set_through_set_a_is_read_as_the_command_it_holds`:
     `set -a; GIT_SSH_COMMAND='git -C /project reset --hard; ssh'; git fetch` is as risky as
     `git -C /project reset --hard` (round 6 finding 2).
-  - `configuration_on_the_line_is_low_only_for_an_inert_key`: `git -c user.name=x reset HEAD~1`,
-    `git -c core.abbrev=12 branch topic`, `git -c user.name="$NAME" commit -m x` Low;
-    `git -c push.default=matching push`, `git -c remote.origin.mirror=true push origin`,
-    `git -c core.pager=less log`, `git --config-env=user.name=N status` ask.
+  - `configuration_on_the_line_is_low_only_for_an_inert_key`: `git -c core.abbrev=12 branch topic`,
+    `git -c user.name=x commit -m x` Low; `git -c push.default=matching push`,
+    `git -c remote.origin.mirror=true push origin`, `git -c core.pager=less log`,
+    `git --config-env=user.name=N status`, `git -c user.name="$NAME" commit -m x` (FR-005) ask.
   - `a_git_command_whose_words_continue_from_its_input_asks`: `xargs git push origin`,
     `find . -name '*.orig' -exec git rm {} +`.
-  - `git_s_own_options_are_read_exactly`: `git --exec-path=/tmp/x status`, `git --frobnicate status`
-    ask; `git --no-pager log`, `git -C repo status`, `git --version`, `git help log`, `git push -h`
-    stay Low.
+  - `git_s_own_options_are_read_exactly` (FR-004, D25): `git --exec-path=/tmp/x status`,
+    `git --frobnicate status`, `git --git-dir=.git status`, `git -p log`, `git --help`,
+    `git help log`, `git push --help` ask; `git --no-pager log`, `git -P log`, `git -C repo status`,
+    `git --no-optional-locks status`, `git --version`, `git version`, `git push -h`, `git` stay Low.
 
 ### User Story 2 - Destructive forms are named
 
 - [ ] T008 [P] [REVIEW] [US2] In the same module, each failing first:
   - `a_push_refspec_with_no_source_deletes_and_asks_as_delete_does`: `git push origin :main`,
     `git push origin :refs/tags/v1` equal `git push origin --delete main` in level and reason (round 6
-    finding 4). `the_lone_matching_refspec_is_not_read_as_a_deletion`: `git push origin :` Low.
-  - `a_push_source_that_is_or_can_be_the_null_object_id_deletes` (round 1 finding 2):
-    `git push origin 0000000000000000000000000000000000000000:refs/heads/topic`, the same with 64
-    `0`s, `git push origin 0"$z":topic` equal `git push origin :topic` in level and reason;
-    `git push origin 0000000:topic` (an abbreviation, which git resolves only to an object that
-    exists) and `git push origin main:topic` stay Low.
+    finding 4). `the_lone_matching_refspec_asks_but_not_as_a_deletion`: `git push origin :` asks
+    (D25) without `git.push_delete`'s reason.
+  - `a_push_source_that_is_the_null_object_id_deletes` (round 1 finding 2):
+    `git push origin 0000000000000000000000000000000000000000:refs/heads/topic` and the same with 64
+    `0`s equal `git push origin :topic` in level and reason; `git push origin 0"$z":topic` asks
+    (FR-005); `git push origin 0000000:topic` (an abbreviation, which git resolves only to an object
+    that exists) and `git push origin main:topic` stay Low.
   - `deleting_a_local_branch_tag_or_symbolic_ref_asks`: `git branch -d merged`, `git tag -d v1`,
     `git symbolic-ref --delete refs/remotes/origin/HEAD` (round 6 finding 9; D5).
   - `pruning_refs_on_fetch_or_remote_asks`: `git remote prune origin`,
@@ -247,24 +274,23 @@ protects.
     (round 6 findings 6 and 10).
   - `checkout_with_one_plain_operand_asks_unless_the_repository_confirms_a_branch`: with no lookup
     answer, `git checkout README.md` and `git checkout main` ask with FR-031's reason;
-    `git checkout main --`, `git checkout -b topic`, `git checkout --detach HEAD~1` stay Low with no
-    lookup (round 6 finding 8; D4). The rows with a lookup answer are T023's.
+    `git checkout main --`, `git checkout -b topic`, `git checkout -b topic -t origin/topic` stay Low
+    with no lookup (round 6 finding 8; D4); `git checkout --detach main` asks (off the table since
+    revision 4). The rows with a lookup answer are T023's.
   - `the_previous_branch_shorthand_asks_because_git_can_restore_a_file_of_that_name` (round 1
-    finding 5): `git checkout -`, `git checkout @{-1}`, `git checkout @{-2}` ask with FR-016's
+    finding 5): `git checkout -`, `git checkout '@{-1}'`, `git checkout '@{-2}'` ask with FR-016's
     reason, and `checkout_question` is `None` for each.
-  - `removing_from_the_work_tree_continuing_a_rebase_and_a_plain_stash_ask` (round 1 findings 6 to
-    8): `git rm conflict.txt`, `git rm -r src` (`git.rm_worktree`); `git rebase --continue` (not
-    read); under D20's default `git stash`, `git stash push`, `git stash push -u`, `git stash save x`,
-    `git stash push -k -- src` (`git.stash_reset`); `git fetch --no-show-forced-updates origin main:refs/heads/topic`,
-    `git pull --no-show-forced-updates` (not read as safe) ask. `git rm --cached x`, `git rm -n x`,
-    `git stash push -- src`, `git stash push --staged`, `git stash push -p`, `git merge --continue`,
-    `git rebase --quit`, `git fetch --auto-maintenance origin`, `git fetch --no-auto-maintenance`
-    stay Low. Revision 2 had `git cherry-pick --continue` and `git revert --continue` here as Low;
-    they move to the next test.
+  - `removing_from_the_work_tree_and_continuing_a_rebase_ask` (round 1 findings 7 and 8):
+    `git rm conflict.txt`, `git rm -r src` (`git.rm_worktree`); `git rebase --continue` (not read);
+    `git fetch --no-show-forced-updates origin main`, `git pull --no-show-forced-updates` (not read
+    as safe) ask. `git rm --cached x`, `git rm -r --cached dir`, `git merge --continue` stay Low.
+    Revision 3's Low `git rm -n x`, `git rebase --quit`, `git fetch --auto-maintenance origin` and
+    `git fetch --no-auto-maintenance` ask now (D25).
   - `continuing_a_cherry_pick_or_revert_asks_because_its_saved_options_were_not_read` (round 2
     finding 3): `git cherry-pick --continue` and `git revert --continue` ask with the reason "Tervin
     did not read the options the sequencer saved when this cherry-pick or revert began.";
-    `git cherry-pick --quit`, `git revert --quit` and `git merge --continue` stay Low.
+    `git cherry-pick -x abc1234` and `git revert --no-edit abc1234` stay Low; `git cherry-pick -s
+    abc1234` and `git cherry-pick --strategy=ort abc1234` ask (round 3 P3 9).
   - `a_saved_strategy_runs_again_when_a_cherry_pick_continues`, in
     `crates/rules-engine/tests/git_state_in_real_repositories.rs`, against the real git in a
     temporary repository with `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`: the premise
@@ -272,60 +298,74 @@ protects.
     own `bin`, first on `PATH`, logs each call and fails the first; `git cherry-pick
     --strategy=review` of two commits pauses after one call, and `git cherry-pick --continue` makes a
     second. Returns early, naming what was absent, without git 2.54.0.
-  - `the_stash_cleanup_is_chosen_in_git_s_order` (round 2 P3 8): `git stash push --staged -k`,
-    `git stash push -p -k`, `git stash push -p --no-keep-index`, `git stash push -S -k -- src` stay
-    Low; `git stash push --pathspec-from-file=list` asks with "Tervin did not read the paths this
-    stash takes from a file.", and so does `git stash push -u --pathspec-from-file=list`; `git stash
-    push -k -- src` takes `git.stash_reset` under D20's default.
-  - `the_stash_cleanup_follows_git_s_order_in_a_real_repository`, in the real-repository file above:
-    a tracked file `a` changed and marked `--assume-unchanged`, `b` changed and staged; `git stash
-    push --staged -k` keeps `a`'s change, and `git stash push --pathspec-from-file=<an empty file>`
-    loses it, which is why the option alone is not a pathspec (R17).
+  - `every_form_of_stash_that_saves_asks` (round 3 finding 4; D27): `git stash`, `git stash push`,
+    `git stash push -- src`, `git stash push --staged`, `git stash push --staged -k`,
+    `git stash push -p -k`, `git stash push -m wip`, `git stash -u`, `git stash save wip` ask with
+    "Tervin did not read whether the stash has a reflog, without which git deletes it before saving
+    another."
+  - `a_saving_stash_deletes_a_stash_that_has_no_reflog`, in the real-repository file above: the
+    premise of the row above, round 3 finding 4 as a test. A stash commit W made with `git stash
+    create` and installed with `git update-ref refs/stash W` (no reflog), an unrelated change staged;
+    after `git stash push --staged`, `git rev-parse refs/stash@{1}` fails and no ref or reflog names
+    W. Returns early without git 2.54.0. Revision 3's two stash-cleanup tests are not written: no
+    level depends on the cleanup order once every saving form asks.
   - `popping_a_stash_is_low_and_dropping_or_clearing_one_asks` (round 2 finding 5; D21): `git stash
-    pop`, `git stash pop --index`, `git stash apply stash@{1}` Low; `git stash drop`,
-    `git stash drop stash@{0}`, `git stash drop -q`, `git stash clear` ask at today's level.
+    pop`, `git stash pop --index`, `git stash apply 1`, `git stash apply 'stash@{1}'` Low;
+    `git stash drop`, `git stash drop 0`, `git stash drop -q`, `git stash clear` ask at today's
+    level.
   - `writing_the_index_alone_is_low` (round 2 finding 6; D22): `git restore --staged -- f`,
     `git restore -S f`, `git reset -- f`, `git reset f`, `git add f`, `git rm --cached f` Low; the
     test's comment names D22 and the state round 2 gave (A in `HEAD`, B staged, C in the work tree).
-  - `a_fetch_destination_outside_remote_tracking_branches_and_tags_asks` (round 2 finding 4;
-    FR-014): `git fetch origin refs/tags/payload:refs/archive/only`, `git fetch origin
-    pull/1/head:pr-1`, `git fetch origin main:heads/x`, `git fetch origin main:refs/notes/x`,
-    `git pull origin main:topic` take `git.fetch_destination`; `git fetch origin
-    main:"$dst"` and `git fetch origin 'main:refs/remotes/*'` ask as not read; `git fetch origin`,
-    `git fetch origin main`, `git fetch origin main:refs/remotes/origin/main`,
-    `git fetch origin main:remotes/origin/main`, `git fetch origin v1:refs/tags/v1`,
-    `git fetch origin v1:tags/v1` and `git fetch origin tag v1` stay Low.
+  - `ending_an_operation_in_progress_is_low_under_d23` (round 3 finding 5; D23): `git commit -m
+    resolved`, `git reset`, `git merge --continue`, `git fetch origin main` Low, the test's comment
+    naming the state round 3 gave for each (a commit only `CHERRY_PICK_HEAD`, `FETCH_HEAD` or a
+    saved autostash held) and D23; `git merge --quit` and `git cherry-pick --quit` ask (D25).
+  - `a_fetch_refspec_with_a_destination_asks` (round 2 finding 4, round 3 finding 3; FR-014):
+    `git fetch origin refs/tags/payload:refs/archive/only`, `git fetch origin pull/1/head:pr-1`,
+    `git fetch origin main:refs/remotes/origin/main`, `git fetch origin v1:refs/tags/v1`,
+    `git pull origin main:topic`, `git fetch --prefetch origin refs/heads/main:refs/remotes/origin/only`
+    ask, the refspecs with "Tervin did not read where this fetch stores what it fetches.";
+    `git fetch`, `git fetch origin`, `git fetch origin main`, `git fetch --all`, `git fetch --tags`
+    stay Low.
   - `a_fetch_that_replaces_a_ref_keeps_the_old_commit_only_where_a_reflog_does`, in the
     real-repository file above: R17's observation as a test. A tag naming a blob, fetched into
     `refs/archive/only` and `refs/remotes/origin/only` in a repository with a work tree and in a bare
     one, each holding a commit C nothing else holds: afterwards `refs/remotes/origin/only@{1}` is C
-    in the repository with a work tree, and no other case has C in a reflog. This is the evidence
-    for FR-014's Low entry and for FR-027's bare-repository sentence.
+    in the repository with a work tree, and no other case has C in a reflog. This is the evidence for
+    the row above and for FR-027's bare-repository sentence.
+  - `every_git_config_write_asks` (round 3 finding 6; D26): `git config user.email a@b.c`,
+    `git config --global user.name x`, `git config set user.name x`, `git config --file=settings.ini
+    user.name replacement`, `git config --unset user.name`, `git config core.hooksPath /dev/null`
+    take `git.config_write`; `git config user.email`, `git config get user.email`,
+    `git config --get remote.origin.url`, `git config --list`, `git config --global --list` stay Low.
   - `remote_and_worktree_forms_carry_the_reason_of_what_they_resolve_to` (round 1 finding 11):
     `git remote add --mirror=fetch u https://h/r` is `git.remote_mirror_fetch`;
     `--mirror=push` and `git clone --mirror https://h/r` are `git.remote_mirror_push`; `--mirror`
     alone carries both; `git remote remove origin` is `git.remote_remove`; `git worktree prune` is
-    `git.worktree_prune`; none of them is `git.ref_prune`.
+    `git.worktree_prune`; none of them is `git.ref_prune`. `git remote add upstream https://h/r` is
+    Low and `git remote add upstream ../r` asks (FR-014).
   - `plumbing_that_overwrites_the_work_tree_and_abandoning_a_resolution_ask`: `git checkout-index -af`,
     `git read-tree --reset -u HEAD`, `git rebase --abort`, `git rebase --skip`, `git merge --abort`,
     `git cherry-pick --abort` (round 6 finding 8).
   - `amending_a_commit_or_skipping_hooks_asks`: `git commit --amend --no-edit`,
     `git commit --no-verify -m x`, `git push --no-verify origin main` (D9, D10).
-  - `a_dry_run_is_decided_by_the_last_toggle_and_lowers_only_rm_and_clean`: `git rm -nf x` and
-    `git clean -n` Low; `git clean -n -fdx` High, decided by the floor and with no sentence (the
-    reading is Low; the reading at `c1a352a` raises `clean` with `f`, `x` or `d`; round 1 P3);
-    `git rm -n --no-dry-run -f x`, `git clean --dry-run --no-dry-run -f` ask (FR-018).
+  - `a_dry_run_is_decided_by_the_last_toggle_and_lowers_only_clean`: `git clean -n` Low;
+    `git clean -n -fdx` High, decided by the floor and with no sentence (round 1 P3);
+    `git clean --dry-run --no-dry-run -f` asks (FR-018); `git rm -nf x`, which revision 3 read as Low,
+    asks (`-n` is off `rm`'s table).
   - `a_finding_under_a_dry_run_keeps_its_level_and_takes_the_dry_run_s_reason` (round 1 finding 11):
     `git push --dry-run origin :topic` Critical, `git push -n --force origin main` Critical,
     `git commit --amend --dry-run` High, `git mv -n -f a b` High, `git remote prune -n origin` High,
     `git fetch --dry-run --prune` High, and (round 2 P3 7) `git commit --amend --short`,
     `git commit --amend --porcelain`, `git commit --amend --long`, `git commit --amend -z` and
-    `git commit -n --short -m x` High, each with `DRY_RUN_REASON` and no other reason;
+    `git commit -n --short -m x` High, each with `DRY_RUN_REASON` in place of its finding's own
+    reason, beside the not-read reason of any option off the Low table (`--short` is, since revision
+    4), and with no reason that says the command deletes, rewrites or replaces anything;
     `git push --dry-run --no-dry-run origin :topic` has the deletion's reason, and
     `git commit --amend --short --no-short` has the amend's.
   - `a_remote_named_by_a_transport_helper_or_a_local_path_asks`: `git fetch 'ext::sh -c x'`,
-    `git clone file:///tmp/r`, `git push ../other main` ask; `git clone https://host/r`,
-    `git clone git@host:org/r.git`, `git fetch upstream` Low (D11).
+    `git clone file:///tmp/r`, `git push ../other main`, `git push https://h/r main` ask;
+    `git clone https://host/r`, `git clone git@host:org/r.git`, `git fetch upstream` Low (D11).
   - `a_line_that_sets_a_variable_git_runs_as_a_program_asks_with_no_git_on_it`:
     `export GIT_SSH_COMMAND='ssh -i k'`, `GIT_EXTERNAL_DIFF=/tmp/x` ask; `export GIT_PAGER=cat`,
     `export EDITOR=vim` stay Low (D12).
@@ -349,17 +389,19 @@ protects.
     `a_command_the_classifier_cannot_describe_gets_no_sentence` in the same commit, and add both to
     `CORPUS` so `a_guided_explanation_is_one_sentence_or_none` reads their sentences.
   - `a_git_form_tervin_did_not_read_is_explained_by_what_it_did_not_read`: `git co main`,
-    `git reset --har`, `git push origin "$branch"`: one sentence, no flag, and the sentence is a
-    not-read reason, never a description of the command's effect.
+    `git reset --har`, `git push origin "$branch"` (FR-005's reason), `set -e; git pull` (FR-009's),
+    `git stash push -- src` (D27's), `git fetch origin pull/1/head:pr-1` (FR-014's): one sentence,
+    no flag, and the sentence is a not-read reason, never a description of the command's effect.
   - `a_line_whose_level_the_floor_decided_gets_no_sentence`: `git clean -nd` (the old reading says it
     deletes), `git -C rebase status` (D15).
   - `a_dry_run_gets_no_sentence_and_no_deletion_is_claimed_for_it` (round 1 finding 11): the dry-run
     rows of T008 get `None`; none of their sentences contains "Deletes", "Rewrites" or "Replaces".
   - `a_reason_asserts_nothing_tervin_did_not_observe` (round 1 finding 11): `git mv -f a b` and
     `git tag -f v1` get their conditional reasons; `git remote add --mirror=fetch u https://h/r` gets
-    the fetch mirror's reason and not the push mirror's; `git fetch origin pull/1/head:pr-1` gets
-    `git.fetch_destination`'s, which says fetch *can* replace a ref, since the new ref may not exist
-    (round 2 finding 4); add each to `CORPUS`.
+    the fetch mirror's reason and not the push mirror's; `git config --file=settings.ini user.name x`
+    gets `git.config_write`'s, which says it writes a configuration file and what configuration
+    *can* do, since the file may not be one git reads (D26); add each to `CORPUS`. Revision 3's row
+    for `git.fetch_destination` goes with the rule (FR-014).
 
 ### The repository lookup (D4)
 
@@ -426,9 +468,11 @@ belong to, and the earlier IDs are unchanged.
     Observed })` is Low and `classify("git checkout topic", repo)` asks; after the test runs
     `git branch -D topic`, `classify_in` asks.
   - `without_evidence_of_the_environment_the_repository_is_not_read` (round 1 finding 9; round 2
-    P3 10): the same repository with `git_location: Unknown` asks, and the disk-call counter reads
-    zero after `classify_in` returns, where the same call with `Observed` reads more than zero (so
-    the counter is shown to count in this test, not only in the source test). Revision 2 replaced
+    P3 10): the same repository with `git_location: Unknown` asks, and `classify_in_counted` returns
+    a count of zero, where the same call with `Observed` returns more than zero (so the counter is
+    shown to count in this test, not only in the source test). The count is the call's own and its
+    worker is joined before the count is read (plan.md Design 9), so a lookup another test runs at
+    the same time, or a worker left behind by a deadline test, cannot change it (round 3 P3 8). Revision 2 replaced
     `.git` with a FIFO and relied on a timeout, which could not tell a skipped read from a
     non-blocking one: an `O_NONBLOCK` open of a FIFO returns at once.
 - [ ] T023 [P] [REVIEW] [US3] In `git.rs`'s test module, with lookup answers built by hand and no
@@ -481,13 +525,16 @@ belong to, and the earlier IDs are unchanged.
 
 ## Phase 4: Implementation
 
-- [ ] T011 [REVIEW] `WordShape` on `Segment`, computed in `parse_segment`, sliced in `child_of`, and
-  `continues_from_input` set in the `xargs` and `find` arms (plan.md, Design 1). Tests first:
-  `every_word_keeps_its_quoting_through_a_wrapper` (`nice git push origin "$b"`, `bash -c 'git push origin "$b"'`)
-  and `a_shape_scan_that_disagrees_with_the_splitter_reads_every_word_as_unquoted`.
-- [ ] T012 [REVIEW] `parse_segment` keeps an assignment-only segment that sets a variable git reads;
-  `git::environment_written` replaces `names_written` and `computed_here`; D12's check in `expand`
-  (plan.md, Design 2). T007's environment rows and T008's D12 rows pass.
+- [ ] T011 [REVIEW] `git::plain_line`, run by `expand` over the line and over every text it reads as
+  shell, after `message_bodies`, and `continues_from_input` set in the `xargs` and `find` arms
+  (plan.md, Design 1). Tests first: `plain_line_refuses_the_first_character_off_its_list` (one row
+  per refused character and per allowed one, with the offset it reports), `the_message_mark_is_plain_only_where_message_bodies_put_it`
+  (the mark spelled by hand on a line is refused), and T007's `a_word_that_is_not_plain_…` rows pass.
+  Revision 3's `WordShape` is not built.
+- [ ] T012 [REVIEW] `parse_segment` keeps an assignment-only segment; `git::line_beside_git` with
+  `SHELL_WORDS` from T003's shell fixtures; D12's check in `expand` (plan.md, Design 2). `names_written`
+  and `computed_here` are removed and revision 3's `environment_written` is not built. T007's
+  `the_rest_of_the_line_…` and environment rows and T008's D12 rows pass.
 - [ ] T013 [REVIEW] `crates/rules-engine/src/git.rs`: the tables (FR-004, FR-019, FR-020) with a
   one-line reason on every entry, and `read` (plan.md, Design 3). T007, T008 and T009's table test
   pass on the module alone.
@@ -548,7 +595,9 @@ belong to, and the earlier IDs are unchanged.
 - [ ] T017 [P] `SECURITY.md` "Known gaps": configuration and the environment before the line,
   FR-031's stated residual (the lookup is not atomic and its answer can be stale when the line runs;
   it is only as right as the directory and environment evidence a caller passes), and D19's promise
-  as D21 and D22 narrowed it, with its condition on configuration and its exclusions, in spec.md
+  as D21, D22 and D23 narrowed it, with its condition on configuration, its exclusions and the
+  compositional consequences round 3 named (P3 10), and the sentence about the shell's state before
+  the line only if the coordinating session has confirmed D19's fourth reading, in spec.md
   FR-027's wording, which the owner reads and may correct before it is committed. Find where the
   interface shows a git line's Low verdict (candidates seen: `ContextInspector.tsx`,
   `ThreadPanel.tsx`), name it here, and add the one sentence stating the exclusions there, in the
@@ -561,11 +610,13 @@ belong to, and the earlier IDs are unchanged.
   owner before merge. If the 4 MiB lookup measures above 10 ms, FR-030's 100 ms time limit is
   revisited before merge; record whether a caller in the gate's path can start a second lookup
   while a first is blocked (plan.md Risks).
-- [ ] T028 Rounds 1 and 2's answers, one row each: for round 1's findings 1 to 13 and each P3 note,
-  and round 2's findings 1 to 12, the requirement that answers it and the test row above that holds
-  it, or "stated, not tested" with where it is stated (review-gate.md "Round 1 findings and answers"
-  and "Round 2 findings and answers" are the source). No code; it is checked before T020's brief is
-  written (SC-009).
+- [ ] T028 Rounds 1, 2 and 3's answers, one row each: for round 1's findings 1 to 13 and each P3
+  note, round 2's findings 1 to 12 and round 3's findings 1 to 10, the requirement that answers it
+  and the test row above that holds it, or "stated, not tested" with where it is stated
+  (review-gate.md "Round 1 findings and answers", "Round 2 findings and answers" and "Round 3
+  findings and answers" are the source). For every git citation it names, the blob hash at the tag
+  from T003's `provenance.txt` (round 3 P3 7). No code; it is checked before T020's brief is written
+  (SC-009).
 
 ---
 
@@ -577,8 +628,8 @@ belong to, and the earlier IDs are unchanged.
 - [ ] T020 Write the review brief for the built change (the diff from the merge base, the reviewed
   list, every round 6 finding with the test that holds it, the lookup's tests and each caller's
   observation from T027, the message-shape tests and their shell runs, and T028's table), in the
-  form of `docs/superpowers/plans/2026-11-16-054-review-brief-round3.txt`, with D19, D21, D22 and the
-  confirmed readings as the promise under review; the owner runs it and records it as the first review of the built change, numbered
+  form of `docs/superpowers/plans/2026-11-16-054-review-brief-round4.txt`, with D19, D21 to D23 and
+  the confirmed readings as the promise under review; the owner runs it and records it as the first review of the built change, numbered
   after the specification's last round.
 - [ ] T021 Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
   and #166 with what 054 closed and what stays open (spec.md "Round 6, #165 and #166"); close neither
