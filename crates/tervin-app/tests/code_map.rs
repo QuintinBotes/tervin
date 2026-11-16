@@ -6,6 +6,25 @@
 //! a contributor without a toolchain should not see a red suite. That lookup may start the
 //! login-shell probe in this process, which is why the test that asserts no probe ran is a
 //! binary of its own (T026), not one of these.
+//!
+//! **The graph-file fixture** (`tests/fixtures/graphify/`, T001) is graphify 0.9.108's own
+//! output (`~/.local/bin/graphify`, the `graphifyy` package), written on 2026-11-16 in a new
+//! empty directory holding `a/x.ts` (imports `y` from `../b/y`), `b/y.ts` (imports
+//! `useState` from `react`) and a `package.json` declaring `react`, committed once with git
+//! and then, under `env -i HOME=<that directory> PATH=/usr/bin:/bin` so no key for any
+//! model was in reach:
+//!
+//! ```text
+//! graphify update . --no-cluster
+//! graphify cluster-only . --no-viz --no-label
+//! ```
+//!
+//! `graph.json` and `.graphify_root` are copied unedited. That `.graphify_root` is `.`, the
+//! relative form this version writes from `update`; the full pipeline writes an absolute
+//! root, and `a_graph_built_for_another_root_is_refused_by_name` writes that form itself.
+//! graphify wrote no `INFERRED` link and no `external` node for this project, so the tests
+//! that need them build a second graph from this one in [`hand_edited_graph`], where the two
+//! hand edits are named; nothing hand-edited is committed.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -813,4 +832,256 @@ fn a_workspace_pattern_that_leaves_the_project_is_named_and_not_walked() {
         "{:?}",
         map.outside
     );
+}
+
+// ---------------------------------------------------------------- the graph-file arm (T015)
+
+const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/graphify");
+
+/// A project whose `graphify-out/` holds `graph`, with graphify's own `.graphify_root`.
+fn graph_project(graph: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("temp dir");
+    write(&dir.path().join("graphify-out/graph.json"), graph);
+    let root_marker = std::fs::read_to_string(Path::new(FIXTURE).join(".graphify_root"))
+        .expect("the fixture's root marker");
+    write(
+        &dir.path().join("graphify-out/.graphify_root"),
+        &root_marker,
+    );
+    dir
+}
+
+fn fixture_graph() -> String {
+    std::fs::read_to_string(Path::new(FIXTURE).join("graph.json")).expect("the fixture")
+}
+
+/// The fixture with two hand edits, because graphify wrote neither for this project: an
+/// `external` node with an empty `source_file` (the shape the real 20 MB file has 348 of,
+/// `research.md` R4) and a link from `a/x.ts` to it; and one link marked `INFERRED`, from
+/// `b/y.ts`'s `y()` to `a/x.ts`'s `x()`.
+fn hand_edited_graph() -> String {
+    let mut graph: serde_json::Value = serde_json::from_str(&fixture_graph()).expect("json");
+    graph["nodes"].as_array_mut().expect("nodes").push(serde_json::json!({
+        "id": "ref_lodash", "label": "lodash", "source_file": "", "external": true, "type": "external"
+    }));
+    let links = graph["links"].as_array_mut().expect("links");
+    links.push(serde_json::json!({
+        "source": "a_x", "target": "ref_lodash", "relation": "imports_from", "confidence": "EXTRACTED"
+    }));
+    links.push(serde_json::json!({
+        "source": "b_y_y", "target": "a_x_x", "relation": "calls", "confidence": "INFERRED"
+    }));
+    graph.to_string()
+}
+
+fn read_graph(root: &Path) -> CodeMap {
+    code_map::read(code_map::CodeMapSource::GraphFile, root).expect("a map")
+}
+
+fn pairs(map: &CodeMap) -> Vec<(String, String, BTreeMap<String, u64>)> {
+    map.file_pairs
+        .iter()
+        .map(|p| (p.from.clone(), p.to.clone(), p.relations.clone()))
+        .collect()
+}
+
+#[test]
+fn a_graphify_file_is_read_as_file_pairs_with_their_relations_and_confidence() {
+    let project = graph_project(&fixture_graph());
+    let map = read_graph(project.path());
+    assert_eq!(
+        pairs(&map),
+        [(
+            "a/x.ts".to_string(),
+            "b/y.ts".to_string(),
+            BTreeMap::from([
+                ("calls".to_string(), 1),
+                ("imports".to_string(), 1),
+                ("imports_from".to_string(), 1),
+            ])
+        )],
+        "only EXTRACTED links between two repository files are pairs"
+    );
+    assert!(
+        map.nodes.is_empty() && map.edges.is_empty(),
+        "the window rolls pairs up"
+    );
+    assert!(
+        map.cannot_tell
+            .starts_with("graphify's picture as of 2dc3e80"),
+        "{}",
+        map.cannot_tell
+    );
+}
+
+#[test]
+fn a_link_inside_one_file_is_no_pair() {
+    let project = graph_project(&fixture_graph());
+    let map = read_graph(project.path());
+    // `a/x.ts` contains `x()`: a link the fixture has, inside one file.
+    assert!(
+        map.file_pairs.iter().all(|p| p.from != p.to),
+        "{:?}",
+        pairs(&map)
+    );
+}
+
+#[test]
+fn an_external_node_places_nothing() {
+    let project = graph_project(&hand_edited_graph());
+    let map = read_graph(project.path());
+    assert!(
+        map.file_pairs
+            .iter()
+            .all(|p| !p.to.is_empty() && !p.from.is_empty()),
+        "{:?}",
+        pairs(&map)
+    );
+    assert_eq!(
+        map.not_drawn.get("links with an end in no repository file"),
+        Some(&1)
+    );
+}
+
+#[test]
+fn a_link_to_a_manifest_is_counted_as_a_declared_package_and_is_no_pair() {
+    let project = graph_project(&fixture_graph());
+    let map = read_graph(project.path());
+    // `b/y.ts` imports from `react`, which graphify placed in package.json.
+    assert!(
+        map.file_pairs.iter().all(|p| p.to != "package.json"),
+        "{:?}",
+        pairs(&map)
+    );
+    assert_eq!(
+        map.not_drawn.get("imports a declared third-party package"),
+        Some(&1)
+    );
+}
+
+#[test]
+fn an_inferred_link_is_counted_and_never_a_pair() {
+    let project = graph_project(&hand_edited_graph());
+    let map = read_graph(project.path());
+    assert!(
+        !map.file_pairs
+            .iter()
+            .any(|p| p.from == "b/y.ts" && p.to == "a/x.ts"),
+        "{:?}",
+        pairs(&map)
+    );
+    assert_eq!(
+        map.not_drawn.get("links graphify marked INFERRED"),
+        Some(&1)
+    );
+}
+
+#[test]
+fn the_answer_carries_graphifys_version_its_commit_and_the_files_time_and_no_head() {
+    let project = graph_project(&fixture_graph());
+    let map = read_graph(project.path());
+    assert_eq!(map.origin.file.as_deref(), Some("graphify-out/graph.json"));
+    assert_eq!(map.origin.version.as_deref(), Some("0.9.108"));
+    assert_eq!(
+        map.origin.built_at_commit.as_deref(),
+        Some("2dc3e807b896c907c36a557671f006b624287a06")
+    );
+    assert!(map.origin.modified_at.is_some());
+    // HEAD is the window's last observation, never this read's: no git is asked.
+    let answer = serde_json::to_string(&map).expect("serialise");
+    assert!(!answer.to_lowercase().contains("head"), "{answer}");
+}
+
+#[test]
+fn a_graphify_out_without_a_graph_file_is_said_by_the_read() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::create_dir_all(dir.path().join("graphify-out")).expect("mkdir");
+    let said = code_map::read(code_map::CodeMapSource::GraphFile, dir.path())
+        .expect_err("no file, no map");
+    assert_eq!(said, "graphify-out/graph.json is not there.");
+}
+
+#[test]
+fn a_graph_built_for_another_root_is_refused_by_name() {
+    let project = graph_project(&fixture_graph());
+    write(
+        &project.path().join("graphify-out/.graphify_root"),
+        "/Users/someone/Projects/tervin",
+    );
+    let said = code_map::read(code_map::CodeMapSource::GraphFile, project.path())
+        .expect_err("another project's graph");
+    assert_eq!(
+        said,
+        "This graph describes /Users/someone/Projects/tervin, not this project."
+    );
+
+    // graphify's absolute form, naming this project, is accepted.
+    write(
+        &project.path().join("graphify-out/.graphify_root"),
+        &project.path().display().to_string(),
+    );
+    read_graph(project.path());
+}
+
+#[test]
+fn a_graph_file_over_the_bound_is_named_without_being_read() {
+    // Not JSON: a read of it would be a parse error, which is how this sees no read.
+    let project = graph_project(&"x".repeat(4096));
+    let said = code_map::read_graph_file(project.path(), 1024).expect_err("over the bound");
+    assert_eq!(
+        said,
+        "graphify-out/graph.json is 4096 bytes, over the 1024 bytes Tervin reads, and was not read."
+    );
+}
+
+#[test]
+fn a_graph_file_without_source_files_or_relations_is_refused_rather_than_half_drawn() {
+    let mut graph: serde_json::Value = serde_json::from_str(&fixture_graph()).expect("json");
+    for node in graph["nodes"].as_array_mut().expect("nodes") {
+        node.as_object_mut().expect("node").remove("source_file");
+    }
+    let project = graph_project(&graph.to_string());
+    let said = code_map::read(code_map::CodeMapSource::GraphFile, project.path())
+        .expect_err("no source files");
+    assert!(
+        said.starts_with("graphify-out/graph.json is not a graph Tervin can read"),
+        "{said}"
+    );
+
+    let mut graph: serde_json::Value = serde_json::from_str(&fixture_graph()).expect("json");
+    for link in graph["links"].as_array_mut().expect("links") {
+        link.as_object_mut().expect("link").remove("relation");
+    }
+    let project = graph_project(&graph.to_string());
+    let said = code_map::read(code_map::CodeMapSource::GraphFile, project.path())
+        .expect_err("no relations");
+    assert!(
+        said.starts_with("graphify-out/graph.json is not a graph Tervin can read"),
+        "{said}"
+    );
+}
+
+#[test]
+fn no_label_or_source_text_crosses_in_the_answer() {
+    let project = graph_project(&hand_edited_graph());
+    let answer = serde_json::to_string(&read_graph(project.path())).expect("serialise");
+    let graph: serde_json::Value = serde_json::from_str(&hand_edited_graph()).expect("json");
+    let paths: Vec<&str> = graph["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .filter_map(|n| n["source_file"].as_str())
+        .collect();
+    for node in graph["nodes"].as_array().expect("nodes") {
+        for field in ["label", "norm_label", "community_name"] {
+            let Some(text) = node[field].as_str() else {
+                continue;
+            };
+            // A file's label is its own name, which its path carries anyway.
+            if paths.iter().any(|p| p.contains(text)) {
+                continue;
+            }
+            assert!(!answer.contains(text), "{field} {text:?} crossed: {answer}");
+        }
+    }
 }

@@ -2143,6 +2143,13 @@ export interface CodeEdge {
   label: string;
 }
 
+/** Mirrors `FilePair`: graphify's `EXTRACTED` links from one repository file to another. */
+export interface FilePair {
+  from: string;
+  to: string;
+  relations: Record<string, number>;
+}
+
 /** Mirrors `CodeMap`: structure only, and no file's text. */
 export interface CodeMap {
   source: CodeMapSource;
@@ -2158,6 +2165,8 @@ export interface CodeMap {
   };
   nodes: CodeNode[];
   edges: CodeEdge[];
+  /** A graph file's pairs, rolled up by the window; empty for the other sources. */
+  file_pairs: FilePair[];
   cannot_tell: string;
   not_drawn: Record<string, number>;
   truncated: string | null;

@@ -66,6 +66,9 @@ pub struct CodeMap {
     pub origin: Origin,
     pub nodes: Vec<CodeNode>,
     pub edges: Vec<CodeEdge>,
+    /// A graph file's links reduced to ordered pairs of repository files; empty for the
+    /// other sources. The window rolls them up to the level on screen.
+    pub file_pairs: Vec<FilePair>,
     /// What this source cannot tell, in its own sentence (FR-007).
     pub cannot_tell: String,
     /// Things the source named that are not drawn, counted by what they are.
@@ -136,6 +139,16 @@ pub struct CodeEdge {
     pub label: String,
 }
 
+/// Two repository files and how many links of each relation graphify extracted from the
+/// first to the second. Only `EXTRACTED` links are counted here; the rest are counted in
+/// the map's `not_drawn` and never become a pair.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FilePair {
+    pub from: String,
+    pub to: String,
+    pub relations: BTreeMap<String, u64>,
+}
+
 /// Read one source for the project at `root`.
 pub fn read(source: CodeMapSource, root: &Path) -> Result<CodeMap, String> {
     match source {
@@ -143,7 +156,7 @@ pub fn read(source: CodeMapSource, root: &Path) -> Result<CodeMap, String> {
             read_cargo(&binaries::locate_cached("cargo"), root, CARGO_OUTPUT_BYTES)
         }
         CodeMapSource::Node => read_node(root),
-        CodeMapSource::GraphFile => Err("This source is not read yet.".to_string()),
+        CodeMapSource::GraphFile => read_graph_file(root, MAX_GRAPH_FILE_BYTES),
     }
 }
 
@@ -359,6 +372,7 @@ fn empty_map(source: CodeMapSource, root: &Path, cannot_tell: &str) -> CodeMap {
         origin: Origin::default(),
         nodes: Vec::new(),
         edges: Vec::new(),
+        file_pairs: Vec::new(),
         cannot_tell: cannot_tell.to_string(),
         not_drawn: BTreeMap::new(),
         truncated: None,
@@ -378,6 +392,205 @@ fn relative(path: &Path, root: &Path) -> Option<String> {
         .ok()
         .or_else(|| resolved.as_deref().and_then(|r| path.strip_prefix(r).ok()))?;
     Some(rel.to_string_lossy().into_owned())
+}
+
+// ============================================================ graph file
+
+/// The largest graph file read. The real one for this 1,087-file repository is 20.2 MB
+/// (`research.md` R4), and it is parsed whole, so this is a bound on memory: about six
+/// times that, and a quarter of the 512 MiB graphify allows itself.
+pub const MAX_GRAPH_FILE_BYTES: u64 = 128 * 1024 * 1024;
+
+/// A ceiling on the pairs returned. The real file reduces to 3,022, and fifty thousand
+/// keeps the answer crossing IPC to a few MB.
+pub const MAX_FILE_PAIRS: usize = 50_000;
+
+/// Where graphify writes, and the only graph file read (D3). Fixed relative to the root,
+/// so the window cannot point this command at any other file.
+const GRAPH_FILE: &str = "graphify-out/graph.json";
+
+/// File names whose links are a declaration, not a module. graphify links `import … from
+/// "react"` to the dependency entry in `package.json` (758 such links from `ui/src` in the
+/// real file), and drawn as an edge that would say the interface depends on a manifest.
+/// `package.json` for that reason, `Cargo.toml` for the same shape in a Rust crate.
+const MANIFESTS: [&str; 2] = ["package.json", "Cargo.toml"];
+
+/// What the reduction reads of graphify's node-link JSON, and nothing else: no label, no
+/// community, no source location crosses. `source_file` and `relation` are required, so a
+/// file without them is refused rather than half drawn.
+#[derive(Deserialize)]
+struct GraphFile {
+    #[serde(default)]
+    graph: GraphMeta,
+    built_at_commit: Option<String>,
+    nodes: Vec<GraphNode>,
+    links: Vec<GraphLink>,
+}
+
+#[derive(Default, Deserialize)]
+struct GraphMeta {
+    graphify_version: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GraphNode {
+    id: String,
+    source_file: String,
+    #[serde(default)]
+    external: bool,
+}
+
+#[derive(Deserialize)]
+struct GraphLink {
+    source: String,
+    target: String,
+    relation: String,
+    confidence: String,
+}
+
+/// The graph-file arm, with the bound given so a test can reach it with a small file.
+pub fn read_graph_file(root: &Path, max_bytes: u64) -> Result<CodeMap, String> {
+    let path = root.join(GRAPH_FILE);
+    let meta = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(_) => return Err(format!("{GRAPH_FILE} is not there.")),
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(format!(
+            "{GRAPH_FILE} is not a regular file and was not read."
+        ));
+    }
+    if meta.len() > max_bytes {
+        return Err(format!(
+            "{GRAPH_FILE} is {} bytes, over the {max_bytes} bytes Tervin reads, and was not read.",
+            meta.len()
+        ));
+    }
+    built_for_this_root(root)?;
+    let bytes = read_bounded(&path, max_bytes)?;
+    let graph: GraphFile = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("{GRAPH_FILE} is not a graph Tervin can read ({e})."))?;
+
+    let short = graph
+        .built_at_commit
+        .as_deref()
+        .map_or("an unrecorded commit".to_string(), |c| {
+            c.chars().take(7).collect()
+        });
+    let mut map = empty_map(
+        CodeMapSource::GraphFile,
+        root,
+        &format!("graphify's picture as of {short}; links it inferred are not drawn"),
+    );
+    map.origin = Origin {
+        program: None,
+        file: Some(GRAPH_FILE.to_string()),
+        version: graph.graph.graphify_version,
+        built_at_commit: graph.built_at_commit,
+        modified_at: meta
+            .modified()
+            .ok()
+            .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339()),
+    };
+
+    // A node's file, or `None` for a node in no repository file.
+    let files: BTreeMap<&str, Option<&str>> = graph
+        .nodes
+        .iter()
+        .map(|n| {
+            let placed = !n.external && is_repository_path(&n.source_file);
+            (n.id.as_str(), placed.then_some(n.source_file.as_str()))
+        })
+        .collect();
+    let mut pairs: BTreeMap<(&str, &str), BTreeMap<String, u64>> = BTreeMap::new();
+    for link in &graph.links {
+        let ends = (
+            files.get(link.source.as_str()).copied().flatten(),
+            files.get(link.target.as_str()).copied().flatten(),
+        );
+        let not_drawn = if link.confidence != "EXTRACTED" {
+            format!("links graphify marked {}", link.confidence)
+        } else {
+            match ends {
+                (Some(from), Some(to)) if from == to => continue,
+                (Some(_), Some(to)) if MANIFESTS.iter().any(|m| file_name(to) == *m) => {
+                    "imports a declared third-party package".to_string()
+                }
+                (Some(from), Some(to)) => {
+                    *pairs
+                        .entry((from, to))
+                        .or_default()
+                        .entry(link.relation.clone())
+                        .or_default() += 1;
+                    continue;
+                }
+                _ => "links with an end in no repository file".to_string(),
+            }
+        };
+        *map.not_drawn.entry(not_drawn).or_default() += 1;
+    }
+    if pairs.len() > MAX_FILE_PAIRS {
+        map.truncated = Some(format!(
+            "Stopped at {MAX_FILE_PAIRS} file pairs of {}; the rest are not drawn.",
+            pairs.len()
+        ));
+    }
+    map.file_pairs = pairs
+        .into_iter()
+        .take(MAX_FILE_PAIRS)
+        .map(|((from, to), relations)| FilePair {
+            from: from.to_string(),
+            to: to.to_string(),
+            relations,
+        })
+        .collect();
+    Ok(map)
+}
+
+/// Refuse a graph whose `.graphify_root` names another tree. graphify writes the scan root
+/// absolute from its full pipeline and relative (`.`, or a subfolder it was scoped to)
+/// from `update`; a relative one that climbs out with `..` describes somewhere else too.
+/// The marker is compared, never opened as a path to read.
+fn built_for_this_root(root: &Path) -> Result<(), String> {
+    let marker = root.join("graphify-out/.graphify_root");
+    let Ok(meta) = marker.symlink_metadata() else {
+        return Ok(());
+    };
+    if meta.file_type().is_symlink() {
+        return Err("graphify-out/.graphify_root is a symbolic link and was not read.".to_string());
+    }
+    // A path, so a few kilobytes is generous; past it, the read refuses by name.
+    let text = String::from_utf8_lossy(&read_bounded(&marker, 4096)?)
+        .trim()
+        .to_string();
+    let named = Path::new(&text);
+    let same = if named.is_absolute() {
+        named == root || named.canonicalize().ok() == root.canonicalize().ok()
+    } else {
+        !named
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    };
+    if same {
+        Ok(())
+    } else {
+        Err(format!("This graph describes {text}, not this project."))
+    }
+}
+
+/// A repository-relative path graphify recorded: not empty, not absolute, never climbing.
+fn is_repository_path(path: &str) -> bool {
+    !path.is_empty()
+        && Path::new(path).components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
 }
 
 // ============================================================ node
