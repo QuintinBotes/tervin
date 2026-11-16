@@ -87,7 +87,12 @@ function statusSentence(row: api.ProviderRow): string {
     if (located === null) parts.push(t("providers.cli.unread", { binary: cli.binary }));
     else if (located.kind === "not_installed") parts.push(t("providers.cli.absent", { binary: cli.binary }));
     else if (located.kind === "unproven") {
-      parts.push(t("providers.cli.unproven", { binary: cli.binary, reason: located.value.reason }));
+      parts.push(
+        t("providers.cli.unproven", {
+          binary: cli.binary,
+          reason: located.value.reason,
+        }),
+      );
     } else parts.push(t("providers.cli.manages", { binary: cli.binary }));
   }
   const variable = row.variable;
@@ -139,7 +144,10 @@ function resultSentence(row: api.ProviderRow, result: api.TestResult): string {
     case "signed_in":
       return t("providers.result.signedIn", { command: cliCommand(row), time });
     case "not_signed_in":
-      return t("providers.result.notSignedIn", { command: cliCommand(row), time });
+      return t("providers.result.notSignedIn", {
+        command: cliCommand(row),
+        time,
+      });
     case "variable_unset":
       return cliObservedAbsent(row) && row.cli
         ? t("providers.result.noKey", { binary: row.cli.binary })
@@ -156,7 +164,10 @@ function resultSentence(row: api.ProviderRow, result: api.TestResult): string {
       });
     case "could_not_check":
       return result.kind === "cli"
-        ? t("providers.result.couldNotCheckCli", { command: cliCommand(row), reason })
+        ? t("providers.result.couldNotCheckCli", {
+            command: cliCommand(row),
+            reason,
+          })
         : t("providers.result.couldNotCheckVariable", { name, reason });
   }
 }
@@ -183,17 +194,30 @@ export function localSubFor(row: api.ProviderRow, discoveredAt: string | null): 
     const product = e.observation?.product;
     parts.push(
       product
-        ? t("providers.local.answeredNamed", { product, address: where(e), models })
+        ? t("providers.local.answeredNamed", {
+            product,
+            address: where(e),
+            models,
+          })
         : t("providers.local.answered", { address: where(e), models }),
     );
   }
   const refused = row.endpoints.filter((e) => e.presence.kind === "absent");
   if (refused.length > 0) {
-    parts.push(t("providers.local.refused", { names: refused.map((e) => e.name).join(", ") }));
+    parts.push(
+      t("providers.local.refused", {
+        names: refused.map((e) => e.name).join(", "),
+      }),
+    );
   }
   for (const e of row.endpoints) {
     if (e.presence.kind === "unproven") {
-      parts.push(t("providers.local.undecided", { address: where(e), reason: e.presence.reason }));
+      parts.push(
+        t("providers.local.undecided", {
+          address: where(e),
+          reason: e.presence.reason,
+        }),
+      );
     }
   }
   for (const e of row.endpoints) {
@@ -236,6 +260,11 @@ export function actionOf(plan: api.TestPlan): api.TestAction {
 }
 
 /** A button says what it will send, to which host, carrying which variable, before the press. */
+/** Why a row's buttons wait, said beside them while a press is answered. */
+export function pendingReason(row: api.ProviderRow): string {
+  return t("providers.button.pending", { name: row.name });
+}
+
 export function buttonLabelFor(plan: api.TestPlan, row: api.ProviderRow): string {
   if (plan.kind === "cli") return t("providers.button.cli", { command: plan.command });
   // Tervin's environment lacks it, so a press may read the login shell (plan Q5).
@@ -248,14 +277,21 @@ export function buttonLabelFor(plan: api.TestPlan, row: api.ProviderRow): string
 }
 
 /**
- * The panel's one read: `providers_status`, asked at mount and again whenever a discovery
- * reaches this window, since the host draws the Local row from the discovery it cached.
- * Composing the rows sends nothing and starts no process on the host.
+ * The panel's reads and its one act.
+ *
+ * `providers_status` is asked at mount and again whenever a discovery reaches this window,
+ * since the host draws the Local row from the discovery it cached; composing the rows sends
+ * nothing. A test is sent only from a button, and its answer is kept here, per provider, for
+ * as long as this panel is mounted: nothing in Rust keeps one, so a new window starts with
+ * every row Not tested.
  */
 export function useProviders() {
   const discovery = useWorkspace((s) => s.agentsDiscovery);
   const [status, setStatus] = useState<api.ProvidersStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [results, setResults] = useState<Partial<Record<api.ProviderId, api.TestResult>>>({});
+  const [pending, setPending] = useState<api.ProviderId | null>(null);
+  const [refusals, setRefusals] = useState<Partial<Record<api.ProviderId, string>>>({});
   useEffect(() => {
     let live = true;
     api.providersStatus().then(
@@ -272,5 +308,18 @@ export function useProviders() {
       live = false;
     };
   }, [discovery]);
-  return { status, error };
+
+  const test = (provider: api.ProviderId, action: api.TestAction) => {
+    setPending(provider);
+    setRefusals(({ [provider]: _, ...rest }) => rest);
+    api
+      .providerTest(provider, action)
+      .then(
+        (result) => setResults((was) => ({ ...was, [provider]: result })),
+        (e) => setRefusals((was) => ({ ...was, [provider]: describeError(e) })),
+      )
+      .finally(() => setPending((was) => (was === provider ? null : was)));
+  };
+
+  return { status, error, results, pending, refusals, test };
 }

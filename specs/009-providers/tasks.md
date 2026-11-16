@@ -456,7 +456,7 @@ path is driven at a hand-written server.
     from a test, the command became a thin wrapper over `commands::add_local_model`; its IPC
     signature is unchanged. The derive test covers `LoginVar` and `LocalModelRuntime`, the
     two types that hold a key's value.
-- [ ] T014 [REVIEW] [US2] `provider_test` and the button. One commit, bound by
+- [x] T014 [REVIEW] [US2] `provider_test` and the button. One commit, bound by
   `ipc.registered.test.ts` and `exports.reachable.test.ts`. Tests first, in
   `ui/src/surfaces/settings/settings.providers.dom.test.tsx`:
   `the_test_button_names_the_host_and_the_variable_before_anything_is_sent`;
@@ -471,6 +471,12 @@ path is driven at a hand-written server.
   `commands::provider_test` in `generate_handler!`; `providerTest(providerId, action)` in
   `ui/src/lib/api.ts`; the hook keeps the last result per provider in state and calls it from
   the button whose plan names the action.
+  - Built 2026-11-16. The command takes no `State`: nothing on `AppState` is read, so the
+    gate's `state` parameter is left out. It runs `providers::test` on the blocking pool through
+    the runtime's handle, since a press may wait for the login shell or a CLI, and a refusal is
+    `not_offered`. While a press is answered its row's buttons are disabled with the reason
+    beside them (Glow's `Button` cannot draw a silent one); a refused press is said under the
+    row. The seven dom tests failed first on the missing `providerTest`.
 - [ ] T015 [P] [US2] Live runs, skipped by default. In `crates/agent-runtime/tests/providers.rs`:
   `the_real_anthropic_and_openai_hosts_answer_a_models_request_with_the_header_the_table_names`
   behind `TERVIN_LIVE_PROVIDERS=1`, each half returning early when its variable is unset. In

@@ -2349,6 +2349,13 @@ export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery")
 export const providersStatus = () => invoke<ProvidersStatus>("providers_status");
 
 /**
+ * One press of a provider row's Test button. The host sends one request to the host the
+ * button named, or runs one CLI status verb, and returns what it established and when.
+ */
+export const providerTest = (providerId: ProviderId, action: TestAction) =>
+  invoke<TestResult>("provider_test", { providerId, action });
+
+/**
  * How much each runtime has sent that Tervin could not classify.
  *
  * Counted over the whole event store rather than over the Threads this session has

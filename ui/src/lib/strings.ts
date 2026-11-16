@@ -1713,6 +1713,8 @@ export const STRINGS = {
   "providers.button.requestLoginShell":
     "Test: GET {host}{path} with {variable}, read from your login shell if Tervin's environment does not have it",
   "providers.button.cli": "Test: {command}",
+  "providers.button.pending": "Waiting for the answer to the {name} test.",
+  "providers.refused": "The test was not run: {error}",
   "settings.nav.isolation": "Isolation defaults",
   "settings.nav.isolation.line":
     "Phase 4 brings isolation: the default tier, the image, what is mounted, and whether docker and runsc were found.",

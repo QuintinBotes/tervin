@@ -188,3 +188,112 @@ describe("Settings, Model providers, drawn from the host", () => {
     }
   });
 });
+
+describe("a press, and what it says afterwards", () => {
+  async function open() {
+    render(<SettingsSurface />);
+    fireEvent.click(screen.getByTestId("settings-nav-providers"));
+    await waitFor(() => expect(screen.getAllByTestId(/^provider-row-/)).toHaveLength(5));
+  }
+
+  function answered(over: Partial<api.TestResult> = {}): api.TestResult {
+    return {
+      kind: "request",
+      outcome: "answered",
+      models: 6,
+      more: false,
+      reason: null,
+      from: "tervin",
+      checked_at: "2026-11-16T09:41:07.123Z",
+      ...over,
+    };
+  }
+
+  it("the_test_button_names_the_host_and_the_variable_before_anything_is_sent", async () => {
+    vi.spyOn(api, "providersStatus").mockResolvedValue(status());
+    const press = vi.spyOn(api, "providerTest").mockResolvedValue(answered());
+    await open();
+    expect(screen.getByTestId("provider-test-anthropic-request").textContent).toBe(
+      "Test: GET api.anthropic.com/v1/models with ANTHROPIC_API_KEY",
+    );
+    expect(screen.getByTestId("provider-test-openai-request").textContent).toBe(
+      "Test: GET api.openai.com/v1/models with OPENAI_API_KEY, read from your login shell " +
+        "if Tervin's environment does not have it",
+    );
+    expect(press).not.toHaveBeenCalled();
+  });
+
+  it("a_press_sends_one_test_for_that_provider_and_none_at_mount", async () => {
+    vi.spyOn(api, "providersStatus").mockResolvedValue(status());
+    const press = vi.spyOn(api, "providerTest").mockResolvedValue(answered());
+    await open();
+    expect(press).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("provider-test-openai-request"));
+    await waitFor(() => expect(press).toHaveBeenCalledTimes(1));
+    expect(press).toHaveBeenCalledWith("openai", "request");
+  });
+
+  it("connected_is_drawn_only_with_the_time_a_reply_arrived_in_this_window", async () => {
+    vi.spyOn(api, "providersStatus").mockResolvedValue(status());
+    vi.spyOn(api, "providerTest").mockResolvedValue(answered());
+    await open();
+    const row = () => screen.getByTestId("provider-row-anthropic");
+    expect(row().querySelector(".glow-pill")?.textContent).toBe("Not tested");
+    fireEvent.click(screen.getByTestId("provider-test-anthropic-request"));
+    await waitFor(() => expect(row().querySelector(".glow-pill")?.textContent).toBe("Connected"));
+    const sub = within(row()).getByTestId("provider-sub");
+    expect(sub.textContent).toMatch(/^Reached api\.anthropic\.com, 6 models listed, \d\d:\d\d\.$/);
+    expect(sub.getAttribute("title")).toBe("2026-11-16T09:41:07.123Z");
+  });
+
+  it("a_value_read_from_the_login_shell_is_said_to_be_from_there", async () => {
+    vi.spyOn(api, "providersStatus").mockResolvedValue(status());
+    vi.spyOn(api, "providerTest").mockResolvedValue(answered({ from: "login_shell" }));
+    await open();
+    fireEvent.click(screen.getByTestId("provider-test-openai-request"));
+    const sub = () => within(screen.getByTestId("provider-row-openai")).getByTestId("provider-sub");
+    await waitFor(() => expect(sub().textContent).toContain("The key was read from your login shell."));
+  });
+
+  it("a_cli_answer_reads_signed_in_and_never_connected", async () => {
+    vi.spyOn(api, "providersStatus").mockResolvedValue(status());
+    vi.spyOn(api, "providerTest").mockResolvedValue(
+      answered({ kind: "cli", outcome: "signed_in", models: 0, from: null }),
+    );
+    await open();
+    fireEvent.click(screen.getByTestId("provider-test-anthropic-cli"));
+    const row = () => screen.getByTestId("provider-row-anthropic");
+    await waitFor(() => expect(row().querySelector(".glow-pill")?.textContent).toBe("Signed in"));
+    expect(within(row()).getByTestId("provider-sub").textContent).toMatch(
+      /^claude auth status --json reports signed in, \d\d:\d\d\.$/,
+    );
+    expect(row().textContent).not.toMatch(/Connected|Reached/);
+  });
+
+  it("a_test_result_is_gone_when_the_panel_is_remounted_in_a_new_window", async () => {
+    vi.spyOn(api, "providersStatus").mockResolvedValue(status());
+    vi.spyOn(api, "providerTest").mockResolvedValue(answered());
+    await open();
+    fireEvent.click(screen.getByTestId("provider-test-anthropic-request"));
+    const pill = () => screen.getByTestId("provider-row-anthropic").querySelector(".glow-pill")?.textContent;
+    await waitFor(() => expect(pill()).toBe("Connected"));
+    cleanup();
+    await open();
+    expect(pill()).toBe("Not tested");
+  });
+
+  it("after_variable_unset_the_cli_button_sends_the_cli_status_action", async () => {
+    vi.spyOn(api, "providersStatus").mockResolvedValue(status());
+    const press = vi
+      .spyOn(api, "providerTest")
+      .mockResolvedValueOnce(answered({ outcome: "variable_unset", models: 0, from: null }))
+      .mockResolvedValueOnce(answered({ kind: "cli", outcome: "signed_in", models: 0, from: null }));
+    await open();
+    fireEvent.click(screen.getByTestId("provider-test-anthropic-request"));
+    const sub = () => within(screen.getByTestId("provider-row-anthropic")).getByTestId("provider-sub");
+    await waitFor(() => expect(sub().textContent).toContain("ANTHROPIC_API_KEY is not set in your environment"));
+    fireEvent.click(screen.getByTestId("provider-test-anthropic-cli"));
+    await waitFor(() => expect(press).toHaveBeenCalledTimes(2));
+    expect(press.mock.calls[1]).toEqual(["anthropic", "cli_status"]);
+  });
+});

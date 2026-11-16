@@ -1185,6 +1185,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::agents_overview,
             commands::agents_discovery,
             commands::providers_status,
+            commands::provider_test,
             commands::agents_unclassified,
             commands::event_raw_payload,
             commands::project_instructions,

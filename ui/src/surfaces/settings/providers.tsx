@@ -21,6 +21,7 @@ import {
   localPillFor,
   localSubFor,
   ownConfigurationLine,
+  pendingReason,
   pillFor,
   runtimesLine,
   subFor,
@@ -35,6 +36,10 @@ export interface ProvidersPanelProps {
   discoveredAt: string | null;
   /** Absent: no button is drawn, rather than one a press would do nothing with. */
   onTest?: (provider: api.ProviderId, action: api.TestAction) => void;
+  /** The provider whose press is being answered; its buttons wait and say why. */
+  pending?: api.ProviderId | null;
+  /** Why a press was not run, per provider: the host refused it. */
+  refusals?: Partial<Record<api.ProviderId, string>>;
   /** What the Local row carries beneath it: Look again and the Add a model endpoint form. */
   local?: ReactNode;
 }
@@ -44,12 +49,16 @@ function ProviderRowView({
   result,
   discoveredAt,
   onTest,
+  pending,
+  refusal,
   children,
 }: {
   row: api.ProviderRow;
   result: api.TestResult | null;
   discoveredAt: string | null;
   onTest: ProvidersPanelProps["onTest"];
+  pending: boolean;
+  refusal: string | undefined;
   children?: ReactNode;
 }) {
   const isLocal = row.provider === "local";
@@ -61,7 +70,11 @@ function ProviderRowView({
     <div
       className="row setting-row"
       data-testid={`provider-row-${row.provider}`}
-      style={{ gap: "var(--sp-7)", alignItems: "flex-start", padding: "var(--sp-6) 0" }}
+      style={{
+        gap: "var(--sp-7)",
+        alignItems: "flex-start",
+        padding: "var(--sp-6) 0",
+      }}
     >
       <div className="col grow" style={{ gap: "var(--sp-2)", minWidth: 0 }}>
         <span style={{ fontSize: "var(--text-body)" }}>{row.name}</span>
@@ -73,18 +86,37 @@ function ProviderRowView({
         </span>
         {onTest && row.tests.length > 0 && (
           <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-            {row.tests.map((plan) => (
-              <Button
-                key={plan.kind}
-                variant="ghost"
-                size="inline"
-                testId={`provider-test-${row.provider}-${plan.kind}`}
-                onClick={() => onTest(row.provider, actionOf(plan))}
-              >
-                {buttonLabelFor(plan, row)}
-              </Button>
-            ))}
+            {row.tests.map((plan) =>
+              pending ? (
+                <Button
+                  key={plan.kind}
+                  variant="ghost"
+                  size="inline"
+                  testId={`provider-test-${row.provider}-${plan.kind}`}
+                  onClick={() => {}}
+                  disabled
+                  disabledReason={pendingReason(row)}
+                >
+                  {buttonLabelFor(plan, row)}
+                </Button>
+              ) : (
+                <Button
+                  key={plan.kind}
+                  variant="ghost"
+                  size="inline"
+                  testId={`provider-test-${row.provider}-${plan.kind}`}
+                  onClick={() => onTest(row.provider, actionOf(plan))}
+                >
+                  {buttonLabelFor(plan, row)}
+                </Button>
+              ),
+            )}
           </div>
+        )}
+        {refusal && (
+          <span className="meta selectable" data-testid="provider-refusal">
+            {t("providers.refused", { error: refusal })}
+          </span>
         )}
         {children}
       </div>
@@ -93,7 +125,15 @@ function ProviderRowView({
   );
 }
 
-export function ProvidersPanel({ status, results, discoveredAt, onTest, local }: ProvidersPanelProps) {
+export function ProvidersPanel({
+  status,
+  results,
+  discoveredAt,
+  onTest,
+  pending = null,
+  refusals = {},
+  local,
+}: ProvidersPanelProps) {
   const own = ownConfigurationLine(status.own_configuration);
   return (
     <div className="col" data-testid="providers-panel">
@@ -104,6 +144,8 @@ export function ProvidersPanel({ status, results, discoveredAt, onTest, local }:
           result={results[row.provider] ?? null}
           discoveredAt={discoveredAt}
           onTest={onTest}
+          pending={pending === row.provider}
+          refusal={refusals[row.provider]}
         >
           {row.provider === "local" ? local : null}
         </ProviderRowView>
@@ -119,7 +161,7 @@ export function ProvidersPanel({ status, results, discoveredAt, onTest, local }:
 
 /** The section as Settings mounts it: the host's rows, or what stands in until they arrive. */
 export function ProvidersSection() {
-  const { status, error } = useProviders();
+  const { status, error, results, pending, refusals, test } = useProviders();
   if (error) {
     return (
       <p className="meta selectable" data-testid="providers-error">
@@ -134,5 +176,14 @@ export function ProvidersSection() {
       </p>
     );
   }
-  return <ProvidersPanel status={status} results={{}} discoveredAt={status.discovered_at} />;
+  return (
+    <ProvidersPanel
+      status={status}
+      results={results}
+      discoveredAt={status.discovered_at}
+      onTest={test}
+      pending={pending}
+      refusals={refusals}
+    />
+  );
 }

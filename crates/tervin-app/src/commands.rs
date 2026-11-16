@@ -3487,6 +3487,25 @@ pub async fn providers_status(
     blocking(move || Ok(crate::providers::status_from_state(&state))).await
 }
 
+/// Settings, Model providers: one press of a row's Test button (spec 009).
+///
+/// Both arguments are closed enums, so an unknown provider or action fails before this body
+/// runs, and the row is then asked whether it offers the action; nothing in the arguments can
+/// name a host, a header, a variable or a command. On the blocking pool, because a press may
+/// wait for the login shell or a CLI.
+#[tauri::command]
+pub async fn provider_test(
+    provider_id: agent_runtime::models::ProviderId,
+    action: crate::providers::TestAction,
+) -> Result<crate::providers::TestResult> {
+    blocking(move || {
+        tokio::runtime::Handle::current()
+            .block_on(crate::providers::test(provider_id, action))
+            .map_err(|refusal| CommandError::new("not_offered", refusal))
+    })
+    .await
+}
+
 /// One runtime's blind spot, with the name a person reads instead of the id.
 #[derive(Debug, Serialize)]
 pub struct UnclassifiedRuntime {
