@@ -18,7 +18,11 @@ const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
 function deferred<T>() { let resolve!: (value:T)=>void; const promise=new Promise<T>((r)=>{resolve=r;}); return {promise,resolve}; }
 const flush = async (ms = 150) => { await act(async()=>{vi.advanceTimersByTime(ms);}); };
 const mount = () => render(<LaunchModal taskId="task-a" returnFocusTo={null} onClose={() => {}} onLaunched={() => {}} />);
-beforeEach(()=>{ vi.useFakeTimers(); useWorkspace.setState({ projectSwitches: 0, environment: null }); });
+beforeEach(()=>{
+  vi.useFakeTimers(); useWorkspace.setState({ projectSwitches: 0, environment: null });
+  // The read the modal sends on opening, held unanswered so each test counts its own previews.
+  vi.spyOn(api, "isolationProbe").mockReturnValue(new Promise(() => {}));
+});
 afterEach(()=>{ cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it("waits_150ms_before_fetching_and_names_the_host_commit_prompt_and_absences", async()=>{
@@ -310,4 +314,16 @@ it("an_empty_list_with_no_sentence_keeps_the_generic_one", async () => {
   expect(screen.getByRole("dialog").textContent).toContain(
     "This runtime publishes no model list. The launch uses the profile's own model, or the runtime's default.",
   );
+});
+
+it("opening_reads_docker_without_a_container_and_previews_again_once_it_answers", async()=>{
+  // Spec 008: the tiers are drawn from what docker answers now, read when the modal opens.
+  const answered=deferred<api.IsolationStatus>();
+  const probe=vi.spyOn(api,"isolationProbe").mockReturnValue(answered.promise);
+  const read=vi.spyOn(api,"launchPreview").mockResolvedValue(preview()); mount(); await flush();
+  expect(probe).toHaveBeenCalledExactlyOnceWith({kind:"read"});
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async()=>{answered.resolve({} as api.IsolationStatus);}); await flush();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(probe).toHaveBeenCalledTimes(1);
 });

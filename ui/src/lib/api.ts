@@ -5521,3 +5521,79 @@ export interface LaunchPreview {
 /** Opening the modal fetches before resolving the commit; its trigger says so. */
 export const launchPreview = (draft: LaunchDraft) => invoke<LaunchPreview>("launch_preview", { draft });
 export const taskLaunch = (draft: LaunchDraft) => invoke<Task>("task_launch", { draft });
+
+/** Mirrors `agent_runtime::isolation::Probe`: what docker answered, and when. */
+interface IsolationProbe {
+  docker: Located;
+  /** The socket every later call is pinned to; where its daemon runs is not checked. */
+  socket: string | null;
+  destination_unmet: string | null;
+  daemon: { server_version: string; id: string } | null;
+  runtimes: string[];
+  requested_image: string | null;
+  image: { tag: string; digest: string } | null;
+  /** What the image printed for the agent's version: the image's text, never a claim. */
+  agent_in_image: string | null;
+  agent: string | null;
+  /** Never `supported` from a probe alone: a probe reads configuration. */
+  container: CapabilityLevel;
+  gvisor: CapabilityLevel;
+  checked_at: string;
+}
+
+/** Mirrors `agent_runtime::isolation::Observation`: evidence about the moment it names. */
+interface IsolationObservation {
+  level: CapabilityLevel;
+  observed_at: string;
+  check: string;
+  tier: Isolation;
+  image_id: string;
+  agent: string;
+  destination: { socket: string; daemon_id: string };
+}
+
+interface IsolationMount {
+  host: string;
+  guest: string;
+  mode: "ro" | "rw";
+}
+
+/** Mirrors `ProjectIsolation` in `crates/tervin-app/src/isolation_defaults.rs`. */
+export interface ProjectIsolation {
+  default_tier: Isolation;
+  image: string | null;
+  /** The id docker printed when the image was chosen; a launch runs this id. */
+  image_id: string | null;
+  image_source: "settings" | "dockerfile" | null;
+  consented_digest: string | null;
+  extra_mounts: IsolationMount[];
+}
+
+/** Mirrors `Saved`: unusable is never read as no defaults. */
+type SavedIsolation =
+  | { state: "absent" }
+  | { state: "read"; defaults: ProjectIsolation }
+  | { state: "unusable"; path: string; reason: string };
+
+/** Mirrors `IsolationStatus` in `crates/tervin-app/src/work.rs`. */
+export interface IsolationStatus {
+  probe: IsolationProbe;
+  observed: IsolationObservation[];
+  defaults: SavedIsolation;
+  /** Containers whose cleanup the reaper has not confirmed, as it last found each. */
+  unconfirmed: { record: string; said: string }[];
+}
+
+/** `read` starts no container; `check_image` starts the short ones, and is sent by a press. */
+export const isolationProbe = (
+  action: { kind: "read" } | { kind: "check_image"; profile_id: string },
+) => invoke<IsolationStatus>("isolation_probe", { action });
+
+/** Mirrors `IsolationDefaultsDraft`. The image is pinned by the host, never by the window. */
+export const isolationDefaultsSave = (draft: {
+  defaultTier: Isolation;
+  image: string | null;
+  imageSource: ProjectIsolation["image_source"];
+  extraMounts: IsolationMount[];
+  consentedDigest: string | null;
+}) => invoke<ProjectIsolation>("isolation_defaults_save", { draft });

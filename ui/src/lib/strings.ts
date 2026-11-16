@@ -1722,7 +1722,7 @@ export const STRINGS = {
   "providers.refused": "The test was not run: {error}",
   "settings.nav.isolation": "Isolation defaults",
   "settings.nav.isolation.line":
-    "Phase 4 brings isolation: the default tier, the image, what is mounted, and whether docker and runsc were found.",
+    "What docker answered, the tier and image a launch here starts from, and a check that starts containers only when pressed.",
   "settings.nav.integrations": "Integrations",
   "settings.nav.integrations.line":
     "Phase 8 brings integrations: GitHub, Slack, the trackers a board syncs with, and the MCP connectors.",

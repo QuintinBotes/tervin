@@ -42,6 +42,7 @@ import { t } from "../../lib/strings";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
 import { AppearanceSection } from "./appearance";
+import { IsolationSection } from "./isolation";
 import { NAV_COLUMN, SettingRow } from "./controls";
 import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
@@ -166,6 +167,7 @@ function SectionBody({
   }
   if (id === "appearance") return <AppearanceSection />;
   if (id === "providers") return <ProvidersSection />;
+  if (id === "isolation") return <IsolationSection />;
   if (id === "policy") {
     return (
       <div className="col" style={{ gap: "var(--sp-5)" }}>

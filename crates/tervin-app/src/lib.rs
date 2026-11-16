@@ -1238,6 +1238,8 @@ pub fn run() -> anyhow::Result<()> {
             work::task_list,
             work::launch_preview,
             work::task_launch,
+            work::isolation_probe,
+            work::isolation_defaults_save,
             work::task_create,
             work::task_update,
             work::task_move,

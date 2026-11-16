@@ -1287,6 +1287,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
   "surfaces/settings/controls.tsx": { sites: false, because: "The folder's row primitives; it draws no list of its own." },
+  "surfaces/settings/isolation.tsx": {
+    sites: false,
+    because:
+      "Rows the probe always fills; no observation and no unconfirmed container draw nothing, " +
+      "and the sentences above them already say what docker answered.",
+  },
   "surfaces/settings/keyboard.tsx": { sites: false, because: "The bindings table is never empty: every action has a row." },
   "surfaces/settings/ledger.tsx": { sites: false, because: "The seal's controls; the runs live on the Ledger surface." },
   "surfaces/settings/macos.tsx": { sites: false, because: "A fixed set of notification switches." },

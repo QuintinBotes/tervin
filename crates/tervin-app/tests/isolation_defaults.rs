@@ -710,3 +710,277 @@ fn no_mount_reaches_a_claude_config_location_by_any_spelling() {
         "{widened:?}"
     );
 }
+
+// ------------------------------------------------------------ the two commands (T036)
+
+use tervin_app::work::{
+    keep_observations, read_docker, save_defaults, IsolationDefaultsDraft, ProbeAction,
+};
+
+/// A stand-in `docker` that appends each call to `calls.log` beside it and answers as a docker
+/// whose default endpoint is a real socket in `dir`. Its `run` exits 0, which an observation
+/// reads as a check that did not reach its end.
+fn stand_in(dir: &Path) -> (std::os::unix::net::UnixListener, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let socket = dir.join("d.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let path = dir.join("docker");
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \"$*\" in\n\
+             *'context inspect'*) echo 'unix://{socket}' ;;\n\
+             *'info --format json'*) echo '{{\"ServerVersion\":\"29.8.2\",\"ID\":\"daemon-a\",\"Runtimes\":{{\"runc\":{{}}}}}}' ;;\n\
+             *'image inspect'*) echo '{IMAGE_ID}' ;;\n\
+             *' run '*) echo 'agent 1.0' ;;\n\
+             esac\n",
+            log = dir.join("calls.log").display(),
+            socket = socket.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (listener, path)
+}
+
+fn calls(dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join("calls.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+fn agent_profile(id: &str, runtime: &str, binary: &str) -> AgentProfile {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "name": id, "runtime_id": runtime, "binary": binary,
+        "model": "fixture-model",
+    }))
+    .unwrap()
+}
+
+#[test]
+fn settings_reading_the_probe_starts_no_container() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_socket, docker) = stand_in(dir.path());
+    let saved = Saved::Read {
+        defaults: with_image(Isolation::Container),
+    };
+    let (probe, observed) = read_docker(&ProbeAction::Read, &[profile()], &saved, |i, a, d| {
+        isolation::probe_with(Located::OnPath(docker.clone()), &|_| None, i, a, d)
+    })
+    .unwrap();
+    assert!(observed.is_empty());
+    assert_eq!(
+        probe.requested_image.as_deref(),
+        Some(TAG),
+        "the saved image is the one asked about"
+    );
+    let made = calls(dir.path());
+    assert!(
+        made.iter().any(|c| c.contains("image inspect")),
+        "{made:#?}"
+    );
+    assert!(
+        !made
+            .iter()
+            .any(|c| c.contains(" run ") || c.contains("rm -f")),
+        "a read started a container: {made:#?}"
+    );
+}
+
+#[test]
+fn a_check_for_one_agent_does_not_stand_for_another() {
+    if !git_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let dir = tempfile::tempdir().unwrap();
+    let (_socket, docker) = stand_in(dir.path());
+    // Real executables, so each profile resolves and the preview reaches its Plan.
+    let agents = tempfile::tempdir().unwrap();
+    let agent = |name: &str| {
+        use std::os::unix::fs::PermissionsExt;
+        let path = agents.path().join(name);
+        std::fs::write(
+            &path,
+            "#!/bin/sh
+",
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.display().to_string()
+    };
+    let profiles = [
+        agent_profile("checked", "fixture", &agent("aa")),
+        agent_profile("other", "fixture", &agent("bb")),
+        agent_profile("work", "claude-code", &agent("claude-work")),
+    ];
+    let saved = Saved::Read {
+        defaults: with_image(Isolation::Container),
+    };
+    let probe = |i: Option<&str>, a: Option<&str>, d| {
+        isolation::probe_with(Located::OnPath(docker.clone()), &|_| None, i, a, d)
+    };
+    for (id, code) in [("work", "held_back"), ("nobody", "no_profile")] {
+        let action = ProbeAction::CheckImage {
+            profile_id: id.into(),
+        };
+        let error = read_docker(&action, &profiles, &saved, probe).unwrap_err();
+        assert_eq!(error.code, code, "{id}");
+    }
+    assert!(
+        !calls(dir.path()).iter().any(|c| c.contains(" run ")),
+        "a refused check started a container"
+    );
+
+    let action = ProbeAction::CheckImage {
+        profile_id: "checked".into(),
+    };
+    let (probe, observed) = read_docker(&action, &profiles, &saved, probe).unwrap();
+    assert_eq!(
+        observed.len(),
+        1,
+        "Container only: the stand-in lists no runsc"
+    );
+    assert_eq!(observed[0].agent, "aa");
+    let mut held = LaunchIsolation {
+        probe,
+        records: f.root().join("containers"),
+        defaults: saved,
+        ..Default::default()
+    };
+    keep_observations(&mut held.observations, observed.clone());
+    keep_observations(&mut held.observations, observed);
+    assert_eq!(
+        held.observations.len(),
+        1,
+        "a second check replaces the first"
+    );
+
+    let preview_as = |id: &str| {
+        let mut draft = f.draft(Some(Isolation::Container));
+        draft.profile_id = Some(id.into());
+        preview_launch(
+            &f.board,
+            &git_service::GitService::new(),
+            &f.repo(),
+            &f.root().join("trees"),
+            &profiles,
+            &HashMap::from([("fixture".into(), options())]),
+            &draft,
+            &held,
+        )
+        .unwrap()
+        .view
+        .isolation_detail
+        .expect("a container preview")
+    };
+    let checked = preview_as("checked");
+    assert_eq!(
+        checked.evidence.map(|e| e.check).as_deref(),
+        Some("observe")
+    );
+    let other = preview_as("other");
+    assert_eq!(other.evidence, None, "aa's check is not bb's");
+    let note = other.level.note().unwrap_or_default().to_string();
+    assert!(
+        note.contains("not yet checked for bb in this image"),
+        "{note}"
+    );
+}
+
+fn draft_of(digest: Option<String>, image: Option<&str>) -> IsolationDefaultsDraft {
+    IsolationDefaultsDraft {
+        default_tier: Isolation::Container,
+        image: image.map(String::from),
+        image_source: Some(if digest.is_some() {
+            ImageSource::Dockerfile
+        } else {
+            ImageSource::Settings
+        }),
+        extra_mounts: Vec::new(),
+        consented_digest: digest,
+    }
+}
+
+#[test]
+fn a_save_whose_file_changed_after_it_was_shown_is_refused_and_stores_nothing() {
+    if !git_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let shown = f.dockerfile("FROM alpine:3.20.3\n");
+    let now = f.dockerfile("FROM alpine:3.20.3\nRUN echo swapped\n");
+    let error = save_defaults(
+        &f.defaults_file(),
+        &f.repo(),
+        &draft_of(Some(shown), None),
+        &ready_probe(),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "consent_stale");
+    assert!(!f.defaults_file().exists(), "nothing was stored");
+
+    let mut unconsented = draft_of(None, None);
+    unconsented.image_source = Some(ImageSource::Dockerfile);
+    let error =
+        save_defaults(&f.defaults_file(), &f.repo(), &unconsented, &ready_probe()).unwrap_err();
+    assert_eq!(error.code, "consent_required");
+    assert!(!f.defaults_file().exists(), "nothing was stored");
+
+    // A tag docker cannot answer for is not saved either: there is no id to pin.
+    let error = save_defaults(
+        &f.defaults_file(),
+        &f.repo(),
+        &draft_of(None, Some(TAG)),
+        &ready_probe(),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "no_image");
+    assert!(!f.defaults_file().exists(), "nothing was stored");
+
+    save_defaults(
+        &f.defaults_file(),
+        &f.repo(),
+        &draft_of(Some(now.clone()), None),
+        &ready_probe(),
+    )
+    .unwrap();
+    assert_eq!(
+        f.saved()
+            .defaults()
+            .and_then(|d| d.consented_digest.clone()),
+        Some(now)
+    );
+}
+
+#[test]
+fn a_saved_image_is_pinned_by_the_id_docker_printed_when_it_was_chosen() {
+    if !git_available() {
+        return;
+    }
+    let Some(alpine) = real("alpine:3.20.3") else {
+        return;
+    };
+    let f = Fixture::new();
+    let saved = save_defaults(
+        &f.defaults_file(),
+        &f.repo(),
+        &draft_of(None, Some("alpine:3.20.3")),
+        &alpine,
+    )
+    .unwrap();
+    assert_eq!(saved.image_id, alpine.image.map(|i| i.digest));
+    assert_eq!(f.saved(), Saved::Read { defaults: saved });
+    for flag in ["--help", "two words"] {
+        let error = save_defaults(
+            &f.defaults_file(),
+            &f.repo(),
+            &draft_of(None, Some(flag)),
+            &ready_probe(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "image_name", "{flag}");
+    }
+}

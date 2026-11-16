@@ -49,6 +49,13 @@
 //! directory, and starts the selected runtime. Neither takes a filesystem path
 //! from the webview; both scope the Task through [`task_row`].
 //!
+//! [`isolation_probe`] asks docker what it has (spec 008): `Read` starts no container,
+//! and `CheckImage` names a profile by id, which must be one of the loaded profiles, and
+//! starts the short version read and observation containers, each bounded and removed.
+//! [`isolation_defaults_save`] writes this project's table in `config_dir()/isolation.toml`
+//! and nothing else. Each takes extra mounts as data and runs nothing on them; the project is
+//! `project_key` of the root `AppState` holds, never one the webview names.
+//!
 //! [`gate_list`] reads this project's review Tasks and their Pr gates. [`gate_answer`]
 //! and [`task_verdict`] scope that same identity before deciding anything. An approval
 //! squashes into the project's current checkout, validates the stored worktree against
@@ -3580,7 +3587,26 @@ fn isolation_detail(
             widened.dedup();
             widened
         },
-        level: observed.map_or(configured, |o| o.level.clone()),
+        level: match observed {
+            Some(o) => o.level.clone(),
+            // A Plan exists only where the probe found nothing in the way, so what is left to
+            // say is which observation is missing: one made for this agent and image here.
+            None if docker.observations.iter().any(|o| {
+                o.tier == plan.tier && o.image_id == plan.image.digest && o.agent == plan.agent
+            }) =>
+            {
+                tervin_core::CapabilityLevel::partial(
+                    "observed earlier on another docker daemon, not through this socket",
+                )
+            }
+            None => tervin_core::CapabilityLevel::partial(format!(
+                "{}, which is configuration: not yet checked for {} in this image",
+                configured
+                    .note()
+                    .unwrap_or("docker answered and the image is present"),
+                plan.agent
+            )),
+        },
         evidence: observed.map(|o| Evidence {
             check: o.check.clone(),
             observed_at: o.observed_at.to_rfc3339(),
@@ -4696,6 +4722,261 @@ pub async fn launch_preview(
     .await
 }
 
+/// What `isolation_probe` may do: a closed choice, so nothing else selects a container.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProbeAction {
+    /// `docker info` and `image inspect` of the saved image. Starts no container; what
+    /// Settings and the launch modal send when they open.
+    Read,
+    /// The above, then the version read and an observation for one profile's agent, each a
+    /// container under the launch's own flags. Sent only by a press.
+    CheckImage { profile_id: String },
+}
+
+/// A container whose cleanup the reaper has not confirmed, as it last found it.
+#[derive(Debug, Clone, Serialize)]
+pub struct UnconfirmedContainer {
+    pub record: PathBuf,
+    pub said: String,
+}
+
+/// What Settings and the launch modal read about docker (008 T036).
+#[derive(Debug, Clone, Serialize)]
+pub struct IsolationStatus {
+    pub probe: agent_runtime::isolation::Probe,
+    /// Every observation kept, each with what it was about and when it was taken.
+    pub observed: Vec<agent_runtime::isolation::Observation>,
+    pub defaults: crate::isolation_defaults::Saved,
+    pub unconfirmed: Vec<UnconfirmedContainer>,
+}
+
+/// What `probe` answered for `action`, and the observations a check made. `probe` is
+/// `isolation::probe` in the app and a stand-in docker in a test. The saved image is the one
+/// asked about, so the preview can compare its pinned id with what the tag names now.
+pub fn read_docker(
+    action: &ProbeAction,
+    profiles: &[agent_runtime::profile::AgentProfile],
+    saved: &crate::isolation_defaults::Saved,
+    probe: impl FnOnce(
+        Option<&str>,
+        Option<&str>,
+        std::time::Instant,
+    ) -> agent_runtime::isolation::Probe,
+) -> Result<(
+    agent_runtime::isolation::Probe,
+    Vec<agent_runtime::isolation::Observation>,
+)> {
+    use agent_runtime::isolation as iso;
+    let image = saved.defaults().and_then(|d| d.image.as_deref());
+    let ProbeAction::CheckImage { profile_id } = action else {
+        return Ok((
+            probe(image, None, std::time::Instant::now() + iso::READ_DEADLINE),
+            Vec::new(),
+        ));
+    };
+    let profile = profiles
+        .iter()
+        .find(|p| &p.id == profile_id)
+        .ok_or_else(|| CommandError::new("no_profile", "No profile has that id."))?;
+    if let Some(hold) = iso::container_hold(&profile.runtime_id, &profile.binary) {
+        return Err(CommandError::new("held_back", hold));
+    }
+    let agent = Path::new(&profile.binary)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_agent",
+                format!(
+                    "Profile {} names no agent to run in the image.",
+                    profile.name
+                ),
+            )
+        })?;
+    let deadline = std::time::Instant::now() + iso::CHECK_DEADLINE;
+    let found = probe(image, Some(agent), deadline);
+    let (Some(docker), Some(image)) = (found.pinned(), found.image.clone()) else {
+        return Ok((found, Vec::new()));
+    };
+    // A directory of this process's own, mounted in place of a worktree: what is observed
+    // is the flags and the image, and nobody's checkout is a place to write a probe.
+    let scratch =
+        std::env::temp_dir().join(format!("tervin-observe-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir(&scratch)?;
+    let scratch_real = scratch.canonicalize()?;
+    let mut observed = Vec::new();
+    for tier in [Isolation::Container, Isolation::Gvisor] {
+        if iso::unmet(&found, tier).is_none() {
+            let mut plan = iso::Plan::for_probe(docker.clone(), image.clone(), agent);
+            plan.tier = tier;
+            observed.push(iso::observe(&plan, &scratch_real, deadline));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    Ok((found, observed))
+}
+
+/// Keep `observed`, each replacing an earlier one about the same destination, tier, image
+/// and agent, so the list is bounded by what was asked about rather than by presses.
+pub fn keep_observations(
+    held: &mut Vec<agent_runtime::isolation::Observation>,
+    observed: Vec<agent_runtime::isolation::Observation>,
+) {
+    for o in observed {
+        held.retain(|k| {
+            !(k.destination == o.destination
+                && k.tier == o.tier
+                && k.image_id == o.image_id
+                && k.agent == o.agent)
+        });
+        held.push(o);
+    }
+}
+
+#[tauri::command]
+pub async fn isolation_probe(
+    state: State<'_, Arc<AppState>>,
+    action: ProbeAction,
+) -> Result<IsolationStatus> {
+    let state = state.inner().clone();
+    let root = state.project_root();
+    blocking(move || {
+        let saved = crate::isolation_defaults::read(&crate::isolation_defaults::path(), &root);
+        let profiles = state.profiles.read().profiles.clone();
+        let (probe, observed) =
+            read_docker(&action, &profiles, &saved, agent_runtime::isolation::probe)?;
+        let mut held = state.isolation.write();
+        held.probe = probe;
+        keep_observations(&mut held.observations, observed);
+        Ok(IsolationStatus {
+            probe: held.probe.clone(),
+            observed: held.observations.clone(),
+            defaults: saved,
+            unconfirmed: crate::containers::notes()
+                .into_iter()
+                .map(|(record, said)| UnconfirmedContainer { record, said })
+                .collect(),
+        })
+    })
+    .await
+}
+
+/// What Settings saves for this project (008 T036).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IsolationDefaultsDraft {
+    pub default_tier: Isolation,
+    pub image: Option<String>,
+    pub image_source: Option<crate::isolation_defaults::ImageSource>,
+    #[serde(default)]
+    pub extra_mounts: Vec<agent_runtime::isolation::Mount>,
+    /// The `.tervin/Dockerfile` digest the window showed when the person consented.
+    pub consented_digest: Option<String>,
+}
+
+/// Save `draft` as the project's defaults at `root`, in `path`. Consent is to the bytes the
+/// window showed, so the file is read again and a different digest stores nothing. The image
+/// is pinned by the id docker prints for it now, through the socket `probe` pinned.
+pub fn save_defaults(
+    path: &Path,
+    root: &Path,
+    draft: &IsolationDefaultsDraft,
+    probe: &agent_runtime::isolation::Probe,
+) -> Result<crate::isolation_defaults::ProjectIsolation> {
+    use crate::isolation_defaults::ImageSource;
+    use agent_runtime::isolation as iso;
+    if let Some(shown) = &draft.consented_digest {
+        let now = block_engine::workspace_dir::dockerfile(root).and_then(|read| read.ok());
+        if now.map(|file| file.digest).as_ref() != Some(shown) {
+            return Err(CommandError::new(
+                "consent_stale",
+                "`.tervin/Dockerfile` changed after you read it; read it again. Nothing was saved.",
+            ));
+        }
+    } else if draft.image_source == Some(ImageSource::Dockerfile) {
+        return Err(CommandError::new(
+            "consent_required",
+            "An image built from `.tervin/Dockerfile` is used only after you consent to the file's bytes. Nothing was saved.",
+        ));
+    }
+    for mount in &draft.extra_mounts {
+        if !mount.host.is_absolute() || !mount.guest.is_absolute() {
+            return Err(CommandError::new(
+                "mount_relative",
+                format!(
+                    "A mount is written as two absolute paths; {} at {} is not.",
+                    mount.host.display(),
+                    mount.guest.display()
+                ),
+            ));
+        }
+    }
+    let image = draft
+        .image
+        .as_deref()
+        .map(str::trim)
+        .filter(|tag| !tag.is_empty());
+    let image_id = match image {
+        None => None,
+        // Passed to `docker image inspect` as an argument, so it may not read as a flag.
+        Some(tag)
+            if tag.starts_with('-') || tag.chars().any(|c| c.is_whitespace() || c.is_control()) =>
+        {
+            return Err(CommandError::new(
+                "image_name",
+                format!("{tag:?} is not an image name."),
+            ));
+        }
+        Some(tag) => {
+            let docker = probe.pinned().ok_or_else(|| {
+                CommandError::new(
+                    "docker_unchecked",
+                    format!(
+                        "The image's id could not be read, so it was not saved: {}.",
+                        iso::unmet(probe, Isolation::Container)
+                            .unwrap_or_else(|| iso::COULD_NOT_CHECK.into())
+                    ),
+                )
+            })?;
+            let found = iso::inspect_image(&docker, tag, std::time::Instant::now() + iso::READ_DEADLINE)
+                .ok_or_else(|| {
+                    CommandError::new(
+                        "no_image",
+                        format!("Docker did not report image {tag} in its local store, so it was not saved: build it with `docker build -t {tag} .tervin`. Tervin never pulls an image."),
+                    )
+                })?;
+            Some(found.digest)
+        }
+    };
+    let defaults = crate::isolation_defaults::ProjectIsolation {
+        default_tier: draft.default_tier,
+        image: image.map(String::from),
+        image_id,
+        image_source: image.and(draft.image_source),
+        consented_digest: draft.consented_digest.clone(),
+        extra_mounts: draft.extra_mounts.clone(),
+    };
+    crate::isolation_defaults::save(path, root, &defaults)
+        .map_err(|why| CommandError::new("defaults_unsaved", why))?;
+    Ok(defaults)
+}
+
+#[tauri::command]
+pub async fn isolation_defaults_save(
+    state: State<'_, Arc<AppState>>,
+    draft: IsolationDefaultsDraft,
+) -> Result<crate::isolation_defaults::ProjectIsolation> {
+    let state = state.inner().clone();
+    let root = state.project_root();
+    blocking(move || {
+        let probe = state.isolation.read().probe.clone();
+        save_defaults(&crate::isolation_defaults::path(), &root, &draft, &probe)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn task_launch(
     state: State<'_, Arc<AppState>>,
@@ -5063,10 +5344,11 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            25,
+            27,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             seven board Task commands, the plan gate, two launch commands, three verdict \
-             commands, three Role commands and three Run read commands"
+             seven board Task commands, the plan gate, two launch commands, two isolation \
+             commands, three verdict commands, three Role commands and three Run read \
+             commands"
         );
 
         let missing: Vec<&String> = commands

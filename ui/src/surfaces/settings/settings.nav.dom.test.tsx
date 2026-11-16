@@ -329,7 +329,6 @@ describe("the settings sub-nav, the design's eight and the ninth beside them", (
     // implementation and kept its absence would fail rather than keep apologising.
     const absent = SETTINGS_SECTIONS.filter((s) => s.absence);
     expect(absent.map((s) => s.id)).toEqual([
-      "isolation",
       "integrations",
       "team",
       "board",

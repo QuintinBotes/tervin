@@ -112,8 +112,9 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: "isolation",
     name: t("settings.nav.isolation"),
+    // Spec 008: what docker answered, the saved default tier and image, and a check that
+    // starts containers only on a press.
     line: t("settings.nav.isolation.line"),
-    absence: unbuilt("Isolation defaults", `${SPEC} section 9`, "phase 4 of the v3 build adds them"),
   },
   {
     id: "integrations",
@@ -685,6 +686,64 @@ export const RENDERER_NAMES: Record<RendererMode, string> = {
   dom: "DOM",
 };
 
+
+/* ------------------------------------------------------------------ isolation (spec 008) */
+
+const TIER_WORDS: Record<api.Isolation, string> = {
+  worktree: "Worktree",
+  container: "Container",
+  gvisor: "gVisor",
+};
+
+/** HH:MM of an RFC 3339 time, as the observation's own words name it. */
+function clock(at: string): string {
+  return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/**
+ * What docker answered, one sentence per tier, each the probe's own. A tier's sentence is the
+ * one the launch modal's segment reads, so the two cannot disagree.
+ */
+export function dockerLines(probe: api.IsolationStatus["probe"]): string[] {
+  const found =
+    probe.docker.kind === "on_path" || probe.docker.kind === "on_login_path"
+      ? [`docker found: ${probe.docker.value}${probe.socket ? `, through ${probe.socket}` : ""}.`]
+      : [];
+  return [
+    ...found,
+    `Container: ${capabilityNote(probe.container)}`,
+    `gVisor: ${capabilityNote(probe.gvisor)}`,
+  ];
+}
+
+/** What is saved for this project, and what an unreadable file means for a launch. */
+export function savedLine(saved: api.IsolationStatus["defaults"]): string {
+  if (saved.state === "absent") {
+    return "Nothing saved for this project: a launch takes its Task's own tier.";
+  }
+  if (saved.state === "unusable") {
+    return `${saved.path} could not be read: ${saved.reason}. Until it is fixed or removed, a launch needs a tier chosen in its modal.`;
+  }
+  const d = saved.defaults;
+  const image = d.image ? `, image ${d.image} (${d.image_id ?? "no id"})` : "";
+  return `Saved: ${TIER_WORDS[d.default_tier]}${image}.`;
+}
+
+/** The image row's sub: the honest absence until an image was chosen and pinned. */
+export function imageLine(saved: api.IsolationStatus["defaults"]): string {
+  const d = saved.state === "read" ? saved.defaults : null;
+  if (!d?.image) return "No image set. Tervin ships none.";
+  return `${d.image}, pinned to ${d.image_id ?? "no id"} when it was chosen. Tervin never pulls an image.`;
+}
+
+/** One observation: what it was of, when it returned, and what it saw. Never "supported". */
+export function observationLine(o: api.IsolationStatus["observed"][number]): string {
+  const saw =
+    o.level.level === "supported"
+      ? "every check held (a write inside the mount, none outside, no capabilities)"
+      : capabilityNote(o.level);
+  return `${TIER_WORDS[o.tier]}, ${o.agent} in ${o.image_id}, observed at ${clock(o.observed_at)}: ${saw}`;
+}
 
 export interface Settings {
   sections: SettingsSection[];

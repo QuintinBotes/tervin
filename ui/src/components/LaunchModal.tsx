@@ -111,6 +111,18 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     return () => { clearTimeout(timer); generation.current += 1; };
   }, [active, draft, key, retry, scope]);
 
+  // Docker is read when the modal opens, which starts no container, so the tiers say what
+  // docker answers now rather than what it answered when Settings last asked. The preview
+  // that follows reads that answer; a read that fails leaves the host's own sentence.
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    void api.isolationProbe({ kind: "read" }).catch(() => undefined).then(() => {
+      if (live) setRetry((n) => n + 1);
+    });
+    return () => { live = false; };
+  }, [active, openedAt.taskId]);
+
   // Every field, including selectors, shares this invalidation. It runs before the next
   // effect, so even an answer resolved in the input event's own tick is already stale.
   const change = (patch: Partial<api.LaunchDraft>) => {
