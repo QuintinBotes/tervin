@@ -36,6 +36,7 @@
  */
 
 import dagre from "dagre";
+import type { Role as RoleGlyph } from "./roles";
 
 /** Which picture is being laid out. Threads and Roles are `dagre`'s; Trace is lanes. */
 export type GraphView = "trace" | "threads" | "roles";
@@ -63,6 +64,8 @@ export interface GraphNodeInput {
    * the panel's own ink rather than the custom hue, which is a colour somebody chose.
    */
   role?: string;
+  /** The stored Role's glyph, which is how a role is told apart: the theme has no role hues. */
+  glyph?: RoleGlyph;
   /** The task title in Threads view, the task count in Roles view. */
   caption: string;
   state: GraphNodeState;

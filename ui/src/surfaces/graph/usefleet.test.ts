@@ -10,15 +10,19 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
-import { event, thread } from "./fleet.fixture";
+import { event, sealedRun, task, thread } from "./fleet.fixture";
 import { useFleet } from "./useFleet";
 
 beforeEach(() => {
   useWorkspace.setState({ surface: "terminal", threads: {}, activeThreadId: null });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("the orchestration graph, in the phase that has no handoffs to draw", () => {
   it("reports_no_edges_between_two_threads_that_merely_share_a_project", () => {
@@ -36,12 +40,9 @@ describe("the orchestration graph, in the phase that has no handoffs to draw", (
     expect(result.current.noEdges).toBe("No handoffs recorded");
   });
 
-  it("draws_a_failed_thread_still_rather_than_borrowing_a_live_state_for_its_colour", () => {
-    useWorkspace.setState({ threads: { thr_one: thread({ state: "failed" }) } });
-    // The layout has four states and none of them is failure. `running` would be a
-    // picture claiming a stopped agent is still going.
-    expect(renderHook(useFleet).result.current.nodes[0]!.state).toBe("idle");
-  });
+  // `draws_a_failed_thread_still_rather_than_borrowing_a_live_state_for_its_colour` stood
+  // here and moved to `fleet.test.ts` as `a_failed_thread_is_drawn_failed_and_not_idle`
+  // (spec 010 T015): a failed Thread has a state of its own now.
 
   it("reports_activity_from_the_threads_rather_than_from_the_playheads_mode", () => {
     // The two are separate answers and the dock draws both: `live` is where the playhead
@@ -263,5 +264,30 @@ describe("the timeline the graph is replayed against", () => {
     // A tenth of the way in, which is before the second Thread said anything.
     act(() => result.current.onScrub(0.1));
     expect(result.current.nodes.map((node) => node.id)).toEqual(["thr_early"]);
+  });
+});
+
+describe("what the graph reads besides the Threads", () => {
+  it("a_task_box_is_read_through_the_existing_commands_and_a_failed_read_draws_none", async () => {
+    // Spec 010 T016. The board's Tasks and the sealed Runs are what a Task box is drawn from,
+    // read through commands the window already calls; a read that fails is no box, never an
+    // error over the picture.
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    vi.spyOn(api, "taskList").mockResolvedValue([{ task: task(), criteria: [] }]);
+    vi.spyOn(api, "roleList").mockRejectedValue(new Error("board.db is locked"));
+    const runs = vi
+      .spyOn(api, "runList")
+      .mockResolvedValue([sealedRun({ thread_id: "thr_one", task_id: "task_one" })]);
+    const { result } = renderHook(useFleet);
+    await waitFor(() => expect(result.current.clusters).toEqual([{ id: "task_one", label: "T-14" }]));
+    expect(result.current.nodes[0]!.cluster).toBe("task_one");
+    expect(runs).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    vi.spyOn(api, "taskList").mockRejectedValue(new Error("board.db is locked"));
+    const failed = renderHook(useFleet);
+    await waitFor(() => expect(runs).toHaveBeenCalledTimes(2));
+    expect(failed.result.current.clusters).toEqual([]);
+    expect(failed.result.current.nodes).toHaveLength(1);
   });
 });

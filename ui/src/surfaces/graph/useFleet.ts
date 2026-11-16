@@ -18,11 +18,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useWorkspace, type ThreadView } from "../../lib/store";
-import { deckGroup, inFlight } from "../../lib/threadstate";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { inFlight } from "../../lib/threadstate";
 import { formatElapsed } from "../../lib/time";
-import type { GraphNodeInput, GraphNodeState, GraphView } from "../../design/tervin/graph-layout";
+import type { GraphView } from "../../design/tervin/graph-layout";
 import type { TimelineEvent, TimelineEventKind, TimelineSpeed } from "../../design/tervin/Timeline";
+import { deriveFleet } from "./fleet";
 
 /**
  * How many tick labels the track carries.
@@ -55,30 +57,13 @@ const TRACE_PER_SECOND = 1 / 20;
 const PLAY_TICK_MS = 50;
 
 /**
- * The runtime's short tag, drawn inside a node's circle.
+ * How many sealed Runs are read to find which Task launched which Thread.
  *
- * Three characters at most, because the circle is 22px and a longer tag is a tag that is
- * clipped. The initials of a hyphenated id where there is one, so `claude-code` reads `CC`
- * and `codex` reads `COD`: derived rather than tabled, because a runtime id can be
- * anything somebody registered and a table would answer for the four that ship.
+ * 200, the most `run_list` answers in one read (`list_runs` in `crates/tervin-app/src/work.rs`
+ * refuses a limit outside 1..=200), newest first. A Thread whose launch is older than that
+ * page draws no Task box, which is an absence and not a wrong join.
  */
-function tagFor(runtimeId: string): string {
-  const parts = runtimeId.split(/[-_.]/).filter(Boolean);
-  if (parts.length > 1) return parts.map((part) => part[0]!.toUpperCase()).join("").slice(0, 3);
-  return runtimeId.slice(0, 3).toUpperCase();
-}
-
-/** The four node states the layout draws, from the partition every surface groups by. */
-function nodeState(thread: ThreadView): GraphNodeState {
-  const group = deckGroup(thread.state);
-  if (group === "working") return "running";
-  if (group === "waiting") return "waiting";
-  if (group === "done") return "done";
-  // A failed Thread is drawn as idle rather than given a state of its own: the graph has
-  // four and none of them is failure, and borrowing `running` to get a colour would be a
-  // picture claiming a stopped agent is still going.
-  return "idle";
-}
+const RUN_LIST_LIMIT = 200;
 
 /**
  * Which of the Timeline's five kinds an event is, or null where it is none of them.
@@ -151,6 +136,33 @@ export function useFleet() {
   const rows = useMemo(() => Object.values(threads), [threads]);
 
   /**
+   * The board's Tasks, the stored Roles and the sealed Runs: what a Task box and a role's
+   * glyph are drawn from.
+   *
+   * Read when the graph mounts and again when any Thread's state changes, which is when a
+   * launch or a run can have been recorded; no timer. Each read stands alone, so one that
+   * fails leaves the last answer it gave, and the graph draws no box rather than an error.
+   */
+  const [work, setWork] = useState<{ tasks: api.Task[]; roles: api.Role[]; runs: api.SealedRun[] }>({
+    tasks: [],
+    roles: [],
+    runs: [],
+  });
+  const states = rows.map((thread) => `${thread.id}:${thread.state}`).sort().join(" ");
+  useEffect(() => {
+    let gone = false;
+    const keep = (patch: Partial<typeof work>) => {
+      if (!gone) setWork((was) => ({ ...was, ...patch }));
+    };
+    api.taskList().then((cards) => keep({ tasks: cards.map((card) => card.task) }), () => {});
+    api.roleList().then((views) => keep({ roles: views.map((view) => view.role) }), () => {});
+    api.runList({ limit: RUN_LIST_LIMIT }).then((runs) => keep({ runs }), () => {});
+    return () => {
+      gone = true;
+    };
+  }, [states]);
+
+  /**
    * Every event the stored Threads carry, in one ordered list with its own bounds.
    *
    * Bounds from the events rather than from a clock, because the track has to be readable
@@ -207,33 +219,11 @@ export function useFleet() {
    * The graph as of the playhead: a Thread that had not started yet is not on it.
    *
    * Replay by re-rendering rather than by animating between two pictures, which is what
-   * makes a scrubbed graph the same object as a live one: the nodes are filtered by
-   * whether their first event is behind the playhead, and nothing else changes.
+   * makes a scrubbed graph the same object as a live one. `deriveFleet` is the whole of what
+   * is on it.
    */
-  const cut = trace.first + trace.span * position;
-  const nodes: GraphNodeInput[] = rows
-    .filter((thread) => {
-      if (live || trace.stamped.length === 0) return true;
-      const first = thread.events.map((event) => Date.parse(event.ts)).find(Number.isFinite);
-      return first === undefined || first <= cut;
-    })
-    .map((thread) => ({
-      id: thread.id,
-      tag: tagFor(thread.runtimeId),
-      // The Role the launch recorded on this Thread, and **nothing** where none was.
-      //
-      // It was the literal `"custom"` on every node, written while a Thread could not carry
-      // a Role at all — and `custom` is not the absence of a Role, it is one of the five
-      // somebody picks. So every node was drawn in the custom hue and had `custom:` read
-      // out of its `aria-label`, which is R5's violation wearing a glyph.
-      //
-      // `ThreadView.role` is written at launch and is null for every Thread until the
-      // `role_*` commands have been used, so this removes a false claim rather than adding
-      // a true one.
-      role: thread.role?.name,
-      caption: thread.title,
-      state: nodeState(thread),
-    }));
+  const cut = live || trace.stamped.length === 0 ? null : trace.first + trace.span * position;
+  const fleet = deriveFleet({ threads: rows, ...work, view, cut });
 
   const onNodeClick = useCallback(
     (id: string) => {
@@ -250,11 +240,11 @@ export function useFleet() {
       { id: "threads", label: "Threads" },
       { id: "roles", label: "Roles" },
     ],
-    nodes,
+    nodes: fleet.nodes,
     onNodeClick,
-    /** Empty, always, in phase 2. The sentence beside the graph is why. */
-    edges: [],
-    clusters: [],
+    /** Empty until a runtime reports an edge. The sentence beside the graph is why. */
+    edges: fleet.edges,
+    clusters: fleet.clusters,
     /** The one sentence the design's edge layer is replaced by until a handoff is reported. */
     noEdges: "No handoffs recorded",
     live,
