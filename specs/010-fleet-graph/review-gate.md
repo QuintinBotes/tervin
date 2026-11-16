@@ -1,7 +1,7 @@
-# Gate plan for spec 010's IPC changes, for adversarial review
+# Gate plan for spec 010's IPC changes, for an independent design review
 
 Written 2026-11-16 against `spec-053-graphs` (from `redesign-shadcn`, at `7f9e887`). CLAUDE.md asks for
-a written plan and an adversarial Codex review before the IPC command surface in `tervin-app` changes,
+a written plan and an independent Codex review before the IPC command surface in `tervin-app` changes,
 and spec 010 has one change that reaches it: the source of a handoff becoming a recorded fact, which
 changes an event that crosses IPC as a payload and an event `disclosure.rs` decides about. Section B
 records a command the owner decided not to build, so nobody plans it again by accident. Section C is

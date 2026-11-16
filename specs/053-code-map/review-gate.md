@@ -1,9 +1,9 @@
-# Gate plan for `code_map_read`, for adversarial review (T003)
+# Gate plan for `code_map_read`, for an independent design review (T003)
 
 Written 2026-11-16 against `spec-053-graphs` (from `redesign-shadcn`, at `7f9e887`). Spec 053 adds one
-command to the IPC surface in `tervin-app`, which CLAUDE.md gates behind a written plan and an adversarial
+command to the IPC surface in `tervin-app`, which CLAUDE.md gates behind a written plan and an independent
 Codex review. The command also starts a process and reads files a cloned repository supplies, so the
-review is asked to attack those as well as the surface.
+review is asked to check those as well as the surface.
 
 **Status: not yet reviewed.** The review is `codex exec --sandbox read-only` over this file, `plan.md`,
 `research.md` R1 and R4, and the files cited below. Findings and their resolution are written at the end
