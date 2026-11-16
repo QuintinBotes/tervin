@@ -55,20 +55,19 @@
 - id: REQ-SURFACE-overview
   title: >-
     The Overview surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
     - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
     - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-terminal
   title: >-
     The Terminal surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
@@ -80,7 +79,7 @@
 - id: REQ-SURFACE-board
   title: >-
     The Board surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
@@ -93,7 +92,7 @@
 - id: REQ-SURFACE-agents
   title: >-
     The Agents surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
@@ -105,7 +104,7 @@
 - id: REQ-SURFACE-specs
   title: >-
     The Specs surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
@@ -117,7 +116,7 @@
 - id: REQ-SURFACE-runs
   title: >-
     The Runs surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
@@ -130,7 +129,7 @@
 - id: REQ-SURFACE-insights
   title: >-
     The Insights surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
@@ -143,7 +142,7 @@
 - id: REQ-SURFACE-review
   title: >-
     The Review surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
@@ -155,7 +154,7 @@
 - id: REQ-SURFACE-ledger
   title: >-
     The Ledger surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
@@ -167,7 +166,7 @@
 - id: REQ-SURFACE-history
   title: >-
     The History surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
@@ -179,7 +178,7 @@
 - id: REQ-SURFACE-debug
   title: >-
     The Debug surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
@@ -191,7 +190,7 @@
 - id: REQ-SURFACE-settings
   title: >-
     The Settings surface is in the one list, has a chord and a status, and is drawn by the
-    rail and, where it is a tab, the tab row
+    rail, in its primary six or under its More disclosure
   type: feature
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
@@ -275,14 +274,16 @@
   tests:
     - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
 
-- id: REQ-INV-two-renderings
+- id: REQ-INV-one-navigation
   title: >-
-    The rail and the tab row are two renderings of one list, and they cannot disagree about
-    which surface you are on
+    The rail is the one navigation, it marks the surface you are on exactly once whether
+    More is open or closed, and a folded surface's badge is carried by More
   type: story
   tests:
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
+    - "ui/src/shell/shell.dom.test.tsx::the one rendering of one list marks_the_surface_you_are_on_exactly_once_whether_more_is_open_or_closed"
+    - "ui/src/shell/shell.dom.test.tsx::the one rendering of one list draws_the_six_primary_surfaces_and_folds_the_other_six_under_more"
+    - "ui/src/shell/shell.dom.test.tsx::the one rendering of one list draws_no_second_navigation_in_the_top_bar"
+    - "ui/src/shell/shell.dom.test.tsx::the one rendering of one list says_on_more_what_a_folded_surface_is_waiting_with_while_it_is_closed"
 
 # ---------------------------------------------------------------------------------------
 # What the desktop suite holds, which is the only claim here evidenced against the

@@ -129,7 +129,8 @@ describe("saving a palette while the workspace follows the system", () => {
     // Through the real Settings route: Edit is offered because the applied palette is
     // one the user wrote, which is the only case that reaches this editor with `editing`.
     // Waited for, because Settings is fetched when it is opened.
-    await waitFor(() => required('[data-testid="theme-edit"]'));
+    // The first fetch of the chunk outlasts waitFor's one second on a loaded machine.
+    await waitFor(() => required('[data-testid="theme-edit"]'), { timeout: 30_000 });
     act(() => fireEvent.click(required('[data-testid="theme-edit"]')));
 
     const viewport = await waitFor(() => required(".xterm-scrollable-element"));

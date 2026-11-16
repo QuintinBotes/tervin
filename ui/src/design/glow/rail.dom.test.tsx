@@ -179,4 +179,73 @@ describe("the Glow rail", () => {
     expect(bar).toContain("top: 9px");
     expect(bar).toContain("transition: background var(--motion-underline)");
   });
+
+  describe("with items folded behind More", () => {
+    const FOLDED: RailItem[] = [
+      { id: "ledger", label: "Ledger", icon: <IconOverview /> },
+      { id: "debug", label: "Debug", icon: <IconOverview />, badge: 3, name: "Debug, 3 new errors" },
+    ];
+    const labels = (container: HTMLElement) =>
+      [...container.querySelectorAll(".glow-rail-items button")].map((el) =>
+        el.getAttribute("aria-label"),
+      );
+    const mount = (value: string, open: boolean, expanded = false, onToggle = () => {}) =>
+      render(
+        <Rail
+          items={ITEMS}
+          more={{ items: FOLDED, open, onToggle }}
+          value={value}
+          onChange={() => {}}
+          expanded={expanded}
+          onToggle={() => {}}
+        />,
+      );
+
+    it("draws_the_folded_items_in_place_under_a_disclosure_that_says_whether_it_is_open", () => {
+      const onToggle = vi.fn();
+      const { container } = mount("board", true, false, onToggle);
+      const more = container.querySelector<HTMLButtonElement>(".glow-rail-more")!;
+      expect(more.getAttribute("aria-expanded")).toBe("true");
+      // In the rail's own column after the control, not in an overlay: the region it
+      // names is a child of the same item list.
+      const region = container.querySelector(`#${more.getAttribute("aria-controls")}`)!;
+      expect(region.parentElement).toBe(container.querySelector(".glow-rail-items"));
+      expect(labels(container)).toEqual([
+        "Overview", "Board", "Agents", "More surfaces", "Ledger", "Debug, 3 new errors",
+      ]);
+      fireEvent.click(more);
+      expect(onToggle).toHaveBeenCalledTimes(1);
+    });
+
+    it("hides_the_folded_items_while_closed_and_says_what_their_badges_were_counting", () => {
+      const { container } = mount("board", false, true);
+      const more = container.querySelector(".glow-rail-more")!;
+      expect(more.getAttribute("aria-expanded")).toBe("false");
+      // The hidden item's own sentence, because a bare 3 beside the word More counts
+      // nothing a listener can name.
+      expect(more.getAttribute("aria-label")).toBe("More surfaces, Debug, 3 new errors");
+      expect(more.querySelector(".glow-rail-badge")!.textContent).toBe("3");
+      expect(labels(container)).toEqual(["Overview", "Board", "Agents", "More surfaces, Debug, 3 new errors"]);
+    });
+
+    it("keeps_the_current_item_drawn_while_closed_so_one_item_is_always_marked", () => {
+      const { container } = mount("debug", false, true);
+      const current = container.querySelectorAll("[aria-current]");
+      expect(current).toHaveLength(1);
+      expect(current[0]!.getAttribute("aria-label")).toBe("Debug, 3 new errors");
+      // Its badge is on the item itself now, so More has nothing hidden to answer for:
+      // the same three counted twice in one column would read as six.
+      const more = container.querySelector(".glow-rail-more")!;
+      expect(more.getAttribute("aria-label")).toBe("More surfaces");
+      expect(more.querySelector(".glow-rail-badge")).toBeNull();
+    });
+
+    it("carries_no_badge_once_open_because_every_item_says_its_own", () => {
+      const { container } = mount("board", true, true);
+      const more = container.querySelector(".glow-rail-more")!;
+      expect(more.getAttribute("aria-label")).toBe("More surfaces");
+      expect(more.querySelector(".glow-rail-badge")).toBeNull();
+      expect(rule(".glow-rail-more-chevron.is-open")).toContain("transform: rotate(180deg)");
+    });
+  });
 });

@@ -1,0 +1,93 @@
+/**
+ * The quick terminal's window: one `TerminalPane` with no chrome around it.
+ *
+ * Its own entry point (`quick.html`) rather than `App` with a flag, and the reason is
+ * every listener `App` holds. Events from the host are broadcast to every webview, so a
+ * second `App` would run every trigger's commands a second time, answer `ctl open-tab` in
+ * a window with no tabs, and save its one pane over the workspace's session. Nothing
+ * here imports `App`, so there is nothing of that to isolate; `quick.dom.test.tsx` fails
+ * if it ever does. The one pane filters every pane and Block event by its own backend id,
+ * as every pane does.
+ *
+ * What it does not do, on purpose: save or restore a session (`bootstrapped` is never set,
+ * so the store's `saveSession` refuses), move the project root (no tab, so the store's
+ * focus-follower has no focused pane to follow), or accept a dropped file (the host builds
+ * the window without a drop handler).
+ */
+
+import React, { useEffect, useState } from "react";
+import ReactDOM from "react-dom/client";
+import "./design/fonts.css";
+import "./design/base.css";
+import { TerminalPane } from "./components/TerminalPane";
+import { activeChromeId, useWorkspace, type Pane } from "./lib/store";
+import { applyChrome, findChrome } from "./design/themes";
+import * as api from "./lib/api";
+
+/**
+ * The quick terminal's one pane.
+ *
+ * It opens in your home directory rather than the workspace's project: the chord is
+ * pressed from any application, about whatever that application was showing, and the
+ * project open in the other window is not evidence of what that was.
+ */
+export function QuickTerminal() {
+  const appearance = useWorkspace((s) => s.appearance);
+  const systemAppearance = useWorkspace((s) => s.systemAppearance);
+  const [paneId, setPaneId] = useState<string | null>(null);
+
+  // The same tokens `App` writes, so the pane is drawn in the chrome the workspace is in.
+  useEffect(() => {
+    applyChrome(findChrome(activeChromeId(appearance, systemAppearance)));
+    const root = document.documentElement;
+    root.style.setProperty("--font-mono", appearance.fontFamily);
+    root.style.setProperty("--font-mono-size", `${appearance.fontSize}px`);
+    root.style.setProperty("--font-mono-line-height", String(appearance.lineHeight));
+  }, [appearance, systemAppearance]);
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      await useWorkspace.getState().loadAppearance();
+      const home = await api
+        .environment()
+        .then((environment) => environment.home)
+        .catch(() => null);
+      if (!live) return;
+      const pane: Pane = {
+        id: crypto.randomUUID(),
+        title: "Quick terminal",
+        // "." is the host's answer for a home it could not name: its own directory.
+        cwd: home ?? ".",
+        threadId: null,
+        exited: false,
+        exitCode: null,
+        bell: false,
+      };
+      // In `panes` and in no tab. A tab would make it the focused pane, and the store
+      // follows the focused pane's directory by moving the project root, which is the
+      // workspace window's and not this one's to move.
+      useWorkspace.setState({ panes: { [pane.id]: pane } });
+      setPaneId(pane.id);
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (paneId === null) return null;
+  return (
+    <div data-testid="quick-terminal" style={{ position: "fixed", inset: 0, display: "flex" }}>
+      <TerminalPane paneId={paneId} active onFocus={() => {}} />
+    </div>
+  );
+}
+
+const root = document.getElementById("quick-root");
+if (root) {
+  ReactDOM.createRoot(root).render(
+    <React.StrictMode>
+      <QuickTerminal />
+    </React.StrictMode>,
+  );
+}

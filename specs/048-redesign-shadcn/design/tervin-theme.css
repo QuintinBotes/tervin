@@ -1,0 +1,107 @@
+/*
+  Tervin theme for shadcn/ui (Base UI primitives, Tailwind v4).
+  Paste over the token block that `npx shadcn init` writes into your global CSS.
+  Standard shadcn token names are kept; the Tervin additions are grouped at the end of each block.
+*/
+
+:root {
+  --radius: 0.625rem;
+
+  --background: #ffffff;
+  --foreground: #0c1424;
+  --card: #ffffff;
+  --card-foreground: #0c1424;
+  --popover: #ffffff;
+  --popover-foreground: #0c1424;
+  --primary: #0f62e6;
+  --primary-foreground: #ffffff;
+  --secondary: #e6ecf7;
+  --secondary-foreground: #0c1424;
+  --muted: #e6ecf7;
+  --muted-foreground: #4a5670;
+  --accent: #e6ecf7;
+  --accent-foreground: #0c1424;
+  --destructive: #b91c1c;
+  --border: #d5ddec;
+  --input: #d5ddec;
+  --ring: #0f62e6;
+
+  --sidebar: #f3f6fc;
+  --sidebar-foreground: #0c1424;
+  --sidebar-primary: #0f62e6;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e6ecf7;
+  --sidebar-accent-foreground: #0c1424;
+  --sidebar-border: #d5ddec;
+  --sidebar-ring: #0f62e6;
+
+  /* Tervin additions */
+  --success: #15803d;
+  --attention: #ff5fc4;            /* only for "waiting on you" */
+  --attention-foreground: #1f0716;
+  --attention-text: #a8126f;
+  --terminal: #f8fafd;
+  --terminal-foreground: #1a2233;
+  --terminal-muted: #56627a;
+  --terminal-border: #dde4f0;
+  --terminal-card: #ffffff;
+  --live-border: #0f62e6;          /* light theme: no glow */
+  --live-glow: none;
+  --live-filter: none;
+}
+
+.dark {
+  --background: #0d111c;
+  --foreground: #e6ecfa;
+  --card: #121827;
+  --card-foreground: #e6ecfa;
+  --popover: #121827;
+  --popover-foreground: #e6ecfa;
+  --primary: #45b8ff;              /* neon blue */
+  --primary-foreground: #03131f;
+  --secondary: #1a2236;
+  --secondary-foreground: #e6ecfa;
+  --muted: #1a2236;
+  --muted-foreground: #94a1bd;
+  --accent: #1a2236;
+  --accent-foreground: #e6ecfa;
+  --destructive: #f87171;
+  --border: #242d44;
+  --input: #242d44;
+  --ring: #45b8ff;
+
+  --sidebar: #0a0e17;
+  --sidebar-foreground: #e6ecfa;
+  --sidebar-primary: #45b8ff;
+  --sidebar-primary-foreground: #03131f;
+  --sidebar-accent: #1a2236;
+  --sidebar-accent-foreground: #e6ecfa;
+  --sidebar-border: #242d44;
+  --sidebar-ring: #45b8ff;
+
+  /* Tervin additions */
+  --success: #4ade80;
+  --attention: #ff5fc4;
+  --attention-foreground: #1f0716;
+  --attention-text: #ff7fd0;
+  --terminal: #05070c;             /* always the darkest surface */
+  --terminal-foreground: #dbe4f5;
+  --terminal-muted: #8a97b3;
+  --terminal-border: #182033;
+  --terminal-card: #090d16;
+  --live-border: rgba(69, 184, 255, 0.55);   /* glow marks something running, nothing else */
+  --live-glow: 0 0 0 1px rgba(69, 184, 255, 0.12), 0 0 18px rgba(69, 184, 255, 0.22);
+  --live-filter: drop-shadow(0 0 4px rgba(69, 184, 255, 0.9));
+}
+
+@theme inline {
+  --color-success: var(--success);
+  --color-attention: var(--attention);
+  --color-attention-foreground: var(--attention-foreground);
+  --color-attention-text: var(--attention-text);
+  --color-terminal: var(--terminal);
+  --color-terminal-foreground: var(--terminal-foreground);
+  --color-terminal-muted: var(--terminal-muted);
+  --color-terminal-border: var(--terminal-border);
+  --color-terminal-card: var(--terminal-card);
+}

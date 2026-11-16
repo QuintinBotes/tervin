@@ -49,7 +49,13 @@ import { CHROMES, GRAPHITE_CHROME_ID } from "./design/themes";
  * control of the rail rather than a surface on it, which is why it is not in this list.
  */
 function railItems(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>(".glow-rail-items .glow-rail-item")];
+  // The surfaces, and not the More control that discloses the folded six: it shares the
+  // item's row and is not a place.
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      ".glow-rail-items .glow-rail-item:not(.glow-rail-more)",
+    ),
+  ];
 }
 
 /** The three sizes the slice names, and the reason each one is in the list. */
@@ -315,7 +321,7 @@ async function open(surface: Surface, width: number, chromeId: string): Promise<
 
 const SURFACES: { id: Surface; label: string; present: string; keeps: string | null }[] = [
   // `present` is what the surface must still say at 1280: a string only that surface
-  // draws, so the claim cannot pass on the shell around it: the rail and the tab row carry
+  // draws, so the claim cannot pass on the shell around it: the rail carries
   // every surface's *name*, so asserting "Review" would prove nothing.
   //
   // `keeps` is a string from a two-column surface's *supporting* column, and it used to be
@@ -368,10 +374,12 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
   {
     id: "overview",
     label: "Overview",
-    present: "The Overview surface is not built in this tree yet",
+    // Built on 2026-11-14, so the row holds its surface line, which is drawn in every
+    // state: `app.harness` leaves the backend absent and the four reads reject.
+    present: "The fleet at a glance, and every number here was observed.",
     keeps: null,
   },
-  // Board, the home surface, built by phase 3's task 8. The string is its own surface line
+  // Board, built by phase 3's task 8. The string is its own surface line
   // rather than anything on a card: `app.harness` leaves the backend absent, so the two
   // reads this surface makes both reject and what is on screen at 1280 is the header over
   // the sentence saying the board could not be read. The line is drawn in every one of the
@@ -562,6 +570,12 @@ describe("the shell, at the narrowest window", () => {
 
   it("draws every surface on the rail at 1280, with no collapse and no lost badge", async () => {
     await open("review", 1280, GRAPHITE_CHROME_ID);
+    // More open, which is the state the claim is about: closed, the rail draws the primary
+    // six by the owner's choice at every width, and that is not a collapse the window
+    // caused. `shell.dom.test.tsx` holds what the closed rail draws.
+    await act(async () => {
+      useWorkspace.setState({ railMoreOpen: true });
+    });
 
     // The claim neither the old bar nor the footer dock could make. Seven labels did not
     // fit in the bar, which is what `surface-collapsed` existed for, and what it cost was
@@ -602,6 +616,9 @@ describe("the shell, at the narrowest window", () => {
     // be "restores the eight surface labels and the bar's second route" — a test whose
     // existence was the evidence that both had gone at the narrow end.
     await open("terminal", 1280, GRAPHITE_CHROME_ID);
+    await act(async () => {
+      useWorkspace.setState({ railMoreOpen: true });
+    });
     const drawn = () => ({
       rail: [...railItems()].length,
       tabs: document.querySelectorAll('header [role="tab"]').length,
@@ -615,7 +632,9 @@ describe("the shell, at the narrowest window", () => {
     });
 
     expect(drawn()).toEqual(narrow);
-    expect(narrow).toEqual({ rail: ALL_SURFACES.length, tabs: 5, search: true });
+    // No tabs at either width: the bar's tab row went when the rail became the one
+    // navigation, so a five here would be the row back rather than a width holding.
+    expect(narrow).toEqual({ rail: ALL_SURFACES.length, tabs: 0, search: true });
   });
 
   it("truncates every field in the status bar rather than wrapping one over the terminal", async () => {
@@ -624,6 +643,11 @@ describe("the shell, at the narrowest window", () => {
     // the band has beside an open file explorer (`design/columns.test.ts` has the number),
     // so without this the overflow would be drawn above and below the band, over the well.
     await open("terminal", 1280, GRAPHITE_CHROME_ID);
+    // Quiet chrome off: the widest band is the one with every readout on it, and a claim
+    // about truncation is a claim about that one.
+    await act(async () => {
+      useWorkspace.getState().setAppearance({ quietChrome: false });
+    });
 
     const band = document.querySelector<HTMLElement>('[data-testid="statusbar"]');
     expect(band).not.toBeNull();

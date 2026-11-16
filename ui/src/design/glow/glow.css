@@ -2134,6 +2134,18 @@
   color: var(--tervin-amber);
 }
 
+/*
+ * More's chevron, which points down while the six are folded and up once they are drawn.
+ *
+ * The select's disclosure glyph, so the rail has one icon for "this opens" and not two.
+ * Untimed, unlike the foot's: the six items arrive in the same frame and are a layout
+ * change nothing may animate, and a glyph still turning after they have landed would be
+ * the only thing in the column moving.
+ */
+.glow-rail-more-chevron.is-open {
+  transform: rotate(180deg);
+}
+
 .glow-rail-foot {
   flex: none;
   border-top: 1px solid var(--tervin-line);

@@ -61,6 +61,10 @@ pub struct PaneState {
     /// Set by the disconnect watcher `crate::run` installs, cleared when a pane is
     /// spawned or attached under the same id, which is the only way one comes back.
     pub supervisor_lost: Option<String>,
+    /// The label of the window whose webview opened or took back this pane: `main`, or
+    /// `quick` for the quick terminal's one pane. Reported by `list-panes` so a script can
+    /// tell the quick pane from the workspace's, since the registry holds both.
+    pub window: String,
 }
 
 /// A live agent Thread.
@@ -938,6 +942,13 @@ pub struct AppState {
     /// nothing. It is cleared when the pane exits, and a pane that has gone is reading
     /// nothing.
     secure_input: RwLock<HashSet<PaneId>>,
+    /// When each pane last had a program's notification raised as a banner.
+    ///
+    /// Read and written only by `commands::notify_program`, under one lock, so the
+    /// ten-second rule in `macos::notify::program::QUIET_FOR` holds per pane. Not
+    /// cleared when a pane closes: one entry per pane that ever raised a banner in this
+    /// process is the whole of what it can grow to.
+    pub program_banners: Mutex<HashMap<PaneId, Instant>>,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1056,6 +1067,9 @@ pub struct AppState {
     /// where they differ, and reading the setting to answer "is the hotkey live" would
     /// report a capability from configuration. See [`crate::hotkey`].
     pub hotkey: crate::hotkey::Hotkey,
+    /// The chord that drops the quick terminal down, held the same way as [`Self::hotkey`]
+    /// and reported separately, so Settings says per chord what the OS did with it.
+    pub quick_hotkey: crate::hotkey::Hotkey,
     /// The user's triggers, compiled.
     ///
     /// One `Arc` swapped as a whole rather than a set each pane holds a copy of: a
@@ -1263,6 +1277,7 @@ impl AppState {
             terminals,
             panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashSet::new()),
+            program_banners: Mutex::new(HashMap::new()),
             store,
             work,
             launches: crate::work::Launches::default(),
@@ -1292,6 +1307,7 @@ impl AppState {
             // answered, which happens in `run`'s setup rather than here: this type is
             // built before there is an app handle to register through.
             hotkey: crate::hotkey::Hotkey::default(),
+            quick_hotkey: crate::hotkey::Hotkey::default(),
             triggers: RwLock::new(Arc::new(triggers)),
             project_triggers: RwLock::new(Arc::new(project_triggers)),
             project_consent: Mutex::new(None),
@@ -1519,6 +1535,7 @@ impl AppState {
                     Some(!pane.exited)
                 },
                 supervisor_lost: pane.supervisor_lost.clone(),
+                window: pane.window.clone(),
             })
             .collect()
     }
@@ -1880,7 +1897,7 @@ pub fn notification_prefs_in(store: &Store) -> crate::macos::notify::Notificatio
         .unwrap_or_default()
 }
 
-/// Where the three notification switches are stored.
+/// Where the four notification switches are stored.
 ///
 /// The settings table rather than `appearance`, which is the workspace's own persisted
 /// state and lives in the webview's store. These are read by the host, on a thread with

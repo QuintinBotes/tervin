@@ -71,8 +71,8 @@ describe("every module of the shell is mounted by the product", () => {
 
   it("finds_a_plausible_number_of_modules_so_a_broken_glob_cannot_pass_silently", () => {
     // Without this, a path mistake makes the loop above iterate zero times and the whole
-    // file reports success while checking nothing. One today, and the tab row, the rail
-    // and the top bar arrive in the tasks either side of this one.
+    // file reports success while checking nothing. One when this was written; the rail
+    // and the top bar arrived in the tasks either side of it.
     expect(modules().length).toBeGreaterThanOrEqual(1);
     expect(files.length).toBeGreaterThan(40);
   });

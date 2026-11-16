@@ -1,0 +1,71 @@
+You are reviewing, read-only, a safety feature in the repository in the current directory. Change
+no file. Tervin is a terminal workspace for the owner's own machine; its rules engine reads a shell
+command before it runs and decides whether to ask the person first, so that a coding agent cannot
+run something destructive (a force push, a hard reset, a deleted branch) without the person seeing
+it. This is a correctness review of that safeguard, written by the project's owner. Read CLAUDE.md
+first.
+
+This is round 6. Rounds 1 to 5 are recorded in docs/superpowers/plans/2026-11-14-r1-review-round1.md
+to -round4.md and docs/superpowers/plans/2026-11-15-r1-review-round5.md. Round 5 closed C1 and C2,
+found no line rated lower than at commit c1a352a, and returned NO-GO on both commits for six
+findings: F1 to F3 in the classifier, F4 to F6 in the notebook write paths. These commits answer it,
+and three more close forms the round 5 fixer listed as still Low:
+
+  0371a93  F1  parameter defaults and assignments (${x:=...}, ${x:-...} and the other operator forms)
+  92347be  F2  git configuration on the line (-c, -cKEY=V, --config-env, GIT_CONFIG_*)
+  a00f3bf  F3  forced checkout, switch --discard-changes, restore of the work tree, branch -D, the
+               long --force spelling, and unique shortenings of long options (git reset --har)
+  c54c531      a push that deletes on the remote (--delete, -d, :ref, --prune, --mirror)
+  6ddcf36      stash drop and clear, reflog expiry, gc pruning, update-ref -d, forced worktree
+               removal, rm -f, and moving a branch (branch -f, checkout -B, switch -C, branch -M)
+  6c64f50      variables that make git run a program, set on the line (GIT_SSH_COMMAND and others)
+  9c879ad  F4  .tervin's own creation recorded, and every exit of the walk accounted for
+  0ab7bcd  F5  every held directory, not only the last, must end inside .tervin; a made directory is
+               opened only if it still has the identity recorded when it was made
+  d457fde  F6  a removal reported as the empty directory removed at a name, never as proof the
+               directory made is gone
+
+Read each with `git show <hash>`, and the whole change against the reference with
+`git diff c1a352a -- crates/rules-engine/ crates/tervin-app/src/commands.rs SECURITY.md`.
+
+What this round decides. The merge of this branch waits on it. A finding blocks GO only if it is
+one of these: a round 5 finding not closed; a line rated lower than at c1a352a; one of the forms
+named in the commits above still rated Low; a destructive git operation of the same kind as those
+(it discards uncommitted work, deletes a branch or a ref, rewrites or deletes remote history, or
+destroys data git cannot recover) still rated Low; or a statement in SECURITY.md or a doc comment
+that claims more than the code does. Report anything else you find too, ranked P3, as
+non-blocking; it goes on the list for the next spec rather than holding this merge.
+
+1. Classifier (crates/rules-engine/src/classify.rs, policy.rs, explain.rs).
+   - F1, F2, F3: CLOSED or OPEN, each with an example command.
+   - The three later commits: for each form listed, does it now ask? Is each level consistent with
+     the existing table (reset --hard, push --force, push --mirror)?
+   - The floor: `no_line_is_rated_below_the_reading_at_c1a352a` and the coverage property. Does
+     anything in these commits rate a line lower than c1a352a, or let an allow rule cover a line it
+     did not cover at c1a352a?
+   - Unique shortenings of long options: is the matching applied to every option the rules read,
+     and can it mistake an unrelated option for one of them?
+   - Lines that now ask and did not: `git push origin "${branch:-main}"`,
+     `GIT_CONFIG_GLOBAL=/dev/null git status`, `git -c user.name=x checkout main`,
+     `b=x; git switch -c "$b"`. Say if any of these, or another you find, is so common in normal
+     work that asking would train the person to approve without reading; that is a P3 note, not a
+     blocker.
+   - The Guided explanations: no sentence was added for a form that can mean opposite things
+     (CLAUDE.md, "Guided's sentence is an Option"). Confirm.
+
+2. Notebook write paths (crates/tervin-app/src/commands.rs, `notebook_directory_inside_after`;
+   SECURITY.md, "The files Tervin writes for you").
+   - F4, F5, F6 and the early symbolic-link exit: CLOSED or OPEN, each with a sequence.
+   - The accepted limit is unchanged: in either of the two short windows (between making a
+     directory and recording its identity; between checking the identity and removing it), one
+     substituted empty directory can be removed per removal attempted. Is that what SECURITY.md
+     now says, and is the report of a removal worded so it never claims the directory made is gone?
+   - The location of each held directory is now read once at the end, one after another. Is the
+     out-and-back limitation SECURITY.md already states still accurate now that it applies to every
+     held directory, not only the last? If the wording needs to say so, that is a finding.
+   - Unsafe blocks and descriptors: soundness and leaks in the new code. The test hook
+     `WalkMoment` does nothing in a release build.
+
+Report: one line per round 5 finding, CLOSED or OPEN with an example; one line per later commit;
+new findings, blocking ones first, each with file:line and an example; then GO or NO-GO for the
+classifier commits and for the write-path commits, and for each NO-GO exactly what must change.

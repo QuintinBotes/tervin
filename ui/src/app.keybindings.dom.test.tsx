@@ -330,7 +330,8 @@ describe("which bindings actually do something", () => {
     // file.
     //
     // **The digits are the specification's, not the switcher's order.** ⌘1 to ⌘5 are the
-    // five marked `tab: true`, in tab order; ⌘6 to ⌘0 are the rest in rail order. The run
+    // five the top bar's tab row drew until it was removed, in that row's order, and the
+    // chords outlived the row on purpose; ⌘6 to ⌘0 are the rest in the list's order. The run
     // has no hole in it any more: ⌘6 was empty for as long as Tasks was out of the dock,
     // and Overview took it.
     //

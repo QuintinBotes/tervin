@@ -416,11 +416,14 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       // Both refusals, not only the first. A pane whose supervisor this window has lost
       // takes no bytes and says so by returning false, and a fill that reported nothing
       // there is the row that did nothing when it was pressed, one case further on.
-      if (pane === null || !writeToPane(pane, command)) {
+      const wrote = pane === null ? null : writeToPane(pane, command);
+      if (wrote !== "written") {
         s.pushNotice(
-          pane === null
+          wrote === null
             ? t("palette.fill.noPane", { text: command })
-            : t("palette.fill.noShell", { text: command }),
+            : wrote === "notOneLine"
+              ? t("app.notice.notOneLine")
+              : t("palette.fill.noShell", { text: command }),
         );
         return;
       }
@@ -1168,11 +1171,14 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         const pane = focusedPaneOf(s);
         // The same two refusals `fill` gives one memo up, written out because `fill` is
         // scoped to `entries` and this list is built in `results`.
-        if (pane === null || !writeToPane(pane, text)) {
+        const wrote = pane === null ? null : writeToPane(pane, text);
+        if (wrote !== "written") {
           s.pushNotice(
-            pane === null
+            wrote === null
               ? t("palette.fill.noPane", { text })
-              : t("palette.fill.noShell", { text }),
+              : wrote === "notOneLine"
+                ? t("app.notice.notOneLine")
+                : t("palette.fill.noShell", { text }),
           );
           return;
         }

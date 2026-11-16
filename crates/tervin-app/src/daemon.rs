@@ -1031,7 +1031,7 @@ mod tests {
             "a log naming when panes were open and what ended them stayed readable by \
              every other account on the machine"
         );
-        // And narrowed rather than replaced. `paths::write_private` truncates, which is
+        // And narrowed rather than replaced. `paths::write_private` replaces the file, which is
         // right for a settings file and wrong here: reusing it would take the reason a
         // daemon exited with it.
         assert_eq!(

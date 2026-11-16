@@ -130,7 +130,7 @@ import {
 /**
  * The two zones a frame at this size is pinned to.
  *
- * Neither has anything time-dependent in it: the top bar holds the mark, the tab row, the
+ * Neither has anything time-dependent in it: the top bar holds the mark, the
  * palette pill and the cluster on its right, and the status bar under the terminal well
  * holds facts that only move when something happens. The terminal well is deliberately not here: a caret has a
  * blink phase, and a region whose correct appearance depends on when you looked at it

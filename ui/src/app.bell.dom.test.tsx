@@ -255,7 +255,7 @@ describe("a bell in a pane that is not the focused one", () => {
 
     expect(markedTabs(container)).toHaveLength(1);
     expect(markedTabs(container)[0]!.getAttribute("title")).toBe(
-      "A pane in this tab rang the bell",
+      "A pane in this tab rang the bell or sent a notification",
     );
     // Marked on the pane that rang, and only that one.
     const belled = Object.values(useWorkspace.getState().panes).filter((p) => p.bell);

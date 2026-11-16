@@ -1,5 +1,5 @@
 /**
- * The 56px band across the top: the wordmark, the tab row, the palette pill, and the cluster.
+ * The 56px band across the top: the wordmark, the palette pill, and the cluster.
  *
  * The design's own order, left to right, and this file is the composition rather than the
  * band: `design/glow/TopBar` is the three slots, and the grid whose tracks decide what gives
@@ -17,10 +17,10 @@
  * it is the region beside the traffic lights where a person actually reaches for a window.
  *
  * **The pill is the first control in this bar that gives way, and the cluster is the
- * second.** The design draws the pill at 480 by 44 and that is its cap; the bar also holds a
- * tab row of five and a cluster, and `design/columns.test.ts` measures the sum against the
- * 1280 the window config now permits. The tab row and the lockup are rigid, each for a
- * reason written beside its rule, so the difference comes out of the pill until the pill is
+ * second.** The design draws the pill at 480 by 44 and that is its cap; the bar also holds
+ * a cluster, and `design/columns.test.ts` measures the sum against the 1280 the window
+ * config now permits. The lockup is rigid, for a reason written beside its rule, so the
+ * difference comes out of the pill until the pill is
  * at its own floor and out of the cluster's labels after that. What the measurement holds is
  * that the pill still says its own name and shows its chord at the narrowest window rather
  * than eliding to a glyph.
@@ -30,6 +30,16 @@
  * and who git would commit as. Each is a component of its own under this directory, because
  * each answers a different question and only one of them is a menu.
  *
+ * **There is no tab row, and the design draws one.** It repeated five of the rail's twelve
+ * a few hundred pixels from the rail, and the owner asked for one navigation: the rail has
+ * all twelve, so the row is the one that went. `SURFACES` is still the one list.
+ *
+ * **Quiet chrome takes two of the six, and only while they have nothing to report.** The
+ * token line is a readout, and a daemon dot that is not red is a statement that nothing is
+ * wrong. `appearance.quietChrome` hides those and nothing else here: the agent chip and
+ * the identity are controls, the git chip names where a commit would land, and the bell
+ * and the two live regions are what is waiting on you.
+ *
  * **The waiting chip left with them.** It counted agents in a waiting state and sat beside
  * the controls this cluster replaces; the bell's badge is the count now, and it is a longer
  * list than the chip's: decisions with a deadline on them, agents waiting that have asked
@@ -37,12 +47,12 @@
  * amber counts in one bar would be two answers to one question.
  */
 
-import { Tabs, TopBar as GlowTopBar, type TabItem } from "../design/glow";
+import { TopBar as GlowTopBar } from "../design/glow";
 // The derivations and the two live-region sentences are `App.tsx`'s, imported rather than
 // copied: two components reading one store is one answer twice, and two components each
 // deriving a sentence from a copy of the rule is one answer and a divergence waiting to
 // happen.
-import { finishedElsewhere, OFF_SCREEN, waitingPhrase, TAB_SURFACES } from "../App";
+import { finishedElsewhere, OFF_SCREEN, waitingPhrase } from "../App";
 import wordmark from "../assets/tervin-logo.png";
 import { Bell } from "./Bell";
 import { DefaultAgentChip } from "./DefaultAgentChip";
@@ -51,7 +61,7 @@ import { HealthDot } from "./HealthDot";
 import { Identity } from "./Identity";
 import { TokenSparkline } from "./TokenSparkline";
 import type { Keymap } from "../lib/keymap";
-import { useWorkspace, type Surface } from "../lib/store";
+import { useWorkspace } from "../lib/store";
 
 /**
  * How much of the band the three macOS window buttons take, past its own left inset.
@@ -82,14 +92,6 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
   // to draw: a key cap is a bordered box, and an empty one is a control that says nothing
   // while looking like it should.
   const paletteChord = keymap.keysFor("palette.open");
-
-  // The five, from the one list. A badge here would be a count of what is *inside* a
-  // surface, which is a different claim from the rail's amber "waiting on you", and there
-  // is no such count in this tree yet: none is drawn rather than the rail's borrowed.
-  const tabs: TabItem[] = TAB_SURFACES.map((surface) => ({
-    id: surface.id,
-    label: surface.label,
-  }));
 
   return (
     <GlowTopBar
@@ -133,14 +135,6 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
                 announces "Tervin" once. */}
             <img className="wordmark" src={wordmark} alt="Tervin" />
           </button>
-
-          {/* The second rendering of the one list. Five of the twelve, in the order
-              `SURFACES` holds them, and the underline slides between them. */}
-          <Tabs
-            items={tabs}
-            value={s.surface}
-            onChange={(id) => s.setSurface(id as Surface)}
-          />
         </div>
       }
       centre={
@@ -209,7 +203,7 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
               <DefaultAgentChip keymap={keymap} />
               <GitChip />
             </div>
-            <TokenSparkline />
+            {!s.appearance.quietChrome && <TokenSparkline />}
             <HealthDot />
             <Bell />
           </div>

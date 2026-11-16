@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
@@ -73,11 +74,14 @@ export function CommandHistory() {
     // Both refusals, and the picker stays open for either: a picker that closed over a
     // write that never landed would look exactly like one that had typed the command,
     // and the prompt behind it would be the only place that said otherwise.
-    if (!paneId || !writeToPane(paneId, hit.command)) {
+    const wrote = paneId ? writeToPane(paneId, hit.command) : null;
+    if (wrote !== "written") {
       s.pushNotice(
-        !paneId
+        wrote === null
           ? "There is no pane to send a command to."
-          : "The focused pane has no shell this window can reach, so nothing was typed.",
+          : wrote === "notOneLine"
+            ? t("app.notice.notOneLine")
+            : "The focused pane has no shell this window can reach, so nothing was typed.",
       );
       return;
     }

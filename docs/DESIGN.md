@@ -724,7 +724,7 @@ the whole of the sentence above: a system acquires a seventh button height the w
 fifth, one correct call site at a time.
 
 Chrome: top bar **56**, tab strip **36**, panel header **38**, status bar **28**, keyboard hint bar
-**32**. The bar carries the tab row and the 44px search pill, which is the one control in it meant to
+**32**. The bar carries the 44px search pill, which is the one control in it meant to
 be aimed at, and the rest is 32px chips with 12px above and below. The tab strip is the second band
 that is exactly a rung and reads it: the design draws a 36px tab filling a 36px strip with no
 shoulder above or below, so the band has one control in it and that control is the band. It was 29,
@@ -747,8 +747,27 @@ line at its foot is the band that the shell deliberately no longer has.
 
 **The status rail that ran along the bottom of the window is gone, and the dock inside it with it.**
 It was 42, which was exactly the dock's own height, and both are replaced: the navigation by the rail
-and the tab row, the facts by the 28px status bar under the well, where they sit under the pane they
+alone since the top bar's tab row was removed on 2026-11-14, the facts by the 28px status bar under the well, where they sit under the pane they
 describe rather than under a surface that may not be showing it.
+
+**The rail draws six and folds six, and the chrome is quiet by default.** Both are departures from
+the v3 design, which draws twelve rail items, a tab row and every readout, and both were asked for
+by the owner on 2026-11-14 rather than derived from it. The rail's six are Terminal, Board, Agents,
+Specs, Review and Settings; the other six open in place under a More disclosure at the item height,
+which still draws a folded surface while you are on it and carries a folded surface's badge while
+it is closed. Quiet chrome, a switch under Settings → Appearance, hides the token line and a daemon
+dot that is not red in the top bar, and the tool versions, model, cost, disclosure level and machine
+load in the status bar. It hides readouts only: nothing waiting on you, no fault, no live region and
+no control. How either looks in the real window has not been observed; both were built against the
+dom tests.
+
+**The terminal grid starts at the well's own 16px inset, plus the Block card's 3px accent bar.** The
+design draws a column of per-line received-at times down the leading edge of a Block's body, and
+from 2026-09-19 the grid was inset by about 86px to hold it. The owner reversed that on 2026-11-14
+after seeing it: beside a bare prompt the reserved column is empty and reads as a layout bug. The
+time is drawn at a row's trailing end where the row has twelve blank columns for it, and nowhere
+when it has not. This is the third departure from the design in this section, and like the other
+two it has not been looked at in the real window since it was made.
 
 One height is not chrome and is pinned here anyway, because everything around it is: the pane header
 **29**, the line of metadata on the inside of the well's top edge. It is `--h-28` plus the hairline
@@ -932,7 +951,8 @@ rather than restating it, and measures the bar, the rail and the well against it
   in the status bar is `.truncate`; in the top bar two things give way and they do it in an order. The
   palette pill goes first, from the design's own 480 as a *cap* down to its own min-content, which is
   the width at which it still says its name and shows its chord; the right-hand cluster's labels elide
-  after that; and the tab row never does, because a tab reading `Setti…` is a place nobody can find.
+  after that. There is no tab row in the bar to hold rigid: it repeated five of the rail's surfaces
+  and went when the rail became the one navigation.
   **Inside the right cluster the order is decided, on 2026-09-13:** the identity's project
   name gives way to its initial first,
   because that initial survives, the full root stays in the identity's title, and the
@@ -1035,8 +1055,9 @@ opens it too, under `palette.open.previous`, so a hand that learned the previous
 That is a second row rather than a second chord on the same row, because a binding is rebound by
 its id and one row holding two chords would move both and put back one.
 
-**The twelve surfaces have twelve chords.** ⌘1 to ⌘5 are the five marked `tab: true`, in tab order;
-⌘6 to ⌘0 are the rest in rail order; History and Debug are shifted, because there are ten digits
+**The twelve surfaces have twelve chords.** ⌘1 to ⌘5 are the five the top bar's tab row drew until
+it was removed, in that row's order, and the chords were kept when the row went;
+⌘6 to ⌘0 are the rest in the list's order; History and Debug are shifted, because there are ten digits
 and twelve surfaces and those two are the ones anybody goes to deliberately.
 
 | Key | Action |

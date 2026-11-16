@@ -1924,14 +1924,14 @@ path the answer came from and the interface claims nothing about what a pane wou
 ## macOS integration is a table of levels, not a panel of switches
 
 The mockup's Settings has a macOS tab with four groups and nineteen switches; this build has two
-Tauri plugins and one window. Drawing those switches would be the fake feature parity `DESIGN.md`
+Tauri plugins and one workspace window. Drawing those switches would be the fake feature parity `DESIGN.md`
 rejects by name, and leaving the tab out would make the largest designed-and-unbuilt surface in the
 project a silent absence rather than a stated one.
 
 So the section exists, in `tervin-app/src/macos.rs`, and every row carries a `CapabilityLevel`
 instead of a toggle. The type makes that more than a convention: `Unsupported` cannot be constructed
-without a reason and `Partial` cannot be constructed without a note. Twenty-two rows against the
-mockup's nineteen, and four differences are deliberate: Shortcuts.app and the URL scheme are
+without a reason and `Partial` cannot be constructed without a note. Twenty-three rows against the
+mockup's nineteen, and five differences are deliberate: Shortcuts.app and the URL scheme are
 *split*, since one is blocked by code signing for ever and the other is a bundle declaration with a
 security constraint; "Screen Time and Sleep" is *renamed* to what the row describes, since Screen
 Time is parental controls and has no bearing on whether a build finishes; "AppleScript" answers no
@@ -1939,7 +1939,8 @@ mockup switch at all, because a table that did not state a surface other process
 be hiding a capability; and "Close, hide and quit" was added when the red button stopped ending the
 process and started putting the window away, a rule that lives in `tervin-app/src/window.rs` and is
 `Partial` because a close request reaches an application from the window server and no binary `cargo
-test` builds has a connection to one.
+test` builds has a connection to one; and "A program asks to notify you" is spec 036's fourth
+notification switch, which needs a row to be turned on at all.
 `the_section_answers_every_switch_the_mockup_drew_and_names_each_difference` holds the count.
 
 One row is not declarative: following the system light/dark setting is `Supported` only once this
@@ -1947,6 +1948,18 @@ window has answered the question. `tervin-app/tests/macos_capabilities.rs` reads
 manifest and holds each notification row to what the build can reach, so
 `away_from_the_mac_the_section_is_one_stated_absence_rather_than_twenty_wrong_rows` and
 `a_notification_row_cannot_claim_a_banner_while_nothing_here_can_post_one` fail first.
+
+**A program's notification is surfaced always and performed only on the person's switch.**
+`terminal-core` turns OSC 9, 99 and 777 into `ShellSignal::Notification` and never acts on one.
+`commands::handle_block_events` emits `pane://notification` for the notice rail every time, then
+asks `macos::notify::program::should_notify_program` (the fourth `NotificationPrefs` switch,
+`program`, default off; Tervin's window not focused; ten seconds since that pane's last banner,
+held in `AppState::program_banners`). The banner's title is a fixed sentence and its category is
+`None`, so a program can neither name it nor give it buttons. The pane id travels in the
+notification id, and a click comes back through `commands::answer_from_banner` as
+`BannerAnswer::FocusPane`, which `lib.rs` turns into the emitted event `pane://focus-request`; the
+window translates the backend id and moves the keyboard. The banner says only "a pane": tab order
+and the SSH profile a pane was opened from are webview state the host is never sent.
 
 **Touch ID lives in `commands::resolve_request`, not in the approval sheet.** It runs before
 `RulesEngine::resolve`, whose first act is to take the request out of the pending set, and a
@@ -1979,6 +1992,63 @@ is that the chord will ever arrive, since a combination the window server keeps 
 accepted here and swallowed before any application sees it, so the copy says "registered with the
 system", never "working". `nothing_is_registered_until_the_system_has_taken_it` holds the flag to
 the call.
+
+There are two slots, `hotkey::Slot::Summon` under `hotkey.summon` and `hotkey::Slot::Quick` under
+`hotkey.quick`, each with its own `HotkeyStatus`, both unset by default. They refuse each other's
+chord with a sentence before anything is registered (`the_two_slots_refuse_the_same_chord`), since
+the operating system's own refusal would not say that the holder is Tervin.
+
+### The browser preview is a second process, because a second window could not be made safe
+
+Spec 034. `tervin preview open <address>` is answered by `tervin-app/src/preview.rs` before the
+app starts, and the process it runs in never holds a Tauri context: a `tao` window and a `wry`
+web view, with no IPC handler and no custom protocol registered. That is the answer to the finding
+that stopped the in-process design twice. Tauri's Channel transport hands a reply to any webview
+of the process that asks for it by number, with no capability check, and terminal bytes travel on
+it; a page in a process with no Tauri has no such transport to ask.
+
+What the process holds: navigation to `localhost`, `127.0.0.1` and `[::1]` only, asked for every
+frame (`may_navigate`); a non-persistent data store; `window.open` and downloads refused; a title
+made of Tervin's words and the address, never the page's own title. What it does not hold is
+traffic: a page may still load a subresource from the internet, and the title says so. Observed on
+2026-11-14 against a hand-served page: a link to `example.com` refused, `__TAURI_INTERNALS__`
+undefined, and a cookie and `localStorage` value set in one run absent from the next. `wry`
+defines `window.ipc` in every page; with no handler registered nothing receives what is posted to
+it (`wry-0.55.1/src/wkwebview/mod.rs:553`). No command of the main window opens a preview yet, so
+the IPC surface is unchanged; it is typed at a prompt.
+
+### The quick terminal is a second window with a page of its own
+
+Spec 035. `tervin-app/src/quick.rs` builds a borderless, always-on-top window labelled `quick` on
+the first press of its chord, never before and never from a webview: no capability grants
+`core:window:allow-create`. It spans the work area of the screen the pointer is on, at 40% of its
+height with a floor of ten rows (`quick::HEIGHT_FRACTION`, `quick::MIN_ROWS`), hides on the same
+chord or when it loses focus, and is never closed while the app runs, so its shell keeps running.
+Where the window server actually puts it, over a full-screen application or on which space, is
+unobserved; `frame_for` is the tested half.
+
+**The window model has two windows, and every decision that names one says which.** The close
+handler decides on the label and never on a count of windows: it used to let `main` close
+whenever another window existed, and the hidden quick window always exists once used, so closing
+`main` would have destroyed it with nothing for the summon chord to bring back
+(`closing_main_with_a_hidden_quick_window_hides_main`). Closing `quick` only hides it. The
+long-command banner asks whether *any* Tervin window had focus, so a command watched to its end in
+the drop-down raises none (`a_command_watched_to_the_end_in_the_quick_window_raises_no_banner`).
+
+**It loads `quick.html`, which mounts one `TerminalPane` and no `App`.** Host events are broadcast to
+every webview, so a second `App` would run every trigger's commands twice, answer `ctl open-tab` in
+a window with no tabs, and save its one pane over the workspace's session. `ui/src/quick.tsx`
+subscribes to none of that; its pane filters every pane and Block event by its own backend id as
+every pane does, and `ui/src/quick.dom.test.tsx` fails if anything it imports reaches `App`. Its own
+capability file, `capabilities/quick.json`, grants only what that code calls, and
+`tests/capability_surface.rs` audits every file under `capabilities/`.
+
+**Where the quick pane is and is not listed.** It is not in the saved session: the page never marks
+the store bootstrapped, so `saveSession` refuses, and it has no tab, so the store's focus-follower
+never moves the project root. It *is* in `ctl list-panes`, because that lists the host's pane
+registry, which holds every pane; each row carries `window`, `main` or `quick`, so a script can tell
+them apart. `ctl open-tab` and triggers act only in `main`, the one window with listeners for them.
+It opens in the home directory rather than the workspace's project.
 
 ## The CLI surface is one table, and the binary documents itself
 
@@ -2056,13 +2126,15 @@ thing anyone does in a terminal, a list cannot express it.
 
 **There are twelve surfaces and exactly one list of them.** Overview, Terminal, Board, Agents,
 Specs, Runs, Insights, Review, Ledger, History, Debug and Settings; `SURFACES` in `App.tsx` is
-exported and the rail, the tab row, the palette and the surface dispatch read it rather than a
+exported and the rail, the palette and the surface dispatch read it rather than a
 literal of their own, which is how History came to be the one surface a search could not find.
-Five carry a `tab` flag, which `shell/TopBar.tsx`'s tab row reads and which is a second
-*rendering* rather than a second list: the rail down the left draws all twelve and the row in the
-bar draws those five. Two of the twelve, Overview and Insights, are not written in
-this tree and say so on their own faces; ten are built, with Board and Runs added in
-phase 3. Plan's component draws Specs until phase 3 folds the
+Six carry a `primary` flag, which is where on the rail a surface is drawn rather than a second
+list: the rail draws those six and folds the other six under one More disclosure in the same
+column, and it is the only navigation in the frame since the top bar's tab row was removed on
+2026-11-14. One of the twelve, Insights, is not written in
+this tree and says so on its own face; eleven are built, with Board and Runs added in
+phase 3 and Overview on 2026-11-14, drawn from four reads that already existed and naming
+the one section it cannot fill. Plan's component draws Specs until phase 3 folds the
 plan review into it; Tasks was retired in phase 2b, its background work now drawn by the Agents
 surface, which is where `AgentDeck.tsx` drew it before 2c's retirement task deleted that file.
 
@@ -2071,17 +2143,18 @@ surface, which is where `AgentDeck.tsx` drew it before 2c's retirement task dele
 spinner claims a duration nobody has measured, and a blank surface for a frame is an absence
 stated as one. Two of the twelve are deliberately still in the first chunk, the Terminal and
 the Board, and `app.codesplit.test.ts` holds both there with the reason written beside each,
-along with `UnbuiltSurface`, which is not a surface but is what the two unwritten ones are
-drawn with and so would be a fetch to say a place does not exist yet. Board is the surface
-`store.ts` opens every launch on, so a lazy Board would put a fetch in front of the first
-frame of every launch; it is still *inside* the boundary and still conditional, because what
+along with `UnbuiltSurface`, which is not a surface but is what the one unwritten one is
+drawn with and so would be a fetch to say a place does not exist yet. Board was the surface
+`store.ts` opened every launch on, which is how it came to be static; a launch opens on the
+Terminal since 2026-11-14 and Board has stayed in the first chunk because the launch has not
+been measured with it split out. It is still *inside* the boundary and still conditional, because what
 the Terminal's second exception buys is a pane that is never unmounted and Board is unmounted
 the moment somebody leaves it. Runs is lazy under that same boundary and leaves Board's
-home marker unchanged. Agents was a third exception
+marker in the entry chunk unchanged. Agents was a third exception
 until phase 2c gave it a `ui/src/surfaces/` folder; it is behind an `import()` now. The Terminal
 is never unmounted, so a dynamic import would move its fetch to every launch rather than
 avoid it, and an unconditional child of the boundary suspends the whole switch, which would
-make the home surface wait on a surface nobody asked for. It is also *outside* the boundary
+make whatever surface was up wait on one nobody asked for. It is also *outside* the boundary
 rather than inside it, and that is the load-bearing half: React does not delete a suspended
 boundary's existing children, it writes `display: none` on them and draws the fallback
 beside them, leaving their effects alone. A `TerminalPane` in there would keep its PTY and
@@ -2599,7 +2672,9 @@ will be sent. There is one, and a second needs an argument this good. `ui/src/li
 runs a sequence whose second step is meaningless until the first has run, so waiting for a Return
 per line would be the same sequence with the user made into its scheduler; the review screen lists
 every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.
-Nothing else in `ui/src` does, and `writeToPane`'s doc comment names that as its single exception.
+Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and the two
+writers that may send one go through `submitToPane`: this one, and a `terminal.sendText` binding
+whose author wrote the carriage return into it.
 A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
 with the installer; judge a new surface by the argument above rather than by precedent.
 

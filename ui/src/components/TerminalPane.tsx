@@ -1496,23 +1496,36 @@ export function currentLine(paneId: string): string | null {
   return row.translateToString(false, prompt.col, buffer.cursorX);
 }
 
+/** What became of text a picker handed to {@link writeToPane}. */
+export type PaneWrite = "written" | "noShell" | "notOneLine";
+
 /**
- * Type text into a pane.
+ * Type text into a pane, and never run it.
  *
- * Every caller in the interface hands it a command line without a newline, and that is
- * the rule rather than an accident: the text was written at one time and read at
- * another, so pressing Return is the user's. The single exception is `lib/steprunner.ts`,
- * which appends the carriage return itself, and its header carries the argument for why
- * a sequence consented to in full is a different act from a line left on a prompt.
- * A `terminal.sendText` binding is not a second exception: its bytes cross here exactly
- * as authored, and a carriage return among them is one the user wrote into the binding —
- * neither this function nor its dispatch appends one.
+ * Text holding a `\r` or `\n` is refused whole, because each one written to a prompt is
+ * a Return nobody pressed: the text was written at one time and read at another, so
+ * pressing Return is the user's. This is the one place that holds the rule, so a picker
+ * handed a recorded multi-line command cannot run its first line by inserting it.
  *
- * Answers whether the bytes were handed to a session, which is what a performable
- * binding's dispatch needs: false is a pane with no reachable shell, and it is knowable
- * here and now rather than moments later.
+ * The answer says which refusal it was, so a caller's notice can say the right one:
+ * `noShell` is a pane with no reachable shell, knowable here and now.
  */
-export function writeToPane(paneId: string, text: string): boolean {
+export function writeToPane(paneId: string, text: string): PaneWrite {
+  if (/[\r\n]/.test(text)) return "notOneLine";
+  return submitToPane(paneId, text) ? "written" : "noShell";
+}
+
+/**
+ * Write bytes to a pane as they are, line breaks included: the one write that can submit.
+ *
+ * Two callers, each with consent given in full beforehand. `lib/steprunner.ts` appends
+ * the carriage return to a sequence whose every line was listed (its header carries the
+ * argument), and a `terminal.sendText` binding sends bytes its author wrote, `\r` and all.
+ * A picker uses {@link writeToPane}.
+ *
+ * Answers whether the bytes were handed to a session.
+ */
+export function submitToPane(paneId: string, text: string): boolean {
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
   if (!target) return false;
@@ -1649,13 +1662,13 @@ export function paneFramesPaste(paneId: string): boolean {
  * would be gating commands against a shell that never sees them. Assembled here, where
  * all three come from one map.
  *
- * `submit` is `writeToPane`, and `lib/steprunner.ts` appends the carriage return — see
- * that file's header, and `writeToPane` above.
+ * `submit` is `submitToPane`, and `lib/steprunner.ts` appends the carriage return — see
+ * that file's header, and `submitToPane` above.
  */
 export const stepPaneAccess: PaneAccess = {
   observe: paneObservability,
   bracketedPaste: paneFramesPaste,
-  submit: writeToPane,
+  submit: submitToPane,
   backendId: backendPaneId,
 };
 
@@ -4988,7 +5001,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         promptWait = null;
       }
       useWorkspace.getState().clearPendingCommand(paneId);
-      writeToPane(paneId, stored);
+      if (writeToPane(paneId, stored) === "notOneLine") {
+        useWorkspace.getState().pushNotice(t("app.notice.notOneLine"));
+      }
     }
 
     // A program in this pane asking to write the system clipboard, through OSC 52.
@@ -5460,24 +5475,28 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // the well's inside edge and not the inside of the padding: the bars span exactly
         // the width they did before this wrapper existed.
         //
-        // **The four sides are the design's well, plus the Block card's leading gutter.**
+        // **The four sides are the design's well, plus the Block card's accent bar.**
         // `Tervin.dc.html:214` insets the well's content by `14px 16px 18px`; 18 is on no
         // rung of the spacing scale and 16 is the one above it, so the foot is `--sp-7` and
         // that two-pixel approximation is the whole of what this padding does not match.
-        // The left is those 16 plus the card's 3px accent bar and `--block-card-gutter`, the
-        // column of received-at times the design draws down the leading edge of a Block's
-        // body — which is room taken out of the grid, permanently, on the owner's decision
-        // of 2026-09-19 with the column cost in front of them. That token's docblock in
-        // `base.css` carries the arithmetic and the price; R16 and its overturn carry the
-        // argument. It is static, so nothing ever reflows: the shell is told a column count
-        // once and it does not change under anybody reading.
+        // The left is those 16 plus the card's 3px accent bar, which is drawn in this
+        // padding rather than over the first character of every row.
+        //
+        // **There is no reserved column for received-at times.** One stood here from
+        // 2026-09-19, about 86px and eleven columns of every pane, on the owner's decision
+        // to follow the design's leading time column. The owner reversed it on 2026-11-14
+        // after seeing it: beside a bare prompt the column is empty and reads as a layout
+        // bug. The time is drawn at a row's trailing end where the row has room for it,
+        // which `terminal/blockcards.ts` decides, and costs the grid nothing.
+        // `the_grids_leading_inset_is_the_wells_sixteen_and_the_accent_bar_and_no_stamp_column`
+        // in `terminal/blockcards.test.ts` holds this line.
         style={{
           flex: 1,
           minHeight: 0,
           minWidth: 0,
           position: "relative",
           padding:
-            "var(--dc-5) var(--sp-7) var(--sp-7) calc(var(--sp-7) + 3px + var(--block-card-gutter))",
+            "var(--dc-5) var(--sp-7) var(--sp-7) calc(var(--sp-7) + 3px)",
         }}
       >
         {/*

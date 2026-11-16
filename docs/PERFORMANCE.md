@@ -182,8 +182,10 @@ the row `workspace_save` writes. A warm-up launch is discarded before each set. 
 Silicon, macOS 26.6.2, Darwin 25.6.0; dev profile, optimized with debuginfo, not `--release`.
 
 **Two things about the method are not what the row above did, and both change what the
-numbers mean.** The v3 shell opens every launch on Board, and no pane mounts until the
-Terminal surface is on screen, so the panes are asked for by clicking Terminal in the
+numbers mean.** The v3 shell opened every launch on Board when this was taken (a launch
+opens on the Terminal since 2026-11-14, and nothing below has been measured again since),
+and no pane mounts until the
+Terminal surface is on screen, so the panes were asked for by clicking Terminal in the
 surface rail and the pane rows are timed from a mark pushed immediately before that click
 rather than from the process starting. And `openDetached` landed between the two
 measurements: it opens each terminal outside the document, which the startup section credits

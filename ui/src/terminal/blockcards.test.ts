@@ -54,6 +54,8 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Terminal } from "@xterm/xterm";
 import type { IDecorationOptions } from "@xterm/xterm";
 import { installMeasuredCell } from "../app.harness";
@@ -480,17 +482,16 @@ describe("a diff's rows inside a Block", () => {
  * the stylesheet: the figure is when *this window* received the row, and a row nothing
  * observed arriving draws no figure at all.
  *
- * **The third claim changed sides on 2026-09-19 and these tests changed with it.** R16 drew
- * this column at the *trailing* end of the row and let a long line push it off; the owner
- * read what the alternative costs — about eleven of eighty-six columns, for every pane,
- * always — and bought the design's leading gutter out of the grid. So there is no room test
- * left to assert: a reserved gutter is always there, and the row's width decides nothing
- * about the figure. What it still decides is where the *band* starts, which is the trailing
- * job the stamp used to do in the same element and which had to stay behind — see
- * `bands_a_diff_row_to_the_grids_edge_and_leaves_an_ordinary_rows_selection_alone`.
+ * **The third claim has changed sides twice and these tests changed with it both times.**
+ * R16 drew this figure at the *trailing* end of the row and let a long line push it off.
+ * On 2026-09-19 the owner bought the design's leading gutter out of the grid, about eleven
+ * of eighty-six columns for every pane, and the room test went. On 2026-11-14 the owner
+ * reversed that after seeing it, because beside a bare prompt the reserved column is empty
+ * and reads as a layout bug. So the figure is at the trailing end again, the room test is
+ * back, and the grid's leading inset is asserted to hold no stamp column.
  */
 describe("when each of a Block's rows reached this window", () => {
-  /** The gutter box drawn on one row's tint, or null where that row draws none. */
+  /** The received-at figure drawn on one row's tint, or null where that row draws none. */
   function stamp(view: { element: HTMLElement | null }): HTMLElement | null {
     return view.element?.querySelector<HTMLElement>(".block-card-time") ?? null;
   }
@@ -559,14 +560,13 @@ describe("when each of a Block's rows reached this window", () => {
     term.dispose();
   });
 
-  it("stamps_a_row_whose_text_reaches_the_grids_last_column_because_the_gutter_is_reserved", async () => {
+  it("draws_no_figure_on_a_row_whose_text_leaves_no_room_and_still_records_its_arrival", async () => {
     const { term } = terminal();
     await write(term, `${PROMPT_START}$ ${PROMPT_END}pnpm test\r\n${OUTPUT_START}`);
     openCard(term, "block-1", term.registerMarker(-1)!, meta("pnpm test"));
-    // One row filling every column the grid has and one that stops well short of it. Under
-    // R16 the first of them lost its figure; since the owner bought the column out of the
-    // grid there is no contest to lose — the gutter is outside the grid and a row's own
-    // text can never reach it.
+    // One row filling every column the grid has and one that stops well short of it. The
+    // figure is drawn over the blank cells after a row's text, so the full row has nowhere
+    // to put one. Its arrival is still recorded: what is missing is the drawing.
     await write(term, `${"x".repeat(80)}${"short"}\r\n`);
     extendCard("block-1", 3);
     closeCard("block-1", "succeeded", 20, null);
@@ -575,26 +575,62 @@ describe("when each of a Block's rows reached this window", () => {
     const card = cardsOn(term).find((c) => c.blockId === "block-1")!;
     expect(card.times[1]).not.toBeNull();
     expect(card.times[2]).not.toBeNull();
-    expect(stamp(card.tints[1]!)?.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+    expect(stamp(card.tints[1]!), "a figure was drawn over a row with no blank cells").toBeNull();
     expect(stamp(card.tints[2]!)?.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
     term.dispose();
   });
 
-  it("fills_the_reserved_gutter_with_the_rows_own_ground_so_it_is_not_a_hole_in_the_card", async () => {
+  it("counts_a_wide_glyph_as_the_two_columns_it_takes_before_deciding_the_figure_fits", async () => {
     const { term } = terminal();
-    await write(term, `${PROMPT_START}$ ${PROMPT_END}pnpm test\r\n${OUTPUT_START}`);
-    openCard(term, "block-1", term.registerMarker(-1)!, meta("pnpm test"));
-    await write(term, "ok\r\nok\r\n");
-    extendCard("block-1", 3);
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}cat notes\r\n${OUTPUT_START}`);
+    openCard(term, "block-1", term.registerMarker(-1)!, meta("cat notes"));
+    // Thirty-six characters and seventy-two columns of an eighty-column grid. Counted as
+    // characters the row has forty-four columns free and takes a figure, drawn over the
+    // second half of the line; counted as columns it has eight, which is not room.
+    await write(term, `${"\u6f22".repeat(36)}\r\n`);
+    extendCard("block-1", 2);
     closeCard("block-1", "succeeded", 20, null);
     await frames();
 
     const card = cardsOn(term).find((c) => c.blockId === "block-1")!;
-    // The gutter is outside the grid, so no cell can colour it and the card's own fill has
-    // to be written here or the card has a stripe of bare well inside its border.
-    const tint = card.tints[1]!;
-    expect(stamp(tint)?.dataset.ground).toBe(tint.backgroundColor);
+    expect(card.times[1]).not.toBeNull();
+    expect(stamp(card.tints[1]!)).toBeNull();
     term.dispose();
+  });
+
+  it("the_grids_leading_inset_is_the_wells_sixteen_and_the_accent_bar_and_no_stamp_column", () => {
+    // The reserved gutter was about 86px of every pane's left edge, and beside a bare
+    // prompt it was an empty strip that read as a layout bug. Read off the source because
+    // jsdom lays nothing out: what can be held here is that the padding is two terms, that
+    // the token which was the third is gone, and that the card's edges and its bar start
+    // three pixels left of column zero, which is the bar's own width.
+    const read = (file: string): string => {
+      for (const root of ["ui/src", "src"]) {
+        const path = resolve(process.cwd(), root, file);
+        if (existsSync(path)) return readFileSync(path, "utf8");
+      }
+      throw new Error(`${file} was not found from ${process.cwd()}`);
+    };
+    const pane = read("components/TerminalPane.tsx");
+    const css = read("design/base.css");
+
+    expect(pane).toContain(
+      '"var(--dc-5) var(--sp-7) var(--sp-7) calc(var(--sp-7) + 3px)"',
+    );
+    for (const source of [pane, css, read("terminal/blockcards.ts")]) {
+      expect(source).not.toContain("--block-card-gutter");
+      expect(source).not.toContain("--block-card-stamp");
+    }
+    const rule = (selector: string): string => {
+      const found = new RegExp(`\\n${selector.replace(".", "\\.")} \\{([^}]*)\\}`).exec(css);
+      if (!found) throw new Error(`base.css has no rule for ${selector}`);
+      return found[1]!.replace(/\/\*[\s\S]*?\*\//g, "");
+    };
+    expect(rule(".block-card-accent")).toMatch(/\bleft: -3px;/);
+    expect(rule(".block-card-accent")).toMatch(/\bwidth: 3px;/);
+    // And the figure is anchored to the grid's last column, not to a column of its own.
+    expect(rule(".block-card-time")).toMatch(/\bright: 0;/);
+    expect(rule(".block-card-time")).not.toMatch(/(?:^|\s)left:/);
   });
 
   it("bands_a_diff_row_to_the_grids_edge_and_leaves_an_ordinary_rows_selection_alone", async () => {
@@ -614,13 +650,10 @@ describe("when each of a Block's rows reached this window", () => {
     const added = card.tints[3]!;
     const plain = card.tints[4]!;
     expect(added.backgroundColor).not.toBe(plain.backgroundColor);
-    // **The band is a second element and stayed at the trailing edge when the figure went
-    // to the leading one.** It carries the diff row's own ground past the last glyph, which
-    // is what xterm's DOM renderer will not do: it stops a row's cell colours at
-    // `getNoBgTrimmedLength()` and paints none of the columns after it, where WebGL's
-    // `RectangleRenderer` paints them all. Moving it with the stamp would have taken the
-    // fix away from the edge it exists for — which is the half of R16's overturn a reader
-    // of the design would not think to check.
+    // **The band is a second element beside the figure.** It carries the diff row's own
+    // ground past the last glyph, which is what xterm's DOM renderer will not do: it stops
+    // a row's cell colours at `getNoBgTrimmedLength()` and paints none of the columns after
+    // it, where WebGL's `RectangleRenderer` paints them all.
     expect(band(added)?.dataset.ground).toBe(added.backgroundColor);
     expect(band(added)?.style.left).toMatch(/%$/);
     // And the row that is not a diff draws no band at all, because the cells there are
@@ -643,10 +676,11 @@ describe("when each of a Block's rows reached this window", () => {
 
     // The row the cursor is on is written a character at a time, so how wide its text is is
     // a frame out of date and a band placed from it would sit over the glyph the next frame
-    // writes. The figure beside it is unaffected: the gutter is outside the grid.
+    // writes. The figure waits for the same reason: it is placed after the row's text, and
+    // on this row nobody knows yet where that ends.
     const growing = cardsOn(term).find((c) => c.blockId === "block-1")!;
     expect(band(growing.tints[2]!)).toBeNull();
-    expect(stamp(growing.tints[2]!)?.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+    expect(stamp(growing.tints[2]!)).toBeNull();
 
     await write(term, "e\r\ndone\r\n");
     extendCard("block-1", 4);
@@ -655,6 +689,7 @@ describe("when each of a Block's rows reached this window", () => {
 
     const settled = cardsOn(term).find((c) => c.blockId === "block-1")!;
     expect(band(settled.tints[2]!)?.dataset.ground).toBe(settled.tints[2]!.backgroundColor);
+    expect(stamp(settled.tints[2]!)?.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
     term.dispose();
   });
 });
@@ -1032,12 +1067,8 @@ describe("a Block longer than the pane's scrollback", () => {
     // And no figure is drawn for them: a plausible number on a row nobody timed is the one
     // outcome the overturn ruled out by name.
     //
-    // The *box* is still there, and that is the gutter's second job rather than a softening
-    // of this claim. Since the column moved to the leading edge it is outside the grid, so
-    // no cell can colour those pixels and the box is what carries the card's own fill
-    // across them; taking it away would leave a stripe of bare well inside the card's
-    // border on exactly the rows a supervisor replayed. What must be absent is the claim,
-    // which is the text and the sentence that names it.
+    // No element at all now that the figure has no ground to carry: what must be absent
+    // is the claim, which is the text and the sentence that names it.
     card.times.forEach((at, row) => {
       if (at !== null) return;
       const drawn = card.tints[row]!.element?.querySelector<HTMLElement>(".block-card-time");

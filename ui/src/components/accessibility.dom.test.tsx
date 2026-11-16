@@ -829,9 +829,10 @@ const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
     // reaches React's own listener at the root, rather than by reaching into the
     // strip's local state, which nothing outside it can do.
     //
-    // Scoped to the surface area, because there are two tab rows in the v3 shell and the
-    // one in the command bar is first in document order: a bare `[role="tab"]` found the
-    // surface switcher and opened nothing.
+    // Scoped to the surface area, which is where the pane tabs are. The command bar held
+    // a tab row of its own until 2026-11-14 and it was first in document order, so a bare
+    // `[role="tab"]` found the surface switcher and opened nothing; the scope is kept
+    // because it is still the claim.
     () => {
       const tab = document.querySelector<HTMLElement>(
         '[data-testid="pane-tab-strip"] [role="tab"]',

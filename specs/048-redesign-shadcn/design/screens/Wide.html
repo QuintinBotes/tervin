@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tervin: Wide window, 1600 px</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}
+.tv{--radius:10px;--background:#0d111c;--sidebar:#0a0e17;--card:#121827;--accent:#1a2236;--muted:#1a2236;--border:#242d44;--foreground:#e6ecfa;--muted-foreground:#94a1bd;--primary:#45b8ff;--primary-foreground:#03131f;--ring:#45b8ff;--attention:#ff5fc4;--attention-foreground:#1f0716;--attention-text:#ff7fd0;--success:#4ade80;--destructive:#f87171;--add:rgba(74,222,128,.12);--del:rgba(248,113,113,.12);--terminal:#05070c;--terminal-foreground:#dbe4f5;--terminal-muted:#8a97b3;--terminal-border:#182033;--terminal-card:#090d16;--scrim:rgba(2,4,10,.6);--live-border:rgba(69,184,255,.55);--live-glow:0 0 0 1px rgba(69,184,255,.12),0 0 18px rgba(69,184,255,.22);--live-filter:drop-shadow(0 0 4px rgba(69,184,255,.9));position:relative;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:1.45;color:var(--foreground);background:var(--background)}
+.tv.light{--background:#ffffff;--sidebar:#f3f6fc;--card:#ffffff;--accent:#e6ecf7;--muted:#e6ecf7;--border:#d5ddec;--foreground:#0c1424;--muted-foreground:#4a5670;--primary:#0f62e6;--primary-foreground:#ffffff;--ring:#0f62e6;--attention-text:#a8126f;--success:#15803d;--destructive:#b91c1c;--add:#dcfce7;--del:#fee2e2;--terminal:#f8fafd;--terminal-foreground:#1a2233;--terminal-muted:#56627a;--terminal-border:#dde4f0;--terminal-card:#ffffff;--scrim:rgba(12,20,36,.35);--live-border:#0f62e6;--live-glow:none;--live-filter:none}
+.tv *{box-sizing:border-box}
+.tv input::placeholder{color:var(--muted-foreground);opacity:1}
+.mono{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace}
+.lbl{font-size:12px;color:var(--muted-foreground)}
+.ok{color:var(--success)}
+.bad{color:var(--destructive)}
+.attx{color:var(--attention-text)}
+.neo{color:var(--primary)}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.ic.s14{width:14px;height:14px}
+.spin{color:var(--primary);filter:var(--live-filter);animation:tvspin 1.2s linear infinite}
+@keyframes tvspin{to{transform:rotate(360deg)} }
+@media (prefers-reduced-motion:reduce){.spin{animation:none} }
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 16px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--foreground);font:500 14px Inter,system-ui,sans-serif;white-space:nowrap;cursor:pointer;text-decoration:none}
+.btn.mono{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-weight:400;font-size:13px}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:var(--primary-foreground)}
+.btn.sm{height:32px;padding:0 12px;gap:6px;font-size:13px}
+.btn.ghost{border-color:transparent;color:var(--muted-foreground)}
+.kbd{display:inline-flex;align-items:center;justify-content:center;height:20px;min-width:20px;padding:0 4px;border-radius:4px;background:var(--muted);color:var(--muted-foreground);font:500 12px Inter,system-ui,sans-serif}
+.btn.pri .kbd{background:rgba(0,0,0,.14);color:inherit}
+.nav{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--muted-foreground);font:500 14px Inter,system-ui,sans-serif;text-align:left;text-decoration:none;cursor:pointer}
+.nav.on{background:var(--accent);color:var(--foreground)}
+.nav.on .ic:not(.attx){color:var(--primary)}
+.tab{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground);font:500 13px Inter,system-ui,sans-serif;cursor:pointer}
+.tab.on{background:var(--accent);color:var(--foreground)}
+.badge{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;border:1px solid var(--border);font:500 12px Inter,system-ui,sans-serif;color:var(--muted-foreground);white-space:nowrap}
+.badge.att{background:var(--attention);border-color:var(--attention);color:var(--attention-foreground);font-weight:600}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px}
+.term{background:var(--terminal);color:var(--terminal-foreground);font:13px/1.55 'JetBrains Mono',ui-monospace,Menlo,monospace}
+.term .dim{color:var(--terminal-muted)}
+.term .lbl{color:var(--terminal-muted)}
+.term input::placeholder{color:var(--terminal-muted)}
+.tc{flex:none;border:1px solid var(--terminal-border);border-radius:8px;background:var(--terminal-card)}
+.tc.live{border-color:var(--live-border);box-shadow:var(--live-glow)}
+.tch{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:6px 12px;border-bottom:1px solid var(--terminal-border)}
+.tco{padding:8px 12px}
+.tco div{white-space:pre-wrap;overflow-wrap:anywhere}
+.tlink{padding:0;border:0;background:transparent;color:var(--terminal-muted);font:12px Inter,system-ui,sans-serif;text-decoration:underline;cursor:pointer}
+.pbtn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--terminal-muted);cursor:pointer}
+.pg{padding:8px 8px 4px;font-size:12px;font-weight:500;color:var(--muted-foreground)}
+.sh{margin:28px 0 10px;font-size:15px;font-weight:600}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--border)}
+.segs{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:var(--muted)}
+.seg{height:28px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--muted-foreground);font:500 13px Inter,system-ui,sans-serif;cursor:pointer}
+.seg.on{background:var(--background);color:var(--foreground);box-shadow:0 0 0 1px var(--border)}
+.sw{position:relative;flex:none;width:32px;height:18px;padding:0;border:0;border-radius:999px;background:var(--border);cursor:pointer}
+.sw::after{content:"";position:absolute;top:1px;left:1px;width:16px;height:16px;border-radius:50%;background:var(--muted-foreground)}
+.sw.on{background:var(--primary)}
+.sw.on::after{left:15px;background:var(--primary-foreground)}
+.dl{display:grid;grid-template-columns:44px 44px 22px minmax(0,1fr);padding-right:12px;font:13px/1.6 'JetBrains Mono',ui-monospace,Menlo,monospace;white-space:pre}
+.dl .n{padding-right:10px;text-align:right;color:var(--muted-foreground)}
+.dl.add{background:var(--add)}
+.dl.del{background:var(--del)}
+</style>
+</head>
+<body>
+<div class="tv dark" style="height:100vh;min-height:560px;display:flex;overflow:hidden">
+<nav aria-label="Places" style="width:256px;flex:none;display:flex;flex-direction:column;gap:12px;padding:0 8px 8px;background:var(--sidebar);border-right:1px solid var(--border)"><div style="height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 6px"><span aria-hidden="true" style="display:flex;gap:8px"><span style="width:12px;height:12px;border-radius:50%;border:1px solid var(--border)"></span><span style="width:12px;height:12px;border-radius:50%;border:1px solid var(--border)"></span><span style="width:12px;height:12px;border-radius:50%;border:1px solid var(--border)"></span></span><span style="flex:1"></span><img src="../tervin-logo.svg" alt="" style="width:20px;height:20px"><span style="font-weight:600">Tervin</span></div><div style="flex:none;display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;color:var(--muted-foreground)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg><span>Nothing is waiting on you</span></div><div style="display:flex;flex-direction:column;gap:2px"><a class="nav on" href="Main.html" aria-current="page"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l6-5-6-5"></path><path d="M12 19h8"></path></svg><span style="flex:1">Terminal</span></a><a class="nav" href="Board.html"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="18" rx="1.5"></rect><rect x="14" y="3" width="7" height="11" rx="1.5"></rect></svg><span style="flex:1">Board</span></a><a class="nav" href="Agents.html"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="2"></rect><path d="M12 8V4"></path><path d="M9 13v2"></path><path d="M15 13v2"></path></svg><span style="flex:1">Agents</span></a><a class="nav" href="Review.html"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8"></path><path d="M8 8h8"></path><path d="M8 18h8"></path></svg><span style="flex:1">Review</span><span class="lbl" aria-label="2 change sets to review">2</span></a></div><div style="flex:1"></div><button style="flex:none;display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--foreground);font:14px Inter,system-ui,sans-serif;text-align:left;cursor:pointer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3z"></path><path d="M12 10v4"></path><path d="M12 17v.5"></path></svg><span style="display:flex;flex-direction:column"><span style="font-weight:600">1 problem</span><span class="lbl">MCP server "github" is disconnected</span></span></button><div style="display:flex;flex-direction:column;gap:2px"><a class="nav" href="Palette.html"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg><span style="flex:1">Search</span><span class="kbd">⌘K</span></a><button class="nav" aria-haspopup="menu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle></svg><span style="flex:1">More</span></button></div></nav><main style="flex:1;min-width:0;display:flex;flex-direction:column"><div role="tablist" aria-label="Terminal tabs" style="height:40px;flex:none;display:flex;align-items:center;gap:2px;padding:0 8px;border-bottom:1px solid var(--border)"><button role="tab" aria-selected="true" class="tab on">shop-api, shop-web</button><button role="tab" aria-selected="false" class="tab">docs</button><button class="tab" aria-label="New tab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button></div><div style="flex:1;min-height:0;display:flex;gap:1px;background:var(--border)"><section class="term" aria-label="Terminal pane, shop-api" style="flex:1;min-height:0;min-width:0;display:flex;flex-direction:column">
+<header style="height:34px;flex:none;display:flex;align-items:center;gap:14px;padding:0 6px 0 12px;border-bottom:1px solid var(--terminal-border);font-size:12px;box-shadow:inset 0 2px 0 var(--primary)">
+<span style="font-weight:500">~/code/shop-api</span>
+<span class="dim" style="display:inline-flex;align-items:center;gap:5px"><svg class="ic s14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2"></circle><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="8" r="2"></circle><path d="M6 7v10"></path><path d="M18 10v1a4 4 0 0 1-4 4H6"></path></svg>fix/checkout-retry</span>
+<span style="flex:1"></span>
+<span style="display:inline-flex;align-items:center;gap:6px"><svg class="ic s14 spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>claude-1 · Running</span>
+<button class="pbtn" aria-label="Split pane"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M12 4v16"></path></svg></button>
+</header>
+<div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;padding:12px">
+<article class="tc">
+<div class="tch"><span class="dim">$</span><span style="flex:1">git status --short</span><span class="dim" style="font-size:12px"><span class="ok">✓ exit 0</span> · 0.1 s</span></div>
+<div class="tco"><div> M src/checkout/retry.ts</div><div> M tests/checkout.test.ts</div></div>
+</article>
+<article class="tc">
+<div class="tch"><span class="dim">$</span><span style="flex:1">npm test</span><span class="dim" style="font-size:12px"><span class="bad">✕ exit 1</span> · 8.4 s</span></div>
+<div class="tco"><div class="bad">FAIL tests/checkout.test.ts</div><div>  ✕ retries a declined card once (5012 ms)</div><div class="dim">    Timeout: exceeded 5000 ms waiting for payment mock</div><div>Tests: 23 passed, 1 failed, 24 total</div><div><button class="tlink">Show 41 more lines</button></div></div>
+</article>
+<article class="tc live">
+<div class="tch"><span class="dim">$</span><span style="flex:1">claude "fix the flaky checkout test"</span><span style="font-size:12px;display:inline-flex;align-items:center;gap:6px"><svg class="ic s14 spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>claude-1 · Running · 3 min</span></div>
+<div class="tco" style="display:flex;flex-direction:column;gap:2px"><div><span class="ok">✓</span> Read tests/checkout.test.ts</div><div><span class="ok">✓</span> Read src/checkout/retry.ts</div><div><span class="ok">✓</span> Edited src/checkout/retry.ts <span class="dim">+12 −4</span></div><div class="dim">The mock resolves after the retry timer fires. Advancing the timer before the assertion.</div>
+<article class="tc" style="margin-top:8px;background:var(--terminal)">
+<div class="tch"><span class="dim">$</span><span style="flex:1">npm test -- checkout</span><span class="dim" style="font-size:12px">allowed by your rule npm test*</span><span style="font-size:12px;display:inline-flex;align-items:center;gap:6px"><svg class="ic s14 spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>Running · 6 s</span></div>
+<div class="tco"><div class="dim">RUNS tests/checkout.test.ts</div></div>
+</article>
+</div>
+</article>
+<div style="flex:none;display:flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid var(--terminal-border);border-radius:6px"><span class="neo">❯</span><input aria-label="Message claude-1" placeholder="Message claude-1" style="flex:1;min-width:0;border:0;outline:none;background:transparent;color:inherit;font:inherit"><span class="kbd">esc</span><span class="dim" style="font-size:12px">to interrupt</span></div>
+</div>
+</section><section class="term" aria-label="Terminal pane, shop-web" style="flex:1;min-height:0;min-width:0;display:flex;flex-direction:column">
+<header style="height:34px;flex:none;display:flex;align-items:center;gap:14px;padding:0 6px 0 12px;border-bottom:1px solid var(--terminal-border);font-size:12px">
+<span class="dim" style="font-weight:500">~/code/shop-web</span>
+<span class="dim" style="display:inline-flex;align-items:center;gap:5px"><svg class="ic s14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2"></circle><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="8" r="2"></circle><path d="M6 7v10"></path><path d="M18 10v1a4 4 0 0 1-4 4H6"></path></svg>main</span>
+<span style="flex:1"></span>
+<button class="pbtn" aria-label="Split pane"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M12 4v16"></path></svg></button>
+<button class="pbtn" aria-label="Close pane"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6L6 18"></path></svg></button>
+</header>
+<div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;padding:12px">
+<article class="tc">
+<div class="tch"><span class="dim">$</span><span style="flex:1">git log --oneline -3</span><span class="dim" style="font-size:12px"><span class="ok">✓ exit 0</span> · 0.1 s</span></div>
+<div class="tco"><div><span class="dim">a41c9e2</span> Fix tax rounding on gift cards</div><div><span class="dim">7be0d13</span> Add CartSummary snapshot test</div><div><span class="dim">19f4a77</span> Bump vite to 5.4</div></div>
+</article>
+<article class="tc live">
+<div class="tch"><span class="dim">$</span><span style="flex:1">npm run dev</span><span style="font-size:12px;display:inline-flex;align-items:center;gap:6px"><svg class="ic s14 spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>Running · 12 min</span></div>
+<div class="tco"><div>VITE v5.4.2  ready in 412 ms</div><div>  ➜  Local:   http://localhost:5173/</div><div class="dim">14:28:07 [vite] hmr update /src/cart/CartSummary.tsx</div><div class="dim">14:31:52 [vite] hmr update /src/cart/CartSummary.tsx</div></div>
+</article>
+</div>
+</section></div></main><aside aria-label="Agents, pinned beside the terminal" style="width:340px;flex:none;border-left:1px solid var(--border);display:flex;flex-direction:column">
+<header style="height:40px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 14px;border-bottom:1px solid var(--border)"><h2 style="margin:0;font-size:14px;font-weight:600;flex:1">Agents</h2><span class="lbl">Pinned</span><button class="tab" aria-label="Unpin Agents panel"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"></path><path d="M18 6L6 18"></path></svg></button></header>
+<div style="flex:1;min-height:0;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:6px">
+<article class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:3px"><div style="display:flex;align-items:center;gap:6px"><svg class="ic s14 spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg><span style="flex:1">Running</span><span style="font-weight:600">claude-1</span></div><span class="lbl">Fix flaky checkout test</span><span class="mono lbl">npm test -- checkout</span></article>
+<article class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:3px"><div style="display:flex;align-items:center;gap:6px"><svg class="ic s14 spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg><span style="flex:1">Running</span><span style="font-weight:600">claude-2</span></div><span class="lbl">Cart summary shows wrong tax on gift cards</span><span class="mono lbl">Editing src/cart/CartSummary.tsx</span></article>
+<article class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:3px"><div style="display:flex;align-items:center;gap:6px"><svg class="ic s14 spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg><span style="flex:1">Running</span><span style="font-weight:600">codex-1</span></div><span class="lbl">Migrate orders.status to enum</span><span class="mono lbl">Reading db/migrations</span></article>
+<article class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:3px"><div style="display:flex;align-items:center;gap:6px"><svg class="ic s14" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg><span style="flex:1">Observed</span><span style="font-weight:600">aider</span></div><span class="lbl">Started outside Tervin. Cannot be paused from here.</span><span class="mono lbl">git commit -m "docs: tidy install steps"</span></article>
+<article class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;align-items:center;gap:6px"><svg class="ic s14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg><span style="flex:1">Finished 14:05</span><span style="font-weight:600">claude-3</span></div><span class="lbl">9 files changed · 23 passed, 1 failed</span><a class="btn sm" href="Review.html" style="align-self:flex-start">Review changes</a></article>
+</div>
+</aside>
+</div>
+</body>
+</html>

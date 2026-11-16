@@ -1329,6 +1329,27 @@ fn plans_dir(config: &LaunchConfig) -> Option<String> {
     Some(base.join("plans").to_string_lossy().into_owned())
 }
 
+/// Whether `path`, read as text, names a file under `dir`.
+///
+/// The rule a plan file is recognised by, and exported so the host that later reads or
+/// saves the recorded path asks this question rather than a copy of it: two spellings
+/// of the rule would come to disagree about which directory a plan belongs to. The
+/// separator after the prefix is required — without it `~/.claude/plans.md` and
+/// `~/.claude/plansomething/` would both be under `~/.claude/plans`. A `..` anywhere
+/// after the prefix is refused, because past one the prefix says nothing about where
+/// the file is.
+///
+/// Text and nothing else: a link below `dir` can still lead out of it, so a caller
+/// about to touch the file resolves it and checks again.
+pub fn names_a_file_under(dir: &str, path: &str) -> bool {
+    let dir = dir.trim_end_matches('/');
+    !dir.is_empty()
+        && path
+            .strip_prefix(dir)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|rest| !rest.is_empty() && rest.split('/').all(|part| part != ".."))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

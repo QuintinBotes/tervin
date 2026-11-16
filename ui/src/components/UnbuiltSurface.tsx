@@ -1,7 +1,7 @@
 /**
  * What a surface in the switcher says while it has not been written yet.
  *
- * The v3 shell draws twelve surfaces and two of them are built by later phases. There
+ * The v3 shell draws twelve surfaces and one of them is built by a later phase. There
  * were two other ways to spend the interval and both are worse. Leaving them out of the
  * switcher re-creates the defect CLAUDE.md records, a surface bound to a chord and named
  * nowhere, which is the one a search cannot find; and drawing a switcher item that goes
@@ -44,15 +44,15 @@ interface Unbuilt {
 }
 
 /**
- * The three, in `SURFACES` order.
+ * The one, in `SURFACES` order.
  *
  * Specs is deliberately not among them: `surfaces/specs/SpecsSurface.tsx` draws the plan
  * review, so it has content rather than an absence. Board was the fourth and left with
  * phase 3's task 8, which is what an entry leaving looks like: the row goes in the same
- * commit as the surface arrives, or the absence is painted over what was built.
+ * commit as the surface arrives, or the absence is painted over what was built. Overview
+ * left the same way, when it was drawn from the reads the window already had.
  */
 export const UNBUILT: Unbuilt[] = [
-  { surface: "overview", phase: "phase 5" },
   { surface: "insights", phase: "phase 5" },
 ];
 

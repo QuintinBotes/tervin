@@ -242,6 +242,7 @@ fn open_pane(state: &Arc<AppState>, pane_id: &PaneId, script: &str) -> Output {
             title: None,
             exited: false,
             supervisor_lost: None,
+            window: "main".to_string(),
         },
     );
 

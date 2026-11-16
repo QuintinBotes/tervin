@@ -20,13 +20,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Shell } from "./Shell";
 import { TopBar } from "./TopBar";
 import * as api from "../lib/api";
-import { SURFACES, TAB_SURFACES, runAction } from "../App";
+import { SURFACES, runAction } from "../App";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { keymapFor } from "../lib/keymap";
 import { installBrowserGaps } from "../app.harness";
@@ -64,6 +64,8 @@ beforeEach(() => {
   useWorkspace.setState({
     surface: "terminal",
     railExpanded: false,
+    railMoreOpen: false,
+    unseenLogErrors: 0,
     appearance: DEFAULT_APPEARANCE,
     notices: [],
     dismissedNotices: [],
@@ -246,47 +248,105 @@ describe("the rail's chevron", () => {
   });
 });
 
-describe("the two renderings of one list", () => {
-  it("draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row", () => {
-    mountShell();
-
+describe("the one rendering of one list", () => {
+  /** The rail's surface buttons by accessible name, More's own control left out. */
+  function railLabels(): (string | null)[] {
     const rail = screen.getByRole("navigation", { name: "Surfaces" });
     // The item list rather than the whole nav: the chevron at the foot is a control of the
     // rail rather than a surface on it, and it carries a label of its own.
-    expect(
-      [...rail.querySelectorAll(".glow-rail-items button")].map((b) =>
-        b.getAttribute("aria-label"),
-      ),
-    ).toEqual(SURFACES.map((surface) => surface.label));
+    return [...rail.querySelectorAll(".glow-rail-items button:not(.glow-rail-more)")].map((b) =>
+      b.getAttribute("aria-label"),
+    );
+  }
+  const PRIMARY = SURFACES.filter((surface) => surface.primary);
+  const FOLDED = SURFACES.filter((surface) => !surface.primary);
 
-    const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(TAB_SURFACES.map((s) => s.label));
-    // Five, and the number is derived rather than written: a sixth `tab: true` moves both
-    // sides of this at once.
-    expect(tabs).toHaveLength(5);
-  });
-
-  it("marks_the_surface_you_are_on_exactly_once_in_each_rendering", () => {
+  it("draws_the_six_primary_surfaces_and_folds_the_other_six_under_more", () => {
     mountShell();
 
-    for (const surface of SURFACES) {
-      act(() => useWorkspace.getState().setSurface(surface.id));
+    // The six are named rather than derived, once, here: this is the owner's choice of
+    // what a working session moves between, and a flag flipped by accident should fail
+    // somewhere that says which surfaces were meant.
+    expect(PRIMARY.map((surface) => surface.id)).toEqual([
+      "terminal", "board", "agents", "specs", "review", "settings",
+    ]);
+    // On the Terminal with More closed, which is a fresh launch.
+    expect(railLabels()).toEqual(PRIMARY.map((surface) => surface.label));
 
-      const current = screen
-        .getByRole("navigation", { name: "Surfaces" })
-        .querySelectorAll("[aria-current]");
-      expect(current, `the rail marks ${surface.id} once`).toHaveLength(1);
-      expect(current[0]!.getAttribute("aria-label")).toBe(surface.label);
+    act(() => fireEvent.click(screen.getByRole("button", { name: "More surfaces" })));
+    // Nothing is removed: open, the rail holds all twelve, the folded six after the rest.
+    expect(railLabels()).toEqual([...PRIMARY, ...FOLDED].map((surface) => surface.label));
+    expect(railLabels()).toHaveLength(SURFACES.length);
+  });
 
-      // The tab row draws five of the twelve, so it marks the current surface when it has
-      // it and marks nothing at all when it does not. Never two: a strip that left the
-      // last tabbed surface selected while you were on Ledger would be a second answer to
-      // "where am I" and the wrong one.
-      const selected = screen.getAllByRole("tab").filter((t) => t.getAttribute("aria-selected") === "true");
-      expect(selected.map((t) => t.textContent), `the tab row marks ${surface.id}`).toEqual(
-        surface.tab ? [surface.label] : [],
-      );
+  it("draws_no_second_navigation_in_the_top_bar", () => {
+    mountShell();
+    // The tab row repeated five of the rail's surfaces a few hundred pixels from it. A
+    // `tab` anywhere in the frame would be that row back.
+    expect(within(screen.getByRole("banner")).queryAllByRole("tab")).toEqual([]);
+    expect(within(screen.getByRole("banner")).queryByRole("tablist")).toBeNull();
+  });
+
+  it("marks_the_surface_you_are_on_exactly_once_whether_more_is_open_or_closed", () => {
+    mountShell();
+
+    // One name and a loop rather than `it.each`, because the documents cite this test by
+    // name and a generated suffix is a name nothing in the source spells.
+    for (const railMoreOpen of [false, true]) {
+      act(() => useWorkspace.setState({ railMoreOpen }));
+
+      for (const surface of SURFACES) {
+        act(() => useWorkspace.getState().setSurface(surface.id));
+
+        // A folded surface with More closed is the case that could mark nothing: the item
+        // that would carry the mark is one the rail was not drawing.
+        const current = screen
+          .getByRole("navigation", { name: "Surfaces" })
+          .querySelectorAll("[aria-current]");
+        const where = `${surface.id} with More ${railMoreOpen ? "open" : "closed"}`;
+        expect(current, `the rail marks ${where} once`).toHaveLength(1);
+        expect(current[0]!.getAttribute("aria-label"), where).toBe(surface.label);
+      }
     }
+  });
+
+  it("remembers_whether_more_is_open_by_writing_the_rail_more_open_setting", async () => {
+    const wrote = vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
+    mountShell();
+
+    const more = screen.getByRole("button", { name: "More surfaces" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => {
+      fireEvent.click(more);
+    });
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(wrote).toHaveBeenCalledWith("railMoreOpen", "true");
+
+    await act(async () => {
+      fireEvent.click(more);
+    });
+    expect(useWorkspace.getState().railMoreOpen).toBe(false);
+    expect(wrote).toHaveBeenCalledWith("railMoreOpen", "false");
+  });
+
+  it("says_on_more_what_a_folded_surface_is_waiting_with_while_it_is_closed", () => {
+    // Debug is folded and carries a badge for errors nobody has looked at. Folding it
+    // must not be a way to stop hearing about them.
+    act(() => useWorkspace.setState({ unseenLogErrors: 2, railExpanded: true }));
+    mountShell();
+
+    const rail = screen.getByRole("navigation", { name: "Surfaces" });
+    const more = rail.querySelector(".glow-rail-more")!;
+    expect(more.getAttribute("aria-label")).toBe(
+      "More surfaces, Debug, 2 errors logged since you last opened Debug",
+    );
+    expect(more.querySelector(".glow-rail-badge")!.textContent).toBe("2");
+
+    act(() => fireEvent.click(more));
+    // Open, Debug says it itself and More says nothing, so the two are never both drawn.
+    expect(more.getAttribute("aria-label")).toBe("More surfaces");
+    expect(more.querySelector(".glow-rail-badge")).toBeNull();
+    expect(rail.querySelector('[aria-label^="Debug, 2 "] .glow-rail-badge')!.textContent).toBe("2");
   });
 
   it("moves_the_mark_when_the_chord_for_a_surface_is_dispatched", () => {
@@ -346,3 +406,57 @@ describe("what the shell mounts once", () => {
     expect(area.compareDocumentPosition(hints) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+describe("quiet chrome, in the top bar", () => {
+  const supervisor = (lost: string | null) =>
+    ({ supervisor: { kind: "daemon", socket: "/tmp/tervin.sock", reason: "", lost } }) as unknown as api.ShellEnvironment;
+  const quiet = (quietChrome: boolean) =>
+    act(() => useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, quietChrome } }));
+
+  it("is_on_for_a_workspace_that_has_never_been_asked", () => {
+    expect(DEFAULT_APPEARANCE.quietChrome).toBe(true);
+  });
+
+  it("hides_a_daemon_dot_that_reports_nothing_wrong_and_draws_it_again_when_switched_off", () => {
+    act(() => useWorkspace.setState({ environment: supervisor(null) }));
+    mountShell();
+    expect(screen.queryByTestId("health-dot")).toBeNull();
+
+    quiet(false);
+    expect(screen.getByTestId("health-dot").getAttribute("aria-label")).toBe("Daemon connected");
+  });
+
+  it("never_hides_a_lost_daemon", () => {
+    // The lost-supervisor invariant one level up: a preference about how busy the bar
+    // looks may not be the reason nobody was told the window cannot reach its panes.
+    act(() => useWorkspace.setState({ environment: supervisor("the socket closed") }));
+    mountShell();
+    expect(screen.getByTestId("health-dot").getAttribute("aria-label")).toBe(
+      "Daemon lost: the socket closed",
+    );
+  });
+
+  it("keeps_both_live_regions_the_bell_and_the_palette_pill_while_quiet", () => {
+    render(
+      <Shell keymap={keymapFor({}, [])} waitingCount={2}>
+        <p>whatever is up</p>
+      </Shell>,
+    );
+    // The two sentences a screen reader is told and no sighted user needs, and the one
+    // that says an agent is waiting has to be there with its text.
+    expect(screen.getByTestId("waiting-announcement").getAttribute("aria-live")).toBe("polite");
+    expect(screen.getByTestId("waiting-announcement").textContent).not.toBe("");
+    expect(screen.getByTestId("finished-announcement").getAttribute("aria-live")).toBe("polite");
+    expect(screen.getByTestId("bell")).toBeTruthy();
+    expect(screen.getByTestId("search-field")).toBeTruthy();
+  });
+});
+
+describe("where a launch lands", () => {
+  it("opens_on_the_terminal_rather_than_the_board", () => {
+    // The store's own initial state, which is what every launch starts from: no surface
+    // is persisted, so this is the surface of a restored window as well as a first one.
+    expect(useWorkspace.getInitialState().surface).toBe("terminal");
+  });
+});
+

@@ -61,16 +61,17 @@ Anything that speaks ACP or the OpenAI dialect can be added from Settings. The t
 
 ## Twelve surfaces
 
-Terminal ⌘1, Board ⌘2, Agents ⌘3, Specs ⌘4 and Settings ⌘5 are the five marked `tab: true`, which is what the tab row in the top bar draws. Overview ⌘6, Runs ⌘7, Insights ⌘8, Review ⌘9 and Ledger ⌘0 are the rest of the digits; History ⇧⌘8 and Debug ⇧⌘9 are the two you go to deliberately. The rail down the left side draws all twelve, at 64px or 220px on its own chevron.
+Terminal ⌘1, Board ⌘2, Agents ⌘3, Specs ⌘4 and Settings ⌘5 are the first five digits. Overview ⌘6, Runs ⌘7, Insights ⌘8, Review ⌘9 and Ledger ⌘0 are the rest of the digits; History ⇧⌘8 and Debug ⇧⌘9 are the two you go to deliberately. The rail down the left side is the one navigation, at 64px or 220px on its own chevron: it draws Terminal, Board, Agents, Specs, Review and Settings, and folds the other six under a More control that opens in place. Nothing is removed by the fold, since the palette and every chord reach all twelve, and a launch opens on the Terminal.
 
 - **Agents** is where something is waiting on you. Its badge counts decisions, not running agents.
 - **Ledger** is every command and every refusal in order, each row sealed against the one before it. Tamper-evident, not signed.
 - **Runs** lists the ledger and opens a trace: the Run, its named Block if present, and a bounded read of its Thread's events. It loads when opened, and one trace can be copied as Markdown.
 - **Settings** is a surface rather than a dialog over one: a place with a five-page sub-nav, not an interruption.
-- **Board** is the home surface: every launch opens on it. Three columns over the Task transition table, a stats strip, and a list at its foot of what the design draws there that this tree does not, including the drag, so a card stays in the column its status puts it in.
-- **Overview and Insights are the two surfaces not built in this tree yet; ten are built.** Each is on the rail, reachable by its chord, and says on its own face that it is not written and which phase of the v3 build writes it. Nothing on them claims a capability.
+- **Board** is the work in flight. Three columns over the Task transition table, a stats strip, and a list at its foot of what the design draws there that this tree does not, including the drag, so a card stays in the column its status puts it in.
+- **Overview** is the fleet at a glance, drawn from what the window already reads: this window's Threads waiting on you and running, the open gates, Tasks per board column, the newest runs, the repository and the path index. It loads when opened, and it names on its own face what it does not draw yet, Recent verdicts.
+- **Insights is the one surface not built in this tree yet; eleven are built.** It is on the rail, reachable by its chord, and says on its own face that it is not written and which phase of the v3 build writes it. Nothing on it claims a capability.
 
-The rail, the tab row, the command palette and the layout modes read one list, so a surface cannot be in the navigation and missing from a search.
+The rail, the command palette and the layout modes read one list, so a surface cannot be in the navigation and missing from a search.
 
 ## Keys
 

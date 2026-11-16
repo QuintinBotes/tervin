@@ -1542,35 +1542,6 @@ function kbdBox(keys: string): number {
 }
 
 /**
- * The tab row's drawn width: five labels, their insets, and the strip's own gaps.
- *
- * The five are read out of `SURFACES` through the `tab` flag rather than written here, for
- * the reason the whole list is read rather than copied: a sixth tabbed surface has to move
- * this number, and a literal five here would be the copy that does not.
- */
-function tabRowWidth(): number {
-  const box = glowBoxOf(".glow-tab");
-  const size = rung("--text-body");
-  const labels = tabbedSurfaceLabels();
-  const gap = Number(/gap:\s*(\d+)px/.exec(glowRule(".glow-tabs"))![1]);
-  return (
-    labels.reduce((total, label) => total + box + width(SANS, label, size), 0) +
-    gap * (labels.length - 1)
-  );
-}
-
-/** The labels of the surfaces carrying `tab: true`, from the one list. */
-function tabbedSurfaceLabels(): string[] {
-  const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
-  if (!block) throw new Error("App.tsx declares no SURFACES list");
-  const rows = [...block[0].matchAll(/label: "([^"]+)", tab: (true|false)/g)];
-  expect(rows.length, "the surface list is unreadable").toBe(12);
-  const tabbed = rows.filter(([, , flag]) => flag === "true").map(([, label]) => label!);
-  expect(tabbed.length, "the tab row is no longer five of the twelve").toBe(5);
-  return tabbed;
-}
-
-/**
  * The top bar with the right cluster at its label floors, its last resort.
  *
  * **The bar this measures has changed shape three times and the measurement is what allowed
@@ -1585,7 +1556,6 @@ function tabbedSurfaceLabels(): string[] {
  * way first, down to its own min-content, which is the width at which it still says its
  * name and shows its chord; then the cluster's labels elide, because the centre track's
  * min-content base is what the grid honours before the cluster's `max-content` limit. The
- * tab row never gives way, since a tab reading `Setti…` is a place nobody can find, and
  * `.lockup` and every Glow band control are `flex: 0 0 auto` for reasons written beside
  * their own rules. This sum keeps the capped display name and the project initial while
  * the branch, runtime, model and person's name are gone. At 1440 the product draws the
@@ -1678,7 +1648,9 @@ function topBarAtLabelFloors(): number {
   const identityGap = glowGap(".glow-kebab-trigger.is-custom");
   const identity = rung("--h-28") + identityGap + width(MONO, "0", META);
 
-  const left = lockup + tabRowWidth() + clusterGap;
+  // The lockup alone. A tab row of five stood beside it until the rail became the one
+  // navigation, and this term was the row's width and the gap between the two.
+  const left = lockup;
   const right =
     agentChip + gitChip + spark + dot + bell + identity + clusterGap * 5;
   // Two gaps between the three slots. The live regions in the right cluster are

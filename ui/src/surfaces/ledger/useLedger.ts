@@ -219,8 +219,15 @@ export function useLedger() {
 
   const fill = useCallback((run: SealedRun) => {
     const paneId = tabs.find((tab) => tab.id === activeTabId)?.activePaneId ?? null;
-    if (!paneId || !writeToPane(paneId, run.intent)) {
-      pushNotice(paneId === null ? t("ledger.fill.noPane") : t("ledger.fill.noShell"));
+    const wrote = paneId ? writeToPane(paneId, run.intent) : null;
+    if (wrote !== "written") {
+      pushNotice(
+        wrote === null
+          ? t("ledger.fill.noPane")
+          : wrote === "notOneLine"
+            ? t("app.notice.notOneLine")
+            : t("ledger.fill.noShell"),
+      );
       return;
     }
     // The reader must see the prompt they are being asked to inspect before Return.

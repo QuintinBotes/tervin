@@ -473,7 +473,7 @@ longer a stop. A badge is neutral, not the rail's amber. `tabs.dom.test.tsx`: 10
 
 ### Rail: `.glow-rail`
 
-`Rail({ items, value, onChange, expanded, onToggle })`. **64** collapsed and **220**
+`Rail({ items, more?, value, onChange, expanded, onToggle })`. **64** collapsed and **220**
 expanded with nothing between, because any width in between has to decide what to truncate.
 Items are `--glow-row-h` (**48**) with a 24px icon slot; the current one takes the accent at
 **7%** as a fill and a 2px gradient bar inset 9px top and bottom, both keyed on
@@ -485,7 +485,15 @@ badge is amber at 40% on its edge, because it counts what is waiting on you. The
 32px control turning the icon set's single chevron a quarter each way.
 `name` overrides the accessible name where the badge beside the label is part of the fact:
 a bare count next to a word could be anything, and "Review, 3 changed files" is what it means.
-`rail.dom.test.tsx`: 9 tests.
+**`more` is a disclosure in the rail's own column, not a menu.** `{ items, open, onToggle }`
+draws one More control at the item height after `items`, carrying `aria-expanded` and
+`aria-controls`, and the folded items under it when it is open. Closed, it still draws the
+folded item that is current, so one item is always marked; and it carries the sum of the
+hidden items' badges with each hidden item's own sentence in its accessible name, so a
+folded item cannot stop saying it is waiting on you. Open, or with nothing hidden waiting,
+it is named "More surfaces" and has no badge. Its chevron is the select's glyph turned half
+a turn when open, untimed, because the items arrive in the same frame.
+`rail.dom.test.tsx`: 13 tests.
 
 ### TopBar: `.glow-topbar`
 
@@ -789,13 +797,19 @@ dozen unrelated loading states, where every section re-reads on every other sect
 answer, and that is a second store rather than a surface's rules.
 
 `usesettings` 20, `settings.nav` 10, `settings.chrome` 10, `settings.themes` 19,
-`settings.themesync` 6, `settings.keybindings` 19, `settings.hotkey` 10, `settings.bridge`
+`settings.themesync` 6, `settings.keybindings` 19, `settings.hotkey` 11, `settings.bridge`
 18, `settings.triggers` 16, `settings.ledger` 10, `settings.refusals` 9,
 `settings.supervisor` 9, `settings.completion` 8, `settings.terminalprofiles` 8,
 `settings.macos` 7, `settings.agentprofiles` 6, `settings.touchid` 6,
 `settings.unclassified` 6, `settings.mcpserver` 5, `settings.addacp` 4,
 `settings.disclosure` 3, `settings.translucency` 3, `settings.lookagain` 2,
-`settings.scrollback` 2: **216 tests**.
+`settings.scrollback` 2: **217 tests**.
+
+The keyboard section opens with two chord fields drawn by one component,
+`GlobalHotkeyField` in `keyboard.tsx`, one per host slot: the global hotkey (`hotkey-*` test
+ids) and the quick terminal's (`quick-hotkey-*`). Each reads its own status from the host,
+so a refusal of one is never drawn as the state of the other, and each shows the reason
+macOS or the host gave, including the host's refusal of the other slot's chord.
 
 ---
 
@@ -1004,15 +1018,20 @@ this sentence said so for a day after the stylesheet stopped drawing it. The rol
 bar `blockcards.ts` draws beside the card is **3** wide at a 2px corner, drawn in the pane's
 own padding rather than over the first character of every row.
 
-**Where that padding is, since 2026-09-19.** The bar used to sit at `left: -3px`, three
-pixels left of column zero. The owner then chose the design's per-line time column, which is
-a gutter between the card's edge and the text, so the bar moved out to
-`calc(-3px - var(--block-card-gutter))` and the pane's leading padding grew by the same
-amount. `--block-card-gutter` in `base.css` carries the arithmetic — the design's 14 of body
-inset, 6 of row inset, a 56px stamp and a 10px gap — and what it costs, which is about 13 of
-86 columns at 1440x900, permanently. R16 in
-`.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` and the overturn under it are the
-record of that decision.
+**Where that padding is, and the gutter that is no longer in it.** The bar sits at
+`left: -3px`, three pixels left of column zero, and the pane's leading padding is the well's
+**16** plus those 3. From 2026-09-19 it was about 86px more: the owner chose the design's
+per-line time column, a gutter between the card's edge and the text, reserved out of the grid
+at a cost of about eleven columns of every pane. **The owner reversed that on 2026-11-14 after
+seeing it**, because beside a bare prompt the reserved column is empty and reads as a layout
+bug. `--block-card-gutter` and `--block-card-stamp` are gone from `base.css`. The received-at
+time is drawn at a row's trailing end instead, over the blank cells after its text, and only
+where **12** blank columns follow it (`STAMP_COLUMNS` in `blockcards.ts`, with the
+arithmetic); a row that fills the pane draws no time, and that is what taking the column back
+costs. `the_grids_leading_inset_is_the_wells_sixteen_and_the_accent_bar_and_no_stamp_column`
+holds the padding, and R16 in `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` and the
+overturn under it are the record of the earlier decision. How it looks in the real window
+since the reversal has not been observed.
 
 Type is the design's own three rungs: `--text-chip` for the role word and the state,
 `--text-control` for the command, `--text-meta` for the duration, all in
@@ -1145,7 +1164,7 @@ for the Thread's timeline and for the composer under the table, and is the one f
 
 The furniture the window draws around whatever surface is up, under `ui/src/shell/`. It is
 not the Glow library and it is not a surface: a Glow component is a primitive with no store
-behind it, a surface is what the tab row switches between, and these are the bands that stay
+behind it, a surface is what the rail switches between, and these are the bands that stay
 on screen while it does. `shell/reachable.test.ts` holds the rule that separates the
 directory from `design/glow/`: a primitive may be reached by its own test while its readers
 are still being written, and a band nothing mounts is a band nobody will ever see.
@@ -1171,6 +1190,12 @@ a Glow key chip and reads `Worktree` or nothing until phase 4 builds the other t
 RAM are phase 5's `system_load` and are not drawn, and neither are the design's runtime and
 package-manager versions, which nothing in this tree reads.
 
+**Quiet chrome, `appearance.quietChrome`, is on by default and hides five readouts here**:
+the tool versions, the model, the cost, the disclosure level and the machine load, the last
+of which is then not mounted and so not polled. Every amber field, the agent counts,
+background work, the mode, the Thread's state, the isolation tier and the controls stay,
+because each is a fault, a wait or something to press.
+
 The controls are two, and both are the Glow ghost button at the `band` rung: the library's
 28px control, which arrived for this band. The context inspector's toggle is one; the way back
 from a reveal is the other, drawn only while `returnPlace` says there is somewhere to go.
@@ -1182,7 +1207,7 @@ That replaced a button beside the state saying "Open the Thread", which was one 
 control with nothing joining them. Where the pane runs nothing the field is a `<span>`, and
 the difference between the two forms is exactly whether there is anywhere to go.
 
-`statusbar.dom.test.tsx`: 34 tests.
+`statusbar.dom.test.tsx`: 59 tests.
 
 ### Shell: the grid the window is
 
@@ -1201,15 +1226,15 @@ rail, the keyboard hint bar and a status rail at the foot. The change of shape i
 rail, because a column is the wrong thing to stack when something stands beside the surface
 for the whole height of the window. The toast host and the app's overlays are `position: fixed` and
 take no track, which is what keeps `1fr` meaning *everything the bar does not*.
-`shell.dom.test.tsx`: 8 tests.
+`shell.dom.test.tsx`: 17 tests.
 
 ### TopBar: the composition, not the band
 
 `TopBar({ keymap, waitingCount })`, filling the Glow band's three slots. Left: a **68**px
 spacer for the macOS traffic lights past the band's own 16px inset, carrying
 `data-tauri-drag-region`: the webview covers the title bar, so this is what makes the window
-draggable at all, then the lockup, then the tab row over
-`TAB_SURFACES`. Centre: the palette pill filling the centre track, `--h-44`, capped at the
+draggable at all, then the lockup and nothing after it: the tab row that stood here
+repeated five of the rail's surfaces and was removed on 2026-11-14. Centre: the palette pill filling the centre track, `--h-44`, capped at the
 design's **480** and floored by its own min-content, which is about **172** and is the width
 at which it still says its name and shows its chord.
 Right: the design's own cluster, six components under this directory, in the design's order: the
@@ -1301,7 +1326,10 @@ screen could ever have said it had leaked. `tokensparkline.dom.test.tsx`: 10 tes
 `HealthDot()`, no props. A 6px `.dot` with three tones and three sentences, in its `aria-label` and
 its `title` alike: green "Daemon connected", red "Daemon lost: <reason>", muted "This window owns
 its panes". There is no fourth state: the design's amber *reconnecting* is not drawn, because
-nothing observes one, and nothing is drawn before the environment has answered.
+nothing observes one, and nothing is drawn before the environment has answered. Under quiet
+chrome only the red one is drawn: green and muted both say nothing is wrong, and a lost
+daemon is never hidden by a preference. The token sparkline beside it is hidden by the same
+setting.
 `healthdot.dom.test.tsx`: 4 tests.
 
 ### Bell: what is waiting, what failed, what finished out of sight
@@ -1328,14 +1356,17 @@ tests, and `identity.noopener.dom.test.tsx`: 2.
 
 ### SurfaceRail: the twelve, at 64 or 220
 
-`SurfaceRail()`, no props. The Glow `Rail` over `SURFACES`, with `badgeFor`'s counts and the
+`SurfaceRail()`, no props. The Glow `Rail` over `SURFACES`, the six marked `primary` as its
+items and the other six as its `more`, with `railMoreOpen` remembered the way `railExpanded`
+is. It is the only navigation in the frame. It carries `badgeFor`'s counts and the
 sentence each one reads as, and `railExpanded`, a settings row of its own following the
 pattern `inspectorOpen` and `listColumnWidth` set, behind the chevron at the foot. It replaced a
 footer dock that drew the same list as a row of labels, which twelve of them do not fit:
 `design/columns.test.ts` measured the row past the window's right edge. A column has as much
 room as the window is tall. It has no test file of its own: its claims are the frame's, in
-`shell.dom.test.tsx`, which reads the twelve items, the mark on the current surface, the two
-widths off `glow.css` and the chevron writing the setting in both directions.
+`shell.dom.test.tsx`, which reads the six drawn and the twelve with More open, the mark on
+the current surface with More open and closed, a folded surface's badge on More, the two
+widths off `glow.css`, and the chevron and More each writing its setting in both directions.
 
 ### ToastHost: everything Tervin says without being asked
 

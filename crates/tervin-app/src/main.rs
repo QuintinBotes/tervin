@@ -66,6 +66,13 @@ fn main() {
         std::process::exit(code);
     }
 
+    // `tervin preview open <address>`. Before the app for a reason of its own: the
+    // page it shows must be in a process that never starts Tauri, so there is no
+    // transport of Tervin's for that page to call.
+    if let Some(code) = tervin_app::preview::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
     // `tervin man` and `tervin completions <shell>`, for the same reasons: both write
     // to stdout and exit. They are also how the packaging installs a manual and
     // completion scripts that cannot drift from this binary — the Homebrew formula

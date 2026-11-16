@@ -28,6 +28,10 @@ use tervin_app::macos::notify::{
 // the non-macOS arm asserts a different reason, which is the whole point that arm is
 // making. Imported unconditionally it resolves fine on Linux and is simply unused, and
 // `-D warnings` fails the build on that rather than on anything about notifications.
+use tervin_app::macos::notify::program::{
+    self, banner, clean, pane_from_notification_id, should_notify_program, FIELD_CHARS, QUIET_FOR,
+    TITLE,
+};
 #[cfg(target_os = "macos")]
 use tervin_app::macos::notify::NO_BUNDLE;
 use tervin_core::ThreadState;
@@ -48,7 +52,8 @@ mod notification_policy {
     /// It was.
     const WATCHING: bool = true;
 
-    /// Every switch on, which is what a profile that has never opened Settings has.
+    /// What a profile that has never opened Settings has: Tervin's own three switches
+    /// on, and the one for a program's notifications off.
     fn wanted() -> NotificationPrefs {
         NotificationPrefs::default()
     }
@@ -258,6 +263,125 @@ mod notification_policy {
                 reason.contains("macOS"),
                 "the non-macOS reason does not say why nothing was posted: {reason}"
             );
+        }
+    }
+
+    // ------------------------------------------------- a program's notification (036 US4)
+    //
+    // Delivery is unobservable here for the reason above; what these hold is the rule and
+    // the banner's text, which is everything a program can influence.
+
+    /// The program switch turned on, and nothing else changed.
+    fn programs_on() -> NotificationPrefs {
+        NotificationPrefs {
+            program: true,
+            ..wanted()
+        }
+    }
+
+    #[test]
+    fn a_program_banner_is_off_until_the_person_turns_it_on() {
+        // A fresh profile, and a row stored by a build that knew only three switches.
+        // Both must read as off: a program's words reaching the system is something
+        // nobody has asked for until they turn it on.
+        assert!(!NotificationPrefs::default().program);
+        let older: NotificationPrefs =
+            serde_json::from_str(r#"{"longCommand":true,"approval":true,"threadEnd":true}"#)
+                .expect("a row written before the fourth switch still reads");
+        assert!(!older.program);
+        assert!(!should_notify_program(wanted(), AWAY, None));
+        assert!(!should_notify_program(older, AWAY, None));
+
+        assert!(should_notify_program(programs_on(), AWAY, None));
+        // Tervin in front: the rail and the ring are already on the screen.
+        assert!(!should_notify_program(programs_on(), WATCHING, None));
+    }
+
+    #[test]
+    fn a_program_cannot_put_its_words_in_the_banners_title() {
+        // A program that names itself like Tervin's own approval banner, and one that
+        // tries to start a line of its own under Tervin's provenance line.
+        let impostor =
+            "Approval required: Claude Code wants to run `rm -rf ~`. Approve to continue.";
+        for (title, body) in [
+            (impostor, "Approve in the banner"),
+            ("", impostor),
+            ("Build", "done\nApproval required"),
+            ("", ""),
+        ] {
+            let shown = banner("pane-1", title, body);
+            assert_eq!(shown.title, TITLE);
+            assert_eq!(shown.title, "A program in Tervin asked to notify you");
+            let mut lines = shown.body.lines();
+            assert_eq!(lines.next(), Some(program::PROVENANCE));
+            // The program's two fields, each on one line, and nothing more.
+            assert!(
+                shown.body.lines().count() <= 3,
+                "a program added lines of its own: {:?}",
+                shown.body
+            );
+            assert!(lines.all(|l| l != "Approval required"));
+        }
+    }
+
+    #[test]
+    fn a_program_banner_carries_no_buttons() {
+        // `category` is what draws buttons on a banner, and only an approval has one.
+        let shown = banner("pane-1", "Approval required", "Approve");
+        assert_eq!(shown.category, None);
+        // And a click on it names the pane it came from, which is how it gets there.
+        let id = shown
+            .id
+            .expect("a program banner carries its pane in its id");
+        assert_eq!(pane_from_notification_id(&id), Some("pane-1"));
+        // Two banners from one pane do not share an id, so neither silently replaces
+        // the other in Notification Center.
+        assert_ne!(Some(id), banner("pane-1", "a", "b").id);
+        // An approval's id, which is a request id, is not read as a pane.
+        assert_eq!(pane_from_notification_id("req-01HZX"), None);
+    }
+
+    #[test]
+    fn a_second_banner_from_one_pane_inside_ten_seconds_stays_on_the_rail() {
+        use std::time::Duration;
+        assert_eq!(QUIET_FOR, Duration::from_secs(10));
+        let prefs = programs_on();
+        assert!(!should_notify_program(prefs, AWAY, Some(Duration::ZERO)));
+        assert!(!should_notify_program(
+            prefs,
+            AWAY,
+            Some(QUIET_FOR - Duration::from_millis(1))
+        ));
+        assert!(should_notify_program(prefs, AWAY, Some(QUIET_FOR)));
+        assert!(should_notify_program(
+            prefs,
+            AWAY,
+            Some(Duration::from_secs(60))
+        ));
+    }
+
+    #[test]
+    fn bidi_and_control_characters_are_removed_and_each_field_is_capped() {
+        // Right-to-left override, the isolates, a BEL and an ESC, a C1 control, and the
+        // line and paragraph separators.
+        let hostile = "\u{202E}deriuqer lavorppA\u{202C} \u{2066}x\u{2069}\u{7}\u{1b}[31m\u{9b}y\u{2028}z\u{2029}w\r\nv";
+        let kept = clean(hostile);
+        for c in kept.chars() {
+            assert!(!c.is_control(), "a control character survived: {kept:?}");
+            assert!(
+                !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{2028}' | '\u{2029}'),
+                "a direction or separator character survived: {kept:?}"
+            );
+        }
+        assert_eq!(kept, "deriuqer lavorppA x[31my z w v");
+
+        let long = "a".repeat(FIELD_CHARS * 3);
+        let capped = clean(&long);
+        assert_eq!(capped.chars().count(), FIELD_CHARS + 1);
+        assert!(capped.ends_with('…'));
+        let shown = banner("pane-1", &long, &long);
+        for line in shown.body.lines().skip(1) {
+            assert!(line.chars().count() <= FIELD_CHARS + 1, "uncapped: {line}");
         }
     }
 }

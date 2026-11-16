@@ -356,6 +356,11 @@ const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
     from: /line: "[^"]*",/,
     why: "The hook states the same read boundary in every state of the Runs surface.",
   },
+  "surfaces/overview/OverviewSurface.tsx": {
+    in: "surfaces/overview/useOverview.ts",
+    from: /\n {4}line: "[^"]*",/,
+    why: "One line, from the hook, drawn in every state of the surface: what Overview is and the rule every figure on it keeps.",
+  },
   "surfaces/board/BoardSurface.tsx": {
     in: "surfaces/board/useBoard.ts",
     from: /\n {4}line: "[^"]*",/,
@@ -521,6 +526,8 @@ describe("what a surface may say under its title", () => {
       "surfaces/debug/DebugSurface.tsx",
       "surfaces/history/HistorySurface.tsx",
       "surfaces/ledger/LedgerSurface.tsx",
+      // Overview, built on 2026-11-14: its own header markup over a line `useOverview` returns.
+      "surfaces/overview/OverviewSurface.tsx",
       "surfaces/review/ReviewSurface.tsx",
       "surfaces/runs/RunsSurface.tsx",
       "surfaces/settings/SettingsSurface.tsx",

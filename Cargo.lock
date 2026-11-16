@@ -4905,6 +4905,7 @@ dependencies = [
  "session-manager",
  "sha2 0.11.0",
  "shell-integration",
+ "tao",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -4920,6 +4921,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "wry",
 ]
 
 [[package]]

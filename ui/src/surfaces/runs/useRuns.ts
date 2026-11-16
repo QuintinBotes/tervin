@@ -9,7 +9,7 @@ import { formatDuration } from "../../lib/time";
 const PAGE_SIZE = 50;
 const FIRST_PAGE: RunFilter = { task_id: null, spec_hash: null, limit: PAGE_SIZE, cursor: null };
 
-function actor(run: SealedRun): string {
+export function actor(run: SealedRun): string {
   switch (run.actor.kind) {
     case "human": return "You";
     case "agent": return run.actor.runtime_id;

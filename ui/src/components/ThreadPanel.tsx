@@ -596,26 +596,22 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    * agent.
    */
   function fillPane(text: string) {
-    // Several lines are refused whole, never trimmed to fit: a newline written to a
-    // pane runs the line before it, so a multi-line fill would be a run — the exact
-    // thing this route promises not to do. `tervin ctl send-text` refuses the same
-    // bytes for the same reason.
-    if (/[\r\n]/.test(text)) {
-      s.pushNotice(
-        // Names both ways out without assuming the text is a command that could be
-        // split. It routinely is not: a prepared briefing lands in this same composer,
-        // and "send it one line at a time" is advice nobody can act on for a document.
-        t("thread.fill.multiline"),
-      );
-      return;
-    }
     const tab = s.tabs.find((candidate) => candidate.id === s.activeTabId);
     const paneId = tab?.activePaneId ?? null;
     // A pane the window cannot reach is a stated refusal, not a fill that silently
-    // went nowhere.
-    if (!paneId || !writeToPane(paneId, text)) {
+    // went nowhere. Several lines are refused whole by `writeToPane`, never trimmed to
+    // fit; `tervin ctl send-text` refuses the same bytes for the same reason.
+    const wrote = paneId ? writeToPane(paneId, text) : null;
+    if (wrote !== "written") {
       s.pushNotice(
-        paneId === null ? t("thread.fill.noPane") : t("thread.fill.noShell"),
+        wrote === null
+          ? t("thread.fill.noPane")
+          : wrote === "notOneLine"
+            ? // Names both ways out without assuming the text is a command that could be
+              // split. It routinely is not: a prepared briefing lands in this same
+              // composer, and "send it one line at a time" is advice nobody can act on.
+              t("thread.fill.multiline")
+            : t("thread.fill.noShell"),
       );
       return;
     }

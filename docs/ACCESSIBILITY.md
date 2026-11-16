@@ -102,21 +102,26 @@ Everything in §1 above is the mechanism; none of it is a report.
   rotor from everywhere and read out a shell, a directory and a host belonging to a
   rectangle nobody was looking at. Four landmarks on eleven surfaces and five on one is a
   smaller claim than the old four-everywhere, and it is the true one.
-- **Both renderings of the surface list are reachable, and each says where you are in the
-  way its own pattern asks.** The rail is a `navigation` landmark of twelve buttons, one
-  tab stop each, and the one you are on carries `aria-current="page"`, which is announced
-  as "current page" rather than as "true":
+- **The surface list has one rendering in the frame, and it says where you are.** The rail
+  is a `navigation` landmark of buttons, one tab stop each, and the one you are on carries
+  `aria-current="page"`, which is announced as "current page" rather than as "true":
   `is_a_navigation_landmark_with_one_item_per_surface` and
-  `says_which_surface_is_current_with_the_attribute_the_fill_and_the_bar_both_read`. The
-  tab row is a `tablist` and is one stop with the arrows moving inside it, wrapping at both
-  ends and taking the keyboard with the selection:
-  `is_one_tab_stop_with_the_arrows_moving_inside_it`,
-  `moves_between_tabs_with_the_arrows_and_wraps_at_both_ends` and
-  `takes_the_keyboard_with_the_selection_when_an_arrow_moves_it`. The two are not the same
-  pattern because they are not the same thing: a rail of places is navigation, where every
-  place is worth a stop, and a strip of five is a tablist, where the pattern is one stop
-  and the arrows. `marks_the_surface_you_are_on_exactly_once_in_each_rendering` walks all
-  twelve on the mounted shell, so the two cannot disagree about where you are.
+  `says_which_surface_is_current_with_the_attribute_the_fill_and_the_bar_both_read`. Six
+  surfaces are drawn and six are folded under a More button, which is a disclosure with
+  `aria-expanded` and `aria-controls` and opens in the rail's own column rather than as a
+  menu, so the folded six are reached by the same Tab walk once it is open. A folded
+  surface you are on is drawn while More is closed, and
+  `marks_the_surface_you_are_on_exactly_once_whether_more_is_open_or_closed` walks all
+  twelve on the mounted shell both ways. A folded surface's badge is not lost either: More
+  is named with that surface's own sentence, "More surfaces, Debug, 2 errors logged since you last opened Debug", which is
+  `says_on_more_what_a_folded_surface_is_waiting_with_while_it_is_closed`. The top bar's
+  tab row, a `tablist` of five, was removed on 2026-11-14; the Glow `Tabs` pattern it used
+  is still what Review's tabs are, and its three tests are unchanged.
+- **Quiet chrome hides readouts and no announcement.** The two live regions in the top
+  bar, the bell, a lost daemon and every amber field under the well stay whatever the
+  setting says: `keeps_both_live_regions_the_bell_and_the_palette_pill_while_quiet` and
+  `never_hides_a_lost_daemon`. Nobody has listened to the More disclosure or the quiet
+  bar with a screen reader; these are claims about roles and names in the tree.
 - **The chevron says what it will do**, "Expand the rail" or "Collapse the rail", rather
   than naming the state it is in, and the rail's badge says what it counts rather than only
   how many. `offers_the_chevron_as_what_it_will_do_rather_than_as_what_the_rail_is`.

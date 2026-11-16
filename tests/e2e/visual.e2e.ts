@@ -361,8 +361,9 @@ async function closeOverlay(): Promise<void> {
  *
  * A top-level function because `browser.execute` serialises it, and one round trip because
  * the question is one: which surface does the shell say is on screen. The rail marks it
- * with `aria-current="page"` and the tab row marks the five it draws with
- * `aria-selected`; a collapsed nav was a third answer once and is not one any more, since
+ * with `aria-current="page"`, and it is the only place that says: the top bar's tab row
+ * was removed on 2026-11-14, and a folded surface is drawn on the rail while it is the one
+ * on screen whether or not More is open. A collapsed nav was a third answer once and is not one any more, since
  * nothing in this shell branches on width.
  *
  * `null` is "the rail says nothing yet", which is a wait rather than an answer.
@@ -852,8 +853,8 @@ describe("The pictures committed beside this suite", () => {
     //
     // It said so, and then it was fixed twice. d0896d8 collapsed the surfaces nav to a
     // single button below `NARROW`, and the v3 shell took the navigation out of the bar
-    // altogether: the twelve surfaces are a rail down the left edge and five of them are a
-    // tab row, and the bar's own arithmetic is measured against the 1280 minimum in
+    // altogether: the twelve surfaces are a rail down the left edge, the tab row of five
+    // that also stood in the bar is gone since 2026-11-14, and the bar's own arithmetic is measured against the 1280 minimum in
     // `ui/src/design/columns.test.ts`.
     //
     // The claim is the plain one and it still goes red the moment the bar overlaps itself
@@ -863,12 +864,13 @@ describe("The pictures committed beside this suite", () => {
       await pinWidth(width.cssWidth);
       const bar = await browser.execute(probeForTopBarControls);
       // A bar with nothing in it would report no overlap and pass, which is the one way
-      // this could be green about nothing. Eleven at both widths, because nothing in this
-      // bar branches on width any more: the mark's button, the five tabs of `TAB_SURFACES`,
+      // this could be green about nothing. Six at both widths, because nothing in this
+      // bar branches on width any more: the mark's button,
       // the palette pill, and the four buttons of the right cluster (the default agent chip,
       // the git chip, the bell and the identity trigger). The health dot and the sparkline
       // are readouts, not buttons. The git chip is drawn only inside a repository, so a
-      // harness whose window is not in one counts ten; this one launches from the checkout.
+      // harness whose window is not in one counts five; this one launches from the checkout.
+      // It was eleven while the bar held a tab row of five.
       //
       // **Derived from the composition rather than from a run**, and saying so is the
       // honest form: the commit that rebuilt this shell could not take a picture, so the
@@ -876,7 +878,7 @@ describe("The pictures committed beside this suite", () => {
       // anybody has seen. It fails loudly and legibly the first time the harness is run,
       // which is the right way for an unverified number to be wrong.
       expect(`${width.cssWidth}: ${bar.controls.length} controls`).toBe(
-        `${width.cssWidth}: 11 controls`,
+        `${width.cssWidth}: 6 controls`,
       );
       const overlaps = overlappingControls(bar.controls);
       console.log(

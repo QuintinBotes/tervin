@@ -233,13 +233,13 @@ mod macos_capabilities {
         let rows = rows(&status);
         assert_eq!(
             rows.len(),
-            SWITCHES_IN_THE_MOCKUP + 3,
+            SWITCHES_IN_THE_MOCKUP + 4,
             "the section is {} rows against the mockup's {SWITCHES_IN_THE_MOCKUP}. The \
-             three extras are the Shortcuts/URL-scheme split, the AppleScript row the \
+             four extras are the Shortcuts/URL-scheme split, the AppleScript row the \
              mockup never drew (slice 32.2 — a scriptable surface the table did not \
-             state would be a hidden capability), and \"Close, hide and quit\", which \
+             state would be a hidden capability), \"Close, hide and quit\", which \
              states what the red button does now that it puts Tervin away instead of \
-             ending it; a further extra needs its own sentence in the module header and \
+             ending it, and spec 036's switch for a program's notifications; a further extra needs its own sentence in the module header and \
              in ARCHITECTURE.md before it lands, and a missing one is a designed switch \
              this build stopped answering: {:?}",
             rows.len(),
@@ -251,7 +251,13 @@ mod macos_capabilities {
         // what it actually does, and one answers no mockup switch at all. All are named
         // in `macos.rs`'s header — a fourth difference arriving unnamed is what this
         // catches.
-        for id in ["shortcuts", "url_scheme", "hold_sleep", "applescript"] {
+        for id in [
+            "shortcuts",
+            "url_scheme",
+            "hold_sleep",
+            "applescript",
+            "notify_program",
+        ] {
             assert!(
                 rows.iter().any(|r| r.id == id),
                 "row `{id}` is gone, and the count above is only true with it"

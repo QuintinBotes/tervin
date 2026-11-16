@@ -42,6 +42,7 @@ import {
   tabDisplayTitle,
   tabFullTitle,
   threadsNeedingUser,
+  nextPaneWantingYou,
   useKeymap,
   useWorkspace,
   type Appearance,
@@ -79,9 +80,9 @@ import {
   selectAllInPane,
   serialisePane,
   stepPaneAccess,
+  submitToPane,
   toggleScrollback,
   useAltScreen,
-  writeToPane,
 } from "./components/TerminalPane";
 import { livePorts } from "./lib/steprunner";
 import {
@@ -108,14 +109,16 @@ import { KeyReference } from "./components/KeyReference";
 // "failed" looks like, so they read the status through the same function — and the
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
 import { progressLabel, progressTitle, toneForStatus } from "./components/BlocksPanel";
-// Static: it draws the two surfaces nobody has written, and a chunk of its own would be
-// a fetch to say a place does not exist yet. It was the first chunk's home surface until
-// phase 3 built the Board, which is the import below.
+// Static: it draws the one surface nobody has written, and a chunk of its own would be
+// a fetch to say a place does not exist yet. It was what a launch opened on until phase 3
+// built the Board, which is the import below.
 import { UnbuiltSurface } from "./components/UnbuiltSurface";
-// Board is the first chunk's home surface: `store.ts` opens every launch here, so a lazy
-// Board would put a fetch in front of the first frame of every launch: the fetch would be
-// moved rather than avoided, which is the same argument the Terminal's import below makes
-// from the other direction.
+// Board is kept in the first chunk, and the reason it arrived with no longer holds: every
+// launch opened here until `store.ts` moved the default to the Terminal, and a lazy Board
+// then would have put a fetch in front of the first frame. It is static still because
+// nobody has measured the launch with it split out, and `docs/PERFORMANCE.md`'s figures
+// were taken with it in the entry: moving it is a change to those numbers and gets its
+// own measurement.
 import { BoardSurface } from "./surfaces/board/BoardSurface";
 // Terminal is `surfaces/terminal/`, and the three columns are its composition rather
 // than this file's: the well keeps every rule it had, and Threads and the dock arrive
@@ -126,7 +129,7 @@ import { BoardSurface } from "./surfaces/board/BoardSurface";
 // surface being the one that is never unmounted. Its chunk would be fetched on every
 // launch whatever the reader opened first, so a dynamic import would move the fetch rather
 // than avoid it; and inside the single `Suspense` boundary below, an unconditional child
-// suspends the whole switch, so the home surface would wait at every launch on a surface
+// suspends the whole switch, so whatever surface was up would wait at every launch on one
 // nobody had asked for. The boundary's own comment carries the third reason, which is what
 // React does to a suspended boundary's existing children.
 //
@@ -159,7 +162,7 @@ import { GitPanel } from "./components/GitPanel";
  *
  * Two are deliberately not here and each says so at its import: `TerminalSurface`, which is
  * never unmounted and so would be fetched on every launch anyway, and `BoardSurface`, which
- * is the surface every launch opens on and so would put a fetch in front of the first frame.
+ * was the surface every launch opened on and has not been measured split out since.
  * `app.codesplit.test.ts` holds all three lists, and the reason beside each exception.
  *
  * `.then` per module because these are named exports and `lazy` wants a default. Written
@@ -190,6 +193,9 @@ const SettingsSurface = lazy(() =>
 );
 const AgentsView = lazy(() =>
   import("./surfaces/agents/AgentsSurface").then((m) => ({ default: m.AgentsSurface })),
+);
+const OverviewSurface = lazy(() =>
+  import("./surfaces/overview/OverviewSurface").then((m) => ({ default: m.OverviewSurface })),
 );
 
 /**
@@ -300,7 +306,7 @@ const triggerFirePorts: TriggerFirePorts = {
 };
 
 /**
- * The surfaces, in the order the switcher shows them, and which five carry `tab`.
+ * The surfaces, in the order the switcher shows them, and which six are `primary`.
  *
  * Exported because the palette lists them too, and it used to list them from a literal
  * of its own: that copy had four members to this one's five, so History — bound to ⌘5,
@@ -308,62 +314,52 @@ const triggerFirePorts: TriggerFirePorts = {
  * find. Two lists cannot disagree if there is one. That is why adding a surface here is
  * the whole of adding it to the palette, the keymap's table and the switcher as well.
  *
- * **`tab` is a second rendering, not a second list.** The v3 shell draws the whole
- * twelve on a rail and the five most-used of them as a tab row over the surface, so the
- * flag says which member appears twice. `TAB_SURFACES` below is that filter, and
- * `shell/TopBar.tsx`'s tab row is what reads it; a literal of five ids there would be the
- * same defect one list higher up. The rail draws all twelve and the row draws those five,
- * and `marks_the_surface_you_are_on_exactly_once_in_each_rendering` in
- * `shell/shell.dom.test.tsx` walks every surface through both renderings, so they cannot
- * disagree about where you are.
+ * **`primary` is where on the rail a member is drawn, not a second list.** The rail draws
+ * the six a working session moves between and folds the other six under one More
+ * disclosure, so the flag says which side of that control a member sits on. The top bar's
+ * tab row read a `tab` flag here until the row was removed: it repeated five of these a
+ * few hundred pixels from the rail, and two navigations is one more than a window needs.
+ * Folded is not removed. The palette, the chords and the rail's own More reach all
+ * twelve, and `marks_the_surface_you_are_on_exactly_once_whether_more_is_open_or_closed`
+ * in `shell/shell.dom.test.tsx` walks every surface through the rail both ways.
  *
- * **Two of these are not built in this tree yet**, Overview and Insights,
- * and each draws an `Empty` naming the specification. Specs is not among them: it draws
- * the plan review it took over from `PlanSurface` in phase 3, and Board left the list when
- * phase 3 built it; Runs followed in Task 14. Both are
- * in the switcher rather than absent from it, because a surface reachable by a chord and
- * named nowhere is precisely the defect this one-list rule exists to prevent.
+ * **One of these is not built in this tree yet**, Insights, and it draws an `Empty`
+ * naming the specification. Specs is not among them: it draws the plan review it took
+ * over from `PlanSurface` in phase 3, and Board left the list when phase 3 built it; Runs
+ * followed in Task 14, and Overview when it was drawn from reads the window already had.
+ * Insights is in the switcher rather than absent from it, because a surface reachable by a
+ * chord and named nowhere is precisely the defect this one-list rule exists to prevent.
  */
-export const SURFACES: { id: Surface; label: string; tab: boolean }[] = [
-  // First, and not one of the five: Overview is the morning read, and the tab row is for
+export const SURFACES: { id: Surface; label: string; primary: boolean }[] = [
+  // First in the list and folded: Overview is the morning read, and the primary six are
   // what a working session moves between.
-  { id: "overview", label: "Overview", tab: false },
-  { id: "terminal", label: "Terminal", tab: true },
-  // The home surface. A fresh workspace opens here, which is `store.ts`'s default and
-  // the reason Board sits between the well and the agents rather than after them.
-  { id: "board", label: "Board", tab: true },
+  { id: "overview", label: "Overview", primary: false },
+  // What a launch opens on, which is `store.ts`'s default.
+  { id: "terminal", label: "Terminal", primary: true },
+  { id: "board", label: "Board", primary: true },
   // The question this surface answers, *what is waiting on you*, is the one with a
   // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits about
   // a minute, or a few seconds on an older release, before the call is denied.
-  { id: "agents", label: "Agents", tab: true },
+  { id: "agents", label: "Agents", primary: true },
   // Specs, drawn by `surfaces/specs/SpecsSurface.tsx`, which is `PlanSurface` after
   // phase 3 moved it. The label is the surface the switcher names, because a row reading
   // "Plan" would name a component rather than a place.
-  { id: "specs", label: "Specs", tab: true },
-  { id: "runs", label: "Runs", tab: false },
-  { id: "insights", label: "Insights", tab: false },
-  { id: "review", label: "Review", tab: false },
+  { id: "specs", label: "Specs", primary: true },
+  { id: "runs", label: "Runs", primary: false },
+  { id: "insights", label: "Insights", primary: false },
+  { id: "review", label: "Review", primary: true },
   // The Ledger is what somebody opens to find out what actually happened.
-  { id: "ledger", label: "Ledger", tab: false },
+  { id: "ledger", label: "Ledger", primary: false },
   // History holds prompt history and its search, which the Ledger does not: the Ledger
   // is what ran, and this is what was asked. It is the one you go to deliberately, which
-  // is why it is down here and on a shifted chord rather than in the tab row.
-  { id: "history", label: "History", tab: false },
-  { id: "debug", label: "Debug", tab: false },
+  // is why it is folded and on a shifted chord.
+  { id: "history", label: "History", primary: false },
+  { id: "debug", label: "Debug", primary: false },
   // Last, and a surface rather than the dialog it was until phase 2b: it is a place with
   // a sub-nav and twelve sections, and a dialog over the workspace was a place pretending
-  // to be an interruption. In the tab row because ⌘5 and ⌘, both land here.
-  { id: "settings", label: "Settings", tab: true },
+  // to be an interruption. Primary because ⌘5 and ⌘, both land here.
+  { id: "settings", label: "Settings", primary: true },
 ];
-
-/**
- * The five the tab row draws, in tab order, derived rather than written out.
- *
- * The five arrive in the order the list holds them, which is a decision rather than a
- * convenience: two renderings disagreeing about where Board sits would be two lists
- * again, differing in the one property a reader would never think to check.
- */
-export const TAB_SURFACES = SURFACES.filter((surface) => surface.tab);
 
 /**
  * One terminal cell's width, in pixels, per pixel of mono font size.
@@ -828,13 +824,29 @@ export default function App() {
         if (p.file === "profiles" && p.applied) void store().refreshAgentProfiles();
         if (p.file === "terminals" && p.applied) void store().refreshTerminalProfiles();
       }),
-      api.on<{ title: string; body: string }>("pane://notification", (p) => {
-        // Shown in Tervin's own notice rail rather than raised as a system
-        // notification: a process asking for one is not the same as the person
-        // wanting one, and the request can arrive from a remote host.
+      api.on<{ paneId: string; title: string; body: string }>("pane://notification", (p) => {
+        // Always shown in Tervin's own notice rail, under Tervin's own words so the
+        // program's text never reads as Tervin's. A macOS banner is the host's decision,
+        // on the person's own switch (`macos::notify::program`).
+        const text = [p.title, p.body].filter(Boolean).join(": ");
         store().pushNotice(
-          [p.title, p.body].filter(Boolean).join(": ") || "A program sent a notification.",
+          text
+            ? t("app.notice.programNotification", { text })
+            : t("app.notice.programNotificationEmpty"),
         );
+        // Marked the way a bell is, so it is still there to find once the notice has
+        // gone. The wire id is the backend session's, not the store's pane id.
+        const paneId = paneIdForBackendPane(p.paneId);
+        if (paneId) store().markPaneBell(paneId);
+      }),
+      // A program's banner was clicked. The host has already brought the window
+      // forward; the keyboard goes to the pane it came from, as ⌥⌘U would take it there.
+      // Nothing happens for a session no open pane holds any more.
+      api.on<{ paneId: string }>(api.PANE_FOCUS_REQUEST_EVENT, (p) => {
+        const paneId = paneIdForBackendPane(p.paneId);
+        if (!paneId) return;
+        store().setActivePane(paneId);
+        store().setSurface("terminal");
       }),
       // A trigger matched a line of output, and the three things that can follow. All
       // of `lib/triggers.ts`, called and not awaited: this handler runs at the rate a
@@ -1198,7 +1210,7 @@ export default function App() {
               proposed tasks. The component keeps its name and its empty state's route;
               what moved is the place, because deleting it here and writing it again there
               would be the same surface built twice. */}
-          {/* The home surface, and the one in this switch that is not lazy. It is inside
+          {/* The one built surface in this switch that is not lazy. It is inside
               the boundary rather than beside it because it is conditional like the rest:
               what the Terminal's exception is about is a surface that is never unmounted,
               and Board is unmounted the moment somebody leaves it. */}
@@ -1218,12 +1230,13 @@ export default function App() {
               the same panel it was; what it lost is the scrim, the fixed 940 by 660 box
               and the close button, none of which a place has. */}
           {s.surface === "settings" && <SettingsSurface />}
-          {/* The two the v3 build has not written yet. Each says so and names the
+          {s.surface === "overview" && <OverviewSurface />}
+          {/* The one the v3 build has not written yet, Insights. It says so and names the
               specification section that describes it, because a rail item that switched to
               a blank rectangle is a silent disabled control and one that was simply missing
               is the defect the one-list rule exists to prevent. It draws nothing on the
-              ten surfaces above, which is why there is no condition here: the list of
-              which two is the component's, and a copy of it in this switch would be the
+              eleven surfaces above, which is why there is no condition here: the list of
+              which one is the component's, and a copy of it in this switch would be the
               second list. */}
           <UnbuiltSurface surface={s.surface} />
         </Suspense>
@@ -2218,6 +2231,12 @@ export function TabStrip({
         const panes = tab.root ? listPanes(tab.root) : [];
         const anyExited = panes.some((id) => s.panes[id]?.exited);
         const anyBell = panes.some((id) => s.panes[id]?.bell);
+        // The other half of `paneWantsYou`. The chord goes to a pane holding a waiting
+        // Thread, so a tab holding one says so; reading the bell alone left a tab the
+        // chord would open with nothing drawn on it.
+        const anyThreadWaiting = threadsNeedingUser(s).some(
+          (thread) => thread.windowPaneId != null && panes.includes(thread.windowPaneId),
+        );
         const running = runningInPanes(s, panes);
         // One per tab: the marker has one slot, and with a split the first pane to report
         // is as good an answer as any — both are in the tab the user is being sent to.
@@ -2234,7 +2253,11 @@ export function TabStrip({
          * `img`, because a rotor lists it and it identifies nothing.
          */
         const activity =
-          anyBell
+          anyBell && anyThreadWaiting
+            ? t("app.tabBellAndThread")
+            : anyThreadWaiting
+              ? t("app.tabThreadWaiting")
+              : anyBell
             ? t("app.tabBell")
             : running.length > 1
               ? `${running.length} commands still running, oldest: ${running[0]!.command}`
@@ -2269,8 +2292,12 @@ export function TabStrip({
          * row does not move when a command ends, and empty brackets say *nothing to
          * report* where a green dot said something.
          */
+        // `[?]` beside the bell's `[!]`: a waiting Thread is a question, and the two
+        // are told apart by the glyph because they share waiting's amber.
         const mark = anyBell
           ? { glyph: "[!]", tone: "amber" }
+          : anyThreadWaiting
+            ? { glyph: "[?]", tone: "amber" }
           : running.length > 0
             ? { glyph: "[…]", tone: "teal" }
             : finished
@@ -3819,10 +3846,10 @@ export function dispatchAction(
       return "done";
     }
     // The other argument-carrying case: the bytes a binding authored, sent through
-    // `writeToPane` — the same single door every picker submits through. Nothing here
-    // appends a carriage return; a binding that submits is one whose author wrote the
-    // \r themselves, consent given in the binding, and `steprunner.ts` stays the only
-    // thing in ui/src that adds one.
+    // `submitToPane`, the write that keeps line breaks. Nothing here appends a carriage
+    // return; a binding that submits is one whose author wrote the \r themselves,
+    // consent given in the binding, and `steprunner.ts` stays the only thing in ui/src
+    // that adds one.
     case "terminal.sendText": {
       const reading = parseSendText(arg ?? "");
       if ("refusal" in reading) {
@@ -3832,7 +3859,7 @@ export function dispatchAction(
         if (!performable) s.pushNotice(reading.refusal);
         return "held";
       }
-      if (!pane || !writeToPane(pane, reading.text)) {
+      if (!pane || !submitToPane(pane, reading.text)) {
         if (!performable) {
           s.pushNotice(
             pane === null
@@ -3853,6 +3880,18 @@ export function dispatchAction(
     case "pane.focus.prev":
       s.focusAdjacentPane(false);
       return "done";
+    case "pane.focus.waiting": {
+      const next = nextPaneWantingYou(s);
+      // Declined by saying so rather than passed to the shell: ⌥⌘U means nothing to a
+      // program, and a chord that did nothing in silence is the control DESIGN.md rejects.
+      if (!next) {
+        s.pushNotice(t("app.notice.noPaneWaiting"));
+        return "done";
+      }
+      s.setActivePane(next);
+      s.setSurface("terminal");
+      return "done";
+    }
     case "pane.swap":
       s.swapFocusedPane();
       return "done";

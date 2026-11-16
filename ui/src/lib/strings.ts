@@ -93,7 +93,11 @@ export const STRINGS = {
   "app.tabRename.help":
     "Return to rename, Escape to cancel. An empty name goes back to following the pane's own title.",
   "app.tabTitle.typed": "This name was typed, so no program in the tab may change it.",
-  "app.tabBell": "A pane in this tab rang the bell",
+  "app.tabBell": "A pane in this tab rang the bell or sent a notification",
+  "app.tabThreadWaiting": "A Thread in this tab is waiting on you",
+  "app.tabBellAndThread":
+    "A pane in this tab rang the bell or sent a notification, and a Thread in it is waiting on you",
+  "pane.waiting": "waiting on you",
   "app.keyHints.hide": "Hide the keyboard hints. Settings, under Appearance, brings them back.",
   "app.badge.plan": "A plan is waiting for your decision",
   "app.badge.debug": "Errors logged since you last opened Debug",
@@ -118,8 +122,14 @@ export const STRINGS = {
   "app.notice.noPaneForText": "No pane is focused, so there is nowhere to send the text.",
   "app.notice.noShellForText":
     "The focused pane has no shell this window can reach, so nothing was sent.",
+  "app.notice.notOneLine":
+    "The command is more than one line, and a pane runs every line a line break ends, so nothing was typed and nothing ran.",
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",
+  "app.notice.noPaneWaiting": "No other pane is waiting on you.",
+  // Tervin's words first, so a program's text on the rail never reads as Tervin's own.
+  "app.notice.programNotification": "A program in a pane: {text}",
+  "app.notice.programNotificationEmpty": "A program in a pane sent a notification.",
   "app.notice.noPaneToSelect": "No pane is focused, so there is no terminal to select in.",
   "app.notice.noPaneForBlocks":
     "No pane is focused, so there are no command boundaries to move between.",
@@ -1696,10 +1706,12 @@ export const STRINGS = {
   "settings.label.followTheSystemLight": "Follow the system light/dark setting",
   "settings.label.foundOnThisMachine": "Found on this machine",
   "settings.label.globalHotkey": "Global hotkey",
+  "settings.label.quickTerminalHotkey": "Quick terminal",
   "settings.label.howMuchTervinExplains": "How much Tervin explains",
   "settings.label.jumpToTheBottom": "Jump to the bottom when you type",
   "settings.label.keyboard": "Keyboard",
   "settings.label.keyboardHintBar": "Keyboard hint bar",
+  "settings.label.quietChrome": "Quiet chrome",
   "settings.label.layout": "Layout",
   "settings.label.ligaturesInTheInterface": "Ligatures in the interface",
   "settings.label.localFirst": "Local-first",
@@ -1904,6 +1916,8 @@ export const STRINGS = {
     "An action on a chord or a two-chord sequence; fall-through is offered only for actions that can answer whether anything happened.",
   "settings.hotkey.hint":
     "One chord, held by the operating system, that brings Tervin forward and puts it away again.",
+  "settings.quickHotkey.hint":
+    "A second chord that drops one shell down from the top of the screen, over any application, and puts it away again. The workspace window is not touched.",
   "settings.renderer.hint":
     "WebGL is what holds a streaming build log at frame rate; the DOM renderer is slower and equally correct.",
   "settings.promptEditing.hint":
@@ -1918,6 +1932,8 @@ export const STRINGS = {
     "Tervin's own monospaced text; it does not reach the terminal grid, which stays unligated whatever this says.",
   "settings.keyHints.hint":
     "A row above the status rail naming the bindings in force, which lists what fits and says how many it left out.",
+  "settings.quietChrome.hint":
+    "Hides the token line, a healthy daemon dot, and the tool versions, model, cost, disclosure level and machine load under the terminal. Anything waiting on you, any fault and every control stays.",
   "settings.audibleBell.hint": "Plays a short tone at your system output volume.",
   "settings.visualBell.hint":
     "Marks the pane border for a moment, and the tab when it rang in a pane you are not in.",
@@ -2135,6 +2151,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "app.notice.noTabToClose",
   "app.notice.noPaneForText",
   "app.notice.noShellForText",
+  "app.notice.notOneLine",
   "app.notice.noThreadToInterrupt",
   "app.notice.noPaneToClear",
   "app.notice.noPaneToSelect",
@@ -2418,6 +2435,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.localFirst.hint",
   "settings.disclosure.hint",
   "settings.keyHints.hint",
+  "settings.quietChrome.hint",
   "settings.policyRules.hint",
   "settings.auditLog.hint",
   // Triggers: matching runs nothing and sends nothing, and what the answer about a

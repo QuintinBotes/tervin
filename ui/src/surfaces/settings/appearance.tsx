@@ -641,6 +641,14 @@ export function AppearanceSection() {
           // reader of this row is looking at is the same one.
           hint={t("settings.keyHints.hint")}
         />
+        <SwitchRow
+          on={a.quietChrome}
+          onChange={(quietChrome) => s.setAppearance({ quietChrome })}
+          label={t("settings.label.quietChrome")}
+          // The hint lists what goes rather than saying "secondary items": a switch that
+          // hides things has to name them, or the reader finds out by looking for one.
+          hint={t("settings.quietChrome.hint")}
+        />
       </div>
 
       {/* Spec 31.4. The field is older than the control: every pane already reads

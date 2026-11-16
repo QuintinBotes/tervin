@@ -1224,6 +1224,82 @@ async fn a_command_the_rules_refuse_is_never_started() {
     let _ = session.session.shutdown().await;
 }
 
+/// An arbiter nobody answered: every question comes back `Unanswered`.
+struct NobodyHome;
+
+#[async_trait]
+impl PermissionArbiter for NobodyHome {
+    async fn decide(&self, _request: ArbiterRequest<'_>) -> ArbiterDecision {
+        ArbiterDecision::Unanswered {
+            reason: "nobody was at the window".into(),
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_unanswered_write_is_refused_and_the_file_is_never_made() {
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    std::fs::write(root.join("notes.txt"), "content").unwrap();
+    std::fs::write(root.join(".env"), "TOKEN=x").unwrap();
+    let target = root.join("must-not-exist.txt");
+    let env = vec![
+        (
+            "ALLOWED_FILE".to_string(),
+            root.join("notes.txt").display().to_string(),
+        ),
+        (
+            "SECRET_FILE".to_string(),
+            root.join(".env").display().to_string(),
+        ),
+        ("WRITE_FILE".to_string(), target.display().to_string()),
+    ];
+
+    let Some((events, session)) = run_scenario(&fixture, "fs", env, Arc::new(NobodyHome)).await
+    else {
+        return;
+    };
+
+    assert!(
+        agent_said(&events).contains("WROTE=error"),
+        "nobody answered, so the agent should have been refused: {}",
+        agent_said(&events)
+    );
+    assert!(
+        !target.exists(),
+        "an unanswered question is not permission, and the file was written"
+    );
+
+    let _ = session.session.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_unanswered_command_is_never_started() {
+    let fixture = Fixture::new();
+    let env = vec![(
+        "PROJECT_ROOT".to_string(),
+        fixture.root().display().to_string(),
+    )];
+
+    let Some((events, session)) =
+        run_scenario(&fixture, "terminal-denied", env, Arc::new(NobodyHome)).await
+    else {
+        return;
+    };
+
+    assert!(
+        agent_said(&events).contains("CREATE=error"),
+        "nobody answered, so the agent should have been refused: {}",
+        agent_said(&events)
+    );
+    assert!(
+        !kinds(&events).contains(&"command.started"),
+        "an unanswered question is not permission, and the command started"
+    );
+
+    let _ = session.session.shutdown().await;
+}
+
 #[tokio::test]
 async fn an_unimplemented_client_method_is_refused_rather_than_ignored() {
     // Silence would hang the agent forever waiting for a reply.

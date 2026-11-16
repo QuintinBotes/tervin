@@ -63,7 +63,7 @@ Seven steps, each of them skippable with `--suite`, in this order.
 Three inputs are Tervin's own rather than a tool's output. `.warden/requirements.yaml`
 says which test holds which claim: one requirement per surface, and one per load-bearing
 invariant in `CLAUDE.md` that names a test. `.warden/cuj/surfaces.yaml` is one journey,
-every surface opened in the tab row's order, with a deterministic action per step rather
+the rail's surfaces whose names do not change with what is waiting, opened in order, with a deterministic action per step rather
 than a sentence for a model to interpret. And `warden.config.ts` gains the browser engine,
 the two viewports and the store path beside the change surface it already describes.
 

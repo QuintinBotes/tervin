@@ -49,7 +49,13 @@ import { resolve } from "node:path";
 // that is the one field here with a source outside the store, and it is spied on rather
 // than reached.
 import * as api from "../lib/api";
-import { useWorkspace, type Pane, type Tab, type ThreadView } from "../lib/store";
+import {
+  DEFAULT_APPEARANCE,
+  useWorkspace,
+  type Pane,
+  type Tab,
+  type ThreadView,
+} from "../lib/store";
 import { DEFAULT_DISCLOSURE } from "../lib/disclosure";
 import { leaf } from "../lib/panes";
 import { MACHINE_POLL_MS, StatusBar } from "./StatusBar";
@@ -254,6 +260,11 @@ beforeEach(() => {
     // starts from the surface that has one. The claim about the other eleven is its own
     // test, further down.
     surface: "terminal",
+    // Quiet chrome off, which is not the shipped default: most of this file is claims
+    // about the readouts that setting hides, and each of them is still true of the band
+    // somebody gets by switching it off. What the default hides and keeps is the last
+    // suite in this file.
+    appearance: { ...DEFAULT_APPEARANCE, quietChrome: false },
     threads: {},
     activeThreadId: null,
     pendingApprovals: [],
@@ -1606,4 +1617,64 @@ describe("the machine's own load on the band", () => {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => !shown });
     document.dispatchEvent(new Event("visibilitychange"));
   }
+});
+
+describe("quiet chrome, under the terminal well", () => {
+  /** A band with every readout and one fault behind it, so both lists have something to show. */
+  function busyBand(): void {
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({
+          events: [costUpdated({ input_tokens: 14_000, total_cost_usd: 0.03 })],
+          info: info({ model: "claude-opus-4" }, { level: "supported" }),
+        }),
+      },
+      activeThreadId: THREAD,
+      panes: { pane_1: pane({ noBlocksReason: "This shell has no Tervin hook." }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+  }
+
+  it("draws_every_readout_when_the_setting_is_off", () => {
+    // The control half: without it the test below would pass on a band that had simply
+    // stopped drawing these, quiet or not.
+    busyBand();
+    const el = bar();
+    for (const id of ["bar-model", "bar-cost", "bar-disclosure"]) {
+      expect(slot(el, id), id).not.toBeNull();
+    }
+    expect(api.systemLoad).toHaveBeenCalled();
+    expect(api.toolchain).toHaveBeenCalled();
+  });
+
+  it("hides_the_readouts_by_default_and_asks_the_host_for_neither_of_the_two_it_polls", () => {
+    busyBand();
+    useWorkspace.setState({ appearance: DEFAULT_APPEARANCE });
+    expect(DEFAULT_APPEARANCE.quietChrome).toBe(true);
+    const el = bar();
+
+    for (const id of ["bar-model", "bar-cost", "bar-disclosure", "bar-node", "bar-cpu"]) {
+      expect(slot(el, id), id).toBeNull();
+    }
+    // Not mounted rather than mounted and invisible: a hidden gauge that went on reading
+    // the machine every few seconds would be the cost of the field without the field.
+    expect(api.systemLoad).not.toHaveBeenCalled();
+    expect(api.toolchain).not.toHaveBeenCalled();
+  });
+
+  it("keeps_the_fault_the_agents_phrase_the_thread_state_and_the_controls_while_quiet", () => {
+    busyBand();
+    useWorkspace.setState({ appearance: DEFAULT_APPEARANCE });
+    const el = bar();
+
+    // What a quiet band may never lose: an amber field is a state worth noticing, and the
+    // agents phrase and the Thread's state are where "waiting on you" is said down here.
+    expect(slot(el, "bar-no-blocks")).toBe("no Blocks");
+    expect(slot(el, "bar-agents")).not.toBeNull();
+    expect(slot(el, "bar-thread-state")).not.toBeNull();
+    expect(slot(el, "bar-shell")).not.toBeNull();
+    expect(el.querySelector("button"), "the inspector toggle left with the readouts").not.toBeNull();
+    expect(el.getAttribute("role")).toBe("contentinfo");
+  });
 });

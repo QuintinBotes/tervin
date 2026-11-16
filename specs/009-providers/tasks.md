@@ -1,0 +1,328 @@
+# Tasks: Model providers and keys
+
+**Input**: Design documents from `specs/009-providers/`: [spec.md](spec.md), [plan.md](plan.md),
+[research.md](research.md).
+
+**Tests**: required. Each task names its tests first, as claims about behaviour; write them,
+see them fail, then implement. Tests that need `/bin/sh`, a provider CLI or a live host return
+early with the reason when it is absent or the gate variable is unset.
+
+**Markers**: `[P]` can run in parallel with its neighbours (different files, no dependency).
+`[US1]`, `[US2]`, `[US3]` are the spec's stories. `[REVIEW]` touches the IPC command surface or
+the secret path and may not start until T005's review is recorded. `[BLOCKED: owner]` waits for
+an answer from the owner.
+
+**Line numbers** are the tree's on 2026-11-14 and other agents are editing `commands.rs` and
+`ui/`. Re-read by symbol before editing.
+
+## Phase 1: Work that needs no review
+
+Nothing here adds a command, reshapes one, or handles a key's value. It can proceed while the
+review of Phase 2 is pending. T002 to T004 are written against the wire types in plan.md,
+Design; if the review reshapes them, these move with it.
+
+- [ ] T001 [US1] Provider table. Tests first, in `crates/agent-runtime/src/models.rs`:
+  `every_registered_runtime_belongs_to_exactly_one_provider` (build `RuntimeRegistry::new(None)`,
+  take every `runtime_id` plus every `GENERIC_AGENTS` id, and assert each maps through
+  `provider_of` to one provider or is in `OWN_CONFIGURATION`);
+  `each_of_the_five_providers_names_at_least_one_runtime_id`;
+  `an_acp_agent_the_user_added_belongs_to_no_provider`;
+  `claude_code_over_its_acp_bridge_is_anthropic_and_copilot_chooses_its_own`;
+  `a_provider_with_a_route_names_the_variable_its_request_carries`. Then implement
+  `ProviderId`, `Provider`, `ModelsRoute`, `KeyHeader`, `PROVIDERS`, `OWN_CONFIGURATION`,
+  `provider_of` exactly as plan.md, Design. No `reqwest` in this task. Add `pub mod models;` to
+  `crates/agent-runtime/src/lib.rs`. Same commit: `docs/ARCHITECTURE.md` names
+  `agent-runtime/src/models.rs` in the agent adapters section (`docs.cratemap.test.ts`).
+- [ ] T002 [P] [US1] Row sentences and pills, pure. Tests first, in
+  `ui/src/surfaces/settings/useproviders.test.ts`:
+  `a_row_nobody_has_tested_says_not_tested_and_never_connected`;
+  `connected_and_signed_in_are_reachable_only_from_a_test_result_with_a_time`;
+  `a_401_reads_could_not_establish_with_the_status_and_never_no_key`;
+  `no_key_is_said_only_when_the_variable_is_unset_and_the_cli_was_observed_absent`;
+  `an_unproven_cli_reads_could_not_check_with_its_reason`;
+  `a_cli_answer_reads_signed_in_and_names_the_command_that_said_so`;
+  `every_pill_is_one_of_the_seven`. Then add the wire types of plan.md, Design, to
+  `ui/src/lib/api.ts` (`ProviderId`, `ProviderRow`, `ProvidersStatus`, `TestResult`,
+  `EndpointObservation`) and write `subFor`, `pillFor`, `buttonLabelFor` in
+  `ui/src/surfaces/settings/useProviders.ts`, with their strings in `ui/src/lib/strings.ts`.
+  Every type added to `api.ts` is imported by `useProviders.ts` in this commit
+  (`exports.reachable.test.ts`).
+- [ ] T003 [US3] The Local sentence, pure (same files as T002, after it). Tests first, in
+  `ui/src/surfaces/settings/useproviders.test.ts`: `the_local_row_names_only_what_answered`
+  (LM Studio answered with 2, 11434 refused: "LM Studio at 127.0.0.1:1234 answered with 2
+  models. Ollama not answering on 11434.", pill `Partial`);
+  `a_row_where_nothing_answered_is_nothing_answering_and_muted`;
+  `every_address_answering_is_connected`;
+  `an_undecided_address_reads_could_not_establish_and_is_not_an_absence`;
+  `an_endpoint_is_named_by_the_product_its_reply_gave_and_otherwise_by_its_address`;
+  `an_unset_key_variable_is_named_on_the_local_row`. Then write `localSubFor` and
+  `localPillFor` in `useProviders.ts`, ordering answered, refused, undecided.
+- [ ] T004 [US1] The panel from props. Tests first, in
+  `ui/src/surfaces/settings/settings.providers.dom.test.tsx`, rendering
+  `ui/src/surfaces/settings/providers.tsx` with fixture rows:
+  `the_five_rows_are_drawn_in_the_order_the_host_returned_and_each_names_its_runtimes`;
+  `agents_that_choose_their_own_provider_are_named_under_the_rows_and_inside_none`;
+  `a_provider_with_no_registered_runtime_says_so_in_its_sub` (the Meta row before spec 003);
+  `no_pill_carries_a_glow_or_an_animation_class`;
+  `the_test_button_is_absent_and_not_disabled_where_the_row_has_nothing_to_test`. Then write
+  `providers.tsx` from Glow's `Panel`, `Pill` and `Button` (D:281, D:282, D:286, D:297, D:298),
+  taking rows and callbacks as props. It is not mounted anywhere yet.
+
+**Checkpoint**: the table, the sentences and the panel exist and are tested; nothing calls the
+host and nothing is reachable from Settings.
+
+## Phase 2: Review gate
+
+- [ ] T005 Write `specs/009-providers/review-gate.md`: the two commands with their exact
+  signatures and wire types, the `Discovery.endpoint` addition to what `agents_discovery`
+  returns, the secret table from plan.md ("Where a key lives, and what proves it"), and the
+  threat list from plan.md, Review gate. Request the adversarial Codex review of it. Record each
+  finding and its disposition in the same file. No `[REVIEW]` task starts before that record
+  exists; a finding that changes a wire type is applied to plan.md, T002 to T004 and the tasks
+  below before work resumes.
+
+## Phase 3: User Story 1, which provider serves which runtime (P1)
+
+**Goal**: Settings, Model providers draws five rows from the host, each naming its runtimes.
+
+**Independent test**: open Settings, Model providers; five rows in the table's order, every
+registered runtime in exactly one row or in the line under them, every pill `Not tested` or a
+Local pill.
+
+- [ ] T006 [REVIEW] [US1] [US3] `Discovery.endpoint` (reshapes the return of
+  `agents_discovery`). Tests first, in `crates/agent-runtime/tests/local_model.rs` against its
+  hand-written server: `a_discovery_row_carries_what_the_probe_established_and_how_many_models`;
+  `a_refused_port_is_refused_on_the_row_and_carries_no_address`;
+  `an_endpoint_that_answered_with_nothing_loaded_is_answered_with_zero_and_not_undecided`;
+  `the_reason_on_an_undecided_row_has_no_credentials_from_the_url_in_it`; and in
+  `crates/tervin-app/tests/capability_surface.rs`:
+  `only_a_model_endpoint_carries_an_endpoint_observation`. Then add `EndpointObservation` and
+  `endpoint: Option<EndpointObservation>` (serde default, skipped when `None`) to
+  `crates/agent-runtime/src/runtime.rs:144`, set it in `LocalModelRuntime::discover`
+  (`crates/agent-runtime/src/local/mod.rs:616`) from the `ProbeOutcome`, `identified` and
+  `key_variable_is_unset` it already holds, and set `None` at every other `Discovery { .. }`
+  construction (the compiler lists them). Same commit: `Discovery` in `ui/src/lib/api.ts:614`
+  gains `endpoint?`.
+- [ ] T007 [REVIEW] [US1] Status composition. Tests first, in
+  `crates/tervin-app/tests/providers.rs`:
+  `every_registered_runtime_appears_in_exactly_one_row_or_in_the_own_configuration_line`;
+  `a_variable_is_reported_by_name_and_presence_and_by_the_profiles_that_name_it`;
+  `the_status_wire_type_has_no_field_a_key_could_sit_in` (set `ANTHROPIC_API_KEY` to a sentinel,
+  serialize `ProvidersStatus`, assert the sentinel is absent);
+  `a_cli_tervin_could_not_look_for_is_unproven_on_the_row_and_not_absent`;
+  `composing_the_rows_sends_nothing_and_spawns_no_shell` (a recorder on a loopback port named as
+  a saved endpoint receives no request during composition);
+  `a_saved_endpoint_at_a_remote_address_is_its_own_entry_under_local`. Then write
+  `status(discovered, profiles, env, locate) -> ProvidersStatus` in new
+  `crates/tervin-app/src/providers.rs` over plain inputs, and `mod providers;` in
+  `crates/tervin-app/src/lib.rs`. No command yet. Same commit: `docs/ARCHITECTURE.md` names
+  `tervin-app/src/providers.rs` (`docs.cratemap.test.ts`).
+- [ ] T008 [REVIEW] [US1] `providers_status` and the panel in place of the absence. One commit,
+  bound by `ipc.registered.test.ts`, `exports.reachable.test.ts`, `settings.nav.dom.test.tsx`
+  and `usesettings.test.ts`. Tests first: in
+  `ui/src/surfaces/settings/settings.providers.dom.test.tsx`,
+  `model_providers_draws_rows_and_no_longer_an_absence` and
+  `a_provider_row_says_not_tested_until_a_reply_arrived`; in
+  `ui/src/surfaces/settings/settings.nav.dom.test.tsx:322-334`, the absent list becomes
+  isolation, integrations, team, board; in `ui/src/surfaces/settings/usesettings.test.ts:132`,
+  the claim is renamed `..._none_under_the_four_that_are_absent`. Then: thin
+  `#[tauri::command] pub async fn providers_status` in `crates/tervin-app/src/commands.rs`
+  beside `agents_discovery` (`:3402`), calling `providers::status` with the registry snapshot's
+  discovery; `commands::providers_status` in `generate_handler!`
+  (`crates/tervin-app/src/lib.rs`, beside `:1137`); `providersStatus` in `ui/src/lib/api.ts`;
+  the `useProviders` hook in `useProviders.ts` calling it; remove `absence` from the `providers`
+  entry (`ui/src/surfaces/settings/useSettings.ts:109-117`) and correct the comments that say
+  five (`:14-17`, `:83`, `:104`); a `providers` branch in
+  `ui/src/surfaces/settings/SettingsSurface.tsx` beside `:166`; replace
+  `settings.nav.providers.line` (`ui/src/lib/strings.ts:1650-1651`) with a sentence about what
+  is there now; `docs/COMPONENTS.md:746` says four; `ui/src/components/empty.dom.test.tsx`
+  loses any entry that counts the providers absence.
+
+**Checkpoint**: US1 is drawn from live data. No request has been added.
+
+## Phase 4: User Story 2, a key is a name and Test reads it live (P1)
+
+**Goal**: one press sends one request the button named, with the key resolved at that moment
+and held nowhere.
+
+**Independent test**: with `ANTHROPIC_API_KEY` exported, the Anthropic button reads "Test: GET
+api.anthropic.com/v1/models with ANTHROPIC_API_KEY"; a press yields "Reached api.anthropic.com,
+N models listed, HH:MM" and `Connected` (live, `TERVIN_LIVE_PROVIDERS=1`); by default the same
+path is driven at a hand-written server.
+
+- [ ] T009 [REVIEW] [US2] Read one variable through the login shell. Tests first, in
+  `crates/tervin-core/src/binaries.rs`, with real `/bin/sh` and `HOME` at a temporary directory
+  whose `.profile` exports a sentinel:
+  `a_variable_exported_in_the_login_profile_is_read_through_the_login_shell`;
+  `a_variable_the_login_shell_does_not_have_is_unset_and_that_is_an_observation`;
+  `a_login_shell_that_does_not_answer_could_not_be_checked_and_is_not_unset`;
+  `rc_file_chatter_around_the_marker_is_not_mistaken_for_the_value`;
+  `a_name_that_is_not_an_identifier_is_refused_before_any_shell_runs`;
+  `the_login_shell_is_handed_the_name_and_never_a_value`. Then add
+  `pub fn login_env_var(name: &str) -> Result<Option<String>, String>` beside
+  `search_path_from` (about `:429`), reusing its shell choice, `-lic`, a marker of its own,
+  `run_briefly` and `LOGIN_PATH_TIMEOUT`, with the nushell spelling beside
+  `NUSHELL_PATH_PROBE`. `Ok(None)` requires the shell to have answered; `Err` is the reason it
+  did not. Nothing is cached: the value is read at the moment of use.
+- [ ] T010 [REVIEW] [US2] The one provider request, and its place in the allowlist. One commit,
+  bound by `every_outbound_network_call_site_is_named_and_justified` and
+  `the_security_document_enumerates_exactly_the_call_sites_this_test_declares`. Tests first, in
+  new `crates/agent-runtime/tests/providers.rs`, against hand-written HTTP servers on loopback
+  ports that record the whole request:
+  `a_test_connection_sends_the_key_as_a_header_and_nothing_else` (Anthropic form: `x-api-key`
+  and `anthropic-version`, no `Authorization`, no body, no query; OpenAI form: bearer only);
+  `a_redirect_is_not_followed_so_the_key_reaches_only_the_host_the_button_named` (server A
+  answers 302 to server B; B records nothing; the outcome is undecided with 302 in the reason);
+  `the_key_of_one_provider_is_not_sent_to_another_provider_s_host`;
+  `a_401_is_undecided_with_the_status_in_the_reason`;
+  `a_refused_connection_is_the_only_outcome_reported_as_an_absence`;
+  `a_200_that_is_not_a_model_list_is_undecided_and_counts_no_models`;
+  `a_host_that_accepts_and_never_answers_is_undecided_inside_the_probe_timeout`;
+  `the_reason_a_test_failed_never_contains_the_key`. Then write `request_models` in
+  `crates/agent-runtime/src/models.rs` per plan.md, Design (`redirect::Policy::none()`,
+  `PROBE_TIMEOUT`, `parse_model_list`, `identify::without_credentials`; `is_refusal` in
+  `local/mod.rs:545` becomes `pub(crate)`). Same commit: a `Site` for
+  `crates/agent-runtime/src/models.rs` in `OUTBOUND`
+  (`crates/tervin-app/tests/nothing_leaves_this_machine.rs:168`), `reaches` naming
+  `api.anthropic.com` and `api.openai.com` as hosts Tervin names and the press that sends,
+  `carries` naming the one header and no body, and the doc comment's count; `SECURITY.md:140`
+  becomes "Seven, as of this writing" with a row for `agent-runtime/src/models.rs`; run
+  `ui/src/lib/docs.security.test.ts`.
+- [ ] T011 [REVIEW] [US2] Resolution and the request, in the host. Tests first, in
+  `crates/tervin-app/tests/providers.rs`, one at a time with `HOME` redirected (the lock of
+  `config_reload.rs:45-48`):
+  `an_unset_variable_is_reported_by_name_and_the_request_is_not_sent`;
+  `a_variable_in_tervins_environment_is_used_and_the_login_shell_is_not_asked`;
+  `a_key_read_from_the_login_shell_is_used_for_one_request_and_written_nowhere`;
+  `a_login_shell_that_did_not_answer_is_could_not_check_and_never_variable_unset`;
+  `a_provider_id_the_table_does_not_hold_is_refused_and_nothing_is_sent`;
+  `the_test_result_wire_type_has_no_field_a_key_could_sit_in`;
+  `the_time_on_a_result_is_when_the_reply_arrived`. Then write
+  `test_with(provider, url, env, login) -> TestResult` in `crates/tervin-app/src/providers.rs`;
+  the production caller builds `url` from the provider's `ModelsRoute` and from nothing else.
+- [ ] T012 [REVIEW] [US2] The CLI status form. First record, in research.md R4, what the
+  installed `claude auth status --json`, `codex login status` and `muse usage --json` print and
+  exit with (each skipped with its reason where the binary is absent). Tests first, in
+  `crates/tervin-app/tests/providers.rs`, with a stand-in script on a temporary `PATH` (the CLI
+  is external; the runner is the thing under test):
+  `a_cli_status_answer_is_attributed_to_the_command_and_is_signed_in_never_answered`;
+  `a_cli_that_does_not_answer_in_time_could_not_be_checked`;
+  `a_cli_that_exits_in_a_way_tervin_does_not_recognise_could_not_be_checked`;
+  `the_cli_is_run_with_stdin_closed`;
+  `the_cli_s_own_output_is_not_forwarded_to_the_window`. Then write `cli_status` in
+  `providers.rs` using `tervin_core::binaries::spawn_name` and `run_briefly_for_status` with a
+  1500 ms budget, returning the verb and one of signed in, not signed in, could not check.
+- [ ] T013 [REVIEW] [US2] The secret holds across the whole path. Tests, in
+  `crates/tervin-app/tests/providers.rs`:
+  `a_key_typed_into_the_app_is_in_no_file_under_the_config_dir` (add an endpoint with a typed
+  key through `agents_add_local_model`'s body, run status and a test, then scan every file under
+  `tervin_core::paths::config_dir()` for the sentinel; this widens
+  `a_key_typed_into_settings_never_reaches_agents_toml`, which stays);
+  `nothing_in_the_provider_path_can_print_a_key` (the production text of
+  `crates/agent-runtime/src/models.rs` and `crates/tervin-app/src/providers.rs` contains no
+  `tracing::`, `log::`, `println!`, `eprintln!` or `dbg!`);
+  `no_provider_type_that_holds_a_value_derives_debug_or_serialize`. Fix whatever they find.
+- [ ] T014 [REVIEW] [US2] `provider_test` and the button. One commit, bound by
+  `ipc.registered.test.ts` and `exports.reachable.test.ts`. Tests first, in
+  `ui/src/surfaces/settings/settings.providers.dom.test.tsx`:
+  `the_test_button_names_the_host_and_the_variable_before_anything_is_sent`;
+  `a_press_sends_one_test_for_that_provider_and_none_at_mount`;
+  `connected_is_drawn_only_with_the_time_a_reply_arrived_in_this_window` (short time in the
+  sub, RFC 3339 in `title`); `a_value_read_from_the_login_shell_is_said_to_be_from_there`;
+  `a_cli_answer_reads_signed_in_and_never_connected`;
+  `a_test_result_is_gone_when_the_panel_is_remounted_in_a_new_window`. Then: thin
+  `#[tauri::command] pub async fn provider_test(provider_id)` in
+  `crates/tervin-app/src/commands.rs`, on the blocking pool for the shell and the CLI;
+  `commands::provider_test` in `generate_handler!`; `providerTest` in `ui/src/lib/api.ts`; the
+  hook keeps the last result per provider in state and calls it from the button.
+- [ ] T015 [P] [US2] Live runs, skipped by default. In `crates/agent-runtime/tests/providers.rs`:
+  `the_real_anthropic_and_openai_hosts_answer_a_models_request_with_the_header_the_table_names`
+  behind `TERVIN_LIVE_PROVIDERS=1`, each half returning early when its variable is unset. In
+  `crates/tervin-app/tests/providers.rs`:
+  `the_installed_clis_answer_their_status_verb_without_a_model_turn`, same gate. Record in
+  research.md R4 what each run observed, including whether 1500 ms was enough (plan.md Q6), and
+  add the gate to `docs/TESTING.md` beside `TERVIN_LIVE_CLAUDE` if that file lists the gates.
+- [x] T016 [DECIDED by the owner 2026-11-14: `GEMINI_API_KEY`] [US2] Which variable holds Google's key: `GEMINI_API_KEY`,
+  `GOOGLE_API_KEY`, or none, so the Google row stays CLI-only? On an answer naming one: test
+  `the_google_request_carries_its_key_in_the_header_the_table_names` in
+  `crates/agent-runtime/tests/providers.rs`, then the route and a `KeyHeader` arm in
+  `models.rs`, the host in the `OUTBOUND` `reaches` text and in the SECURITY.md row.
+- [ ] T017 [US1] The Meta row gains its runtime, after spec 003 registers `muse`. Until then the
+  row's runtime list is empty and its sub says so (T004). When it lands: extend
+  `every_registered_runtime_belongs_to_exactly_one_provider` to find `muse` in the registry, and
+  remove the empty-list sentence's fixture from `settings.providers.dom.test.tsx` only if no
+  other provider can be empty.
+
+**Checkpoint**: US2 works against the hand-written servers by default and against the real
+hosts behind the gate.
+
+## Phase 5: User Story 3, Local endpoints in the designed sentence (P2)
+
+**Goal**: the Local row says what answered, what refused and what could not be established,
+from the probe already made, with Look again and the Add form beside it.
+
+**Independent test**: with LM Studio serving two models and nothing on 11434, the sub reads the
+designed sentence and the pill `Partial`; stop it and press Look again: `Nothing answering`.
+
+- [ ] T018 [US3] Look again, the Add form and the endpoint rows move into the panel. Tests
+  first: in `ui/src/surfaces/settings/settings.lookagain.dom.test.tsx`,
+  `look_again_is_reached_from_model_providers_and_asks_the_host_once`; in
+  `settings.providers.dom.test.tsx`,
+  `an_endpoint_row_is_drawn_under_local_and_not_under_discovered_runtimes`,
+  `the_add_a_model_endpoint_form_is_under_the_local_row_and_still_asks_for_a_variable_name`,
+  `an_agent_stays_under_discovered_runtimes`; `settings.nav.dom.test.tsx:205-216` keeps
+  `providers: []`. Then render `LookAgain` (from `./terminal`) and `AddLocalModel` (exported from
+  `ui/src/surfaces/settings/agents.tsx:939`) in `providers.tsx`, remove both from
+  `AgentsSection` (`agents.tsx:207`, `:220`), and filter the Discovered runtimes list
+  (`agents.tsx:222-293`) to rows whose `endpoint` is absent. Strings that point a reader at "the
+  row under Discovered runtimes" (`agents.tsx:1058`, `:1065`) point at the Local row. Same
+  commit: `docs/COMPONENTS.md` where it places these controls.
+- [ ] T019 [US3] The Local sub carries its time. Test first, in `settings.providers.dom.test.tsx`:
+  `the_local_row_is_dated_by_when_its_discovery_reached_this_window_and_a_stale_one_keeps_its_time`.
+  Then stamp the arrival of each `agentsDiscovery` reply in `useProviders.ts` and draw it as
+  T014 draws a test's time. When spec 007 FR-004 puts a time on `Discovery`, this reads that
+  instead.
+
+**Checkpoint**: all three stories are drawn.
+
+## Phase 6: Documents and gates
+
+- [ ] T020 Documents. `SECURITY.md:600-609`: the no-Keychain paragraph gains what is now true,
+  that a provider variable Tervin's environment lacks is read through the login shell for one
+  request and held nowhere. `docs/AGENTS.md` (about `:210-218`): the Model providers panel, what
+  Test sends, what `Signed in` means against `Connected`.
+  `docs/superpowers/TODO.md:333-334`: both items done, with the date, the commits, and what was
+  observed live and what was not. `specs/009-providers/spec.md` is left as written; plan.md
+  records where it was stale.
+- [ ] T021 Gates, from the repository root: `cargo fmt && cargo clippy`;
+  `cargo test --workspace --no-fail-fast`; `pnpm exec vitest run --maxWorkers=4`; `pnpm lint`;
+  `pnpm typecheck`; the NUL sweep from CLAUDE.md, run with `bash`. Report totals from the
+  `--no-fail-fast` run only.
+- [ ] T022 Write down what was not verified, in research.md R4: any live run that was skipped
+  for want of a key or a binary, whether each CLI verb reaches the network, and the Meta row
+  until spec 003. Nothing in the panel is described as observed working unless a run above
+  observed it.
+
+## Dependencies
+
+- T001 before T002 to T004 only for the provider ids; T002 before T003 (same file); T002 and
+  T003 before T004.
+- T005 before every `[REVIEW]` task.
+- T006 before T007; T007 before T008; T004 before T008.
+- T009 and T010 before T011; T011 and T012 before T013 and T014; T008 before T014.
+- T015 after T010 and T012. T016 waits for the owner and then follows T010. T017 waits for
+  spec 003.
+- T006 and T008 before T018; T018 before T019.
+- T020 to T022 last.
+
+## Parallel opportunities
+
+T001 and T002 touch different crates. After the review, T006, T009 and T010 touch different
+files and can run together; T012 can run beside T011 once they agree on `TestResult`. No task in
+this list edits `crates/rules-engine/`.
+
+## Capability rows
+
+None is added, raised or lowered. A pill is not a `CapabilityLevel`. `Connected` requires a
+reply to a request sent in this window; `Signed in` requires a CLI's answer in this window; a
+saved variable name, a located binary or a configured endpoint earns neither.

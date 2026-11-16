@@ -508,8 +508,8 @@ describe("reading the board again", () => {
 
 describe("the project the board is of", () => {
   it("clears_the_previous_projects_cards_before_the_new_projects_read_answers", async () => {
-    // Board is a static import and the surface every launch opens on, so it is never
-    // unmounted: a mount-only read left the previous project's cards drawn, counted and
+    // A mount-only read is not enough here: the project can change while Board is up,
+    // and a mount-only read left the previous project's cards drawn, counted and
     // actionable after a switch.
     //
     // **The second read is held open on purpose**, and without that this test asserts

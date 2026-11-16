@@ -1,0 +1,84 @@
+# Open work after 2026-11-14, as issues to file
+
+Filed on 2026-11-14 once `gh` was signed in: the open rows as #149 to #172, and specs 034 to 047 as #135 to #148. A row with no number was built before filing. Each becomes one
+issue on `QuintinBotes/tervin`; the repository is private, so the security findings may be filed
+there. Each names its spec. When an issue is filed, its number goes beside its title here.
+
+Sources: `docs/superpowers/plans/2026-11-14-attention-quick-browser.md` (the plan and two Codex
+reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the audit recorded in
+`specs/037-boundary-hardening/spec.md`.
+
+## Features
+
+| # | Title | Labels | Spec |
+|---|---|---|---|
+| F1 | Browser preview: prove a page cannot reach the host by any transport (Channel fetch included), or move it out of process | enhancement, security | 034 FR-001 |
+| F2 | Browser preview: the window, loopback navigation, no persistence, no import **(built as `tervin preview open`, a separate process; F1 is met by construction; no palette entry, no menu)** | enhancement | 034 US1, US2 |
+| F3 | #149 Browser preview: an agent's read is attached by the person, single-use and bound | enhancement, security | 034 US3 |
+| F4 | Quick terminal: a second window with its own entry point and capability, on its own chord **(built, never run in the real app)** | enhancement | 035 |
+| F5 | Quick terminal: `main`'s close decision by label, and "in front of you" means any Tervin window **(built)** | bug | 035 FR-006, FR-007 |
+| F6 | Attention: the tab marker and ⌥⌘U read one derivation **(built)** | bug | 036 US2 |
+| F7 | Attention: the waiting ring is told apart without colour and without resizing the terminal **(built: a dashed ring and a spoken name; not seen on screen)** | bug, accessibility | 036 US3 |
+| F8 | Attention: a program's notification as a macOS banner, opt-in, with a title the program cannot write **(built without the pane place or SSH profile, which the host is not told; no real banner seen)** | enhancement | 036 US4 |
+
+| F9 | #150 Quick terminal: run it in the real app (chord delivery, focus-loss hide, second monitor, full-screen space), SC-001 timing, SC-004 pid check, a macOS-table row, the Dock click | verification | 035 |
+| F10 | #151 Program banners: send a pane's place and SSH profile to the host (`SpawnRequest`, every attach path) so the banner can say where it came from; see a real banner and a real click | enhancement | 036 US4 AS2, AS4 |
+
+## Hardening (spec 037)
+
+| # | Title | Labels | Story |
+|---|---|---|---|
+| H1 | The classifier rates a wrapped, upper-cased or interpreter-run command as Low **(built in `classify.rs`, unreviewed)** | bug, security | US1 |
+| H2 | #152 "Force push" policy misses `git -C … push --force`, `-uf` and `+refspec` (`policy.rs:837`; needs plan and review) | bug, security | US1.2 |
+| H3 | A committed symlink at `<name>.tervin-tmp` redirects a save outside the project **(built, unreviewed)** | bug, security | US2.1 |
+| H4 | `notebook_save` follows committed symlinks **(built, unreviewed)** | bug, security | US2.2 |
+| H5 | A `tervin://project/…` link can make the home directory the project root **(built, unreviewed)** | bug, security | US2.3 |
+| H6 | `writeToPane` accepts a line break, so an insert can run a command **(built, unreviewed; five callers still ignore the answer)** | bug, security | US3 |
+| H7 | A workflow step can hide a second command behind `\r` or end bracketed paste early **(built, unreviewed)** | bug, security | US3 |
+| H8 | Two ACP routes proceed when the arbiter was not answered **(built, unreviewed)** | bug, security | US4.1 |
+| H9 | #153 "Edit and run" leaves an agent's held request waiting forever | bug | US4.2 |
+| H10 | #154 A "this workspace" grant ignores the directory and the agent | bug, security | US5.1 |
+| H11 | #155 Deleting the newest ledger rows still verifies as intact | bug, security | US5.2 |
+| H12 | #156 Reverting a hunk by index can discard a different hunk | bug | US5.3 |
+| H13 | #157 Previewing a launch runs `git fetch --all`, absent from the outbound list | bug, honesty | US6.1 |
+| H14 | #158 Switching the MCP server off does not stop a running `tervin mcp`; its read is unbounded | bug | US6.2, US6.3 |
+| H15 | #159 One blocked PTY write freezes every pane on the daemon connection | bug | US7.1 |
+| H16 | Synchronized output can be held forever and grow without limit **(built, unreviewed)** | bug | US7.2 |
+| H17 | #160 A stray `Refused` is taken as the answer to a spawn; a child outliving its PTY stalls the registry | bug | US7.3, US7.4 |
+| H18 | #161 The shell hooks emit raw `$PWD`, and a Block's exit status can be forged from the stream | bug, security | US8 |
+| H19 | #162 Blocks, spill files and `audit` are never pruned | bug | US9.1 |
+| H20 | #163 Two processes opening a database one version behind: one fails; the annotation index can double | bug | US9.2 |
+| H21 | `agents.toml`, terminal profiles and notebooks are overwritten in place **(built for `write_private` and the notebook save, unreviewed)** | bug | US9.3 |
+| H22 | #164 Thread events grow without limit in memory, and each one re-renders every pane twice | bug, performance | US9.4 |
+| H23 | The plan notice skips de-duplication **(built)** | bug | US9.5 |
+
+| H24 | The six forms round 1's fixes left Low (a function defined then called, brace expansion, a variable as a program word or as git's subcommand, `coproc`, `trap`, an alias) **(closed by the round 2 fixes: each is unread and asks; awaiting review round 3)** | bug, security | US1 |
+| H26 | #166 Still rated Low after the round 2 fixes, and Low before the hardening too: wrappers the classifier does not know (`busybox`, `setsid`, `watch`, `flock`, `parallel`, `ssh host …`); environment that runs a program (`GIT_SSH_COMMAND`, `PAGER`); options that run a program (`vim -c '!…'`, `tar --checkpoint-action=exec=`, `ssh -o ProxyCommand=`, `sed …/e`, `git submodule foreach`, `git bisect run`); a variable as an argument (`x=-rf; rm $x ~/y`); abbreviated long options (`git reset --har`); code piped to an interpreter | bug, security | US1 |
+| H25 | #165 Ordinary commands that ask now and did not before the hardening: `IFS=$'\n' read`, `sort -t$'\t'`, `VERSION="$(git describe)"`, `trap cleanup EXIT`, `alias ll=…`, a function definition, `if (cd x && make); then`, any `case`, `awk -f file`, awk with `/` inside brackets. Decide which are worth an exemption | follow-up | US1 |
+
+## Reviews owed
+
+| # | Title | Labels |
+|---|---|---|
+| R1 | #167 Adversarial review of the classifier diff, the write-path diff and the policy plan (`2026-11-14-037-policy-follows-the-classifier.md`); the Codex call was declined twice, and a third time on 2026-11-14 after the goal was set, at the step that only asks whether `codex` is installed. The owner then ran round 1 (`2026-11-14-r1-review-round1.md`): NO-GO on all three. Fixes are written against it; **round 2 is owed** | review |
+
+## Carried from the spec 028 handover
+
+| # | Title | Labels |
+|---|---|---|
+| C1 | #168 Codex to confirm the two fixes at the end of `be48840` (`is_line_break`, `encoded` in `absorb_briefing`) | review |
+| C2 | #169 Muse's commit review of `56f9162` and `be48840` (quota resets 2026-11-16 00:00 UTC) | review |
+| C3 | #170 T043, the Orbit report: blocked on spec 018's `orbit.final/1` fixture | blocked |
+| C4 | #171 The handoff edge in the Fleet graph: 028 or 010, the owner's call | decision |
+| C5 | #172 A caller for `from_stint` (spec 025) | enhancement |
+
+## Not issues
+
+- Theme import from other terminals: a deliberate v3 deletion (`012d336`). Restoring it is the
+  owner's decision to reverse, not open work.
+- `tests/e2e/app-launcher.test.ts` fails where `node` is Homebrew's `node@22`, whose binary loads
+  `@rpath/libnode.127.dylib` and does not run when copied. CI's Node is one file. Worth a skip with
+  its reason, or nothing.
+- The September research names "Superlogical" as the session-layer competitor; the 2026-11-14
+  survey found no trace of it. `docs/research/2026-09-19-design-parity.md` §6 should be re-checked
+  before it is relied on.

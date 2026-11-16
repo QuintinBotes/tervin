@@ -597,16 +597,20 @@ describe("a notification a program in a pane asked for", () => {
       body: "23 passed, 1 failed",
     });
 
-    expect(useWorkspace.getState().notices).toContain("Build finished: 23 passed, 1 failed");
-    expect(container.textContent).toContain("Build finished: 23 passed, 1 failed");
+    // Under Tervin's own words, so the program's text is never read as Tervin's.
+    const said = "A program in a pane: Build finished: 23 passed, 1 failed";
+    expect(useWorkspace.getState().notices).toContain(said);
+    expect(container.textContent).toContain(said);
   });
 
   it("does_not_become_a_system_notification_now_that_tervin_can_post_one", async () => {
     // Slice 18.1b gave Tervin a way to reach Notification Center, and this is the line
     // that gaining it must not move: OSC 777 is a *program* asking for a banner, which
     // is not the same as the person wanting one, and the request can arrive over `ssh`
-    // from a machine the user does not administer. So it ends in Tervin's own rail,
-    // where it is read by someone who is already looking at Tervin.
+    // from a machine the user does not administer. So the window puts it in Tervin's
+    // own rail and asks the host for nothing. Whether a banner is raised as well is
+    // the host's decision alone, on a switch that is off until the person turns it on
+    // (`macos::notify::program`); the webview has no route to that decision.
     //
     // Asserted against the bridge rather than against a named command, because the
     // failure this guards is a *new* command being added — one this test could not know
@@ -626,7 +630,9 @@ describe("a notification a program in a pane asked for", () => {
     expect(invoked).toEqual([]);
     // And it really did arrive, so the empty list above is a handler that stayed local
     // rather than an event nothing was listening for.
-    expect(useWorkspace.getState().notices).toContain("Deploy complete: production");
+    expect(useWorkspace.getState().notices).toContain(
+      "A program in a pane: Deploy complete: production",
+    );
   });
 });
 
