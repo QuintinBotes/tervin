@@ -1512,8 +1512,21 @@ const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/;
  * something Tervin can see. A count off by one erases the person's own text before the word:
  * `two_erases_for_one_emoji_reach_the_space_before_it_in_a_real_zsh` in
  * `crates/terminal-core/tests/pty_roundtrip.rs`.
+ *
+ * The word is read off the screen, and printable ASCII on the screen is not always printable
+ * ASCII in the line: an editor draws a character it cannot show as itself in several cells
+ * of it. ZLE draws a control character typed after Ctrl-V as `^A`, two cells for one
+ * character, and two DELs for them erase the space before it
+ * (`two_erases_for_a_control_character_drawn_in_two_cells_reach_the_space_before_it_in_a_real_zsh`).
+ * So a word holding `^` is not erased, and nor is one holding `<`, `>` or `\`, the other
+ * marks such drawings are made with (an angle-bracketed code point, an escaped byte). Only
+ * the `^` form was measured here; the other three are refused by class, as the control
+ * characters above are, and a word legitimately holding one is refused with them.
  */
 const ERASABLE = /^[\x20-\x7e]*$/;
+
+/** The cells a line editor draws another character with. See {@link ERASABLE}. */
+const DRAWN_FOR_ANOTHER = /[\^<>\\]/;
 
 /**
  * Type text into a pane, and never run it.
@@ -1545,7 +1558,7 @@ const ERASABLE = /^[\x20-\x7e]*$/;
 export function writeToPane(paneId: string, text: string, replacing = ""): PaneWrite {
   const refused = paneTextRefusal(text);
   if (refused !== null) return refused;
-  if (!ERASABLE.test(replacing)) return "cannotErase";
+  if (!ERASABLE.test(replacing) || DRAWN_FOR_ANOTHER.test(replacing)) return "cannotErase";
   return submitToPane(paneId, "\x7f".repeat(replacing.length) + text) ? "written" : "noShell";
 }
 

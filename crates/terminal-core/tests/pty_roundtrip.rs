@@ -347,6 +347,29 @@ fn two_erases_for_one_emoji_reach_the_space_before_it_in_a_real_zsh() {
 }
 
 #[test]
+fn two_erases_for_a_control_character_drawn_in_two_cells_reach_the_space_before_it_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // Why `writeToPane` does not trust printable ASCII read off the screen to be the line:
+    // Ctrl-V Ctrl-A puts one U+0001 in ZLE's buffer and draws it as `^A`, two cells. A count
+    // taken from the screen is two, and the second DEL takes the space before it. Held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_replacing_a_word_drawn_for_a_control_character_types_nothing_and_says_why`.
+    let Some(text) = line_after_erases("print -r -- KE''PT \x16\x01", "\x7f\x7fX", "KEPTX") else {
+        return;
+    };
+    assert!(
+        text.contains("^A"),
+        "the control character was not drawn as ^A:\n{text}"
+    );
+    assert!(
+        text.contains("KEPTX"),
+        "two DELs for the two cells of ^A did not reach the space before it:\n{text}"
+    );
+}
+
+#[test]
 fn one_erase_per_printable_ascii_character_stays_inside_the_word_in_a_real_zsh() {
     if !shell_present("zsh") {
         return;

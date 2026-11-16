@@ -274,6 +274,11 @@ describe("writeToPane types text and no key", () => {
     // guessed: not two for the two UTF-16 units of one emoji, and not one either.
     expect(writeToPane(PANE, "X", "\u{1F600}")).toBe("cannotErase");
     expect(writeToPane(PANE, "X", "caf\u00e9")).toBe("cannotErase");
+    // Printable ASCII on the screen that may be a drawing of one character in the line:
+    // `^A` is two cells and one Ctrl-A, and two DELs reach the space before it.
+    expect(["^A", "<200b>", "\\302", "HEAD^"].map((word) => writeToPane(PANE, "X", word))).toEqual(
+      ["cannotErase", "cannotErase", "cannotErase", "cannotErase"],
+    );
     await waitFor(() => expect(written()).toEqual(["\x7f\x7f\x7f\x7fCheckout"]));
   });
 });
@@ -507,6 +512,26 @@ describe("a completion erases the word it completes and nothing else", () => {
       help_program: null,
     });
     const subject = { paneId: PANE, line: "echo \u{1F600}", cwd: "/proj" };
+    focusOnPane({ completionMenu: subject });
+    await mountPane(<CompletionMenu key="menu" subject={subject} />);
+    await screen.findByTestId("completion-count");
+
+    fireEvent.keyDown(screen.getByTestId("completion-menu"), { key: "Enter" });
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.cannotErase"));
+    expect(useWorkspace.getState().completionMenu).toEqual(subject);
+  });
+
+  it("a_completion_replacing_a_word_drawn_for_a_control_character_types_nothing_and_says_why", async () => {
+    // The line as the screen shows it after `echo `, Ctrl-V, Ctrl-A: U+005E U+0041 in two
+    // cells, for one U+0001 in the line. Printable ASCII, and still not the line's text.
+    vi.spyOn(api, "shellComplete").mockResolvedValue({
+      candidates: [{ value: "X", description: null }],
+      support: { level: "supported" },
+      help_program: null,
+    });
+    const subject = { paneId: PANE, line: "echo ^A", cwd: "/proj" };
     focusOnPane({ completionMenu: subject });
     await mountPane(<CompletionMenu key="menu" subject={subject} />);
     await screen.findByTestId("completion-count");
