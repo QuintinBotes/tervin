@@ -866,6 +866,18 @@ that variable is on every spawn, `--version` included. A binary is taken for Mus
 `--version` through answers the same. The tests never start an unrestricted host: each runs inside
 a seatbelt profile that denies the network, on an empty temporary configuration.
 
+Its approvals take the arbiter the way Codex's do: `wait: None`, because Muse holds a request
+with no timer, and `Answering::HumanOnce`, because Tervin's answer is Muse's decision for every
+stage Muse's own rules did not pass. The answer is one of Muse's own `availableChoices`,
+matched on the exact words `approved` and `once`, or `denied`; no code path sends a session or
+policy grant, and with neither on offer nothing is sent. A request that is not a shell command
+with a command line is rated from its kind by `classify_subject`, never by reading its JSON as
+a shell line (`RulesEngine::evaluate_subject`). **At quit nothing is decided**: an open request
+stays parked in Muse's durable session, and its row says so without promising it comes back,
+because no session has shown the re-issue the schema describes. Muse is not beside Codex in
+`RuntimeRegistry::new` yet, for the profile reason above, and the trust consent over `.agents/`,
+`.muse/hooks.json` and `AGENTS.md` is not built, because only a launch passes the flag it gates.
+
 A question Muse asks (`userInput/request`) is three events, the first of the vocabulary's that
 belong to no one runtime: `question.asked`, one per question; `question.answered`, only when Muse
 records the prompt settled by Tervin's own `userInput/answer`; and `question.closed`, for every

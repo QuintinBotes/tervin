@@ -108,8 +108,8 @@ in `research.md` R5 and in plan.md "Re-plan, 2026-11-16", and the tasks below ar
 
 ## Phase 8: Documents
 
-- [ ] T035 `docs/AGENTS.md`: "## Muse Code" after "## Codex, and what it cannot do" (`:27`); the permission sentences in "## Reading the permission status" (`:457`) answered for Muse; "### How long an agent waits for you" (`:514`) gains that Muse waits for as long as you take and keeps a request across a restart, and that a Muse question with a countdown can time out before it is shown, in which case it is recorded as timed out, unanswered. Every test name cited must exist (`ui/src/lib/docs.evidence.test.ts`).
-- [ ] T036 `docs/ARCHITECTURE.md`: Muse beside Codex in the registration paragraph, the parked-request rule, and the trust digest beside `.tervin/`'s.
+- [x] T035 **Done 2026-11-16**, written for what is true today: "## Muse Code" says it is built and not launchable, and why; the permission paragraph and the waiting paragraph say what a Muse Thread will do and what is unobserved. Every test name cited exists (`docs.evidence.test.ts` passed). `docs/AGENTS.md`: "## Muse Code" after "## Codex, and what it cannot do" (`:27`); the permission sentences in "## Reading the permission status" (`:457`) answered for Muse; "### How long an agent waits for you" (`:514`) gains that Muse waits for as long as you take and keeps a request across a restart, and that a Muse question with a countdown can time out before it is shown, in which case it is recorded as timed out, unanswered. Every test name cited must exist (`ui/src/lib/docs.evidence.test.ts`).
+- [x] T036 **Done 2026-11-16 in part**: the Muse section names the arbiter's terms, the answer mapping, the subject rating and the parked-request rule, and says Muse is not beside Codex in the registry yet and why. The trust digest is not there because it is not built (T029). `docs/ARCHITECTURE.md`: Muse beside Codex in the registration paragraph, the parked-request rule, and the trust digest beside `.tervin/`'s.
 
 ---
 
