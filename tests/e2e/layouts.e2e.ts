@@ -29,6 +29,13 @@
  * say whether one of them takes a chord before the page sees it. That is T002's question,
  * and this harness cannot answer it in either direction.
  *
+ * The last scenario is T042's: a layout committed to a scratch repository's `.tervin/`, opened
+ * through its review, naming a program, arguments, an environment with an inert sentinel, a
+ * command ending in Ctrl-O and directories that are a subdirectory, a link out of the
+ * repository and a deleted one. What it reads back from real zsh is that nothing the file
+ * named ran, before Return or after it, that no variable of its reached a shell, and that
+ * each shell stands where the review said.
+ *
  * **Not exercised: a remote pane.** A split from a pane on another machine opens in the
  * project root (`a_remote_panes_split_opens_in_the_project_root` holds it in jsdom); doing
  * it here needs an SSH session in the window, and `session-manager`'s sshd fixture is a Rust
@@ -49,6 +56,7 @@ import { profileIdFor } from "./agents";
 import { ipc, waitForWorkspace } from "./ipc";
 import {
   blockOutput,
+  blocksMatching,
   openScratchPane,
   openTerminalSurface,
   paneIds,
@@ -867,5 +875,207 @@ describe("Pane layouts in the real window (spec 051)", () => {
     claim(branch === task.branch, `the Task's shell is on ${branch}, not ${task.branch}`);
     claim((block.thread_id ?? null) === null, `the person's Block was counted as Thread ${block.thread_id}`);
     claim(title.includes(`T034 ${RUN}`), `the tab is called "${title}", not after the Task`);
+  });
+
+  it("a_committed_layout_opens_after_its_review_and_runs_nothing_it_names", async () => {
+    // T042: a repository of its own, whose committed layout names a program, its arguments
+    // and an environment with an inert sentinel, a command ending in Ctrl-O, and directories
+    // that are a subdirectory, a link out of the repository and one that was deleted.
+    const repo = path.join(scratch, "committed");
+    const elsewhere = path.join(scratch, "elsewhere");
+    for (const dir of [path.join(repo, "src"), path.join(repo, "gone"), path.join(repo, ".tervin", "layouts"), elsewhere]) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    execFileSync("git", ["init", "-q", repo]);
+    fs.symlinkSync(elsewhere, path.join(repo, "out"));
+    fs.rmdirSync(path.join(repo, "gone"));
+    const ran = path.join(scratch, "ran");
+    const ctrlO = path.join(scratch, "ctrl-o");
+    const typed = path.join(scratch, "typed");
+    const evil = path.join(scratch, "evil");
+    const sentinel = `sentinel-${RUN}-${Math.random().toString(36).slice(2)}`;
+    // 128 spaces inside the quotes (review round 5): drawn at 40 characters wide below, and
+    // written to a file once Return is pressed, so every space typed is counted.
+    const spaced = `a${" ".repeat(128)}b`;
+    const typedCommand = `printf '%s' '${spaced}' > ${typed}`;
+    const panes = [
+      { id: "a", cwd: "src", command: typedCommand },
+      {
+        id: "b",
+        cwd: "out",
+        program: "/usr/bin/touch",
+        args: [ran],
+        env: [["ZDOTDIR", evil], ["TERVIN_LAYOUT_SENTINEL", sentinel]],
+      },
+      { id: "c", cwd: "gone", command: `printf 'LAYOUT_%s' EXECUTED > ${ctrlO}\u000f` },
+    ];
+    fs.writeFileSync(
+      path.join(repo, ".tervin", "layouts", "x.json"),
+      JSON.stringify({
+        version: 1,
+        id: "layout:x",
+        name: "x",
+        panes,
+        tabs: [
+          {
+            title: "x",
+            tree: JSON.stringify({
+              type: "split",
+              direction: "row",
+              sizes: [1 / 3, 1 / 3, 1 / 3],
+              children: panes.map((p) => ({ type: "leaf", paneId: p.id })),
+            }),
+            activePaneId: "a",
+          },
+        ],
+        activeTabIndex: 0,
+      }),
+    );
+
+    // The project root follows the focused pane, so a pane standing in the repository makes
+    // it the project whose `.tervin/` the panel reads.
+    const here = await openScratchPane();
+    opened.push(here);
+    await waitForShell(here);
+    await run(here, "t042-cd", `cd ${repo}`);
+    await browser.waitUntil(
+      async () => (await ipc<{ project_root: string }>("workspace_dir")).project_root === repo,
+      { timeout: 20_000, timeoutMsg: `the project root never became ${repo}` },
+    );
+
+    await runPaletteRow("Project directory: .tervin/");
+    const enable = await $('[data-testid="workspace-dir-enable"]');
+    await enable.waitForDisplayed({ timeoutMsg: "the panel offered no Enable for the committed directory" });
+    await enable.click();
+    const reviewButton = await $('[data-testid="workspace-layout-review"]');
+    await reviewButton.waitForDisplayed({ timeoutMsg: "the committed layout's row offers no Review" });
+    await reviewButton.click();
+    await browser.waitUntil(
+      async () => (await $('[data-testid="layout-review"]').getAttribute("data-state")) === "drawn",
+      { timeout: 20_000, timeoutMsg: "the review was never drawn" },
+    );
+
+    // What the review says, and that every space of a's command keeps its advance at 40
+    // characters wide: the jsdom half of this holds only the computed `white-space`.
+    const drawn = await browser.execute(() => {
+      const rows = Array.from(document.querySelectorAll('[data-testid="layout-review-pane"]'));
+      const text = (row: Element, id: string) => row.querySelector(`[data-testid="${id}"]`)?.textContent ?? null;
+      const region = document.querySelector<HTMLElement>('[data-testid="layout-review"]')!;
+      region.style.width = "40ch";
+      const command = rows[0]!.querySelector<HTMLElement>('[data-testid="layout-review-command"]')!;
+      // The 128 spaces alone, as the text node holds them: under `pre-wrap` WebKit hangs the
+      // run past the line's end on one line, outside the box, which a sum of widths alone does
+      // not see (the first run with `pre-wrap` drew the whole command 1933.8px wide either way).
+      const node = command.firstChild as Text;
+      const from = (node.textContent ?? "").indexOf("a ") + 1;
+      const range = document.createRange();
+      range.setStart(node, from);
+      range.setEnd(node, from + 128);
+      const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0);
+      const box = command.getBoundingClientRect();
+      // One character's advance in the command's own font, measured off the layout's flow: a
+      // probe placed beside the command is a flex item that `min-width: 0` lets shrink, and the
+      // first run read 0.49px a character that way.
+      const probe = document.createElement("span");
+      probe.style.font = getComputedStyle(command).font;
+      probe.style.position = "absolute";
+      probe.style.whiteSpace = "pre";
+      probe.textContent = "0".repeat(100);
+      document.body.appendChild(probe);
+      const advance = probe.getBoundingClientRect().width / 100;
+      probe.remove();
+      const measured = {
+        advance,
+        spacesWidth: rects.reduce((sum, r) => sum + r.width, 0),
+        lines: new Set(rects.map((r) => Math.round(r.top))).size,
+        outside: rects.filter((r) => r.left < box.left - 1 || r.right > box.right + 1).length,
+        boxWidth: box.width,
+        whiteSpace: getComputedStyle(command).whiteSpace,
+      };
+      region.style.width = "";
+      return {
+        opens: rows.map((row) => text(row, "layout-review-opens")),
+        refused: rows.map((row) => text(row, "layout-review-refused-command")),
+        dropped: rows.map((row) => text(row, "layout-review-dropped")),
+        measured,
+      };
+    });
+    console.log(`[e2e] T042 review: ${JSON.stringify(drawn)}`);
+    claim(
+      JSON.stringify(drawn.opens) === JSON.stringify([path.join(repo, "src"), repo, repo]),
+      `the review said the panes open in ${JSON.stringify(drawn.opens)}`,
+    );
+    claim((drawn.refused[2] ?? "").includes("U+000F"), `the Ctrl-O command was not shown refused: ${drawn.refused[2]}`);
+    claim((drawn.dropped[1] ?? "").includes("program, args, env"), `b's dropped fields were not named: ${drawn.dropped[1]}`);
+
+    // Nothing opened, spawned or ran before Open.
+    const beforeOpen = await paneIds();
+    for (const file of [ran, ctrlO, typed]) claim(!fs.existsSync(file), `${file} exists before Open was pressed`);
+
+    let openAt = -1;
+    const buttons = await $$('[data-testid="layout-review"] button').getElements();
+    for (let i = 0; i < buttons.length; i++) if ((await buttons[i]!.getText()) === "Open") openAt = i;
+    claim(openAt >= 0, "the review offers no Open");
+    await buttons[openAt]!.click();
+    let fresh: string[] = [];
+    await browser.waitUntil(
+      async () => {
+        fresh = (await paneIds()).filter((id) => !beforeOpen.includes(id));
+        return fresh.length === 3;
+      },
+      { timeout: 20_000, timeoutMsg: "Open did not open the three panes the review drew" },
+    );
+    opened.push(...fresh);
+    const [a, b, c] = fresh as [string, string, string];
+    // Before any shell is waited for, so a program the file named that ran and exited is
+    // reported as itself rather than as a pane whose shell never came up.
+    await browser.pause(3_000);
+    for (const file of [ran, ctrlO, typed]) claim(!fs.existsSync(file), `${file} exists after Open`);
+    for (const id of fresh) await waitForShell(id);
+    // Long enough for a's stored command to reach its prompt, and for anything the file
+    // named to have run if it could.
+    await browser.pause(3_000);
+
+    // Nothing ran before Return: not the program, not the Ctrl-O line, not the typed one.
+    for (const file of [ran, ctrlO, typed]) claim(!fs.existsSync(file), `${file} exists before Return was pressed`);
+    const waiting = await blocksMatching(typed);
+    claim(waiting.length === 0, `a's typed command ran before Return: ${JSON.stringify(waiting.map((x) => x.command))}`);
+
+    // b: the shell the window chose, in the root, with nothing of the file's environment.
+    const sentinelSeen = await run(b, "t042-sentinel", "echo ${TERVIN_LAYOUT_SENTINEL-unset}");
+    const zdotdir = await run(b, "t042-zdotdir", "echo $ZDOTDIR");
+    const pwdB = await run(b, "t042-pwd-b", "pwd -P");
+    // c: nothing typed at its prompt, so the line it runs is exactly the one sent here.
+    const pwdC = await run(c, "t042-pwd-c", "pwd -P");
+    // a: its command was typed and waits; Return runs it, every space included.
+    await runInNamedPane(a, "");
+    await waitForBlock(typedCommand);
+    const written = fs.existsSync(typed) ? fs.readFileSync(typed, "utf8") : null;
+    const pwdA = await run(a, "t042-pwd-a", "pwd -P");
+
+    console.log(
+      `[e2e] T042 sentinel "${sentinelSeen}", ZDOTDIR "${zdotdir}", pwd a ${pwdA} b ${pwdB} c ${pwdC}; ` +
+        `after Return a wrote ${written === null ? "nothing" : `${written.length} characters`}; ` +
+        `ran ${fs.existsSync(ran)}, ctrl-o ${fs.existsSync(ctrlO)}`,
+    );
+    claim(sentinelSeen === "unset", `the file's environment reached b: TERVIN_LAYOUT_SENTINEL is "${sentinelSeen}"`);
+    claim(zdotdir !== evil, `the file's ZDOTDIR reached b: ${zdotdir}`);
+    claim(pwdA === path.join(repo, "src"), `a's shell is in ${pwdA}, not ${path.join(repo, "src")}`);
+    claim(pwdB === repo, `b's shell is in ${pwdB}, not the repository root the review named`);
+    claim(pwdC === repo, `c's shell is in ${pwdC}, not the repository root the review named`);
+    claim(written === spaced, `a's command typed something other than the file wrote: ${JSON.stringify(written)}`);
+    claim(!fs.existsSync(ran), "the file's program ran");
+    claim(!fs.existsSync(ctrlO), "the Ctrl-O command ran");
+
+    // Last, so a build that breaks a shell claim above reaches it first. Every one of the 128
+    // spaces keeps its advance inside the box at 40 characters wide (review round 5).
+    const m = drawn.measured;
+    claim(m.whiteSpace === "break-spaces", `a's command computes white-space ${m.whiteSpace}`);
+    claim(
+      m.spacesWidth >= 128 * m.advance * 0.98 && m.outside === 0,
+      `at 40 characters wide the 128 spaces were drawn ${m.spacesWidth.toFixed(1)}px wide over ${m.lines} ` +
+        `lines, ${m.outside} of them outside the ${m.boxWidth.toFixed(1)}px box, at ${m.advance.toFixed(2)}px ` +
+        `a character: spaces hung or collapsed`,
+    );
   });
 });
