@@ -139,6 +139,13 @@ protects.
     shapes. D12 GIT_* program variables on a line with no git ask. D13 out of the first version.
     D15 no Guided sentence where the floor decided. D16 FR-019 and FR-020 as the first table. D17 no
     measurement over the owner's own history.
+  - **Still the owner's, 2026-11-16 build.** Built on the defaults where nothing was decided: D1
+    (High), D2 (not read, so no allow rule covers it), D3 (no abbreviation read), D6 (lowering below
+    `v3-p4-models` only on the reviewed list, T016), D7 and D8 (FR-011's and FR-012's tables), D11
+    (FR-014's shapes), D12 (GIT_* program variables ask on a line with no git), D13 (out), D15 (no
+    Guided sentence where the floor decided), D16 (FR-019 and FR-020 as the first table), D17 (no
+    measurement over the owner's history), D20 (decides no row). Unblocked by the owner deciding them;
+    a different answer changes the rows named against it.
 - [x] T002 The review, until it returns GO. GO at round 7.
   - [x] Round 1: run 2026-11-16 against `8972c0a`, recorded unedited in
     `docs/superpowers/plans/2026-11-16-054-review-round1.md`: NO-GO on thirteen findings and P3
@@ -175,7 +182,7 @@ protects.
 
 ## Phase 2: Evidence before the reading changes
 
-- [ ] T003 [P] [REVIEW] Write `scripts/git-option-tables.sh` (plan.md, Design 6): in a temporary
+- [x] T003 [P] [REVIEW] Write `scripts/git-option-tables.sh` (plan.md, Design 6): in a temporary
   repository, `git --list-cmds=builtins`, and for each subcommand of FR-019 and FR-020
   `git <sub> --git-completion-helper-all` and `git <sub> -h`, into
   `crates/rules-engine/tests/fixtures/git-2.54.0/<sub>.txt`; refuse to write and print the version
@@ -203,7 +210,17 @@ protects.
   `parse_date_format`, and the ref-filter atoms from `ref-filter.c`'s `valid_atom`, each marked as
   on D30's lists or not, so a test can hold that every listed name is one git defines (round 4
   finding 3). Record in this task the git version and date of the capture.
-- [ ] T004 [P] Find every test outside `crates/rules-engine` that asserts the level, tier, reason or
+  - **Done 2026-11-16**, `324c587a`. Captured with `git version 2.54.0 (Apple Git-157)` at
+    `/usr/bin/git`, zsh 5.9 and bash 3.2.57, on 2026-11-16; v2.54.0's commit is `94f05775`. 147
+    builtins; 47 subcommand files and 46 mode files; 60 source files in `provenance.txt`, none cited and
+    missing. Two things found on the way: config's legacy option table (`--get`, `--list`, `--unset`) is
+    on no helper's output in 2.54.0, so `config.txt` gained a `## options` section read by hand from
+    `builtin/config.c` (lines 66-117, 1345-1371), carried over by the script as `rev-parse.txt`'s is;
+    and git lists `--dry-run` for `add`, `pull` and `reflog delete` too, which FR-025's list does not
+    name and the reader treats as `pull`'s and `add`'s dry runs. The script was not rerun after the
+    `config.txt` section was added, so its own check of those rows' cited lines is unverified; the lines
+    were read against the source at the tag by hand.
+- [x] T004 [P] Find every test outside `crates/rules-engine` that asserts the level, tier, reason or
   Guided sentence of a line running git (`crates/tervin-app/tests`, `crates/tervin-app/src`,
   `ui/src`, `tests/e2e`), and list each here with the level it asserts and the level the tables give
   it, and every test anywhere that asserts a level for a line with no git that runs a command
@@ -211,6 +228,22 @@ protects.
   (read 2026-11-16: `tervin-app/src/commands.rs`, `agent-runtime` `claude/mod.rs`, `claude/normalize.rs`,
   `acp/mod.rs`, `acp/normalize.rs`, `codex/app_server.rs`, and `agent-runtime/tests/acp_session.rs`)
   with where its directory comes from, which is what T027 decides on. No code change.
+  - **Done 2026-11-16** (read-only survey). Outside `crates/rules-engine`, one test asserts a
+    level that moves: `a_compound_line_arrives_as_two_commands_with_a_tier_each`
+    (`tervin-app/src/commands.rs`), the `git push` row Low, now High (D38), moved in `9fed2920`; the
+    UI stub it was copied into, `SUDO_AND_PUSH_PARSE` in `ui/src/app.completion.dom.test.tsx`, was
+    refreshed in the same commit. Three more there assert only `enforceable`, a Critical force push or
+    the IPC field names, and stay. UI fixtures that hard-code a git level or Guided sentence
+    (`blocks.guided.dom.test.tsx`, `steprunner.test.ts`, `workflows.dom.test.tsx`) are stubs that assert
+    outcomes, not levels. No test outside the crate asserts a level for a line with no git that FR-035,
+    FR-037 or D12 names. Callers of `classify`/`inspect` outside the crate, and where their directory
+    comes from: `commands.rs` `inspect_line` (the pane's OSC 7 directory or the project root),
+    `evaluate_action` and `ctl.rs` `send_text` (through `RulesEngine::evaluate`, the request's or the
+    pane's directory), the Claude adapter (`gate_events` and the normalizer: the launch `cwd` or the
+    stream's `system/init`; the PreToolUse hook: the payload's `cwd`), ACP (`config.cwd`, and
+    `handle_terminal_create` classifies with the session's directory, not the request's own `cwd`),
+    Codex app-server (the request's `cwd` or `config.cwd`), Muse (`config.cwd`), and the tests. All stay
+    on `classify` (T027).
 - [x] T005 [REVIEW] In `classify.rs`'s tests, extract `corpus()` from
   `no_line_is_rated_below_the_reading_at_c1a352a` without changing what it returns, write its lines
   once to `crates/rules-engine/tests/fixtures/054/corpus.txt` (`\`, tab and newline escaped), and
@@ -230,7 +263,7 @@ protects.
     NUL would make the fixture binary to `git` and `grep` (CLAUDE.md). The levels fixture holds
     4,961 distinct lines that run git: 771 Low, 38 Moderate, 1,882 High, 2,270 Critical. Both floor
     assertions pass over the fixture; the old reading raised 79 lines.
-- [ ] T006 [P] [REVIEW] Write `crates/rules-engine/tests/fixtures/054/ordinary-git.txt`: at least 80
+- [x] T006 [P] [REVIEW] Write `crates/rules-engine/tests/fixtures/054/ordinary-git.txt`: at least 80
   ordinary git lines, one per row as `<level>\t<line>`, including every row of spec.md's "Ordinary
   lines" table and the shapes agents use (`git -C <dir> …`, `git log --format=…`, `git push -u origin
   HEAD` (High since D38), `git worktree add`, `git tag`, `git config user.email`, `git stash`, `git stash push -- src`,
@@ -242,6 +275,9 @@ protects.
   it, the floor included (`git clean -n -fdx` is High, decided by the floor). Add
   `the_ordinary_git_lines_rate_as_the_fixture_says`. It fails now on the rows the tables move;
   note which.
+  - **Done 2026-11-16**, `9fed2920`: 136 rows (72 Low, 61 High, 3 Critical). Run once against the
+    classifier at `d8c84856`, 60 rows differed: every row the tables move (the pushes, `git checkout
+    main`, the saving stashes and the rest) and the three D7 and D8 make Low.
 
 **Checkpoint**: the merged levels and git's tables are on disk. The reading has not changed.
 
@@ -251,7 +287,7 @@ protects.
 
 ### User Story 1 - What Tervin has not read asks
 
-- [ ] T007 [P] [REVIEW] [US1] In `crates/rules-engine/src/git.rs`'s test module (the module holds only
+- [x] T007 [P] [REVIEW] [US1] In `crates/rules-engine/src/git.rs`'s test module (the module holds only
   tests and the empty types they need until T013; whichever commit first adds the file also names
   `rules-engine/src/git.rs` in `docs/ARCHITECTURE.md`, which `docs.cratemap.test.ts` requires),
   table-driven, each failing first:
@@ -392,10 +428,19 @@ protects.
     `git help log`, `git push --help` ask; `git --no-pager log`, `git -P log`, `git -C repo status`,
     `git --no-optional-locks status`, `git --version`, `git version`, `git status -h`, `git` stay
     Low; `git push -h` asks with every push (D38).
+  - **Done 2026-11-16**, `9fed2920` and `73d1dfe0`. Watched failing first: 35 of the 38 tests of
+    T007 and T008 in `git.rs` failed against the classifier before the reader; the three that passed hold
+    rows that were already true (`writing_the_index_alone_is_low`,
+    `popping_a_stash_is_low_and_dropping_or_clearing_one_asks`,
+    `a_dry_run_is_decided_by_the_last_toggle_and_lowers_only_clean`). The real-shell premises are in
+    `tests/plain_words_in_real_shells.rs` (`cfe96974`); each holds a control row that shows its case can
+    fail, and none disagreed with research R19 to R21. `a_plain_line_splits_into_the_words_the_shells_give`
+    is a unit test in `classify.rs` rather than in that file, because `plain_line` is crate-private; it
+    runs every plain corpus segment as `printf`'s arguments under `/bin/bash -c` and `/bin/zsh -f -c`.
 
 ### User Story 2 - Destructive forms are named
 
-- [ ] T008 [P] [REVIEW] [US2] In the same module, each failing first:
+- [x] T008 [P] [REVIEW] [US2] In the same module, each failing first:
   - `a_push_refspec_with_no_source_deletes_and_asks_as_delete_does`: `git push origin :main`,
     `git push origin :refs/tags/v1` equal `git push origin --delete main` in level and reason (round 6
     finding 4). `the_lone_matching_refspec_asks_but_not_as_a_deletion`: `git push origin :` asks
@@ -547,10 +592,15 @@ protects.
   - `a_line_that_sets_a_variable_git_runs_as_a_program_asks_with_no_git_on_it`:
     `export GIT_SSH_COMMAND='ssh -i k'`, `GIT_EXTERNAL_DIFF=/tmp/x` ask; `export GIT_PAGER=cat`,
     `export EDITOR=vim` stay Low (D12).
+  - **Done 2026-11-16**, `9fed2920`; the real-repository premises in
+    `tests/git_state_in_real_repositories.rs` (`cfe96974`) pass against git 2.54.0 and reproduce round 5's
+    two push inputs. One detail the premise test records: `git rev-list --all --reflog` does not see
+    root refs such as `AUTO_MERGE`, so the AUTO_MERGE test also reads `git for-each-ref
+    --include-root-refs`.
 
 ### User Stories 3 and 4 - The properties
 
-- [ ] T009 [REVIEW] [US3] [US4] In `classify.rs`'s tests, each failing first where it can:
+- [x] T009 [REVIEW] [US3] [US4] In `classify.rs`'s tests, each failing first where it can:
   - `no_git_segment_is_low_unless_a_low_table_entry_read_every_word`: over `corpus()`, for every
     expanded git segment the reader rates Low, `Reading::consumed_by` has one entry per word (FR-023).
   - `every_line_whose_level_changed_from_v3_p4_models_is_on_the_reviewed_list`: compares `corpus()`
@@ -558,10 +608,17 @@ protects.
     direction and by rule (FR-024). It fails until T016.
   - `the_tables_hold_exactly_the_options_git_2_54_0_lists`: every option in T003's fixtures has an
     entry with a class, and no entry names an option the fixtures lack (FR-026).
+  - **Done 2026-11-16**, `9fed2920`. FR-023's test holds over the corpus: 619 git segments read Low,
+    each with one table entry per word. The table test holds every subcommand and mode table against
+    T003's fixtures both ways (a table shared by `log`, `show` and `diff` against the union of what they
+    list; the revision parser's options for the subcommands that hand theirs to it, `stash show` and
+    `reflog` among them). `every_line_whose_level_changed_from_v3_p4_models_is_on_the_reviewed_list` was
+    seen failing (759 changed lines, none reviewed) and is `#[ignore]` with T016 as its reason until the
+    owner has read the list.
 
 ### Guided
 
-- [ ] T010 [P] [REVIEW] In `explain.rs`'s tests, each failing first:
+- [x] T010 [P] [REVIEW] In `explain.rs`'s tests, each failing first:
   - `a_remote_deletion_by_refspec_is_explained_as_a_deletion`: `git push origin :main` gets
     "Deletes branches or tags on the remote."; remove it and `git branch -d old-work` from
     `a_command_the_classifier_cannot_describe_gets_no_sentence` in the same commit, and add both to
@@ -583,13 +640,18 @@ protects.
     gets `git.config_write`'s, which says it writes a configuration file and what configuration
     *can* do, since the file may not be one git reads (D26); add each to `CORPUS`. Revision 3's row
     for `git.fetch_destination` goes with the rule (FR-014).
+  - **Done 2026-11-16**, `9fed2920`. Watched failing first: the floor and dry-run rows gave a
+    sentence until T015. `git push`, `git push origin :main` and `git branch -d old-work` left
+    `a_command_the_classifier_cannot_describe_gets_no_sentence` in the same commit. For `git push origin
+    :main` and `git config --file=… user.name x` to be described by their findings, `read` now puts, at
+    one level, a recognised finding before a not-read reason, and the most dangerous first.
 
 ### The repository lookup (D4)
 
 Task IDs T022 onward were added on 2026-11-16 with the owner's decisions; they sit in the phase they
 belong to, and the earlier IDs are unchanged.
 
-- [ ] T022 [P] [REVIEW] [US3] In `crates/rules-engine/src/repository.rs`'s test module (the commit
+- [x] T022 [P] [REVIEW] [US3] In `crates/rules-engine/src/repository.rs`'s test module (the commit
   that adds the file names `rules-engine/src/repository.rs` in `docs/ARCHITECTURE.md`), against real
   temporary repositories built with the real `git` in each test's own temporary directory, returning
   early and naming the absence when git is not installed, each failing first:
@@ -656,7 +718,12 @@ belong to, and the earlier IDs are unchanged.
     the same time, or a worker left behind by a deadline test, cannot change it (round 3 P3 8). Revision 2 replaced
     `.git` with a FIFO and relied on a timeout, which could not tell a skipped read from a
     non-blocking one: an `O_NONBLOCK` open of a FIFO returns at once.
-- [ ] T023 [P] [REVIEW] [US3] In `git.rs`'s test module, with lookup answers built by hand and no
+  - **Done 2026-11-16**, `9fed2920`. All of T022's tests, each seen failing first against a stub and
+    a naive reader and by removing one refusal at a time (recorded in the build's report). The volume
+    here is case-insensitive, so the `main`/`MAIN` case ran. Not verifiable here: a network filesystem
+    (the `MNT_LOCAL` check is held only by `statfs` saying `/` is local) and Linux, where `is_local`
+    answers false and every lookup is not confirmed.
+- [x] T023 [P] [REVIEW] [US3] In `git.rs`'s test module, with lookup answers built by hand and no
   disk, each failing first:
   - `a_checkout_the_repository_confirmed_as_a_local_branch_is_low`: `git checkout main` with
     `Branch("main")` Low; with `Branch("other")`, `NotConfirmed` or `NotAsked` it asks with FR-031's
@@ -669,10 +736,14 @@ belong to, and the earlier IDs are unchanged.
     `git checkout @{-1}`.
   - `a_checkout_needing_no_lookup_asks_the_repository_nothing`: `checkout_question` is `None` and the
     line is Low for `git checkout main --`, `git checkout -b x`, `git status`.
+  - **Done 2026-11-16**, `9fed2920`. Writing the rows found that a confirmation handed in by hand
+    was honoured for `git -C ../other checkout main`, which `classify_in` never passes but `read` now
+    refuses too: the answer is used only where the git command has no assignment and only FR-029's own
+    options.
 
 ### Claude Code's commit message (D14, D18)
 
-- [ ] T024 [P] [REVIEW] [US3] In `classify.rs`'s tests, each failing first:
+- [x] T024 [P] [REVIEW] [US3] In `classify.rs`'s tests, each failing first:
   - `claude_code_s_commit_message_forms_are_read_as_a_message`: R15's two forms, each with a body
     that names `rm -rf ~`, `git push --force` and `GIT_SSH_COMMAND=x`, and ends with a
     `Co-Authored-By: … <noreply@anthropic.com>` line; S1's body free of `'"`()\`, S2's holding all of
@@ -699,12 +770,16 @@ belong to, and the earlier IDs are unchanged.
     R16's first two context cases. Returns early, naming the shell, when one is absent.
   - `the_floor_reads_the_line_as_typed_except_a_recognised_message_body`: plan.md Design 11, over
     `corpus()`, `added_cases()` and this task's lines.
+  - **Done 2026-11-16**, `b9485dac`. `no_shell_runs_a_command_the_message_rewrite_drops` was seen
+    failing with the context walk turned off: `zsh -f -c` ran the dropped command for R16's first case
+    (`true # ; …`). It is a unit test in `classify.rs` rather than in
+    `tests/message_shapes_in_real_shells.rs`, because `message_bodies` is crate-private.
 
 ### Shell state on a line with no git (D36)
 
 T029 and T030 were added after revision 5 with D36; the earlier IDs are unchanged.
 
-- [ ] T029 [P] [REVIEW] [US1] In `classify.rs`'s tests, each failing first:
+- [x] T029 [P] [REVIEW] [US1] In `classify.rs`'s tests, each failing first:
   - `a_command_that_sets_shell_state_asks_on_a_line_with_no_git` (spec.md FR-035, D36): each at
     High with "Tervin did not read what this command changes in the shell that runs later
     commands.", and `covers_everything_that_runs` false for each: `setopt globsubst`,
@@ -748,6 +823,10 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
     `GIT_CONFIG_COUNT=0` exported, `PS4='$((GIT_CONFIG_COUNT=1))+ '; set -x; /usr/bin/env` prints
     `GIT_CONFIG_COUNT=1`; without `set -x`, neither; under `/bin/zsh -f -c`, only after
     `setopt promptsubst`. The premise for `-x` asking; it fails when a shell stops doing this.
+  - **Done 2026-11-16**, `9fed2920` (`cfe96974` for the two real-shell tests). Watched failing first
+    against the classifier at `d8c84856`: every asking row was Low there but `BASH_ALIASES[g]=git` and
+    `a[1]=x`, which asked already as a program word holding `[`. All twenty kept forms of `set` changed
+    only the options they name under zsh, bash and `/bin/sh` (which has `pipefail`).
 
 ### Lines that write into a pane (D39, D40)
 
@@ -758,7 +837,7 @@ R23 for revision 8's, R24 for the rows revision 9 adds): every row below that as
 lines are among revision 9's rows; revision 8's option reading would have left both Low, and D40 is
 what closes them (review-gate.md "Round 6 findings and answers").
 
-- [ ] T032 [P] [REVIEW] [US1] In `classify.rs`'s tests, each failing first:
+- [x] T032 [P] [REVIEW] [US1] In `classify.rs`'s tests, each failing first:
   - `a_line_whose_text_names_a_way_into_a_terminal_session_asks` (spec.md FR-037, D39, D40): each at
     High with "This line names a way into a terminal session, and Tervin did not read whether it
     uses it." among its reasons and `covers_everything_that_runs` false, on a line of its own and
@@ -836,13 +915,17 @@ what closes them (review-gate.md "Round 6 findings and answers").
     `/bin/sh -c`, the last only where the volume ignores case (it returns early, saying so, on one
     that does not). The premise of FR-037's second form and its case; it fails when a shell stops
     doing this.
+  - **Done 2026-11-16**, `9fed2920`. Watched failing first against `d8c84856`: 205 of the 253 rows of
+    T029 and T032 failed there, every asking row of T032 Low but `osascript -e …` and the inline-code
+    rows. `every_ctl_read_verb_is_one_the_cli_defines` reads `ctl`'s verbs as the `VERB_` constants
+    between `WORD_CTL` and the next word in `cli.rs`.
 
 ### Where a line runs (D37)
 
 T031 was added after revision 6 with D37; the earlier IDs are unchanged. It changes no verdict: it
 is the observation FR-036 bounds D34's reason by, and its results decide FR-027's wording (T017).
 
-- [ ] T031 [P] [REVIEW] State set by one command is absent from later ones, observed per runtime
+- [ ] T031 [BLOCKED: owner] [P] [REVIEW] State set by one command is absent from later ones, observed per runtime
   (spec.md FR-036, D37; research R22; round 5 P3 5). Each test drives the runtime's real command
   path within one runtime session. The first command exports `TERVIN_D37_PROBE=1`, turns on a shell
   option (`setopt globsubst` under zsh, `shopt -s extglob` under bash, `set -o noglob` under `sh`;
@@ -875,6 +958,23 @@ is the observation FR-036 bounds D34's reason by, and its results decide FR-027'
     `terminal/create`.
   A runtime whose test fails stays "not yet checked" in FR-027 with the failure recorded here; it
   is not worked around.
+  - **Observed 2026-11-16**, `eee94697`, each passing, for an exported variable, a shell option, an
+    alias and a function across the commands of one session and across a resume:
+    - Claude Code's Bash tool, `TERVIN_LIVE_CLAUDE=1`: Claude Code 2.1.325, model `haiku`, zsh 5.9
+      for every call; `--setting-sources project` in an empty temporary project, `--strict-mcp-config`,
+      permission mode manual with `--allowed-tools Bash`, no managed settings, `SHELL=/bin/zsh`,
+      `CLAUDE_CODE_SHELL`, `CLAUDE_ENV_FILE`, `BASH_ENV` and `ZDOTDIR` unset; the CLI sources its zsh
+      snapshot from the person's startup files. 2 turns.
+    - Codex `exec` and app-server, `TERVIN_LIVE_CODEX=1`: codex-cli 0.169.0, model `gpt-6-luna` at
+      effort low, `/bin/zsh -lc` per command, `~/.codex/config.toml` setting no model, sandbox or shell.
+      5 turns in all.
+    - ACP `terminal/create`, a scripted agent over a real pipe, not gated: `/bin/sh` (bash 3.2.57).
+      `acp_terminal_create_applies_an_env_no_classified_line_shows` records issue #200 as it is: the
+      `env` reaches the process and no classified line shows it.
+    **[BLOCKED: owner] Muse:** Muse Code 1.4.20 needs a signed-in Meta account or a local model server
+    for a turn, and neither was available without credentials; its gated test is written and was not run
+    live. Muse stays "not yet checked" in FR-027 until the owner runs it with
+    `TERVIN_LIVE_MUSE=1`.
 
 **Checkpoint**: every test above is written and seen failing, each failure noted on its task. T031's
 tests are observations rather than claims about new code, so each is recorded passing or failing
@@ -884,52 +984,96 @@ rather than seen failing first.
 
 ## Phase 4: Implementation
 
-- [ ] T011 [REVIEW] `git::plain_line`, run by `expand` over the line and over every text it reads as
+- [x] T011 [REVIEW] `git::plain_line`, run by `expand` over the line and over every text it reads as
   shell, after `message_bodies`, and `continues_from_input` set in the `xargs` and `find` arms
   (plan.md, Design 1). Tests first: `plain_line_refuses_the_first_character_off_its_list` (one row
   per refused character and per allowed one, with the offset it reports, and one row per `=`
   place D29 allows and per place it refuses), `the_message_mark_is_plain_only_where_message_bodies_put_it`
   (the mark spelled by hand on a line is refused), and T007's `a_word_that_is_not_plain_…` rows pass.
   Revision 3's `WordShape` is not built.
-- [ ] T012 [REVIEW] `parse_segment` keeps an assignment-only segment; `git::line_beside_git` with
+  - **Done 2026-11-16**, `9fed2920`. The mark is accepted only on a line `message_bodies` rewrote
+    (it refuses a line already holding the mark's private character), and only as `-m`'s or
+    `--message`'s value.
+- [x] T012 [REVIEW] `parse_segment` keeps an assignment-only segment; `git::line_beside_git` with
   `SHELL_WORDS` from T003's shell fixtures and `cd`, `echo`, `pwd`, `true`, `false` as the only
   builtins it lets stand (D28); D12's check in `expand` (plan.md, Design 2). `names_written`
   and `computed_here` are removed and revision 3's `environment_written` is not built. T007's
   `the_rest_of_the_line_…` and environment rows and T008's D12 rows pass.
-- [ ] T030 [REVIEW] `git::sets_shell_state`, `set_keeps_only_control_flow` and `STATE_BUILTINS`, each
+  - **Done 2026-11-16**, `9fed2920`. Assignment-only segments are kept for the reader and still
+    dropped from `split_segments` and from `inspect`'s rows, because two tests the plan's table does not
+    name (`a_line_that_is_only_assignments_reports_no_commands_rather_than_a_verdict`,
+    `an_assignment_a_later_command_reads_is_kept`) hold that shape. `command`, `exec` and `builtin` are
+    judged by what they run; `time`, a reserved word, asks.
+- [x] T030 [REVIEW] `git::sets_shell_state`, `set_keeps_only_control_flow` and `STATE_BUILTINS`, each
   entry with its one-line reason, and the check in `expand` on every line beside D12's (spec.md
   FR-035, D36; plan.md Design 2). After T012, whose `SHELL_WORDS` and check site it shares. T029
   passes. The entries from revision 6's reading of D36, confirmed after revision 6, are built with
   the rest.
-- [ ] T033 [REVIEW] `git::names_a_route` with `ROUTE_NAMES`, `CTL_READS` and `DAEMON_SOCKET`, each
+  - **Done 2026-11-16**, `9fed2920`.
+- [x] T033 [REVIEW] `git::names_a_route` with `ROUTE_NAMES`, `CTL_READS` and `DAEMON_SOCKET`, each
   entry with its one-line reason naming its route, and `expand` taking the line's text from each of
   its callers so the check runs once per line, beside D12's and FR-035's (spec.md FR-037, D39, D40;
   plan.md Design 2). Revision 8's per-segment `sends_into_a_session` is not built. After T030, whose
   check site it shares. T032 passes.
-- [ ] T013 [REVIEW] `crates/rules-engine/src/git.rs`: the tables (FR-004, FR-019, FR-020) with a
+  - **Done 2026-11-16**, `9fed2920`.
+- [x] T013 [REVIEW] `crates/rules-engine/src/git.rs`: the tables (FR-004, FR-019, FR-020) with a
   one-line reason on every entry, and `read` (plan.md, Design 3). T007, T008 and T009's table test
   pass on the module alone.
-- [ ] T014 [REVIEW] Wire `git::read` into `expand_one` and `classify_segment` and remove what it
+  - **Done 2026-11-16**, `9fed2920`. Every option git lists that an everyday table does not name is
+    in `git_others.rs`, generated from T003's fixtures, each not read as safe. One loss found while
+    moving tests and fixed: clone's own `-c`/`--config` is off its table but is still read as
+    configuration, so a key that runs a program is lifted as before
+    (`git_configuration_is_asked_about_wherever_it_stands_on_the_line`).
+- [x] T014 [REVIEW] Wire `git::read` into `expand_one` and `classify_segment` and remove what it
   replaces (plan.md, Design 4); `Finding` becomes `pub(crate)`. In the same commit move every test in
   plan.md "Tests whose claims change", each with a comment naming the requirement that moved it, and
   every test T004 found. `no_line_is_rated_below_the_reading_at_c1a352a` and
   `a_more_accurate_reading_never_lowers_the_old_one` pass unchanged.
-- [ ] T015 [REVIEW] Guided: `FLOOR_REASON` and the `None` in `from_matched_rule` (plan.md, Design 5);
+  - **Done 2026-11-16**, `9fed2920`. Every row of the plan's table moved with a comment naming its
+    requirement, and so did rows the table covers by kind: FR-005 rows asserted Low in
+    `a_brace_a_variable_or_a_builtin_that_names_nothing_to_run_is_left_alone`,
+    `a_brace_or_a_dollar_quote_that_names_no_command_is_left_alone`,
+    `a_parameter_expansion_that_assigns_or_defaults_a_git_flag_is_asked_about`,
+    `a_substitution_in_a_git_command_that_reads_flags_is_asked_about` and
+    `an_expansion_in_a_git_command_that_reads_flags_is_asked_about`; FR-011's `GIT_DIR` and
+    `GIT_WORK_TREE` rows; D25's `git commit -c HEAD`, `git log -c`, `git branch -c`, clone's `-c` and
+    `--no-worktree`; round 1 finding 7's `git rm src/lib.rs`; and the inspector's `git push` row (D38).
+    `rebase_continuations_are_not_treated_as_rewrites` was replaced by
+    `continuing_a_rebase_asks_because_its_to_do_list_was_not_read`. Both floor tests pass unchanged.
+- [x] T015 [REVIEW] Guided: `FLOOR_REASON` and the `None` in `from_matched_rule` (plan.md, Design 5);
   correct the doc comments in `explain.rs` that say `git push origin :main` gets no sentence. T010
   passes.
-- [ ] T016 [REVIEW] Run `every_line_whose_level_changed_from_v3_p4_models_is_on_the_reviewed_list`
+  - **Done 2026-11-16**, `9fed2920`.
+- [ ] T016 [BLOCKED: owner] [REVIEW] Run `every_line_whose_level_changed_from_v3_p4_models_is_on_the_reviewed_list`
   with `--nocapture`, write its listed lines to `fixtures/054/changed.tsv`, and stop: the owner reads
   every line, and every line lowered relative to `v3-p4-models` by name (D6). Commit only after the
   owner has. Record the printed counts in this task.
-- [ ] T025 [REVIEW] `repository.rs` (FR-030), `git::checkout_question` (FR-029), `classify_in`,
+  - **[BLOCKED: owner]** The list is produced and not committed: 759 corpus lines change level, 748
+    raised and 11 lowered; by the rule that now leads, `execution.unread` 723, `git.branch_overwrite` 17,
+    `git.branch_delete` 5, `git.rm_worktree` 3, `git.resolution_discard` 2, `git.push_delete` 1,
+    `git.worktree_prune` 1, `git.worktree_remove` 1, and 6 the floor decided. The eleven lowered, by
+    name (D6): `GIT_PAGER=cat git log`, `export GIT_PAGER=cat; git log`, `bash -c 'GIT_PAGER=cat git
+    log'`, `GIT_PAGER=cat command git log` (D7), `git -c core.abbrev=12 branch topic` (D8),
+    `2>&1 git -c user.name=x switch` (an inert key), `git push --mirr origin` and `git push --del origin
+    main` (Critical to High, D3: an abbreviation is not read), and three generated lines whose `+main` is
+    push's repository operand, which git reads as a repository and not as a forced refspec (Critical to
+    High). The list as produced is at
+    `/private/tmp/claude-501/-Users-quintinbotes-Projects-tervin/c8a53322-c43d-4c6b-a3d7-c3568ee904cb/scratchpad/054/changed-proposed.tsv`;
+    it becomes `fixtures/054/changed.tsv`, and the test's `#[ignore]` goes, once the owner has read every
+    line.
+- [x] T025 [REVIEW] `repository.rs` (FR-030), `git::checkout_question` (FR-029), `classify_in`,
   `inspect_in` and the `&Lookup` parameter of `assess`, `read` and `expand` (FR-028, FR-031; plan.md
   Design 9). After T013. T022 and T023 pass; `classify` and `inspect` read nothing, which T022's last
   test holds.
-- [ ] T026 [REVIEW] `certain_context` and `message_bodies` in the splitter (FR-032, FR-033; plan.md
+  - **Done 2026-11-16**, `9fed2920`. `classify_in`, `inspect_in`, `Execution` and `GitLocation`
+    are exported; D4's answer reaches only the line's first command, at no wrapper depth.
+- [x] T026 [REVIEW] `certain_context` and `message_bodies` in the splitter (FR-032, FR-033; plan.md
   Design 10) and, under D18 (confirmed), the floor's input (FR-034; Design 11). T024 passes, its
   shell runs included; `no_line_is_rated_below_the_reading_at_c1a352a` and
   `a_more_accurate_reading_never_lowers_the_old_one` pass with the floor reading the rewrite.
-- [ ] T027 [REVIEW] Callers (FR-028). A caller moves to `classify_in` or `inspect_in` only in the
+  - **Done 2026-11-16**, `b9485dac`. The floor test's own floor side reads `message_bodies(line)`
+    too, as FR-023 says; the rewrite is the identity on every corpus line.
+- [ ] T027 [BLOCKED: owner] [REVIEW] Callers (FR-028). A caller moves to `classify_in` or `inspect_in` only in the
   commit that adds the tests observing both its directory and its environment evidence, and those
   tests drive the decision path the caller actually takes, not a function beside it (round 1 P3:
   `HookRequest::cwd` being forwarded is not evidence by itself):
@@ -963,7 +1107,17 @@ rather than seen failing first.
     `topic`, and its twin with `GIT_DIR` set in the client's environment asks. Until every one has
     been seen passing, the hook stays on `classify`, and this task says so rather than closing.
   Every other caller stays on `classify`. The IPC commands keep their signatures.
-- [ ] T017 [P] `SECURITY.md` "Known gaps": configuration and the environment before the line,
+  - **The strip: done 2026-11-16**, `cafc5b4a`. `inspect_line` takes `Option<&Execution>`, every
+    caller passes `None`, and `the_strip_never_reads_a_repository_in_054` holds it (a guard, true on
+    arrival). **[BLOCKED: owner and the coordinating session] The Claude Code hook** stays on
+    `classify`, as this task says it must until every observation has passed. Not built: the hook
+    client's report of the four names and `a_missing_or_malformed_environment_report_is_unknown`, which
+    need a field in the hook request, and the six live observations (`cwd` following a `cd`, the shared
+    inherited environment, a fresh shell per call, the shell's startup processing, the shell the CLI
+    selects, an unrecorded version being Unknown), each a run of the real CLI on the owner's login with a
+    temporary `HOME` and `ZDOTDIR`. T031's Claude observation covers the third for its recorded
+    configuration only. Unblocked by the owner agreeing to those runs on their login.
+- [ ] T017 [BLOCKED: owner] [P] `SECURITY.md` "Known gaps": configuration and the environment before the line,
   FR-031's stated residual (the lookup is not atomic and its answer can be stale when the line runs;
   it is only as right as the directory and environment evidence a caller passes), and D19's promise
   as D21, D22 and D23 narrowed it, with its condition on configuration, its exclusions and the
@@ -983,13 +1137,40 @@ rather than seen failing first.
   owner's wording; if no surface shows a Low verdict for a git line, say so
   here and add nothing. `docs/ARCHITECTURE.md` "Rules": the allowlist paragraph, and `repository.rs`
   as the crate's one filesystem read and what it reads (plan.md, Design 8).
-- [ ] T018 [P] [REVIEW] `cargo bench -p rules-engine` before T014 and after T015, and `classify_in`
+  - **ARCHITECTURE.md: done 2026-11-16**, `9fed2920` ("Git is read as an allowlist", naming
+    `git.rs`, `git_others.rs` and `repository.rs` as the one place the crate reads the disk).
+    **[BLOCKED: owner] SECURITY.md and the on-screen sentence**, which this task commits only after the
+    owner has read them. The entry is drafted in FR-027's words, with round 7's corrections and T031's
+    observations, at
+    `/private/tmp/claude-501/-Users-quintinbotes-Projects-tervin/c8a53322-c43d-4c6b-a3d7-c3568ee904cb/scratchpad/054/security-known-gaps-draft.md`.
+    Where the interface draws a git line's Low verdict: the command inspector strip in
+    `CompletionMenu.tsx` (each command's tier), the approval request's tone in `ContextInspector.tsx`;
+    `ThreadPanel.tsx` matched a search for a low level and was not read further. The sentence there is
+    the owner's to word.
+- [x] T018 [P] [REVIEW] `cargo bench -p rules-engine` before T014 and after T015, and `classify_in`
   on `git checkout <name>` in a temporary repository with a 4 MiB `packed-refs` after T025; record
   each in this task. A slowdown above twice the old figure on any benchmark line is reported to the
   owner before merge. If the 4 MiB lookup measures above 10 ms, FR-030's 100 ms time limit is
   revisited before merge; record whether a caller in the gate's path can start a second lookup
   while a first is blocked (plan.md Risks).
-- [ ] T028 Rounds 1 to 6's answers, one row each: for round 1's findings 1 to 13 and each P3
+  - **Recorded 2026-11-17; the comparison is inconclusive and goes to the owner before merge.**
+    `cargo bench -p rules-engine`, `classify` per line, median µs, benign / destructive / compound /
+    substitution / long:
+    - before the reader, `d8c84856`, load average about 7: 4.16 / 3.25 / 14.56 / 9.73 / 15.86.
+    - after T015, `cafc5b4a`, alone, load average 28 to 54: 17.5 / 13.0 / 71.1 / 66.6 / 52.7, which
+      the load confounds.
+    - the two run alternately, twice, at load average 28 to 100 (another session's `rustc` on seven
+      cores): before 12.5 / 9.34 / 22.2 / 30.5 / 49.9 and 7.36 / 9.39 / 42.7 / 20.8 / 52.5; after
+      26.1 / 19.5 / 41.0 / 24.7 / 53.8 and 10.6 / 6.98 / 43.7 / 33.6 / 36.6.
+    The first pair puts benign and destructive just above twice the old figure, and the second does
+    not reproduce it; the owner is told so, and a run on a quiet machine settles it. Two per-segment
+    costs the reader added were removed afterwards (`88994336`), not yet measured.
+    `classify_in` on `git checkout target` against a 4 MiB `packed-refs` (4,194,165 bytes, 55,187
+    lines, the branch on the last line, no loose ref), 30 runs at the same load: median 5.4 ms, minimum
+    4.5 ms, maximum 7.9 ms, the whole classification included. That is under 10 ms, so FR-030's 100 ms
+    limit stands. A second lookup while a first is blocked is not reachable in the gate's path in 054:
+    no caller passes `Observed` (T027), so nothing in the gate calls the lookup at all.
+- [x] T028 Rounds 1 to 6's answers, one row each: for round 1's findings 1 to 13 and each P3
   note, round 2's findings 1 to 12, round 3's findings 1 to 10, round 4's findings 1 to 10,
   round 5's findings 1 to 8 and round 6's findings 1 to 5 and P3 notes, the
   requirement that answers it and the test row above that holds it, or "stated, not tested" with
@@ -1000,6 +1181,165 @@ rather than seen failing first.
   `.gitmodules` write among them, and FR-020's `branch -m` entry. For every git citation it names, the blob hash at the tag
   from T003's `provenance.txt` (round 3 P3 7). No code; it is checked before T020's brief is written
   (SC-009).
+  - **Done 2026-11-17**, read from review-gate.md and the tree; every test it names exists, and each was run by T019's gate. Eleven test names review-gate.md gives no longer exist and four of its answers say Low where the tables now ask, each replaced by D24, D25, D27 or D38; the table says which. Not held by a test, stated instead: the hook half of round 1 finding 9, round 1 P3-h and round 2 finding 9 (T027's hook, not built); the disclosure halves (T017's SECURITY.md, which waits on the owner). `commit.c`, `submodule.c` and `transport.c`, cited by round 4 and the raw round 6, are not in `provenance.txt`. The table:
+
+    # T028: rounds 1 to 6, one row per finding
+
+    Tree: `/Users/quintinbotes/Projects/tervin-allowlist`, branch `spec-054-git-allowlist`, head `b9485dac`.
+    Source: `specs/054-git-allowlist/review-gate.md`, "Round 1 findings and answers" to "Round 6 findings
+    and answers". Test paths are relative to `crates/rules-engine/` unless a crate is named. Every test
+    named below was found as a `#[test]` or `#[tokio::test]` function in the tree on 2026-11-17. None was
+    run for this table, so "held by" means the test exists and its rows assert the answer, not that it passes.
+    Blob hashes are copied from `tests/fixtures/git-2.54.0/provenance.txt` (tag commit
+    `94f057755b7941b321fd11fec1b2e3ca5313a4e0`). Where a row names only a git function, the file comes
+    from research.md or spec.md.
+
+    **Round 6 numbering.** The raw `2026-11-16-054-review-round6.md` numbers its findings 1 to 5, the same
+    numbers review-gate.md uses. Its two other P3 items are unnumbered prose under its "D39" and "D38"
+    paragraphs, and review-gate.md lists them as two rows labelled "P3". They appear below as P3-a and P3-b.
+    The "round 6 findings 1 to 10" in review-gate.md's "as round N left them" paragraphs, and in test
+    comments such as `// Round 6 finding 8` in `src/git.rs`, belong to the earlier review of
+    `v3-p4-models`. spec.md "Round 6, #165 and #166" carries those, and this table leaves them out.
+
+    ## Round 1 (13 findings, 9 P3 notes)
+
+    | # | Finding | Answered by | Held by | Git citation (blob at v2.54.0) |
+    |---|---|---|---|---|
+    | 1 | S2 message shape recognised after a `#` comment, so a command it dropped still ran | FR-032, FR-033, SC-008, D18 | `a_message_shape_after_an_uncertain_context_is_not_recognised`, `no_shell_runs_a_command_the_message_rewrite_drops` (src/classify.rs) | — |
+    | 2 | A push source of forty or sixty-four `0`s deletes a remote ref | FR-014, D19's third reading | `a_push_source_that_is_the_null_object_id_deletes` (src/git.rs); the lookup refuses a ref file holding the null id: `a_symbolic_malformed_or_oversized_ref_or_dot_git_file_is_not_read` (src/repository.rs) | — |
+    | 3 | Expansions inside a commit message export configuration that a later push reads | FR-005, FR-010, D24 (supersedes revision 2's scan) | `a_word_that_is_not_plain_makes_the_line_s_git_segments_ask`, `the_rest_of_the_line_may_not_change_the_shell_git_runs_in` (src/git.rs) | — |
+    | 4 | A confirmed checkout, `switch` or `merge --ff-only` overwrites ignored files | D19 (ignored files not protected), FR-020, FR-027, FR-031 | The Low half: `a_checkout_the_repository_confirmed_as_a_local_branch_is_low` (src/git.rs) and `the_ordinary_git_lines_rate_as_the_fixture_says` (src/git.rs; `switch`, `merge --ff-only` rows). The disclosure: stated, not tested (FR-027, FR-031; SECURITY.md is T017, not written) | — |
+    | 5 | `git checkout '@{-1}'` restores a file of that name | FR-016, FR-029 | `the_previous_branch_shorthand_asks_because_git_can_restore_a_file_of_that_name`, `the_repository_is_asked_nothing_where_the_line_decides_where_git_runs`, `checkout_with_one_plain_operand_asks_unless_the_repository_confirms_a_branch` (`<name> --` Low) (src/git.rs) | — |
+    | 6 | `git stash push` deletes untracked content that is in the way | FR-020 (stash), D27 (supersedes revision 2's `git.stash_reset` and D20's default) | `every_form_of_stash_that_saves_asks` (src/git.rs). That untracked content is unprotected: stated, not tested (FR-027) | — |
+    | 7 | `git rm` without `-f` removes an unstaged conflict resolution | FR-020 (rm), D25 | `removing_from_the_work_tree_and_continuing_a_rebase_ask` (src/git.rs). Its rows also make `git rm -n x` ask (D25), where revision 2 had the dry run Low | — |
+    | 8 | `git rebase --continue` runs `exec` lines from the to-do list | FR-020 (rebase, cherry-pick, revert) | `removing_from_the_work_tree_and_continuing_a_rebase_ask`, `continuing_a_cherry_pick_or_revert_asks_because_its_saved_options_were_not_read` (src/git.rs); `continuing_a_rebase_asks_because_its_to_do_list_was_not_read` (src/classify.rs) | — |
+    | 9 | The right directory does not prove which repository git uses (`GIT_DIR` already exported) | FR-028, FR-029 | Lookup half: `without_evidence_of_the_environment_the_repository_is_not_read` (src/repository.rs), `the_repository_is_asked_nothing_where_the_line_decides_where_git_runs` (src/git.rs), `the_strip_never_reads_a_repository_in_054` (crates/tervin-app/src/commands.rs). Hook-client report half: **not held**, because T027 is not built and none of its tests exist | — |
+    | 10 | The lookup read only the first line of `.git` and `commondir` | FR-030 | `the_path_files_are_read_whole_as_git_reads_them` (src/repository.rs; compares with `git rev-parse --git-dir`) | — |
+    | 11 | Four Guided reasons describe effects their lines do not have | FR-020, FR-025 | `a_dry_run_gets_no_sentence_and_no_deletion_is_claimed_for_it`, `a_reason_asserts_nothing_tervin_did_not_observe` (src/explain.rs); `remote_and_worktree_forms_carry_the_reason_of_what_they_resolve_to`, `a_finding_under_a_dry_run_keeps_its_level_and_takes_the_dry_run_s_reason` (src/git.rs) | — |
+    | 12 | Automatic maintenance after Low writers can prune worktree refs and expire reflogs | D19 (git's maintenance excepted), FR-020 (fetch), FR-027, D25 | Maintenance is unprotected: stated, not tested (D19's text, FR-027, "What this does not read"). `--auto-maintenance` now asks under D25 (spec.md line 254), where revision 2 had it Low: `removing_from_the_work_tree_and_continuing_a_rebase_ask` (src/git.rs) | — |
+    | 13 | R9 wrongly said negative refspecs must be patterns | research R9 (correction) | Stated, not tested (research R9). No test names a negative refspec. A `^` word asks under FR-005 (`plain_line_refuses_the_first_character_off_its_list`, src/git.rs), and every push asks under D38 (`no_push_is_low`) | `fb89bce1db23fb83002686ee953d9ce31c3b7fbb refspec.c`; `e5ba3a67421edce9429980fe738232af3f0191c4 Documentation/git-push.adoc` |
+    | P3-a | Literal prefixes, `--` in push, `--repo` | FR-008, FR-009, FR-014 | `push_operands_after_a_double_dash_are_still_refspecs` (src/git.rs). Literal prefixes no longer apply, since D24 reads no expansion: `a_word_that_is_not_plain_makes_the_line_s_git_segments_ask` | — |
+    | P3-b | The `rev-parse` and `shortlog` parsers | FR-019, FR-026 | `the_tables_hold_exactly_the_options_git_2_54_0_lists` (src/git.rs). No test asks `--parseopt` or `--sq-quote` by name; they are off the table per spec.md line 233 | — |
+    | P3-c | `fetch --no-show-forced-updates` | FR-020 | `removing_from_the_work_tree_and_continuing_a_rebase_ask` (src/git.rs; fetch and pull) | — |
+    | P3-d | The corpus drifts as its source files change | SC-002 | `no_line_is_rated_below_the_reading_at_c1a352a` (src/classify.rs; reads the frozen `tests/fixtures/054/corpus.txt` and requires more than 20,000 lines) | — |
+    | P3-e | `git clean -n -fdx` expected Low against the floor | FR-018, FR-020 | `a_dry_run_is_decided_by_the_last_toggle_and_lowers_only_clean` (src/git.rs) | — |
+    | P3-f | Lookup: bare repositories, physical directory, symbolic refs, FIFOs, remote filesystems, bounds | FR-030 | `a_bare_repository_or_the_inside_of_a_git_directory_is_not_confirmed`, `the_lookup_walks_the_physical_directory`, `a_symbolic_malformed_or_oversized_ref_or_dot_git_file_is_not_read`, `every_file_the_lookup_opens_must_be_a_regular_file_and_is_not_waited_on`, `a_lookup_past_its_deadline_answers_not_confirmed` (src/repository.rs). Remote filesystems: stated, not tested (FR-030), since `is_local` is only checked on `/` | — |
+    | P3-g | Staleness wording | FR-031 | Stated, not tested (FR-031) | — |
+    | P3-h | T027 must drive the real hook, arbiter and policy path | FR-028, T027 | **Not held**: T027 is open, and its tests (`a_checkout_the_hook_confirms_reaches_policy_as_low` and the rest) do not exist. The strip's half: `the_strip_never_reads_a_repository_in_054` (crates/tervin-app/src/commands.rs) | — |
+    | P3-i | Message grammar, fatigue, floor and coverage | D18, FR-033, FR-034 | `the_floor_reads_the_line_as_typed_except_a_recognised_message_body`, `no_shell_runs_a_command_the_message_rewrite_drops`, `no_line_is_rated_below_the_reading_at_c1a352a` (src/classify.rs) | — |
+
+    ## Round 2 (12 findings, 7 to 12 P3)
+
+    | # | Finding | Answered by | Held by | Git citation (blob at v2.54.0) |
+    |---|---|---|---|---|
+    | 1 | A quoted `"$@"` supplies several arguments (`switch -c "$@"`, `push origin "refs/heads/$@"`) | FR-005, D24 (supersedes revision 3's count) | `a_word_that_is_not_plain_makes_the_line_s_git_segments_ask` (src/git.rs; both inputs); `plain_words_reach_the_program_unchanged_in_every_shell` (tests/plain_words_in_real_shells.rs). The three tests review-gate names do not exist (see below) | — |
+    | 2 | zsh `(e)` evaluates a message's expansion; glob qualifiers and `=(…)` run code | FR-003, FR-005, FR-010, D24 | `a_word_that_is_not_plain_makes_the_line_s_git_segments_ask` (`${(e)msg}`, `*(e:…:)`, `=(touch m)`), `plain_line_refuses_the_first_character_off_its_list` (`(x)`) (src/git.rs). The three tests review-gate names do not exist | — |
+    | 3 | `cherry-pick --continue` reloads a saved `--strategy` and runs `git-merge-<strategy>` | FR-020 (cherry-pick, revert) | `continuing_a_cherry_pick_or_revert_asks_because_its_saved_options_were_not_read` (src/git.rs); `a_saved_strategy_runs_again_when_a_cherry_pick_continues` (tests/git_state_in_real_repositories.rs) | `do_pick_commit`: `b7d8dca47f4a58a7b67340dabea99a0f3ace86d0 sequencer.c` |
+    | 4 | A fetch into `refs/archive/only` of a tag naming a blob replaces the only ref holding a commit | FR-014, D25 (supersedes revision 3's destination resolution) | `a_fetch_refspec_with_a_destination_asks` (src/git.rs); `a_fetch_that_replaces_a_ref_keeps_the_old_commit_only_where_a_reflog_does` (tests/git_state_in_real_repositories.rs). The test review-gate names (`a_fetch_destination_outside_…`) does not exist | `get_local_ref`: `a664cd166aa3b910c239645093782f7be475282f remote.c` |
+    | 5 | A successful `stash pop` deletes the entry and, for the last one, `refs/stash` | D21, FR-020 (stash) | `popping_a_stash_is_low_and_dropping_or_clearing_one_asks` (src/git.rs) | `pop_stash`: `0d27b2fb1fcb67e0bde913d61e9adaf6c9a075fd builtin/stash.c` |
+    | 6 | `restore --staged`, `reset -- f` and `add f` replace a version staged nowhere else | D22, FR-020 | `writing_the_index_alone_is_low` (src/git.rs) | — |
+    | 7 | `commit --amend --short` only simulates, yet its reason says it rewrites history | FR-020 (commit), FR-025 | `a_finding_under_a_dry_run_keeps_its_level_and_takes_the_dry_run_s_reason` (src/git.rs); `a_dry_run_gets_no_sentence_and_no_deletion_is_claimed_for_it` (src/explain.rs) | `parse_and_validate_options`, `finalize_deferred_config`: `a3e52ac9ca66071fb73024c86358c3526d3627fa builtin/commit.c` |
+    | 8 | Stash cleanup precedence (`--staged -k`, `-p -k`, empty `--pathspec-from-file`) | FR-020 (stash), D27 (supersedes the cleanup order) | `every_form_of_stash_that_saves_asks` (src/git.rs; `--staged -k` and `-p -k` rows). No row uses `--pathspec-from-file`. Both tests review-gate names do not exist | `do_push_stash`: `0d27b2fb1fcb67e0bde913d61e9adaf6c9a075fd builtin/stash.c` |
+    | 9 | T027's evidence claim is wider than what it observed; a missing report must be `Unknown` | FR-028 | **Not held** on the hook client, because T027's tests (`a_missing_or_malformed_environment_report_is_unknown` and the rest) do not exist. On the lookup side, `Unknown` reads nothing: `without_evidence_of_the_environment_the_repository_is_not_read` (src/repository.rs) | — |
+    | 10 | T022's FIFO-and-timeout test cannot show that nothing was opened | FR-030, plan Design 9 | `the_lookup_reads_the_disk_only_through_its_counted_helpers`, `without_evidence_of_the_environment_the_repository_is_not_read`, `a_lookup_with_no_name_reads_nothing` (src/repository.rs) | — |
+    | 11 | FR-027 says outcomes 1 to 3 hold unconditionally and the repository-file reading is unverified | FR-027, D19's readings | Stated, not tested (FR-027, spec.md "How D19 is read"; SECURITY.md is T017, not written) | — |
+    | 12 | Research anchors substantially wrong | research header, R4, R17; FR-019; T003 | Stated, not tested. `provenance.txt` exists, but no test reads it | `7ec4427368a2a756dc7a45905209a08d12cffaba setup.c`; `b3b0c25f84e5033f078546a0840079b4bbaa6e90 refs/files-backend.c`; `218b5f34d6a893a942e846eb1fccaf781b77c448 builtin/rev-parse.c`; `43ccf47cf6de285aedd4e448ee862b57b054714c Documentation/git-checkout.adoc`; `a664cd166aa3b910c239645093782f7be475282f remote.c`; `e5ba3a67421edce9429980fe738232af3f0191c4 Documentation/git-push.adoc`; R4 `shortlog`: `6b2a0b93b5992ef0e6d58f1b7b10db341eb1d335 builtin/shortlog.c`, `setup_revisions` `599b3a66c369ca3b0099311250cf758788fdf6ce revision.c`; R17 `pick_commits`: `b7d8dca47f4a58a7b67340dabea99a0f3ace86d0 sequencer.c` |
+
+    ## Round 3 (10 findings, 7 to 10 P3)
+
+    | # | Finding | Answered by | Held by | Git citation (blob at v2.54.0) |
+    |---|---|---|---|---|
+    | 1 | `git switch -c topic ""*` expands to option-like file names and discards a change | D24, FR-005 | `a_word_that_is_not_plain_makes_the_line_s_git_segments_ask`, `plain_line_refuses_the_first_character_off_its_list` (src/git.rs); `plain_words_reach_the_program_unchanged_in_every_shell` (tests/plain_words_in_real_shells.rs); `a_plain_line_splits_into_the_words_the_shells_give` (src/classify.rs) | — |
+    | 2 | `"$[n]"` evaluates recursively; `let`, `((…))` and `typeset -i` do the same off the git segment | D24, FR-005, FR-009 | `a_word_that_is_not_plain_makes_the_line_s_git_segments_ask`, `the_rest_of_the_line_may_not_change_the_shell_git_runs_in` (src/git.rs); `arithmetic_evaluates_a_name_s_value_with_no_dollar_sign` (tests/plain_words_in_real_shells.rs) | — |
+    | 3 | `fetch --prefetch` writes `refs/prefetch/…` with a force and loses a commit | D25, FR-014 | `an_abbreviated_long_option_asks_whatever_git_would_take_it_for` (`--prefetch` row), `a_fetch_refspec_with_a_destination_asks` (src/git.rs) | — |
+    | 4 | A saving stash deletes a reflog-less `refs/stash` before it saves | D27, FR-020 (stash) | `every_form_of_stash_that_saves_asks` (src/git.rs); `a_saving_stash_deletes_a_stash_that_has_no_reflog` (tests/git_state_in_real_repositories.rs) | `do_push_stash`, `do_clear_stash`, `refs_reflog_exists`: `0d27b2fb1fcb67e0bde913d61e9adaf6c9a075fd builtin/stash.c` |
+    | 5 | `merge --quit`, a commit after a cherry-pick, `reset`, `fetch` drop commits only operation state held | D23, FR-020, FR-027 | `ending_an_operation_in_progress_is_low_under_d23` (src/git.rs). The disclosure: stated, not tested (FR-027; T017) | — |
+    | 6 | `git config --file=settings.ini …` overwrites a tracked file's uncommitted change | D26, FR-012, FR-020 (config) | `every_git_config_write_asks` (src/git.rs); `a_reason_asserts_nothing_tervin_did_not_observe` (src/explain.rs) | — |
+    | 7 | Anchors disagree between copies; `merge --continue` autostash; `status.short` claim false | FR-026, T003, T028 | Stated, not tested (research R17, R19). `provenance.txt` exists, and this table quotes it | `cmd_commit`: `a3e52ac9ca66071fb73024c86358c3526d3627fa builtin/commit.c` |
+    | 8 | The shared counter can be disturbed by concurrent tests; the worker can still block | plan Design 9, FR-030; T018 | Per-call counter: `without_evidence_of_the_environment_the_repository_is_not_read` (via `classify_in_counted`), `a_lookup_with_no_name_reads_nothing` (via `look_counted`) (src/repository.rs). Deadline: `a_lookup_past_its_deadline_answers_not_confirmed`. Worker blocked past the deadline: **not held**, because T018 is open | — |
+    | 9 | `globsubst` justifies too little; D20's row contradicts FR-020; `-s` listed twice | FR-005, FR-020 (cherry-pick), D20 | `continuing_a_cherry_pick_or_revert_asks_because_its_saved_options_were_not_read` (src/git.rs; `-s` and `--strategy=ort` ask). The `globsubst` and D20 text: stated, not tested | — |
+    | 10 | `rm --cached` can leave a file for a later switch to overwrite; pop does not restore staging | D21, D22, FR-020 (rm), FR-027 | Low half: `writing_the_index_alone_is_low`, `popping_a_stash_is_low_and_dropping_or_clearing_one_asks` (src/git.rs). The disclosure: stated, not tested (FR-020 rm, FR-027; T017) | — |
+
+    ## Round 4 (10 findings, 8 to 10 P3)
+
+    | # | Finding | Answered by | Held by | Git citation (blob at v2.54.0) |
+    |---|---|---|---|---|
+    | 1 | `printf x%n GIT_CONFIG_COUNT` assigns, and zsh's `printf %d` evaluates its argument | D28, FR-009 | `the_rest_of_the_line_may_not_change_the_shell_git_runs_in` (src/git.rs; both inputs); `printf_assigns_and_the_builtins_beside_git_assign_nothing_but_the_directory` (tests/plain_words_in_real_shells.rs) | — |
+    | 2 | `""=git …` passed while zsh expanded `=git`; `--message=""=ls` | D29, FR-005 | `an_equals_sign_is_plain_only_after_an_option_name_an_assignment_or_a_config_key`, `plain_line_refuses_the_first_character_off_its_list` (src/git.rs); `an_equals_sign_reaches_the_program_unchanged_only_in_its_three_places` (tests/plain_words_in_real_shells.rs) | — |
+    | 3 | `%GS`, `%(signature)` and `--sort=signature` run signature verification (`gpg`) | D30, FR-019, FR-020 (branch, tag) | `a_format_date_format_or_sort_key_is_low_only_by_name`, `every_named_value_is_one_git_defines` (src/git.rs) | `format_commit_one`: `814803980b8d1a239bad7a25d34e26a3219ae961 pretty.c`; `grab_signature`, `grab_describe_values`: `1da4c0e60df3fa8eed3eb806e958964c90b1df3b ref-filter.c`; `check_commit_signature` lives in `commit.c`, which is **not in provenance.txt** |
+    | 4 | `-c commit.gpgsign=true`, `tag.gpgsign`, `log.showSignature` counted as inert, yet each turns on signing | D31, FR-011, FR-012 | `configuration_on_the_line_is_low_only_for_an_inert_key`, `a_variable_git_reads_set_anywhere_on_the_line_asks_unless_it_is_inert` (src/git.rs) | — |
+    | 5 | `git reset` deletes `AUTO_MERGE` and a commit only it held | D32 (reading of D23), FR-020, FR-027 | `a_pathless_reset_and_a_commit_delete_auto_merge` (tests/git_state_in_real_repositories.rs); `ending_an_operation_in_progress_is_low_under_d23` (src/git.rs) | `remove_merge_branch_state`: `243db7d0fc02266b9ec79cd8cb90f620c0ce1970 branch.c`; `sequencer_post_commit_cleanup`: `b7d8dca47f4a58a7b67340dabea99a0f3ace86d0 sequencer.c`; `cmd_commit`: `a3e52ac9ca66071fb73024c86358c3526d3627fa builtin/commit.c` |
+    | 6 | `push origin HEAD:refs/archive/release` replaces a remote annotated tag with its commit | D38 (supersedes D33, D35), FR-014, FR-020 (push) | `no_push_is_low` (src/git.rs); `a_push_s_destination_is_not_settled_by_its_line` case (a) (tests/git_state_in_real_repositories.rs). The two tests review-gate names do not exist | `count_refspec_match`: `a664cd166aa3b910c239645093782f7be475282f remote.c` |
+    | 7 | With an integer attribute set earlier, the inert `GIT_AUTHOR_DATE=n` evaluates `n` | D34, D36, FR-035, D38 | `the_rest_of_the_line_may_not_change_the_shell_git_runs_in` (Low `…; git status`, push asks), `no_push_is_low` (src/git.rs); `a_command_that_sets_shell_state_asks_on_a_line_with_no_git` (`typeset -i GIT_AUTHOR_DATE`) (src/classify.rs) | — |
+    | 8 | `fetch origin main` can create tags; `fetch origin tag v1` is a destination with no `:` | FR-014, FR-020 (fetch) | `a_fetch_refspec_with_a_destination_asks` (src/git.rs; `tag v1` row) | `find_non_local_tags`, `update_local_ref`: `a22c3194670e9a67765d1ae26b423ed65db9ab41 builtin/fetch.c` |
+    | 9 | `branch -m` moves configuration; tracking setup can write `branch.<name>.rebase` | FR-012 (the writes found), FR-020 (branch) | Stated, not tested (FR-012, FR-020's `branch -m` entry), as T028 directs | As FR-012 cites them: `install_branch_config_multiple_remotes`: `243db7d0fc02266b9ec79cd8cb90f620c0ce1970 branch.c`; `copy_or_rename_branch`, `repo_config_rename_section`: `1572a4f9ef2ab6aad6123e28230a576eee5ad539 builtin/branch.c` |
+    | 10 | FR-027 ignores S1/S2, and its whole-line promise is false while `git log > notes.txt` is Low | FR-027 | The redirection case: `a_redirection_anywhere_in_a_git_command_is_removed_before_the_subcommand_is_found` (src/git.rs; `git log > notes.txt` Low). The wording: stated, not tested (FR-027; T017) | — |
+
+    ## Round 5 (8 findings, 4 to 8 P3)
+
+    | # | Finding | Answered by | Held by | Git citation (blob at v2.54.0) |
+    |---|---|---|---|---|
+    | 1 | `push origin HEAD` reaches a remote's tag through a weak match with a direct `refs/remotes/HEAD` | D38, FR-014, FR-020, FR-025 | `no_push_is_low` (src/git.rs); `a_push_s_destination_is_not_settled_by_its_line` case (b) (tests/git_state_in_real_repositories.rs); `a_git_form_tervin_did_not_read_is_explained_by_what_it_did_not_read` (src/explain.rs; the push reason) | — |
+    | 2 | A remote `refs/heads/main` that is a symbolic ref to a tag takes `push origin [HEAD]` into the tag | D38 | `no_push_is_low` (src/git.rs); `a_push_s_destination_is_not_settled_by_its_line` case (c) (tests/git_state_in_real_repositories.rs) | — |
+    | 3 | A same-user process writes `export GIT_CONFIG_COUNT=…` into a pane through the daemon socket or tmux | D39, FR-027, FR-036, FR-037 | What FR-037 claims: `a_line_whose_text_names_a_way_into_a_terminal_session_asks`, `the_socket_names_fr_037_reads_are_tervin_s_own` (src/classify.rs). That such writes fall outside the promise: stated, not tested (FR-027, FR-036; T017) | — |
+    | 4 | zsh `read` into `options[…]` and the like, and `readonly`, set state FR-035 left Low | FR-035 | `a_command_that_sets_shell_state_asks_on_a_line_with_no_git` (src/classify.rs; `read` and `readonly` rows) | — |
+    | 5 | T031 observes only one exported variable, which does not prove a fresh shell | FR-027, FR-036, T031 | `acp_terminal_create_keeps_no_shell_between_commands`, `a_variable_exported_in_one_bash_call_is_absent_from_the_next`, `codex_exec_starts_each_command_in_a_fresh_shell`, `codex_app_server_starts_each_command_in_a_fresh_shell`, `muse_starts_each_command_in_a_fresh_shell` (crates/agent-runtime/tests/fresh_shell.rs; each checks a variable, an option, an alias and a function). Only the ACP tests run without a `TERVIN_LIVE_*` variable | — |
+    | 6 | FR-012's "complete list" misses `worktree add`'s `config.worktree` copy and a submodule `mv` | FR-012 ("the writes found") | Stated, not tested (FR-012), as T028 directs. Whether `mv` overwrites an uncommitted `.gitmodules` change: not checked | As FR-012 cites them: `copy_filtered_worktree_config`: `4fd6f7575f9f764e3e30889e32a40ed45616c668 builtin/worktree.c`; `2215d34e31f29af260b0d9743778604dda6e0620 builtin/mv.c`. Round 6's re-read cites `submodule.c`, which is **not in provenance.txt** |
+    | 7 | T007 expected `env GIT_PAGER=cat git log` to be both Low and asking | D29 | `an_equals_sign_is_plain_only_after_an_option_name_an_assignment_or_a_config_key`, `a_variable_git_reads_set_anywhere_on_the_line_asks_unless_it_is_inert`, `plain_line_refuses_the_first_character_off_its_list` (src/git.rs) | — |
+    | 8 | Owner-held routes stay P3; separate account access from consent; R22 omits `sendText`; qualify fetch storage | D39, FR-014, FR-020 (fetch), FR-027, FR-036 | `ctl send-text --submit` asks: `a_line_whose_text_names_a_way_into_a_terminal_session_asks` (src/classify.rs). ACP `env` (#200) recorded as today's behaviour: `acp_terminal_create_applies_an_env_no_classified_line_shows` (crates/agent-runtime/tests/fresh_shell.rs). The disclosure wording, the R22 row and the fetch qualification: stated, not tested | — |
+
+    ## Round 6 (5 findings, 4 and 5 P3; 2 more P3 notes)
+
+    | # | Finding | Answered by | Held by | Git citation (blob at v2.54.0) |
+    |---|---|---|---|---|
+    | 1 | `ncat --unix '…/daemon.sock'` gets past FR-037 as a unique-prefix abbreviation | D40, FR-037, SC-013 | `a_line_whose_text_names_a_way_into_a_terminal_session_asks` (src/classify.rs; the line and its `env`, `bash -c`, `find -exec`, `xargs` and `watch` forms); `the_socket_names_fr_037_reads_are_tervin_s_own` (src/classify.rs) | — (nmap sources, not git) |
+    | 2 | `ncat --sh-exec 'tmux send-keys …'` runs a tmux line that `expand` never examines | D40, FR-037 | `a_line_whose_text_names_a_way_into_a_terminal_session_asks` (src/classify.rs; the same six forms plus `ncat --exec`); `quote_removal_and_case_reach_the_program_in_every_shell` (tests/plain_words_in_real_shells.rs) | — |
+    | 3 | T007 still says `GIT_AUTHOR_DATE=n; git push origin` is Low by D34, against D38 | D38, D34 | `no_push_is_low` (src/git.rs; that line is a row); `the_rest_of_the_line_may_not_change_the_shell_git_runs_in` (Low `GIT_AUTHOR_DATE=n; git status`, push asks) | — |
+    | 4 | Decisions recorded before round 6 had not reached FR-035, FR-037, Design 2, T029 or T032 | FR-035, FR-036, FR-037 | `a_line_whose_text_names_a_way_into_a_terminal_session_asks` (`screen` rows), `a_command_that_sets_shell_state_asks_on_a_line_with_no_git` (`printf -v`, `print -v`, `getopts`, `BASH_CMDS[…]`, `BASH_ALIASES[…]`, `commands[…]`) (src/classify.rs) | — |
+    | 5 | FR-027 kept "can turn a Low push into a deletion" | FR-027, "How D19 is read" | Stated, not tested (FR-027) | — |
+    | P3-a | R22 should list screen running inside a pane and separate Tervin's AppleScript interface from System Events keystrokes | research R22; FR-037 names `osascript`, `screen`, `tmux` | R22's inventory: stated, not tested (research R22). The names: `a_line_whose_text_names_a_way_into_a_terminal_session_asks` (`screen -x`, `osascript -e '… System Events …'` rows) | — |
+    | P3-b | FR-027's fetch example must keep git's refusal to update the checked-out branch | FR-027, "What a Low git line promises" | Stated, not tested (FR-027) | Raw round 6 cites `a22c3194670e9a67765d1ae26b423ed65db9ab41 builtin/fetch.c` |
+
+    ## Test names review-gate.md gives that do not exist
+
+    Each comes from an answer a later decision replaced. The test that holds the current answer is listed
+    in its row above.
+
+    - Round 2 finding 1: `a_quoted_word_that_can_supply_several_arguments_asks_where_their_number_matters`,
+      `quoted_positional_and_array_words_supply_several_arguments_in_every_shell`,
+      `an_unquoted_expansion_asks_wherever_it_stands_in_a_git_command` (replaced by D24)
+    - Round 2 finding 2: `an_expansion_whose_effect_the_line_does_not_show_makes_every_git_segment_ask`,
+      `a_zsh_expansion_flag_runs_what_the_value_holds`, `a_word_holding_an_unquoted_parenthesis_asks` (replaced by D24)
+    - Round 2 finding 4: `a_fetch_destination_outside_remote_tracking_branches_and_tags_asks` (replaced by D25)
+    - Round 2 P3 8: `the_stash_cleanup_is_chosen_in_git_s_order`,
+      `the_stash_cleanup_follows_git_s_order_in_a_real_repository` (replaced by D27)
+    - Round 4 finding 6: `a_push_refspec_is_low_only_as_head_or_a_plain_branch_name_alone`,
+      `a_push_replaces_an_annotated_tag_outside_branches_and_tags_with_its_commit` (replaced by D38)
+
+    Where review-gate.md's "Answer" text has gone stale against the tests: in round 1, finding 6
+    (`--staged`, `-p` and pathspec stashes Low), finding 7 (`rm -n` Low) and finding 12
+    (`fetch --auto-maintenance` Low); in round 2, P3 8 (`--staged` and `-p` Low). Each now asks under D25
+    or D27, and the tests assert that it asks.
+
+    ## Rows not settled
+
+    - **R1-9 (hook half), R1-P3-h, R2-9:** T027 is not built. None of the tests tasks.md names for it exist
+      (`a_missing_or_malformed_environment_report_is_unknown`, `a_checkout_the_hook_confirms_reaches_policy_as_low`,
+      `the_hook_client_and_the_bash_tool_see_the_same_inherited_environment`, and the rest).
+    - **R3-8 (worker blocked):** T018 is open, so nothing measures a lookup worker that stays blocked past
+      its deadline.
+    - **R1-P3-f (remote filesystems):** no test runs the lookup on a non-local filesystem. `is_local` is
+      checked only on `/`.
+    - **R1-13:** no test names a negative refspec. The row depends on the general refusal of `^` and on D38.
+    - **R2-8:** no saving-stash row uses `--pathspec-from-file`. It asks under D27, but no test asserts it.
+    - **R1-P3-b:** no test asks `rev-parse --parseopt` or `--sq-quote` by name. Only the table-against-fixture
+      test covers them.
+    - **Disclosure halves** (R1-4, R1-6, R1-12, R2-11, R3-5, R3-10, R4-10, R5-3, R6-5, R6-P3-b): the
+      SECURITY.md wording is T017, which is open. These are stated in spec.md only.
+    - **R5-5:** the Claude, Codex and Muse fresh-shell tests run only with `TERVIN_LIVE_*` set. Nobody has
+      recorded that they ran.
+    - **Citations not in provenance.txt:** `commit.c` (`check_commit_signature`, R4-3), and `submodule.c`
+      and `transport.c`, which raw round 6 cites in its D38 conclusions and its note on R5-6.
 
 ---
 
@@ -1008,17 +1348,21 @@ rather than seen failing first.
 - [ ] T019 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`,
   `pnpm typecheck`, `cargo fmt`, `cargo clippy`, and CLAUDE.md's NUL sweep run with `bash`. Record each
   count.
-- [ ] T020 Write the review brief for the built change (the diff from the merge base, the reviewed
+- [ ] T020 [BLOCKED: owner] Write the review brief for the built change (the diff from the merge base, the reviewed
   list, every round 6 finding with the test that holds it, the lookup's tests and each caller's
   observation from T027, the message-shape tests and their shell runs, and T028's table), in the
   form of `docs/superpowers/plans/2026-11-16-054-review-brief-round4.txt`, with D19, D21 to D23 and
   the confirmed readings as the promise under review; the owner runs it and records it as the first review of the built change, numbered
   after the specification's last round.
-- [ ] T021 Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
+  - **[BLOCKED: owner, through T016]** The brief names the reviewed list, which waits on the owner's
+    reading.
+- [ ] T021 [BLOCKED: owner] Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
   and #166 with what 054 closed and what stays open (spec.md "Round 6, #165 and #166"), and add to
   #166 the variables-as-code rows D37 leaves there (`PS4`, `PROMPT_COMMAND`, `BASH_ENV`, `PAGER`,
   `EDITOR`, `VISUAL`, `PATH`, `HOME`, `XDG_CONFIG_HOME`, `ZDOTDIR`, `DYLD_*`, `GIT_*` off FR-011's
   table); close neither until the branch merges.
+  - **[BLOCKED: owner, through T016]** The counts are T016's; the comments on #165 and #166 are
+    posted after the owner has read the list, and neither issue closes before the branch merges.
 
 ## Dependencies
 
