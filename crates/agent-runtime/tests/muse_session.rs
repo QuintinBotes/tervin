@@ -1115,6 +1115,38 @@ async fn engagement_after_the_question_settled_writes_nothing() {
 }
 
 #[tokio::test]
+async fn engagement_with_a_question_the_prompt_never_asked_is_refused_and_disarms_nothing() {
+    // Code review round 1, P2 1: `u-1` asks only `q-1`, and the window names another.
+    let (peer, config) = Peer::new(json!([question("u-1", branch())]), json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    for unknown in ["u-1/nonexistent", "u-1", "u-9/q-1"] {
+        let refused = session.session.question_engaged(unknown).await.unwrap_err();
+        assert!(
+            refused.to_string().contains("Muse asked no such question"),
+            "{unknown}: {refused}"
+        );
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        peer.calls("userInput/engaged").is_empty(),
+        "nobody touched a question Muse asked, so its countdown stays armed"
+    );
+    // The prompt's one engagement is still there for the question it did ask.
+    session.session.question_engaged("u-1/q-1").await.unwrap();
+    peer.until(|lines| {
+        lines
+            .iter()
+            .any(|l| l["recv"]["method"] == "userInput/engaged")
+    })
+    .await;
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
 async fn an_answer_pressed_after_the_timeout_is_refused_and_never_recorded_as_the_answer() {
     // Settled first, and seen: nothing is sent, and the sentence names the known ending.
     for (outcome, said) in [

@@ -1543,18 +1543,24 @@ impl AgentSession for MuseSession {
 
     async fn question_engaged(&self, question_id: &str) -> Result<()> {
         let shared = &self.shared;
-        let (prompt_id, _) = question_id.split_once('/').unwrap_or((question_id, ""));
+        let (prompt_id, question) = question_id.split_once('/').unwrap_or((question_id, ""));
         let first = {
             let mut prompts = shared.prompts.lock();
-            match prompts.get_mut(prompt_id) {
-                // Once per prompt, and never after it settled: a settled countdown has
-                // nothing left to disarm.
-                Some(prompt) if !prompt.engaged && prompt.settled.is_none() => {
-                    prompt.engaged = true;
-                    true
-                }
-                _ => false,
-            }
+            // The whole id is checked before anything changes: touching a question Muse
+            // never asked is not touching the one whose countdown this would disarm.
+            let prompt = prompts
+                .get_mut(prompt_id)
+                .filter(|p| p.questions.iter().any(|(id, _, _)| id == question))
+                .ok_or_else(|| {
+                    MuseRuntime::refuse(format!(
+                        "engaging with `{question_id}`: Muse asked no such question in this Thread"
+                    ))
+                })?;
+            // Once per prompt, and never after it settled: a settled countdown has
+            // nothing left to disarm.
+            let first = !prompt.engaged && prompt.settled.is_none();
+            prompt.engaged |= first;
+            first
         };
         if first {
             shared
