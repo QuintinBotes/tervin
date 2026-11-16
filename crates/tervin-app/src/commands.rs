@@ -5206,6 +5206,40 @@ pub async fn thread_set_permission_mode(
         .map_err(|e| CommandError::new("permission_mode", e))
 }
 
+/// Answer a question the Thread's runtime asked, from the person's press (spec 003 FR-010).
+///
+/// `answers` are the labels they chose. Reached only from a press: nothing in the host
+/// answers a question on anyone's behalf, and a runtime that asks none refuses.
+#[tauri::command]
+pub async fn thread_answer_question(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+    question_id: String,
+    answers: Vec<String>,
+) -> Result<()> {
+    let session = session_for(&state, &thread_id)?;
+    session
+        .answer_question(&question_id, answers)
+        .await
+        .map_err(|e| CommandError::new("answer_question", e))
+}
+
+/// The person started interacting with a question's card (review round 2's correction to
+/// spec 003: never sent on display). The runtime decides what that disarms; Muse stops a
+/// timed question's countdown, once, and not after it settled.
+#[tauri::command]
+pub async fn thread_question_engaged(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+    question_id: String,
+) -> Result<()> {
+    let session = session_for(&state, &thread_id)?;
+    session
+        .question_engaged(&question_id)
+        .await
+        .map_err(|e| CommandError::new("question_engaged", e))
+}
+
 /// Take a handle to a live session, releasing the registry lock immediately.
 fn session_for(state: &AppState, thread_id: &str) -> Result<Arc<dyn agent_runtime::AgentSession>> {
     let id = ThreadId::from_external(thread_id.to_string());

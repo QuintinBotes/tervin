@@ -2692,6 +2692,20 @@ export const threadsRecent = (limit?: number) =>
 export const threadSetPermissionMode = (threadId: string, mode: string) =>
   invoke<void>("thread_set_permission_mode", { threadId, mode });
 
+/**
+ * Answer a question the Thread's runtime asked, with the labels the person chose (spec 003
+ * FR-010). Only a press calls this: the window answers nothing on anyone's behalf.
+ */
+export const threadAnswerQuestion = (threadId: string, questionId: string, answers: string[]) =>
+  invoke<void>("thread_answer_question", { threadId, questionId, answers });
+
+/**
+ * The person started interacting with a question's card: focus moved into it, or a key or a
+ * pointer was pressed in it. Never called on display (review round 2's correction to spec 003).
+ */
+export const threadQuestionEngaged = (threadId: string, questionId: string) =>
+  invoke<void>("thread_question_engaged", { threadId, questionId });
+
 export const threadInfo = (threadId: string) =>
   invoke<ThreadInfo | null>("thread_info", { threadId });
 

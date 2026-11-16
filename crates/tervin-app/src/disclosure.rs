@@ -695,6 +695,41 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             "edited": edited,
             "snapshot_built_at": snapshot_built_at,
         }),
+
+        // A question is the agent's words and its answer a choice among them, so both are
+        // governed as the agent's messages are; the id, the count and the ending are facts
+        // about the Thread.
+        EventPayload::QuestionAsked {
+            question_id,
+            question,
+            options,
+            ..
+        } => {
+            let mut row = if disclosure.allows(Wider::AgentMessages) {
+                json!({ "question": question, "options": options })
+            } else {
+                withheld(question, Wider::AgentMessages)
+            };
+            row["question_id"] = json!(question_id);
+            row["option_count"] = json!(options.len());
+            row
+        }
+        EventPayload::QuestionAnswered {
+            question_id,
+            answers,
+        } => {
+            let mut row = if disclosure.allows(Wider::AgentMessages) {
+                json!({ "answers": answers })
+            } else {
+                withheld(&answers.join("\n"), Wider::AgentMessages)
+            };
+            row["question_id"] = json!(question_id);
+            row
+        }
+        EventPayload::QuestionClosed {
+            question_id,
+            outcome,
+        } => json!({ "question_id": question_id, "outcome": outcome }),
     })
 }
 

@@ -773,6 +773,13 @@ pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
     (!reason.is_empty()).then_some(reason)
 }
 
+fn no_questions(what: &str) -> RuntimeError {
+    RuntimeError::Unsupported {
+        runtime: "This runtime".into(),
+        feature: format!("{what}: this runtime asks no questions"),
+    }
+}
+
 pub struct LaunchedSession {
     pub session: Box<dyn AgentSession>,
     pub events: mpsc::UnboundedReceiver<TervinEvent>,
@@ -845,6 +852,21 @@ pub trait AgentSession: Send + Sync {
     /// pointers.
     fn take_raw_stream(&self) -> Option<mpsc::UnboundedReceiver<(String, String)>> {
         None
+    }
+
+    /// Answer one question the runtime asked, from a person's press (spec 003 FR-010).
+    ///
+    /// `answers` are the labels of the options chosen, as the question offered them. The
+    /// default refuses: a runtime that asks nothing has nothing to answer.
+    async fn answer_question(&self, _question_id: &str, _answers: Vec<String>) -> Result<()> {
+        Err(no_questions("answering a question"))
+    }
+
+    /// The person started interacting with a question's card: focus moved into it, a key
+    /// or a pointer was pressed in it. Never sent on display (review round 2's
+    /// correction). The default refuses, as [`Self::answer_question`]'s does.
+    async fn question_engaged(&self, _question_id: &str) -> Result<()> {
+        Err(no_questions("a report that a question was engaged"))
     }
 
     /// Request that the session end. Completion need not mean the child was reaped.
@@ -974,6 +996,51 @@ mod tests {
         let config = LaunchConfig::new(tervin_core::ThreadId::new(), "/tmp");
         assert!(config.binary.is_none());
         assert!(config.extra_args.is_empty());
+    }
+
+    /// A session of a runtime that asks nothing, with every required method unreached.
+    struct Silent;
+
+    #[async_trait]
+    impl AgentSession for Silent {
+        async fn send_input(&self, _: String, _: Vec<Attachment>) -> Result<Sent> {
+            unreachable!()
+        }
+        async fn interrupt(&self) -> Result<()> {
+            unreachable!()
+        }
+        async fn set_permission_mode(&self, _: &str) -> Result<()> {
+            unreachable!()
+        }
+        fn session_metadata(&self) -> SessionMetadata {
+            unreachable!()
+        }
+        fn permissions(&self) -> PermissionState {
+            unreachable!()
+        }
+        fn diagnostics(&self) -> Vec<RuntimeDiagnostic> {
+            unreachable!()
+        }
+        fn capabilities(&self) -> Capabilities {
+            unreachable!()
+        }
+        fn is_running(&self) -> bool {
+            unreachable!()
+        }
+        async fn shutdown(&self) -> Result<()> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_runtime_without_questions_refuses_an_answer_and_an_engagement_and_says_so() {
+        for refused in [
+            Silent.answer_question("u-1/q-1", vec!["yes".into()]).await,
+            Silent.question_engaged("u-1/q-1").await,
+        ] {
+            let said = refused.unwrap_err().to_string();
+            assert!(said.contains("this runtime asks no questions"), "{said}");
+        }
     }
 
     #[tokio::test]

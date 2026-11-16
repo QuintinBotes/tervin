@@ -70,7 +70,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 33 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 36 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -865,6 +865,17 @@ that variable is on every spawn, `--version` included. A binary is taken for Mus
 `--version` says so, and that is a test of the answer, not of the path: a wrapper that passes
 `--version` through answers the same. The tests never start an unrestricted host: each runs inside
 a seatbelt profile that denies the network, on an empty temporary configuration.
+
+A question Muse asks (`userInput/request`) is three events, the first of the vocabulary's that
+belong to no one runtime: `question.asked`, one per question; `question.answered`, only when Muse
+records the prompt settled by Tervin's own `userInput/answer`; and `question.closed`, for every
+other ending, a timeout first among them, kept under Muse's own word even when Tervin has none for
+it. A timed-out question is never an answer and never consent, whether the window was closed, the
+card not yet drawn, or drawn and untouched. Engagement (`userInput/engaged`, which stops Muse's
+countdown) is sent on the person's first interaction with the card and never on its display,
+because Muse's schema defines it as "the user started interacting"; `thread_question_engaged` is
+the window's report of that, and `thread_answer_question` is a press. Both refuse for a runtime
+that asks nothing.
 
 ### The ACP registry is read, never installed
 

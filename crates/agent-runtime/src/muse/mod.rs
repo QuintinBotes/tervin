@@ -443,6 +443,7 @@ impl MuseRuntime {
             decided: Mutex::new(std::collections::HashSet::new()),
             bridge_confirmed: AtomicBool::new(false),
             drift: Mutex::new(None),
+            prompts: Mutex::new(HashMap::new()),
         });
         tokio::spawn(read_stdout(stdout, shared.clone()));
         {
@@ -607,6 +608,45 @@ struct Shared {
     bridge_confirmed: AtomicBool,
     /// The schema drift line, when the host is not the one these parsers were read on.
     drift: Mutex<Option<String>>,
+    /// Questions Muse asked, by prompt (`userInputId`).
+    prompts: Mutex<HashMap<String, Prompt>>,
+}
+
+/// One `userInput/request`: its questions in order, and what has happened to it.
+#[derive(Default)]
+struct Prompt {
+    /// `(id, question text, selection mode)` per question, in the order asked.
+    questions: Vec<(String, String, String)>,
+    /// The person's choices so far, by question id. MSP answers a prompt whole.
+    answers: HashMap<String, Vec<String>>,
+    engaged: bool,
+    /// The `commandId` of Tervin's own `userInput/answer`, once sent.
+    command: Option<String>,
+    /// How Muse settled it, once Tervin has seen the settlement.
+    settled: Option<String>,
+}
+
+/// A question's id as events and the window carry it: the prompt's id, then the question's.
+fn question_id(prompt: &str, question: &str) -> String {
+    format!("{prompt}/{question}")
+}
+
+/// What a press after a known settlement is told; its words depend on the ending.
+fn too_late(outcome: &str) -> String {
+    match outcome {
+        "timedOut" => {
+            "This question timed out before it was answered; Muse did not receive your answer."
+                .into()
+        }
+        other => format!(
+            "This question was {} before it was answered; Muse did not receive your answer.",
+            if other == "cancelled" {
+                "cancelled"
+            } else {
+                other
+            }
+        ),
+    }
 }
 
 impl Shared {
@@ -757,6 +797,9 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
             (Some(method), Some(id)) => {
                 server_request(&shared, id, &method, params, &message).await
             }
+            (Some(method), None) if method == "userInput/settled" => {
+                settle(&shared, &params, &message);
+            }
             (Some(method), None) => {
                 match method.as_str() {
                     "turn/completed" => shared.turn_active.store(false, Ordering::SeqCst),
@@ -812,6 +855,13 @@ async fn server_request(
             let shared = shared.clone();
             tokio::spawn(async move { approval(shared, params).await });
         }
+        // A question for the person. The receipt is all that is sent now: the answer is
+        // a person's press (`answer_question`) and nothing else, and engagement is their
+        // first interaction with the card (`question_engaged`), never its delivery.
+        "userInput/request" => {
+            shared.reply(&id, json!({})).await;
+            ask(shared, &params, message);
+        }
         _ => {
             let event = shared.normalizer.lock().unclassified(method, message);
             shared.emit(vec![event]);
@@ -820,6 +870,138 @@ async fn server_request(
                 .await;
         }
     }
+}
+
+/// Record a prompt and put each of its questions on the timeline.
+fn ask(shared: &Shared, params: &Value, message: &Value) {
+    let (Some(prompt_id), Some(questions)) = (
+        params["userInputId"].as_str(),
+        params["questions"].as_array(),
+    ) else {
+        let event = shared
+            .normalizer
+            .lock()
+            .unclassified("userInput/request", message);
+        shared.emit(vec![event]);
+        return;
+    };
+    let mut prompt = Prompt::default();
+    let mut events = Vec::new();
+    {
+        let n = shared.normalizer.lock();
+        for q in questions {
+            let id = q["id"].as_str().unwrap_or_default().to_string();
+            let text = q["question"].as_str().unwrap_or_default().to_string();
+            let mode = q
+                .pointer("/selection/mode")
+                .and_then(Value::as_str)
+                .unwrap_or("single")
+                .to_string();
+            let options = q["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|o| o["label"].as_str().map(String::from))
+                .collect();
+            events.push(n.event(
+                format!("Asks: {text}"),
+                EventPayload::QuestionAsked {
+                    question_id: question_id(prompt_id, &id),
+                    header: q["header"].as_str().unwrap_or_default().to_string(),
+                    question: text.clone(),
+                    options,
+                    selection: mode.clone(),
+                },
+            ));
+            prompt.questions.push((id, text, mode));
+        }
+        events.push(n.event(
+            "Waiting for your answer",
+            EventPayload::ThreadState {
+                state: tervin_core::ThreadState::AwaitingInput,
+            },
+        ));
+    }
+    shared.prompts.lock().insert(prompt_id.to_string(), prompt);
+    shared.emit(events);
+}
+
+/// `userInput/settled`, the record of how a prompt ended (research R8). Only `answered`
+/// by Tervin's own `userInput/answer` is the person's answer; every other ending, one
+/// Tervin has no word for included, closes the question unanswered, with what Muse
+/// recorded kept whole behind the pointer and never shown as the person's.
+fn settle(shared: &Shared, params: &Value, message: &Value) {
+    let prompt_id = params["userInputId"].as_str().unwrap_or_default();
+    let outcome = params["outcome"].as_str().unwrap_or("unknown").to_string();
+    let by = params["decidedByCommandId"].as_str();
+    let questions = {
+        let mut prompts = shared.prompts.lock();
+        // A settlement for a prompt this session never saw is accepted, as the schema asks.
+        let prompt = prompts.entry(prompt_id.to_string()).or_default();
+        prompt.settled = Some(outcome.clone());
+        let ours = outcome == "answered" && by.is_some() && by == prompt.command.as_deref();
+        if prompt.questions.is_empty() {
+            prompt
+                .questions
+                .push((String::new(), "A question".into(), String::new()));
+        }
+        (ours, prompt.questions.clone())
+    };
+    let (ours, questions) = questions;
+    let recorded = params["answers"].as_array().cloned().unwrap_or_default();
+    let mut n = shared.normalizer.lock();
+    let events: Vec<TervinEvent> = questions
+        .iter()
+        .map(|(id, text, _)| {
+            let qid = if id.is_empty() {
+                prompt_id.to_string()
+            } else {
+                question_id(prompt_id, id)
+            };
+            if ours {
+                let answer = recorded.iter().find(|a| a["questionId"] == id.as_str());
+                let answers = answer
+                    .and_then(|a| a["selectedLabels"].as_array().cloned())
+                    .map(|labels| {
+                        labels
+                            .iter()
+                            .filter_map(|l| l.as_str().map(String::from))
+                            .collect()
+                    })
+                    .or_else(|| {
+                        answer
+                            .and_then(|a| a["selectedLabel"].as_str().map(|l| vec![l.to_string()]))
+                    })
+                    .or_else(|| {
+                        answer.and_then(|a| a["freeText"].as_str().map(|t| vec![t.to_string()]))
+                    })
+                    .unwrap_or_default();
+                n.event(
+                    format!("{text}: answered {}", answers.join(", ")),
+                    EventPayload::QuestionAnswered {
+                        question_id: qid,
+                        answers,
+                    },
+                )
+            } else {
+                let ending = if outcome == "timedOut" {
+                    "timed out".to_string()
+                } else {
+                    outcome.clone()
+                };
+                let event = n.event(
+                    format!("{text}: {ending}, unanswered"),
+                    EventPayload::QuestionClosed {
+                        question_id: qid,
+                        outcome: outcome.clone(),
+                    },
+                );
+                n.keep_raw(event, message)
+            }
+        })
+        .collect();
+    drop(n);
+    shared.emit(events);
 }
 
 /// Why every request is refused when no gate is installed.
@@ -1295,6 +1477,89 @@ impl AgentSession for MuseSession {
 
     fn take_raw_stream(&self) -> Option<mpsc::UnboundedReceiver<(String, String)>> {
         self.raws.lock().take()
+    }
+
+    async fn answer_question(&self, question_id: &str, answers: Vec<String>) -> Result<()> {
+        let shared = &self.shared;
+        let (prompt_id, question) = question_id.split_once('/').unwrap_or((question_id, ""));
+        let unknown = || {
+            MuseRuntime::refuse(format!(
+                "answering `{question_id}`: Muse asked no such question in this Thread"
+            ))
+        };
+        let complete = {
+            let mut prompts = shared.prompts.lock();
+            let prompt = prompts.get_mut(prompt_id).ok_or_else(unknown)?;
+            if let Some(outcome) = &prompt.settled {
+                return Err(RuntimeError::Protocol(too_late(outcome)));
+            }
+            if !prompt.questions.iter().any(|(id, _, _)| id == question) {
+                return Err(unknown());
+            }
+            prompt.answers.insert(question.to_string(), answers);
+            // MSP answers every question of a prompt at once, so a prompt is sent when its
+            // last question has the person's answer.
+            let all: Option<Vec<Value>> = prompt
+                .questions
+                .iter()
+                .map(|(id, _, mode)| {
+                    prompt
+                        .answers
+                        .get(id)
+                        .map(|labels| match (mode.as_str(), labels.as_slice()) {
+                            ("multiple", _) => json!({"questionId": id, "selectedLabels": labels}),
+                            (_, [one]) => json!({"questionId": id, "selectedLabel": one}),
+                            _ => json!({"questionId": id, "selectedLabels": labels}),
+                        })
+                })
+                .collect();
+            all.map(|all| {
+                let command = uuid7();
+                prompt.command = Some(command.clone());
+                (command, all)
+            })
+        };
+        let Some((command, all)) = complete else {
+            return Ok(());
+        };
+        let params = json!({"commandId": command, "sessionId": shared.session()?, "userInputId": prompt_id, "answers": all});
+        match shared.call("userInput/answer", params, REQUEST_TIMEOUT).await? {
+            Ok(_) => Ok(()),
+            Err((-32056, _)) => Err(RuntimeError::Protocol(match shared.prompts.lock().get(prompt_id).and_then(|p| p.settled.clone()) {
+                Some(outcome) => too_late(&outcome),
+                None => "This question was already settled before your answer arrived; Muse did not receive it.".into(),
+            })),
+            Err((code, message)) => Err(RuntimeError::Protocol(format!(
+                "Muse refused the answer ({code} {}): {message}",
+                protocol::error_name(code)
+            ))),
+        }
+    }
+
+    async fn question_engaged(&self, question_id: &str) -> Result<()> {
+        let shared = &self.shared;
+        let (prompt_id, _) = question_id.split_once('/').unwrap_or((question_id, ""));
+        let first = {
+            let mut prompts = shared.prompts.lock();
+            match prompts.get_mut(prompt_id) {
+                // Once per prompt, and never after it settled: a settled countdown has
+                // nothing left to disarm.
+                Some(prompt) if !prompt.engaged && prompt.settled.is_none() => {
+                    prompt.engaged = true;
+                    true
+                }
+                _ => false,
+            }
+        };
+        if first {
+            shared
+                .notify(
+                    "userInput/engaged",
+                    json!({"sessionId": shared.session()?, "userInputId": prompt_id}),
+                )
+                .await?;
+        }
+        Ok(())
     }
 
     async fn shutdown(&self) -> Result<()> {

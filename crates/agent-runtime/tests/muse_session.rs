@@ -109,6 +109,13 @@ for line in sys.stdin:
             send(dict({"jsonrpc": "2.0", "id": msg["id"]}, **body))
         else:
             send({"jsonrpc": "2.0", "id": msg["id"], "result": answer(m, msg.get("params") or {})})
+        # Muse settling a prompt with the answer it was sent.
+        if m == "userInput/answer" and os.environ.get("PEER_SETTLE") and override is None:
+            p = msg["params"]
+            send({"jsonrpc": "2.0", "method": "userInput/settled", "params": {
+                "sessionId": p["sessionId"], "userInputId": p["userInputId"], "outcome": "answered",
+                "answers": p["answers"], "decidedByCommandId": p["commandId"], "clarification": None,
+                "decidedAt": None, "reason": None, "sourceRange": "r", "viewCursor": "v8"}})
         # Muse's own record of who decided, after a decision it accepted.
         if m == "approval/decide" and os.environ.get("PEER_RESOLVE") and override is None:
             p = msg["params"]
@@ -953,5 +960,352 @@ async fn a_skill_list_muse_refuses_leaves_the_session_running_and_says_so() {
         .diagnostics()
         .iter()
         .any(|d| d.message.contains("catalogue unavailable")));
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+// ------------------------------------------------------------------ questions
+
+/// A `userInput/request` in the schema's shape (`UserInputRequestParams`, research R8), not
+/// recorded from a real host: no real turn has asked one (T002).
+fn question(prompt: &str, questions: Value) -> Value {
+    json!({"send": {"jsonrpc": "2.0", "id": format!("srv-{prompt}"), "method": "userInput/request", "params": {
+        "sessionId": "s-1", "userInputId": prompt, "itemId": "i-q", "toolCallId": "c-q",
+        "toolName": "request_user_input", "turnId": "t-1", "viewCursor": "v4",
+        "autoResolutionMs": 30000, "questions": questions}}})
+}
+
+fn branch() -> Value {
+    json!([{"id": "q-1", "header": "Branch", "question": "Which branch should I use?",
+            "options": [{"label": "main"}, {"label": "dev", "description": "the dev line"}],
+            "selection": {"mode": "single"}}])
+}
+
+fn settled(prompt: &str, outcome: &str, by: Value, answers: Value) -> Value {
+    json!({"send": {"jsonrpc": "2.0", "method": "userInput/settled", "params": {
+        "sessionId": "s-1", "userInputId": prompt, "outcome": outcome, "answers": answers,
+        "decidedByCommandId": by, "clarification": null, "decidedAt": null, "reason": null,
+        "sourceRange": "r", "viewCursor": "v7"}}})
+}
+
+fn closed_or_answered(events: &[TervinEvent]) -> Vec<&EventPayload> {
+    events
+        .iter()
+        .map(|e| &e.payload)
+        .filter(|p| {
+            matches!(
+                p,
+                EventPayload::QuestionClosed { .. } | EventPayload::QuestionAnswered { .. }
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_user_input_request_is_question_asked_with_its_options() {
+    let (peer, config) = Peer::new(json!([question("u-1", branch())]), json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    match &events.last().unwrap().payload {
+        EventPayload::QuestionAsked {
+            question_id,
+            header,
+            question,
+            options,
+            selection,
+        } => {
+            assert_eq!(question_id, "u-1/q-1");
+            assert_eq!(header, "Branch");
+            assert_eq!(question, "Which branch should I use?");
+            assert_eq!(options, &["main", "dev"]);
+            assert_eq!(selection, "single");
+        }
+        other => panic!("{other:?}"),
+    }
+    // The peer logs the receipt when its reader reaches it, which can be after the event.
+    let lines = peer
+        .until(|lines| lines.iter().any(|l| l["recv"]["id"] == "srv-u-1"))
+        .await;
+    let receipt = lines.iter().find(|l| l["recv"]["id"] == "srv-u-1").unwrap();
+    assert_eq!(
+        receipt["recv"]["result"],
+        json!({}),
+        "the receipt acknowledges presentation only"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn engaged_is_sent_on_the_first_interaction_with_the_card_and_never_on_display() {
+    let (peer, config) = Peer::new(json!([question("u-1", branch())]), json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        peer.calls("userInput/engaged").is_empty(),
+        "delivery is not interaction"
+    );
+    session.session.question_engaged("u-1/q-1").await.unwrap();
+    session.session.question_engaged("u-1/q-1").await.unwrap();
+    peer.until(|lines| {
+        lines
+            .iter()
+            .any(|l| l["recv"]["method"] == "userInput/engaged")
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let engaged = peer.calls("userInput/engaged");
+    assert_eq!(engaged.len(), 1, "once per question");
+    assert_eq!(
+        engaged[0]["params"],
+        json!({"sessionId": "s-1", "userInputId": "u-1"})
+    );
+    assert!(
+        engaged[0].get("id").is_none(),
+        "a notification, with no reply to wait for"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_question_that_times_out_untouched_is_recorded_timed_out_unanswered() {
+    // Closed window, card not yet drawn, or drawn and untouched: at the session all three
+    // are a question nobody engaged with, and Muse settling it is not an answer.
+    let steps = json!([question("u-1", branch()), {"sleep": 0.2}, settled("u-1", "timedOut", Value::Null, json!([]))]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionClosed { .. })
+    })
+    .await;
+    assert!(matches!(
+        closed_or_answered(&events)[..],
+        [EventPayload::QuestionClosed { question_id, outcome }] if question_id == "u-1/q-1" && outcome == "timedOut"
+    ));
+    assert_eq!(
+        events.last().unwrap().summary,
+        "Which branch should I use?: timed out, unanswered"
+    );
+    assert!(peer.calls("userInput/answer").is_empty());
+    assert!(peer.calls("userInput/engaged").is_empty());
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn engagement_after_the_question_settled_writes_nothing() {
+    let steps = json!([
+        question("u-1", branch()),
+        settled("u-1", "timedOut", Value::Null, json!([]))
+    ]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionClosed { .. })
+    })
+    .await;
+    session.session.question_engaged("u-1/q-1").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(peer.calls("userInput/engaged").is_empty());
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_answer_pressed_after_the_timeout_is_refused_and_never_recorded_as_the_answer() {
+    // Settled first, and seen: nothing is sent, and the sentence names the known ending.
+    for (outcome, said) in [
+        (
+            "timedOut",
+            "This question timed out before it was answered; Muse did not receive your answer.",
+        ),
+        (
+            "cancelled",
+            "This question was cancelled before it was answered; Muse did not receive your answer.",
+        ),
+    ] {
+        let steps = json!([
+            question("u-1", branch()),
+            settled("u-1", outcome, Value::Null, json!([]))
+        ]);
+        let (peer, config) = Peer::new(steps, json!([]));
+        let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+        events_until(&mut session, |e| {
+            matches!(e.payload, EventPayload::QuestionClosed { .. })
+        })
+        .await;
+        let refused = session
+            .session
+            .answer_question("u-1/q-1", vec!["dev".into()])
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains(said), "{refused}");
+        assert!(
+            peer.calls("userInput/answer").is_empty(),
+            "nothing was sent after the settlement"
+        );
+        session.session.shutdown_and_wait().await.unwrap();
+    }
+
+    // The press and the settlement cross: Muse refuses the answer, -32056.
+    let late = json!([{"on": "userInput/answer", "error": {"code": -32056, "message": "userInputAlreadySettled"}}]);
+    let (peer, config) = Peer::new(json!([question("u-1", branch()), {"sleep": 0.3}]), late);
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    let refused = session
+        .session
+        .answer_question("u-1/q-1", vec!["dev".into()])
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("This question was already settled before your answer arrived; Muse did not receive it."),
+        "{refused}"
+    );
+    assert_eq!(peer.calls("userInput/answer").len(), 1);
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    session.session.shutdown().await.unwrap();
+    let mut rest = Vec::new();
+    while let Ok(Some(event)) =
+        tokio::time::timeout(Duration::from_millis(200), session.events.recv()).await
+    {
+        rest.push(event);
+    }
+    assert!(
+        closed_or_answered(&rest).is_empty(),
+        "a refused answer is not recorded as one"
+    );
+}
+
+#[tokio::test]
+async fn a_settlement_tervin_did_not_answer_is_never_the_persons_answer() {
+    let theirs = json!([{"questionId": "q-1", "selectedLabel": "main"}]);
+    for (outcome, by) in [
+        ("answered", json!("another-client")),
+        ("cancelled", Value::Null),
+        ("deferredByPolicy", Value::Null),
+    ] {
+        let steps = json!([
+            question("u-1", branch()),
+            settled("u-1", outcome, by, theirs.clone())
+        ]);
+        let (_peer, config) = Peer::new(steps, json!([]));
+        let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+        let raws = session.session.take_raw_stream().unwrap();
+        let events = events_until(&mut session, |e| {
+            matches!(
+                e.payload,
+                EventPayload::QuestionClosed { .. } | EventPayload::QuestionAnswered { .. }
+            )
+        })
+        .await;
+        let closed = events.last().unwrap();
+        assert!(
+            matches!(&closed.payload, EventPayload::QuestionClosed { outcome: kept, .. } if kept == outcome),
+            "{outcome}: {:?}",
+            closed.payload
+        );
+        assert_eq!(
+            closed.summary,
+            format!(
+                "Which branch should I use?: {}, unanswered",
+                if outcome == "cancelled" {
+                    "cancelled"
+                } else {
+                    outcome
+                }
+            )
+        );
+        // Their answers are kept whole, behind the pointer, and never shown as the person's.
+        let pointer = closed
+            .raw
+            .as_ref()
+            .expect("the settlement is kept")
+            .pointer
+            .clone();
+        let mut raws = raws;
+        let body = std::iter::from_fn(|| raws.try_recv().ok())
+            .find(|(p, _)| *p == pointer)
+            .unwrap()
+            .1;
+        assert!(body.contains("\"selectedLabel\":\"main\""), "{body}");
+        session.session.shutdown_and_wait().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_answer_is_sent_as_user_input_answer_and_recorded_as_question_answered() {
+    let (peer, mut config) = Peer::new(json!([question("u-1", branch())]), json!([]));
+    config.env.push(("PEER_SETTLE".into(), "1".into()));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAsked { .. })
+    })
+    .await;
+    session
+        .session
+        .answer_question("u-1/q-1", vec!["dev".into()])
+        .await
+        .unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::QuestionAnswered { .. })
+    })
+    .await;
+    assert!(matches!(
+        &events.last().unwrap().payload,
+        EventPayload::QuestionAnswered { question_id, answers } if question_id == "u-1/q-1" && answers == &["dev"]
+    ));
+    let sent = &peer.calls("userInput/answer")[0]["params"];
+    assert_eq!(sent["sessionId"], "s-1");
+    assert_eq!(sent["userInputId"], "u-1");
+    assert_eq!(
+        sent["answers"],
+        json!([{"questionId": "q-1", "selectedLabel": "dev"}])
+    );
+    assert_eq!(
+        uuid::Uuid::parse_str(sent["commandId"].as_str().unwrap())
+            .unwrap()
+            .get_version_num(),
+        7
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_prompt_of_two_questions_is_answered_once_both_are() {
+    let two = json!([
+        {"id": "q-1", "header": "Branch", "question": "Which branch?", "options": [{"label": "main"}, {"label": "dev"}], "selection": {"mode": "single"}},
+        {"id": "q-2", "header": "Checks", "question": "Which checks?", "options": [{"label": "lint"}, {"label": "test"}], "selection": {"mode": "multiple"}},
+    ]);
+    let (peer, mut config) = Peer::new(json!([question("u-2", two)]), json!([]));
+    config.env.push(("PEER_SETTLE".into(), "1".into()));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    events_until(&mut session, |e| matches!(&e.payload, EventPayload::QuestionAsked { question_id, .. } if question_id == "u-2/q-2")).await;
+    session
+        .session
+        .answer_question("u-2/q-1", vec!["main".into()])
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        peer.calls("userInput/answer").is_empty(),
+        "MSP answers every question of a prompt at once"
+    );
+    session
+        .session
+        .answer_question("u-2/q-2", vec!["lint".into(), "test".into()])
+        .await
+        .unwrap();
+    events_until(&mut session, |e| matches!(&e.payload, EventPayload::QuestionAnswered { question_id, .. } if question_id == "u-2/q-2")).await;
+    assert_eq!(
+        peer.calls("userInput/answer")[0]["params"]["answers"],
+        json!([{"questionId": "q-1", "selectedLabel": "main"}, {"questionId": "q-2", "selectedLabels": ["lint", "test"]}])
+    );
     session.session.shutdown_and_wait().await.unwrap();
 }

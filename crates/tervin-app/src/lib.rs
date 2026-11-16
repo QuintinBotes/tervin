@@ -1194,6 +1194,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_send,
             commands::thread_interrupt,
             commands::thread_set_permission_mode,
+            commands::thread_answer_question,
+            commands::thread_question_engaged,
             commands::thread_info,
             commands::thread_events,
             commands::thread_handoff,

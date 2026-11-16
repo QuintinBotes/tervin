@@ -23,15 +23,16 @@ const EXCERPT: usize = 160;
 /// Each is classified, not dropped unread: `session/statusChanged` repeats
 /// `turn/started` and `turn/completed`; `session/started` repeats the `session/start`
 /// answer; `turn/foregroundCompleted` precedes the `turn/completed` that ends the turn;
-/// `session/nameChanged` is a title Muse gave the session; `approval/requested` is the
-/// view-stream twin of the `approval/request` the session answers, and is read here
-/// only for the action a later resolution names.
-const REPEATS: [&str; 5] = [
+/// `session/nameChanged` is a title Muse gave the session; `approval/requested` and
+/// `userInput/requested` are the view-stream twins of the requests the session answers,
+/// the first read here only for the action a later resolution names.
+const REPEATS: [&str; 6] = [
     "session/statusChanged",
     "session/started",
     "turn/foregroundCompleted",
     "session/nameChanged",
     "approval/requested",
+    "userInput/requested",
 ];
 
 pub struct MuseNormalizer {
@@ -82,24 +83,27 @@ impl MuseNormalizer {
 
     /// Kept whole: the row shows the method or kind, the pointer holds every byte.
     pub fn unclassified(&mut self, source: &str, raw: &Value) -> TervinEvent {
+        let event = self.event(
+            format!("Unrecognised from Muse: {source}"),
+            EventPayload::RuntimeUnclassified {
+                source_type: format!("muse/{source}"),
+            },
+        );
+        self.keep_raw(event, raw)
+    }
+
+    /// `event`, pointing at the whole of `raw`, which the session's raw stream carries.
+    pub fn keep_raw(&mut self, event: TervinEvent, raw: &Value) -> TervinEvent {
         let body = raw.to_string();
         self.raw_seq += 1;
         let pointer = format!("{}#muse-{}", self.thread, self.raw_seq);
-        let event = self
-            .event(
-                format!("Unrecognised from Muse: {source}"),
-                EventPayload::RuntimeUnclassified {
-                    source_type: format!("muse/{source}"),
-                },
-            )
-            .with_raw(RawRef {
-                kind: "muse/msp".to_string(),
-                pointer: pointer.clone(),
-                byte_len: body.len(),
-                redacted: false,
-            });
-        self.raws.push((pointer, body));
-        event
+        self.raws.push((pointer.clone(), body.clone()));
+        event.with_raw(RawRef {
+            kind: "muse/msp".to_string(),
+            pointer,
+            byte_len: body.len(),
+            redacted: false,
+        })
     }
 
     /// One notification's events. `message` is the whole JSON-RPC message, kept for an
