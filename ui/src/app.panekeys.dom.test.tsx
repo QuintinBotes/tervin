@@ -203,3 +203,74 @@ describe("resize and even out by direction", () => {
     expect(share(view.container, b, "split")).toBe("50%");
   });
 });
+
+describe("tabs answer the conventional chords", () => {
+  /** Three tabs, a pane in each, the one at `active` selected. */
+  async function threeTabs(active: number) {
+    const view = await mountApp();
+    await panesReady(1);
+    await act(async () => {
+      for (const n of [2, 3]) {
+        const s = useWorkspace.getState();
+        const tabId = s.addTab();
+        s.addPane(
+          {
+            id: `pane-tab-${n}-${tabId}`,
+            title: "Shell",
+            cwd: "/tmp",
+            threadId: null,
+            exited: false,
+            exitCode: null,
+            bell: false,
+          },
+          tabId,
+        );
+      }
+      const s = useWorkspace.getState();
+      s.setActiveTab(s.tabs[active]!.id);
+    });
+    const ids = useWorkspace.getState().tabs.map((t) => t.id);
+    expect(ids).toHaveLength(3);
+    return { view, ids };
+  }
+
+  it("next_tab_wraps_from_the_last_to_the_first", async () => {
+    const { view, ids } = await threeTabs(1);
+
+    expect(pressKey(paneInput(view.container), "]", { meta: true, shift: true }).reachedTarget).toBe(false);
+    expect(useWorkspace.getState().activeTabId).toBe(ids[2]);
+
+    pressKey(paneInput(view.container), "]", { meta: true, shift: true });
+    expect(useWorkspace.getState().activeTabId).toBe(ids[0]);
+    // Selected, not moved: the strip's order is what it was.
+    expect(useWorkspace.getState().tabs.map((t) => t.id)).toEqual(ids);
+  });
+
+  it("previous_tab_wraps_from_the_first_to_the_last", async () => {
+    const { view, ids } = await threeTabs(0);
+
+    expect(pressKey(paneInput(view.container), "[", { meta: true, shift: true }).reachedTarget).toBe(false);
+    expect(useWorkspace.getState().activeTabId).toBe(ids[2]);
+
+    pressKey(paneInput(view.container), "[", { meta: true, shift: true });
+    expect(useWorkspace.getState().activeTabId).toBe(ids[1]);
+  });
+
+  it("command_t_opens_a_tab", async () => {
+    // A tab with a shell in it, where iTerm2's, Ghostty's and Warp's ⌘T opens one. The tab
+    // that was open keeps the one pane it had: ⌘D is the split.
+    const view = await mountApp();
+    await panesReady(1);
+    const [first] = useWorkspace.getState().tabs;
+
+    const { reachedTarget } = pressKey(paneInput(view.container), "t", { meta: true });
+    await panesReady(2);
+
+    const s = useWorkspace.getState();
+    expect(reachedTarget).toBe(false);
+    expect(s.tabs).toHaveLength(2);
+    expect(s.activeTabId).toBe(s.tabs[1]!.id);
+    expect(s.tabs[1]!.root?.type).toBe("leaf");
+    expect(s.tabs.find((t) => t.id === first!.id)!.root).toEqual(first!.root);
+  });
+});

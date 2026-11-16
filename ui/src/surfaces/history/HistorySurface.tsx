@@ -103,7 +103,7 @@ function HistoryCommands() {
               Clear the search box above, or turn off the chips beside it; any one of them can be holding this list empty.
             </Empty>
           ) : (
-            <Empty absent="No Blocks yet." route={{ kind: "chord", action: "pane.new", otherwise: "New pane in the command palette", does: "opens a shell, and each command you run in it becomes a Block. That needs shell integration: Settings → Shell integration shows the one line it adds." }} />
+            <Empty absent="No Blocks yet." route={{ kind: "chord", action: "tab.new", otherwise: "New tab in the command palette", does: "opens a shell, and each command you run in it becomes a Block. That needs shell integration: Settings → Shell integration shows the one line it adds." }} />
           )}
         />
       </div>

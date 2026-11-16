@@ -351,6 +351,9 @@ Keyboard first:
 | `⌘B` | Context inspector |
 | `⇧⌘E` | Toggle file explorer |
 | `⇧⌘P` | Agent profile |
+| `⌘T` | New tab |
+| `⇧⌘]` | Next tab |
+| `⇧⌘[` | Previous tab |
 | `⌘D` | Split right |
 | `⌃⌘=` | Even out panes |
 | `⌘.` | Interrupt the current turn |
@@ -361,6 +364,8 @@ screen, so a pane hidden by a zoom is still somewhere and moving to it ends the 
 ⌃⌘↓ move the nearest divider that way by `RESIZE_STEP`, 2% of its split, the step a focused
 divider's own arrow keys take. At the edge of the tab each is consumed and moves nothing. Move tab
 earlier and later are ⌃⇧⌘← and ⌃⇧⌘→: spec 051 gave ⌥⌘ and the arrows to focus, the more frequent act.
+The same spec made ⌘T New tab, where it had been New pane, the same tree change as ⌘D; New pane and
+Swap pane with next keep their rows in the palette and in Settings with no default chord.
 
 `⌘.` interrupts the turn the active Thread is taking; the Thread is still there afterwards with its
 history intact. `⌘K` is the palette everywhere, a pane included. Clear terminal is `⇧⌘K`, and

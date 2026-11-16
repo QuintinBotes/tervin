@@ -631,9 +631,9 @@ describe("a route the product refuses", () => {
     // The control: a row that does dispatch draws its chord with no colour of its own,
     // so it takes the row's muted one. Without this the assertion above would pass on a
     // palette that had simply painted every third column in the foreground.
-    search(view, "New pane");
+    search(view, "New tab");
     const ordinary = view.getAllByTestId("palette-result")[
-      paletteRows(view).findIndex((r) => r.label === "New pane")
+      paletteRows(view).findIndex((r) => r.label === "New tab")
     ]!;
     const hint = [...ordinary.querySelectorAll("span")].at(-1)!;
     expect(hint.textContent).toBe(formatChord("mod+t"));

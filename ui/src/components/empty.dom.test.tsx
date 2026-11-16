@@ -550,7 +550,7 @@ const SITES: Site[] = [
   {
     file: "surfaces/runs/RunsSurface.tsx", says: "No runs match this page",
     testId: "runs-empty", kind: "list",
-    routes: [{ control: "Show newest runs" }, { chord: "pane.new" }],
+    routes: [{ control: "Show newest runs" }, { chord: "tab.new" }],
   },
   {
     file: "surfaces/runs/RunsSurface.tsx", says: "The trace could not be read",
@@ -607,7 +607,7 @@ const SITES: Site[] = [
     file: "surfaces/terminal/TerminalSurface.tsx",
     says: "No panes open.",
     kind: "list",
-    routes: [{ chord: "pane.new" }],
+    routes: [{ chord: "tab.new" }],
   },
 
   {
@@ -631,7 +631,7 @@ const SITES: Site[] = [
     file: "components/BlocksPanel.tsx",
     says: "No Blocks yet.",
     kind: "list",
-    routes: [{ chord: "pane.new" }],
+    routes: [{ chord: "tab.new" }],
   },
 
   {
@@ -728,7 +728,7 @@ const SITES: Site[] = [
     file: "components/FileExplorer.tsx",
     says: "Nothing here.",
     kind: "list",
-    routes: [{ chord: "pane.new" }],
+    routes: [{ chord: "tab.new" }],
   },
 
   {
@@ -762,7 +762,7 @@ const SITES: Site[] = [
   // is what the `derived` kind above is for.
   {
     file: "surfaces/history/HistorySurface.tsx",
-    says: "No Blocks yet.", kind: "list", routes: [{ chord: "pane.new" }],
+    says: "No Blocks yet.", kind: "list", routes: [{ chord: "tab.new" }],
   },
   {
     file: "surfaces/history/HistorySurface.tsx",
@@ -1096,7 +1096,7 @@ const SITES: Site[] = [
   // Ledger's two.
   {
     file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-empty",
-    says: "Nothing has run yet.", kind: "list", routes: [{ chord: "pane.new" }],
+    says: "Nothing has run yet.", kind: "list", routes: [{ chord: "tab.new" }],
   },
   {
     file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-nomatch",
@@ -1989,7 +1989,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     const { container } = render(<BlocksPanel />);
     const { text, caps } = routeOf(container);
     expect(text).toContain("No Blocks yet");
-    expect(caps).toEqual([chordFor("pane.new")]);
+    expect(caps).toEqual([chordFor("tab.new")]);
   });
 
   it("the_history_surface_puts_one_route_on_the_screen_and_not_one_per_column", async () => {
@@ -2005,7 +2005,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     const caps = [...container.querySelectorAll("[data-slot=empty] kbd, [data-slot=empty-row] kbd")].map(
       (k) => k.textContent,
     );
-    expect(caps, "History put more than one way in on one screen").toEqual([chordFor("pane.new")]);
+    expect(caps, "History put more than one way in on one screen").toEqual([chordFor("tab.new")]);
 
     const list = container.querySelector("[data-slot=empty]") as HTMLElement;
     expect(list.textContent).toContain("No Blocks yet");
@@ -2034,7 +2034,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
     const { text, caps } = routeOf(container);
     expect(text).toContain("Nothing here");
-    expect(caps).toEqual([chordFor("pane.new")]);
+    expect(caps).toEqual([chordFor("tab.new")]);
   });
 
   it("the_inspector_offers_the_chord_that_reaches_agents_when_no_thread_is_in_focus", () => {
@@ -2266,7 +2266,7 @@ describe("a workspace with nothing in it lands somewhere legible", () => {
     expect(empty, "a workspace with no pane in it drew nothing at all").toBeTruthy();
     expect(empty.textContent).toContain("No panes open");
     expect([...empty.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual([
-      chordFor("pane.new"),
+      chordFor("tab.new"),
     ]);
   });
 });

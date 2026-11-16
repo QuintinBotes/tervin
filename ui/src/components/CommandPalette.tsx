@@ -150,7 +150,7 @@ const UNTYPED_ROWS_PER_GROUP = 10;
  * away. The Terminal group leads with these three, in this order.
  */
 const UNTYPED_SHORT_GROUP = 3;
-const UNTYPED_TERMINAL_FIRST = ["pane.new", "split.h", "thread.new"];
+const UNTYPED_TERMINAL_FIRST = ["tab.new", "split.h", "thread.new"];
 
 /** The four places the sidebar names; the rest live under More and wear its glyph. */
 const SIDEBAR_PLACES = new Set(["terminal", "board", "agents", "review"]);
@@ -283,11 +283,6 @@ const NOT_A_PALETTE_ROW = new Set([
   "palette.open",
   // Closing an overlay is what activating a row already does.
   "overlay.close",
-  // `runAction` answers ⇧⌘N with the same case as ⌘T — a pane beside the focused one,
-  // in the tab that is already open — so a row reading "New tab" would promise a tab
-  // and produce the New pane row above it. The chord's label belongs to `keymap.ts`;
-  // what this file may decide is that the palette does not repeat it.
-  "tab.new",
 ]);
 
 /**

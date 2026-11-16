@@ -3422,7 +3422,8 @@ export function dispatchAction(
       // that was already open, and the one action in the keymap that could produce a tab
       // never did. `addTab` had no caller in `runAction` at all while `tab.close` closed
       // a real tab, so the pair was asymmetric in the direction that loses work: ⌘⇧N put
-      // a second pane beside yours and ⌘⇧W closed both.
+      // a second pane beside yours and ⌘⇧W closed both. ⌘T since spec 051, where it was
+      // New pane's.
       //
       // The `+` button already branched correctly on `newButtonAction`, and does not
       // branch here: this is the binding named "New tab" rather than a preference about
@@ -3482,6 +3483,20 @@ export function dispatchAction(
       const target = index + (action === "tab.move.next" ? 1 : -1);
       if (index < 0 || target < 0 || target >= s.tabs.length) return "held";
       s.moveTab(s.tabs[index]!.id, target);
+      return "done";
+    }
+    // The tab beside the selected one, wrapping at either end as iTerm2's, Ghostty's and
+    // Warp's ⇧⌘] and ⇧⌘[ do. Selected, not moved; on the terminal surface, because the
+    // strip lives there and `tab.goto` below switches for the same reason.
+    case "tab.next":
+    case "tab.prev": {
+      const count = s.tabs.length;
+      if (count === 0) return "done";
+      const index = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      const step = action === "tab.next" ? 1 : -1;
+      const from = index < 0 ? (step > 0 ? -1 : 0) : index;
+      s.setSurface("terminal");
+      s.setActiveTab(s.tabs[(from + step + count) % count]!.id);
       return "done";
     }
     // The tab at a position on the strip, counted from 1 in strip order — the argument

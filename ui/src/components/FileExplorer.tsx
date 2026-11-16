@@ -775,7 +775,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                 them.{" "}
               </>
             )}
-            <Shortcut action="pane.new" otherwise="New pane in the command palette" />{" "}
+            <Shortcut action="tab.new" otherwise="New tab in the command palette" />{" "}
             opens a shell here.
           </div>
         ) : (

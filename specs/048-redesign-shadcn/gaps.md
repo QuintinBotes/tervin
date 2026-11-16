@@ -292,11 +292,12 @@ and a place is "Go to Board" again, so a search for "go to" still finds it. What
 1. **Waiting rows name the Thread's title** ("Answer Fix flaky checkout test: approve …") where
    the design says `claude-1`, and the question row says "awaiting input" where the design
    has the question. Agent names and question text are data gaps (shared item 4; Agents 1).
-2. **Terminal group: `New pane ⌘T`, `Split right ⌘D`, `New Thread ⇧⌘I`** where the design has
-   `New tab ⌘T`, `Split right ⌘D`, `Start an agent in this pane`. In this build ⌘T is New pane
-   and ⇧⌘N does the same thing (the palette deliberately offers no "New tab" row that would
-   promise a tab), and a new Thread starts on Agents rather than in a pane. Behaviour, not
-   styling.
+2. **Terminal group: `New tab ⌘T`, `Split right ⌘D`, `New Thread ⇧⌘I`** where the design has
+   `New tab ⌘T`, `Split right ⌘D`, `Start an agent in this pane`. The first two match since spec
+   051 (2026-11-16) put New tab on ⌘T and gave the palette a New tab row; until then ⌘T was New
+   pane, and this item said ⇧⌘N made a pane too, which a fix had already made untrue when it was
+   written. What remains is the third row: a new Thread starts on Agents rather than in a pane.
+   Behaviour, not styling.
 3. **No Usage row.** Usage is not built, and the owner's decision is that nothing offers it
    until it is.
 4. **"Cost reported in this window"** where the design says "Cost today": Tervin keeps no

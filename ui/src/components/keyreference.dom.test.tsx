@@ -90,8 +90,15 @@ describe("the keyboard reference sheet", () => {
         missing.push(`${binding.id}: chord reads “${chord?.textContent}”, not “${expected}”`);
       }
     }
-    // The three places under More in the sidebar, which spec 048 left without a digit.
-    expect(noChord.sort()).toEqual(["surface.diagnostics", "surface.history", "surface.settings"]);
+    // The three places under More in the sidebar, which spec 048 left without a digit, and
+    // New pane and Swap pane with next, whose chords spec 051 gave to New tab and Next tab.
+    expect(noChord.sort()).toEqual([
+      "pane.new",
+      "pane.swap",
+      "surface.diagnostics",
+      "surface.history",
+      "surface.settings",
+    ]);
 
     expect(
       missing,
@@ -206,8 +213,8 @@ describe("the keyboard reference sheet", () => {
     // drew. Written out rather than loosened to `toContain` on the two pieces: the claim
     // is that the row holds *nothing else*, and a containment check would pass over a row
     // that had grown a sentence between them.
-    const ordinary = view.getByTestId("key-reference-row-pane.new");
-    expect(ordinary.textContent).toBe(`${formatChord("mod+t")}New pane`);
+    const ordinary = view.getByTestId("key-reference-row-tab.new");
+    expect(ordinary.textContent).toBe(`${formatChord("mod+t")}New tab`);
   });
 
   it("filtering_narrows_to_the_action_or_the_chord_and_says_when_nothing_matches", async () => {
@@ -322,11 +329,11 @@ describe("the keyboard reference sheet", () => {
     // The chord is drawn as a key cap, the design's mark for a key; the words are still
     // the whole of the row's meaning, which is what the two tests above assert.
     const view = await sheet();
-    const chord = view.getByTestId("key-reference-chord-pane.new");
+    const chord = view.getByTestId("key-reference-chord-tab.new");
     expect(chord.textContent).toBe(formatChord("mod+t"));
     expect(chord.getAttribute("data-slot")).toBe("kbd");
 
-    const row = view.getByTestId("key-reference-row-pane.new");
+    const row = view.getByTestId("key-reference-row-tab.new");
     expect(row.firstElementChild?.contains(chord), "the chord is no longer the first thing in the row")
       .toBe(true);
   });

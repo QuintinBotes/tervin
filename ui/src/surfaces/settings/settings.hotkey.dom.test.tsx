@@ -130,7 +130,7 @@ describe("the global hotkey", () => {
   it("recording_the_hotkey_does_not_run_the_binding_the_chord_names", async () => {
     const view = await keyboardSection();
 
-    // The control: ⌘T opens a pane from Settings, because `resolve` falls back to the
+    // The control: ⌘T opens a tab from Settings, because `resolve` falls back to the
     // global bindings from any context. That is the situation to survive, and the
     // action takes the workspace to the Terminal surface with it, which is why the
     // section has to be reopened before the half this test is about.
@@ -149,7 +149,7 @@ describe("the global hotkey", () => {
     await act(async () => {});
 
     expect(Object.keys(useWorkspace.getState().panes).length).toBe(opened);
-    // The whole action, not just its pane: a handler that ran `pane.new` and swallowed
+    // The whole action, not just its pane: a handler that ran `tab.new` and swallowed
     // only the count would have moved the workspace off the section being read.
     expect(useWorkspace.getState().surface).toBe("settings");
     // And it was read as a name rather than merely swallowed: a handler that dropped
@@ -168,7 +168,7 @@ describe("the global hotkey", () => {
     // what they are taking, not stopped from taking it.
     expect(requested).toEqual(["CommandOrControl+KeyT"]);
     const note = view.getByTestId("hotkey-note");
-    expect(note.textContent).toContain("New pane");
+    expect(note.textContent).toContain("New tab");
     expect(note.textContent).toContain("stops answering");
   });
 

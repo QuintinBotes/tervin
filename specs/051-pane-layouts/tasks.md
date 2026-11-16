@@ -67,8 +67,8 @@ although it is not on `CLAUDE.md`'s protected list, because it decides what reac
 
 ## Phase 5: User Story 3 - Tabs answer the conventional chords (Priority: P1)
 
-- [ ] T015 [US3] Failing tests in `ui/src/app.panekeys.dom.test.tsx`: `next_tab_wraps_from_the_last_to_the_first`, `previous_tab_wraps_from_the_first_to_the_last`, `command_t_opens_a_tab`; in `ui/src/lib/keybindings.store.test.ts`, `a_stored_override_of_a_moved_action_is_kept`.
-- [ ] T016 [US3] Implement `tab.next` and `tab.prev`, and Q1's default table in `DEFAULT_BINDINGS`. In the same commit: `README.md` and `docs/DESIGN.md` chord tables, the stale sentence at `keymap.ts:684-686`, and `specs/048-redesign-shadcn/gaps.md` Palette item 2. T015 and `docs.chords.test.ts` pass.
+- [x] T015 [US3] Failing tests in `ui/src/app.panekeys.dom.test.tsx`: `next_tab_wraps_from_the_last_to_the_first`, `previous_tab_wraps_from_the_first_to_the_last`, `command_t_opens_a_tab`; in `ui/src/lib/keybindings.store.test.ts`, `a_stored_override_of_a_moved_action_is_kept`. **All four seen failing (2026-11-16):** ⇧⌘] swapped panes and selected no tab, ⇧⌘[ reached the pane, ⌘T made a pane, and a stored Move tab later on ⌥⌘→ lost the chord to the new Focus pane right, which `resolve` found first in table order.
+- [x] T016 [US3] Implement `tab.next` and `tab.prev`, and Q1's default table in `DEFAULT_BINDINGS`. In the same commit: `README.md` and `docs/DESIGN.md` chord tables, the stale sentence at `keymap.ts:684-686`, and `specs/048-redesign-shadcn/gaps.md` Palette item 2. T015 and `docs.chords.test.ts` pass. Also: `mergeBindings` puts a person's overridden rows ahead of the untouched defaults, so their chord answers where a moved default lands on it, and `conflicts()` still reports the pair (hiding it in the merge was tried and broke the Settings recorder's rival check, `names_the_rival_through_the_keymaps_own_conflict_audit`); the palette offers New tab and leads its untyped Terminal group with it, as the design draws; every empty state that said "⌘T opens a shell" names `tab.new`, so its words are unchanged.
 
 ---
 

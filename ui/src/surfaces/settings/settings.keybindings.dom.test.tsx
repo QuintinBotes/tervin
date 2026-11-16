@@ -160,7 +160,7 @@ describe("recording a chord in Settings", () => {
     // The control, and the reason it is pressed from Settings: this is the exact
     // situation the recording has to survive. The editor is on screen and the window
     // handler answers the chord from the global bindings anyway. ⌘T takes the workspace
-    // to the Terminal surface as well as opening a pane, which is what a live chord
+    // to the Terminal surface as well as opening a tab, which is what a live chord
     // doing its whole job looks like, and is why the editor has to be reopened before
     // the half this test is about.
     const before = Object.keys(useWorkspace.getState().panes).length;
@@ -172,18 +172,18 @@ describe("recording a chord in Settings", () => {
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
     const opened = Object.keys(useWorkspace.getState().panes).length;
-    record(view, "pane.new");
+    record(view, "tab.new");
     pressKey(document.body, "t", { meta: true });
 
     expect(Object.keys(useWorkspace.getState().panes).length).toBe(opened);
-    // The whole action, not just its pane: a handler that ran `pane.new` and swallowed
+    // The whole action, not just its pane: a handler that ran `tab.new` and swallowed
     // only the count would have moved the workspace off Settings, which is where the
     // editor being read is.
     expect(useWorkspace.getState().surface).toBe("settings");
     // And it was read as a name rather than merely swallowed, which is the other half:
     // a handler that dropped every key while recording would pass the count above.
-    expect(overrides()["pane.new"]).toBe("mod+t");
-    expect(view.getByTestId("keybinding-record-pane.new").textContent).toBe("Record");
+    expect(overrides()["tab.new"]).toBe("mod+t");
+    expect(view.getByTestId("keybinding-record-tab.new").textContent).toBe("Record");
   });
 
   it("a_chord_already_taken_names_the_action_that_has_it", async () => {

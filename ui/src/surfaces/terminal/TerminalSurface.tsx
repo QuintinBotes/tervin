@@ -97,7 +97,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
               rather than written here. Unbound, the sentence says where the action still
               is instead of naming a key that does nothing. */}
           No panes open.{" "}
-          <Shortcut action="pane.new" otherwise="New pane in the command palette" /> opens
+          <Shortcut action="tab.new" otherwise="New tab in the command palette" /> opens
           one.
         </div>
       )}

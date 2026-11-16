@@ -21,7 +21,7 @@ import { Group, SettingRow } from "./controls";
  */
 const ABOUT_SHORTCUTS = [
   "palette.open",
-  "pane.new",
+  "tab.new",
   "pane.split.right",
   "pane.split.down",
   "inspector.toggle",
