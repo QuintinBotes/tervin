@@ -129,6 +129,10 @@ that the index is never rebuilt twice. MCP's inherited limit, that a batch or ot
 dropped silently because the missing-id test doubles as the notification test (`mcp_server.rs:395`),
 asks nothing of this design and goes to T108.
 
+**Built after round 2** (`0e92d3c`, `16ff66f`, `2cbef79`, `f6e8b53`, `7a2073f`, `6cba94a`), and put
+to one code review of the whole range: `docs/superpowers/plans/2026-11-16-037-code-review-brief.txt`,
+against `git diff b9de217..HEAD`, which ends GO or NO-GO for merging.
+
 **What the build machine could not run.** fish, PowerShell and nushell are not installed where this
 is built (zsh 5.9 and bash 3.2.57 are). Their tests are written and return early with the reason;
 the fish and PowerShell hook changes are verified by reading only, and `SECURITY.md` says what round 1
@@ -231,17 +235,17 @@ is `docs/superpowers/plans/2026-11-16-037-review-brief-<name>.txt`.
 | US2 / FR-002, the spec save | owner's review R1 | The fourth save, by path today | none, until found on 2026-11-16 | brief `file-writes` (T034) |
 | US3, US9.5, the five callers | none | UI and a workflow parser | none | Landed; the callers are under brief `pane-writes` after the fact, with T101 |
 | US4.2 | 1 | Releases a held approval and writes an audit row; the sheet's copy for the answer | T042 | Rounds 1 and 2 NO-GO; amended for round 3, documents only; brief `edit-and-run-round3` |
-| US5.1 | 1 | `Grant` and `find_grant`; a refused scope in `resolve` | T046 | Round 2 GO (part A); to build |
-| US5.2 | 2, by adjacency | What verification says it cannot detect; no seal code | T050 | Anchor deferred (D1); round 2's three P3 applied as worded (T111); to build; the code review covers it |
+| US5.1 | 1 | `Grant` and `find_grant`; a refused scope in `resolve` | T046 | Round 2 GO (part A); landed (`16ff66f`) |
+| US5.2 | 2, by adjacency | What verification says it cannot detect; no seal code | T050 | Anchor deferred (D1); round 2's three P3 applied as worded (T111); landed (`6cba94a`); the code review covers it |
 | US5.3 | 4 | `git_apply_hunks` takes a new argument shape | T054 | Deferred (D2); the Phase 6 promise removed after round 2; issue #209 |
 | US6.1 | none | The command keeps its shape; the preview's `fetched` value changes | none | Landed (`b76503c`) |
-| US6.2, US6.3 | spec FR-007 | The MCP surface | T061 | Round 2 NO-GO on two P3, applied as worded (code 1001, one sentence); to build; the code review covers it |
+| US6.2, US6.3 | spec FR-007 | The MCP surface | T061 | Round 2 NO-GO on two P3, applied as worded (code 1001, one sentence); landed (`2cbef79`); the code review covers it |
 | US7.1, US7.4 | none | `terminal-core` only | none | Landed (`20e96e6`, `8d1fb38`) |
 | US7.3 | none of the five | The daemon protocol gains a field and a version step; not a Tauri command | none; the version step has its own test | Landed (`98a3d27`) |
-| US8.1 | 5 | Four hooks; the bytes inside OSC 7, not its format | T074 | Round 2 GO; to build |
+| US8.1 | 5 | Four hooks; the bytes inside OSC 7, not its format | T074 | Round 2 GO; landed (`7a2073f`) |
 | US8.2 | none | `SECURITY.md` | none | Landed (`e3fb4a1`) |
 | US9.1 | 1 and 3 | Deletes `blocks` and `audit` rows | T079 | Block pruning withdrawn (D3, `809d0a1`), audit aging deferred (D4); the notebook copy GO in round 2 and landed (`0e92d3c`) |
-| US9.2 | 3 | Both migrations | T084 | Round 2 GO (part B), "both succeed" narrowed (D5); to build |
+| US9.2 | 3 | Both migrations | T084 | Round 2 GO (part B), "both succeed" narrowed (D5); landed (`f6e8b53`) |
 | US9.4 selectors | none | UI only | none | Landed (`6af8118`) |
 | US9.4 cap | none | UI only, but it is half of one design with the cursor, and 45 readers derive state from the list it shortens | none | Deferred (D6) |
 | US9.4 load older | 4 | `thread_events` has no cursor today | T089 | Deferred (D6) |

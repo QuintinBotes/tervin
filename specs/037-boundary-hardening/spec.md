@@ -2,7 +2,7 @@
 
 **Feature Branch**: `037-boundary-hardening`
 **Created**: 2026-11-14 (written against `c1a352a`)
-**Status**: Draft, converged with the code on 2026-11-16 at `e5e12e4`. US1 (but US1.2's policy half), US2, US3, US4.1, US6.1, US7, US8.2, US9.3, US9.5 and US9.4's selectors have landed; "State on 2026-11-16" at the foot says where, and plan.md says what each open story waits on. Review round 1 of the seven open designs is on record (`b0b8d36`); the five that said NO-GO were narrowed or amended for round 2 the same day, and plan.md "Deferred" lists what was taken out and why. Round 2 is on record (`b9de217`): the shell hooks, approvals part A, the MCP server, the stores' parts A and B and the narrowed US5.2 are to be built on its answers; US9.4's newest page is deferred (plan.md D8); US4.2 is amended for round 3. "Not claimed", below the success criteria, lists what this spec leaves as it is
+**Status**: Draft, converged with the code on 2026-11-16 at `e5e12e4`. US1 (but US1.2's policy half), US2, US3, US4.1, US6.1, US7, US8.2, US9.3, US9.5 and US9.4's selectors have landed; "State on 2026-11-16" at the foot says where, and plan.md says what each open story waits on. Review round 1 of the seven open designs is on record (`b0b8d36`); the five that said NO-GO were narrowed or amended for round 2 the same day, and plan.md "Deferred" lists what was taken out and why. Round 2 is on record (`b9de217`): the shell hooks, approvals part A, the MCP server, the stores' parts A and B and the narrowed US5.2 are built on its answers (`0e92d3c`, `16ff66f`, `2cbef79`, `f6e8b53`, `7a2073f`, `6cba94a`) and wait on one code review; US9.4's newest page is deferred (plan.md D8); US4.2 is amended for round 3. "Not claimed", below the success criteria, lists what this spec leaves as it is
 **Input**: A whole-repository audit on 2026-11-14 (five parallel readers over the IPC boundary, the rules engine and agent gates, `terminal-core` and the shell hooks, the stores and file writes, and the UI), each top finding re-read on its lines. Findings 3 to 5 below were proven by calling `rules_engine::classify` with `default_rules()`; the daemon write block was measured on a real PTY; the rest are read from the code and not reproduced.
 
 ## Context
@@ -150,6 +150,8 @@ introduced; each is today's behaviour, said so that no document implies otherwis
 - **A second opener of a database one version behind can fail**, by name and having changed nothing,
   when the first holds the lock past five seconds (plan.md D5).
 - **nushell's own OSC 7 and its window title are nushell's** (plan.md D7).
+- **The fish and PowerShell hooks were not run.** Their encoding and host check are read, not
+  observed: the machine they were built on has neither shell, and their tests return early there.
 
 ## State on 2026-11-14
 
@@ -194,13 +196,13 @@ lists every commit; this is the summary.
 | US3 | Landed (`5a8bd6d`, `baa2418`, `359965c`). One copy of the newline test is left in `useLedger.ts` (T101, under review) |
 | US4.1 | Landed (`d9d6ec7`) |
 | US4.2 | Rounds 1 and 2 NO-GO (`b0b8d36`, `b9de217`); amended for round 3, documents only: `docs/superpowers/plans/2026-11-16-037-review-brief-edit-and-run-round3.txt` |
-| US5 | Round 1 NO-GO on all three parts (`b0b8d36`). Round 2 (`b9de217`): part A GO, to build; part B's three P3 applied as worded, to build (the narrowed US5.2); part C's promise removed. US5.3 and the anchored head deferred (plan.md D1, D2; issue #209) |
+| US5 | Round 1 NO-GO on all three parts (`b0b8d36`). Round 2 (`b9de217`): part A GO, landed (`16ff66f`); part B's three P3 applied as worded, landed (`6cba94a`, the narrowed US5.2); part C's promise removed. US5.3 and the anchored head deferred (plan.md D1, D2; issue #209) |
 | US6.1 | Landed (`b76503c`) |
-| US6.2, US6.3 | Round 2 NO-GO on two P3 (`b9de217`), applied as worded (the code 1001, one sentence); to build |
+| US6.2, US6.3 | Round 2 NO-GO on two P3 (`b9de217`), applied as worded (the code 1001, one sentence); landed (`2cbef79`) |
 | US7 | Landed (`20e96e6`, `a0feb9a`, `98a3d27`); US7.4 did not reproduce on macOS (`8d1fb38`) |
-| US8.1 | Round 2 GO (`b9de217`); to build. fish, PowerShell and nushell are not installed where it is built, so their tests will return early |
+| US8.1 | Round 2 GO (`b9de217`); landed (`7a2073f`). zsh and bash observed on a real PTY; fish, PowerShell and nushell are not installed where it was built, so their tests return early and the fish and PowerShell hooks are checked by reading only |
 | US8.2 | Landed (`e3fb4a1`) |
-| US9.1, US9.2, US9.4's cap and cursor | Round 1 NO-GO on all three parts (`b0b8d36`); round 2 (`b9de217`) GO on parts A and B. US9.1: Blocks are kept, `docs/ARCHITECTURE.md` corrected (`809d0a1`), the notebook copy landed (`0e92d3c`), audit aging deferred (plan.md D3, D4). US9.2: to build, "both succeed" narrowed (D5). US9.4: the newest page deferred after round 2 (D8), with the cap and cursor (D6) |
+| US9.1, US9.2, US9.4's cap and cursor | Round 1 NO-GO on all three parts (`b0b8d36`); round 2 (`b9de217`) GO on parts A and B. US9.1: Blocks are kept, `docs/ARCHITECTURE.md` corrected (`809d0a1`), the notebook copy landed (`0e92d3c`), audit aging deferred (plan.md D3, D4). US9.2: landed (`f6e8b53`), "both succeed" narrowed (D5). US9.4: the newest page deferred after round 2 (D8), with the cap and cursor (D6) |
 | US9.3, US9.5 | Landed (`1cc632c`; `5a8bd6d`) |
 | US9.4's selectors | Landed (`6af8118`) |
 
