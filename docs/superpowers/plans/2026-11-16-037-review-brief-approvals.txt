@@ -2,8 +2,8 @@ You are reviewing, read-only, three designs in the repository in the current dir
 file. Tervin is a terminal workspace for the owner's own machine. Read CLAUDE.md first, then
 specs/037-boundary-hardening/spec.md (User Story 5, "An approval covers what was looked at") and
 specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
-part 2. This is a design and correctness review before any code is written. The code is at
-e5e12e4 on branch wave-3-boundary-hardening. The three parts share one claim: what a person
+part 2. This is a design and correctness review before any code is written. Read the code at the head of branch
+wave-3-boundary-hardening; every line cited here is its line. The three parts share one claim: what a person
 approved, verified or reverted is the thing they were shown, and no more. Give a verdict for each
 part separately.
 

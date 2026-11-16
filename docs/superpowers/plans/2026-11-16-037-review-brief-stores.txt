@@ -6,8 +6,8 @@ that needs a plan and a review before code, and treats the board's the same way.
 first, then specs/037-boundary-hardening/spec.md (User Story 9) and
 specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
 part 5. This is a design and correctness review before any code is written. No part adds a
-column, a table or a SCHEMA_VERSION step. The code is at e5e12e4 on branch
-wave-3-boundary-hardening. Give a verdict for each part separately.
+column, a table or a SCHEMA_VERSION step. Read the code at the head of branch
+wave-3-boundary-hardening; every line cited here is its line. Give a verdict for each part separately.
 
 PART A. What the retention window removes (US9.1; tasks T078 to T081).
 

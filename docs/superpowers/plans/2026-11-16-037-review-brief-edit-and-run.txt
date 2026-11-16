@@ -3,8 +3,8 @@ file. Tervin is a terminal workspace for the owner's own machine. Its rules engi
 agent's request until a person answers it, and every answer is recorded. Read CLAUDE.md first,
 then specs/037-boundary-hardening/spec.md (User Story 4) and
 specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
-part 1. This is a design and correctness review of one change before any code is written. The
-code is at e5e12e4 on branch wave-3-boundary-hardening.
+part 1. This is a design and correctness review of one change before any code is written. Read the code at the head of branch
+wave-3-boundary-hardening; every line cited here is its line.
 
 What is true today, read from the code:
 

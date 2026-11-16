@@ -6,8 +6,8 @@ crates/tervin-app/src/mcp_server.rs (its module doc says why it may exist at all
 specs/037-boundary-hardening/spec.md (User Story 6, scenarios 2 and 3) and
 specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
 part 3. The specification puts the MCP surface under review before code (FR-007). This is a
-design and correctness review before any code is written. The code is at e5e12e4 on branch
-wave-3-boundary-hardening.
+design and correctness review before any code is written. Read the code at the head of branch
+wave-3-boundary-hardening; every line cited here is its line.
 
 What is true today, read from the code (all in crates/tervin-app/src/mcp_server.rs unless named):
 

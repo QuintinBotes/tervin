@@ -33,7 +33,7 @@ the Summary below, which is kept as it was written on 2026-11-14.
   coordinating session counts `writeToPane`'s callers as a protected surface; `baa2418` and
   `359965c` changed them with no review on record, and part 6 below asks for one.
 - **Built on this branch on 2026-11-16, no protected surface.** T040 (`a0fc735`, a test only),
-  T071 (`e3fb4a1`, `SECURITY.md`), T088 (`6af8118`, `TerminalSurface`'s selectors).
+  T071 (`e3fb4a1`, `SECURITY.md`), T088 (`6af8118`, `411e07a`, `7438b39`, `TerminalSurface`'s selectors).
 - **Waiting on spec 054.** US1.2's policy half (T036 to T039, T041) and the specification's
   table test (T099). Spec 054 replaces the classifier's git reading that the `Git` rules would
   call (revision 3, "the classifier's own force, hard and clean tests ... called, not copied"),
@@ -277,7 +277,7 @@ Found on 2026-11-16, when the tree was read against tasks.md (each is handled in
     with US9.4's cursor (stores brief, part C).
 17. **"Re-renders every pane twice" measured as once** under React 19 in jsdom, before `6af8118`.
 18. **The spec save writes by path** (`save_spec_text`, `work.rs:2266`; `specs_dir`, `:1756-1793`;
-    `replace_file`, `:2380-2406`), outside `replace_beside`, and `SECURITY.md:509` names three saves
+    `replace_file`, `:2380-2406`), outside `replace_beside`, and `SECURITY.md:521` (after `e3fb4a1`; `:509` at `e5e12e4`) names three saves
     and not this one. T034 is the fix; it is under review as brief `file-writes`.
 19. **T023 holds by construction.** The plan root is the one the recorded text names
     (`authorised_plan`, `commands.rs:4266-4302`, after round 3's W1), and a Thread's adapter records

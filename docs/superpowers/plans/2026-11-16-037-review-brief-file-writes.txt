@@ -2,11 +2,12 @@ You are reviewing, read-only, a design in the repository in the current director
 file. Tervin is a terminal workspace for the owner's own machine. When it saves a file somebody
 is editing, it must write that file and nothing outside the project, whatever links the
 repository committed. Read CLAUDE.md first, then SECURITY.md "The files Tervin writes for you"
-(SECURITY.md:507-558), specs/037-boundary-hardening/spec.md (User Story 2, FR-002) and
+(SECURITY.md:519-570), specs/037-boundary-hardening/spec.md (User Story 2, FR-002) and
 specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
 part 7. The write paths were reviewed in rounds 1 to 7 (docs/superpowers/plans/2026-11-14-r1-review-round1.md
 to 2026-11-16-r1-review-round7.md); round 7 said GO for them. This review is of one more save
-that those rounds did not cover. The code is at e5e12e4 on branch wave-3-boundary-hardening.
+that those rounds did not cover. Read the code at the head of branch
+wave-3-boundary-hardening; every line cited here is its line.
 
 What is true today:
 
@@ -31,7 +32,7 @@ What is true today:
   for a link after its check is followed by the create and the rename. That is the sequence
   review round 2 found in the project-file save (round 2, write-path P1) and that `replace_beside`
   closed there.
-- SECURITY.md:509 says "Three commands replace a file somebody is editing" and names the project
+- SECURITY.md:521 says "Three commands replace a file somebody is editing" and names the project
   file, the plan and the notebook. The spec save is not named.
 - crates/tervin-app/tests/spec_paths_and_identity.rs:135 calls `work::replace_file` with a
   temporary path planted as a link, to prove the exclusive create on its own.

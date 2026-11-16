@@ -5,7 +5,8 @@ consented to in full submits": a picker types text at the prompt and never press
 only a sequence whose every line was listed beforehand may submit. Read CLAUDE.md first, then
 docs/ARCHITECTURE.md:2848-2865, specs/037-boundary-hardening/spec.md (User Story 3) and
 specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
-part 6. The code is at e5e12e4 on branch wave-3-boundary-hardening.
+part 6. Read the code at the head of branch
+wave-3-boundary-hardening; every line cited here is its line.
 
 The coordinating session treats every caller of `writeToPane` as a protected surface. Two
 commits changed those callers and neither has a review on record: baa2418 (spec 037 tasks T092 to
