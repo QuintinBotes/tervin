@@ -1098,6 +1098,8 @@ impl AgentSession for LocalSession {
             mcp_servers: Vec::new(),
             slash_commands: Vec::new(),
             hook_runs: Vec::new(),
+            tervin_hook_events: Vec::new(),
+            plugins: Vec::new(),
             modes: Vec::<SessionMode>::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),

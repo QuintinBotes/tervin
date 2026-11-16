@@ -927,6 +927,9 @@ impl AgentSession for CodexHandle {
             mcp_servers: Vec::new(),
             slash_commands: Vec::new(),
             hook_runs: Vec::new(),
+            // Tervin registers no hook on Codex (the follow-up spec's, after 029's review).
+            tervin_hook_events: Vec::new(),
+            plugins: Vec::new(),
             // No modes: `codex exec` has no plan mode to switch into, so offering a
             // picker would be offering something that cannot work.
             modes: Vec::new(),
