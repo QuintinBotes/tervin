@@ -810,7 +810,7 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                         if params.get("threadId").and_then(Value::as_str)
                             == shared.codex_thread.lock().as_deref() =>
                     {
-                        if let Some(to) = params.get("toModel").and_then(Value::as_str) {
+                        if let Some((_, to)) = super::normalize::reroute(&params) {
                             *shared.model.lock() = Some(to.to_string());
                         }
                     }

@@ -426,12 +426,14 @@ impl CodexNormalizer {
             "hook/started" | "hook/completed" => self.hook(method, params),
             "item/autoApprovalReview/completed" => self.auto_review(method, params),
             "model/rerouted" => {
-                let text = |key: &str| params.get(key).and_then(|v| v.as_str());
-                let (Some(from), Some(to)) = (text("fromModel"), text("toModel")) else {
+                let Some((from, to)) = reroute(params) else {
                     self.unrecognised += 1;
                     return vec![self.unclassified(method, &raw())];
                 };
-                let why = text("reason").unwrap_or("Codex gave no reason");
+                let why = params
+                    .get("reason")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Codex gave no reason");
                 let message = format!("Codex switched this turn from {from} to {to} ({why}).");
                 vec![self.event(
                     first_line(&message, 120),
@@ -1155,6 +1157,19 @@ impl From<ChangeKind> for FileChangeKind {
             ChangeKind::Update | ChangeKind::Other => Self::Modified,
         }
     }
+}
+
+/// The model a `model/rerouted` notice left and the one it moved to, each named and not
+/// blank. The session's model and the timeline both read the notice through this, so one
+/// cannot take a notice the other kept as unclassified.
+pub(crate) fn reroute(params: &serde_json::Value) -> Option<(&str, &str)> {
+    let model = |key: &str| {
+        params
+            .get(key)
+            .and_then(|v| v.as_str())
+            .filter(|m| !m.trim().is_empty())
+    };
+    Some((model("fromModel")?, model("toModel")?))
 }
 
 fn first_line(text: &str, max: usize) -> String {

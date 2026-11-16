@@ -189,6 +189,12 @@ def turn():
     if scenario == "reroute":
         note("model/rerouted", {"threadId": "thr_1", "turnId": "turn_1", "fromModel": "gpt-big",
                                 "toModel": "gpt-small", "reason": "highRiskCyberActivity"})
+    # The inputs of spec 027's code review, round 1, as written there.
+    if scenario == "reroute-blank":
+        note("model/rerouted", {"threadId":"thr_1","turnId":"t1","fromModel":"gpt-big","toModel":"gpt-small","reason":"highRiskCyberActivity"})
+        note("model/rerouted", {"threadId":"thr_1","turnId":"t1","fromModel":"gpt-small","toModel":"","reason":"highRiskCyberActivity"})
+    if scenario == "reroute-no-from":
+        note("model/rerouted", {"threadId":"thr_1","turnId":"t1","toModel":"gpt-small","reason":"highRiskCyberActivity"})
     ask = {
         "ask-permissions": (700, "item/permissions/requestApproval", {"threadId": "thr_1", "turnId": "turn_1", "itemId": "p1", "cwd": "/",
                             "permissions": {"fileSystem": {"entries": [{"path": "/etc", "access": "write"}]}}}),
@@ -1780,6 +1786,67 @@ async fn a_reroute_names_the_model_codex_moved_the_thread_to_and_why() {
             EventPayload::RuntimeUnclassified { source_type } if source_type.contains("model/rerouted")
         )),
         "a notice this build reads is not also kept as unrecognised"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+/// The reroute diagnostics on a timeline: what each one says.
+fn reroutes(events: &[TervinEvent]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            EventPayload::DiagnosticDetected { message, .. }
+                if message.starts_with("Codex switched") =>
+            {
+                Some(message.as_str())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_reroute_to_a_blank_model_keeps_the_model_before_it_and_the_body_unclassified() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "reroute-blank").await.expect("launch failed");
+    let mut raws = launched.session.take_raw_stream().expect("raw stream");
+    let events = drain(&mut launched).await;
+    assert_eq!(
+        launched.session.session_metadata().model.as_deref(),
+        Some("gpt-small"),
+        "a blank model name is not a model the thread moved to"
+    );
+    assert_eq!(
+        reroutes(&events),
+        ["Codex switched this turn from gpt-big to gpt-small (highRiskCyberActivity)."],
+        "only the reroute that named both models is drawn"
+    );
+    assert!(
+        kept_whole(&events, &mut raws, r#""toModel":"""#),
+        "{:?}",
+        kinds(&events)
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_reroute_that_does_not_name_the_model_it_left_changes_nothing_and_is_kept() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "reroute-no-from")
+        .await
+        .expect("launch failed");
+    let mut raws = launched.session.take_raw_stream().expect("raw stream");
+    let events = drain(&mut launched).await;
+    assert_eq!(
+        launched.session.session_metadata().model,
+        None,
+        "a notice the timeline cannot read does not change the session's model either"
+    );
+    assert!(reroutes(&events).is_empty(), "{:?}", reroutes(&events));
+    assert!(
+        kept_whole(&events, &mut raws, r#""toModel":"gpt-small""#),
+        "{:?}",
+        kinds(&events)
     );
     let _ = launched.session.shutdown_and_wait().await;
 }
