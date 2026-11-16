@@ -311,12 +311,36 @@ each prompt mark and each finished command's status as OSC 133 sequences into th
 command writes to, and that stream is the only place Tervin learns that a command ended and how.
 So any program running in the pane, or any file a command prints, can write the same bytes, and
 Tervin will close a Block with whatever status they name. Tervin has no second source to check a
-status against, and nothing in it claims one. One route needs no program at all: the zsh, bash,
-fish and PowerShell hooks write the working directory into OSC 7 as it is, so `cd` into a
-directory whose name holds a BEL followed by a prompt mark, a name a repository can commit, writes
-that mark. That route is open (issue #161; spec 037 User Story 8). Percent-encoding the directory
-in each hook closes it, and the change waits on a review of the hooks, which CLAUDE.md requires
-before they are edited. nushell writes its own OSC 7 and Tervin does not encode it.
+status against, and nothing in it claims one. Two routes needed no program at all, and both are
+closed for the zsh, bash, fish and PowerShell hooks (issue #161; spec 037 User Story 8). The hooks
+wrote the working directory into OSC 7 as it was, so `cd` into a directory whose name holds a BEL
+followed by a prompt mark, a name a repository can commit, wrote that mark; they now percent-encode
+every byte of the directory outside `A-Za-z0-9/._~-`. And the host they wrote, `$HOST` in zsh and
+`$HOSTNAME` in bash, is an ordinary variable a script can set to the same bytes; a host is now
+written only when every byte is in `A-Za-z0-9._-`, and as `localhost` otherwise. zsh 5.9 and bash
+3.2.57 were observed doing this on a real PTY
+(`a_directory_named_with_a_bel_and_a_prompt_mark_forges_no_signal`,
+`a_host_name_holding_a_bel_and_a_prompt_mark_forges_no_signal`,
+`a_directory_with_a_space_a_percent_triplet_and_non_ascii_names_round_trips_through_the_hook`).
+**The fish and PowerShell hooks are checked by reading only**: no machine that has run those tests
+has had either shell, and what holds all four is
+`no_hook_writes_the_working_directory_or_the_host_without_encoding_or_checking_it`, which reads the
+scripts.
+
+What stays open, by name. A program or a prompt theme that writes the directory raw into the stream,
+in a window title or a prompt that prints the directory's name, is the same as any program writing
+the bytes, above. A path byte that is not part of valid UTF-8 is written as its `%XX` and recorded
+as U+FFFD (`a_path_byte_that_is_not_utf8_is_recorded_as_a_replacement_character`); before the
+encoding, such a byte went out raw and the parser recorded no directory at all. A remote shell whose
+host name falls outside that set reports its directory as local, as one with the variable unset
+already did. PowerShell's status field is `$LASTEXITCODE` as the hook finds it: it is not checked to
+be a number, and it can be stale, since a native command that exits 7 followed by `Write-Output ok`
+reports 7 for the second. nushell writes its own OSC 7, and Tervin neither encodes it nor takes it
+over. Round 1 of spec 037's review read nushell 0.114.1's source as encoding control bytes and
+non-ASCII but not a literal `%`, so a directory named `%41` is recorded as `A`, and as writing the
+directory raw into its OSC 2 title, which writes the mark its OSC 7 does not. That is read, not
+observed: `nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it` prints
+what an installed nushell writes, and the machine this was written on had none.
 
 **Alias enumeration** runs `$SHELL -ic alias`, which sources your rc files. The output is treated
 as untrusted input and only ever parsed, never executed, which is why discovered profiles are

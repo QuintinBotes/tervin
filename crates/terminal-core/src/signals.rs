@@ -994,6 +994,38 @@ mod tests {
     }
 
     #[test]
+    fn a_percent_encoded_bel_in_a_working_directory_is_decoded_as_a_byte_of_the_path() {
+        // The parser half of the hooks' encoding: a BEL inside the directory's name now
+        // reaches the parser as `%07`, inside the sequence, and comes back out as a byte of
+        // the path rather than as the sequence's end.
+        assert_eq!(
+            parse(b"7;file://localhost/tmp/a%07b%1B%5D133;A"),
+            Some(ShellSignal::Cwd {
+                host: None,
+                path: "/tmp/a\u{7}b\u{1b}]133;A".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn a_path_byte_that_is_not_utf8_is_recorded_as_a_replacement_character() {
+        // The limit `SECURITY.md` states, pinned so the sentence has evidence: `Cwd` holds a
+        // `String`, and `percent_decode` decodes the bytes it gathers lossily, so an encoded
+        // byte that is not part of valid UTF-8 is recorded as U+FFFD.
+        assert_eq!(
+            parse(b"7;file://localhost/tmp/x%FF"),
+            Some(ShellSignal::Cwd {
+                host: None,
+                path: "/tmp/x\u{FFFD}".to_string()
+            })
+        );
+        // And what a hook writing the byte raw got instead, which is why the U+FFFD is the
+        // percent-decoder's result and not what an unencoded hook produced: the payload is
+        // not UTF-8, so no directory is recorded at all.
+        assert_eq!(parse(b"7;file://localhost/tmp/x\xFF"), None);
+    }
+
+    #[test]
     fn a_genuinely_remote_cwd_is_still_remote() {
         // The other half. Over SSH the path does not exist locally, and treating it
         // as local would point completion, `cd` and a Thread at nothing.
