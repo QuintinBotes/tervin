@@ -222,6 +222,9 @@ Grounded in what Tervin is: a terminal people run coding agents in, with Blocks,
 1. **Given** a tab with three shells and one pane bound to a running Thread, **When** broadcast is switched on, **Then** the three shells are members, the agent pane is not, and the notice says "1 pane running an agent was left out".
 2. **Given** a pane on the alternate screen when broadcast starts, **Then** it is left out and named the same way.
 3. **Given** the palette row "Add this pane to the broadcast" on a left-out pane, **Then** it joins, and its badge carries the count like the others.
+4. **Given** broadcast switched on from the palette rather than the chord, **Then** the same panes are left out (review round 1, run B).
+5. **Given** a tab where leaving panes out leaves fewer than two, **Then** broadcast is not switched on, and the notice names the panes left out and why.
+6. **Given** a pane already a member, or a pane in another tab, **When** it is added, **Then** membership does not change.
 
 ### User Story 10 - A committed layout opens with consent and runs nothing (Priority: P3) `[REVIEW]`
 
@@ -231,9 +234,11 @@ Grounded in what Tervin is: a terminal people run coding agents in, with Blocks,
 
 1. **Given** `.tervin/layouts/api.json` and no consent for the directory, **When** it is opened, **Then** the host refuses with `workspace_not_enabled`, as `workflow_plan` does, and the panel asks for consent.
 2. **Given** consent, **Then** a review screen lists every pane: its directory relative to the repository and its typed command, rendered as text, before anything opens.
-3. **Given** a pane naming `program`, `args`, `env` or `profileId`, **Then** those fields are dropped, the review screen names which and why, and the pane opens as a login shell.
-4. **Given** a directory that is absolute or climbs past the root with `..`, **Then** that pane opens at the repository root and the review screen says so. A relative directory that is a link inside the repository pointing outside it is not caught by this; whether it must be is review-gate.md (b)2.
+3. **Given** a pane naming `program`, `args`, `env`, `profileId`, `remote` or `backendId`, with any value, **Then** those fields are dropped, the review screen names which and why, and the pane opens as a login shell.
+4. **Given** a directory that is absolute or climbs past the root with `..`, or a relative one that is missing, is not a directory, or leads out of the repository through a link, **Then** that pane opens at the repository root and the review screen says so, naming where a link led. (Decided after review round 1: a lexical check alone let a link inside the repository start a shell outside it.)
 5. **Given** a `git pull` that rewrites the file after consent, **Then** consent reads `stale` and the open is refused until it is given again.
+6. **Given** a typed command holding a control character (a line break, a tab, ESC, Ctrl-O, DEL, or a C1 code), **Then** the review screen shows it refused, with the character, and the pane opens with nothing typed.
+7. **Given** the review open, **When** consent is withdrawn, the file or a directory changes, or the project changes, and then Open is pressed, **Then** nothing opens and the review is redrawn from what is there now.
 
 ### User Story 11 - A program can open a split through the control socket (Priority: P3) `[BLOCKED: owner]` `[REVIEW]`
 
@@ -246,7 +251,7 @@ Only if Q7 says yes. `tervin ctl split --right|--down [dir]` with `open-tab`'s c
 - An arrangement or a move during a sliced release (spec 049) must not lose rows: a resize mid-release restarts the read (`specs/049-dom-command-cards/review-gate.md`, finding 2), and the arrange tests run one release across the reshape.
 - A drag that ends over the window's own drag region (`data-tauri-drag-region` on the strip) is a drop on the strip, not a window move: the pointer is captured from the header press.
 - A pane moved into another tab leaves the old tab's broadcast (`survivingBroadcast`, `store.ts:717`) and does not join the new tab's.
-- Restoring a layout whose tree names a pane twice keeps one (`planRestore` already does, `session.ts:437-443`).
+- Restoring a layout whose tree names a pane twice keeps one (`planRestore` already does within a tab, `session.ts:437-443`). Across tabs it does not today: both runs of review round 1 found one pane given to two tabs, and T041 makes the first tab's the only one.
 - The quick terminal's pane has no tab and no chrome (`TerminalPane.tsx:6282-6286`): none of the new actions apply there, and each declines with a sentence rather than in silence.
 - A remote pane split or duplicated: split opens local in the project root (US1 AS3); duplicate still reopens the same program, as today.
 - Paper chrome and the light theme: badges and zones read tokens (`--primary`, `--terminal-border`, `--attention-text`), never a branch on the theme.
@@ -263,9 +268,9 @@ Only if Q7 says yes. `tervin ctl split --right|--down [dir]` with `open-tab`'s c
 - **FR-006**: `arrange(root, preset, focusedPaneId)` and `movePane(root, paneId, targetPaneId, edge)` are pure functions in `panes.ts` that keep every pane id and call `normalise`; the store marks the tab (`markReshape`) before applying either.
 - **FR-007**: Pane drag uses pointer events and `lib/reorder.ts`' threshold and capture, never HTML5 drag (`dragDropEnabled` is true; `docs/ARCHITECTURE.md`, "The window takes the operating system's drag handler").
 - **FR-008**: A launch configuration carries an optional `projectRoot`; `SESSION_VERSION` does not move, for the reason `name` and `backendId` were added without one (`session.ts:92-96`). Persistence stays in the `workspaces` table through `workspace_save`; no schema change and no new command for US7.
-- **FR-009**: A committed layout is read by a new host route matched against discovery's listing and gated on the directory's digest consent; its panes keep tree, name, a contained relative directory and a typed command, and lose `program`, `args`, `env`, `profileId`, `remote` and `backendId` by one pure function, which names each drop. `[REVIEW]`
-- **FR-010**: Nothing in this feature submits to a pane. Stored and committed commands are typed and wait for Return (`writeToPane`); `steprunner.ts` stays the only appender of a carriage return.
-- **FR-011**: Broadcast membership excludes, at switch-on, panes bound to a Thread and panes on the alternate screen, names them, and admits one only by an explicit row.
+- **FR-009**: A committed layout is read by a new host route matched against discovery's listing, gated on the directory's digest consent, and returning the bytes that digest was taken over; its directories are answered by a second host route against the repository root on disk. Its panes keep tree, name, a directory the host found inside the repository (else the root, said) and a typed command without control characters, and lose `program`, `args`, `env`, `profileId`, `remote` and `backendId` by one pure function, which names each drop. Open opens only the snapshot the review drew, after reading both routes again. `[REVIEW]`
+- **FR-010**: Nothing in this feature submits to a pane. Stored and committed commands are typed and wait for Return (`writeToPane`); `steprunner.ts` stays the only appender of a carriage return; and no stored or committed command carrying a control character is typed, because a line editor reads one as a command (refused at the review screen by T041, and at `writeToPane` by GitHub issue #190, outside this spec).
+- **FR-011**: Broadcast membership excludes, at switch-on, panes bound to a Thread and panes on the alternate screen, from the chord and the palette alike, names them, does not switch on with fewer than two members left, and admits one only by an explicit row, once, from the broadcast's own tab.
 - **FR-012**: The Task tab opens a login shell in `Task.worktree` with no `threadId`, under a pinned tab title, and is found again by its Task id while it is open.
 - **FR-013**: No change to the PTY, the daemon protocol, the OSC scanner, Block capture, the shell-integration hooks, any SQLite schema, the rules engine or the ledger.
 - **FR-014**: Per-frame state stays out of React: a drag's position and zone are written to the overlay imperatively from the pointer handler, as `Divider` does, and only the drop changes the store.
