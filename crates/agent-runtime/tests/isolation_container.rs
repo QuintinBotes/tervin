@@ -229,3 +229,36 @@ fn a_version_read_or_observation_past_its_deadline_leaves_no_container() {
     assert!(started.elapsed() < isolation::REMOVE_LIMIT + Duration::from_secs(6));
     assert_eq!(built.containers(), Vec::<String>::new());
 }
+
+#[test]
+fn a_path_with_a_colon_is_mounted_where_the_plan_says() {
+    let Some((docker, image)) = docker_with(ALPINE) else {
+        return;
+    };
+    let (_dir, parent) = scratch();
+    let worktree = parent.join("a:b");
+    std::fs::create_dir(&worktree).unwrap();
+    let plan =
+        Plan::for_worktree(Isolation::Container, &docker, image, "/bin/sh", &worktree).unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), worktree.to_string_lossy());
+    config.extra_args = vec!["-c".into(), "echo here > marker && pwd".into()];
+    let wrapped = isolation::wrap(config, &plan);
+    let output = Command::new(&docker)
+        .args(&wrapped.extra_args)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the docker client starts");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        worktree.to_string_lossy()
+    );
+    assert_eq!(
+        std::fs::read_to_string(worktree.join("marker")).unwrap(),
+        "here\n"
+    );
+}

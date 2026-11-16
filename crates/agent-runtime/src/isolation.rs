@@ -102,6 +102,106 @@ impl Mount {
     }
 }
 
+/// Why docker cannot be given `path` exactly as one field of `--mount`, or `None`.
+///
+/// Docker reads `--mount`'s value as comma-separated fields, so a `,` would split the
+/// path and a `"` would start quoting. Refused rather than quoted: refusal needs no claim
+/// about docker's field reader that a test would have to pin. A `:` is ordinary here.
+pub fn unpassable(path: &Path) -> Option<String> {
+    let Some(text) = path.to_str() else {
+        return Some(format!(
+            "Tervin cannot pass this path to docker exactly: {} is not UTF-8",
+            path.display()
+        ));
+    };
+    let which = text.chars().find_map(|c| match c {
+        ',' => Some("a comma".to_string()),
+        '"' => Some("a double quote".to_string()),
+        c if c.is_control() => Some(format!("the control character U+{:04X}", c as u32)),
+        _ => None,
+    })?;
+    Some(format!(
+        "Tervin cannot pass this path to docker exactly: {} holds {which}",
+        path.display()
+    ))
+}
+
+/// `path` with its longest existing ancestor made canonical and the rest appended, so a
+/// location that does not exist yet is compared where it would be.
+fn canonical_through_ancestor(path: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut at = path;
+    loop {
+        if let Ok(real) = at.canonicalize() {
+            return rest.iter().rev().fold(real, |p, part| p.join(part));
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_os_string());
+                at = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+/// The sentence naming how a mount reaches past what a worktree holds, or `None`. Such
+/// a mount is the person's explicit choice and is named, not refused.
+pub fn widens_reach(mount: &Mount) -> Option<&'static str> {
+    use std::os::unix::fs::FileTypeExt;
+    if std::fs::metadata(&mount.host).is_ok_and(|m| m.file_type().is_socket()) {
+        return Some(
+            "mounts a Unix socket: the container can ask whatever listens on it to act \
+             outside the container, which this isolation does not limit",
+        );
+    }
+    let ssh = dirs::home_dir()?.join(".ssh");
+    let spellings = [mount.host.clone(), canonical_through_ancestor(&mount.host)];
+    let ssh = [ssh.clone(), canonical_through_ancestor(&ssh)];
+    spellings
+        .iter()
+        .any(|host| ssh.iter().any(|ssh| host.starts_with(ssh)))
+        .then_some("mounts ~/.ssh or a path under it: the container can read the keys there")
+}
+
+/// The Claude configuration locations no mount may reach (T003 as decided): `~/.claude`,
+/// `~/.claude.json`, and each directory a profile names by `CLAUDE_CONFIG_DIR`.
+pub fn claude_config_locations(
+    home: &Path,
+    named: impl IntoIterator<Item = PathBuf>,
+) -> Vec<PathBuf> {
+    [home.join(".claude"), home.join(".claude.json")]
+        .into_iter()
+        .chain(named)
+        .collect()
+}
+
+/// Why a mount is refused for reaching a Claude configuration location, or `None`.
+///
+/// Refused when its source equals, lies under, or contains one of `locations`, compared
+/// by path components (so `~/.claude-other` is not under `~/.claude`) on the written and
+/// the canonical spelling of both, so a link cannot carry a path past it. Not seen: a hard
+/// link to a file inside a location, placed in a mounted directory.
+pub fn reaches_a_config_location(mount: &Mount, locations: &[PathBuf]) -> Option<String> {
+    let sources = [mount.host.clone(), canonical_through_ancestor(&mount.host)];
+    locations.iter().find_map(|location| {
+        let spellings = [location.clone(), canonical_through_ancestor(location)];
+        let reaches = sources.iter().any(|source| {
+            spellings
+                .iter()
+                .any(|loc| source.starts_with(loc) || loc.starts_with(source))
+        });
+        reaches.then(|| {
+            format!(
+                "the mount {} reaches {}, a Claude configuration location, which Tervin \
+                 never mounts",
+                mount.host.display(),
+                location.display()
+            )
+        })
+    })
+}
+
 /// The network a container is given. There is no arm for the host network: an agent on
 /// it reaches every listener on the machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,6 +284,15 @@ impl Plan {
         }
     }
 
+    /// Add a mount, refused when docker cannot be given either path exactly.
+    pub fn add_mount(&mut self, mount: Mount) -> Result<(), String> {
+        if let Some(why) = unpassable(&mount.host).or_else(|| unpassable(&mount.guest)) {
+            return Err(why);
+        }
+        self.mounts.push(mount);
+        Ok(())
+    }
+
     /// Name the container `tervin-<purpose>-<id>` and label it with both and with this
     /// process's id, so a sweep can tell whose it is and whether that process is alive.
     pub fn named(mut self, purpose: &str, id: &str) -> Self {
@@ -204,9 +313,13 @@ impl Plan {
         image: Image,
         agent: impl Into<String>,
         worktree: &Path,
-    ) -> std::io::Result<Self> {
+    ) -> Result<Self, String> {
         use std::os::unix::fs::MetadataExt;
-        let owner = std::fs::metadata(worktree)?;
+        if let Some(why) = unpassable(worktree) {
+            return Err(why);
+        }
+        let owner = std::fs::metadata(worktree)
+            .map_err(|e| format!("{} could not be read: {e}", worktree.display()))?;
         Ok(Self {
             tier,
             docker: docker.into(),
@@ -247,16 +360,19 @@ pub fn wrap(mut config: LaunchConfig, plan: &Plan) -> LaunchConfig {
     pair("--pull", "never".into());
     pair("--network", plan.network.flag().into());
     for mount in &plan.mounts {
-        // shortcut: a path holding `:` would be read by docker as a separator. Tervin's
-        // worktree paths never hold one; move to `--mount` before a user-named path
-        // can reach here unchecked.
+        // `--mount` and not `-v`, whose `:` separator a path can hold. The plan refused
+        // any path holding what would split this value's fields.
         let mode = match mount.mode {
             Mode::Rw => "",
-            Mode::Ro => ":ro",
+            Mode::Ro => ",readonly",
         };
         pair(
-            "-v",
-            format!("{}:{}{mode}", mount.host.display(), mount.guest.display()),
+            "--mount",
+            format!(
+                "type=bind,source={},target={}{mode}",
+                mount.host.display(),
+                mount.guest.display()
+            ),
         );
     }
     pair("-e", format!("HOME={CONTAINER_HOME}"));
@@ -868,8 +984,111 @@ mod tests {
     #[test]
     fn the_worktree_is_mounted_at_its_own_path_and_is_the_working_directory() {
         let args = args(Isolation::Container, config());
-        assert!(has_pair(&args, "-v", "/w/thread:/w/thread"));
+        assert!(has_pair(
+            &args,
+            "--mount",
+            "type=bind,source=/w/thread,target=/w/thread"
+        ));
         assert!(has_pair(&args, "-w", "/w/thread"));
+    }
+
+    #[test]
+    fn a_mount_is_passed_with_mount_and_never_with_v() {
+        let mut plan = plan(Isolation::Container);
+        plan.mounts.push(Mount::same_path("/w/a:b", Mode::Ro));
+        let args = wrap(config(), &plan).extra_args;
+        assert!(has_pair(
+            &args,
+            "--mount",
+            "type=bind,source=/w/a:b,target=/w/a:b,readonly"
+        ));
+        assert!(
+            !args.iter().any(|a| a == "-v" || a == "--volume"),
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn a_mount_path_docker_cannot_be_given_exactly_is_refused_before_anything_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        for bad in ["a,b", "a\"b", "a\nb", "a\u{7}b"] {
+            let path = dir.path().join(bad);
+            assert!(unpassable(&path).is_some(), "{bad:?}");
+            std::fs::create_dir(&path).unwrap();
+            let refused = Plan::for_worktree(
+                Isolation::Container,
+                "/usr/local/bin/docker",
+                present().unwrap(),
+                "claude",
+                &path,
+            );
+            assert!(refused.is_err(), "{bad:?}");
+            let mut plan = plan(Isolation::Container);
+            let guest = Mount {
+                host: dir.path().to_path_buf(),
+                guest: path.clone(),
+                mode: Mode::Ro,
+            };
+            assert!(
+                plan.add_mount(guest).is_err(),
+                "a guest path holding {bad:?}"
+            );
+        }
+        assert_eq!(unpassable(Path::new("/w/a:b")), None);
+    }
+
+    #[test]
+    fn a_mount_that_widens_reach_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let home = dirs::home_dir().unwrap();
+        for host in [socket, home.join(".ssh"), home.join(".ssh/keys")] {
+            let mount = Mount::same_path(&host, Mode::Ro);
+            assert!(widens_reach(&mount).is_some(), "{}", host.display());
+        }
+        assert_eq!(widens_reach(&Mount::same_path(dir.path(), Mode::Rw)), None);
+        assert_eq!(
+            widens_reach(&Mount::same_path(home.join(".sshx"), Mode::Rw)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_mount_that_reaches_a_config_location_is_refused_by_either_spelling() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        for made in [".claude/sub", ".claude-other", "projects"] {
+            std::fs::create_dir_all(home.join(made)).unwrap();
+        }
+        std::os::unix::fs::symlink(home.join(".claude"), home.join("link")).unwrap();
+        // `.claude.json` does not exist: it is still where it would be.
+        let locations = [home.join(".claude"), home.join(".claude.json")];
+        for source in [
+            home.join(".claude"),
+            home.join(".claude/sub"),
+            home.join(".claude.json"),
+            home.clone(),
+            PathBuf::from("/"),
+            home.join("link"),
+            home.join("link/sub"),
+        ] {
+            let mount = Mount::same_path(&source, Mode::Rw);
+            assert!(
+                reaches_a_config_location(&mount, &locations).is_some(),
+                "{}",
+                source.display()
+            );
+        }
+        for source in [home.join(".claude-other"), home.join("projects")] {
+            let mount = Mount::same_path(&source, Mode::Rw);
+            assert_eq!(
+                reaches_a_config_location(&mount, &locations),
+                None,
+                "{}",
+                source.display()
+            );
+        }
     }
 
     #[test]
@@ -896,7 +1115,13 @@ mod tests {
             .filter(|w| ["-v", "--volume", "--mount"].contains(&w[0].as_str()))
             .map(|w| w[1].as_str())
             .collect();
-        assert_eq!(mounted, ["/w/thread:/w/thread", "/cfg:/cfg:ro"]);
+        assert_eq!(
+            mounted,
+            [
+                "type=bind,source=/w/thread,target=/w/thread",
+                "type=bind,source=/cfg,target=/cfg,readonly"
+            ]
+        );
         assert!(!args.iter().any(|a| a.starts_with("--volumes-from")));
     }
 
