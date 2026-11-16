@@ -876,7 +876,7 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
   const moved = card("a", "in_progress", { thread_id: "thread-new" });
   vi.spyOn(api, "launchPreview").mockResolvedValue({
     preview_id: "preview-a", task_id: "a", task_title: "Task a", task_key: "TERV-a",
-    profiles: [], roles: [], profile_id: "profile-a", model: "model-a", role_id: null,
+    profiles: [], roles: [], profile_id: "profile-a", model: "model-a", effort: null, role_id: null,
     isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
     mounts: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [],
@@ -913,7 +913,7 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
   const moved = card("a", "in_progress", {thread_id:"thread-partial"});
   vi.spyOn(api,"launchPreview").mockResolvedValue({
     preview_id:"partial",task_id:"a",task_key:"TERV-a",task_title:"Task a",
-    profiles:[],roles:[],profile_id:"agent",model:"model",role_id:null,isolation:"worktree",
+    profiles:[],roles:[],profile_id:"agent",model:"model",effort:null,role_id:null,isolation:"worktree",
     branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
     worktree:"/repo/.worktrees/a",mounts:[],cost_basis:"Pricing is phase 4.",isolation_options:[],
     prompt:"Implement Task a.",launch_unmet:null,approval_note:"Merge approval required.",

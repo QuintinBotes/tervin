@@ -191,14 +191,21 @@ async fn a_returned_task_can_be_launched_again_with_its_review_note_in_the_conse
         "Task body leaked into the prompt"
     );
     let ledger = block_engine::Store::open_in_memory().unwrap();
-    let started = work::attempt_launch(&f.board, &ledger, &f.git, &preview, |config| {
-        assert!(config
-            .prompt
-            .as_deref()
-            .unwrap()
-            .contains("Keep the error visible"));
-        Ok(())
-    })
+    let started = work::attempt_launch(
+        &f.board,
+        &ledger,
+        &f.git,
+        &preview,
+        &fixture_options(),
+        |config| {
+            assert!(config
+                .prompt
+                .as_deref()
+                .unwrap()
+                .contains("Keep the error visible"));
+            Ok(())
+        },
+    )
     .expect("Ready for agent must launch despite the retained first branch");
     assert_ne!(
         started.task.branch, task.branch,
@@ -771,23 +778,30 @@ async fn a_rejected_partial_launch_keeps_the_checkout_its_thread_still_owns() {
     // Completion sees the real gate created while the runtime is starting. The
     // started process survives that refusal, and registration still gets its
     // checkout although the Task only carries the earlier Thread claim.
-    let attempt = work::attempt_launch(&f.board, &ledger, &f.git, &preview, |_| {
-        work::move_task(
-            &f.board,
-            f.root().to_str().unwrap(),
-            &task.id,
-            TaskStatus::InProgress,
-            None,
-        )?;
-        work::move_task(
-            &f.board,
-            f.root().to_str().unwrap(),
-            &task.id,
-            TaskStatus::InReview,
-            None,
-        )?;
-        Ok(())
-    })
+    let attempt = work::attempt_launch(
+        &f.board,
+        &ledger,
+        &f.git,
+        &preview,
+        &fixture_options(),
+        |_| {
+            work::move_task(
+                &f.board,
+                f.root().to_str().unwrap(),
+                &task.id,
+                TaskStatus::InProgress,
+                None,
+            )?;
+            work::move_task(
+                &f.board,
+                f.root().to_str().unwrap(),
+                &task.id,
+                TaskStatus::InReview,
+                None,
+            )?;
+            Ok(())
+        },
+    )
     .unwrap();
     assert!(attempt.problem.is_some());
     let task = attempt.task;
@@ -807,20 +821,22 @@ async fn a_rejected_partial_launch_keeps_the_checkout_its_thread_still_owns() {
     assert!(f.git.resolve_commit(&f.root(), &checkout.branch).is_ok());
 }
 
+/// What the fixture runtime offers, at preview and again at submit.
+fn fixture_options() -> agent_runtime::runtime::LaunchOptions {
+    agent_runtime::runtime::LaunchOptions {
+        observed_termination: tervin_core::CapabilityLevel::Supported,
+        models: vec![agent_runtime::runtime::LaunchChoice::new(
+            "fixture", "Fixture",
+        )],
+        ..Default::default()
+    }
+}
+
 fn preview_for(f: &Fixture, task: &Task) -> work::PreparedLaunch {
     let profile: agent_runtime::profile::AgentProfile = serde_json::from_value(serde_json::json!({
         "id":"fixture", "name":"Fixture", "runtime_id":"fixture", "binary":"/bin/sh", "model":"fixture"
     })).unwrap();
-    let options = HashMap::from([(
-        "fixture".into(),
-        agent_runtime::runtime::LaunchOptions {
-            observed_termination: tervin_core::CapabilityLevel::Supported,
-            models: vec![agent_runtime::runtime::LaunchChoice::new(
-                "fixture", "Fixture",
-            )],
-            ..Default::default()
-        },
-    )]);
+    let options = HashMap::from([("fixture".into(), fixture_options())]);
     work::preview_launch(
         &f.board,
         &f.git,
@@ -1095,14 +1111,21 @@ fn assert_admitted_lifecycle(kind: &str) {
             preview.view.launch_unmet
         );
         let ledger = block_engine::Store::open_in_memory().unwrap();
-        let attempt = work::attempt_launch(&f.board, &ledger, &f.git, &preview, |config| {
-            executor.block_on(runtime.launch(config)).map_err(|e| {
-                tervin_app::commands::CommandError {
-                    code: "launch".into(),
-                    message: e.to_string(),
-                }
-            })
-        })
+        let attempt = work::attempt_launch(
+            &f.board,
+            &ledger,
+            &f.git,
+            &preview,
+            &options[runtime.runtime_id()],
+            |config| {
+                executor.block_on(runtime.launch(config)).map_err(|e| {
+                    tervin_app::commands::CommandError {
+                        code: "launch".into(),
+                        message: e.to_string(),
+                    }
+                })
+            },
+        )
         .unwrap_or_else(|error| panic!("{kind} {verdict:?} launch failed: {error:?}"));
         let mut task = attempt.task;
         let session: Arc<dyn agent_runtime::runtime::AgentSession> =
@@ -1453,19 +1476,26 @@ async fn a_failed_task_launch_deletes_the_refs_its_runtime_left() {
     let mut started_in = None;
 
     // A runtime that ran a command in its checkout before it failed.
-    let attempt = work::attempt_launch(&f.board, &ledger, &f.git, &preview, |config| {
-        checkpoint(
-            &f,
-            Path::new(&config.cwd),
-            config.thread_id.as_str(),
-            "blk_1",
-        );
-        started_in = Some((config.thread_id.clone(), PathBuf::from(&config.cwd)));
-        Err::<(), _>(tervin_app::commands::CommandError {
-            code: "launch".into(),
-            message: "the runtime refused".into(),
-        })
-    });
+    let attempt = work::attempt_launch(
+        &f.board,
+        &ledger,
+        &f.git,
+        &preview,
+        &fixture_options(),
+        |config| {
+            checkpoint(
+                &f,
+                Path::new(&config.cwd),
+                config.thread_id.as_str(),
+                "blk_1",
+            );
+            started_in = Some((config.thread_id.clone(), PathBuf::from(&config.cwd)));
+            Err::<(), _>(tervin_app::commands::CommandError {
+                code: "launch".into(),
+                message: "the runtime refused".into(),
+            })
+        },
+    );
 
     assert!(attempt.is_err());
     let (thread, cwd) = started_in.expect("the runtime was never started");

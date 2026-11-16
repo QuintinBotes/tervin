@@ -72,14 +72,7 @@ impl Fixture {
         self.preview_in(&self.root(), draft)
     }
     fn preview_in(&self, root: &Path, draft: &LaunchDraft) -> tervin_app::work::PreparedLaunch {
-        let options = HashMap::from([(
-            "fixture".into(),
-            LaunchOptions {
-                observed_termination: tervin_core::CapabilityLevel::Supported,
-                models: vec![LaunchChoice::new("fixture-model", "Fixture model")],
-                ..Default::default()
-            },
-        )]);
+        let options = HashMap::from([("fixture".into(), fixture_options())]);
         self.preview_with(root, &options, draft).unwrap()
     }
     /// The same real board, Git and repository with the options supplied, and the refusal
@@ -100,6 +93,14 @@ impl Fixture {
             options,
             draft,
         )
+    }
+}
+/// What the fixture runtime offers, at preview and again at submit unless a test varies it.
+fn fixture_options() -> LaunchOptions {
+    LaunchOptions {
+        observed_termination: tervin_core::CapabilityLevel::Supported,
+        models: vec![LaunchChoice::new("fixture-model", "Fixture model")],
+        ..Default::default()
     }
 }
 fn git(root: &Path, args: &[&str]) -> String {
@@ -170,6 +171,7 @@ fn a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved() {
         &f.ledger,
         &git_service::GitService::new(),
         &stale,
+        &fixture_options(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("an agent was started on a base the person was not shown")
         },
@@ -196,6 +198,7 @@ fn a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved() {
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &fixture_options(),
         |config| {
             assert_eq!(
                 git(Path::new(&config.cwd), &["rev-parse", "HEAD"]),
@@ -230,6 +233,7 @@ fn a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved() {
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &fixture_options(),
         |_| -> Result<(), tervin_app::commands::CommandError> { panic!("duplicate started") },
     );
     assert!(
@@ -270,6 +274,7 @@ fn a_runtime_refusal_is_a_sealed_failed_attempt_in_the_runtimes_own_words() {
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &fixture_options(),
         |config| {
             executor.block_on(runtime.launch(config)).map_err(|e| {
                 tervin_app::commands::CommandError {
@@ -327,6 +332,7 @@ fn a_failed_launch_releases_only_its_own_new_port_and_claim() {
                 &f.ledger,
                 &git_service::GitService::new(),
                 &f.preview(&draft),
+                &fixture_options(),
                 |_| Ok(()),
             )
             .unwrap();
@@ -348,6 +354,7 @@ fn a_failed_launch_releases_only_its_own_new_port_and_claim() {
             &f.ledger,
             &git_service::GitService::new(),
             &prepared,
+            &fixture_options(),
             |config| -> Result<(), tervin_app::commands::CommandError> {
                 let allocated = f.board.task(&id).unwrap().unwrap();
                 let port = allocated
@@ -392,6 +399,7 @@ fn a_failed_launch_releases_only_its_own_new_port_and_claim() {
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             let mut next = f.board.task(&id).unwrap().unwrap();
             assert!(next.port.is_some(), "allocation must precede runtime start");
@@ -426,6 +434,7 @@ fn launch_completion_keeps_a_body_edit_and_archive_that_arrive_during_start() {
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &fixture_options(),
         |_| {
             f.board
                 .patch_task(
@@ -475,6 +484,7 @@ fn a_stale_task_cannot_start_and_phase_four_absences_do_not_claim_machine_observ
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &fixture_options(),
         |_| -> Result<(), tervin_app::commands::CommandError> { panic!("stale task started") },
     );
     assert!(result.is_err());
@@ -529,6 +539,7 @@ fn the_launch_seals_the_approved_snapshot_hash_without_rereading_an_edited_spec_
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
         |_| Ok(()),
     )
     .unwrap();
@@ -558,6 +569,7 @@ fn an_approval_withdrawn_after_preview_prevents_the_runtime_from_starting() {
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("withdrawn approval started the runtime")
         },
@@ -583,6 +595,7 @@ fn a_duplicate_launch_never_calls_the_runtime_twice() {
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
         |_| Ok(()),
     )
     .unwrap();
@@ -612,6 +625,7 @@ fn a_duplicate_launch_never_calls_the_runtime_twice() {
         &f.ledger,
         &git_service::GitService::new(),
         &retry,
+        &fixture_options(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("duplicate called the runtime twice")
         },
@@ -647,6 +661,7 @@ fn a_started_agent_survives_a_ledger_write_failure_and_retains_its_launch_claim(
         &ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
         |_| Ok("session still owned"),
     )
     .unwrap();
@@ -689,6 +704,7 @@ fn deletion_during_start_is_reported_without_dropping_the_started_session() {
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
         |_| {
             f.board
                 .delete_task(&tervin_core::TaskId::from_external(&draft.task_id))
@@ -787,6 +803,7 @@ fn a_project_opened_inside_the_repo_stays_inside_its_own_directory_after_launch(
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
         |config| {
             assert_eq!(
                 Path::new(&config.cwd),
@@ -824,6 +841,7 @@ fn a_project_directory_missing_from_the_reviewed_base_never_starts_at_the_repo_r
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("missing project started the runtime at a different directory")
         },
@@ -878,6 +896,7 @@ fn a_base_that_symlinks_the_project_outside_its_checkout_never_starts_a_runtime_
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("an escaping base started the runtime")
         },
@@ -949,6 +968,7 @@ fn a_model_endpoint_is_refused_before_board_launch_because_termination_is_unobse
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &options["answers"],
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("refused lifecycle reached runtime launch")
         },
@@ -962,4 +982,362 @@ fn a_model_endpoint_is_refused_before_board_launch_because_termination_is_unobse
         .thread_id
         .is_none());
     assert!(f.ledger.all_runs().unwrap().is_empty());
+}
+
+fn choices(values: &[&str]) -> Vec<LaunchChoice> {
+    values.iter().map(|v| LaunchChoice::new(*v, *v)).collect()
+}
+
+/// The fixture runtime offering `models` and the runtime-wide `efforts`.
+fn offering(models: Vec<LaunchChoice>, efforts: &[&str]) -> HashMap<String, LaunchOptions> {
+    HashMap::from([(
+        "fixture".into(),
+        LaunchOptions {
+            observed_termination: tervin_core::CapabilityLevel::Supported,
+            models,
+            efforts: choices(efforts),
+            ..Default::default()
+        },
+    )])
+}
+
+/// The fixture's own model, carrying efforts of its own as Codex's catalogue rows do.
+fn with_own_efforts(efforts: &[&str]) -> HashMap<String, LaunchOptions> {
+    offering(
+        vec![LaunchChoice::new("fixture-model", "Fixture model").with_efforts(choices(efforts))],
+        &[],
+    )
+}
+
+/// A submit that must not start anything: the runtime is never called, and no checkout,
+/// claim or Ledger row is left behind.
+fn refused_before_anything_starts(
+    f: &Fixture,
+    prepared: &tervin_app::work::PreparedLaunch,
+    current: &LaunchOptions,
+) -> tervin_app::commands::CommandError {
+    let error = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        prepared,
+        current,
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("a refused launch reached the runtime")
+        },
+    )
+    .err()
+    .expect("the launch went ahead");
+    assert!(
+        !Path::new(&prepared.view.worktree).exists(),
+        "a refused launch left a checkout"
+    );
+    assert!(
+        f.ledger.all_runs().unwrap().is_empty(),
+        "a refused launch wrote a Run row"
+    );
+    assert!(f
+        .board
+        .task(&prepared.view.task_id)
+        .unwrap()
+        .unwrap()
+        .thread_id
+        .is_none());
+    error
+}
+
+/// Launch and hand back the `LaunchConfig` the runtime was given.
+fn launched_config(
+    f: &Fixture,
+    prepared: &tervin_app::work::PreparedLaunch,
+    current: &LaunchOptions,
+) -> agent_runtime::runtime::LaunchConfig {
+    let mut seen = None;
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        prepared,
+        current,
+        |config| {
+            seen = Some(config);
+            Ok(())
+        },
+    )
+    .unwrap();
+    seen.expect("the runtime was not called")
+}
+
+#[test]
+fn the_effort_shown_in_the_preview_is_the_one_the_runtime_receives() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let options = with_own_efforts(&["", "low", "high"]);
+    let mut draft = f.draft();
+    draft.effort = Some("high".into());
+    let prepared = f.preview_with(&f.root(), &options, &draft).unwrap();
+    assert_eq!(prepared.view.launch_unmet, None);
+    assert_eq!(prepared.view.effort.as_deref(), Some("high"));
+    let config = launched_config(&f, &prepared, &options["fixture"]);
+    assert_eq!(config.effort.as_deref(), Some("high"));
+    assert_eq!(config.model.as_deref(), Some("fixture-model"));
+}
+
+#[test]
+fn an_effort_the_model_does_not_offer_is_refused_before_anything_starts() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let options = with_own_efforts(&["", "low", "high"]);
+    let mut draft = f.draft();
+    draft.effort = Some("max".into());
+    let prepared = f.preview_with(&f.root(), &options, &draft).unwrap();
+    assert_eq!(
+        prepared.view.launch_unmet.as_deref(),
+        Some("Choose an effort offered by this model.")
+    );
+    let error = refused_before_anything_starts(&f, &prepared, &options["fixture"]);
+    assert_eq!(error.code, "launch_unmet");
+}
+
+#[test]
+fn a_model_with_no_efforts_of_its_own_takes_the_runtimes_list() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let options = offering(
+        vec![LaunchChoice::new("fixture-model", "Fixture model")],
+        &["", "high"],
+    );
+    let mut draft = f.draft();
+    draft.effort = Some("high".into());
+    let accepted = f.preview_with(&f.root(), &options, &draft).unwrap();
+    assert_eq!(accepted.view.launch_unmet, None);
+    assert_eq!(accepted.view.effort.as_deref(), Some("high"));
+    draft.effort = Some("low".into());
+    let refused = f.preview_with(&f.root(), &options, &draft).unwrap();
+    assert_eq!(
+        refused.view.launch_unmet.as_deref(),
+        Some("Choose an effort offered by this model.")
+    );
+}
+
+#[test]
+fn no_effort_and_the_empty_effort_both_reach_the_runtime_as_none() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    for effort in [None, Some(String::new())] {
+        let f = Fixture::new();
+        let options = with_own_efforts(&["", "low", "high"]);
+        let mut draft = f.draft();
+        draft.effort = effort.clone();
+        let prepared = f.preview_with(&f.root(), &options, &draft).unwrap();
+        assert_eq!(prepared.view.launch_unmet, None, "{effort:?}");
+        assert_eq!(prepared.view.effort, None, "{effort:?}");
+        let config = launched_config(&f, &prepared, &options["fixture"]);
+        assert_eq!(
+            config.effort, None,
+            "{effort:?} reached the runtime as a flag"
+        );
+    }
+}
+
+#[test]
+fn a_launch_whose_effort_differs_from_its_preview_is_a_stale_preview() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let options = with_own_efforts(&["", "low", "high"]);
+    let mut draft = f.draft();
+    draft.effort = Some("low".into());
+    let prepared = f.preview_with(&f.root(), &options, &draft).unwrap();
+    let tickets = tervin_app::work::Launches::default();
+    let mut submitted = draft.clone();
+    submitted.preview_id = Some(prepared.view.preview_id.clone());
+    tickets.remember(prepared);
+    submitted.effort = Some("high".into());
+    let error = tickets
+        .take(&submitted, &f.root())
+        .err()
+        .expect("an effort changed after the preview was accepted");
+    assert_eq!(error.code, "stale_preview");
+}
+
+#[test]
+fn the_preview_carries_the_runtime_wide_efforts_for_the_modal_to_fall_back_on() {
+    let f = Fixture::new();
+    let options = offering(
+        vec![LaunchChoice::new("fixture-model", "Fixture model")],
+        &["", "low", "high"],
+    );
+    let prepared = f.preview_with(&f.root(), &options, &f.draft()).unwrap();
+    let values: Vec<_> = prepared.view.profiles[0]
+        .efforts
+        .iter()
+        .map(|e| e.value.as_str())
+        .collect();
+    assert_eq!(values, ["", "low", "high"]);
+}
+
+#[test]
+fn an_effort_withdrawn_from_the_catalogue_after_the_preview_is_refused_and_nothing_starts() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    draft.effort = Some("high".into());
+    let prepared = f
+        .preview_with(&f.root(), &with_own_efforts(&["", "low", "high"]), &draft)
+        .unwrap();
+    assert_eq!(prepared.view.launch_unmet, None);
+    let current = with_own_efforts(&["", "low"]);
+    let error = refused_before_anything_starts(&f, &prepared, &current["fixture"]);
+    assert_eq!(error.code, "stale_preview");
+    assert!(
+        error
+            .message
+            .contains("Choose an effort offered by this model."),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn a_model_withdrawn_from_the_catalogue_after_the_preview_is_refused_and_nothing_starts() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    // The profile names `fixture-model`; this one is authorised by the catalogue alone.
+    let mut draft = f.draft();
+    draft.model = Some("listed-then-withdrawn".into());
+    let prepared = f
+        .preview_with(
+            &f.root(),
+            &offering(choices(&["fixture-model", "listed-then-withdrawn"]), &[]),
+            &draft,
+        )
+        .unwrap();
+    assert_eq!(prepared.view.launch_unmet, None);
+    assert_ne!(
+        prepared.profile.model.as_deref(),
+        Some("listed-then-withdrawn")
+    );
+    let current = offering(choices(&["fixture-model"]), &[]);
+    let error = refused_before_anything_starts(&f, &prepared, &current["fixture"]);
+    assert_eq!(error.code, "stale_preview");
+    assert!(
+        error
+            .message
+            .contains("Choose a model offered by this profile."),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn an_effort_in_another_case_or_with_spaces_is_refused() {
+    let f = Fixture::new();
+    let options = with_own_efforts(&["", "low", "high"]);
+    for effort in ["HIGH", " high "] {
+        let mut draft = f.draft();
+        draft.effort = Some(effort.into());
+        let prepared = f.preview_with(&f.root(), &options, &draft).unwrap();
+        assert_eq!(
+            prepared.view.launch_unmet.as_deref(),
+            Some("Choose an effort offered by this model."),
+            "{effort:?} was accepted"
+        );
+    }
+}
+
+#[test]
+fn a_codex_model_configured_in_the_profile_offers_no_effort_and_a_claude_one_offers_the_runtimes() {
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    draft.effort = Some("high".into());
+    // The adapters' own options. Neither catalogue lists `fixture-model`, so it is the
+    // profile's row with no efforts of its own, and takes each runtime's list.
+    let mut codex = agent_runtime::CodexRuntime::new().launch_options();
+    let mut claude = agent_runtime::ClaudeCodeRuntime::new().launch_options();
+    for options in [&mut codex, &mut claude] {
+        assert!(!options.models.iter().any(|m| m.value == "fixture-model"));
+        options.observed_termination = tervin_core::CapabilityLevel::Supported;
+    }
+    let refused = f
+        .preview_with(
+            &f.root(),
+            &HashMap::from([("fixture".into(), codex)]),
+            &draft,
+        )
+        .unwrap();
+    assert_eq!(
+        refused.view.launch_unmet.as_deref(),
+        Some("Choose an effort offered by this model.")
+    );
+    let configured = refused.view.profiles[0]
+        .models
+        .iter()
+        .find(|m| m.value == "fixture-model")
+        .expect("the configured model is offered");
+    assert!(configured.efforts.is_empty());
+    let accepted = f
+        .preview_with(
+            &f.root(),
+            &HashMap::from([("fixture".into(), claude)]),
+            &draft,
+        )
+        .unwrap();
+    assert_eq!(accepted.view.launch_unmet, None);
+    assert_eq!(accepted.view.effort.as_deref(), Some("high"));
+}
+
+#[test]
+fn a_model_the_profile_names_still_launches_after_the_catalogue_drops_it() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    assert_eq!(draft.model.as_deref(), Some("fixture-model"));
+    let prepared = f
+        .preview_with(&f.root(), &with_own_efforts(&["", "low", "high"]), &draft)
+        .unwrap();
+    assert_eq!(prepared.profile.model.as_deref(), Some("fixture-model"));
+    let current = offering(choices(&["another-model"]), &[]);
+    let config = launched_config(&f, &prepared, &current["fixture"]);
+    assert_eq!(config.model.as_deref(), Some("fixture-model"));
+}
+
+#[test]
+fn an_effort_only_the_withdrawn_row_offered_is_refused_for_a_model_the_profile_names() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    draft.effort = Some("high".into());
+    let prepared = f
+        .preview_with(&f.root(), &with_own_efforts(&["", "low", "high"]), &draft)
+        .unwrap();
+    assert_eq!(prepared.view.launch_unmet, None);
+    // Codex's shape: the runtime-wide list is empty, so a configured model with no
+    // current row has no effort to offer.
+    let current = offering(choices(&["another-model"]), &[]);
+    let error = refused_before_anything_starts(&f, &prepared, &current["fixture"]);
+    assert_eq!(error.code, "stale_preview");
+    assert!(
+        error
+            .message
+            .contains("Choose an effort offered by this model."),
+        "{}",
+        error.message
+    );
 }

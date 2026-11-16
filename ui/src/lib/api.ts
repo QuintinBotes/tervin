@@ -5308,6 +5308,7 @@ export interface LaunchDraft {
   taskId: string;
   profileId?: string;
   model?: string;
+  effort?: string;
   roleId?: string;
   isolation?: Isolation;
   branch?: string;
@@ -5326,6 +5327,8 @@ export interface LaunchProfile {
   name: string;
   runtime_id: string;
   models: LaunchChoice[];
+  /** The runtime-wide list, for a model row that carries none of its own. */
+  efforts: LaunchChoice[];
   default_model: string | null;
   located: Located | null;
   note: string | null;
@@ -5350,6 +5353,7 @@ export interface LaunchPreview {
   roles: LaunchRole[];
   profile_id: string | null;
   model: string | null;
+  effort: string | null;
   role_id: string | null;
   isolation: Isolation;
   branch: string;

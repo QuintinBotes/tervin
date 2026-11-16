@@ -3401,6 +3401,7 @@ pub struct LaunchDraft {
     pub task_id: String,
     pub profile_id: Option<String>,
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub role_id: Option<String>,
     pub isolation: Option<Isolation>,
     pub branch: Option<String>,
@@ -3415,6 +3416,8 @@ pub struct LaunchProfile {
     pub name: String,
     pub runtime_id: String,
     pub models: Vec<agent_runtime::runtime::LaunchChoice>,
+    /// The runtime-wide list, for a model row that carries none of its own.
+    pub efforts: Vec<agent_runtime::runtime::LaunchChoice>,
     pub default_model: Option<String>,
     pub located: Option<tervin_core::binaries::Located>,
     pub note: Option<String>,
@@ -3444,6 +3447,7 @@ pub struct LaunchPreview {
     pub roles: Vec<LaunchRole>,
     pub profile_id: Option<String>,
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub role_id: Option<RoleId>,
     pub isolation: Isolation,
     pub branch: String,
@@ -3641,6 +3645,10 @@ pub fn preview_launch(
                 name: p.name.clone(),
                 runtime_id: p.runtime_id.clone(),
                 models,
+                efforts: options
+                    .get(&p.runtime_id)
+                    .map(|o| o.efforts.clone())
+                    .unwrap_or_default(),
                 default_model: p.model.clone(),
                 located,
                 note,
@@ -3658,6 +3666,8 @@ pub fn preview_launch(
         .clone()
         .or_else(|| profile.model.clone())
         .filter(|s| !s.trim().is_empty());
+    // Not trimmed or case-folded: `" high "` and `"HIGH"` are in no list, so both are refused.
+    let effort = draft.effort.clone().filter(|s| !s.trim().is_empty());
     let isolation = draft.isolation.unwrap_or(task.isolation);
     let role_id = draft
         .role_id
@@ -3707,12 +3717,12 @@ pub fn preview_launch(
         unmet = selected.note.clone();
     } else if model.is_none() {
         unmet = Some("Pick a model to launch.".into());
-    } else if !selected
-        .models
-        .iter()
-        .any(|m| Some(&m.value) == model.as_ref())
-    {
-        unmet = Some("Choose a model offered by this profile.".into());
+    } else if let Some(refusal) = options[&profile.runtime_id].choice_refusal(
+        profile.model.as_deref(),
+        model.as_deref(),
+        effort.as_deref(),
+    ) {
+        unmet = Some(refusal.into());
     } else if role_id
         .as_ref()
         .is_some_and(|id| !roles.iter().any(|r| &r.id == id))
@@ -3773,7 +3783,7 @@ pub fn preview_launch(
     let lifecycle_unmet = selected.lifecycle_unmet.clone();
     Ok(PreparedLaunch { view: LaunchPreview {
         preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
-        profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, role_id, isolation, branch,
+        profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, effort, role_id, isolation, branch,
         base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,
         mounts:{
             // The working directory is the worktree in every launch this build makes, so
@@ -3834,9 +3844,15 @@ pub fn attempt_launch<T>(
     ledger: &block_engine::Store,
     git: &git_service::GitService,
     prepared: &PreparedLaunch,
+    current: &agent_runtime::runtime::LaunchOptions,
     start: impl FnOnce(agent_runtime::runtime::LaunchConfig) -> Result<T>,
 ) -> Result<LaunchAttempt<T>> {
     use block_engine::run::{Actor, Gate, Outcome, Run};
+    // The runtime as it is now, read once by the caller, so the lifecycle and the choices
+    // are checked against one snapshot and before any claim, checkout, fetch or Ledger row.
+    if let Some(reason) = lifecycle_refusal(current) {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
     if let Some(reason) = &prepared.lifecycle_unmet {
         return Err(CommandError::new("launch_unmet", reason));
     }
@@ -3844,6 +3860,19 @@ pub fn attempt_launch<T>(
         return Err(CommandError::new("launch_unmet", reason));
     }
     let view = &prepared.view;
+    // A catalogue refreshed since the preview can withdraw what it showed. The retained
+    // choices are sent exactly or not at all: never substituted, never checked against the
+    // draft, and the profile that authorises a configured model is the one retained.
+    if let Some(refusal) = current.choice_refusal(
+        prepared.profile.model.as_deref(),
+        view.model.as_deref(),
+        view.effort.as_deref(),
+    ) {
+        return Err(CommandError::new(
+            "stale_preview",
+            format!("The runtime's model list changed since the preview: {refusal} Preview again."),
+        ));
+    }
     if view.isolation != Isolation::Worktree {
         return Err(CommandError::new("launch_unmet", ISOLATION_UNMET));
     }
@@ -3972,6 +4001,7 @@ pub fn attempt_launch<T>(
         submitted_prompt = config.prompt.clone().unwrap_or_default();
         config.task_title = Some(prepared.task.title.clone());
         config.model = view.model.clone();
+        config.effort = view.effort.clone();
         config.permission_mode = prepared.profile.permission_mode.clone();
         config.env = prepared.env.clone();
         config.binary = view
@@ -4097,9 +4127,7 @@ pub async fn task_launch(
             "The selected runtime is no longer registered.",
         )
     })?;
-    if let Some(reason) = lifecycle_refusal(&runtime.launch_options()) {
-        return Err(CommandError::new("launch_unmet", reason));
-    }
+    let current = runtime.launch_options();
     let host = state.clone();
     let bridge = tokio::runtime::Handle::current();
     let identity = runtime.identity();
@@ -4107,11 +4135,18 @@ pub async fn task_launch(
     let thread_id = prepared.thread_id.clone();
     let title = prepared.task.title.clone();
     let attempt = blocking(move || {
-        attempt_launch(&host.work, &host.store, &host.git, &prepared, |config| {
-            bridge
-                .block_on(runtime.launch(config))
-                .map_err(|e| CommandError::new("launch", e))
-        })
+        attempt_launch(
+            &host.work,
+            &host.store,
+            &host.git,
+            &prepared,
+            &current,
+            |config| {
+                bridge
+                    .block_on(runtime.launch(config))
+                    .map_err(|e| CommandError::new("launch", e))
+            },
+        )
     })
     .await?;
     let problem = attempt.problem.clone();

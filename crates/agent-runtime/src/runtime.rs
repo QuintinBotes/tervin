@@ -732,6 +732,37 @@ impl Default for LaunchOptions {
     }
 }
 
+impl LaunchOptions {
+    /// Why a launch naming `model` and `effort` is not one these options offer, or `None`.
+    ///
+    /// The rule every launch door reads, so the Board's preview, its submit, the composer
+    /// and a handoff cannot disagree about it. A named model needs current membership in
+    /// `models`, or to equal `configured_model`: the profile's own model, which a catalogue
+    /// that does not list it can neither offer nor withdraw. A named effort needs to be in
+    /// the list these options give that model, which is its own row's `efforts` when it is
+    /// a current row with a non-empty list and `efforts` otherwise. `None` for either is
+    /// never refused here, because a launch with no model runs the CLI's own default.
+    /// Nothing is trimmed or case-folded: `"HIGH"` is not `"high"`.
+    pub fn choice_refusal(
+        &self,
+        configured_model: Option<&str>,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Option<&'static str> {
+        let row = model.and_then(|m| self.models.iter().find(|c| c.value == m));
+        if model.is_some() && row.is_none() && model != configured_model {
+            return Some("Choose a model offered by this profile.");
+        }
+        let effort = effort?;
+        let offered = match row {
+            Some(row) if !row.efforts.is_empty() => &row.efforts,
+            _ => &self.efforts,
+        };
+        (!offered.iter().any(|e| e.value == effort))
+            .then_some("Choose an effort offered by this model.")
+    }
+}
+
 /// A session plus the event stream it produces.
 ///
 /// The receiver is the `event_stream()` of the specified interface. It is handed
@@ -856,6 +887,80 @@ pub trait AgentSession: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn efforts(values: &[&str]) -> Vec<LaunchChoice> {
+        values.iter().map(|v| LaunchChoice::new(*v, *v)).collect()
+    }
+
+    #[test]
+    fn a_named_model_must_be_offered_or_configured() {
+        let options = LaunchOptions {
+            models: vec![LaunchChoice::new("listed", "Listed")],
+            ..Default::default()
+        };
+        assert_eq!(options.choice_refusal(None, Some("listed"), None), None);
+        assert_eq!(
+            options.choice_refusal(None, Some("unlisted"), None),
+            Some("Choose a model offered by this profile.")
+        );
+        assert_eq!(
+            options.choice_refusal(Some("unlisted"), Some("unlisted"), None),
+            None,
+            "the profile's own model is authorised without a catalogue row"
+        );
+        assert_eq!(
+            options.choice_refusal(Some("other"), Some("unlisted"), None),
+            Some("Choose a model offered by this profile.")
+        );
+    }
+
+    #[test]
+    fn an_effort_takes_the_models_own_list_before_the_runtimes() {
+        let options = LaunchOptions {
+            models: vec![
+                LaunchChoice::new("own", "Own").with_efforts(efforts(&["", "low"])),
+                LaunchChoice::new("bare", "Bare"),
+            ],
+            efforts: efforts(&["", "high"]),
+            ..Default::default()
+        };
+        let refused = Some("Choose an effort offered by this model.");
+        assert_eq!(options.choice_refusal(None, Some("own"), Some("low")), None);
+        assert_eq!(
+            options.choice_refusal(None, Some("own"), Some("high")),
+            refused,
+            "a model with its own list does not inherit the runtime's"
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("bare"), Some("high")),
+            None
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("bare"), Some("low")),
+            refused
+        );
+        assert_eq!(
+            options.choice_refusal(Some("configured"), Some("configured"), Some("high")),
+            None,
+            "a configured model with no row takes the runtime's list"
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("own"), Some("LOW")),
+            refused
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("own"), Some(" low ")),
+            refused
+        );
+        assert_eq!(options.choice_refusal(None, None, Some("low")), refused);
+    }
+
+    #[test]
+    fn none_is_never_refused_here() {
+        let options = LaunchOptions::default();
+        assert_eq!(options.choice_refusal(None, None, None), None);
+        assert_eq!(options.choice_refusal(Some("m"), None, None), None);
+    }
 
     #[test]
     fn a_launch_config_written_before_isolation_existed_reads_as_a_worktree_launch() {
