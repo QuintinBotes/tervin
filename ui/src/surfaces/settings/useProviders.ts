@@ -216,6 +216,18 @@ export function localPillFor(row: api.ProviderRow, discoveredAt: string | null):
     : pill("Nothing answering");
 }
 
+/** Which runtimes a row serves, or that none in this build does (Meta before spec 003). */
+export function runtimesLine(row: api.ProviderRow): string {
+  return row.runtimes.length > 0
+    ? t("providers.runtimes", { ids: row.runtimes.join(", ") })
+    : t("providers.runtimes.none", { name: row.name });
+}
+
+/** The agents placed under no row, said once beneath them; `null` when there are none. */
+export function ownConfigurationLine(names: string[]): string | null {
+  return names.length > 0 ? t("providers.ownConfiguration", { names: names.join(", ") }) : null;
+}
+
 /** The action a plan's button sends. The host checks it against the row before anything runs. */
 export function actionOf(plan: api.TestPlan): api.TestAction {
   return plan.kind === "request" ? "request" : "cli_status";

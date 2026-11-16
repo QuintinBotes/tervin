@@ -73,7 +73,7 @@ Design; if the review reshapes them, these move with it.
     The answered clause names the origin the host sends (`http://127.0.0.1:1234`), scheme
     included. A row where none answered and one could not be read is `Not reached`, not
     `Nothing answering`, because an unread address is not an absence.
-- [ ] T004 [US1] The panel from props. Tests first, in
+- [x] T004 [US1] The panel from props. Tests first, in
   `ui/src/surfaces/settings/settings.providers.dom.test.tsx`, rendering
   `ui/src/surfaces/settings/providers.tsx` with fixture rows:
   `the_five_rows_are_drawn_in_the_order_the_host_returned_and_each_names_its_runtimes`;
@@ -84,6 +84,11 @@ Design; if the review reshapes them, these move with it.
   round 1: `a_row_offering_both_tests_draws_one_button_per_plan_and_each_sends_its_own_action`. Then write
   `providers.tsx` from Glow's `Panel`, `Pill` and `Button` (D:281, D:282, D:286, D:297, D:298),
   taking rows and callbacks as props. It is not mounted anywhere yet.
+  - Built 2026-11-16 without the redesign (PR #193): each row is this branch's setting-row
+    geometry (`controls.tsx`), with Glow's `Pill` (machine register) and `Button` (inline
+    rung); not the design's section box (D:281-282). `prose.test.ts` names
+    `providers.tsx` in `NO_CLAUSE_OF_ITS_OWN`, since its sentences are composed in
+    `useProviders.ts`.
 
 **Checkpoint**: the table, the sentences and the panel exist and are tested; nothing calls the
 host and nothing is reachable from Settings.

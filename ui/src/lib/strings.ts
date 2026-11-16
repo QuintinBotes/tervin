@@ -1694,6 +1694,10 @@ export const STRINGS = {
   "providers.result.unusable.loginShell": "in your login shell",
   "providers.result.couldNotCheckVariable": "Could not check whether {name} is set: {reason}.",
   "providers.result.couldNotCheckCli": "Could not check with {command}: {reason}.",
+  "providers.runtimes": "Serves {ids}.",
+  "providers.runtimes.none": "No runtime registered in this build is served by {name}.",
+  "providers.ownConfiguration":
+    "{names}: provider chosen in their own configuration; Tervin does not read it.",
   "providers.local.notRun": "Discovery has not run in this window yet.",
   "providers.local.none": "No model endpoint is registered in this build.",
   "providers.local.answeredNamed":
