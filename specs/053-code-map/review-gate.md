@@ -5,9 +5,8 @@ command to the IPC surface in `tervin-app`, which CLAUDE.md gates behind a writt
 Codex review. The command also starts a process and reads files a cloned repository supplies, so the
 review is asked to check those as well as the surface.
 
-**Status: reviewed three times; GO for T007, T008, T010, T013 to T016, T023 and T024; T012 and T026
-amended again after round 3 and sent to round 4 (T028, with
-`docs/superpowers/plans/2026-11-16-graphs-review-brief-round4.txt`).** Round 3's verdicts and answers are
+**Status: reviewed four times; GO for T007, T008, T010, T013 to T016, T023 and T024; round 4 (T028) gave
+T026 GO and T012 GO with its one wording change, and both are built (a3f4318, 7df4c88).** Round 3's verdicts and answers are
 under "Round 3" and "Round 3 findings and answers" at the end of this file. Round 1 (T003) ran on 2026-11-16 against `5f4d4e1` and is recorded unedited in
 `docs/superpowers/plans/2026-11-16-graphs-review-round1.md`: the Cargo invocation holds within the stated
 trust boundary, and eight findings stand against the rest of the path. This file was amended the same day
@@ -256,8 +255,8 @@ round 4's answer is written here.
 ## Round 4
 
 T028: a design and correctness review of T012 and T026 as amended above, alone, with
-`docs/superpowers/plans/2026-11-16-graphs-review-brief-round4.txt`. Not yet run. T012 and T026 are not
-built before its answer is written here.
+`docs/superpowers/plans/2026-11-16-graphs-review-brief-round4.txt`. Run on 2026-11-16 against 6ecd8fd and
+recorded below. T012 was built in a3f4318 and T026 in 7df4c88, after its answer was written here.
 
 ## Round 4 findings and answers
 
