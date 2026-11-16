@@ -14,7 +14,7 @@
  * screen reader.** A line is a shape as well as a colour, so the state is not colour alone.
  */
 
-import type { ReactNode } from "react";
+import type { PointerEvent, ReactNode } from "react";
 import { Columns2, GitBranch, Pause, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/strings";
@@ -65,6 +65,7 @@ export function PaneHeader({
   focused,
   onSplit,
   onClose,
+  onDragStart = null,
   readouts,
   programStatus,
 }: {
@@ -96,6 +97,11 @@ export function PaneHeader({
   /** Null where there is no workspace to split into (the quick window). */
   onSplit: (() => void) | null;
   onClose: (() => void) | null;
+  /**
+   * A press on an empty part of the header, which becomes a drag of the pane once it has
+   * travelled. Null where there is nowhere to move it to (the quick window).
+   */
+  onDragStart?: ((event: PointerEvent<HTMLElement>) => void) | null;
   readouts?: ReactNode;
 }) {
   const marked = split && focused;
@@ -103,6 +109,17 @@ export function PaneHeader({
     <header
       data-testid="pane-head"
       data-focused={marked ? "" : undefined}
+      onPointerDown={(event) => {
+        // The left button only, never a ⌃-click (the context menu on macOS), and never a
+        // press on a control, the rename field, the name or the directory: each of those is
+        // pressed for itself, and one that wandered a few pixels must not move the pane.
+        if (!onDragStart || event.button !== 0 || event.ctrlKey) return;
+        const on = event.target as Element;
+        if (on.closest("button, input, [data-testid=pane-head-name], [data-testid=pane-head-where]")) {
+          return;
+        }
+        onDragStart(event);
+      }}
       className={cn(
         "tv flex h-[34px] flex-none items-center gap-3.5 overflow-hidden border-b border-terminal-border bg-terminal pr-1.5 pl-3 font-mono text-xs whitespace-nowrap text-terminal-foreground",
         marked && "shadow-[inset_0_2px_0_var(--primary)]",

@@ -16,6 +16,12 @@ export interface PaneChrome {
   readouts: (paneId: string) => ReactNode;
   /** Run a keymap action on this pane, as its chord would with the pane focused. */
   act: (paneId: string, action: string) => boolean;
+  /** A press on the header that may become a drag of this pane (spec 051, US6). */
+  beginDrag: (
+    paneId: string,
+    press: { clientX: number; clientY: number; pointerId: number },
+    handle: Element,
+  ) => void;
 }
 
 export const PaneChromeContext = createContext<PaneChrome | null>(null);

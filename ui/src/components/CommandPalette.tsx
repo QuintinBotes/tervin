@@ -855,6 +855,20 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         },
       });
     }
+    // The keyboard's way to do what dropping the focused pane on a tab in the strip does:
+    // one row per other tab, under the name the strip shows it by.
+    {
+      const paneId = focusedPane();
+      for (const tab of s.tabs) {
+        if (paneId === null || tab.id === s.activeTabId || !tab.root) continue;
+        out.push({
+          id: `pane.totab.${tab.id}`,
+          label: `Move pane to tab: ${tabDisplayTitle(tab, s.panes)}`,
+          category: "Panes",
+          run: () => s.movePaneToTab(paneId, tab.id),
+        });
+      }
+    }
     out.push({
       id: "pane.swap",
       label: "Swap pane with next",

@@ -41,7 +41,7 @@
 
 import { useRef } from "react";
 import { ExplorerColumn, runAction, TabStrip } from "../../App";
-import { PaneTree } from "../../components/PaneTree";
+import { beginPaneDrag, PaneTree } from "../../components/PaneTree";
 import { PaneChromeContext, type PaneChrome } from "../../components/panechrome";
 import { SearchOverlay } from "../../components/SearchOverlay";
 import { Shortcut } from "../../components/Shortcut";
@@ -68,6 +68,7 @@ const PANE_CHROME: PaneChrome = {
     useWorkspace.getState().setActivePane(paneId);
     return runAction(action, paneId);
   },
+  beginDrag: beginPaneDrag,
 };
 
 export function TerminalSurface(props: TerminalSurfaceProps) {

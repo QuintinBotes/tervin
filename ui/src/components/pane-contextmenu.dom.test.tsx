@@ -160,6 +160,33 @@ describe("the pane's menu", () => {
     expect(byChord).not.toEqual([{ shape: "(a | b)", focused: "b", zoomed: null, selected: true }]);
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
+
+  it("the_pane_menu_moves_the_pane_it_was_opened_on_into_each_other_tab", async () => {
+    // US5 AS4's "Move to tab N": one row per other tab, named as the strip names it, doing
+    // what dropping the pane on that tab does (spec 051, US6). No row for its own tab.
+    const { view, a, b } = await twoPanes();
+    pressKey(document.body, "t", { meta: true });
+    const logs = useWorkspace.getState().activeTabId!;
+    act(() => useWorkspace.getState().renameTab(logs, "logs"));
+    const c = focusedPane();
+    await waitFor(() => expect(paneObservability(c)).toEqual({ kind: "observed" }));
+    const home = useWorkspace.getState().tabs[0]!.id;
+    await act(async () => useWorkspace.getState().setActiveTab(home));
+    await act(async () => useWorkspace.getState().setActivePane(b));
+
+    const menu = menuOn(view.container, a);
+    const rows = within(menu)
+      .getAllByRole("menuitem")
+      .map((row) => row.textContent ?? "")
+      .filter((text) => text.startsWith("Move pane to tab"));
+    expect(rows).toEqual(["Move pane to tab: logs"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Move pane to tab: logs" }));
+
+    expect(layout(a, b)).toEqual([
+      { shape: "b", focused: "b", zoomed: null, selected: false },
+      { shape: "(new | a)", focused: "a", zoomed: null, selected: true },
+    ]);
+  });
 });
 
 describe("the quick terminal's pane menu", () => {

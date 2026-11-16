@@ -36,6 +36,7 @@ import {
   splitPane,
   swapPanes,
   type ArrangePreset,
+  type DropEdge,
   type PaneDirection,
   type PaneNode,
   type SplitDirection,
@@ -3254,6 +3255,17 @@ interface WorkspaceActions {
    * Nothing moves at the edge of the tab.
    */
   movePaneToward: (dir: PaneDirection) => void;
+  /**
+   * A pane carried onto another pane of its tab: beside it on `edge`, or into its place on
+   * `centre`. The pane carried takes the keyboard. Nothing moves onto itself.
+   */
+  dropPane: (paneId: string, targetId: string, edge: DropEdge) => void;
+  /**
+   * A pane carried into another tab, split right of that tab's focused pane, and that tab
+   * brought forward. The tab it left goes when it held nothing else; the pane's record does
+   * not, because its shell has only moved.
+   */
+  movePaneToTab: (paneId: string, tabId: string) => void;
   swapFocusedPane: () => void;
   /**
    * Move a pane out of its split and into a tab of its own.
@@ -5866,6 +5878,71 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           : x,
       ),
     }));
+  },
+
+  dropPane: (paneId, targetId, edge) => {
+    const tab = get().tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    if (!tab?.root || paneId === targetId || !listPanes(tab.root).includes(targetId)) return;
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? {
+              ...x,
+              root: movePane(x.root, paneId, targetId, edge),
+              activePaneId: paneId,
+              // The drop is asked for to be seen; a zoom would hide where it landed.
+              zoomedPaneId: null,
+            }
+          : x,
+      ),
+    }));
+  },
+
+  movePaneToTab: (paneId, tabId) => {
+    const s = get();
+    const from = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    const to = s.tabs.find((t) => t.id === tabId);
+    if (!from?.root || !to?.root || from.id === to.id) return;
+    const moved = detachPaneNode(from.root, paneId);
+    if (!moved) return;
+    // Both trees reshape: the split the pane leaves collapses behind it, and the pane it
+    // lands beside becomes one half of a split.
+    markReshape(from.root);
+    markReshape(to.root);
+    const remaining = moved.remaining ? listPanes(moved.remaining) : [];
+    const tabs = s.tabs.flatMap((t): Tab[] => {
+      if (t.id === from.id) {
+        // `closeTab` is not reused: it deletes the records of the panes it held.
+        if (!moved.remaining) return [];
+        return [
+          {
+            ...t,
+            root: moved.remaining,
+            activePaneId: t.activePaneId === paneId ? (remaining[0] ?? null) : t.activePaneId,
+            zoomedPaneId: t.zoomedPaneId === paneId ? null : t.zoomedPaneId,
+          },
+        ];
+      }
+      if (t.id === to.id && t.root) {
+        const beside = t.activePaneId ?? listPanes(t.root)[0]!;
+        return [
+          {
+            ...t,
+            root: splitPane(t.root, beside, "row", paneId),
+            activePaneId: paneId,
+            zoomedPaneId: null,
+          },
+        ];
+      }
+      return [t];
+    });
+    // The pane leaves the broadcast of the tab it left and joins none in the tab it went
+    // to, whose membership was fixed when it was switched on.
+    set({ tabs, activeTabId: to.id, broadcast: survivingBroadcast(s.broadcast, tabs) });
+    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    // As `detachPane` does: a tab nothing has drawn yet mounts only on the Terminal surface.
+    get().setSurface("terminal");
   },
 
   swapFocusedPane: () => {

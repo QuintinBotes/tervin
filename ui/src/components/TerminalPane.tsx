@@ -123,6 +123,7 @@ import {
   paneAppearance,
   paneHoldsApproval,
   runningInPanes,
+  tabDisplayTitle,
   useKeymap,
   useWorkspace,
   zoomHides,
@@ -6291,6 +6292,7 @@ function PaneHead({
       // readouts.
       onSplit={chrome ? () => chrome.split(paneId) : null}
       onClose={chrome && split ? () => chrome.close(paneId) : null}
+      onDragStart={chrome ? (event) => chrome.beginDrag(paneId, event, event.currentTarget) : null}
       // Off by default, each under its own switch. Drawn in the pane with the keyboard, because every
       // readout is about the session in front of you.
       readouts={chrome && active && readoutsOn ? chrome.readouts(paneId) : null}
@@ -7070,6 +7072,16 @@ function ContextMenu({
         // and Paste above. Unbound, the row carries no key cap rather than a stale one.
         chord: keymap.keysFor(id) ?? undefined,
         run: () => void chrome.act(paneId, id),
+      });
+    }
+    // The keyboard and pointer twin of dropping this pane on a tab in the strip (spec 051,
+    // US5 AS4 and US6): one row per other tab, under the name the strip shows it by.
+    const home = s.tabs.find((tab) => tab.root && listPanes(tab.root).includes(paneId));
+    for (const tab of s.tabs) {
+      if (tab.id === home?.id || !tab.root) continue;
+      items.push({
+        label: `Move pane to tab: ${tabDisplayTitle(tab, s.panes)}`,
+        run: () => s.movePaneToTab(paneId, tab.id),
       });
     }
   }
