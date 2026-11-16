@@ -13,7 +13,7 @@
  */
 
 import type * as api from "../../lib/api";
-import type { ThreadView } from "../../lib/store";
+import type { CostPoint, ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { deckGroup, inFlight } from "../../lib/threadstate";
 import { formatDuration, formatElapsed } from "../../lib/time";
@@ -32,6 +32,8 @@ export interface FleetInput {
   roles: api.Role[];
   runs: api.SealedRun[];
   view: GraphView;
+  /** Each Thread's tokens per turn, the store's `costPoints`: an absent key is none reported. */
+  costs: Record<string, CostPoint[]>;
   /** The present, in ms since the epoch: how long a Thread in flight has run is measured to it. */
   now: number;
   /** The playhead, in ms since the epoch, or null while it is on the present. */
@@ -187,7 +189,21 @@ function elapsed(thread: ThreadView, now: number, cut: number | null): string | 
   return formatDuration(Math.max(...stamps) - first);
 }
 
-export function deriveFleet({ threads, tasks, specs, roles, runs, view, now, cut }: FleetInput): Fleet {
+/**
+ * The tokens a Thread's last turn added and how long ago, as of the playhead (spec 010 T040,
+ * R8): a count per turn with its gap named, never a rate, because no interval was measured to
+ * divide by. A turn whose stamp would not parse keeps its count and names no gap.
+ */
+function meter(points: CostPoint[] | undefined, now: number, cut: number | null): string {
+  const last = (points ?? []).filter((point) => cut === null || !(point.at > cut)).at(-1);
+  if (!last) return t("graph.meter.none");
+  const tokens = last.delta.toLocaleString("en-US");
+  return Number.isFinite(last.at)
+    ? t("graph.meter", { tokens, ago: formatElapsed((cut ?? now) - last.at) })
+    : t("graph.meter.undated", { tokens });
+}
+
+export function deriveFleet({ threads, tasks, specs, roles, runs, view, costs, now, cut }: FleetInput): Fleet {
   const taskById = new Map(tasks.map((t) => [t.id, t]));
   const specById = new Map(specs.map((s) => [s.id, s]));
   const roleById = new Map(roles.map((r) => [r.id, r]));
@@ -235,6 +251,7 @@ export function deriveFleet({ threads, tasks, specs, roles, runs, view, now, cut
         }
       : { caption: thread.title }),
     state: nodeState(thread),
+    meter: meter(costs[thread.id], now, cut),
     cluster: clusterOf(thread),
     // The head of its lane in Trace.
     at: firstAt(thread),
@@ -330,6 +347,9 @@ export function inspectorRows(
     thread.events.some((event) => event.payload.type === "handoff.received")
       ? { label: t("graph.inspector.handoffs"), value: t("graph.inspector.handoffs.packet") }
       : { label: t("graph.inspector.handoffs"), value: t("graph.inspector.handoffs.none"), absent: true },
+    node.meter === undefined || node.meter === t("graph.meter.none")
+      ? { label: t("graph.inspector.tokens"), value: t("graph.meter.none"), absent: true }
+      : { label: t("graph.inspector.tokens"), value: node.meter },
     sealed
       ? { label: t("graph.inspector.ledger"), value: sealed.hash }
       : { label: t("graph.inspector.ledger"), value: t("graph.inspector.ledger.pending"), absent: true },

@@ -480,6 +480,19 @@ export function Graph({
                     {STATE_WORD[node.state]}
                   </text>
                 )}
+                {node.meter && (node.selected || node.flag) && (
+                  // The tokens line (spec 010 T040, D:1231): detail, so only under the node
+                  // being read or one Tervin flagged, and a count per turn rather than a rate.
+                  <text
+                    data-slot="graph-node-meter"
+                    className="fill-muted-foreground font-mono text-xs"
+                    x={node.x}
+                    y={node.y + extent(node) + 66}
+                    textAnchor="middle"
+                  >
+                    {node.meter}
+                  </text>
+                )}
               </g>
             ))}
             </g>

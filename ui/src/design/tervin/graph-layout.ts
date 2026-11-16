@@ -83,6 +83,8 @@ export interface GraphNodeInput {
   thread?: string;
   flag?: GraphNodeFlag;
   selected?: boolean;
+  /** Tokens last turn and how long ago, or the sentence for none: drawn while selected or flagged. */
+  meter?: string;
   /** When it happened, in ms: its row down its Thread's column in Trace. */
   at?: number;
 }

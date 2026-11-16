@@ -381,6 +381,25 @@ describe("the graph", () => {
     expect(container.querySelector('[data-slot="graph-cluster-label"]')!.textContent).toBe("T-14");
   });
 
+  it("the_meter_is_drawn_only_under_a_selected_or_flagged_node", () => {
+    // Spec 010 T040 (D:1231): the tokens line is detail, drawn for the node being read.
+    const meter = "3,902 tok last turn, 12s ago";
+    const { container } = graph({
+      nodes: [
+        { id: "a", tag: "CC", caption: "selected", state: "running", meter, selected: true },
+        { id: "b", tag: "CC", caption: "flagged", state: "running", meter, flag: "stalled" },
+        { id: "c", tag: "CC", caption: "neither", state: "running", meter },
+      ],
+      edges: [],
+      clusters: [],
+    });
+    expect(
+      [...container.querySelectorAll('[data-slot="graph-node"]')].map(
+        (el) => el.querySelector('[data-slot="graph-node-meter"]')?.textContent ?? null,
+      ),
+    ).toEqual([meter, meter, null]);
+  });
+
   it("records_the_threshold_the_canvas_path_is_measured_against_in_phase_five", () => {
     // Written down rather than switched on. Nobody has run this at 200 nodes, so a renderer
     // that changed at the number would be a claim about performance nobody has measured;

@@ -7,6 +7,7 @@
  * spec's: nothing is joined unless a record names both ends.
  */
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { formatDuration, formatElapsed } from "../../lib/time";
 import { deriveFleet, inspectorRows, type FleetInput } from "./fleet";
@@ -19,6 +20,7 @@ const NONE: FleetInput = {
   roles: [],
   runs: [],
   view: "threads",
+  costs: {},
   now: Date.parse("2026-01-01T00:00:00Z"),
   cut: null,
 };
@@ -473,5 +475,59 @@ describe("the Threads view (spec 010 T038)", () => {
     expect(fleet.edges).toEqual([]);
     expect(fleet.nodes).toHaveLength(2);
     expect(JSON.stringify(fleet)).not.toMatch(/results|artifacts|task \d+\/\d+/);
+  });
+});
+
+describe("meters (spec 010 T040)", () => {
+  const now = Date.parse("2026-01-01T00:01:00Z");
+  const costs = { thr_one: [{ delta: 120, at: now - 60_000 }, { delta: 3_902, at: now - 12_000 }] };
+
+  it("a_meter_reads_tokens_last_turn_and_how_long_ago", () => {
+    // Tokens per turn with the gap named, never a rate: no interval was measured to divide by.
+    for (const view of ["threads", "trace"] as const) {
+      const fleet = deriveFleet({ ...NONE, view, now, threads: [thread()], costs });
+      expect(fleet.nodes[0]!.meter, view).toBe("3,902 tok last turn, 12s ago");
+    }
+    // Scrubbed to before the newest turn, the last turn is the one before it, timed from the
+    // playhead rather than from now.
+    const scrubbed = deriveFleet({ ...NONE, now, threads: [thread()], costs, cut: now - 30_000 });
+    expect(scrubbed.nodes[0]!.meter).toBe("120 tok last turn, 30s ago");
+  });
+
+  it("a_runtime_that_never_reported_tokens_reads_no_tokens_reported", () => {
+    const fleet = deriveFleet({ ...NONE, now, threads: [thread({ runtimeId: "acp-gemini" })] });
+    expect(fleet.nodes[0]!.meter).toBe("no tokens reported");
+    const rows = inspectorRows(thread(), fleet.nodes[0]!, [], []);
+    expect(rows.find((row) => row.label === "Tokens")).toEqual({
+      label: "Tokens",
+      value: "no tokens reported",
+      absent: true,
+    });
+    const reported = deriveFleet({ ...NONE, now, threads: [thread()], costs }).nodes[0]!;
+    expect(inspectorRows(thread(), reported, [], []).find((row) => row.label === "Tokens")).toEqual({
+      label: "Tokens",
+      value: "3,902 tok last turn, 12s ago",
+    });
+  });
+
+  it("no_slot_in_the_graph_or_its_preview_draws_a_rate", () => {
+    // R8: a `tok/s` is drawn only with its interval named, and the graph names none. Read as
+    // text, so a rate added to any of these files fails here whichever slot it went into.
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+    for (const path of [
+      "./fleet.ts",
+      "./useFleet.ts",
+      "./AgentGraph.tsx",
+      "./GraphSurface.tsx",
+      "../terminal/Dock.tsx",
+      "../../design/tervin/Graph.tsx",
+    ]) {
+      expect(read(path), path).not.toContain("tok/s");
+    }
+    const graphStrings = read("../../lib/strings.ts")
+      .split("\n")
+      .filter((line) => line.trim().startsWith('"graph.'));
+    expect(graphStrings.length).toBeGreaterThan(0);
+    expect(graphStrings.join("\n")).not.toContain("tok/s");
   });
 });

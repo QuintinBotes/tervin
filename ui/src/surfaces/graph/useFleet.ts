@@ -93,6 +93,7 @@ function kindOf(type: string): TimelineEventKind | null {
  */
 export function useFleet(fixedView?: FleetView) {
   const threads = useWorkspace((s) => s.threads);
+  const costs = useWorkspace((s) => s.costPoints);
   // Trace is where the view opens (spec 010 T018): the order things happened is the first
   // question a person brings to a picture of agents. The store's since T023, with the node
   // chosen on it, because Open's toast brings the reader back to both from another surface.
@@ -262,7 +263,7 @@ export function useFleet(fixedView?: FleetView) {
     const handle = setInterval(() => setNow(Date.now()), TICK_MS);
     return () => clearInterval(handle);
   }, [activity]);
-  const derived = deriveFleet({ threads: rows, ...work, view, now, cut });
+  const derived = deriveFleet({ threads: rows, ...work, view, costs, now, cut });
 
   /**
    * The node the inspector is open on (spec 010 T022). A click opens it in place, where it used
