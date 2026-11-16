@@ -3619,6 +3619,37 @@ pub async fn agents_add_acp(
     binary: String,
     args: Vec<String>,
 ) -> Result<agent_runtime::Discovery> {
+    let (spec, profile) = added_acp_agent(&display_name, &binary, args)?;
+    let runtime_id = profile.runtime_id.clone();
+
+    {
+        let arbiter = state.arbiter();
+        state.agents.write().add_acp_agent(spec, arbiter);
+    }
+
+    let mut config = state.profiles.read().clone();
+    config.profiles.retain(|p| p.id != profile.id);
+    config.profiles.push(profile);
+    config
+        .save()
+        .map_err(|e| CommandError::new("save_profiles", e))?;
+    *state.profiles.write() = config;
+
+    let discovery = state
+        .agents
+        .read()
+        .get(&runtime_id)
+        .ok_or_else(|| CommandError::new("no_adapter", "The agent was not registered."))?;
+    Ok(discovery.discover().await)
+}
+
+/// The adapter spec and the profile [`agents_add_acp`] registers, built apart from the
+/// command so a test can launch exactly what Add builds.
+fn added_acp_agent(
+    display_name: &str,
+    binary: &str,
+    args: Vec<String>,
+) -> Result<(agent_runtime::AcpAgentSpec, AgentProfile)> {
     let display_name = display_name.trim().to_string();
     let binary = binary.trim().to_string();
     if display_name.is_empty() || binary.is_empty() {
@@ -3637,23 +3668,19 @@ pub async fn agents_add_acp(
         runtime_id: runtime_id.clone(),
         display_name: display_name.clone(),
         binary: binary.clone(),
-        args: args.clone(),
+        // None here: the profile below holds them all, every launch copies the profile's
+        // (`thread_start`, the Task launch), and the adapter appends the spec's after
+        // those, so arguments on both were passed twice.
+        args: Vec::new(),
         note: "A user-configured agent speaking the Agent Client Protocol. Tervin Rules \
                gate every action it asks about."
             .to_string(),
         install_hint: String::new(),
     };
-
-    {
-        let arbiter = state.arbiter();
-        state.agents.write().add_acp_agent(spec, arbiter);
-    }
-
-    let mut config = state.profiles.read().clone();
     let profile = AgentProfile {
         id: runtime_id.clone(),
         name: display_name,
-        runtime_id: runtime_id.clone(),
+        runtime_id,
         binary,
         // An ACP agent is a process, so there is no endpoint to name.
         endpoint: None,
@@ -3667,19 +3694,7 @@ pub async fn agents_add_acp(
         badge: None,
         sensitive: false,
     };
-    config.profiles.retain(|p| p.id != profile.id);
-    config.profiles.push(profile);
-    config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    *state.profiles.write() = config;
-
-    let discovery = state
-        .agents
-        .read()
-        .get(&runtime_id)
-        .ok_or_else(|| CommandError::new("no_adapter", "The agent was not registered."))?;
-    Ok(discovery.discover().await)
+    Ok((spec, profile))
 }
 
 /// Register a user-configured model endpoint, and write down both records it needs.
@@ -12025,6 +12040,84 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "").unwrap();
         path.to_path_buf()
+    }
+
+    #[tokio::test]
+    async fn an_added_acp_agent_launches_with_its_arguments_once() {
+        // Registry review round 1, finding 7: Add put the command's arguments on both
+        // the adapter's spec and the profile, a launch copies the profile's and the
+        // adapter appends the spec's, so an agent added and launched in one app session
+        // ran with every argument twice. The spec and profile come from Add's own
+        // construction, and the launch copies the profile as `thread_start` does; the
+        // argv is the one a real ACP agent over pipes records for itself.
+        use agent_runtime::{AgentRuntime, LaunchConfig, RuntimeRegistry};
+        use std::time::Duration;
+
+        let python = "/usr/bin/python3";
+        if !Path::new(python).is_file() {
+            eprintln!("skipped: the ACP argv fixture needs /usr/bin/python3");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("argv_agent.py");
+        std::fs::write(
+            &script,
+            r#"
+import json, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request.get('method')
+    if method == 'initialize':
+        result = {'protocolVersion': 1, 'agentCapabilities': {}, 'authMethods': []}
+    elif method == 'session/new':
+        with open('argv.json', 'w') as record:
+            json.dump(sys.argv[1:], record)
+        result = {'sessionId': 'argv-fixture'}
+    else:
+        continue
+    print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}), flush=True)
+"#,
+        )
+        .unwrap();
+
+        let (spec, profile) = added_acp_agent(
+            "Argv fixture",
+            python,
+            vec![
+                script.display().to_string(),
+                "--acp".into(),
+                "--model=x".into(),
+            ],
+        )
+        .unwrap();
+        let mut registry = RuntimeRegistry::new(None);
+        registry.add_acp_agent(spec, None);
+        let runtime = registry
+            .get(&profile.runtime_id)
+            .expect("Add registered no adapter for its profile");
+
+        let mut config = LaunchConfig::new(
+            tervin_core::ThreadId::new(),
+            dir.path().display().to_string(),
+        );
+        // As `thread_start` copies a profile onto a launch.
+        config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
+        config.extra_args = profile.args.clone();
+        // The thirty seconds the adapter's other real Python fixtures allow for
+        // interpreter startup on a loaded machine, not a product launch timeout.
+        let launched = tokio::time::timeout(Duration::from_secs(30), runtime.launch(config))
+            .await
+            .unwrap()
+            .unwrap();
+        launched.session.shutdown().await.unwrap();
+
+        let argv: Vec<String> =
+            serde_json::from_slice(&std::fs::read(dir.path().join("argv.json")).unwrap()).unwrap();
+        assert_eq!(
+            argv,
+            vec!["--acp".to_string(), "--model=x".to_string()],
+            "the agent was not started with each of its arguments once"
+        );
     }
 
     #[test]

@@ -54,6 +54,9 @@ its own `tasks.md`:
   ledger rows called it unanswered. Now the permission request, the hosted write and the hosted
   command each record no decision and note that nobody answered and what Tervin sent or did not do;
   the agent is refused exactly as before. Fake agent over a real pipe.
+- [x] 033 T066: an ACP agent added in Settings and launched in the same app session ran with its
+  arguments twice, because Add put them on both the adapter's spec and the profile. The spec now
+  carries none; a real ACP agent over pipes records being started with each argument once.
 - [ ] 033's remaining tasks, in `specs/033-protocol-currency/tasks.md`. On 2026-11-16, after two design
   rounds on each of its three reviewed surfaces, the coordinating session deferred ACP 2 (US2) and the version-2
   switch with its protocol record (US3) out of 033: ACP 2 is a draft and no agent Tervin can run speaks it (Muse Code
