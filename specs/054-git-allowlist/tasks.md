@@ -83,9 +83,12 @@ protects.
     T008, T013). D36 a builtin that sets shell state asks on every line, extending D12, with one
     form of `set` kept Low for its control-flow options; revision 6's shell checks took `-x` and
     `-o xtrace` out of that form, and its reading adds `readonly`, `float`, `autoload`,
-    `functions`, `hash`, `enable`, `disable`, `zmodload` and zsh's `commands`, which waits on the
-    coordinating session and is built meanwhile, since each only makes a line ask (spec.md FR-035;
+    `functions`, `hash`, `enable`, `disable`, `zmodload` and zsh's `commands` (spec.md FR-035;
     T029, T030).
+  - **Confirmed 2026-11-16 by the coordinating session after revision 6**, not put to the owner:
+    revision 6's additions to D36, because each only makes a line ask (T029, T030); and round 3's
+    (c), the narrowing of git's own options (FR-004) and of FR-011, and `help` asking, which round 4
+    found sound (T007's `git_s_own_options_are_read_exactly`).
   - **Confirmed 2026-11-16 by the coordinating session, after round 2** (not by the owner
     directly): D19's three readings. Configuration and what it runs are the owner's, as hooks are,
     which makes outcomes 1 to 3 conditional on configuration (FR-027's wording says so, T017);
@@ -689,8 +692,8 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
 - [ ] T030 [REVIEW] `git::sets_shell_state`, `set_keeps_only_control_flow` and `STATE_BUILTINS`, each
   entry with its one-line reason, and the check in `expand` on every line beside D12's (spec.md
   FR-035, D36; plan.md Design 2). After T012, whose `SHELL_WORDS` and check site it shares. T029
-  passes. The entries from revision 6's reading of D36 are built with the rest and come off in one
-  commit, with their T029 rows, if the coordinating session declines them.
+  passes. The entries from revision 6's reading of D36, confirmed after revision 6, are built with
+  the rest.
 - [ ] T013 [REVIEW] `crates/rules-engine/src/git.rs`: the tables (FR-004, FR-019, FR-020) with a
   one-line reason on every entry, and `read` (plan.md, Design 3). T007, T008 and T009's table test
   pass on the module alone.

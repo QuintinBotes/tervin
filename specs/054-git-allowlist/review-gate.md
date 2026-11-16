@@ -398,7 +398,7 @@ After round 3:
   spirit: git's own options (FR-004) keep only `-C`, `-c`, `--no-pager`, `-P`,
   `--no-optional-locks` and `--version`, so FR-011 loses `GIT_DIR` and `GIT_WORK_TREE`; and `help`
   and `--help` ask, because they start the manual viewer. Since answered: (b) confirmed as D34
-  after round 4, (a) confirmed after revision 5; (c) is in "Unsettled" below.
+  after round 4, (a) confirmed after revision 5, (c) confirmed after revision 6.
 
 After round 4 (by the coordinating session, which holds the architecture and security decisions,
 `CLAUDE.md`; none put to the owner):
@@ -422,8 +422,8 @@ After round 4 (by the coordinating session, which holds the architecture and sec
   function, an option, a variable attribute) is not Low and so asks, so such state is either the
   person's own or was approved by them.
 
-**Put back to the coordinating session by revision 5**, each answered after it (below) except round
-3's (c), which is in "Unsettled":
+**Put back to the coordinating session by revision 5**, each answered after it (below), and round
+3's (c) after revision 6:
 
 - (d) *How far D34's reason reaches.* It is exact for a line that runs git. On a line that runs no
   git, which 054 leaves to the general classifier except for D12's variables, an alias definition
@@ -448,7 +448,7 @@ After round 4 (by the coordinating session, which holds the architecture and sec
   the families `color.*` (but `color.ui`) and `advice.*`. **Confirmed after revision 5.**
 - Still unanswered from round 3: (a) FR-009's reach, on which D34's reason rests (**confirmed after
   revision 5**), and (c) the narrowings of FR-004 and FR-011 and `help` asking, which round 4 found
-  sound.
+  sound (**confirmed after revision 6**).
 
 After revision 5 (by the coordinating session, which holds the architecture and security decisions,
 `CLAUDE.md`; none put to the owner):
@@ -494,23 +494,28 @@ After revision 5 (by the coordinating session, which holds the architecture and 
   How the "attribute flag" is read: `integer` asks in every form, its name being its attribute,
   and the other four ask with any option, `-p` included, rather than with a table of flags.
 
+After revision 6 (by the coordinating session, which holds the architecture and security decisions,
+`CLAUDE.md`; none put to the owner):
+
+- **Revision 6's additions to D36 confirmed**: `hash -p`, `hash name=path`, an assignment to zsh's
+  `commands[…]`, `functions -c`, `autoload`, `zmodload`, `enable -f`, `float`, `readonly -i`, and
+  `integer` in every form. Reason: each only makes a line ask. FR-035's second list writes each by
+  its program with any option or argument, as D36's own entries are written, rather than by the
+  forms named here, so `disable`, and `hash`, `enable`, `functions` and `readonly` in their other
+  forms, ask with them; that is the reading the confirmation was given on, and T030 builds it.
+- **Round 3's (c) confirmed in so many words**: git's own options kept to `-C`, `-c`,
+  `--no-pager`, `-P`, `--no-optional-locks` and `--version` (FR-004), so FR-011 loses `GIT_DIR` and
+  `GIT_WORK_TREE`, and `help` and `--help` ask (FR-019). Reason: round 4 found them conservative and
+  sound, and their consequences (`git --no-replace-objects log` and `git help log` ask) are
+  recorded in "Round 4's notes on the readings" above.
+
 **Unsettled after revision 6, and who owns each.** None is a round 4 finding left open, and each
 either only makes a line ask, decides no row, or rests on the state before the line that D34
 excepts, so none is a P1 or P2 under round 5's rule.
 
-- *Revision 6's reading of D36* (the coordinating session): FR-035's second list, `readonly` given
-  an option, `float`, `autoload` and `functions`, `hash`, `enable`, `disable` and `zmodload` given
-  an argument, and an assignment to zsh's `commands`. Each sets a function or an attribute, or
-  changes which program a word runs or which words are builtins, each is Low today (R20, R21), and
-  `functions -c f git` or `hash -p /tmp/x git` left Low would let an unapproved line make a later
-  `git` run another program, so without them D34's reason is not full for functions. Built
-  meanwhile (T030); declining them takes them off in one commit.
 - *`set -euo pipefail`* (the coordinating session): it asks under D36's words, since `o` is not a
   cluster letter, though all three shells read it as `-e -u -o pipefail` (R21). Reading a cluster
   that ends in `o` followed by one of the listed names in would keep the common script form Low.
-- *Round 3's (c)* (the coordinating session): git's own options kept to `-C`, `-c`, `--no-pager`,
-  `-P`, `--no-optional-locks` and `--version`, `GIT_DIR` and `GIT_WORK_TREE` off FR-011, and `help`
-  and `--help` asking. Round 4 found them conservative and sound; not answered in so many words.
 - *Variables a shell or a program git starts runs as code* (the coordinating session, with #166):
   `PS4` where the person turned xtrace on, `PROMPT_COMMAND` in an interactive bash, `BASH_ENV` for a
   `#!/bin/bash` hook (observed, R21), beside `PAGER`, `EDITOR` and `VISUAL`, which spec.md already

@@ -221,8 +221,8 @@ entry with a one-line reason as the git tables have, because it is the part of t
 builtins that sets state; `every_state_builtin_is_a_builtin_of_zsh_or_bash` holds it against
 `SHELL_WORDS` so a misspelt entry fails. On a line that runs git, `line_beside_git` refuses these
 already; the check runs there too, so the builtin's own segment carries its reason. Its entries
-from revision 6's reading of D36 are built with the rest, since each only makes a line ask, and
-come off in one commit if the coordinating session declines them.
+from revision 6's reading of D36, which the coordinating session confirmed after revision 6, are
+built with the rest.
 
 ### 3. The reader (`git.rs`)
 
@@ -583,8 +583,7 @@ that assert a git line's level are found and listed by T004 before anything chan
 - **D34's reason on a line with no git.** D36 (FR-035) makes the option and attribute builtins ask
   on every line, so the reason reaches both kinds of line (Design 2). What stays outside it is a
   variable's value (`n`, `PS4`, `BASH_ENV`), which the reason never named. Revision 6's additions to
-  D36's list wait on the coordinating session; the plan builds them, since each only makes a line
-  ask.
+  D36's list were confirmed after revision 6, each only making a line ask.
 - **FR-035 asks on lines that run no git.** It is the one change in 054, beside D12, to how such a
   line is rated, and `set -euo pipefail; npm test` is among what newly asks. T016's reviewed list
   shows every corpus line it moves, and the fatigue table names the common ones.
