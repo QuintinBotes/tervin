@@ -266,7 +266,9 @@ ended, because none was observed. `no_pane_looks_live_after_its_supervisor_goes`
 **Agent-hosted commands.** Under ACP, `terminal/create` runs commands on the agent's behalf,
 spawned directly rather than through a shell, since `sh -c` would reintroduce the word splitting
 and globbing the classifier just reasoned about. Every one goes through Tervin Rules first, and a
-session ending kills anything it started.
+session ending kills anything it started. A session launched in a container is offered no
+terminal, and one it asks for anyway is refused with the reason: Tervin would start it on the
+host, outside the container and its mounts.
 
 **No listening network port in any build you can download.** The gate uses a Unix socket
 specifically to avoid opening one. There is exactly one way to get a Tervin that listens and you

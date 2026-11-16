@@ -213,6 +213,7 @@ designs and wait on the owner.
   - [BLOCKED 2026-11-16: needs an image carrying a Linux `claude` and the owner's `TERVIN_LIVE_CLAUDE=1` run; the owner builds the image and runs it.]
 - [ ] T028 [US2] Muse in a container (the `TERVIN_LIVE_MUSE=1` turn, the `sandboxUnavailableReason` appended to the Settings row). Waits on spec 003: no Muse adapter exists in `crates/agent-runtime/src/`. Do nothing until it does; then one live test in `isolation_gate.rs` that records what Muse's own sandbox said under `--cap-drop ALL`.
   - [BLOCKED 2026-11-16: no Muse adapter exists; spec 003 unblocks it.]
+- [ ] T052 [BLOCKED: owner] [US2] ACP terminals inside the container (wave 1 code review round 1, finding 2). A container session's ACP agent is offered no `terminal` capability and every `terminal/create` it sends is refused with the reason, because Tervin starts a terminal on the host, outside the container and its mounts (`acp/mod.rs`, `CONTAINED_TERMINAL`; test `a_containerised_agent_is_offered_no_terminal_and_one_it_asks_for_never_runs_on_the_host`). Running those terminals inside the container (`docker exec` into the launch's container, or a second container under the same Plan) is a new design: it needs its own plan, a review, and an answer to how Tervin Rules, the timeline's Blocks and the Stop path cover a process Tervin does not spawn itself. Until then an ACP agent in a container runs commands with its own tools, which Tervin sees only where the agent asks permission. The owner decides whether it is built.
 
 ---
 

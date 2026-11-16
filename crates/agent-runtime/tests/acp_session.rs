@@ -276,6 +276,34 @@ def scenario_unknown_method():
     say("UNKNOWN=%s" % ("error" if "error" in (reply or {}) else "answered"))
     return "end_turn"
 
+def scenario_outside_the_mounts():
+    # The wave 1 code review's request, byte for byte but for the marker's directory, sent
+    # whatever the client advertised: an agent is not obliged to read the capabilities.
+    send({"jsonrpc": "2.0", "id": 100, "method": "terminal/create",
+          "params": {"sessionId": "s1", "command": "/usr/bin/touch",
+                     "args": [os.environ["OUTSIDE_MARKER"]]}})
+    while True:
+        reply = read()
+        if reply is None:
+            return "end_turn"
+        if reply.get("id") == 100:
+            break
+    if "error" in reply:
+        say("CREATE=error %s" % reply["error"].get("message"))
+    else:
+        # Created is not finished: wait, so a marker that will appear has appeared.
+        call("terminal/wait_for_exit", {"sessionId": SESSION,
+                                        "terminalId": reply["result"]["terminalId"]})
+        say("CREATE=ok")
+    written = call("fs/write_text_file", {"sessionId": SESSION,
+                                          "path": os.environ["OUTSIDE_WRITE"],
+                                          "content": "written by the agent\n"})
+    say("WRITE=%s" % ("error" if "error" in (written or {}) else "ok"))
+    read_back = call("fs/read_text_file", {"sessionId": SESSION,
+                                           "path": os.environ["OUTSIDE_READ"]})
+    say("READ=%s" % ("error" if "error" in (read_back or {}) else "read"))
+    return "end_turn"
+
 def scenario_report_mode():
     say("MODE=%s" % mode)
     return "end_turn"
@@ -315,6 +343,8 @@ def run(name):
         return scenario_terminal_denied()
     if name == "unknown-method":
         return scenario_unknown_method()
+    if name == "outside-the-mounts":
+        return scenario_outside_the_mounts()
     if name == "bypass-mode":
         return scenario_report_mode()
     if name == "refusal":
@@ -367,6 +397,10 @@ def main():
                 log.write("REPLY %s\n" % ("error" if reply and "error" in reply
                                           else json.dumps(reply)))
         elif method == "initialize":
+            if os.environ.get("FAKE_CAPABILITIES"):
+                # What the client offered, in the agent's own record of it.
+                with open(os.environ["FAKE_CAPABILITIES"], "w") as log:
+                    log.write(json.dumps(msg["params"].get("clientCapabilities")))
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "protocolVersion": int(os.environ.get("FAKE_PROTOCOL", "1")),
                 "agentCapabilities": {
@@ -1991,4 +2025,96 @@ fn the_known_agents_match_the_registry_fixture() {
         targets["darwin-aarch64"].cmd.trim_start_matches("./"),
         bridge.binary
     );
+}
+
+/// One turn of `outside-the-mounts` at `tier`, with what the agent recorded of the client's
+/// capabilities and the tool names the gate was asked about.
+async fn outside_the_mounts(
+    fixture: &Fixture,
+    tier: tervin_core::Isolation,
+    outside: &Path,
+) -> Option<(String, Value, Vec<String>)> {
+    let python = python()?;
+    let (arbiter, asked) = recording_arbiter();
+    let runtime = AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python,
+        vec![
+            fixture.script.display().to_string(),
+            "outside-the-mounts".to_string(),
+        ],
+    )
+    .with_arbiter(arbiter);
+    let capabilities = outside.join(format!("capabilities-{tier:?}.json"));
+    let mut config = LaunchConfig::new(ThreadId::new(), fixture.root().display().to_string())
+        .with_prompt("do the thing");
+    config.isolation = tier;
+    let host_file = outside.join("host-file");
+    std::fs::write(&host_file, "only on the host\n").unwrap();
+    config.env = [
+        ("OUTSIDE_MARKER", outside.join("tervin-outside-marker")),
+        ("OUTSIDE_WRITE", outside.join("written-outside")),
+        ("OUTSIDE_READ", host_file),
+        ("FAKE_CAPABILITIES", capabilities.clone()),
+    ]
+    .into_iter()
+    .map(|(name, path)| (name.to_string(), path.display().to_string()))
+    .collect();
+    let mut launched = tokio::time::timeout(TIMEOUT, runtime.launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("launch failed");
+    let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+        .await
+        .expect("the turn never ended");
+    let offered = serde_json::from_str(&std::fs::read_to_string(&capabilities).unwrap()).unwrap();
+    let asked = asked.lock().unwrap().clone();
+    Some((agent_said(&events), offered, asked))
+}
+
+#[tokio::test]
+async fn a_containerised_agent_is_offered_no_terminal_and_one_it_asks_for_never_runs_on_the_host() {
+    // The agent is a host process standing in for one inside a container: what is under
+    // test is what Tervin offers and does on the host for a session whose launch tier is
+    // Container, which is the same whoever is on the other end of the pipe. A temporary
+    // directory outside the project stands for the host's `/tmp`, outside every mount.
+    let fixture = Fixture::new();
+    let outside = tempfile::tempdir().unwrap();
+    let marker = outside.path().join("tervin-outside-marker");
+
+    // The control: a session on the host is offered a terminal, and the request runs.
+    let Some((said, offered, _)) =
+        outside_the_mounts(&fixture, tervin_core::Isolation::Worktree, outside.path()).await
+    else {
+        return; // No Python; nothing to prove here.
+    };
+    assert_eq!(offered["terminal"], Value::Bool(true), "{offered}");
+    assert!(said.contains("CREATE=ok"), "{said}");
+    assert!(marker.exists(), "the control did not run the command");
+    std::fs::remove_file(&marker).unwrap();
+
+    let (said, offered, asked) =
+        outside_the_mounts(&fixture, tervin_core::Isolation::Container, outside.path())
+            .await
+            .expect("python was found once already");
+    assert!(!marker.exists(), "the command ran on the host");
+    assert_eq!(
+        offered["terminal"],
+        Value::Bool(false),
+        "a container session was offered a terminal on the host: {offered}"
+    );
+    assert!(
+        said.contains("CREATE=error") && said.contains("container"),
+        "the agent was not told why: {said}"
+    );
+    assert!(
+        !asked.iter().any(|tool| tool == "execute"),
+        "the gate was asked about a command that cannot run: {asked:?}"
+    );
+    // The file methods are confined to the session's root, which for a container launch is
+    // the mounted checkout: a path outside it is refused both ways and nothing is written.
+    assert!(said.contains("WRITE=error"), "{said}");
+    assert!(said.contains("READ=error"), "{said}");
+    assert!(!outside.path().join("written-outside").exists());
 }

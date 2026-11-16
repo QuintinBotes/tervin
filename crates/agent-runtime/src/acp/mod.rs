@@ -31,6 +31,14 @@
 //! - `terminal/*`, which means the agent asks *Tervin* to run commands. Every one
 //!   goes through Tervin Rules first, so the gate covers execution too, and the
 //!   command and its output land in the timeline.
+//!
+//! A container session (spec 008: its launch's tier is not Worktree) is offered no
+//! terminal, and a `terminal/create` it sends anyway is refused with the reason: Tervin
+//! starts a terminal on the host, outside the container and its mounts, so hosting one
+//! would undo the containment the person chose. Running them inside the container is a
+//! design of its own, listed in `specs/008-isolation/tasks.md`. The file methods need no
+//! such rule: they are confined to the session's root, which for a container launch is
+//! the mounted checkout.
 
 pub mod normalize;
 pub mod protocol;
@@ -107,6 +115,12 @@ const STDERR_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// cannot use a megabyte of source in one block and the refusal is more useful
 /// than a truncation it was not told about.
 const MAX_READ_BYTES: u64 = 4 * 1024 * 1024;
+
+/// What a container session is told when it asks for a terminal anyway.
+const CONTAINED_TERMINAL: &str = "This session runs in a container. A terminal Tervin \
+     starts runs on the host, outside the container and its mounts, so none is offered to a \
+     container session and no command was started. Run it with your own tools inside the \
+     container.";
 
 /// JSON-RPC error codes Tervin returns.
 const ERR_INVALID_PARAMS: i64 = -32602;
@@ -377,6 +391,7 @@ impl AcpRuntime {
             next_terminal: AtomicU64::new(1),
             events: events_tx,
             project_root,
+            contained: config.isolation != tervin_core::Isolation::Worktree,
             cwd: config.cwd.clone(),
             thread_id: config.thread_id.clone(),
             runtime_id: self.spec.runtime_id.clone(),
@@ -473,7 +488,10 @@ impl AcpRuntime {
                     agent_method::INITIALIZE,
                     json!({
                         "protocolVersion": PROTOCOL_VERSION,
-                        "clientCapabilities": ClientCapabilities::default(),
+                        "clientCapabilities": ClientCapabilities {
+                            terminal: !shared.contained,
+                            ..ClientCapabilities::default()
+                        },
                     }),
                 )
                 .await?;
@@ -876,6 +894,8 @@ struct Shared {
     events: mpsc::UnboundedSender<TervinEvent>,
     /// Resolved boundary for every filesystem request.
     project_root: PathBuf,
+    /// The agent runs in a container, so a terminal Tervin started would run outside it.
+    contained: bool,
     cwd: String,
     thread_id: ThreadId,
     runtime_id: String,
@@ -2087,6 +2107,12 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
 // ------------------------------------------------------------------ terminals
 
 async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
+    // Before the gate: no answer to it could make a host process contained.
+    if conn.shared.contained {
+        conn.respond_error(id, ERR_REFUSED, CONTAINED_TERMINAL)
+            .await;
+        return;
+    }
     let Some(command) = params.get("command").and_then(Value::as_str) else {
         conn.respond_error(id, ERR_INVALID_PARAMS, "`command` is required.")
             .await;

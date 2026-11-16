@@ -869,7 +869,9 @@ the gate cover them:
   `id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and
   others. If one is genuinely needed, attach it explicitly: the decision stays yours.
 - `terminal/*` commands go through Tervin Rules first, are spawned directly rather than
-  through a shell, and are killed when the session ends.
+  through a shell, and are killed when the session ends. A session launched in a container
+  is offered none, and a `terminal/create` it sends is refused with the reason: the command
+  would run on the host, outside the container and its mounts.
 
 That argument holds for ACP version 1 only, so version 1 is the only one Tervin will read. An
 agent that answers `initialize` with any other version, or with none, is disconnected before a
