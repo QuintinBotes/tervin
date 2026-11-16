@@ -64,6 +64,96 @@ it("a_missing_model_says_why_launch_is_disabled_without_a_hover",async()=>{
   expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("Choose a model before launching.");
 });
 
+const levels = (...values: string[]): api.LaunchChoice[] =>
+  values.map((value) => ({ value, label: value === "" ? "Model default" : value[0]!.toUpperCase() + value.slice(1) }));
+// Codex's shape: each model carries its own levels, and the runtime-wide list is empty.
+const perModel = (over: Partial<api.LaunchPreview> = {}) => preview({
+  profiles: [{ ...preview().profiles[0]!, models: [
+    { value: "model-a", label: "Model A", efforts: levels("", "low", "high") },
+    { value: "model-b", label: "Model B", efforts: levels("", "low", "high", "max") },
+  ] }],
+  ...over,
+});
+const optionNames = () => screen.getAllByRole("option").map((option) => option.textContent ?? "");
+const choose = (label: string, choice: string) => {
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  fireEvent.click(screen.getByRole("option", { name: choice }));
+};
+
+it("an_effort_picker_offers_only_the_chosen_models_levels_and_none_for_a_model_without_them", async () => {
+  vi.spyOn(api, "launchPreview").mockResolvedValue(perModel()); mount(); await flush();
+  fireEvent.click(screen.getByRole("button", { name: "Effort" }));
+  expect(optionNames().some((name) => name.includes("Max"))).toBe(false);
+  expect(optionNames().some((name) => name.includes("High"))).toBe(true);
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  choose("Model", "Model B"); await flush();
+  fireEvent.click(screen.getByRole("button", { name: "Effort" }));
+  expect(optionNames().some((name) => name.includes("Max"))).toBe(true);
+  cleanup();
+  // No model and no runtime offers a level: no control at all, not a disabled one.
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview()); mount(); await flush();
+  expect(screen.queryByRole("button", { name: "Effort" })).toBeNull();
+  expect(screen.getByRole("dialog").textContent).not.toContain("Effort");
+});
+
+it("a_model_change_clears_an_effort_the_new_model_does_not_offer", async () => {
+  const read = vi.spyOn(api, "launchPreview").mockResolvedValue(perModel()); mount(); await flush();
+  choose("Model", "Model B"); await flush();
+  choose("Effort", "Max"); await flush();
+  expect(read.mock.lastCall?.[0]).toMatchObject({ model: "model-b", effort: "max" });
+  choose("Model", "Model A"); await flush();
+  expect(read.mock.lastCall?.[0]).toMatchObject({ model: "model-a" });
+  expect(read.mock.lastCall?.[0].effort).toBeUndefined();
+});
+
+it("a_profile_switch_clears_the_effort_with_the_model", async () => {
+  const other = { ...perModel().profiles[0]!, id: "other", name: "Other" };
+  const read = vi.spyOn(api, "launchPreview").mockResolvedValue(perModel({ profiles: [...perModel().profiles, other] }));
+  mount(); await flush();
+  choose("Effort", "High"); await flush();
+  expect(read.mock.lastCall?.[0]).toMatchObject({ effort: "high" });
+  choose("Agent profile", "Other"); await flush();
+  expect(read.mock.lastCall?.[0]).toMatchObject({ profileId: "other" });
+  expect(read.mock.lastCall?.[0].effort).toBeUndefined();
+  expect(read.mock.lastCall?.[0].model).toBeUndefined();
+});
+
+it("a_model_without_its_own_efforts_offers_the_runtimes_list", async () => {
+  // Claude's shape: no per-model levels, six rows for the runtime.
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview({
+    profiles: [{ ...preview().profiles[0]!, efforts: levels("", "low", "medium", "high", "xhigh", "max") }],
+  }));
+  mount(); await flush();
+  fireEvent.click(screen.getByRole("button", { name: "Effort" }));
+  expect(screen.getAllByRole("option")).toHaveLength(6);
+});
+
+it("where_efforts_hang_on_models_and_none_is_chosen_the_row_says_so", async () => {
+  vi.spyOn(api, "launchPreview").mockResolvedValue(perModel({ model: null }));
+  mount(); await flush();
+  expect(screen.queryByRole("button", { name: "Effort" })).toBeNull();
+  expect(screen.getByRole("dialog").textContent).toContain(
+    "This runtime publishes reasoning levels per model. Choose a model to see the ones it accepts.",
+  );
+});
+
+it("the_hosts_effort_refusal_is_the_reason_launch_is_disabled", async () => {
+  vi.spyOn(api, "launchPreview").mockResolvedValue(perModel({ launch_unmet: "Choose an effort offered by this model." }));
+  mount(); await flush();
+  const button = screen.getByRole("button", { name: "Launch agent" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("Choose an effort offered by this model.");
+});
+
+it("the_chosen_effort_travels_in_the_draft_that_is_launched", async () => {
+  vi.spyOn(api, "launchPreview").mockResolvedValue(perModel());
+  const launch = vi.spyOn(api, "taskLaunch").mockReturnValue(new Promise(() => {}));
+  mount(); await flush();
+  choose("Effort", "High"); await flush();
+  fireEvent.click(screen.getByRole("button", { name: "Launch agent" }));
+  expect(launch).toHaveBeenCalledExactlyOnceWith({ taskId: "task-a", effort: "high", previewId: "preview-1" });
+});
+
 it("each_selector_retires_the_approved_preview_until_its_own_answer_arrives", async()=>{
   const read=vi.spyOn(api,"launchPreview").mockResolvedValue(preview({
     profiles: [...preview().profiles, {...preview().profiles[0]!, id:"other", name:"Other"}],

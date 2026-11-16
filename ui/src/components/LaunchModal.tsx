@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { Button } from "../design/glow/Button";
 import { Field } from "../design/glow/Field";
 import { Modal } from "../design/glow/Modal";
@@ -41,6 +42,16 @@ interface LaunchModalProps {
 const row = (id: string, label: string): SelectRow => ({
   id, label, initial: label.slice(0, 1), colour: "var(--tervin-muted)",
 });
+
+/**
+ * The efforts a launch may name: the chosen model's own levels when it has any, otherwise the
+ * runtime's. The rule `ThreadPanel`'s `effortsFor` draws and the host's `choice_refusal`
+ * enforces, so the modal never offers a level the preview would refuse.
+ */
+const effortsFor = (profile: api.LaunchProfile | undefined, model: string | null) => {
+  const own = profile?.models.find((entry) => entry.value === model)?.efforts ?? [];
+  return own.length > 0 ? own : (profile?.efforts ?? []);
+};
 
 export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFailure }: LaunchModalProps) {
   const project = useWorkspace((s) => s.environment?.project_root ?? null);
@@ -129,6 +140,11 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     }
   };
   const profile = preview?.profiles.find((entry) => entry.id === (draft.profileId ?? preview.profile_id));
+  const model = draft.model ?? preview?.model ?? null;
+  const efforts = effortsFor(profile, model);
+  // Which list applies cannot be known before a model is named, and only then is there a
+  // sentence to say; a runtime with no levels anywhere draws no row at all.
+  const perModelEfforts = (profile?.models ?? []).some((entry) => (entry.efforts?.length ?? 0) > 0);
   const unmet = launching ? "The launch attempt is still returning." :
     problem ?? (!current ? "Waiting for the launch preview." : preview?.launch_unmet ?? null);
 
@@ -163,7 +179,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
                   (entry.located?.kind === "not_installed" || entry.located?.kind === "unproven") && entry.note !== null
                     ? { unavailable: entry.note } : {}),
               })) }]}
-              onChange={(profileId) => change({ profileId, model: undefined })} />
+              onChange={(profileId) => change({ profileId, model: undefined, effort: undefined })} />
           </label>
           <label className="launch-choice">Model
             {(profile?.models ?? []).length === 0 ? (
@@ -174,9 +190,21 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
             ) : (
 <Select label="Model" placeholder="Select a model" value={draft.model ?? preview.model} searchable
               groups={[{ label: profile?.name ?? "Models", rows: (profile?.models ?? []).map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
-              onChange={(model) => change({ model })} />
+              onChange={(next) => change(draft.effort && !effortsFor(profile, next).some((entry) => entry.value === draft.effort)
+                ? { model: next, effort: undefined } : { model: next })} />
                       )}
           </label>
+          {efforts.length > 0 ? (
+            <label className="launch-choice">{t("thread.effort.label")}
+              <Select label="Effort" placeholder="Select an effort" value={draft.effort ?? preview.effort ?? ""}
+                groups={[{ label: profile?.name ?? "Efforts", rows: efforts.map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
+                onChange={(effort) => change({ effort })} />
+            </label>
+          ) : perModelEfforts && !model ? (
+            <label className="launch-choice">{t("thread.effort.label")}
+              <p className="glow-reason">{t("thread.effort.perModel")}</p>
+            </label>
+          ) : null}
           <label className="launch-choice">Role recorded on the Task
             {preview.roles.length === 0 ? (
               // Same rule as the model picker above: no rows means a sentence, never an
