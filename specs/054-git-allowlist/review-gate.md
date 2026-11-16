@@ -884,4 +884,18 @@ findings and answers" above.
 
 ## Findings, round 7
 
-None yet. Round 7 has not run.
+Recorded unedited in `docs/superpowers/plans/2026-11-16-054-review-round7.md`: **GO for revision 9
+as the basis for tasks.md**, no P1 or P2, every carried finding CLOSED (round 4 finding 6, round 5
+findings 1 and 2, round 6 findings 1 to 3). Its three P3 corrections, each carried into the
+documents in the commit that opens the build:
+
+1. *plan.md's environment row kept `env GIT_PAGER=cat git log` Low.* Split out of the Low group in
+   "Tests whose claims change": it stays High under FR-005 and D29, as T007 already says.
+2. *FR-027's disclosure did not qualify the `tervin ctl` read exception.* The quoted sentence now
+   excepts a reading command given as the command itself, and the note after it refers to FR-037's
+   whole-word matching and command-position rule.
+3. *The fetch wording said git skips the branch checked out.* It refuses the whole fetch: observed
+   on 2026-11-16 with git 2.54.0 under `+refs/*:refs/*` with `main` checked out ("refusing to fetch
+   into branch 'refs/heads/main' checked out at …", exit 128, `other` not updated). spec.md's
+   promise paragraph and FR-027 say so; R23's successful case stands, its branch checked out being
+   outside the fetched destinations.

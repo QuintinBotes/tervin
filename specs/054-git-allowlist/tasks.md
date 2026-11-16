@@ -18,7 +18,7 @@ editing the source files they were read from cannot change them (T005; round 1 P
 
 **Gate**: T002 (the review in [review-gate.md](review-gate.md)) must have returned GO, with every
 finding answered in that file, before any task marked `[REVIEW]`. Rounds 1 to 6 each returned
-NO-GO and are answered; round 7 has not run. Every task that touches
+NO-GO and are answered; round 7 returned GO on 2026-11-16, with three P3 corrections carried. Every task that touches
 `crates/rules-engine/` is marked: the classifier is part of the rules engine, which CLAUDE.md
 protects.
 
@@ -139,7 +139,7 @@ protects.
     shapes. D12 GIT_* program variables on a line with no git ask. D13 out of the first version.
     D15 no Guided sentence where the floor decided. D16 FR-019 and FR-020 as the first table. D17 no
     measurement over the owner's own history.
-- [ ] T002 The review, until it returns GO.
+- [x] T002 The review, until it returns GO. GO at round 7.
   - [x] Round 1: run 2026-11-16 against `8972c0a`, recorded unedited in
     `docs/superpowers/plans/2026-11-16-054-review-round1.md`: NO-GO on thirteen findings and P3
     notes, each answered in [review-gate.md](review-gate.md) "Round 1 findings and answers" by
@@ -164,13 +164,10 @@ protects.
     `docs/superpowers/plans/2026-11-16-054-review-round6.md`: NO-GO on three P2 findings and two P3
     notes, each answered in review-gate.md "Round 6 findings and answers" by revision 9, which reads
     FR-037 over the line's text (D40) and corrects T007's Low push.
-  - [ ] Round 7, against revision 9 (D40, T007's correction and round 6's P3 notes; the brief states
-    them): the owner runs
-    `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round7.txt`
-    against this branch and records the answer unedited as
-    `docs/superpowers/plans/2026-11-1X-054-review-round7.md`; each finding gets a disposition in
-    review-gate.md. A new P1 or P2 stops every `[REVIEW]` task until the documents are revised and
-    reviewed again.
+  - [x] Round 7: run 2026-11-16 against `66683ed`, recorded unedited in
+    `docs/superpowers/plans/2026-11-16-054-review-round7.md`: **GO for revision 9 as the basis for
+    tasks.md**, no P1 or P2. Its three P3 corrections are carried into spec.md and plan.md and
+    disposed of in review-gate.md "Findings, round 7".
 
 **Checkpoint**: decisions taken or defaulted, review answered. Nothing in the crate has changed.
 
