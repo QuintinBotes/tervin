@@ -581,11 +581,18 @@ pub async fn open(
             // Gone without being asked to. A turn in flight did not finish; say why in
             // Codex's own words where it left any.
             let said = shared.stderr_lines.lock().clone();
-            let reason =
-                crate::runtime::reason_from_stderr(&said).unwrap_or_else(|| match status {
-                    Ok(s) => format!("codex app-server exited ({s})"),
-                    Err(e) => format!("codex app-server could not be reaped: {e}"),
-                });
+            let process = crate::isolation::exited_process(container.as_ref(), "codex app-server");
+            let exit = match status {
+                Ok(s) => format!("{process} exited ({s})"),
+                Err(e) => format!("{process} could not be reaped: {e}"),
+            };
+            // A container launch's stderr is the docker client's, so its line is said as
+            // the client's exit's; a bare launch's is Codex's own and stands alone.
+            let reason = match crate::runtime::reason_from_stderr(&said) {
+                Some(line) if container.is_some() => format!("{exit}: {line}"),
+                Some(line) => line,
+                None => exit,
+            };
             let events = {
                 let n = shared.normalizer.lock();
                 vec![n.event(

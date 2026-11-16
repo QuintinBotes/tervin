@@ -920,9 +920,13 @@ impl CodexSession {
                     let event = TervinEvent::new(
                         CodexRuntime::identity_for(None),
                         {
+                            let process = crate::isolation::exited_process(
+                                session.container.as_ref(),
+                                "codex",
+                            );
                             let exit = match code {
-                                Some(code) => format!("codex exited {code}"),
-                                None => "codex was terminated".to_string(),
+                                Some(code) => format!("{process} exited {code}"),
+                                None => format!("{process} was terminated"),
                             };
                             match crate::runtime::reason_from_stderr(&said) {
                                 Some(reason) => format!("{exit}: {reason}"),
@@ -1810,6 +1814,21 @@ mod tests {
         assert_eq!(
             crate::runtime::reason_from_stderr(&said).as_deref(),
             Some("Error: thread/resume failed: no rollout found (code -32600)")
+        );
+    }
+
+    #[test]
+    fn the_docker_clients_own_line_is_the_reason_and_not_its_usage_hint() {
+        // What docker 29 prints for `run --pull never` of an image it does not hold: the
+        // reason, a blank line, then a hint. The hint is last and is not the reason.
+        let said = vec![
+            "docker: Error response from daemon: No such image: tervin/absent:latest".to_string(),
+            String::new(),
+            "Run 'docker run --help' for more information".to_string(),
+        ];
+        assert_eq!(
+            crate::runtime::reason_from_stderr(&said).as_deref(),
+            Some("docker: Error response from daemon: No such image: tervin/absent:latest")
         );
     }
 

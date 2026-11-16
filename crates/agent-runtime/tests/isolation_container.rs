@@ -558,9 +558,24 @@ async fn container_acp_launch(
     isolation::ContainerIdentity,
     agent_runtime::runtime::Result<agent_runtime::runtime::LaunchedSession>,
 )> {
+    container_acp_launch_of(worktree, script, removal_socket, None).await
+}
+
+/// [`container_acp_launch`], from `image` in place of the local Python image when given.
+async fn container_acp_launch_of(
+    worktree: &Path,
+    script: &str,
+    removal_socket: Option<&str>,
+    image: Option<isolation::Image>,
+) -> Option<(
+    isolation::Docker,
+    isolation::ContainerIdentity,
+    agent_runtime::runtime::Result<agent_runtime::runtime::LaunchedSession>,
+)> {
     use agent_runtime::acp::AcpRuntime;
     use agent_runtime::runtime::AgentRuntime;
-    let (docker, image) = docker_with(PYTHON_IMAGE)?;
+    let (docker, local) = docker_with(PYTHON_IMAGE)?;
+    let image = image.unwrap_or(local);
     std::fs::write(worktree.join("peer.py"), script).unwrap();
     let thread = ThreadId::new();
     let plan = Plan::for_worktree(
@@ -662,6 +677,118 @@ async fn an_acp_launch_whose_container_cannot_be_removed_returns_container_uncon
     // The real socket removes it, and confirms.
     isolation::remove(&docker, &identity.name, deadline()).unwrap();
     assert!(!listed(&docker, &identity.name));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_exits_before_the_agent_spoke_fails_the_launch_with_its_own_last_stderr_line()
+{
+    // An image id nothing holds: `--pull never` makes the docker client refuse and exit
+    // before the agent exists, so the only reason anywhere is the client's own line.
+    let (_dir, worktree) = scratch();
+    let absent = isolation::Image {
+        tag: "tervin-test-absent".into(),
+        digest: format!("sha256:{}", "0".repeat(64)),
+    };
+    let Some((docker, identity, launched)) =
+        container_acp_launch_of(&worktree, SILENT_PEER, None, Some(absent)).await
+    else {
+        return;
+    };
+    let said = launched
+        .err()
+        .expect("a launch from an image docker does not hold started")
+        .to_string();
+    assert!(said.contains("docker: "), "{said}");
+    assert!(said.contains("the docker client said"), "{said}");
+    assert!(!said.contains("Run 'docker run --help'"), "{said}");
+    assert!(!listed(&docker, &identity.name));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_exits_mid_session_is_reported_as_the_docker_client_and_never_as_the_agent() {
+    // Codex exec in a container, over a stand-in client that fails the way docker does and a
+    // stand-in docker that answers the removal. No docker is needed: what is under test is
+    // the sentence, and which process it says ended.
+    use agent_runtime::codex::runtime::{CodexRuntime, EXEC_MODE};
+    use agent_runtime::runtime::AgentRuntime;
+    use std::os::unix::fs::PermissionsExt;
+    let (_guard, dir) = scratch();
+    let thread = ThreadId::new();
+    let record = isolation::record_path(&dir.join("records"), "task_1", thread.as_str());
+    let script = |name: &str, body: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    let docker = script(
+        "docker",
+        "case \"$*\" in *info*) echo '{\"ServerVersion\":\"1\",\"ID\":\"daemon-a\"}' ;; esac",
+    );
+    let client = script(
+        "client",
+        "echo 'docker: Error response from daemon: container killed' >&2\n\
+         echo \"Run 'docker run --help' for more information\" >&2\nexit 137",
+    );
+    let pinned = isolation::Docker {
+        path: docker.clone(),
+        destination: isolation::Destination {
+            socket: "unix:///unused.sock".into(),
+            daemon_id: "daemon-a".into(),
+        },
+    };
+    let name = format!("tervin-launch-{}", thread.as_str());
+    isolation::write_record(
+        &record,
+        &isolation::ContainerRecord {
+            container: name.clone(),
+            docker,
+            socket: pinned.destination.socket.clone(),
+            daemon_id: "daemon-a".into(),
+            task: "task_1".into(),
+            thread: thread.as_str().into(),
+            worktree: dir.clone(),
+            branch: "task/t-1".into(),
+            port: None,
+            owner_pid: std::process::id(),
+            written_at: chrono::Utc::now(),
+            outcome: None,
+            error_code: None,
+            cleaned_at: None,
+            client: None,
+        },
+    )
+    .unwrap();
+    let mut config = LaunchConfig::new(thread.clone(), dir.to_string_lossy()).with_prompt("go");
+    config.binary = Some(client.display().to_string());
+    config.permission_mode = Some(EXEC_MODE.into());
+    config.isolation = Isolation::Container;
+    config.container = Some(isolation::ContainerIdentity {
+        name,
+        thread,
+        docker: pinned,
+        record,
+    });
+    let mut launched = CodexRuntime::new().launch(config).await.expect("launched");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut said = None;
+    while said.is_none() && Instant::now() < deadline {
+        match tokio::time::timeout(Duration::from_millis(200), launched.events.recv()).await {
+            Ok(Some(event)) if event.summary.contains("exited") => said = Some(event.summary),
+            Ok(None) => break,
+            _ => {}
+        }
+    }
+    let said = said.expect("the exit was reported");
+    assert!(said.contains("the docker client exited 137"), "{said}");
+    assert!(
+        said.contains("docker: Error response from daemon: container killed"),
+        "{said}"
+    );
+    assert!(
+        !said.contains("codex exited") && !said.contains("agent exited"),
+        "{said}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

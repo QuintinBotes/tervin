@@ -1749,6 +1749,16 @@ impl Armed {
 
 /// What a client's reaper publishes and says, from the client's exit and, for a
 /// container launch, the removal that follows it.
+/// Which process a report names as the one that exited: for a container launch the child
+/// Tervin spawned and reaped is the docker client, never the agent, which nobody observed.
+pub fn exited_process(container: Option<&ContainerIdentity>, own: &'static str) -> &'static str {
+    if container.is_some() {
+        "the docker client"
+    } else {
+        own
+    }
+}
+
 pub async fn reaped_and_said(
     container: Option<&ContainerIdentity>,
     worktree: &str,

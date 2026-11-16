@@ -911,7 +911,9 @@ impl LaunchOptions {
 /// Codex writes tracing to stderr as well as errors, so neither the first line nor the
 /// last is reliably the reason: a clap rejection puts `error:` first and four lines of
 /// usage after it, while a session that logged for a minute before failing puts it last.
-/// The last line that announces itself as an error is the one that is right in both.
+/// The last line that announces itself as an error is the one that is right in both. The
+/// docker client announces its own as `docker: ...` and follows it with a usage hint, so
+/// for a container launch that prefix counts as an error's too.
 pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
     // Long enough for Codex's own error lines, short enough not to flood a timeline row.
     const MAX_REASON: usize = 200;
@@ -921,9 +923,11 @@ pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
         .rev()
         .find(|line| {
             let lowered = line.to_ascii_lowercase();
-            lowered.starts_with("error") || lowered.starts_with("fatal")
+            lowered.starts_with("error")
+                || lowered.starts_with("fatal")
+                || lowered.starts_with("docker:")
         })
-        .or_else(|| lines.last())?;
+        .or_else(|| lines.iter().rev().find(|line| !line.trim().is_empty()))?;
 
     let mut reason = line.trim().to_string();
     if reason.chars().count() > MAX_REASON {
