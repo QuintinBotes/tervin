@@ -66,6 +66,7 @@ impl Fixture {
             instructions: "Read the spec before touching the store.".to_string(),
             handoff_rules: vec!["hand to Reviewer when the tests pass".to_string()],
             subagent_policy: "none".to_string(),
+            tools: tervin_core::ToolKind::ALL.into_iter().collect(),
             created_at: now,
             updated_at: now,
         };

@@ -286,7 +286,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
-use tervin_core::{ThreadId, Timestamp, Verdict};
+use tervin_core::{ThreadId, Timestamp, ToolKind, Verdict};
 use tervin_work::{
     Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
     MoveActor, NewCard, Role, RoleGlyph, RoleId, Spec, SpecId, SpecQuestion, SpecStatus,
@@ -3272,6 +3272,10 @@ pub fn save_role(
         instructions: draft.instructions.clone(),
         handoff_rules: draft.handoff_rules.clone(),
         subagent_policy: draft.subagent_policy.clone(),
+        tools: existing.as_ref().map_or_else(
+            || ToolKind::ALL.into_iter().collect(),
+            |role| role.tools.clone(),
+        ),
         created_at: existing.as_ref().map_or(now, |role| role.created_at),
         updated_at: now,
     };

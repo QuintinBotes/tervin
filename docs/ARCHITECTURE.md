@@ -235,6 +235,18 @@ is the loop it exists for. The table is in the batch with no step yet: the board
 number is fixed when the first of specs 012, 030 and 031 lands, so until then a file stamped 5
 by an earlier build holds no `board_rules`, and the store reads that as a board with no rules.
 
+A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
+every Role holding `read`, and a Role written before the column holding all six. It is stored
+and shown and **not enforced**: the arbiter check that would refuse a call outside the set was
+deferred at 012's review cap, so nothing reads it to decide anything, and every surface that
+draws a Role's tools says they are not enforced yet. A seventh word is a board schema step of
+its own, so an older build meets it only in a file stamped above its own. Because a window
+keeps its board handle and the stamp is checked when it opens, every Role read and write, and
+the board-rule cascade, reads the stamp again first in its own transaction and refuses a file a
+later build has migrated since. The column is in the batch with no step yet, for `board_rules`'
+reason: a file an earlier build stamped 5 reads every Role as holding all six, and its first
+Role save adds the column with that default.
+
 `TaskStatus` is SCF's eight verbatim, which is what spec section 8.4 asks for, and
 `TASK_STATUS_TRANSITIONS` is **not** SCF's table verbatim, which is what the same sentence
 asks for and cannot have. Verbatim refuses three moves the specification's own flows require.

@@ -31,7 +31,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use std::path::Path;
 use tervin_core::{
     ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
-    Verdict,
+    ToolKind, Verdict,
 };
 
 /// The schema this build writes, and the highest one it will open.
@@ -952,6 +952,10 @@ impl Store {
                 -- that acts on them is phase 6.
                 handoff_rules   TEXT NOT NULL,
                 subagent_policy TEXT NOT NULL,
+                -- Spec 012's tool kinds, a JSON array of `ROLE_TOOLS_DEFAULT`'s words.
+                -- Stored and not enforced (plan.md D17). In the batch with no step yet,
+                -- for `board_rules`' reason below; `save_role` carries the shortcut.
+                tools           TEXT NOT NULL DEFAULT '["read","edit","shell","web","mcp","subagent"]',
                 created_at      TEXT NOT NULL,
                 updated_at      TEXT NOT NULL
             );
@@ -2179,13 +2183,28 @@ impl Store {
     /// `ON CONFLICT(<the name>) DO UPDATE` is the same defect in a form that raises
     /// nothing. `a_name_another_role_holds_refuses_and_merges_nothing_under_one_id` is
     /// what catches a refactor to either.
+    ///
+    /// Immediate, with the stamp read first, so the write and the vocabulary it is written
+    /// in are this build's: a later build that migrated the file under this handle is
+    /// waited for and then refused (spec 012, plan.md A1, item 4).
     pub fn save_role(&self, role: &Role) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_a_later_stamp(&tx)?;
+        // shortcut: a file an earlier build stamped 5 has no `tools` while this branch keeps
+        // the stamp at 5, so its first save adds the column with the six as its default, the
+        // shape the tools step gives it; remove once that step is numbered and the stamp rises.
+        add_column_if_missing(
+            &tx,
+            "roles",
+            "tools",
+            &format!("TEXT NOT NULL DEFAULT '{ROLE_TOOLS_DEFAULT}'"),
+        )?;
+        tx.execute(
             "INSERT INTO roles
                 (id, project_root, name, colour, glyph, default_mode, instructions,
-                 handoff_rules, subagent_policy, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 handoff_rules, subagent_policy, tools, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?12, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET
                 project_root = excluded.project_root,
                 name = excluded.name,
@@ -2195,6 +2214,7 @@ impl Store {
                 instructions = excluded.instructions,
                 handoff_rules = excluded.handoff_rules,
                 subagent_policy = excluded.subagent_policy,
+                tools = excluded.tools,
                 updated_at = excluded.updated_at",
             params![
                 role.id.as_str(),
@@ -2208,6 +2228,7 @@ impl Store {
                 role.subagent_policy,
                 rfc3339(&role.created_at),
                 rfc3339(&role.updated_at),
+                serde_json::to_string(&role.tools)?,
             ],
         )
         .map_err(|error| {
@@ -2221,6 +2242,7 @@ impl Store {
                 WorkError::Sqlite(error)
             }
         })?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -2235,8 +2257,12 @@ impl Store {
     /// A Role at the empty root answers here too, for the reason [`Self::roles`] lists
     /// one: it belongs to no project in particular and it is reachable from all of them.
     pub fn role(&self, project_root: &str, id: &RoleId) -> Result<Option<Role>> {
-        let conn = self.conn.lock();
-        conn.query_row(
+        let mut conn = self.conn.lock();
+        // Deferred: the stamp read opens the snapshot the row is then read from, so the two
+        // come from one commit (plan.md A1, item 4).
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        tx.query_row(
             "SELECT * FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
             params![id.as_str(), project_root],
             |row| Ok(role_from_row(row)),
@@ -2262,9 +2288,12 @@ impl Store {
     /// instructions somebody typed. The row carries its empty root, so a reader can say
     /// which Roles these are; saving one under a real root binds it.
     pub fn roles(&self, project_root: &str) -> Result<Vec<Role>> {
-        let conn = self.conn.lock();
+        let mut conn = self.conn.lock();
+        // As in `role`: the stamp and the rows from one snapshot.
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
         let mut stmt =
-            conn.prepare("SELECT * FROM roles WHERE project_root IN (?1, '') ORDER BY name")?;
+            tx.prepare("SELECT * FROM roles WHERE project_root IN (?1, '') ORDER BY name")?;
         let rows = stmt.query_map(params![project_root], |row| Ok(role_from_row(row)))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
             .into_iter()
@@ -2312,6 +2341,7 @@ impl Store {
         // deferred transaction that is upgraded later is a count taken before somebody
         // else's insert.
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_a_later_stamp(&tx)?;
         let usage = role_usage(&tx, id)?;
         let removed = tx.execute(
             "DELETE FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
@@ -3251,7 +3281,7 @@ fn fire_board_rules(conn: &Connection, id: &TaskId, into: TaskStatus, at: Timest
     // A window keeps its handle, and the stamp was checked when it opened. A later build may
     // have migrated the file since and changed what a rule row means, so the change is
     // refused here, in its own transaction, before this build reads a rule by its own lights.
-    Store::refuse_a_future_schema(conn, conn.path().filter(|p| !p.is_empty()).map(Path::new))?;
+    refuse_a_later_stamp(conn)?;
     let project = task_row(conn, id)?.project_root;
     let mut rules = rules_of(conn, &project, true)?;
     if rules.is_empty() {
@@ -3292,6 +3322,18 @@ fn fire_board_rules(conn: &Connection, id: &TaskId, into: TaskStatus, at: Timest
     }
     Ok(())
 }
+
+/// Refuse inside a transaction when a later build has stamped the file since this handle
+/// opened it. A window keeps its handle and the open checked the stamp once; a table read by
+/// this build's meaning of its words is read under this check too (plan.md A1, item 4).
+fn refuse_a_later_stamp(conn: &Connection) -> Result<()> {
+    Store::refuse_a_future_schema(conn, conn.path().filter(|p| !p.is_empty()).map(Path::new))
+}
+
+/// The `tools` a Role written before the column holds, which is every kind, as the
+/// column's JSON. The tools step's vocabulary: a build that adds a word takes a board
+/// schema step of its own (plan.md A1, item 2).
+const ROLE_TOOLS_DEFAULT: &str = r#"["read","edit","shell","web","mcp","subagent"]"#;
 
 /// Whether this file holds the `board_rules` table.
 ///
@@ -3639,6 +3681,19 @@ fn role_from_row(row: &Row<'_>) -> Result<Role> {
         instructions: row.get("instructions")?,
         handoff_rules: serde_json::from_str(&row.get::<_, String>("handoff_rules")?)?,
         subagent_policy: row.get("subagent_policy")?,
+        // A word outside the six is reported, as a glyph is: dropping it would narrow the
+        // set and reading it as another kind would widen it (plan.md A1, item 2).
+        tools: match row.get::<_, String>("tools") {
+            Ok(json) => serde_json::from_str::<Vec<String>>(&json)?
+                .iter()
+                .map(|word| unwire("roles", "tools", &id, word))
+                .collect::<Result<_>>()?,
+            // shortcut: a file an earlier build stamped 5 has no `tools` while this branch
+            // keeps the stamp at 5, and such a Role holds all six, the column's default;
+            // remove with `save_role`'s once the tools step is numbered.
+            Err(rusqlite::Error::InvalidColumnName(_)) => ToolKind::ALL.into_iter().collect(),
+            Err(other) => return Err(other.into()),
+        },
         created_at: parse_ts(
             "roles",
             "created_at",
@@ -3835,6 +3890,7 @@ mod tests {
             instructions: "Write the code.".to_string(),
             handoff_rules: Vec::new(),
             subagent_policy: "none".to_string(),
+            tools: ToolKind::ALL.into_iter().collect(),
             created_at: now,
             updated_at: now,
         }
@@ -6757,6 +6813,293 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("a user_version");
         assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    // ------------------------------------------------- spec 012: a Role's tools
+
+    /// Three of the six kinds, `read` among them, as a Role somebody narrowed would hold.
+    fn three_kinds() -> std::collections::BTreeSet<ToolKind> {
+        [ToolKind::Read, ToolKind::Shell, ToolKind::Web]
+            .into_iter()
+            .collect()
+    }
+
+    /// A board file in the shape an earlier build left at stamp 5: every table, and a
+    /// `roles` with no `tools`, holding the Roles given.
+    fn a_file_before_the_tools_step(roles: &[Role]) -> (TempDir, std::path::PathBuf) {
+        let (dir, store) = store();
+        for role in roles {
+            store.save_role(role).expect("a role row");
+        }
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        Connection::open(&path)
+            .expect("the board")
+            .execute_batch("ALTER TABLE roles DROP COLUMN tools;")
+            .expect("the shape an earlier build wrote");
+        (dir, path)
+    }
+
+    #[test]
+    fn a_board_file_before_the_tools_step_upgrades_and_every_role_keeps_all_six_kinds() {
+        // No launch may narrow on upgrade: a Role somebody saved before tools existed
+        // permitted every kind, so it holds every kind until somebody narrows it.
+        let reviewer = a_role("Reviewer");
+        let coder = a_role("Coder");
+        let (_dir, path) = a_file_before_the_tools_step(&[reviewer.clone(), coder.clone()]);
+        let store = Store::open(&path).expect("the file an earlier build stamped");
+
+        for role in store.roles("/proj").expect("the roles") {
+            assert_eq!(
+                role.tools,
+                ToolKind::ALL.into_iter().collect(),
+                "{} came back narrower than it was saved",
+                role.name
+            );
+        }
+
+        // The first save on such a file is where the column arrives, with the six as its
+        // default, so the Role nobody touched still holds all six beside the one narrowed.
+        store
+            .save_role(&Role {
+                tools: three_kinds(),
+                ..reviewer.clone()
+            })
+            .expect("a narrowed save on the older file");
+        let read = |id: &RoleId| store.role("/proj", id).expect("a read").expect("the role");
+        assert_eq!(read(&reviewer.id).tools, three_kinds());
+        assert_eq!(read(&coder.id).tools, ToolKind::ALL.into_iter().collect());
+        let stamp: i64 = Connection::open(&path)
+            .expect("the board")
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("the stamp");
+        assert_eq!(stamp, SCHEMA_VERSION, "the tools step moved the stamp");
+    }
+
+    #[test]
+    fn a_role_saved_with_three_kinds_reads_back_with_those_three() {
+        let (_dir, store) = store();
+        let role = Role {
+            tools: three_kinds(),
+            ..a_role("Reviewer")
+        };
+        store.save_role(&role).expect("a narrowed role");
+        assert_eq!(
+            store
+                .role("/proj", &role.id)
+                .expect("a read")
+                .expect("the role")
+                .tools,
+            three_kinds()
+        );
+        assert_eq!(
+            store.roles("/proj").expect("the roles")[0].tools,
+            three_kinds()
+        );
+    }
+
+    #[test]
+    fn a_tool_word_outside_the_six_is_reported_and_never_dropped_or_read_as_another_kind() {
+        // No build at this stamp writes "browser". Dropping it would narrow the set without
+        // a word, and reading it as any of the six would widen it; the row is reported.
+        let (dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        Connection::open(dir.path().join("work.sqlite3"))
+            .expect("the board")
+            .execute(
+                r#"UPDATE roles SET tools = '["read","browser"]' WHERE id = ?1"#,
+                params![role.id.as_str()],
+            )
+            .expect("a word no build at this stamp writes");
+
+        for refused in [
+            store.roles("/proj").map(|_| ()),
+            store.role("/proj", &role.id).map(|_| ()),
+        ] {
+            match refused {
+                Err(WorkError::Unreadable {
+                    table: "roles",
+                    column: "tools",
+                    id,
+                    value,
+                }) => {
+                    assert_eq!(id, role.id.as_str());
+                    assert_eq!(value, "browser");
+                }
+                other => panic!("an unknown tool word was not reported: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_tool_words_are_the_vocabulary_of_the_tools_step() {
+        // The six words are the tools step's. A seventh kind is a new board schema step, so
+        // an older build meets it only in a file stamped above its own and refuses the file
+        // rather than misreading a Role (plan.md A1, item 2).
+        assert_eq!(
+            serde_json::to_string(&ToolKind::ALL).expect("the words"),
+            ROLE_TOOLS_DEFAULT,
+            "ToolKind's words moved. A new tool word takes a board schema step of its own: \
+             add the step, and change ROLE_TOOLS_DEFAULT and the batch's default with it."
+        );
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        drop(Store::open(&path).expect("a fresh board"));
+        let declared: String = Connection::open(&path)
+            .expect("the board")
+            .query_row(
+                "SELECT dflt_value FROM pragma_table_info('roles') WHERE name = 'tools'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("the tools column on a fresh board");
+        assert_eq!(declared, format!("'{ROLE_TOOLS_DEFAULT}'"));
+    }
+
+    #[test]
+    fn subagent_policy_is_kept_verbatim_through_the_step_and_a_save() {
+        // `tools` decides subagents now; the policy is somebody's words, kept as written,
+        // surrounding whitespace and all. The editor trims before it sends; the host does not.
+        let policy = "  one, for search only\n".to_string();
+        let role = Role {
+            subagent_policy: policy.clone(),
+            ..a_role("Coder")
+        };
+        let (_dir, path) = a_file_before_the_tools_step(std::slice::from_ref(&role));
+        let store = Store::open(&path).expect("the file an earlier build stamped");
+        let read = || {
+            store
+                .role("/proj", &role.id)
+                .expect("a read")
+                .expect("the role")
+        };
+        assert_eq!(
+            read().subagent_policy,
+            policy,
+            "the step changed the policy"
+        );
+
+        store
+            .save_role(&Role {
+                tools: three_kinds(),
+                ..read()
+            })
+            .expect("a save that narrows the tools");
+        assert_eq!(
+            read().subagent_policy,
+            policy,
+            "the save changed the policy"
+        );
+        assert_eq!(read().tools, three_kinds());
+    }
+
+    /// A second connection to `path` that takes the next schema step, as a later build
+    /// would, and leaves `role` holding a word this build cannot read.
+    fn a_later_build_steps(path: &Path, role: &RoleId) -> (Connection, i64) {
+        let later = Connection::open(path).expect("the later build's connection");
+        let next = later
+            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+            .expect("the stamp")
+            + 1;
+        later
+            .execute_batch(&format!(
+                "BEGIN IMMEDIATE;
+                 UPDATE roles SET tools = '[\"read\",\"browser\"]' WHERE id = '{}';
+                 PRAGMA user_version = {next};
+                 COMMIT;",
+                role.as_str()
+            ))
+            .expect("the later build's step");
+        (later, next)
+    }
+
+    #[test]
+    fn an_open_handle_refuses_role_reads_and_writes_once_a_later_build_has_stamped_the_file() {
+        // A window keeps its board handle, and the stamp was read when it opened. A later
+        // build migrates the shared file under it and saves a word this build cannot read;
+        // every Role read and write from the old handle is refused in its own transaction.
+        let (dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        let (later, next) = a_later_build_steps(&dir.path().join("work.sqlite3"), &role.id);
+
+        let refused = |what: &str, answer: Result<()>| match answer {
+            Err(WorkError::FutureSchema { found, .. }) => assert_eq!(found, next, "{what}"),
+            other => panic!("{what} was not refused: {other:?}"),
+        };
+        refused("role", store.role("/proj", &role.id).map(|_| ()));
+        refused("roles", store.roles("/proj").map(|_| ()));
+        refused(
+            "save_role",
+            store.save_role(&Role {
+                tools: three_kinds(),
+                ..role.clone()
+            }),
+        );
+        refused(
+            "delete_role",
+            store.delete_role("/proj", &role.id).map(|_| ()),
+        );
+
+        let stored: String = later
+            .query_row(
+                "SELECT tools FROM roles WHERE id = ?1",
+                params![role.id.as_str()],
+                |row| row.get(0),
+            )
+            .expect("the row as the later build left it");
+        assert_eq!(stored, r#"["read","browser"]"#);
+    }
+
+    #[test]
+    fn a_role_save_waits_for_a_migration_holding_the_lock_and_then_refuses() {
+        // The write's stamp read is under the write lock: a migration that holds the lock
+        // while it changes the stamp is waited for, and the save then reads the new stamp
+        // and writes nothing.
+        let (dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        let later = Connection::open(dir.path().join("work.sqlite3")).expect("the later build");
+        later
+            .execute_batch(&format!(
+                "BEGIN IMMEDIATE; PRAGMA user_version = {};",
+                SCHEMA_VERSION + 1
+            ))
+            .expect("the migration holds the write lock");
+
+        std::thread::scope(|scope| {
+            let save = scope.spawn(|| {
+                store.save_role(&Role {
+                    tools: three_kinds(),
+                    ..role.clone()
+                })
+            });
+            // Long enough for the save to have finished had it not waited, and far short
+            // of the five-second busy timeout `configure` sets.
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            assert!(
+                !save.is_finished(),
+                "the save did not wait for the migration"
+            );
+            later
+                .execute_batch("COMMIT;")
+                .expect("the migration commits");
+            match save.join().expect("the save's thread") {
+                Err(WorkError::FutureSchema { found, .. }) => {
+                    assert_eq!(found, SCHEMA_VERSION + 1)
+                }
+                other => panic!("the save was not refused: {other:?}"),
+            }
+        });
+        let stored: String = later
+            .query_row(
+                "SELECT tools FROM roles WHERE id = ?1",
+                params![role.id.as_str()],
+                |row| row.get(0),
+            )
+            .expect("the row");
+        assert_eq!(stored, ROLE_TOOLS_DEFAULT, "the refused save wrote");
     }
 
     #[test]

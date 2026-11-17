@@ -395,6 +395,20 @@ Amended:
    this build's meaning of them (part A2, item 4). Every other table keeps the open-time check
    alone, as it does today; extending the check to every write is not 012's to decide.
 
+*(Round 3, at the cap; built, T015 and T016)* **N keeps the development stamp until it lands**, as
+A2's table does: the step number is fixed when the first of specs 012, 030 and 031 lands, 031
+merged without a schema step, and the base (`d46bfe69`) is still at 5, so this step becomes 6
+when it lands unless another takes 6 first. Until then the column is in the batch with no
+`UPGRADES` entry, and a file an earlier build stamped 5 has none: `role_from_row` reads such a
+Role as holding all six, the column's default, and `save_role` adds the column with that
+default inside its own immediate transaction, after the stamp read, before it writes (each a
+`shortcut:` to remove when the step is numbered). An older build at 5 meets the column as
+item 4 says a pre-tools build does: it names no `tools`, so it leaves the column as it found
+it, and a Role it inserts takes the six. The landing commit adds the `Upgrade::Shaped` step
+above, whose `add_column_if_missing` finds the column already there on such a file. Nothing
+reads the set to decide anything (D17), and every surface that shows it says it is not enforced
+yet ("Round 3 and the cap").
+
 Tests first (T015), against a real file stamped 5:
 `a_board_file_before_the_tools_step_upgrades_and_every_role_keeps_all_six_kinds`,
 `a_role_saved_with_three_kinds_reads_back_with_those_three`,

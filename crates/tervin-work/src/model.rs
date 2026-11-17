@@ -14,9 +14,10 @@
 
 use crate::status::TaskStatus;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use tervin_core::{
     ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
-    Verdict,
+    ToolKind, Verdict,
 };
 
 /// A fresh identifier for a row this crate owns outright.
@@ -387,11 +388,18 @@ pub struct Role {
     /// enforced, and the Roles screen says so rather than implying a handoff will
     /// happen.
     pub handoff_rules: Vec<String>,
-    /// What this Role's Thread may spawn beneath it.
+    /// What this Role's Thread may spawn beneath it, in the words somebody typed.
     ///
-    /// Text, because nothing in phase 3 decides anything from it and an enum invented
-    /// here would be a vocabulary the coordinator has to fit rather than choose.
+    /// Kept verbatim and read by nothing (spec 012, board schema A.1): [`Self::tools`]'
+    /// `subagent` is the one fact about subagents, so two stored answers cannot disagree.
     pub subagent_policy: String,
+    /// The kinds of action this Role's Thread may take (spec 012, US3). Every Role holds
+    /// `read`, and a Role written before the column holds all six.
+    ///
+    /// **Stored and shown, and not enforced.** The arbiter's check that would refuse a call
+    /// outside this set was deferred at spec 012's review cap (plan.md D17), so nothing in
+    /// this build reads it to decide anything, and every surface that draws it says so.
+    pub tools: BTreeSet<ToolKind>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
