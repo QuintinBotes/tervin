@@ -933,9 +933,9 @@ here so that round 2 can say whether it agrees.
 each of the eleven one revision 9 names. No corpus line holds any of the inputs above, so none moved,
 and no line became Low.
 
-**Open after the fixes, for the coordinating session: assigning into zsh's special hashes with no
-`[`.** Decision 5 and 6's rule reads a `[`. These were run under zsh 5.9 on 2026-11-17 and each set
-state, and each is Low at `b3361740`:
+**Left open after the fixes, and decided below: assigning into zsh's special hashes with no `[`.**
+Decision 5 and 6's rule reads a `[`. These were run under zsh 5.9 on 2026-11-17 and each set state,
+and each is Low at `b3361740`:
 
 - `echo 'globsubst on' | read -A options` turned `globsubst` on.
 - `echo 'git /tmp/x' | read -A commands` hashed `git` to `/tmp/x`.
@@ -949,3 +949,23 @@ variable's value, which D34's reason never named". The names zsh gives its state
 fixed here, because closing them needs a rule over names, or over `read`'s options, that revision 9
 does not state. One candidate rule: in the segments of the eleven builtins and `let`, a word naming
 one of zsh's special hashes, or bash's `BASH_CMDS` or `BASH_ALIASES`, asks.
+
+**The coordinating session's decisions on the two items above**, recorded after code review round 1
+and before round 2, and not put to the owner. Each only makes a line ask.
+
+| Item | The coordinating session's decision, and why | Commit, test |
+|---|---|---|
+| The precommand modifiers (`f20e0921`) | **Kept.** zsh's `noglob`, `nocorrect` and `-` are followed as `builtin` is. Following them can only raise a level, and the command after one is the shell's own. Program wrappers (`setsid`, `unbuffer`, `taskset`, an unknown `foo git …`) stay outside 054's claim under reading (i): each is a program whose code is not on the line, and #166 owns the general classifier | `f20e0921`; `zsh_s_precommand_modifiers_are_looked_through` |
+| The three residuals | **Closed by a closed list.** `let` joins `SUBSCRIPT_BUILTINS`, which are twelve. In a segment of any of the twelve, a word asks when it is, or begins before `[` or `=` with, one of: every parameter of zsh's zsh/parameter and zsh/mapfile modules (thirty-four, FR-035's third list names each), and bash's `BASH_CMDS`, `BASH_ALIASES`, `BASH_ENV` and `ENV`. A fixed, documented list and not an open one, because the two modules define the zsh names; a `read` into any other name stays Low, as FR-035 intends. The zsh names were checked against `man zshmodules` and against `zmodload -Fl` in zsh 5.9: every name the manual documents was already on the list, so none was added (R25, which also records that `+=` assigns as `=` does, so the name is read before a `+=` too) | `570e8977`; `a_word_naming_a_parameter_the_shell_keeps_its_state_in_asks_in_an_assigning_builtin`, the three residuals and nine more each seen Low first, with `while read line; do echo "$line"; done < f` and `read -A arr` held Low; `reading_an_array_into_zsh_s_options_turns_an_option_on`, the premise in real zsh 5.9 |
+
+**T016 after the closed list.** Regenerated at `570e8977` to the same scratch path: byte-for-byte the
+list above, 759 changed, 748 raised and 11 lowered, with the same counts by rule. No corpus line's
+level moved, and no line became Low.
+
+**Found while answering, Low at `570e8977`, and named for round 2.** An attached `-v` value is not a
+word of its own, so the list does not see it. Two such lines set what they name (R25):
+`print -vdirstack /tmp` set zsh's directory stack, and `printf -vBASH_ENV %s /tmp/x` changed an
+exported `BASH_ENV` in bash 3.2.57. The second has the effect of `BASH_ENV=/tmp/x`, which D37 leaves
+Low and places with #166. Into one of the hashes, the attached form sets nothing: `print -voptions
+'globsubst on'` failed with "attempt to set slice of associative array". Neither is fixed here,
+because the decision reads words and does not read option values.
