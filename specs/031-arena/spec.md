@@ -271,6 +271,19 @@ Trace view draws the Task, **Then** it holds four agent nodes in one cluster and
 
 None. `pstack:arena` is read, not modified; Cursor's `/best-of-n` is a reference.
 
+## Taken out by the plan after design review round 1 (2026-11-17)
+
+Each is in plan.md, "Deferred", with the review finding that took it out. Nothing below claims them.
+
+- Per-lane criterion states, `observed passing` and `reported` (US3, FR-007), and the
+  `arena_lane_criteria` table of FR-002: D1. Review draws each lane without a criterion state.
+- The judge Thread and its recommendation (US3, FR-006's judge half, SC-002's denied write): D2.
+  The pick is a person's.
+- A second arena on one Task, an arena on a Task launched before, a second pick, and continuing
+  letters (Edge Cases): D3. One arena per Task, on a Task never launched, with one pick.
+- Releasing a lane claim no window holds: D4.
+- Container and gVisor lanes: D5. Every lane is a worktree.
+
 ## Decisions for the owner
 
 The owner answered all four on 2026-11-17: "Accept all four" (plan.md, "Open questions", Q1 to Q4).

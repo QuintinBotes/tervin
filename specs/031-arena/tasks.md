@@ -20,6 +20,11 @@ number below is of that commit. No task was already done by the base: nothing in
 `ui/src` names an arena, a lane or a pick (`grep -ri arena`, 2026-11-17). Corrections the merged
 waves forced are in plan.md, "Spec claims checked and found false or imprecise".
 
+**Round 1 of the two design reviews is on record** (`1983c7e5`, `specs/031-arena/reviews/`): board
+schema and IPC both said NO-GO. The design was amended, documents only (plan.md, "Round 1 of the two
+design reviews, and what round 2 asks"). A task on a protected surface names the round 2 brief it
+waits on; a task taken out is `[DEFERRED]` with the plan.md entry that names the finding.
+
 **Blocked markers**, each with who unblocks it:
 
 - `[BLOCKED: review owed, brief <path>; the coordinating session runs it]`: the task changes a
@@ -31,6 +36,9 @@ waves forced are in plan.md, "Spec claims checked and found false or imprecise".
   answer is what it builds.
 - `[BLOCKED: spec NNN, <what>; <who>]`: a sibling spec not yet built.
 - `[BLOCKED: waits on TNNN]`: an ordinary dependency on a blocked task in this list.
+- `[DEFERRED: plan.md D<n>]`: taken out of 031 after review round 1, under the coordinating
+  session's rule to converge by narrowing; the entry names the finding. Not done, and not waiting
+  on anything in this spec.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -104,17 +112,17 @@ waves forced are in plan.md, "Spec claims checked and found false or imprecise".
 - [ ] T025 [US3] Write failing tests in `crates/tervin-app/tests/arena_verdict.rs` (uses T001): `a_verdict_before_any_pick_answers_arena_unpicked`, `a_pick_is_a_persons_row_and_makes_the_winner_the_tasks_checkout`, `approve_merges_exactly_the_picked_lanes_tip_as_one_commit`, `the_losers_worktrees_exist_when_the_verdict_is_recorded_and_are_gone_after_with_branches_kept`, `a_loser_with_uncommitted_work_is_kept_with_gits_words_on_its_row`, `reject_keeps_every_lane_until_archive_and_archive_removes_them_non_force`, `send_back_sends_the_note_to_the_picked_lane_and_stops_the_others`, `a_passing_block_naming_the_criterion_test_is_observed_passing_for_that_lane_only`, `a_criterion_with_no_test_name_is_never_observed_passing`, `three_lanes_with_equal_trees_are_reported_converged`. [BLOCKED: waits on T010 and T007]
 - [ ] T026 [US3] `arena_pick` body and Tauri command in `crates/tervin-app/src/work.rs`, registered in `crates/tervin-app/src/lib.rs:1140`, `arenaPick` in `ui/src/lib/api.ts`; lands in one commit with T031, its caller. [BLOCKED: review owed, brief docs/superpowers/plans/2026-11-17-031-review-brief-ipc.txt; the coordinating session runs it]
 - [ ] T027 [US3] `give_arena_verdict` in `crates/tervin-app/src/work.rs` (plan design notes 3 and 8); `task_verdict` (`:1245-1260`) and `answer_review_gate` (`:1342-1361`) call it; `archive_with_cleanup` (`:1754`) removes a cancelled Task's lane worktrees non-force through `retire_unowned_worktree` (`:1727-1752`). `give_verdict` (`:1368`), `squash_for_verdict` (`:1602`) and `cleanup_approved` (`:1681`) are not edited (SC-004). [BLOCKED: review owed, brief docs/superpowers/plans/2026-11-17-031-review-brief-ipc.txt; the coordinating session runs it] [DECIDED: owner 2026-11-17, Q1; the losing lanes' branches are kept on Approve (FR-008), and nothing here calls `delete_branch` (`crates/git-service/src/lib.rs:737`) on one]
-- [ ] T028 [US3] `observe_arena_evidence` in `crates/tervin-app/src/work.rs` (research R6), called from the Thread event pump after `agent_blocks::apply` in `crates/tervin-app/src/commands.rs:5340` (inside `register_launched_thread`, `:5229`). [BLOCKED: review owed, brief docs/superpowers/plans/2026-11-17-031-review-brief-board-schema.txt; the coordinating session runs it]
+- [ ] T028 [US3] ~~`observe_arena_evidence` in `crates/tervin-app/src/work.rs` (research R6), called from the Thread event pump after `agent_blocks::apply` in `crates/tervin-app/src/commands.rs:5340`.~~ [DEFERRED: plan.md D1; board review round 1, B8 to B10]
 - [ ] T029 [US3] `tree_sha` on candidate lanes of an open arena in the `task_list` command (`crates/tervin-app/src/work.rs:1051`) using T024. Makes T025 pass with T026 to T028. [BLOCKED: review owed, brief docs/superpowers/plans/2026-11-17-031-review-brief-ipc.txt; the coordinating session runs it (its question 8)]
 - [ ] T030 [P] [US3] Write failing tests in a new `ui/src/surfaces/review/review.arena.dom.test.tsx`: `the_arena_section_draws_one_row_per_lane_with_its_criteria_note`, `no_lane_ended_draws_the_sentence_not_a_blank`, `approve_and_merge_says_pick_a_lane_first_until_a_pick_exists`, `pick_lane_b_calls_arena_pick_and_toasts`, `converged_lanes_draw_the_convergence_row_and_still_need_a_press`. [BLOCKED: waits on T020 and T026] [DECIDED: owner 2026-11-17, Q2; the Arena section in Review as the spec's Design authority row "Review, Arena" composes it, adjusting to the redesign as it lands]
 - [ ] T031 [US3] `ui/src/surfaces/review/useArena.ts` (new hook), the section in `ui/src/surfaces/review/ReviewSurface.tsx`, and `disabledReason` "Pick a lane first" in `ui/src/surfaces/review/useVerdict.ts` (`Disabled` `:5`, `disabled()` `:82-87`; drawn by `VerdictBar.tsx`). Makes T030 pass. If `ui/src/components/empty.dom.test.tsx`'s census (Review's row at `:604`) covers the new file, add its row in this commit. [BLOCKED: waits on T026 and T030] [DECIDED: owner 2026-11-17, Q2; as T030]
 - [ ] T032 [US3] Docs: the verdict section in `docs/ARCHITECTURE.md` (`:273-319`) gains the pick and loser removal; `docs/superpowers/TODO.md`. [BLOCKED: waits on T027]
 
-Judge Thread:
+Judge Thread (deferred whole, plan.md D2):
 
-- [ ] T033 [US3] Write failing tests in `crates/tervin-app/tests/arena_verdict.rs`: `a_read_only_judge_that_asks_to_write_is_denied_and_the_file_is_absent` (ACP `fs/write_text_file`, `crates/agent-runtime/src/acp/mod.rs:2106`), `a_judge_role_with_any_tool_but_read_is_refused_with_the_sentence`, `the_judges_lines_record_reported_states_and_its_message_is_kept_verbatim`. [BLOCKED: spec 012, US3 FR-002 and FR-005 (`Role.tools` and its enforcement per host; `Role` has no tool set at `crates/tervin-work/src/model.rs:344-389`); wave-4-012-coordinator]
-- [ ] T034 [US3] Judge launch: `ArenaDraft.judge`, judge prompt (criteria and lane worktree paths only, fixed answer format), `kind = judge` lane, FR-006 refusal, in `crates/tervin-app/src/work.rs`; the judge choice in `ui/src/components/LaunchModal.tsx`. [BLOCKED: spec 012, as T033; wave-4-012-coordinator] [BLOCKED: review owed, brief docs/superpowers/plans/2026-11-17-031-review-brief-ipc.txt; the coordinating session runs it]
-- [ ] T035 [US3] Judge row and same-provider sentence (012 US4's, under 023 FR-002) in `ui/src/surfaces/review/useArena.ts`; a judge on a host without an enforced set is drawn "observed". [BLOCKED: spec 012 US4 and spec 023 FR-002 (the same-provider sentence and its opt-in rule); wave-4-012-coordinator for 012, wave 8 for 023] [BLOCKED: waits on T031]
+- [ ] T033 [US3] ~~Write failing tests in `crates/tervin-app/tests/arena_verdict.rs`: `a_read_only_judge_that_asks_to_write_is_denied_and_the_file_is_absent` (ACP `fs/write_text_file`, `crates/agent-runtime/src/acp/mod.rs:2106`), `a_judge_role_with_any_tool_but_read_is_refused_with_the_sentence`, `the_judges_lines_record_reported_states_and_its_message_is_kept_verbatim`.~~ [DEFERRED: plan.md D2; board review round 1 B11, IPC review round 1 I13; it also waited on spec 012's `Role.tools`]
+- [ ] T034 [US3] ~~Judge launch: `ArenaDraft.judge`, judge prompt (criteria and lane worktree paths only, fixed answer format), `kind = judge` lane, FR-006 refusal, in `crates/tervin-app/src/work.rs`; the judge choice in `ui/src/components/LaunchModal.tsx`.~~ [DEFERRED: plan.md D2; as T033]
+- [ ] T035 [US3] ~~Judge row and same-provider sentence (012 US4's, under 023 FR-002) in `ui/src/surfaces/review/useArena.ts`; a judge on a host without an enforced set is drawn "observed".~~ [DEFERRED: plan.md D2; as T033]
 
 ---
 
@@ -148,7 +156,7 @@ notes 6 to 8.
 
 - [ ] T048 [US1] Write failing `stopping_a_lanes_thread_before_the_pick_waits_for_its_container_and_keeps_its_checkout` in `crates/tervin-app/tests/arena_verdict.rs`, then make `stop_before_retirement` (`crates/tervin-app/src/work.rs:1546-1593`), `retire_unowned_worktree` (`:1727-1752`) and `archive_with_cleanup` (`:1754`) read `arena_lanes` as owners, so `thread_stop` (`crates/tervin-app/src/commands.rs:6213-6239`) never retires a lane's checkout (design note 7). [BLOCKED: waits on T007; review owed, brief docs/superpowers/plans/2026-11-17-031-review-brief-ipc.txt; the coordinating session runs it (its question 2)]
 - [ ] T049 [US1] Fetch once per arena: covered by T008's `an_arena_launch_fetches_once_and_a_base_moved_by_that_fetch_starts_no_lane` and T009's skipped fetch (design note 6). Kept as its own line so the review's answer to its question 3 has a place to land. [BLOCKED: review owed, brief docs/superpowers/plans/2026-11-17-031-review-brief-ipc.txt; the coordinating session runs it]
-- [ ] T050 [US3] Write failing `approving_a_container_arena_stops_the_losers_before_the_quarantine_reads_their_records` in `crates/tervin-app/tests/arena_verdict.rs` (a container record per lane, as the 008 tests write them), then order `give_arena_verdict` so (design note 8). [BLOCKED: waits on T027; review owed, brief docs/superpowers/plans/2026-11-17-031-review-brief-ipc.txt; the coordinating session runs it (its question 1)]
+- [ ] T050 [US3] ~~Write failing `approving_a_container_arena_stops_the_losers_before_the_quarantine_reads_their_records` in `crates/tervin-app/tests/arena_verdict.rs` (a container record per lane, as the 008 tests write them), then order `give_arena_verdict` so (design note 8).~~ [DEFERRED: plan.md D5; IPC review round 1, I1's container half and I5. An arena's lanes are worktrees only]
 
 ---
 

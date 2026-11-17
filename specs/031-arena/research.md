@@ -70,6 +70,11 @@ Line references are to that tree.
 
 ## R6. Per-lane criterion evidence and the judge's report
 
+*Deferred whole on 2026-11-17 (plan.md D1 and D2), after the board-schema review's round 1 found
+the substring join unsound as proof (B9), the cascade from criteria destructive (B8), event-id
+evidence unresolvable after pruning (B10), and the judge's lines unscoped (B11). Kept below as round
+1 read it, for the design that unblocks D1.*
+
 - **Decision**: the Thread event pump (`commands.rs:4726`) calls one new function after
   `agent_blocks::apply`. For a finished Block whose `thread_id` is a candidate lane's Thread,
   `parsed.tests` is `Some` with `failed == 0` and `passed > 0`, and whose `command` contains a
@@ -116,6 +121,8 @@ Line references are to that tree.
   `run_trace` stays a pure read (ruling AK in `docs/superpowers/TODO.md`).
 
 ## R10. Judge launch
+
+*Deferred on 2026-11-17 (plan.md D2), with the judge.*
 
 - **Decision**: `ArenaDraft.judge = true` with exactly one lane entry (the judge's profile and
   model) and a `role_id` whose Role has `tools == {read}`; the host composes the judge prompt from
