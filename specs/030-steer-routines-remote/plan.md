@@ -16,8 +16,9 @@ fires them through the existing `preview_launch` and `attempt_launch` path with
 `Actor::Trigger { name }` and no gate answered; it is blocked on 012 (table and IPC) and, for event
 routines, on 015's poll. US3 adds `tervin ctl list-approvals` and `tervin ctl answer` over the
 existing socket, threads an actor through `resolve_request`, takes `deny` only (decision 3's
-default), probes `claude --help` for `--channels`, and draws "Answerable from" on the approval
-sheet. US4 adds a routine-outcomes series and section, blocked on 011 and US2.
+default), states the relay's absence as `Capabilities.channel_relay` from one bounded
+`claude --help` read, and draws "Answerable from" on the approval sheet. A socket denial's reason
+names the tool, and each listed request carries its `thread_id` (round 1). US4 adds a routine-outcomes series and section, blocked on 011 and US2.
 
 Research: [research.md](research.md). Entities: [data-model.md](data-model.md). Contracts:
 [contracts/](contracts/). Validation: [quickstart.md](quickstart.md).
@@ -59,14 +60,14 @@ routine; nothing merges.
 
 | Principle | How this plan meets it | Status |
 |---|---|---|
-| I Honesty | `steer` is `Partial` until a steer was observed, `Supported` only after; every `Unsupported` carries a reason; the relay switch is absent where `--help` lacks the flag; a relayed answer is `observed`; `held` and the routine counts have no denominator | Pass |
+| I Honesty | `steer` is `Partial` until a steer was observed, `Supported` only after; every `Unsupported` carries a reason; the relay row is `Unsupported` while Tervin passes no `--channels`, and says whether `--help` was read; a relayed answer is `observed`; `held` and the routine counts have no denominator | Pass |
 | II Real thing | ACP python peer over a real pipe for steer refusal, routine launch and socket deny; real socket for ctl; real temp git repos for routine worktrees; live Claude test behind `TERVIN_LIVE_CLAUDE=1`; Muse and Codex tests use 003's and 027's hand-written peers | Pass |
 | III Consent | `list-approvals` serves fields only, through `crate::disclosure`; no scrollback, files or environment; `.tervin/` cannot schedule; nothing sent to a pane | Pass |
 | IV Gate integrity | `resolve_request` gains an actor (approvals and audit path), the ctl verbs, the board schema step, the two IPC commands and the `decided_via` seal field each have a "plan and adversarial Codex review" task before code; socket `allow_once` refused by default; a routine never answers a gate | Pass, with review tasks |
 | V Out of process | the bridge is the user's own process on the socket; Tervin ships no bot and no listener | Pass |
 | VI Host neutrality | `steer` is a capability every adapter declares; host-specific wording lives in each adapter; routines refuse by capability, not by host name, except the sentence naming the lifting spec | Pass |
 | VII One list | `entries()` and `CAPABILITY_IN_PROSE` and the UI mirror move in one commit; ctl verbs come from `cli::CTL`; routines share 012's table and command set | Pass |
-| VIII Smallest change | no new IPC for steer; no `attempt_launch` signature change; no new crate; `channel_relay` follows `observed_termination`'s precedent | Pass |
+| VIII Smallest change | no new IPC for steer; no `attempt_launch` signature change; no new crate; `channel_relay` is one more capability row (Q7) | Pass |
 
 **Post-design re-check**: Pass. The design adds one module (`crates/tervin-app/src/routines.rs`,
 named in `docs/ARCHITECTURE.md` in the same task) and one integration test file per slice. No
@@ -140,7 +141,10 @@ schemas; the IPC command surface; the shell-integration hooks. Two groups of tas
 with one brief. US1 touches none: `Capabilities.steer` is a field of a type existing replies
 already carry, `thread_send`'s arguments are unchanged, and no command was added.
 
-### A. The approvals and audit path (US3: T033 to T042). Brief: `docs/superpowers/plans/2026-11-17-030-review-brief-approvals.txt`
+### A. The approvals and audit path (US3: T033 to T042). Briefs: `docs/superpowers/plans/2026-11-17-030-review-brief-approvals.txt` (round 1), `…-approvals-round2.txt` (round 2)
+
+Round 1 (`reviews/approvals-review-round1.md`): part A NO-GO for two P2s, the relay probe GO.
+Amended on 2026-11-17; each round 1 finding and where it is met is listed after the items.
 
 1. `commands::resolve_request(state, request_id, outcome)` (`commands.rs:2953`) gains a fourth
    parameter, `actor: &str`, written into the two `append_audit` rows (`:2990`, `:3010`) in place
@@ -148,31 +152,76 @@ already carry, `thread_send`'s arguments are unchanged, and no command was added
    `confirm_high_risk`, `RulesEngine::resolve` and `holds.release` are as they are. Every existing
    caller passes `"user"`: `rules_resolve` (`:2926`), `answer_from_banner` (`:3253`),
    `macos::menu_bar` (`macos.rs:1484`), and the test calls in `tests/approval_decision_path.rs`
-   and `tests/menu_bar_extra.rs`.
+   and `tests/menu_bar_extra.rs`. The parameter is an unrestricted `&str`; its only non-`"user"`
+   caller is item 3's closure, whose actor comes from `ActionContext::external`, which never
+   yields an empty string (`policy.rs:337`).
 2. `tervin ctl list-approvals` (reads, ungated like the five read verbs): each request in
    `RulesEngine::pending_requests()` (`policy.rs:830`) projected by a new
-   `disclosure::approval_row` onto exactly `id`, `action`, `kind`, `risk` (the level only),
-   `reason`, `deadline` (`waits`, or `holds_until`), `created_at`, `interceptable`, and `digest`
-   (lowercase hex SHA-256 of `action`). No audit row. `ApprovalRequest` is never serialised whole.
+   `disclosure::approval_row` onto exactly `id`, `thread_id` (nullable, `ApprovalRequest.thread_id`,
+   `policy.rs:388`), `action`, `kind`, `risk` (the level only), `reason`, `deadline` (`waits`, or
+   `holds_until`), `created_at`, `interceptable`, and `digest` (lowercase hex SHA-256 of
+   `action`). `thread_id` is served so two Threads holding the same command can be told apart and
+   joined to `list-threads`; it is an id, and no scrollback comes with it (round 1 P2, item 3). No
+   audit row. `ApprovalRequest` is never serialised whole.
 3. `tervin ctl answer {request_id, outcome, tool}` (acts): `outcome` must be `deny`. `allow_once`,
    or any other word, is refused with a sentence before anything is read or decided, naming
-   decision 3. A denial runs `resolve_request(state, id, Deny, actor)` with
+   decision 3. A denial runs `resolve_request(state, id, Deny { reason }, actor)` with
    `actor = ActionContext::external(tool, project_root).actor` (`policy.rs:337`), which composes
-   `external tool “<tool>”`. The `CtlDeps` (`ctl.rs:224`) closure that reaches it takes a request
-   id and an actor and no outcome, so a grant cannot be expressed on the socket at all.
+   `external tool “<tool>”`, and `reason = "Refused by <actor> over Tervin's control socket."`.
+   The reason is built inside the closure, never left to the engine's default "Denied by the
+   user." (`policy.rs:771`), so the sentence the waiting agent receives and the audit `decided`
+   row's `reason` name the tool and never a person (round 1 P2, item 1). The `CtlDeps`
+   (`ctl.rs:224`) closure that reaches it takes a request id and an actor and no outcome, so a
+   grant cannot be expressed on the socket at all, and its body can construct only a denial.
    `CtlDeps::for_state` (`:251`) gains the emitter that tells the window the request is gone, and
-   `ApprovalResolved` (`api.ts:2334`) gains `via: string | null`.
+   `ApprovalResolved` (`api.ts:2334`) gains `via: string | null`. The emitter fires only for a
+   `denied` result: an `unknown` (answered elsewhere) or a refused outcome emits nothing. Every
+   existing producer of `ApprovalResolved` sends `via: null`. The request has no `digest` field:
+   a refusal of an altered request still refuses, and T051 brings the digest with grants.
 4. Two `CTL` rows and two verb constants in `cli.rs` (beside `VERB_LIST_RUNS`, `:59`; `CTL` at
    `:208`), the client in `ctl.rs`, and the verb counts in `ctl.rs`'s header, `docs/AGENTS.md`
    ("nine verbs", `:1028`), `docs/ARCHITECTURE.md` and SECURITY.md's "Driving Tervin from outside
-   it", which gains the two verbs and the edge they put text across (below).
-5. `LaunchOptions.channel_relay: CapabilityLevel` (`runtime.rs:817`, serde default
-   `Unsupported`), set by Claude's discovery from one `claude --help` read; copied onto
-   `LaunchProfile` (`work.rs:3709`); the launch modal draws the reason and no switch. Nothing
-   passes `--channels` (T043) or `--remote-control` (never).
+   it", which gains the two verbs, the edge they put text across (below), and the two limits round
+   1 named as P3: any process the socket admits can deny any Thread's held request, and the
+   `tool` name is the caller's own claim, stored as sent with any control or bidirectional
+   characters in it, so it is a label and not an identity.
+5. The relay's absence is `Capabilities.channel_relay` (Q7, the coordinating session's answer;
+   round 1 found `LaunchOptions` an appropriate home, and this moved it). Claude's discovery
+   reads `claude --help` once, bounded in time and bytes, and keeps the result on the runtime, so
+   `capabilities()` and `discover()` give the same answer until the next discovery. The level is
+   `Unsupported` in every case while Tervin passes no `--channels` (T043), and the reason says
+   which case it is: the help was read and lists no `--channels`; the help was read and lists it,
+   and Tervin starts Claude Code without it; or the help was not read or did not answer, which
+   says nothing about the flag. A Claude session's own set says Tervin started it without the
+   flag. Every other adapter, `generic_terminal()` and `unknown()` declare the field too. The
+   reason is drawn on each adapter's row in Settings › Bridge › Adapters, which is where a
+   runtime's own account of itself is drawn; nothing is drawn in the launch modal until T043
+   gives it a switch. Nothing passes `--channels` (T043) or `--remote-control` (never). **Built
+   on this branch next** (T041, T042): no protected surface, the same argument as `Capabilities.steer`
+   (a field of a type existing replies already carry; no command added or changed).
 6. Not protected, and waiting on items 2 and 3: the sheet's "Answerable from" row
-   (`ApprovalSheet.tsx`, from `api.ctlStatus`, `api.ts:5299`) and the toast "Refused via <tool>.
-   Recorded in the audit." (`App.tsx:722`).
+   (`ApprovalSheet.tsx`, from `api.ctlStatus`, `api.ts:5299`) and the toast "Refused via <tool>."
+   (`App.tsx:722`), whose verb opens the audit. Not "Recorded in the audit": the insert's error is
+   discarded before the hold is released (`commands.rs:3010`), so the sentence could be false
+   (Deferred D1).
+
+**Round 1's findings, and where each is met:**
+
+| Round 1 | Rank | Met by |
+|---|---|---|
+| 1. Denial reason names a person ("Denied by the user.") | P2 | item 3: the closure builds the reason naming the tool |
+| 1. Display names keep control and bidi characters | P3 | item 4: documented as a label, not sanitised (Deferred D2) |
+| 1. `actor: &str` could be empty from a future caller | P3 | item 1: stated; the one new caller cannot pass one |
+| 2. Contract still describes grants conditionally | P3 | `contracts/ctl-approvals.md` rewritten deny-only |
+| 3. "Already on disk" covers the action text only | P3 | edge item 1 narrowed |
+| 3. No `thread_id` in the row | P2 | item 2 |
+| 4. Cross-Thread denial is real authority; 040 does not isolate Threads | P3 | item 4 and edge item 2 state it; not waiting on 040 |
+| 5. Emit only for `denied`; `via: null` elsewhere | P3 | item 3 |
+| 5. "Recorded in the audit" is stronger than the write | P3 | item 6, Deferred D1 |
+| 6. Bounded probe, cached, failed read distinct from absence | P3 | item 5, built (T041, T042) |
+| 7. Help probe missing from the inventory | P3 | edge item 4 |
+| 7. "No file contents or environment" means no additional read | P3 | edge item 1 |
+| 7. A relay could approve as well as deny | P3 | edge item 3 |
 
 ### B. The board schema and the IPC surface (US2: T017 to T024). Brief: `docs/superpowers/plans/2026-11-17-030-review-brief-routines.txt`
 
@@ -211,26 +260,41 @@ review, not two. No brief is written, because what it reviews is not in the tree
 
 SECURITY.md: "Nothing leaves your machine that you did not attach", and no listening port. US1
 adds no path: a steer carries the prompt the person typed to the host the Thread already runs, as
-`send_input` does. The paths this spec opens or leans on, none of them built here:
+`send_input` does. The paths this spec opens or leans on, none of them built here but item 4:
 
 1. **`list-approvals` puts a held request's text where a bridge can send it.** The action is a
-   command line or a tool's summarised input and can carry a path or an inline secret. Tervin's
-   process sends nothing; any process that can connect to `ctl.sock` (external control on, and
-   after 040 the access rule) can read it, and a bridge the person runs may forward it off the
-   machine. The text is already on disk in the `requested` audit row (`state.rs:2662-2666`).
+   command line or a tool's summarised input. Tervin reads no file and no environment to serve
+   it, but the text can already hold their contents: a shell command is kept verbatim, and an
+   unknown tool's input falls back to truncated JSON (`claude/normalize.rs:1978`), so a path, an
+   inline secret or a file's lines can be in it. Tervin's process sends nothing; any process that
+   can connect to `ctl.sock` (external control on, and after 040 the access rule) can read it, and
+   a bridge the person runs may forward it off the machine. What is already on disk is the action
+   text, in the `requested` audit row (`state.rs:2662-2666`); the request id, the fact that it is
+   still pending, its deadline and its Thread id are live control state the socket serves to any
+   process it admits, under the same account authority every verb has.
 2. **`answer` accepts a decision that came from outside the machine**, relayed by that bridge.
-   Deny-only: the outside can refuse and cannot grant. The audit names the tool as a self-report.
+   Deny-only: the outside can refuse and cannot grant. The audit and the agent's reason name the
+   tool, as a self-report. Any process the socket admits can refuse any Thread's held request,
+   one after another: that is a real authority over every running Thread's work, it can only
+   stop work and never start it, and 040's access rule will narrow who is admitted without tying
+   a caller to a Thread.
 3. **Claude Code's `--channels` relay** (T043, blocked): Claude's own channel server would send
-   permission prompts to a third-party channel and take answers there. It leaves through Claude's
-   process; Tervin would pass the flag only on a per-session switch. Not listed by 2.1.326.
-4. **`--remote-control`** is never passed.
-5. **A routine's fire** runs the launch's `git fetch --all` (the existing `git-service` row) and
+   permission prompts to a third-party channel and take answers there, approvals as well as
+   denials: the socket's deny-only rule does not bind it. It leaves through Claude's process;
+   Tervin would pass the flag only on a per-session switch. Not listed by 2.1.326.
+4. **The help probe** (built here, T042): discovery runs the configured `claude` binary with
+   `--help`, as it already runs `--version`: a local subprocess with no input, bounded in time and
+   in bytes read, its output searched for one flag and kept nowhere. Tervin sends nothing to it.
+   What that binary, or a wrapper installed as `claude`, does when run is its own and is not
+   verified here.
+5. **`--remote-control`** is never passed.
+6. **A routine's fire** runs the launch's `git fetch --all` (the existing `git-service` row) and
    starts an agent that sends the Task's composed prompt to its provider with nobody pressing, as
    a trigger's `start a Thread` does. Saving the routine is the attaching; the Task's text is
    whoever filed it.
-6. **An event routine** turns a GitHub check's name, URL and conclusion, read by 015's poll (015's
+7. **An event routine** turns a GitHub check's name, URL and conclusion, read by 015's poll (015's
    outbound row), into a Task body that becomes that prompt: outside input, sent on unattended.
-7. **015's "Approval requested" post** (US2.3) leaves through 015's connector when a routine's
+8. **015's "Approval requested" post** (US2.3) leaves through 015's connector when a routine's
    request parks. Its fields are 015's to state.
 
 ## Decisions (all questions are closed)
@@ -238,7 +302,7 @@ adds no path: a steer carries the prompt the person typed to the host the Thread
 **The owner's answers, 2026-11-17**, in the owner's words "Accept all six":
 
 1. **Q1 (spec decision 1)**: a routine's event row is tagged `event`. (Event routines are
-   deferred, Deferred D1; the tag stands for when they return.)
+   deferred, Deferred D3; the tag stands for when they return.)
 2. **Q2 (spec decision 2)**: a routine may not launch Claude Code. Only an adapter declaring the
    needed capability, `native_permission_bridge: Supported`, qualifies; that is ACP today.
 3. **Q4 (spec decision 4)**: the New routine sheet and the "Routine outcomes" Insights section are
@@ -276,6 +340,20 @@ adds no path: a steer carries the prompt the person typed to the host the Thread
   preparation with the runtime attachment. If sharing preparation means rewriting the Task launch
   path, narrow routines to what reuses `PreparedLaunch` as it is.
 
+## Deferred
+
+Each removal from 030 made to converge (the coordinating session's rule), with the finding that is
+its reason. A deferred item is not built here and is not claimed anywhere in the product.
+
+- **D1. "Recorded in the audit." in the socket refusal's toast** (part A item 6). Approvals round
+  1, finding 5 (P3): the audit insert's error is discarded before the hold is released
+  (`commands.rs:3010`), so the sentence could be false on a storage failure. The toast says
+  "Refused via <tool>." and its verb opens the audit, where the row is if it was written.
+- **D2. Sanitising the `tool` name** (part A item 4). Approvals round 1, finding 1 (P3): the name
+  keeps control and bidirectional characters, so the fixed frame `external tool “…”` attributes
+  textually and does not prevent visual spoofing. The finding offered documenting or sanitising;
+  this documents it, because the name is a self-report either way.
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -296,10 +374,10 @@ specs/030-steer-routines-remote/
 ### Source Code (repository root)
 
 ```text
-crates/tervin-core/src/capability.rs           # Capabilities.steer, unknown(), generic_terminal(), entries()
-crates/agent-runtime/src/runtime.rs            # AgentSession::steer default; LaunchOptions.channel_relay
-crates/agent-runtime/src/{acp,claude,local}/mod.rs, codex/runtime.rs   # steer declarations
-crates/agent-runtime/src/claude/mod.rs         # --help probe for --channels; --channels argv
+crates/tervin-core/src/capability.rs           # Capabilities.steer and .channel_relay, unknown(), generic_terminal(), entries()
+crates/agent-runtime/src/runtime.rs            # AgentSession::steer default, dispatch_prompt
+crates/agent-runtime/src/{acp,claude,local,muse}/mod.rs, codex/runtime.rs   # steer and channel_relay declarations
+crates/agent-runtime/src/claude/mod.rs         # the bounded --help probe for channel_relay; --channels argv (T043)
 crates/tervin-app/src/commands.rs              # thread_send dispatch; resolve_request(actor)
 crates/tervin-app/src/ctl.rs, cli.rs           # list-approvals, answer
 crates/tervin-app/src/disclosure.rs            # the approval row projection
@@ -313,6 +391,7 @@ crates/tervin-app/tests/{external_control,approval_decision_path,menu_bar_extra,
 ui/src/lib/api.ts, strings.ts, docs.changelog.test.ts
 ui/src/surfaces/terminal/useComposer.ts, composer.turnactive.dom.test.tsx
 ui/src/components/ApprovalSheet.tsx, approvals.dom.test.tsx
+ui/src/surfaces/settings/agents.tsx, settings.bridge.dom.test.tsx   # the relay row on each adapter
 ui/src/surfaces/settings/ (routines rows, after 016 E4)
 docs/AGENTS.md, docs/ARCHITECTURE.md, docs/superpowers/TODO.md, CHANGELOG.md
 ```

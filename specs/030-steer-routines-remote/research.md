@@ -161,16 +161,20 @@ row names the tool, so SC-003 holds by construction.
 (`crates/agent-runtime/src/claude/mod.rs:622-660`). The spec reports that 2.1.318's help lists no
 `--channels` (not re-run here; unverified in this session).
 
-**Decision**: `LaunchOptions` (`runtime.rs:581`) gains `channel_relay: CapabilityLevel` with a
-serde default of `Unsupported`, following `observed_termination`'s precedent in the same struct.
-Claude's `launch_options()` (`claude/mod.rs:677`) sets it from one `claude --help` read at
-discovery: `Partial` ("relayed answers are observed, not taken by Tervin") when the text names
-`--channels`, otherwise `Unsupported` with "this `claude` lists no `--channels`". The launch modal
-draws the switch only when the level is not `Unsupported`; the switch is never stored;
-`--channels <name>` is appended only when it is on. `--remote-control` is never passed.
-**Alternatives considered**: a seventeenth `Capabilities` field. Rejected as a default (the relay
-is a launch-time choice like `observed_termination`, and a `Capabilities` field touches the
-sixteen-fixture web twice in one spec); carried as Q7.
+**Decision** (amended 2026-11-17, Q7, the coordinating session's answer): `Capabilities` gains
+`channel_relay: CapabilityLevel`, because a capability row is where Tervin states what it cannot
+do. Claude's `discover` reads `claude --help` once, bounded in time and bytes, keeps the result on
+the runtime, and its `capabilities()` and `discover()` report it. While Tervin passes no
+`--channels` (T043) the level is `Unsupported` in every case, with one of three reasons: the help
+was read and lists no `--channels`; it was read and lists the flag, and Tervin starts Claude Code
+without it; or it was not read or did not answer, which claims nothing about the flag. A Claude
+session says Tervin started it without the flag. Every other adapter declares it `Unsupported`
+with its own reason. Drawn on each adapter's row in Settings › Bridge. `--channels <name>` is
+appended only when T043's per-session switch is on; `--remote-control` is never passed.
+**Was**: `LaunchOptions.channel_relay`, following `observed_termination`, with `Partial` when the
+help names the flag. `Partial` is withdrawn: with no switch, nothing in Tervin relays, so the
+help's listing is a reason, not a level (round 1, item 6: "advertised syntax supports at most
+the proposed `Partial`").
 
 ## R10. "Answerable from"
 

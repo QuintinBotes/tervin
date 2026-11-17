@@ -18,13 +18,18 @@ Partial --(disposition: steered | accepted turn/steer result)--> Supported
 Partial --(activeTurnNotSteerable | any refusal)--> Partial   (prompt held by Tervin)
 ```
 
-## `LaunchOptions.channel_relay` (agent-runtime, wire type)
+## `Capabilities.channel_relay` (tervin-core, wire type; Q7)
 
 | Field | Type | Rule |
 |---|---|---|
-| `channel_relay` | `CapabilityLevel` | serde default `Unsupported { reason: "this runtime has no channel relay" }`; Claude: `Unsupported { reason: "this \`claude\` lists no \`--channels\`" }` unless its `--help` names `--channels`, then `Partial { note }` |
+| `channel_relay` | `CapabilityLevel` | `Unknown` in `unknown()`; `Unsupported { reason }` everywhere else while Tervin passes no `--channels` (T043). Claude's reason after discovery is one of three: the help lists no `--channels`; the help lists it and Tervin does not pass it; the help was not read (says nothing about the flag). A Claude session: Tervin started it without the flag |
 
-Never persisted with a profile. The modal's switch is per launch and starts off.
+- Label in `entries()`: "Channel relay".
+- Mirrored in `ui/src/lib/api.ts` `interface Capabilities`; drawn on each adapter's row in
+  Settings › Bridge.
+- The probe: one `claude --help` per discovery, at most `HELP_PROBE` (3 s) and
+  `HELP_PROBE_BYTES` (256 KiB, more than eleven times 2.1.326's 22,193 bytes); a non-zero exit, a timeout or
+  a longer answer is "not read".
 
 ## Routine (a row of 012's `automations`, board file)
 
@@ -89,6 +94,7 @@ Validation at save (and again at fire):
 | Field | Source |
 |---|---|
 | `id` | `ApprovalRequest.id` |
+| `thread_id` | `ApprovalRequest.thread_id`, `null` when the request has none (round 1, P2) |
 | `action` | `ApprovalRequest.action`, verbatim, as the sheet shows it |
 | `kind` | `ApprovalRequest.kind` |
 | `risk` | `ApprovalRequest.risk.level` only |
@@ -98,7 +104,16 @@ Validation at save (and again at fire):
 | `interceptable` | `ApprovalRequest.interceptable` |
 | `digest` | lowercase hex SHA-256 of `action` |
 
-Not served: `cwd`, `blast`, `thread_id`'s scrollback, any file contents or environment.
+Not served: `cwd`, `blast`, the Thread's scrollback, any file contents or environment beyond what
+the action text already holds.
+
+## Socket denial (`answer`, wire only)
+
+| Written | Value |
+|---|---|
+| audit `decided` row, actor | `external tool “<tool>”` (`ActionContext::external`) |
+| audit `decided` row, reason, and the reason the agent receives | `Refused by external tool “<tool>” over Tervin's control socket.` |
+| `ApprovalResolved.via` | `<tool>` for a socket denial; `null` from every other producer |
 
 ## `decided_via` (Ledger seal, block-engine)
 
