@@ -4036,11 +4036,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "T016: the reviewed list, fixtures/054/changed.tsv, is committed once the owner has read every line"]
     fn every_line_whose_level_changed_from_v3_p4_models_is_on_the_reviewed_list() {
         // FR-024: the lines whose level differs from the one recorded for `v3-p4-models`
         // are exactly the reviewed list, both ways. With `TERVIN_054_CHANGED` naming a path,
-        // the list as it stands is written there for the owner to read (T016).
+        // the list as it stands is written there for the owner to read (T016). The owner
+        // approved the list on 2026-11-17, its eleven lowered lines by name.
         let recorded = include_str!("../tests/fixtures/054/v3-p4-models-levels.tsv");
         let reviewed_at = concat!(
             env!("CARGO_MANIFEST_DIR"),

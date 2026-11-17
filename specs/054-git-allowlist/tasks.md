@@ -1044,7 +1044,7 @@ rather than seen failing first.
   correct the doc comments in `explain.rs` that say `git push origin :main` gets no sentence. T010
   passes.
   - **Done 2026-11-16**, `9fed2920`.
-- [ ] T016 [BLOCKED: owner] [REVIEW] Run `every_line_whose_level_changed_from_v3_p4_models_is_on_the_reviewed_list`
+- [x] T016 [REVIEW] Run `every_line_whose_level_changed_from_v3_p4_models_is_on_the_reviewed_list`
   with `--nocapture`, write its listed lines to `fixtures/054/changed.tsv`, and stop: the owner reads
   every line, and every line lowered relative to `v3-p4-models` by name (D6). Commit only after the
   owner has. Record the printed counts in this task.
@@ -1074,6 +1074,16 @@ rather than seen failing first.
     byte-for-byte identical again, 759 changed, 748 raised and 11 lowered, the same counts by rule. No
     corpus line's level moved, the lines with no git included (a probe over the whole corpus, not
     committed).
+  - **Regenerated after the expansion and value rules** (2026-11-17, at `3f1daa0f`), to the same path:
+    byte-for-byte identical again (SHA-256 `49d2d3e0…a1505`), 759 changed, 748 raised and 11 lowered,
+    the same counts by rule. A probe over all 22,248 lines of the corpus and the added cases (not
+    committed) found 13 that either rule matches, each a git line holding `$` that FR-005 already
+    rated High (`git gc ${p:---prune=now}`, `: "${x:=--force}"; git push "$x" origin main` and their
+    kin), so no line's level moved and none became Low.
+  - **Approved by the owner on 2026-11-17**, in the owner's words "Approve all 11", relayed by the
+    coordinating session: the eleven lowered lines above by name. The list is committed as
+    `crates/rules-engine/tests/fixtures/054/changed.tsv`, where the test reads it, and the test's
+    `#[ignore]` is gone; it passes, 759 lines on the list and none off it.
 - [x] T025 [REVIEW] `repository.rs` (FR-030), `git::checkout_question` (FR-029), `classify_in`,
   `inspect_in` and the `&Lookup` parameter of `assess`, `read` and `expand` (FR-028, FR-031; plan.md
   Design 9). After T013. T022 and T023 pass; `classify` and `inspect` read nothing, which T022's last
