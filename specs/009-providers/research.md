@@ -111,3 +111,67 @@ below are the tree's now. A builder re-reads each by symbol before editing, beca
   a remote host on a slow link is unmeasured; a timeout reads "Could not establish", which is
   honest and may be frequent.
 - Whether `docs/COMPONENTS.md:746` is held by a test was not established; it is edited either way.
+
+### R4.1 What the three status verbs printed (T012, 2026-11-16, before any verdict was coded)
+
+Read from the installed binaries with stdin closed. Values (addresses, names, plan, paths) were not
+recorded; only field names, types and exit statuses. The signed-out case was produced without
+touching the owner's sign-in, by pointing each CLI at an empty configuration (`CLAUDE_CONFIG_DIR`,
+`CODEX_HOME`, `HOME` for Muse) with its key variable empty.
+
+| Verb | Signed in | Signed out |
+|---|---|---|
+| `claude auth status --json` (Claude Code 2.1.325, `~/.local/bin/claude`) | exit 0; stdout one JSON object: `loggedIn: true`, `authMethod`, `apiProvider`, `analyticsDisabled`, `projectsDirectory`, `configDirectory`, `loginExpiresAt`, `consoleProfileSignInOffered`, `email`, `orgId`, `orgName`, `subscriptionType`, `storedClaudeAiLogin`, `planTier` | exit 1; stdout one JSON object with `loggedIn: false` and the account fields absent |
+| `codex login status` (codex-cli 0.169.0, `~/.local/bin/codex`) | exit 0; stdout empty; stderr "Logged in using ChatGPT" | exit 1; stdout empty; stderr "Not logged in" |
+| `muse usage --json` (Muse Code 1.4.20, the copy inside `/Applications/cmux.app`) | exit 0; stdout one JSON object: `schemaVersion`, `allowance` (an object: `tier`, `window`, `weekly`, `asOfMs`, `source`), `reason: null`, `hint: null` | exit 1; stdout empty; stderr "muse usage: not logged in: run `muse login` first" |
+
+The verdicts `providers::cli_status` recognises are exactly these, and nothing else:
+
+- Claude: exit 0 with `loggedIn: true` is signed in; exit 1 with `loggedIn: false` is not signed
+  in. JSON is what makes the second unambiguous.
+- Codex: exit 0 with nothing on stdout is signed in. Its "Not logged in" is on stderr, which the
+  bounded runner discards, and exit 1 is also what a failure of any other kind would give, so exit
+  1 is "could not check" with the status in the reason, never "not signed in".
+- Muse: exit 0 with an `allowance` object is signed in. Exit 1 with nothing on stdout is, as for
+  Codex, "could not check" with the status.
+- Anything else, including JSON of an unfamiliar shape with exit 0, is "could not check".
+
+Whether any of the three reaches the network was not observed. Each answered well inside 1500 ms
+on this machine; that is one run and not a measurement.
+
+### R4.2 The live runs (T015, 2026-11-16)
+
+- `the_installed_clis_answer_their_status_verb_without_a_model_turn`, run once with
+  `TERVIN_LIVE_PROVIDERS=1` through the same `cli_status` a press runs: `claude` answered
+  `signed_in` in 404 ms and `codex` `signed_in` in 184 ms. `muse` answered `could_not_check`,
+  "could not check in time": `muse usage --json` took 1.41 s, 1.52 s and 1.63 s in three runs
+  from a shell, so **1500 ms (plan Q6, `CLI_DEADLINE`) is not enough for Muse on this machine**.
+  Raised to 3000 ms on 2026-11-16, twice the slowest of the three, with the gate's text; the
+  Muse verb has not been run against the new figure.
+- Whether the three verbs reach the network: still not observed. Muse's timing is consistent with
+  a request for the allowance, and that is an inference.
+- `the_real_anthropic_and_openai_hosts_answer_a_models_request_with_the_header_the_table_names`
+  was **not run**: it sends the keys in this environment to the real hosts, and nothing in this
+  build session was authorised to. The header names, the three reply shapes and whether 1500 ms
+  covers a TLS handshake to a remote host all remain unobserved from this machine.
+
+### R4.3 What this build did not verify (T022, 2026-11-16)
+
+- **No request reached a real provider host.** The live request test was not run, so the three
+  hosts, paths and header names, the three reply shapes the decoders accept, and whether 1500 ms
+  covers a TLS handshake to a remote host are all from public references and unobserved here.
+  Every default-run claim about the request was observed against hand-written loopback servers.
+- **fish and nushell.** Neither is installed on this machine, so every `login_env_var` test's
+  fish and nushell half returned early naming the shell. Both probes are unrun.
+- **Gemini CLI** has no status verb in the table, so the Google row offers only the request test.
+- **Whether the three CLI status verbs reach the network.** Not observed; Muse's 1.4 to 1.6 s is
+  consistent with a request and is an inference.
+- **Muse inside 1500 ms.** Observed not to be, three times out of three (R4.2).
+- **The Meta row's runtime.** Spec 003 has not registered `muse`, so the row lists none and says
+  so (T017 waits on it).
+- **The window.** Every panel claim was observed in jsdom against the host's wire shapes; nobody
+  has opened Settings, Model providers in the built app, and no screen reader has read the panel.
+
+Nothing in the panel is described as observed working beyond these. *Connected* and *Signed in*
+are drawn only from a reply received in the window, and a test establishes them only for the
+host or CLI it reached.

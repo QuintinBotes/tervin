@@ -191,11 +191,11 @@ section 8.4, but that instruction is about `TaskStatus`, which belongs to the bo
 file is still being written, still being reviewed, approved, has work running under it, or is
 finished.
 
-`Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`, though phase 3 launches into
-only the first. `Container` and `Gvisor` are named now and refused at the point of launch with a
-sentence naming phase 4, rather than left out of the enum: a tier a launch preview cannot even
-describe is the same silent gap the honesty rule forbids everywhere else, worn as an omission
-instead of a disabled control.
+`Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`. A tier other than the first is
+offered only where `agent_runtime::isolation`'s probe found nothing in its way, and each segment
+that is not offered carries the probe's own sentence, rather than the tier being left out of the
+enum: a tier a launch preview cannot even describe is the same silent gap the honesty rule
+forbids everywhere else, worn as an omission instead of a disabled control.
 
 ## The board's table is SCF's plus three edges, and a column drops into one status
 
@@ -349,7 +349,11 @@ says that the agent started. Registration is shared with composer launches, incl
 Block bridging and confinement. The `thread://launched` event introduces managed Threads to
 the window before their events drain; agent Blocks still claim no Task of their own.
 
-Cost pricing and Container/gVisor isolation remain named phase 4 absences. The preview carries
+Cost pricing remains a named phase 4 absence. A container launch is composed once, at preview,
+into the `Plan` the preview retains: the mounts, the image id, the argv, the Task's tier, the
+placement's tier and the Ledger row's `isolation_detail` are all read from it, and the submit may
+refuse it (the tier no longer offered, the daemon behind the pinned socket another one, the image
+gone, the checkout resolving elsewhere) but never composes another. The preview carries
 `Located` itself and its own note, preserving an unproven installation as distinct from an
 observed absence. Prompt composition keeps the accepted default's field whitelist, never the
 Task body or implicit file attachments. Role rows currently have no role-file path, which the
@@ -915,13 +919,28 @@ thing that has to agree with the installed daemon.
 The module keeps three claims apart because each is weaker than the next. `probe` reads what
 docker says it has, a server version, a runtime list and whether an image is in the local store.
 That is configuration, so the level it returns for a tier is never `Supported`. `wrap` rewrites a
-`LaunchConfig` so the docker client is the program and the agent is its last argument before the
-profile's own; it is argv and runs nothing. `observe` starts one container under the same flags
+`LaunchConfig` so the docker client is the program, pinned with `--host` to the one socket the
+probe resolved, and the agent is its `--entrypoint`, with the profile's arguments after the image
+id; it is argv and runs nothing. `observe` starts one container under the same flags
 and returns `Supported` only when a write inside the mount reached the host, a write outside was
 refused, the process held no capabilities and the exit status was the script's own.
 `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` in
 `agent-runtime/tests/isolation_container.rs` holds that against a real docker and returns early
 without one.
+
+A container outlives a killed docker client, so a launch's container has an owner and a record.
+Each adapter's reaper publishes `reaped` only once the client was reaped and the container was
+confirmed removed on its pinned socket, and until the session is handed over the client's stop
+sender is held by a `LaunchGuard`, which records the client's kernel identity first and, dropped,
+hands the client to a process-wide list. `tervin-app/src/containers.rs` reads the records every
+container launch writes under `config_dir()/containers/` before its client is spawned: each path
+that releases a Task's claim or retires a checkout refuses while one names it uncleaned, and its
+`Reaper` confirms each cleanup, stopping a client that outlived a crashed Tervin only when the pid,
+start time and executable the kernel reports still match the record, and leaves what happens to
+the Task to the record's outcome. Stop and the verdicts stop a Task's Thread through one function,
+`work::stop_confirmed`: a confirmed cleanup removes the record, and a removal that failed after
+the client was reaped is handed to the `Reaper`, whose later confirmation is what lets the next
+Stop or verdict through while Tervin keeps running.
 
 The wrapper works with no adapter change because every adapter spawns `binary extra_args... <its
 own>` with `env` applied to the child. The adapter's arguments land after the agent's name, the
@@ -934,7 +953,28 @@ paths. `LaunchConfig.isolation` says which tier a launch is, and the Claude adap
 leave the hook out and say so on the session until a `can_use_tool` arrives.
 
 A container limits what a process can reach. It is not a gate, and nothing draws it as one. The
-launch path in `tervin-app` does not call any of this yet and still refuses both tiers.
+Board launch in `tervin-app/src/work.rs` reads the probe `AppState` holds rather than asking docker
+at preview, and holds Container back for Claude profiles (`container_hold`) until a Claude in a
+container has been observed asking for permission through Tervin.
+
+A project's saved defaults (the tier, the image pinned by the id docker printed when it was
+chosen, and extra mounts) live in `config_dir()/isolation.toml`, read and written by
+`tervin-app/src/isolation_defaults.rs`, and not in the board, so no other build sharing the board
+is made to refuse it. A file that cannot be read is never read as no defaults: with no tier
+chosen in the launch modal the preview refuses and names the file. It and the container records
+are written by `paths::write_private_within`, which refuses a symbolic link at the file or at a
+directory between the configuration directory and it, where `paths::write_private` keeps a
+dotfile link on purpose. The defaults file sits directly in the configuration directory and is
+read by `paths::open_not_following`, which refuses a link at the file's own name and nowhere
+else. The records are read, listed and removed through `paths::CheckedDir`, which holds
+`containers/` open by a descriptor opened without following a link and does each inside it, so a
+linked records directory is refused rather than read or emptied. The store keeps what Settings
+chose; the precedence is the preview's: the modal's choice, otherwise the highest of the Task's
+tier, the saved default and what a `.tervin/Dockerfile` the person consented to proposes, so a
+file that arrived with `git clone` can raise the tier and never lower it. `isolation_probe` is
+what fills the probe a preview reads: Settings and the launch modal send `Read` when they open,
+which runs `docker info` and `image inspect` and starts no container, and only a press sends
+`CheckImage`, whose version read and observations are the short, named, removed containers.
 
 ### A Task's port is a recorded number, and archive keeps it
 
@@ -1009,6 +1049,23 @@ the model API and not for a route whose semantics Tervin does not know; `SECURIT
 enumeration lists it as its own call site for that reason. The same argument decides the *id*: a
 built-in endpoint is `local-<port>`, because an id reaches `agents.toml`, a Thread's `runtime_id`
 and every table keyed on one.
+
+### A provider is a row in one table, and an agent that chooses its own is in none
+
+`agent-runtime/src/models.rs` says whose models a runtime reaches: five providers, Anthropic,
+OpenAI, Google, Meta and Local, each with the *name* of its key variable, its CLI and the one route
+a test may ask, and `provider_of` from a runtime id to one of them. It lives beside the runtime ids
+for the reason `tier_for` asks the registry: a second copy of the ids is a second answer. `None` is
+an answer rather than a gap. Aider, OpenCode, Cursor Agent and Copilot pick a provider in their own
+configuration, which Tervin does not read, so they sit in `OWN_CONFIGURATION` and under no row; an
+ACP agent the user added is in neither, whatever its name starts with. A unit test fails the build
+when a registered runtime is in both or in neither. Google's route is the Gemini API's public
+reference and has not been observed from this machine.
+
+`tervin-app/src/providers.rs` composes the rows Settings draws from that table, and composing them
+sends nothing and spawns nothing: the endpoints come from the discovery the window last asked for,
+cached on `AppState`, a CLI from a lookup that never starts a login shell, and a variable from
+Tervin's own environment by name and presence. No field on the wire can hold a key.
 
 ### The hook client is the same binary
 
@@ -3004,6 +3061,8 @@ The rule: **test against the real thing, or say plainly that you did not.**
 - A hand-written HTTP server with real chunked SSE for the model adapter, because a framework would tidy
   up exactly the awkward framing that breaks parsers.
 - The real `claude` CLI for the hook gate, behind `TERVIN_LIVE_CLAUDE=1`.
+- The real provider hosts and the installed CLIs' status verbs for Model providers, behind
+  `TERVIN_LIVE_PROVIDERS=1`; by default the same request is sent to hand-written servers.
 
 Bugs found by these tests and not by review: the `permissions()` double-lock deadlock; `shutdown()`
 not closing the child's stdin, leaking the agent process; command endings missing from the timeline

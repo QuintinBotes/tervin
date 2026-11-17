@@ -62,6 +62,10 @@ dirs = "6.0.0"
 sha2 = "0.11.0"
 # 128 random bits for a prepared packet's id; already locked through Tauri.
 getrandom = "0.3.4"
+# `src/isolation_defaults.rs` reads and writes `config_dir()/isolation.toml` (spec 008, A3). The
+# version agent-runtime, block-engine and session-manager already use, so the lock file gains
+# an edge and no crate.
+toml = "1.1.4"
 
 # The embedded W3C WebDriver server that drives the app in E2E tests. Optional and
 # off by default: a shipped Tervin must not carry a socket that can script the

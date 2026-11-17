@@ -747,6 +747,10 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/controls.tsx":
     "The folder's row primitives. `SettingRow` is where the clause's measure is declared " +
     "and it renders whatever its caller passes; the sentences are the call sites'.",
+  "surfaces/settings/providers.tsx":
+    "Model providers draws no literal clause: each row's sentence is composed from the " +
+    "host's answer by `useProviders.ts`, where `useproviders.test.ts` holds every one, and a " +
+    "scan of literals would measure nothing here.",
   "surfaces/settings/macos.tsx":
     "A fixed set of notification switches whose labels are the whole fact. A clause under " +
     "\"Bell\" would be the label written twice.",
