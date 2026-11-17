@@ -1,0 +1,60 @@
+You are reviewing, read-only, a written plan in the repository in the current directory. Change no
+file and run nothing that reaches the network. Tervin is a terminal workspace for its owner's own
+machine; it launches coding agents and answers their permission requests with Tervin Rules, and it
+never claims a capability it has not observed. Read CLAUDE.md first ("The honesty rule",
+"Repository-specific agent policy"), then docs/AGENTS.md "Reading the permission status".
+
+This is a design and correctness review of spec 033's plan for what Tervin remembers about an
+agent's protocol, how that memory raises what Settings says about the agent's gate, and the switch
+that asks an agent for ACP version 2. It is written before any of its code. The plan is
+specs/033-protocol-currency/reviews/us3-switch.md, decisions E1 to E6. It reads `bridge_level` from
+reviews/us2-gate.md D10, and the switch offers what that plan builds: read D1, D5 and D10 there.
+Background: spec.md User Story 3 and FR-005, FR-011, FR-012; data-model.md; research.md R5 and R6.
+
+Read the code:
+  crates/agent-runtime/src/runtime.rs       SessionMetadata (382-438), ProtocolFamily and
+                                            ProtocolSeen (440-465)
+  crates/agent-runtime/src/acp/mod.rs       where a session records it (509-515, 1730-1736)
+  crates/tervin-app/src/mcp_server.rs       the one record written today (91, 108-132, 555)
+  crates/tervin-app/src/commands.rs         AgentsDiscovery (3376), agents_discovery (3458-3481),
+                                            agents_save_profiles (3835-3852),
+                                            register_launched_thread (4971), settings_get and
+                                            settings_set (7619-7633)
+  crates/agent-runtime/src/profile.rs       AgentProfile (93), replacing_profiles (497)
+  crates/block-engine/src/store.rs          kv_set and kv_get (2501-2520)
+  ui/src/surfaces/settings/agents.tsx       the "Tervin gates" chip (271-277), the profile saves
+                                            (88, 189)
+
+Questions:
+
+1. For each decision E1 to E6, answer GO, GO with changes, or NO-GO, and say why in terms of the
+   code.
+2. Can anything other than an observed handshake produce a record that raises a discovery to
+   Supported: the window through settings_set or any other command, `tervin mcp` (which an outside
+   MCP client starts), a hand edit of the database, or a record written under one version and read
+   under another? Name the input.
+3. E1's merge rule: does keeping first_answer_at per negotiated version hold across a version 1
+   session that was asked something, a switch to 2, a version 2 session that is never asked
+   anything, and a switch back? What does the Settings row say at each step?
+4. E2: can the lift ever claim more than the session itself would (us2-gate.md D10), or lower a
+   level an adapter declared? Is reading the family from the record, rather than the runtime id,
+   sound when two profiles share a runtime id?
+5. E3 refuses a key prefix in settings_set. Is a prefix refusal the right boundary, or does a
+   record that decides a capability belong outside a table the window may write? Does anything
+   already read or write `protocol.seen.*` through settings_get or settings_set that this would
+   stop?
+6. E5: the switch changes what an agent's approvals cover. Is a confirmation drawn by the window, in
+   front of the existing agents_save_profiles, enough, given that any code in the window can call
+   that command without it? If not, what is the smallest change on the host's side?
+7. Is any sentence the plan would show (the row's sub, the confirmation's list, E6's addition to the
+   -32022 refusal) true before the version 2 path exists, and does any of them name a control that
+   is not there?
+
+Severity: P1 when a record, the lift or the switch would draw a gate Tervin has not observed, or move
+an agent to version 2 without the person asking; P2 when a stored or shown fact is wrong in a way a
+person would act on; P3 for everything else. A P1 or P2 must name a concrete input (a key and value,
+a profile, a sequence of sessions) and what Tervin then does at a file:line.
+
+Report: one line per decision with its verdict; each finding with its severity, file:line or the
+decision and sentence, and the concrete input; then GO or NO-GO for starting the code, and for a
+NO-GO exactly what must change in the plan first.

@@ -1,0 +1,64 @@
+You are reviewing, read-only, a written plan in the repository in the current directory. Change no
+file and run nothing that reaches the network. Tervin is a terminal workspace for its owner's own
+machine. Its data rule is that nothing leaves the machine that the person did not attach, and every
+place its own process reaches the network is listed with what it reaches and what it carries. Read
+CLAUDE.md first ("The honesty rule"), then SECURITY.md "Data handling" and its table "Every place
+Tervin's own process reaches the network".
+
+This is a design and correctness review of spec 033's plan to read the ACP project's public agent
+registry when a person presses a button in Settings, and of the new IPC command that does it. It is
+written before the code; the parser the read feeds is built and is not under review. The plan is
+specs/033-protocol-currency/reviews/us5-registry.md. Background: spec.md User Story 5, FR-010 and
+FR-011; contracts/ipc-acp-registry-read.md; research.md R10 and R14; data-model.md RegistryEntry.
+
+Read the code:
+  crates/agent-runtime/src/acp/registry.rs          the parser and its types, which the read returns
+  crates/agent-runtime/tests/fixtures/acp_registry_2026-11-15.json   the index as read that day
+  crates/agent-runtime/Cargo.toml                   reqwest's features (line 37)
+  crates/agent-runtime/src/local/mod.rs             the existing reqwest site, for its client settings
+  crates/tervin-app/tests/nothing_leaves_this_machine.rs   OUTBOUND (189) and the SECURITY.md
+                                                    check (672-)
+  crates/tervin-app/src/commands.rs                 agents_add_acp (3616-), how a command line
+                                                    becomes a profile
+  crates/tervin-app/src/lib.rs                      generate_handler! (1137)
+  crates/tervin-app/tauri.conf.json                 the window's content security policy (39)
+  ui/src/surfaces/settings/agents.tsx               AddAcpAgent (1083), the form a pick fills
+
+Questions:
+
+1. Does anything leave this machine without the person pressing the control that says so? Name
+   every path that would reach read_index: the IPC command, discovery, a launch, a test, anything
+   that runs at start-up. The command takes no argument and any code in the window can call it; is
+   "only on the button" then a property the host can hold or only the window's, and is that enough?
+2. What is sent, exactly: the request line, every header reqwest 0.12.28 adds with these features,
+   the TLS server name, the DNS query, and what a proxy named in the environment would see. Confirm
+   that no identifier (no user, machine, install or session id, and no Tervin version unless the
+   plan chooses to send one) and no project data (no path, file name, repository, prompt or agent
+   name) is in it. Should the read send a User-Agent naming Tervin, or none?
+3. Can a response lead to a second request of any kind: a redirect, an icon, an archive URL, a
+   repository link? Is "same host only" enough for redirects, or should the read refuse every
+   redirect? The entries' `icon` fields are URLs on the same CDN and the window's policy allows
+   img-src 'self' data: blob: only; should the picker draw icons at all?
+4. Are the 10 second timeout and the 4 MiB cap right for one JSON file read on a press, and does an
+   oversized or slow body leave anything behind?
+5. Does the read write anything: kv, a profile, a file, a cache, a log line carrying the body?
+6. A picked `npx` or `uvx` entry fills the Add form with a command line that downloads and runs a
+   package when the agent first starts. Is "fills the form, adds nothing, says it downloads, the
+   person presses Add" sufficient consent? Should `-y` be in the line Tervin fills?
+7. An entry's `env` map is shown and never applied: should the picker decline to fill the form for
+   an entry whose `env` is not empty? A `binary` entry's `sha256` is optional: is showing the
+   archive and saying no digest was published enough?
+8. Can registry text reach a profile, a command line or a pane without a person's action, or be
+   drawn as something Tervin observed rather than something the ACP project published?
+9. The OUTBOUND row would say the site "carries nothing". Is that true of the plan as written, and
+   does the row state what the test can check, or something stronger?
+
+Severity: P1 when a byte leaves this machine without the press, or carries an identifier or project
+data; P2 when the row, a document or the picker's text says something untrue about the read, or
+registry text reaches a profile without a person; P3 for everything else. A P1 or P2 must name a
+concrete input (a call sequence, a response the CDN could send, an index entry) and what Tervin then
+does at a file:line.
+
+Report: each finding with its severity, file:line or the plan's sentence, and the concrete input;
+then GO or NO-GO for starting the code (T058's read and its OUTBOUND row, T060's IPC command), and
+for a NO-GO exactly what must change in the plan first.

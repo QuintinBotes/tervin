@@ -1,0 +1,76 @@
+You are reviewing, read-only, a written plan in the repository in the current directory. Change no
+file and run nothing that reaches the network. Tervin is a terminal workspace for its owner's own
+machine. Its data rule is that nothing leaves the machine that the person did not attach, and every
+place its own process reaches the network is listed with what it reaches and what it carries. Read
+CLAUDE.md first ("The honesty rule"), then SECURITY.md "Data handling" and its table "Every place
+Tervin's own process reaches the network".
+
+This is round 2 of a design and correctness review of spec 033's plan to read the ACP project's
+public agent registry when a person presses a button in Settings, of the new IPC command that does
+it, and of how a picked entry fills the existing Add form. Round 1 is on record at
+specs/033-protocol-currency/reviews/registry-review-round1.md: NO-GO for the read with its OUTBOUND
+row and for the command, with seven numbered findings. The plan,
+specs/033-protocol-currency/reviews/us5-registry.md, was amended to answer it and now numbers its
+decisions F1 to F10. Read its "Rulings after round 1" first: the coordinating session made those
+decisions, and they frame this round. Some findings are met by taking a feature out of the spec
+rather than adding mechanism; the plan's "Deferred" section lists each, with the finding it
+answers. In particular F8 moves the read and the command to land in one commit with the button
+(spec 048); the design is reviewed now so that commit can be built from it. Where spec.md still says
+what the plan has changed, the plan is what is under review; spec.md is amended to match after a GO.
+Background: spec.md User Story 5, FR-010 and FR-011; contracts/ipc-acp-registry-read.md; research.md
+R10 and R14; data-model.md RegistryEntry; tasks.md T053 and T057 to T061, and T066.
+
+Read the code:
+  crates/agent-runtime/src/acp/registry.rs          the parser and its types, which the read returns
+  crates/agent-runtime/tests/fixtures/acp_registry_2026-11-15.json   the index as read that day
+  crates/agent-runtime/Cargo.toml                   reqwest's features (37)
+  crates/agent-runtime/src/local/mod.rs             the existing reqwest client, which F1 does not share
+  reqwest 0.12.28 in the cargo registry cache       ClientBuilder::redirect, retry and no_proxy
+                                                    (src/async_impl/client.rs 1383-1430), retry::never
+                                                    (src/retry.rs 85)
+  crates/agent-runtime/src/acp/mod.rs               how a launch assembles arguments (280-290), Add's
+                                                    discovery of a version (640-680)
+  crates/tervin-app/tests/nothing_leaves_this_machine.rs   Site and OUTBOUND (150-210), the scan
+                                                    (518), the SECURITY.md check (673-700)
+  crates/tervin-app/src/commands.rs                 agents_add_acp (3616-3683), a launch's profile
+                                                    copy (4915-4930)
+  crates/tervin-app/src/lib.rs                      generate_handler! (1137)
+  crates/tervin-app/tauri.conf.json                 the window's content security policy (39)
+  ui/src/surfaces/settings/agents.tsx               AddAcpAgent (1083-1110), the form a pick fills
+
+Questions:
+
+1. For each round 1 finding, 1 to 7, answer CLOSED or OPEN, and say why in terms of the amended plan
+   and the code. A finding met by a deferral is CLOSED only if nothing the plan keeps still makes
+   the claim or takes the path the finding named.
+2. For each decision F1 to F10, answer GO or NO-GO, and say why in terms of the code.
+3. Once T058, T060 and T061 land, name every path that reaches read_index, and say whether any runs
+   before the button is pressed: start-up, discovery, a launch, an import, a test, a module being
+   loaded. Is F6's statement of the boundary accurate about what the host can and cannot hold?
+4. With F1 and F2, what exactly is sent: the request line, every header, the TLS server name, the DNS
+   query? Is any byte sent to a proxy named in the environment or in system settings, or to a second
+   host or port after a 3xx? Is "no application payload" true, and is everything else the request
+   shows named in F7's carries?
+5. F3: can a slow, oversized or unterminated body run past the deadline, hold more than the cap in
+   memory, or leave anything behind? Does any failure path write or log the body?
+6. F7: does each sentence of the planned OUTBOUND row and SECURITY.md row say only what its named
+   test or its stated boundary holds? Does the plan's test list hold what it says it holds, and is
+   anything it cannot hold written down as unobserved?
+7. F9 and F10: for the fixture's Gemini (npx), Minion Code (uvx), claude-acp (binary and npx), and an
+   entry whose distribution sets env, say what the picker fills, what it says, what Add then shows,
+   and what a launch in the same app session runs. Does any sentence name a source, a version or a
+   verification Tervin did not observe, or let registry text reach a profile, a command line or a
+   pane without the person's action?
+8. F8: is moving the read and the command to the button's commit sound? Does anything the plan keeps
+   in 033 name a button, a read or a row that does not exist yet?
+
+Severity: P1 when a byte leaves this machine without the press, or carries an identifier, a
+credential or project data; P2 when the row, a document or the picker's text says something untrue
+about the read, or registry text reaches a profile without a person; P3 for everything else. A new
+P1 or P2 must name a concrete input (a call sequence, a response the CDN could send, an environment,
+an index entry) and what Tervin then does at a file:line, or at the plan's decision and sentence; a
+new finding without one is P3.
+
+Report: one line per round 1 finding, CLOSED or OPEN; one line per decision, GO or NO-GO; each new
+finding with its severity, its location, and its concrete input; then GO or NO-GO for building T058,
+T060 and T066 as planned, and for a NO-GO exactly what must change in the plan first.
