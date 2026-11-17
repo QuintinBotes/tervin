@@ -1368,6 +1368,18 @@ rather than seen failing first.
       build did not touch; the drift came with the base.
     - CLAUDE.md's NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`, the exception CLAUDE.md
       names. The new `.txt` fixtures, which the sweep does not cover, were each checked as text.
+  - **Again after code review round 1's fixes**, 2026-11-17, with the code at `296dff7e`, under load
+    averages of 31 to 37; logs in the scratchpad's `054-cr1-fixes`:
+    - `cargo test --workspace --no-fail-fast`: 100 test binaries, 2,976 passed, 0 failed, 2 ignored, the
+      same two. Seven more than before, the round's seven new tests.
+    - `pnpm exec vitest run --maxWorkers=4`: 386 files, 5,501 tests; 385 files and 5,500 tests passed.
+      The one failure, `is_turned_on_by_the_settings_control_and_by_nothing_else` in
+      `components/panetree.dim.dom.test.tsx`, found no element. Run alone, the file passed, 5 of 5.
+      These commits change nothing under `ui/`.
+    - `pnpm lint`: exit 0. `pnpm typecheck`: exit 0, both projects.
+    - `cargo clippy -p rules-engine --all-targets -- -D warnings`: clean. `cargo fmt --all -- --check`:
+      differs only in `tervin-core/src/ids.rs` and `work.rs`, as before.
+    - The NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`.
 - [ ] T020 [BLOCKED: owner] Write the review brief for the built change (the diff from the merge base, the reviewed
   list, every round 6 finding with the test that holds it, the lookup's tests and each caller's
   observation from T027, the message-shape tests and their shell runs, and T028's table), in the
