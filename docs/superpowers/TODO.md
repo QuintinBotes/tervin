@@ -63,8 +63,11 @@ its own `tasks.md`:
 - [x] 033 T070 (#213, code review round 1's P1): startup rebuilt only the built-in agents, so an
   agent added in Settings could not launch after a restart, and one added under a built-in's id
   (round 1's "Gemini") launched as the built-in with `--acp` twice. Startup now rebuilds each added
-  agent from its saved profile through Add's construction; a profile under a built-in's id is
-  refused before anything starts, and Add refuses such a name. Real `AppState` over a saved
+  agent from its saved profile through Add's construction; a profile on a built-in ACP adapter's id
+  that runs a program other than that adapter's own is refused before anything starts, whatever
+  its name; one that runs the built-in's own program (`binary = "gemini"`) launches through it; and
+  Add refuses a built-in's name. The check compares the exact string the launch spawns, so a
+  name with a trailing space is another program (code review round 3). Real `AppState` over a saved
   `agents.toml` and a real ACP agent over pipes. A profile added to the file while Tervin runs
   still needs a restart.
 - [ ] 033's remaining tasks, in `specs/033-protocol-currency/tasks.md`. On 2026-11-16, after two design
