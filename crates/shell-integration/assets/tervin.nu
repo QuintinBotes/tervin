@@ -11,6 +11,17 @@
 # labelled with whatever the prompt happened to render. OSC 7373 is that missing
 # signal, and supplying it is all this file does.
 #
+# The working directory is nushell's own OSC 7, turned on below, and Tervin does not
+# encode it: the other four hooks percent-encode the directory and check the host, and
+# this one writes neither. What round 1 of spec 037's review read in nushell 0.114.1's
+# source: its OSC 7 encodes control bytes and non-ASCII but not a literal `%`, so a
+# directory named `%41` is recorded as `A`; and with its OSC 2 title on, nushell writes
+# the directory raw into the title, so a directory named with a BEL and a prompt mark
+# writes the mark through the title even though its OSC 7 is encoded. That is read,
+# not observed: a test in `tests/real_shells.rs` prints the whole stream an installed
+# nushell writes after such a `cd`, and the machine it was written on had no nushell.
+# Neither the OSC 7 nor the title is taken over here (spec 037, plan.md D7).
+#
 # Disable with: $env.TERVIN_SHELL_INTEGRATION = '0'
 
 if (($env.TERM_PROGRAM? | default '') == 'Tervin') and (($env.TERVIN_SHELL_INTEGRATION? | default '1') != '0') and (($env.TERVIN_NU_LOADED? | default '0') != '1') {

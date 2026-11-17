@@ -5924,8 +5924,9 @@ pub async fn ledger_recent(
 /// **Tamper-evident, and not signed.** Nothing built on this may describe the result as a
 /// signature or the ledger as proof against a determined local attacker: anything that
 /// can write the database can recompute the whole chain. What an intact result means is
-/// that the file has not been edited by something that did not know how — which is the
-/// realistic threat to a local file, and is a real thing to be able to say.
+/// that every row present agrees with the one before it, so an edit inside the chain by
+/// something that did not recompute it is named. Rows removed from the end are not
+/// detected: a ledger cut at its tail verifies as a shorter, intact one.
 ///
 /// On the blocking pool because it reads every row: a ledger is small per row and
 /// unbounded in length, and this is the one operation that cannot be paged.
@@ -17231,7 +17232,7 @@ mod tests {
     fn saving_more_runs_than_a_cell_keeps_writes_the_newest_and_says_how_many_went() {
         // The file is committed, so an unbounded run log turns every rerun into somebody's
         // diff. What is dropped is a reference: the Blocks themselves stay in the history
-        // store, which has its own retention.
+        // store.
         let project = testbed();
         let store = block_engine::Store::open_in_memory().expect("an in-memory store");
         let mut cell = block_engine::notebook::Cell::new("make test");

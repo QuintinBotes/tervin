@@ -1459,9 +1459,13 @@ nobody having read them.
 **A notebook's output is never in the notebook.** The file is committed, and output routinely carries a
 token, an internal hostname and somebody's home directory. A run is recorded as a `tervin-run` fence
 holding a Block id, a time, an exit code, a status and the command, and the output resolves through
-the Blocks store, where `history_set_retention` governs its lifetime. A reference the store cannot
-resolve is reported as unresolved and never as "aged out", since retention dropping an id and a
-reference arriving with somebody else's commit are indistinguishable from here. Export is where
+the Blocks store, which keeps a Block for as long as this machine's database exists. The retention
+window (`history_set_retention`) prunes agent transcripts and saved pane output and never a Block,
+for the reason `Store::prune_events` gives: a command and its output are small and are what people
+search for years later. So the store grows with every command, by policy. A reference the store
+cannot resolve is reported as unresolved and never as "aged out": no window ages a Block, and what
+does leave one unresolved, a run recorded on another machine arriving with somebody else's commit or
+a database that was replaced, cannot be told apart from here. Export is where
 output may be written into a document, and the sentence saying so goes *in the exported file*,
 because the file outlives the window.
 
@@ -1795,9 +1799,12 @@ records its own completed attempt, as described above. A refusal is
 `runs`, defending the chain against Tervin's own future code. They are not a security boundary and
 must never be described as one: anything that can write the file can drop them.
 
-**Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means the file has
-not been edited by something that did not know how, and proves nothing against a determined local
-attacker who can recompute the whole chain. Signing needs somewhere to keep a key, and there is
+**Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means every row
+present agrees with the one before it, so an edit inside the chain by something that did not
+recompute it is named. Verification walks the rows that are present: rows removed from the end are
+not detected, and a ledger cut at its tail verifies as a shorter, intact one
+(`a_ledger_cut_at_its_tail_verifies_as_a_shorter_intact_one`). It proves nothing against a determined
+local attacker who can recompute the whole chain. Signing needs somewhere to keep a key, and there is
 nowhere honest to put one in an application that ships unsigned, which `SECURITY.md` explains.
 
 ### A trace joins only identities the Run records

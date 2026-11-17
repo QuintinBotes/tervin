@@ -3721,6 +3721,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shell-words",
+ "tempfile",
  "tervin-core",
  "thiserror 2.0.20",
  "tracing",

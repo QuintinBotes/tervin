@@ -1857,8 +1857,9 @@ export const ledgerRecent = (limit?: number) =>
  * **Tamper-evident, not signed.** Nothing built on this may call the result a signature
  * or describe the ledger as proof against a determined local attacker: anything that can
  * write the database can recompute the whole chain. What an intact result means is that
- * the file has not been edited by something that did not know how — the realistic threat
- * to a local file, and a real thing to be able to say.
+ * every row present agrees with the one before it, so an edit inside the chain by something
+ * that did not recompute it is named. Rows removed from the end are not detected: a ledger
+ * cut at its tail verifies as a shorter, intact one.
  */
 export const ledgerVerify = () => invoke<LedgerVerification>("ledger_verify");
 
@@ -3776,9 +3777,10 @@ export interface NotebookRunRef {
  * What a run reference resolves to now.
  *
  * `block` is the Block speaking: every field on it came out of this machine's history.
- * `unresolved` is the *file* speaking, and it is deliberately not called "aged out" —
- * retention is one reason an id resolves to nothing and a reference that arrived with a
- * pull from another machine is another, and Tervin cannot tell them apart.
+ * `unresolved` is the *file* speaking, and it is deliberately not called "aged out":
+ * retention never prunes a Block, and an id resolves to nothing when the reference arrived
+ * with a pull from another machine, when this database was replaced or when the Block's
+ * write failed, which Tervin cannot tell apart.
  */
 export type NotebookRunEvidence =
   | {

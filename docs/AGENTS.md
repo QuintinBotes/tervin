@@ -665,6 +665,23 @@ the audit row says the request went unanswered and the request stays in the pend
 retry is a new request: answering the old one with a grant for the task or the workspace is what
 lets the retry through without asking again.
 
+### What "for this workspace" covers
+
+An approval **for this workspace** is a standing grant for one exact command line, from one
+runtime, in one place, and it ends when Tervin restarts. The text must match byte for byte:
+approving `rm -rf 'build  cache'` does not answer `rm -rf 'build cache'`, because the two delete
+different directories. The place is the Thread's own worktree, when Tervin gave it one and the
+request stands inside it, or else the project root, whichever holds the directory the request
+stands in once links are resolved. Inside that place the grant is broad, and on purpose: it
+answers every Thread of the same runtime, since Claude Code is one runtime however many Threads
+it has, in every directory under the root, so `rm -rf build` approved in `frontend/` also
+answers `rm -rf build` in `backend/`. It never answers the same text in another project, from
+another runtime, or for a command of your own, and a grant you give for your own command never
+answers an agent. A request whose place Tervin cannot tell — no working directory, a directory
+outside the project the window names, or one reached through a link that lands outside it — is
+not offered "for this workspace" at all: it can be approved once, or, inside a Thread, for the
+task.
+
 ### What the hook gate cannot do
 
 On **Claude Code 2.1.295 or later** the hook gate **fails closed**. Tervin writes
@@ -783,6 +800,27 @@ not change a session already running.
 an edit replaces the profile list while Tervin runs. A file that does not parse is reported
 and the profiles already loaded stay in use — a half-typed line never costs you your
 configuration.
+
+### `tervin mcp`, the other direction
+
+An agent that has `tervin mcp` configured as an MCP server can read what has run on this
+machine and check that the Ledger's seals still agree. It is off until you switch it on in
+Settings › Bridge, by its own switch and not external control's.
+
+The switch is read for every request, not once when the client starts the process, and a
+switch that cannot be read counts as off. While it is off, a request Tervin answers when it
+is on (`initialize`, `ping`, `tools/list`, `server/discover`, `tools/call`) gets Tervin's
+switched-off error, code 1001 with `"switchedOff": true` in its data; a notification gets no
+reply; and a request at a protocol revision Tervin does not speak, or for a method it does
+not implement, gets the same error it gets when the switch is on. None of them reaches a
+tool, and none is recorded: no Ledger row, and not the client's version. A client may keep
+a tool list it already holds, because nothing in Tervin can erase another program's copy,
+but every call it makes with that list is refused. A call already admitted when you switch
+off is not cancelled.
+
+A request line longer than 1 MiB is answered once, as an invalid request, and ends the
+session, because the rest of that line was never read. A line that is not UTF-8 is answered
+as a parse error, and the session carries on.
 
 ## Handing work between agents
 
