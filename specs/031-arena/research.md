@@ -137,9 +137,11 @@ evidence unresolvable after pruning (B10), and the judge's lines unscoped (B11).
 IR2-5).*
 
 - **Decision**: plan.md design notes 3 and 10 and contracts/ipc.md, "Verdict on an arena". Under
-  the arena guard: validate the Task, gate, note and reviewed pick, and refuse while the picked
-  lane's claim is open and this window does not hold its Thread; arm the arena with a fresh attempt
-  id; stop and end the losers this window holds, confirmed; call `give_verdict` unchanged; read from
+  the arena guard: validate the Task, gate, note and reviewed pick, and refuse Approve and Send back
+  while the picked lane's claim is open and this window does not hold its Thread (Reject is allowed
+  and ends no claim, the coordinating session's revised decision 1); arm the arena with a fresh
+  attempt id; stop and end the losers this window holds, confirmed, and on Reject the picked lane
+  too when this window holds it; call `give_verdict` unchanged; read from
   the arena whether *this attempt* recorded the verdict (`closed` with its `verdict_attempt`); after
   Approve, remove each loser's `present` checkout with `remove_thread_worktree` (`work.rs:1661`,
   non-force) and never delete its branch (Q1), storing git's refusal on the lane row; answer each

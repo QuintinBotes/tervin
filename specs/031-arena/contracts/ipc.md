@@ -12,6 +12,12 @@ the arena (IR2-3); the archive branch sentence is the losing lanes' (IR2-4); the
 answer `VerdictAnswer` (IR2-5); and `ArenaLaunched` carries the arena's own problems (IR2-6).
 plan.md, "Round 2 of the two design reviews", has the table.
 
+**Amended once more 2026-11-17**, before round 3, on the coordinating session's revised decision 1
+(plan.md, the same section): of the verdicts, only Approve and Send back refuse a picked lane this
+window does not hold; Reject is allowed on one, ends no claim, and leaves that lane's claim,
+checkout, branch and port as an unobserved loser's are left; archive does not remove a Task's
+checkout while a lane row still owns it.
+
 Three new Tauri commands in `crates/tervin-app/src/work.rs`, registered in `generate_handler!`
 (`crates/tervin-app/src/lib.rs`, beside `work::launch_preview` and `work::task_launch` at
 `:1242-1243`), each with an `invoke()` wrapper in `ui/src/lib/api.ts` beside `launchPreview` and
@@ -193,20 +199,24 @@ Both call `give_arena_verdict`, which, under the arena guard:
 1. Reads the Task and its arena. Without an arena it requires `reviewed_pick == None` and calls
    `give_verdict` unchanged. **On an arena already `closed`** (a decided Task, reopened as
    `status.rs:209-210` allows and reviewed again; IR2-3) it requires `reviewed_pick` to equal the
-   recorded pick, `None` when there was none, and then calls `give_verdict` unchanged: it stops,
-   arms and removes nothing, `lanes` is empty, and the losing lanes' checkouts stay until archive.
-   The steps below are for an arena that is not `closed`.
+   recorded pick, `None` when there was none, and refuses Approve and Send back with
+   `verdict_pick_unobserved` (step 2's sentence) while the picked lane's claim is open and this
+   window does not hold its Thread, which only a Reject on an unobserved pick leaves (step 4). It
+   then calls `give_verdict` unchanged: it stops, arms and removes nothing, `lanes` is empty, and the
+   losing lanes' checkouts stay until archive. The steps below are for an arena that is not
+   `closed`.
 2. **Validates before stopping anything** (I1): the Task is in Review and not archived; a requested
    gate is the Task's open Pr gate; Send back and Reject carry a note; `reviewed_pick` equals the
    arena's pick (`verdict_pick_changed` "The pick changed after Review listed this Task. Refresh
    Review." otherwise, I2); Approve and Send back have a pick (`arena_unpicked` "Pick a lane first");
-   and **while the picked lane's claim is open, this window holds its Thread** (IR2-1). Otherwise
-   `verdict_pick_unobserved`: "Lane A is the pick and this window does not hold its Thread, so it
-   cannot see whether that agent stopped. No verdict was recorded: one would release lane A's claim
-   unobserved. Nothing in this build gives a window back a Thread it held before a quit or a crash,
-   so this Task stays in Review with lane A's claim kept." The pick refuses such a lane while its
-   claim is open (`arena_pick_unobserved`), so this fires only after a quit or a crash between the
-   pick and the verdict (plan.md part A, D4).
+   and, for Approve and Send back, **while the picked lane's claim is open, this window holds its
+   Thread** (IR2-1). Otherwise `verdict_pick_unobserved`: "Lane A is the pick and this window does
+   not hold its Thread, so it cannot see whether that agent stopped. Approve and Send back would hand
+   lane A's work on, so neither was recorded. Reject is still open to you: it cancels the Task and
+   keeps lane A's claim, checkout, branch and port, because nothing in this build gives a window back
+   a Thread it held before a quit or a crash." The pick refuses such a lane while its claim is open
+   (`arena_pick_unobserved`), so this fires only after a quit or a crash between the pick and the
+   verdict (plan.md part A, D4). Reject is not refused for it: Reject ends no claim (part A).
 3. **Arms the arena** (IR2-3): mints an attempt id that no other invocation uses and calls
    `arm_arena_verdict` with it. A refusal or a failed write refuses the verdict (`verdict_failed`)
    before anything is stopped.
@@ -215,12 +225,19 @@ Both call `give_arena_verdict`, which, under the arena guard:
    by `end_arena_lane`. A stop that cannot be confirmed refuses the verdict (`verdict_stop`), naming
    the lane; lanes already stopped stay stopped and say so. A losing lane this window does not hold
    is left with its claim and named in the answer (plan.md part A, D4). For Reject without a pick,
-   every lane is a loser.
+   every lane is a loser. **For Reject with a pick, the picked lane is stopped here too** when its
+   claim is open and this window holds its Thread: confirmed and ended by `end_arena_lane` as a
+   loser is, refusing on an unconfirmed stop, and its registration removed as `give_verdict` removes
+   a Thread it stopped (`remove_verdict_thread`, `work.rs:1528`), so `give_verdict` stops nothing a
+   second time. A picked lane this window does not hold is not stopped, keeps its claim, and is
+   named.
 5. Calls `give_verdict` (`work.rs:1368`) unchanged. It takes the verdict mutex itself; the wrapper
-   never holds it. `decide_verdict` inside it closes the arena, with the armed attempt on the row,
-   and ends the picked lane (part A). For the picked lane, `give_verdict` confirms the stop of the
-   Thread this window holds before deciding, or, on a Send back to a live Thread, keeps it as
-   `tasks.thread_id` (`work.rs:1428-1443`).
+   never holds it. `decide_verdict` inside it closes the arena, with the armed attempt on the row;
+   on Approve and Send back it ends the picked lane, and on Reject it ends no claim (part A). For the
+   picked lane on Approve and Send back, `give_verdict` confirms the stop of the Thread this window
+   holds before deciding, or, on a Send back to a live Thread, keeps it as `tasks.thread_id`
+   (`work.rs:1428-1443`). On Reject it finds no registration for the Task's Thread, because step 4
+   removed one this window held, and stops nothing.
 6. **Reads whether this invocation recorded the verdict** (I3, IR2-3), from the arena, not from
    `give_verdict`'s result: recorded means the arena is `closed` with `verdict_attempt` equal to this
    invocation's id. A `verdict_id` alone never establishes it. If recorded, on Approve each ended
@@ -234,7 +251,10 @@ Both call `give_arena_verdict`, which, under the arena guard:
 "Lane B was stopped before the verdict."; "Lane B was already stopped."; "This window does not hold
 lane B's Thread, so it was not stopped and its claim is kept."; "Lane B's checkout was removed; its
 branch task/ARE-4-b is kept."; "Lane B's checkout is kept: <git's words>. Its branch is kept.";
-"Lane B's checkout is not confirmed on the board; archiving the Task settles it with git." On `Ok`
+"Lane B's checkout is not confirmed on the board; archiving the Task settles it with git."; and, for
+a picked lane a Reject left with its claim, "This window does not hold lane A's Thread, the pick, so
+it was not stopped. Lane A keeps its claim, its checkout and its port, and this Task cannot be
+launched again or deleted while that claim is open." On `Ok`
 they are `VerdictAnswer.lanes`. On an error they follow the error's own message, as `give_verdict`
 wrote it, in `CommandError.message`: a recorded verdict whose cleanup failed, or a verdict that was
 not recorded, still says which losers were stopped. Nothing in either invites another approval.
@@ -243,7 +263,8 @@ not recorded, still says which losers were stopped. Nothing in either invites an
 
 Reject and Send back keep every loser's checkout until archive. Send back's losers are stopped
 before the Task can be launched again, and `claim_task_launch` refuses while any lane claim is open
-(part A).
+(part A). A picked lane a Reject left with its claim keeps its checkout and branch through archive
+too ("Archive", below).
 
 ## Stop Thread on a lane: thread_stop (no new shape)
 
@@ -255,7 +276,7 @@ still recognized (I4). For a lane: the agent is stopped through `stop_confirmed`
 lane ("Lane B of ARE-4 keeps its checkout until the Task's verdict or archive."), with the checkout
 registration retained. The lane's recorded checkout is left as it was, `unknown` included: a stop is
 evidence about a process, not a directory (IR2-2). A lane whose outcome is `won` is the Task's from
-the verdict on: its Thread is `tasks.thread_id`, and `thread_stop` takes today's Task path for it. A stop that cannot be confirmed is an error and the lane keeps its claim.
+the verdict on: its Thread is `tasks.thread_id`, and `thread_stop` takes today's Task path for it. A picked lane a Reject left `running` is not `won`, so it takes the lane path although `tasks.thread_id` names it. A stop that cannot be confirmed is an error and the lane keeps its claim.
 A lane whose Thread this window does not hold is not stopped and keeps its claim; the answer says
 so ("This window does not hold lane B's Thread, so nothing was stopped and its claim is kept.").
 `retire_unowned_worktree` and `retire_worktree` are never reached for a lane, so a lane's branch is
@@ -265,14 +286,17 @@ never deleted by Stop.
 
 `task_archive` takes the arena guard, then `archive_with_cleanup` (`work.rs:1754`), which keeps its
 verdict mutex, its refusal of a Task in Review (`:1757-1762`) and its handling of the Task's own
-checkout. For an arena it then reads git's own worktree list once and settles each ended lane's
+checkout, except that it skips that handling when a lane of the Task's arena whose checkout is not
+`task` names the Task's `worktree`: that checkout is the lane's, and the lane steps below decide it.
+After a Reject that left the picked lane's claim open this is that lane, so archive leaves its
+checkout and branch and names it. For an arena it then reads git's own worktree list once and settles each ended lane's
 `present` or `unknown` checkout by it through `set_lane_checkout`: a path git lists is `present`, a
 path it does not list is `absent` (IR2-2). It then enumerates every lane: a lane whose claim is open
 is left as it is and named; each ended lane whose checkout is `present` is removed non-force through
 `remove_thread_worktree` with no branch deletion, recorded `absent`, or kept with git's words.
 
 **Which branches are kept** (I4, Q1; IR2-4). A losing lane's branch is never deleted, by archive or
-anything else in 031. The picked lane's checkout is the Task's from the verdict on (`task`), and
+anything else in 031. The picked lane's checkout is the Task's once the verdict made it `task`, and
 archive's existing handling of a cancelled Task's own checkout (`work.rs:1773-1782`) removes it
 through `retire_unowned_worktree` and `retire_worktree`, which deletes its branch with `git branch -d`
 (`commands.rs:4309`): a branch with unmerged commits is refused and kept, and a branch with none,

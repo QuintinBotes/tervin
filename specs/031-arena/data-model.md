@@ -15,6 +15,10 @@ checkout and its number (BR2-2); `arenas` gains `verdict_attempt`, so a verdict 
 own closing from an earlier one (IPC IR2-3); rule 3 and the exhaustion sentence are reworded (BR2-5,
 BR2-6). plan.md, "Round 2 of the two design reviews", has the table.
 
+**Amended once more 2026-11-17**, before round 3, on the coordinating session's revised decision 1
+(plan.md, "Round 2 of the two design reviews"): Reject ends no claim, so a Reject on a picked lane no
+window holds leaves that lane `running` with its claim, checkout and port, as an unobserved loser's.
+
 All tables live in the board database (`crates/tervin-work/src/store.rs`). Two new tables are a
 change the `CREATE TABLE IF NOT EXISTS` batch can express, so by the file's own rule (`:71-85`)
 they go into the batch beside `verdicts` (`:964-973`) and need no `Upgrade` entry of their own;
@@ -114,11 +118,14 @@ says what the board has observed about a checkout there.
 claimed --finish_arena_lane--> running
 claimed --fail_arena_lane (the attempt returned before its agent started)--> failed (ended)
 claimed | running --end_arena_lane (a stop this window confirmed)--> stopped (ended)
-running | stopped --decide_verdict, the picked lane only--> won (ended)
+running | stopped --decide_verdict Approve or Send back, the picked lane only--> won (ended)
+stopped --decide_verdict Reject, the picked lane only--> won (ended)
 ```
 
 Only a `running` or `stopped` lane can be picked (BR2-2), so `won` is reached from no other
-outcome: a `failed` lane never started, and a `claimed` lane's start was never recorded.
+outcome: a `failed` lane never started, and a `claimed` lane's start was never recorded. Reject ends
+no claim: a picked lane still `running` at a Reject, which means no window saw it stop, stays
+`running` with its claim open.
 
 A lane's claim is open exactly while `ended_at IS NULL`, that is while it is `claimed` or
 `running`. `running` is the host's record that a process started; whether it is still working is
@@ -130,12 +137,16 @@ and no write failure is read as the checkout's absence (BR2-3).
 No transition ends a claim on a window's missing observation. A lane no window holds, after a
 restart, a crash or an interrupted launch, keeps its claim until a window that holds it stops it
 (plan.md part A, "What a claim nobody holds costs"; D4). That includes the picked lane: `won` ends
-its claim only in a verdict that followed a stop `give_verdict` confirmed, or that keeps its live
-Thread as `tasks.thread_id`, because the host refuses a verdict while the picked lane's claim is open
-and this window does not hold its Thread (plan.md part A, "Who owns the Task", BR2-1).
+its claim only in an Approve or Send back that followed a stop `give_verdict` confirmed, or that
+keeps its live Thread as `tasks.thread_id`, because the host refuses Approve and Send back while the
+picked lane's claim is open and this window does not hold its Thread; and Reject ends no claim, so a
+Reject on such a lane leaves it as an unobserved loser is left (plan.md part A, "Who owns the Task",
+BR2-1). Git's own worktree list never ends a claim: it settles only an ended lane's checkout.
 
 `won` hands the lane's ownership to the Task's own columns in the verdict's transaction: from then
-on `tasks.thread_id` is the claim, exactly as after a single launch.
+on `tasks.thread_id` is the claim, exactly as after a single launch. A picked lane a Reject left
+`running` keeps its ownership on its own row; the Task's columns still name it, as the pick's alias
+and never as a second claim.
 
 ### Checkout
 
@@ -146,8 +157,12 @@ unknown --fail_arena_lane--> absent | present | unknown   (as the host observed 
 unknown --set_lane_checkout, git's own worktree list naming the path--> present
 unknown --set_lane_checkout, git's own worktree list not naming the path--> absent
 present --set_lane_checkout, a non-force removal git accepted or the list not naming the path--> absent
-present --decide_verdict, the picked lane only--> task
+present --decide_verdict, the picked lane only, when it becomes won--> task
 ```
+
+A Reject that leaves the picked lane's claim open leaves its checkout `present`: the lane's, not the
+Task's, although `tasks.worktree` names the same path. Archive's cleanup of a cancelled Task's own
+checkout runs only on a checkout no lane row still owns (plan.md design note 7).
 
 Three values are observations and one is not (BR2-3):
 
@@ -178,7 +193,8 @@ the checkout (`present`) or the host could not tell (`unknown`), unlike `release
 (`store.rs:1818-1831`), which clears a Task's (BR2-4). After the pick the winner's number is also
 `tasks.port`; the pick copies it only while the lane still holds it by this rule and no Task row
 holds it (BR2-2), and from the verdict on the lane's checkout is `task` and its number is the
-Task's.
+Task's. After a Reject that left the picked lane's claim open, the number is held twice over, by
+`tasks.port` and by the lane's open claim, and neither is released while that claim is open.
 
 `tasks.port` is NULL from reservation until the pick writes the winner's (FR-004), because an arena
 is reserved only on a Task whose four launch columns are NULL (D3).
