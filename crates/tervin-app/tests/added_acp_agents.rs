@@ -7,6 +7,7 @@
 //! real pipes that records the argv it was started with. What is not driven is
 //! `launch_thread` itself, which places a worktree and needs an `AppHandle`.
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -93,6 +94,31 @@ binary = "/usr/bin/python3"
 args = ["SCRIPT", "--acp", "--model=x"]
 "#;
 
+/// Code review round 2's input, exactly: round 1's profile with only its name changed, so no
+/// name can say what it is.
+const RENAMED_ON_GEMINI: &str = r#"
+[[profile]]
+id = "gemini-acp"
+name = "Gemini work"
+runtime_id = "gemini-acp"
+binary = "/usr/bin/python3"
+args = ["SCRIPT", "--acp", "--model=x"]
+"#;
+
+/// Code review round 2's other input: a profile written by hand for the built-in Gemini CLI
+/// adapter, running its own `gemini`. The `PATH` is the only addition, and it is where the
+/// fixture's `gemini` is.
+const HAND_WRITTEN_FOR_GEMINI: &str = r#"
+[[profile]]
+id = "gemini-acp"
+name = "Gemini"
+runtime_id = "gemini-acp"
+binary = "gemini"
+
+[profile.env]
+PATH = "BIN"
+"#;
+
 struct World {
     home: tempfile::TempDir,
     project: PathBuf,
@@ -102,7 +128,8 @@ struct World {
 
 impl World {
     /// The application started over `agents_toml`, with `SCRIPT` in it standing for the argv
-    /// agent's absolute path. `None` when there is no Python to run the agent with.
+    /// agent's absolute path and `BIN` for a directory holding the same agent as `gemini`.
+    /// `None` when there is no Python to run the agent with.
     fn start(agents_toml: &str) -> Option<Self> {
         if !Path::new(PYTHON).is_file() {
             eprintln!("skipped: the ACP argv fixture needs {PYTHON}");
@@ -113,6 +140,11 @@ impl World {
         std::fs::create_dir_all(&project).unwrap();
         let script = project.join("argv_agent.py");
         std::fs::write(&script, ARGV_AGENT).unwrap();
+        let bin = home.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let gemini = bin.join("gemini");
+        std::fs::write(&gemini, format!("#!{PYTHON}\n{ARGV_AGENT}")).unwrap();
+        std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).unwrap();
         let state = {
             let _turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
             std::env::set_var("HOME", home.path());
@@ -120,7 +152,9 @@ impl World {
             std::fs::create_dir_all(&config).unwrap();
             std::fs::write(
                 config.join("agents.toml"),
-                agents_toml.replace("SCRIPT", &script.display().to_string()),
+                agents_toml
+                    .replace("SCRIPT", &script.display().to_string())
+                    .replace("BIN", &bin.display().to_string()),
             )
             .unwrap();
             AppState::new().expect("could not build application state")
@@ -179,6 +213,33 @@ impl World {
                 .unwrap(),
         )
     }
+
+    /// Launch `profile_id`, and hold that it was refused before anything started, with a
+    /// sentence that says what the profile is and what to do, and claims no history.
+    async fn refused_before_it_starts(&self, profile_id: &str) {
+        match self.launch(profile_id).await {
+            Ok(argv) => panic!("the profile started an agent with {argv:?}"),
+            Err(refusal) => {
+                let message = &refusal.message;
+                assert!(
+                    message.contains("Gemini CLI") && message.contains(PYTHON),
+                    "the refusal does not say which built-in runs which program: {message}"
+                );
+                assert!(
+                    message.contains("its own name"),
+                    "the refusal does not say what to do instead: {message}"
+                );
+                assert!(
+                    !message.contains("was added"),
+                    "the refusal claims a history nothing records: {message}"
+                );
+            }
+        }
+        assert!(
+            !self.project.join("argv.json").exists(),
+            "a refused launch started the agent"
+        );
+    }
 }
 
 #[tokio::test]
@@ -230,25 +291,43 @@ async fn an_added_acp_agent_saved_before_a_restart_launches_with_its_arguments_o
 #[tokio::test]
 async fn an_agent_added_under_a_built_in_id_is_refused_after_a_restart_before_it_starts() {
     // Code review round 1, P1: after a restart this profile's id resolves to the built-in
-    // Gemini CLI adapter, which appends its own `--acp` to the added command line. Which of
-    // the two the profile means cannot be told from the file, so nothing is started.
+    // Gemini CLI adapter, which appends its own `--acp` to the added command line, a program
+    // it does not launch, so nothing is started.
     let Some(world) = World::start(ADDED_AS_GEMINI) else {
         return;
     };
+    world.refused_before_it_starts("gemini-acp").await;
+}
 
-    match world.launch("gemini-acp").await {
-        Ok(argv) => panic!("the ambiguous profile started an agent with {argv:?}"),
-        Err(refusal) => {
-            assert!(
-                refusal.message.contains("Gemini CLI") && refusal.message.contains("another name"),
-                "the refusal does not name the built-in and what to do instead: {}",
-                refusal.message
-            );
-        }
-    }
-    assert!(
-        !world.project.join("argv.json").exists(),
-        "a refused launch started the agent"
+#[tokio::test]
+async fn a_renamed_profile_on_a_built_in_id_running_another_program_is_refused_after_a_restart() {
+    // Code review round 2, P1: the refusal recognised round 1's profile by the id Add mints
+    // from its name, so renaming it let the built-in Gemini CLI adapter start
+    // `python3 argv_agent.py --acp --model=x --acp`. It is now refused by what it is: a
+    // built-in's id on a program that built-in does not launch.
+    let Some(world) = World::start(RENAMED_ON_GEMINI) else {
+        return;
+    };
+    world.refused_before_it_starts("gemini-acp").await;
+}
+
+#[tokio::test]
+async fn a_hand_written_profile_running_a_built_ins_own_program_launches_through_it() {
+    // Code review round 2, the provenance P2: this profile was refused as one "added in
+    // Settings", which nothing on disk records, though it is what a person writes to use the
+    // built-in. It runs the built-in's own program, so it launches, with the built-in's flag.
+    let Some(world) = World::start(HAND_WRITTEN_FOR_GEMINI) else {
+        return;
+    };
+
+    let argv = world
+        .launch("gemini-acp")
+        .await
+        .unwrap_or_else(|e| panic!("the built-in's own program was refused: {e:?}"));
+    assert_eq!(
+        argv,
+        ["--acp"],
+        "the built-in did not start its own program with its own flag, once"
     );
 }
 

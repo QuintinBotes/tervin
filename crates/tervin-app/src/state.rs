@@ -1383,7 +1383,8 @@ impl AppState {
         // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
         // construction, so their arguments mean after a restart what they meant before it.
         // One whose id is a built-in's keeps the built-in, and `resolve_launch` refuses its
-        // profile. `tests/added_acp_agents.rs` builds state over a saved file to hold this.
+        // profile if it runs another program. `tests/added_acp_agents.rs` builds state over
+        // a saved file to hold this.
         let saved_profiles = state.profiles.read().profiles.clone();
         {
             let mut agents = state.agents.write();

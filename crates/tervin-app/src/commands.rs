@@ -3721,9 +3721,10 @@ fn added_acp_agent(
     Ok((spec, profile))
 }
 
-/// The spec Add built for a saved profile, when the profile is one Add wrote: built by
-/// Add's own construction, and the id Add mints from its name is the id it carries. A
-/// profile is all Add saves, so this is what a restart rebuilds an added agent from.
+/// The spec Add builds for a saved profile whose id and runtime id are the ones Add mints from
+/// its current name. A profile is all Add saves, so this is what a restart rebuilds an added
+/// agent from. It recognises a shape, not an origin: a hand-written profile of that shape is
+/// taken too, and an added one renamed in the file to a name with another slug is missed.
 pub(crate) fn added_acp_spec(profile: &AgentProfile) -> Option<agent_runtime::AcpAgentSpec> {
     let (spec, added) =
         added_acp_agent(&profile.name, &profile.binary, profile.args.clone()).ok()?;
@@ -3737,25 +3738,37 @@ fn built_in_named(runtime_id: &str) -> Option<String> {
         .map(|runtime| runtime.identity().display_name)
 }
 
-/// Refuse a profile Add wrote under the id of an adapter Tervin ships.
+/// Refuse a profile on a built-in ACP adapter's id that runs a program the adapter does not.
 ///
-/// After a restart that id resolves to the built-in, whose arguments the adapter appends to
-/// the added command line, and nothing in the file says which of the two the profile
-/// means. So the launch is refused before anything is spawned.
-pub(crate) fn refuse_an_added_agent_over_a_built_in(profile: &AgentProfile) -> Result<()> {
-    let Some(built_in) = added_acp_spec(profile).and_then(|s| built_in_named(&s.runtime_id)) else {
+/// The adapter appends its own arguments to whatever the profile runs, so `python3 agent.py`
+/// on `gemini-acp` starts as `python3 agent.py --acp`. Decided by the profile's shape and not
+/// its name, which says nothing about who wrote the file or what they meant. The built-in's
+/// own program, by name or by a path ending in it, launches; so does a profile naming none,
+/// which the adapter fills with its own. Claude Code and Codex are not ACP specs: a profile
+/// pointing them at another install is how two installs are driven, and is left alone.
+pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Result<()> {
+    let binary = profile.binary.trim();
+    let Some(built_in) = agent_runtime::known_acp_agents()
+        .into_iter()
+        .find(|spec| spec.runtime_id == profile.runtime_id)
+    else {
         return Ok(());
     };
+    if binary.is_empty() || Path::new(binary).file_name() == Some(built_in.binary.as_ref()) {
+        return Ok(());
+    }
     Err(CommandError::new(
         "ambiguous_agent",
         format!(
-            "`{}` was added in Settings under the id `{}`, which is also Tervin's own \
-             {built_in} adapter, so Tervin cannot tell which of the two this profile means \
-             and starts neither. Add the agent again under another name, and delete this \
-             profile from {}.",
+            "Profile `{}` uses Tervin's built-in {} adapter but runs `{binary}`, which that \
+             adapter does not launch, so Tervin starts nothing. If it is an agent of its own, \
+             add it in Settings under its own name and delete this profile from {}; if it is \
+             meant to be {}, set its binary to `{}`.",
             profile.name,
-            profile.runtime_id,
+            built_in.display_name,
             tervin_core::paths::abbreviate(&ProfileConfig::path()),
+            built_in.display_name,
+            built_in.binary,
         ),
     ))
 }
@@ -4920,7 +4933,7 @@ pub fn resolve_launch(state: &AppState, profile_id: Option<&str>) -> Result<Reso
             ),
         ));
     }
-    refuse_an_added_agent_over_a_built_in(&profile)?;
+    refuse_another_program_on_a_built_in(&profile)?;
 
     let runtime = state
         .agents

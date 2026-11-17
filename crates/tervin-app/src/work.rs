@@ -4091,7 +4091,7 @@ pub async fn task_launch(
 ) -> Result<Task> {
     let state = state.inner().clone();
     let prepared = state.launches.take(&draft, &state.project_root())?;
-    crate::commands::refuse_an_added_agent_over_a_built_in(&prepared.profile)?;
+    crate::commands::refuse_another_program_on_a_built_in(&prepared.profile)?;
     let runtime = prepared.runtime.clone().ok_or_else(|| {
         CommandError::new(
             "no_adapter",
