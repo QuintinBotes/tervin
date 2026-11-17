@@ -2062,6 +2062,44 @@ manager that switches per directory answers for the asking process's directory, 
 Tervin was launched rather than wherever a pane has `cd`'d to, so the tooltip names the absolute
 path the answer came from and the interface claims nothing about what a pane would run.
 
+## The code map starts cargo and nothing else
+
+`tervin-app/src/code_map.rs` is spec 053's reader: one command, `code_map_read(source)`, that draws how a
+project's code fits together from a source that already knows it, read when the person presses that
+source and never when the view opens. Tervin parses no source code. The command takes no path; the
+project root is the host's, as `role_list` takes it, and the answer names the root it read so the
+window can drop an answer for a project it has left. The design was reviewed before it was built
+(`specs/053-code-map/review-gate.md`, rounds 1 and 2).
+
+**The one process is `cargo metadata`, and how it is started is the whole argument.** `--no-deps`
+keeps cargo out of the resolver, which is what runs `rustc` (and a `.cargo/config.toml`'s
+`rustc-wrapper`) and writes `Cargo.lock`. It is started from the person's home directory with
+`--manifest-path`, because cargo discovers configuration and rustup discovers `rust-toolchain.toml`
+by walking up from the working directory, and from inside the checkout a toolchain file's `path`
+ran the repository's own `cargo`; this is `toolchain.rs`'s argument for asking `node --version` from
+home, applied to a second tool. `RUSTUP_AUTO_INSTALL=0`, `--offline` and `CARGO_NET_OFFLINE=true`
+keep it from fetching. Each was measured with a planted program that writes a mark
+(`research.md` R1), and `tests/code_map.rs` keeps those traps planted.
+
+**That is a trust in the person's environment, not a sandbox.** The environment is inherited,
+because `HOME`, `PATH`, `CARGO_HOME` and `RUSTUP_HOME` are what make the cargo theirs. An inherited
+`RUSTUP_TOOLCHAIN` naming a toolchain inside a checkout, or a home toolchain file that delegates to
+one, makes the rustup proxy run that checkout's cargo even from home; both are personal configuration
+that delegates trust to a repository, which an ordinary clone cannot establish, and the view says it
+runs "the cargo your environment selects", which is the claim and no more.
+
+**Nothing on the path starts git or a login shell.** Cargo is found with
+`binaries::locate_cached`, which reads the inherited PATH and then the login PATH only if the
+probe has already answered, and never starts the probe: a cold `binaries::locate` runs an
+interactive login shell whose rc files can reach the network. No answer is `Unproven`, "could not
+check", never "not installed". The window places an agent's paths from what it already holds rather
+than asking git for worktrees, and a graph file's HEAD is the one the window last observed. Its
+output is read through `binaries::run_bounded`, which stops reading one byte past the bound and
+kills the child, because cargo prints a member's `[package.metadata]` whole and a check after
+collecting bounds nothing. `only_the_cargo_arm_starts_a_process_and_nothing_here_writes` holds the
+module's text to one process and no write; it reads one file, so it is a tripwire rather than a proof
+that no helper starts anything.
+
 ## macOS integration is a table of levels, not a panel of switches
 
 The mockup's Settings has a macOS tab with four groups and nineteen switches; this build has two
@@ -2294,21 +2332,22 @@ open.
 **Panes are a tree, not a list.** The moment someone splits one half of an existing split, the second
 thing anyone does in a terminal, a list cannot express it.
 
-**There are eight surfaces and exactly one list of them.** Terminal, Board, Agents, Review,
-History, Usage, Diagnostics and Settings; `SURFACES` in `App.tsx` is
+**There are nine surfaces and exactly one list of them.** Terminal, Board, Agents, Review,
+History, Graph, Usage, Diagnostics and Settings; `SURFACES` in `App.tsx` is
 exported and the sidebar, the More menu, the palette and the surface dispatch read it rather than a
 literal of their own, which is how History came to be the one surface a search could not find.
 Four carry a `primary` flag, which is where in the sidebar a surface is drawn rather than a second
-list: Terminal, Board, Agents and Review are rows of their own, History, Diagnostics and Settings
-are in the More menu at the sidebar's foot, and the sidebar is the only navigation in the frame.
+list: Terminal, Board, Agents and Review are rows of their own, History, Graph, Diagnostics and
+Settings are in the More menu at the sidebar's foot, and the sidebar is the only navigation in the frame.
 The top bar was removed by spec 048 phase 2, and its tab row before it on 2026-11-14. That phase
 also took the list from twelve to eight. Specs is a view of Board, chosen by `boardView` in
 `store.ts`; Runs and the Ledger are views of History, chosen by `historyView`; each mounts the
 component it was as a surface and reads the commands it read. Overview is removed, Debug is
-renamed Diagnostics, and Insights is renamed Usage. Usage is the one of the eight not written in
+renamed Diagnostics, and Insights is renamed Usage. Spec 010 added Graph, the agent graph at full
+width, whose preview is the Terminal's right-hand column. Usage is the one of the nine not written in
 this tree, and it carries `hidden: true`: the owner's decision is that an unbuilt surface is not
 offered, so no sidebar row, no palette row and no keymap action reaches it. Its sentence stays in
-`UnbuiltSurface`, which is what the switch would draw for it. Seven are built and reachable.
+`UnbuiltSurface`, which is what the switch would draw for it. Eight are built and reachable.
 
 **The frame is one sidebar, and what it says first is what is waiting.** `shell/Shell.tsx`
 draws `shell/Sidebar.tsx`, on the vendored shadcn Sidebar, and the surface beside it. It is 256px
@@ -2324,7 +2363,7 @@ nothing, because an answer is given where the request can be read. The problem r
 `shell/ProblemRow.tsx`, is drawn only while `problems(state)` in `store.ts` is non-empty: a
 daemon the window can no longer reach, log errors nobody has seen, a remote session that ended.
 A lost daemon is said there as a lost connection and never as an exit. `shell/MoreMenu.tsx`
-holds the three surfaces that are not places, then Keyboard shortcuts, Documentation, Release
+holds the four surfaces that are not places, then Keyboard shortcuts, Documentation, Release
 notes, Report an issue, the version and the git identity, read through `useAbout` in
 `shell/Identity.tsx`. The second live region, the sentence for a command that finished in a pane
 nobody is looking at, is `shell/Announcements.tsx`. The glyphs are `shell/nav-icons.ts`, a
@@ -2348,7 +2387,7 @@ between Tailwind's `base` and `components`. `docs/COMPONENTS.md` lists the parts
 **A surface is fetched when it is opened, and two are not.** The switch is
 `React.lazy` per surface module under one `Suspense` boundary whose `fallback` is `null`: a
 spinner claims a duration nobody has measured, and a blank surface for a frame is an absence
-stated as one. Two of the eight are deliberately still in the first chunk, the Terminal and
+stated as one. Two of the nine are deliberately still in the first chunk, the Terminal and
 the Board, and `app.codesplit.test.ts` holds both there with the reason written beside each,
 along with `UnbuiltSurface`, which is not a surface but is what the one unwritten one is
 drawn with and so would be a fetch to say a place does not exist yet. Board was the surface

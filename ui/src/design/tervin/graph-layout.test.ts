@@ -19,7 +19,9 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  fitTransform,
   layoutGraph,
+  layoutTrace,
   type GraphClusterInput,
   type GraphEdgeInput,
   type GraphNodeInput,
@@ -196,5 +198,181 @@ describe("the orchestration graph's layout", () => {
     const laid = layoutGraph({ view: "threads", nodes: [], edges: [], clusters: [] });
     expect(laid.nodes).toEqual([]);
     expect(laid.edges).toEqual([]);
+  });
+});
+
+/**
+ * The Trace view (spec 010 T013), and the fit every view shares.
+ *
+ * Trace is not a layered graph: it is one column per Thread with that Thread's events down
+ * it in the order they happened, so its layout is arithmetic on the design's own grid
+ * rather than `dagre`'s. Threads and Roles are still `dagre`'s.
+ */
+describe("the trace lanes", () => {
+  /** An agent and two of its tool calls in one lane, and a second agent in another. */
+  const TRACE = {
+    view: "trace" as const,
+    nodes: [
+      { id: "t2", thread: "t2", kind: "agent" as const, tag: "CDX", caption: "second", state: "idle" as const, at: 0 },
+      { id: "t1:b", thread: "t1", kind: "tool" as const, tag: "git", caption: "git", state: "done" as const, at: 2 },
+      { id: "t1", thread: "t1", kind: "agent" as const, tag: "CC", caption: "first", state: "running" as const, at: 0 },
+      { id: "t1:a", thread: "t1", kind: "tool" as const, tag: "cargo", caption: "cargo", state: "done" as const, at: 1 },
+    ],
+    edges: [
+      { from: "t1", to: "t1:a", label: "ran", kind: "calls" as const },
+      { from: "t1", to: "t1:b", label: "ran", kind: "calls" as const },
+    ],
+    clusters: [],
+  };
+
+  it("a_thread_is_a_column_and_its_events_are_rows_down_it", () => {
+    const laid = layoutTrace(TRACE);
+    const at = (id: string) => laid.nodes.find((node) => node.id === id)!;
+    // One column per Thread: everything of t1's shares an x, and t2 stands in the next.
+    expect(new Set(["t1", "t1:a", "t1:b"].map((id) => at(id).x)).size).toBe(1);
+    expect(at("t2").x).toBeGreaterThan(at("t1").x);
+    // Down the column in the order they happened, whatever order they were handed in.
+    expect([at("t1").y, at("t1:a").y, at("t1:b").y]).toEqual(
+      [at("t1").y, at("t1:a").y, at("t1:b").y].sort((a, b) => a - b),
+    );
+    expect(at("t1").y).toBeLessThan(at("t1:a").y);
+    expect(at("t1:a").y).toBeLessThan(at("t1:b").y);
+    // Both edges are the ones it was handed, and the picture's box holds every node.
+    expect(laid.edges.map((edge) => edge.to).sort()).toEqual(["t1:a", "t1:b"]);
+    for (const node of laid.nodes) {
+      expect(node.x + node.r).toBeLessThanOrEqual(laid.width);
+      expect(node.y + node.r).toBeLessThanOrEqual(laid.height);
+    }
+  });
+
+  it("the_trace_lanes_are_the_same_twice_and_sorted_by_thread_id", () => {
+    const first = layoutTrace(TRACE);
+    expect(layoutTrace(TRACE)).toEqual(first);
+    // Handed in any order, the columns are the Threads' ids in order: a reader tracks a
+    // Thread by where it is.
+    const shuffled = layoutTrace({ ...TRACE, nodes: [...TRACE.nodes].reverse() });
+    expect(shuffled).toEqual(first);
+    const columns = [...first.nodes].filter((node) => node.kind === "agent").sort((a, b) => a.x - b.x);
+    expect(columns.map((node) => node.thread)).toEqual(["t1", "t2"]);
+  });
+
+  it("the_threads_and_roles_views_are_still_laid_out_by_dagre", () => {
+    // Three Threads with nothing between them: `dagre` puts unconnected nodes in one rank,
+    // one above another, where the lanes would stand them side by side in three columns.
+    const loose = ["a", "b", "c"].map(
+      (id): GraphNodeInput => ({ id, thread: id, tag: "CC", caption: id, state: "idle", at: 0 }),
+    );
+    for (const view of ["threads", "roles"] as const) {
+      const laid = layoutGraph({ view, nodes: loose, edges: [], clusters: [] });
+      expect(new Set(laid.nodes.map((node) => node.x)).size, view).toBe(1);
+      expect(new Set(laid.nodes.map((node) => node.y)).size, view).toBe(3);
+    }
+    const lanes = layoutGraph({ view: "trace", nodes: loose, edges: [], clusters: [] });
+    expect(new Set(lanes.nodes.map((node) => node.x)).size).toBe(3);
+    expect(new Set(lanes.nodes.map((node) => node.y)).size).toBe(1);
+  });
+
+  it("a_cluster_box_is_the_box_of_its_members_and_never_holds_a_stranger", () => {
+    // Two Threads under T-14 and a third under nothing, handed in an order that would put
+    // the stranger between them if the lanes were sorted by id alone.
+    const nodes: GraphNodeInput[] = [
+      { id: "a", thread: "a", cluster: "k", tag: "CC", caption: "a", state: "idle", at: 0 },
+      { id: "b", thread: "b", tag: "CC", caption: "b", state: "idle", at: 0 },
+      { id: "c", thread: "c", cluster: "k", tag: "CC", caption: "c", state: "idle", at: 0 },
+    ];
+    for (const view of ["trace", "threads"] as const) {
+      const laid = layoutGraph({ view, nodes, edges: [], clusters: [{ id: "k", label: "T-14" }] });
+      const box = laid.clusters[0]!;
+      const inside = (node: { x: number; y: number; r: number }) =>
+        node.x - node.r >= box.x &&
+        node.x + node.r <= box.x + box.width &&
+        node.y - node.r >= box.y &&
+        node.y + node.r <= box.y + box.height;
+      const overlaps = (node: { x: number; y: number; r: number }) =>
+        node.x + node.r > box.x &&
+        node.x - node.r < box.x + box.width &&
+        node.y + node.r > box.y &&
+        node.y - node.r < box.y + box.height;
+      const at = (id: string) => laid.nodes.find((node) => node.id === id)!;
+      expect(inside(at("a")) && inside(at("c")), view).toBe(true);
+      expect(overlaps(at("b")), `${view}: the stranger is inside T-14's box`).toBe(false);
+    }
+  });
+});
+
+describe("the fit", () => {
+  it("one_node_is_never_fitted_above_135_percent", () => {
+    // The one-node defect: a single circle in a wide panel was scaled until it filled it.
+    const one = layoutGraph({
+      view: "threads",
+      nodes: [{ id: "t1", tag: "CC", caption: "alone", state: "idle" }],
+      edges: [],
+      clusters: [],
+    });
+    const fit = fitTransform(one, { width: 1200, height: 800 }, 0);
+    expect(fit.k).toBe(1.35);
+    // Centred in what is left, with 16 of padding at least on every side.
+    expect(fit.x).toBeCloseTo((1200 - one.width * fit.k) / 2);
+    expect(fit.y).toBeCloseTo((800 - one.height * fit.k) / 2);
+
+    // And never below a fifth, however much there is: a picture too small to read is no fit.
+    const huge = fitTransform({ width: 100_000, height: 100_000 }, { width: 400, height: 300 }, 0);
+    expect(huge.k).toBe(0.2);
+    // A fit between the two bounds leaves 16 on the tighter side, and the inspector's
+    // height is taken off the room, down to a floor of 140.
+    const middling = fitTransform({ width: 568, height: 100 }, { width: 600, height: 400 }, 0);
+    expect(middling.k).toBeCloseTo((600 - 32) / 568);
+    const under = fitTransform({ width: 100, height: 400 }, { width: 600, height: 400 }, 300);
+    expect(under.k).toBeCloseTo((140 - 32) / 400);
+  });
+
+  it("the_fit_and_reset_return_the_same_transform", () => {
+    // Reset is the fit asked again, so the first paint and a Reset after any amount of
+    // panning cannot drift apart: the answer depends on the picture and the room alone.
+    const laid = layoutGraph(THREADS);
+    const room = { width: 900, height: 500 };
+    expect(fitTransform(laid, room, 120)).toEqual(fitTransform(laid, room, 120));
+    expect(fitTransform(laid, room, 120)).toEqual(fitTransform({ width: laid.width, height: laid.height }, room, 120));
+  });
+});
+
+describe("the code view (spec 053 T006)", () => {
+  /** Three crates as the cargo arm draws them: `app` depends on `core` and `rules`, `rules` on `core`. */
+  const CRATES: GraphNodeInput[] = [
+    { id: "core", tag: "crate", role: "tervin-core", caption: "", state: "idle" },
+    { id: "rules", tag: "crate", role: "rules-engine", caption: "", state: "idle" },
+    { id: "app", tag: "crate", role: "tervin-app", caption: "", state: "idle" },
+  ];
+  const DEPS: GraphEdgeInput[] = [
+    { from: "app", to: "core", label: "path dependency" },
+    { from: "app", to: "rules", label: "path dependency" },
+    { from: "rules", to: "core", label: "path dependency" },
+  ];
+
+  it("the_code_view_is_laid_out_by_dagre_left_to_right_and_the_same_twice", () => {
+    const once = layoutGraph({ view: "code", nodes: CRATES, edges: DEPS, clusters: [] });
+    const shuffled = layoutGraph({
+      view: "code",
+      nodes: [...CRATES].reverse(),
+      edges: [...DEPS].reverse(),
+      clusters: [],
+    });
+    expect(shuffled).toEqual(once);
+    // Left to right: a dependent stands left of what it depends on, rank by rank.
+    const x = (id: string) => once.nodes.find((node) => node.id === id)!.x;
+    expect(x("app")).toBeLessThan(x("rules"));
+    expect(x("rules")).toBeLessThan(x("core"));
+  });
+
+  it("an_edge_to_a_package_that_is_not_on_the_map_is_dropped_rather_than_creating_one", () => {
+    // `serde` is a registry dependency: counted on its node by the host, never a node here.
+    const laid = layoutGraph({
+      view: "code",
+      nodes: CRATES,
+      edges: [...DEPS, { from: "core", to: "serde", label: "registry dependency" }],
+      clusters: [],
+    });
+    expect(laid.nodes.map((node) => node.id).sort()).toEqual(["app", "core", "rules"]);
+    expect(laid.edges).toHaveLength(3);
   });
 });

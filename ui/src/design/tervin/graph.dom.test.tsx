@@ -16,10 +16,17 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { Profiler } from "react";
 import { Graph, SVG_NODE_CEILING } from "./Graph";
+import { ROLE_ICONS } from "./roles";
 import type { GraphClusterInput, GraphEdgeInput, GraphNodeInput } from "./graph-layout";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const NODES: GraphNodeInput[] = [
   { id: "t1", tag: "CC", role: "Coder", caption: "Implement auth", state: "running", cluster: "s1" },
@@ -41,12 +48,7 @@ function graph(props: Partial<Parameters<typeof Graph>[0]> = {}) {
       nodes={NODES}
       edges={EDGES}
       clusters={CLUSTERS}
-      live={false}
-      // The fixture's first node is running, so the default answer to "is the fleet doing
-      // anything" is yes. The pill's own scenario below hands both answers in.
-      activity={true}
       onNodeClick={() => {}}
-      onResetView={() => {}}
       {...props}
     />,
   );
@@ -162,6 +164,31 @@ describe("the graph", () => {
     ).toEqual(["Coder: Implement auth", "Reviewer: Review auth", "Tester: Auth tests"]);
   });
 
+  it("the_canvas_counts_threads_and_handoffs_and_not_tool_calls", () => {
+    // Trace draws a node per tool call and a `calls` edge to it (spec 010 T024). Neither is a
+    // Thread or a handoff, and the canvas's name says how many of those there are.
+    const { container } = render(
+      <Graph
+        view="trace"
+        nodes={[
+          { id: "t1", tag: "CC", caption: "Implement auth", state: "running", thread: "t1", kind: "agent" },
+          { id: "t1:tool:a", tag: "cargo", caption: "still open", state: "running", thread: "t1", kind: "tool", at: 1 },
+          // A subagent is an agent and not a Thread (spec 010 T026).
+          { id: "t1:subagent:a", tag: "EXP", caption: "Explore", state: "running", thread: "t1", kind: "agent", at: 2 },
+        ]}
+        edges={[
+          { from: "t1", to: "t1:tool:a", label: "ran", kind: "calls" },
+          { from: "t1:tool:a", to: "t1:subagent:a", label: "started", kind: "spawn" },
+        ]}
+        clusters={[]}
+        onNodeClick={() => {}}
+      />,
+    );
+    expect(container.querySelector('[data-slot="graph-canvas"]')!.getAttribute("aria-label")).toBe(
+      "1 Threads, 0 recorded handoffs",
+    );
+  });
+
   it("opens_a_thread_from_the_pointer_and_from_the_keyboard", () => {
     // An SVG `<g>` answers a click and nothing else, so a keyboard user could reach the node
     // and not act on it. Both keys, because a browser gives a button both.
@@ -176,69 +203,13 @@ describe("the graph", () => {
     expect(onNodeClick).toHaveBeenCalledWith("t1");
   });
 
-  it("draws_the_live_pill_only_while_the_panel_is_subscribed", () => {
-    // One pill, drawn as a word with a dot: "Live" is the statement and the dot only pulses
-    // while the fleet is doing something.
-    const still = graph({ live: false });
-    expect(still.container.querySelector('[data-slot="live-pill"]')).toBeNull();
-    cleanup();
-
-    const live = graph({ live: true });
-    const pill = live.container.querySelector('[data-slot="live-pill"]')!;
-    expect(pill.textContent).toBe("Live");
-    expect(pill.querySelector("[data-live]")).not.toBeNull();
-  });
-
-  it("pulses_the_live_pill_on_the_fleet_rather_than_on_the_subscription", () => {
-    // A panel subscribed to a stream nothing is on is still live, and the graph under it
-    // then reads "No agents running". The dot must not loop over that: an infinite
-    // animation on an idle element is what `docs/DESIGN.md` refuses, and it is what the
-    // first end-to-end run under the v3 shell reported from the real window.
-    const { container } = graph({ live: true, activity: false });
-    const pill = container.querySelector('[data-slot="live-pill"]')!;
-    expect(pill.textContent).toBe("Live");
-    expect(pill.querySelector("[data-live]")).toBeNull();
-  });
-
-  it("offers_reset_view_and_calls_back", () => {
-    const onResetView = vi.fn();
-    const { container } = graph({ onResetView });
-    const reset = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-      (el) => el.textContent === "Reset view",
-    )!;
-    fireEvent.click(reset);
-    expect(onResetView).toHaveBeenCalledTimes(1);
-  });
-
-  it("draws_the_panels_controls_in_a_band_of_their_own_under_the_head", () => {
-    // The panel has two ruled bands: a head with the name and the Live pill, and a control
-    // band under it holding what you can do to the picture, with Reset view pushed right.
-    // The band is drawn here rather than by the caller because it sits between this
-    // component's own two children: a ruled row above a head that is already ruled is two
-    // rules, and nothing outside can get between them.
-    const { container } = graph({ controls: <span data-testid="passed">Threads / Roles</span> });
-
-    const band = container.querySelector('[data-slot="graph-controls"]')!;
-    expect(band, "no control band").toBeTruthy();
-    expect(band.querySelector('[data-testid="passed"]'), "the caller's controls").toBeTruthy();
-
-    // Reset view lives in the band, not the head: the head is the panel's name and its
-    // state, the band is what you can do.
-    expect(
-      [...container.querySelectorAll<HTMLElement>('[data-slot="graph-head"] button')],
-      "the head no longer carries a control",
-    ).toHaveLength(0);
-    expect(band.querySelector('[data-slot="graph-reset"]')!.textContent).toBe("Reset view");
-    expect(band.className).toContain("border-b");
-  });
-
-  it("keeps_the_band_and_its_reset_where_no_caller_passed_any_controls", () => {
-    // One arrangement rather than two. The band holds Reset view whatever else is in it, so
-    // a graph with no dock around it is the same panel with one control in it, and a
-    // conditional band would move that control the moment a caller stopped passing a switch.
-    const { container } = graph();
-    expect(container.querySelector('[data-slot="graph-controls"] [data-slot="graph-reset"]')).toBeTruthy();
-  });
+  // The Live pill, Reset view and the band of controls left this component for the Agents
+  // view's head in spec 010 T018, and their claims with them: the pill's two
+  // (`draws_the_live_pill_only_while_the_panel_is_subscribed`,
+  // `pulses_the_live_pill_on_the_fleet_rather_than_on_the_subscription`) are
+  // `the_live_dot_is_drawn_only_while_a_thread_is_in_flight_and_the_playhead_is_live`, and
+  // Reset's and the band's three are `the_agents_view_has_no_orchestration_heading_no_auto_`
+  // `follow_no_control_band_and_no_close`, both in `surfaces/graph/agentgraph.dom.test.tsx`.
 
   it("says_what_a_node_is_doing_in_a_word_and_not_in_its_ring_alone", () => {
     // The running node rings in the primary colour and the waiting one is dashed, and both
@@ -274,10 +245,316 @@ describe("the graph", () => {
     expect(bodies[0]!.getAttribute("class")).toContain("stroke-primary");
   });
 
+  it("a_tool_is_a_rectangle_a_gate_a_diamond_and_an_agent_a_circle", () => {
+    // Spec 010 T030. The shape says what a node is before its tag is read, so a reader scanning
+    // a column tells a tool call from the agent that made it without reading either.
+    const { container } = render(
+      <Graph
+        view="trace"
+        nodes={[
+          { id: "a", tag: "CC", caption: "agent", state: "idle", thread: "a", kind: "agent" },
+          { id: "a:tool", tag: "cargo", caption: "tool", state: "done", thread: "a", kind: "tool", at: 1 },
+          { id: "a:gate", tag: "gate", caption: "gate", state: "done", thread: "a", kind: "gate", at: 2 },
+          { id: "a:you", tag: "Q", caption: "you", state: "waiting", thread: "a", kind: "you", at: 3 },
+          { id: "a:join", tag: "J", caption: "join", state: "idle", thread: "a", kind: "join", at: 4 },
+        ]}
+        edges={[]}
+        clusters={[]}
+        onNodeClick={() => {}}
+      />,
+    );
+    const body = (id: string) =>
+      [...container.querySelectorAll('[data-slot="graph-node"]')]
+        .find((el) => el.getAttribute("aria-label") === id)!
+        .querySelector('[data-slot="graph-node-body"]')!;
+    const corners = (el: Element) => (el.getAttribute("points") ?? "").trim().split(/\s+/).length;
+    expect(body("agent").tagName).toBe("circle");
+    expect(body("you").tagName).toBe("circle");
+    expect(body("tool").tagName).toBe("rect");
+    expect([body("gate").tagName, corners(body("gate"))]).toEqual(["polygon", 4]);
+    expect([body("join").tagName, corners(body("join"))]).toEqual(["polygon", 6]);
+  });
+
+  it("a_node_with_a_role_carries_its_glyph_and_its_name", () => {
+    // The theme has no role hues, so the glyph and the word are the whole of how a role is
+    // told apart: both are drawn, and a role whose stored glyph is gone keeps its word.
+    const { container } = graph({
+      nodes: [
+        { ...NODES[0]!, glyph: "coder" },
+        { ...NODES[1]!, glyph: undefined },
+      ],
+      edges: [],
+    });
+    const [coder, reviewer] = [...container.querySelectorAll('[data-slot="graph-node"]')];
+    const glyph = coder!.querySelector('[data-slot="graph-node-glyph"]')!;
+    expect(glyph.getAttribute("data-role")).toBe("coder");
+    expect(glyph.querySelector("path")!.getAttribute("d")).toBe(ROLE_ICONS.coder);
+    // A picture of the word beside it, so it is hidden from a reader who already has the word.
+    expect(glyph.getAttribute("aria-hidden")).toBe("true");
+    expect(coder!.querySelector('[data-slot="graph-node-label"]')!.textContent).toBe("Coder");
+    expect(reviewer!.querySelector('[data-slot="graph-node-glyph"]')).toBeNull();
+    expect(reviewer!.querySelector('[data-slot="graph-node-label"]')!.textContent).toBe("Reviewer");
+  });
+
+  it("a_live_unflagged_node_blooms_under_data_live_and_an_idle_one_carries_nothing", () => {
+    // A bloom says "running and nothing is wrong". A running node Tervin has flagged is told by
+    // its flag, and a glow on it would say the opposite of the flag beside it.
+    const { container } = graph({
+      nodes: [
+        { id: "live", tag: "CC", caption: "live", state: "running" },
+        { id: "flagged", tag: "CC", caption: "flagged", state: "running", flag: "stalled" },
+        { id: "idle", tag: "CC", caption: "idle", state: "idle" },
+        { id: "tool", tag: "cargo", caption: "tool", state: "running", kind: "tool" },
+      ],
+      edges: [],
+      clusters: [],
+    });
+    const live = (caption: string) =>
+      [...container.querySelectorAll('[data-slot="graph-node"]')]
+        .find((el) => el.getAttribute("aria-label") === caption)!
+        .querySelector('[data-slot="graph-node-body"]')!;
+    expect(["live", "flagged", "idle", "tool"].map((c) => live(c).hasAttribute("data-live"))).toEqual([
+      true,
+      false,
+      false,
+      true,
+    ]);
+    // Idle carries no live ink at all, not merely no attribute.
+    expect(live("idle").getAttribute("class")).not.toMatch(/stroke-primary|live-filter/);
+  });
+
+  it("in_the_light_theme_a_live_node_is_told_by_its_ring_and_word_alone", () => {
+    // The light theme's `--live-filter` is `none`, so the bloom is not there to read: the ring
+    // and the word under the node are what say it is running, in every shape.
+    // jsdom's `import.meta.url` is not a file URL, so the sheet is found from where vitest ran.
+    const theme = ["ui/src/design/theme.css", "src/design/theme.css"]
+      .map((candidate) => resolve(process.cwd(), candidate))
+      .filter((path) => existsSync(path))
+      .map((path) => readFileSync(path, "utf8"))[0]!;
+    const light = /:root\s*\{([^}]*)\}/.exec(theme)![1]!;
+    expect(light).toMatch(/--live-filter:\s*none;/);
+    const { container } = graph({
+      nodes: [
+        { id: "agent", tag: "CC", caption: "agent", state: "running" },
+        { id: "tool", tag: "cargo", caption: "tool", state: "running", kind: "tool" },
+      ],
+      edges: [],
+      clusters: [],
+    });
+    for (const node of container.querySelectorAll('[data-slot="graph-node"]')) {
+      const body = node.querySelector('[data-slot="graph-node-body"]')!;
+      expect(body.getAttribute("class")).toContain("stroke-primary [stroke-width:2]");
+      expect(node.querySelector('[data-slot="graph-node-state"]')!.textContent).toBe("Running");
+    }
+  });
+
+  it("a_thread_with_no_task_stands_in_its_own_column_with_no_box", () => {
+    // Spec 010 T032. One Thread under a Task and one started from the composer: one box, and
+    // nothing of the second Thread's column inside it.
+    const { container } = render(
+      <Graph
+        view="trace"
+        nodes={[
+          { id: "a", tag: "CC", caption: "under T-14", state: "idle", thread: "a", cluster: "task" },
+          { id: "a:tool", tag: "cargo", caption: "under T-14", state: "done", thread: "a", kind: "tool", cluster: "task", at: 1 },
+          { id: "b", tag: "CC", caption: "composer", state: "idle", thread: "b" },
+          { id: "b:tool", tag: "pnpm", caption: "composer", state: "done", thread: "b", kind: "tool", at: 1 },
+        ]}
+        edges={[]}
+        clusters={[{ id: "task", label: "T-14" }]}
+        onNodeClick={() => {}}
+      />,
+    );
+    const boxes = [...container.querySelectorAll('[data-slot="graph-cluster"]')];
+    expect(boxes).toHaveLength(1);
+    const left = Number(boxes[0]!.getAttribute("x"));
+    const right = left + Number(boxes[0]!.getAttribute("width"));
+    const x = (caption: string) =>
+      [...container.querySelectorAll('[data-slot="graph-node"]')]
+        .filter((el) => el.querySelector('[data-slot="graph-caption"]')!.textContent === caption)
+        .map((el) => el.querySelector('[data-slot="graph-node-tag"]')!)
+        .map((tag) => Number(tag.getAttribute("x")));
+    // The tool rectangle is the widest body drawn, so the box is measured against its edges.
+    for (const at of x("under T-14")) expect(at - 39 >= left && at + 39 <= right).toBe(true);
+    expect(x("under T-14")).toHaveLength(2);
+    for (const at of x("composer")) expect(at - 39 > right).toBe(true);
+    expect(container.querySelector('[data-slot="graph-cluster-label"]')!.textContent).toBe("T-14");
+  });
+
+  it("the_meter_is_drawn_only_under_a_selected_or_flagged_node", () => {
+    // Spec 010 T040 (D:1231): the tokens line is detail, drawn for the node being read.
+    const meter = "3,902 tok last turn, 12s ago";
+    const { container } = graph({
+      nodes: [
+        { id: "a", tag: "CC", caption: "selected", state: "running", meter, selected: true },
+        { id: "b", tag: "CC", caption: "flagged", state: "running", meter, flag: "stalled" },
+        { id: "c", tag: "CC", caption: "neither", state: "running", meter },
+      ],
+      edges: [],
+      clusters: [],
+    });
+    expect(
+      [...container.querySelectorAll('[data-slot="graph-node"]')].map(
+        (el) => el.querySelector('[data-slot="graph-node-meter"]')?.textContent ?? null,
+      ),
+    ).toEqual([meter, meter, null]);
+  });
+
   it("records_the_threshold_the_canvas_path_is_measured_against_in_phase_five", () => {
     // Written down rather than switched on. Nobody has run this at 200 nodes, so a renderer
     // that changed at the number would be a claim about performance nobody has measured;
     // what phase 5 needs is the figure the design chose to measure against.
     expect(SVG_NODE_CEILING).toBe(200);
+  });
+});
+
+/**
+ * Pan, wheel zoom and the fit (spec 010 T021). jsdom lays nothing out, so the panel's size is
+ * handed to it here and every claim is on the arithmetic and the `transform` written.
+ */
+describe("pan and zoom", () => {
+  function room(width: number, height: number) {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(height);
+  }
+  function placed(container: HTMLElement): { x: number; y: number; k: number } {
+    const written = container.querySelector('[data-slot="graph-world"]')!.getAttribute("transform")!;
+    const [, x, y, k] = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(written)!;
+    return { x: Number(x), y: Number(y), k: Number(k) };
+  }
+  const canvas = (container: HTMLElement) => container.querySelector<SVGSVGElement>('[data-slot="graph-canvas"]')!;
+
+  it("a_drag_writes_a_transform_on_the_canvas_and_renders_nothing", () => {
+    room(1200, 800);
+    let renders = 0;
+    const { container } = render(
+      <Profiler id="graph" onRender={() => void renders++}>
+        <Graph view="threads" nodes={NODES} edges={EDGES} clusters={CLUSTERS} onNodeClick={() => {}} />
+      </Profiler>,
+    );
+    const start = placed(container);
+    const settled = renders;
+
+    fireEvent.pointerDown(canvas(container), { clientX: 100, clientY: 100, pointerId: 1, button: 0 });
+    for (let step = 1; step <= 20; step++) {
+      fireEvent.pointerMove(window, { clientX: 100 + step * 5, clientY: 100 + step * 2, pointerId: 1 });
+    }
+    // Twenty moves, the picture followed every one, and React drew none of them.
+    expect(renders).toBe(settled);
+    expect(placed(container)).toEqual({ x: start.x + 100, y: start.y + 40, k: start.k });
+
+    // The gesture's end is written once, so the next render keeps what the hand left.
+    fireEvent.pointerUp(window, { clientX: 200, clientY: 140, pointerId: 1 });
+    expect(renders).toBe(settled + 1);
+    expect(placed(container)).toEqual({ x: start.x + 100, y: start.y + 40, k: start.k });
+  });
+
+  it("the_wheel_zooms_between_35_and_300_percent_and_stops_there", () => {
+    room(1200, 800);
+    const { container } = graph();
+    const fit = placed(container).k;
+    for (let i = 0; i < 60; i++) fireEvent.wheel(canvas(container), { deltaY: -100 });
+    expect(placed(container).k).toBeCloseTo(fit * 3);
+    for (let i = 0; i < 120; i++) fireEvent.wheel(canvas(container), { deltaY: 100 });
+    expect(placed(container).k).toBeCloseTo(fit * 0.35);
+  });
+
+  it("reset_returns_to_the_fit_and_leaves_the_view_the_playhead_and_live_alone", () => {
+    room(1200, 800);
+    const props = { view: "threads" as const, nodes: NODES, edges: EDGES, clusters: CLUSTERS, onNodeClick: () => {} };
+    const { container, rerender } = render(<Graph {...props} resetKey={0} />);
+    const fit = placed(container);
+    fireEvent.wheel(canvas(container), { deltaY: -100 });
+    fireEvent.pointerDown(canvas(container), { clientX: 10, clientY: 10, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 60, clientY: 30, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 60, clientY: 30, pointerId: 1 });
+    expect(placed(container)).not.toEqual(fit);
+
+    // Reset is a new key from the view, which owns the view, the playhead and Live; the
+    // graph is handed nothing else, so nothing else can move.
+    rerender(<Graph {...props} resetKey={1} />);
+    expect(placed(container)).toEqual(fit);
+  });
+
+  it("the_cursor_says_grab_and_grabbing", () => {
+    room(1200, 800);
+    const { container } = graph();
+    expect(canvas(container).getAttribute("class")).toContain("cursor-grab");
+    expect(canvas(container).hasAttribute("data-dragging")).toBe(false);
+    fireEvent.pointerDown(canvas(container), { clientX: 10, clientY: 10, pointerId: 1, button: 0 });
+    expect(canvas(container).hasAttribute("data-dragging")).toBe(true);
+    expect(canvas(container).getAttribute("class")).toContain("data-[dragging]:cursor-grabbing");
+    fireEvent.pointerUp(window, { clientX: 10, clientY: 10, pointerId: 1 });
+    expect(canvas(container).hasAttribute("data-dragging")).toBe(false);
+  });
+});
+
+describe("the code view (spec 053 T006)", () => {
+  const CRATES: GraphNodeInput[] = [
+    { id: "core", tag: "crate", role: "tervin-core", name: "tervin-core", caption: "", state: "idle" },
+    {
+      id: "rules",
+      tag: "crate",
+      role: "rules-engine",
+      name: "rules-engine",
+      caption: "",
+      state: "idle",
+      overlay: { count: 3, word: "Threads" },
+    },
+  ];
+  const DEPS: GraphEdgeInput[] = [{ from: "rules", to: "core", label: "path dependency" }];
+  const code = (props: Partial<Parameters<typeof Graph>[0]> = {}) =>
+    graph({ view: "code", nodes: CRATES, edges: DEPS, clusters: [], ...props });
+  const canvas = (container: HTMLElement) => container.querySelector('[data-slot="graph-canvas"]')!;
+  const node = (container: HTMLElement, name: string) =>
+    [...container.querySelectorAll('[data-slot="graph-node"]')].find((el) =>
+      el.getAttribute("aria-label")?.startsWith(name),
+    )!;
+
+  it("an_overlay_is_a_count_and_a_word_beside_the_node_and_in_its_name", () => {
+    const { container } = code();
+    const rules = node(container, "rules-engine");
+    // Words beside the node, and the same words in what a screen reader hears for it.
+    expect(rules.querySelector('[data-slot="graph-node-overlay"]')!.textContent).toBe("3 Threads");
+    expect(rules.getAttribute("aria-label")).toBe("rules-engine, 3 Threads");
+    // A node nobody touched carries neither.
+    const core = node(container, "tervin-core");
+    expect(core.querySelector('[data-slot="graph-node-overlay"]')).toBeNull();
+    expect(core.getAttribute("aria-label")).toBe("tervin-core");
+  });
+
+  it("a_package_is_never_drawn_running_or_waiting", () => {
+    // Even handed a state, a package is in none: a running Thread touching it does not make it run.
+    const { container } = code({
+      nodes: [
+        { ...CRATES[0]!, state: "running" },
+        { ...CRATES[1]!, state: "waiting" },
+      ],
+    });
+    expect(container.querySelectorAll('[data-slot="graph-node-state"]')).toHaveLength(0);
+    expect(container.querySelectorAll("[data-live]")).toHaveLength(0);
+    for (const el of container.querySelectorAll('[data-slot="graph-node"]')) {
+      expect(el.getAttribute("data-state")).toBe("idle");
+    }
+  });
+
+  it("in_the_code_view_an_edges_word_is_its_paths_title", () => {
+    const { container } = code();
+    // A title on the line, not text on it: a map with dozens of edges would be a wall of words.
+    expect(container.querySelectorAll('[data-slot="graph-edge-label"]')).toHaveLength(0);
+    const edge = container.querySelector('[data-slot="graph-edge"]')!;
+    expect(edge.querySelector("title")!.textContent).toBe("path dependency");
+    // The agents' views keep the word on the line.
+    cleanup();
+    expect(graph().container.querySelectorAll('[data-slot="graph-edge-label"]')).toHaveLength(2);
+  });
+
+  it("the_canvas_names_packages_and_dependencies_in_the_code_view", () => {
+    const { container } = code();
+    expect(canvas(container).getAttribute("aria-label")).toBe("2 packages, 1 dependency");
+    cleanup();
+    // An empty map says so in its own words, not the agents'.
+    const empty = code({ nodes: [], edges: [] });
+    expect(empty.container.textContent).toBe("No packages on this map");
   });
 });

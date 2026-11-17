@@ -308,12 +308,12 @@ Breaking one of these looks harmless and is not.
   because nobody has measured the launch with it split out. Both are *inside* the
   boundary and conditional, which is the half the Terminal's exception is not about: what
   the Terminal buys by sitting outside is a pane that is never unmounted. Review, History,
-  Diagnostics, Settings and Agents are the five lazy ones. The three surfaces spec 048
+  Graph, Diagnostics, Settings and Agents are the six lazy ones. The three surfaces spec 048
   folded into another are lazy one level down: `BoardSurface` fetches `SpecsSurface` when
   its Specs view is opened, and `HistorySurface` fetches `RunsSurface` and `LedgerSurface`
   when theirs are, so a view nobody opens costs the launch nothing and Board's own place
   in the entry chunk is unchanged.
-- **There are eight surfaces and exactly one list of them.** `SURFACES` is exported from
+- **There are nine surfaces and exactly one list of them.** `SURFACES` is exported from
   `App.tsx`, and the sidebar, the More menu, the command palette, the keymap's dispatch
   and every test that enumerates surfaces read it rather than declaring their own. This is
   a defect that already happened: the palette built its Surface rows from a literal of its
@@ -323,7 +323,7 @@ Breaking one of these looks harmless and is not.
 
   **Four carry `primary: true`, which is where in the sidebar a surface is drawn rather
   than a second list.** Terminal, Board, Agents and Review are rows of their own, on ⌘1 to
-  ⌘4; History, Diagnostics and Settings are in the More menu at the sidebar's foot, with
+  ⌘4; History, Graph, Diagnostics and Settings are in the More menu at the sidebar's foot, with
   an action each and no default chord. The sidebar is the only navigation in the frame:
   the top bar went in spec 048 phase 2, and its tab row before it on 2026-11-14.
   `marks_the_place_you_are_on_exactly_once_with_more_open_or_closed` in
@@ -334,15 +334,16 @@ Breaking one of these looks harmless and is not.
   (`historyView`), each mounting the component it was as a surface, and Overview is
   removed. Debug was renamed Diagnostics, and `RENAMED_ACTIONS` in `lib/keymap.ts` carries
   a stored override for `surface.debug` across; an override for a surface that left stays
-  an orphan, where Settings lists it.
+  an orphan, where Settings lists it. **Spec 010 made it nine**: Graph, the agent graph at full
+  width, is under More, and the Terminal's right-hand column is its preview.
   **A launch opens on the Terminal**, which is `store.ts`'s default and is every launch
   rather than a first one, since no surface is persisted.
   **Three files write surface ids a second time, and each of the three is bound back to
-  the one list.** `lib/keymap.ts`'s action table writes the seven that can be reached and
+  the one list.** `lib/keymap.ts`'s action table writes the eight that can be reached and
   cannot avoid it, because `App.tsx` imports that module and the reverse would be a cycle;
   `every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does` in
   `app.keybindings.dom.test.tsx` sees both files and fails when they disagree.
-  `shell/nav-icons.ts` writes all eight as the keys of the glyph table, and what binds it
+  `shell/nav-icons.ts` writes all nine as the keys of the glyph table, and what binds it
   is a type rather than a test: the table is a `Record<Surface, LucideIcon>`, so a surface
   with no glyph fails to compile. `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the
   one that has nothing behind it, and `empty.dom.test.tsx` fails both ways on it: on an id
@@ -355,7 +356,7 @@ Breaking one of these looks harmless and is not.
   in the navigation and have it say so on its own face, and it is still not a silent
   disabled control, because nothing is drawn to be disabled. Its sentence stays in
   `UNBUILT`, naming the specification, so building it is a component and the removal of
-  one flag. Seven are built and reachable.
+  one flag. Eight are built and reachable.
 - **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
   created and cleared only after a frame paints; a surviving marker steps down
   `webgl → dom` on next launch. Two rungs since xterm.js 6.0.0, which published no

@@ -110,12 +110,12 @@ import { createToastSlice, type ToastSlice } from "./toasts";
 /**
  * The surfaces the shell switches between, in the order the sidebar shows them.
  *
- * Eight, and `App.tsx`'s `SURFACES` is the one list that carries their labels, their order
+ * Nine, and `App.tsx`'s `SURFACES` is the one list that carries their labels, their order
  * and which four the sidebar draws above More. Spec 048 took the list from twelve to eight:
  * Specs is a view of Board ({@link BoardView}), Runs and the Ledger are views of History
  * ({@link HistoryView}), Overview is removed, Insights is `usage` and Debug is
  * `diagnostics`. Usage is not built and is hidden until it is, which `SURFACES` says with a
- * flag on its row.
+ * flag on its row. Spec 010 added `graph`, under More, whose view is {@link GraphSurfaceView}.
  *
  * Nothing keys on a surface's position: the actions are `surface.<id>` and `keymap.ts`
  * binds ids, which is what lets a user who has already rebound one keep their chord while
@@ -127,6 +127,7 @@ export type Surface =
   | "agents"
   | "review"
   | "history"
+  | "graph"
   | "usage"
   | "diagnostics"
   | "settings";
@@ -139,6 +140,15 @@ export type BoardView = "tasks" | "specs";
  * search is the fourth, with no tab: the design draws three, and the palette opens it.
  */
 export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
+
+/** What the Graph surface is showing: this window's agents, or the project's code (spec 053). */
+export type GraphSurfaceView = "agents" | "code";
+
+/**
+ * Which picture the Agents view draws. `graph-layout.ts`'s `GraphView` is the same three, and
+ * is not imported here because `lib` does not reach into `design`.
+ */
+export type FleetView = "trace" | "threads" | "roles";
 
 /**
  * A layout mode: a surface, and what zone 4 does on it.
@@ -2026,6 +2036,31 @@ interface WorkspaceState {
   wantedSpec: string | null;
   /** What History is showing. Not persisted: a launch opens on the commands. */
   historyView: HistoryView;
+  /** What the Graph surface is showing. Not persisted: a launch opens on the agents. */
+  graphView: GraphSurfaceView;
+  /**
+   * The code maps read this session, one per source, and which one is drawn (spec 053 T009).
+   *
+   * In the store because the Graph surface is unmounted when it is left, and a map read
+   * there is not read again on return: the cargo source runs a process. Not persisted (D8).
+   * One drawn at a time and never merged (D10): two sources do not say their nodes are one.
+   */
+  codeMaps: Partial<Record<api.CodeMapSource, api.CodeMap>>;
+  codeMapShown: api.CodeMapSource | null;
+  /**
+   * Raised, and `codeMaps` dropped, whenever `environment.project_root` changes (spec 053
+   * FR-016). A press captures it with the root, and its answer is kept only while both are
+   * still what it captured: a root string alone is defeated by A, then B, then A again.
+   */
+  codeMapGeneration: number;
+  /**
+   * The Agents view's own view, and the node its inspector is open on (spec 010 T022, T023).
+   * In the store rather than the view because the toast that follows an Open brings the reader
+   * back to one from another surface, and the view is unmounted while they are away. Not
+   * persisted: a launch opens on Trace with nothing chosen.
+   */
+  fleetView: FleetView;
+  fleetSelection: string | null;
   /**
    * Whether the window is too narrow to hold zone 4 beside the well. Not persisted.
    *
@@ -2954,6 +2989,13 @@ export interface ThreadView {
    */
   storedOnly?: boolean;
   /**
+   * Set where the stored events read back reached `STORED_EVENTS_LIMIT` (spec 010 T046).
+   *
+   * `thread_events` returns the first that many in insertion order, so the beginning is
+   * here and later events may not be: a reader drawing this Thread's end has to say so.
+   */
+  eventsCut?: boolean;
+  /**
    * Whether this Thread ever proposed a plan, as the event store answered.
    *
    * Only set on a row read back from disk, where the events are not loaded and the
@@ -3111,6 +3153,23 @@ interface WorkspaceActions {
   specShown: () => void;
   /** Show History on one of its three views, for the routes that used to name a surface. */
   showHistory: (view: HistoryView) => void;
+  /**
+   * Show the Graph surface on one of its views: the Terminal's preview opens it on the
+   * agents rather than wherever it was left.
+   */
+  showGraph: (view: GraphSurfaceView) => void;
+  /**
+   * Keep a code map, if it answers the press that asked for it: the generation the press
+   * captured is still the store's and the map names the root the press captured. Otherwise
+   * nothing is kept and nothing is said, because nobody is waiting for it any more.
+   */
+  keepCodeMap: (map: api.CodeMap, asked: { root: string; generation: number }) => void;
+  /** Draw a map already held. */
+  showCodeMap: (source: api.CodeMapSource) => void;
+  /** Change the Agents view's view, which shuts its inspector. */
+  setFleetView: (view: FleetView) => void;
+  /** Open the inspector on a node, or shut it with null. */
+  setFleetSelection: (id: string | null) => void;
   /**
    * Tell the store the window is, or is no longer, too narrow to draw zone 4.
    *
@@ -4099,6 +4158,12 @@ interface WorkspaceActions {
    */
   openStoredThread: (threadId: string) => Promise<void>;
   /**
+   * Read a stored row's events into it without making it the active Thread (spec 010 T046):
+   * what the Graph surface's track draws a relaunched window's Threads from. A row that already
+   * has events is left alone, and it stays a record (`storedOnly`).
+   */
+  loadThreadEvents: (threadId: string) => Promise<void>;
+  /**
    * Re-read one Thread's live facts, and release a held prompt if the turn has ended.
    *
    * The release lives here because this is the only place that learns a turn is over:
@@ -4826,6 +4891,13 @@ function putHeld(
 const COST_SERIES_POINTS = 60;
 
 /**
+ * How many of a stored Thread's events are read back, which is `thread_events`' own cap in
+ * `crates/tervin-app/src/commands.rs`: asking for more returns no more. A Thread that reaches
+ * it carries `eventsCut`, because its later events are not in memory.
+ */
+const STORED_EVENTS_LIMIT = 5000;
+
+/**
  * Every token field a `cost.updated` snapshot carried, added up, or null where it carried
  * none.
  *
@@ -5006,6 +5078,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   boardView: "tasks",
   wantedSpec: null,
   historyView: "commands",
+  graphView: "agents",
+  codeMaps: {},
+  codeMapShown: null,
+  codeMapGeneration: 0,
+  fleetView: "trace",
+  fleetSelection: null,
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
   // startup already knows whether the column fits.
@@ -5177,6 +5255,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     get().setSurface("history");
     set({ historyView });
   },
+
+  showGraph: (graphView) => {
+    get().setSurface("graph");
+    set({ graphView });
+  },
+
+  keepCodeMap: (map, asked) =>
+    set((s) =>
+      s.codeMapGeneration === asked.generation && map.root === asked.root
+        ? { codeMaps: { ...s.codeMaps, [map.source]: map }, codeMapShown: map.source }
+        : {},
+    ),
+  showCodeMap: (codeMapShown) => set({ codeMapShown }),
+
+  setFleetView: (fleetView) => set({ fleetView, fleetSelection: null }),
+  setFleetSelection: (fleetSelection) => set({ fleetSelection }),
 
   toggleInspector: () => {
     const state = get();
@@ -6887,6 +6981,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // alias list is reloaded, or a project is opened. See `dismissedNotices`.
       set((s) => ({
         environment,
+        ...codeMapsAt(s, environment.project_root),
         notices: [
           ...s.notices,
           ...environment.notices.filter(
@@ -6994,7 +7089,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // and will bring the host's own root, which is already this one — because the
     // alternative is inventing a shell, a supervisor and an integration list to hang the
     // path off, which is the honesty rule's exact failure.
-    set((s) => (s.environment ? { environment: { ...s.environment, project_root: root } } : {}));
+    set((s) =>
+      s.environment
+        ? { environment: { ...s.environment, project_root: root }, ...codeMapsAt(s, root) }
+        : {},
+    );
     // The index is rebuilt on the Rust side; git and Blocks are scoped to the
     // project and would otherwise still describe the previous one.
     await get().refreshGit();
@@ -8061,6 +8160,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }));
   },
 
+  loadThreadEvents: async (threadId) => {
+    const events = await api.threadEvents(threadId, STORED_EVENTS_LIMIT);
+    set((s) => {
+      const was = s.threads[threadId];
+      // Gone, or loaded by somebody else while this read was out: theirs stands.
+      if (!was || was.events.length > 0) return {};
+      return {
+        threads: {
+          ...s.threads,
+          [threadId]: { ...was, events, eventsCut: events.length >= STORED_EVENTS_LIMIT },
+        },
+      };
+    });
+  },
+
   openStoredThread: async (threadId) => {
     const existing = get().threads[threadId];
     if (existing && existing.events.length > 0) {
@@ -8068,7 +8182,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
-    const events = await api.threadEvents(threadId, 5000);
+    const events = await api.threadEvents(threadId, STORED_EVENTS_LIMIT);
     // The title comes from the first thing recorded, which is what the Thread was for.
     // The payload type is `Record<string, unknown>`, so every consumer narrows by hand.
     // Cast rather than assert: a stored event from an older version may not have the
@@ -8096,6 +8210,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           title: existing?.title ?? title,
           state: lastThreadState(events) ?? "completed",
           events,
+          eventsCut: events.length >= STORED_EVENTS_LIMIT,
           capabilities: existing?.capabilities ?? null,
           permissions: existing?.permissions ?? null,
           info: existing?.info ?? null,
@@ -8664,6 +8779,18 @@ function rootMovedNotice(root: string, running: ThreadView[]): string | null {
     ? `${one ? "a Thread" : "Threads"} already running in ${where} ${one ? "keeps" : "keep"} that directory`
     : `${one ? "a Thread already running keeps the directory it" : "Threads already running keep the directories they"} started in`;
   return `The project root is now ${root}; ${kept}, and the move applies to the next Thread started.`;
+}
+
+/**
+ * The code-map fields for a store whose root is about to be `root` (spec 053 FR-016): the
+ * maps dropped and the generation raised when the root moves, nothing otherwise. A map of
+ * the last project under this one's name is a false picture, and a press still in flight
+ * for it is answered into a generation nobody is drawing any more.
+ */
+function codeMapsAt(s: WorkspaceState, root: string): Partial<WorkspaceState> {
+  return s.environment?.project_root === root
+    ? {}
+    : { codeMaps: {}, codeMapShown: null, codeMapGeneration: s.codeMapGeneration + 1 };
 }
 
 export function describeError(error: unknown): string {

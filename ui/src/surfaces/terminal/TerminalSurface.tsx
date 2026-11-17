@@ -270,7 +270,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
             className="terminal-dock tv flex min-h-0 flex-none border-l bg-card"
             style={{ width: layout.dockWidth }}
           >
-            <Dock />
+            <Dock visible={front} />
           </div>
         )}
       </div>

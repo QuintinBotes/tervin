@@ -24,6 +24,7 @@
 
 pub mod agent_blocks;
 pub mod cli;
+pub mod code_map;
 pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
@@ -1169,6 +1170,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_unstage,
             commands::git_apply_hunks,
             commands::review_attribution,
+            commands::code_map_read,
             // universal search
             commands::search_all,
             // rules

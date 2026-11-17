@@ -1,7 +1,7 @@
 /**
  * What a surface in the one list says while it has not been written yet.
  *
- * One of the eight surfaces is not built: Usage, which was Insights until spec 048. The
+ * One of the nine surfaces is not built: Usage, which was Insights until spec 048. The
  * owner's decision is that it is hidden until it is built, so no sidebar row, palette row
  * or chord reaches it, and `SURFACES` marks it `hidden`. This file is what it would draw
  * if something did: the absence, and where the specification for it is.

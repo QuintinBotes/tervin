@@ -26,15 +26,35 @@
  * **Edges are observed and this module invents none.** It adds no edge dagre needs for
  * layout and drops none it was given; an edge between two ranks that dagre routes through a
  * dummy node is still the one edge it was handed, with more points on it.
+ *
+ * **Trace is not a layered graph, so it is not `dagre`'s** (spec 010 T014). It is one column
+ * per Thread with that Thread's agent, tool calls and gates down it in the order they
+ * happened: the position *is* the reading, a column for who and a row for when, and a
+ * layered layout would move a tool call to whichever rank shortened its edges. So
+ * `layoutTrace` is arithmetic on the design's grid, beside `dagre` rather than instead of it;
+ * Threads, Roles and spec 053's code view are still `dagre`'s.
  */
 
 import dagre from "dagre";
+import type { Role as RoleGlyph } from "./roles";
 
-/** Which picture is being laid out. Both views use the same layout with different nodes. */
-export type GraphView = "threads" | "roles";
+/**
+ * Which picture is being laid out. Threads, Roles and spec 053's Code are `dagre`'s; Trace is
+ * lanes. In Code a node is a package, crate or directory, never an agent.
+ */
+export type GraphView = "trace" | "threads" | "roles" | "code";
 
 /** What a node is doing, which decides its ring rather than its position. */
-export type GraphNodeState = "idle" | "running" | "waiting" | "done";
+export type GraphNodeState = "idle" | "running" | "waiting" | "done" | "failed" | "stalled";
+
+/** What a node stands for: an agent, a tool call, a gate, an open request to you, a join. */
+export type GraphNodeKind = "agent" | "tool" | "gate" | "you" | "join";
+
+/** What a node is flagged for, which is a glyph and a sentence rather than a colour. */
+export type GraphNodeFlag = "stalled" | "bottleneck" | "deadline";
+
+/** Which observed relation an edge is: each has its own dash and its word in a title. */
+export type GraphEdgeKind = "calls" | "gate" | "blocked" | "spawn" | "handoff" | "join";
 
 export interface GraphNodeInput {
   id: string;
@@ -47,11 +67,41 @@ export interface GraphNodeInput {
    * the panel's own ink rather than the custom hue, which is a colour somebody chose.
    */
   role?: string;
-  /** The task title in Threads view, the task count in Roles view. */
+  /** The stored Role's glyph, which is how a role is told apart: the theme has no role hues. */
+  glyph?: RoleGlyph;
+  /** The task title in Trace, elapsed and state in Threads view, the task count in Roles view. */
   caption: string;
+  /**
+   * What a reader calls it, where the caption is not that: the Thread's title in the Threads
+   * view, whose caption is how long it has run. The node's accessible name; the caption is
+   * used where this is absent.
+   */
+  name?: string;
   state: GraphNodeState;
   /** The cluster this node belongs to, by id. Absent means it stands on its own. */
   cluster?: string;
+  /** What it stands for. Absent is an agent, which is every node before Trace. */
+  kind?: GraphNodeKind;
+  /** The Thread it belongs to, which is its column in Trace. */
+  thread?: string;
+  flag?: GraphNodeFlag;
+  selected?: boolean;
+  /** Tokens last turn and how long ago, or the sentence for none: drawn while selected or flagged. */
+  meter?: string;
+  /** When it happened, in ms: its row down its Thread's column in Trace. */
+  at?: number;
+  /**
+   * Which Threads touched it, in the Code view (spec 053 FR-012): a count and its word, drawn
+   * beside the node and in its name. Its own field rather than a state, because a package is
+   * never "Running" for a running Thread having read it.
+   */
+  overlay?: { count: number; word: string };
+  /**
+   * A picture rather than a control, on a canvas whose other nodes are controls: a file in
+   * the Code view, which has no way into it (spec 053 T011). A button that does nothing is a
+   * silent disabled control, so it is not drawn as one.
+   */
+  inert?: boolean;
 }
 
 export interface GraphEdgeInput {
@@ -61,6 +111,7 @@ export interface GraphEdgeInput {
   label: string;
   /** True while the handoff is still in flight, which is what makes the dashes travel. */
   live?: boolean;
+  kind?: GraphEdgeKind;
 }
 
 export interface GraphClusterInput {
@@ -151,6 +202,36 @@ const RANK_SEPARATION = 80;
  */
 const MARGIN = 24;
 
+/**
+ * The Trace grid, in layout units: the design's own arithmetic (spec 010 FR-005).
+ *
+ * The first column's centre at 74 and one every 118, which leaves a caption of a dozen
+ * characters under a circle clear of the next column's; the first row at 96, under the
+ * cluster's label, and one every 78, which is a 60px node, its caption and the gap the
+ * `calls` edge needs to read as a line rather than a touch.
+ */
+const LANE_X = 74;
+const LANE_STEP = 118;
+const ROW_Y = 96;
+const ROW_STEP = 78;
+
+/** Room around a cluster's members in Trace, so the dashed box clears their captions. */
+const CLUSTER_PAD = 16;
+
+/**
+ * The fit: padding inside the panel, the least height the canvas is fitted into while an
+ * inspector covers its foot, and the scale's two bounds (spec 010 FR-009).
+ *
+ * The 1.35 ceiling is what closes the one-node defect: a single circle in a wide panel was
+ * scaled until it filled it. The 0.2 floor keeps a large fleet a picture rather than a
+ * texture; past it the reader pans. 140 is the shortest canvas that still holds a row of
+ * nodes and their captions above an open inspector.
+ */
+const FIT_PAD = 16;
+const FIT_MIN_HEIGHT = 140;
+const FIT_MIN_SCALE = 0.2;
+const FIT_MAX_SCALE = 1.35;
+
 /** The diameter a node in this state is drawn at. */
 function diameter(state: GraphNodeState): number {
   return state === "running" || state === "waiting" ? ACTIVE_DIAMETER : IDLE_DIAMETER;
@@ -163,6 +244,7 @@ function diameter(state: GraphNodeState): number {
  * `produces_the_same_layout_twice_for_the_same_graph` holds.
  */
 export function layoutGraph(input: GraphInput): LaidGraph {
+  if (input.view === "trace") return layoutTrace(input);
   const graph = new dagre.graphlib.Graph({ compound: true, directed: true });
   graph.setGraph({
     // Left to right, because a handoff is a sequence and the reader is following one. Top
@@ -265,4 +347,104 @@ export function layoutGraph(input: GraphInput): LaidGraph {
     width: size.width ?? 0,
     height: size.height ?? 0,
   };
+}
+
+/**
+ * Lay the Trace view out: a column per Thread, its nodes down it in the order they happened.
+ *
+ * Pure and sorted, like `layoutGraph`: the columns are the Threads' ids in order, the rows
+ * are `at` and then id, so a caller's order changes nothing.
+ */
+export function layoutTrace(input: GraphInput): LaidGraph {
+  const nodes = [...input.nodes].sort((a, b) => a.id.localeCompare(b.id));
+  // A Thread's cluster is its Task's, and the lanes of one Task stand side by side so that
+  // its box holds them and no stranger; then by id, and the unclustered after the rest.
+  const clusterOf = new Map<string, string>();
+  for (const node of nodes) {
+    if (node.cluster !== undefined) clusterOf.set(node.thread ?? node.id, node.cluster);
+  }
+  const lanes = [...new Set(nodes.map((node) => node.thread ?? node.id))].sort((a, b) => {
+    const ca = clusterOf.get(a);
+    const cb = clusterOf.get(b);
+    if (ca !== cb) return ca === undefined ? 1 : cb === undefined ? -1 : ca.localeCompare(cb);
+    return a.localeCompare(b);
+  });
+
+  const laidNodes: LaidNode[] = [];
+  lanes.forEach((lane, column) => {
+    nodes
+      .filter((node) => (node.thread ?? node.id) === lane)
+      .sort((a, b) => (a.at ?? 0) - (b.at ?? 0) || a.id.localeCompare(b.id))
+      .forEach((node, row) => {
+        laidNodes.push({
+          ...node,
+          x: LANE_X + column * LANE_STEP,
+          y: ROW_Y + row * ROW_STEP,
+          r: diameter(node.state) / 2,
+        });
+      });
+  });
+  laidNodes.sort((a, b) => a.id.localeCompare(b.id));
+
+  const at = new Map(laidNodes.map((node) => [node.id, node]));
+  const laidEdges: LaidEdge[] = [...input.edges]
+    .sort((a, b) => (a.from === b.from ? a.to.localeCompare(b.to) : a.from.localeCompare(b.from)))
+    .flatMap((edge) => {
+      // Dropped rather than drawn to nowhere, as in `layoutGraph`.
+      const from = at.get(edge.from);
+      const to = at.get(edge.to);
+      if (!from || !to) return [];
+      return [
+        {
+          ...edge,
+          d: `M${from.x.toFixed(1)} ${from.y.toFixed(1)} L${to.x.toFixed(1)} ${to.y.toFixed(1)}`,
+          labelX: (from.x + to.x) / 2,
+          labelY: (from.y + to.y) / 2 - 8,
+        },
+      ];
+    });
+
+  const laidClusters: LaidCluster[] = [...input.clusters]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .flatMap((cluster) => {
+      const members = laidNodes.filter((node) => node.cluster === cluster.id);
+      if (members.length === 0) return [];
+      const left = Math.min(...members.map((node) => node.x - node.r)) - CLUSTER_PAD;
+      const top = Math.min(...members.map((node) => node.y - node.r)) - CLUSTER_PAD;
+      const right = Math.max(...members.map((node) => node.x + node.r)) + CLUSTER_PAD;
+      const bottom = Math.max(...members.map((node) => node.y + node.r)) + CLUSTER_PAD;
+      return [{ ...cluster, x: left, y: top, width: right - left, height: bottom - top }];
+    });
+
+  const width = Math.max(0, ...laidNodes.map((node) => node.x + node.r)) + MARGIN;
+  const height = Math.max(0, ...laidNodes.map((node) => node.y + node.r)) + MARGIN;
+  return { nodes: laidNodes, edges: laidEdges, clusters: laidClusters, width, height };
+}
+
+/** Where the canvas group sits and how large: `translate(x y) scale(k)`. */
+export interface FitTransform {
+  k: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * The transform that fits a laid-out picture into the panel, centred.
+ *
+ * The first paint and Reset both ask this, so they cannot drift: the answer depends on the
+ * picture's box, the panel's size and the inspector's height, and on nothing a gesture left
+ * behind.
+ */
+export function fitTransform(
+  box: { width: number; height: number },
+  viewport: { width: number; height: number },
+  inspectorHeight: number,
+): FitTransform {
+  const height = Math.max(FIT_MIN_HEIGHT, viewport.height - inspectorHeight);
+  const scale = Math.min(
+    (viewport.width - 2 * FIT_PAD) / Math.max(box.width, 1),
+    (height - 2 * FIT_PAD) / Math.max(box.height, 1),
+  );
+  const k = Math.min(FIT_MAX_SCALE, Math.max(FIT_MIN_SCALE, scale));
+  return { k, x: (viewport.width - box.width * k) / 2, y: (height - box.height * k) / 2 };
 }

@@ -2118,6 +2118,70 @@ export interface PathAttribution {
 export const reviewAttribution = (root?: string) =>
   invoke<PathAttribution[]>("review_attribution", { root: root ?? null });
 
+// ------------------------------------------------------------------ code map
+
+/** Mirrors `CodeMapSource` in `crates/tervin-app/src/code_map.rs`. */
+export type CodeMapSource = "cargo" | "node" | "graph_file";
+
+/** Mirrors `CodeNode`. `dir` is project-relative; `""` is the root. */
+export interface CodeNode {
+  id: string;
+  name: string;
+  dir: string;
+  kind: "crate" | "package" | "tsproject" | "directory";
+  /** Dependencies on something that is not a member of the map: counted, never drawn. */
+  external_dependencies: number;
+  /** Dev-dependencies on members, listed and not drawn; the node's own name is itself. */
+  dev_dependencies: string[];
+}
+
+/** Mirrors `CodeEdge`. `label` is the edge's words, never "uses". */
+export interface CodeEdge {
+  from: string;
+  to: string;
+  kind: "path_dep" | "build_dep" | "declares" | "references";
+  label: string;
+}
+
+/** Mirrors `FilePair`: graphify's `EXTRACTED` links from one repository file to another. */
+export interface FilePair {
+  from: string;
+  to: string;
+  relations: Record<string, number>;
+}
+
+/** Mirrors `CodeMap`: structure only, and no file's text. */
+export interface CodeMap {
+  source: CodeMapSource;
+  /** The project root the host read under, which is how a late answer is told apart. */
+  root: string;
+  read_at: string;
+  origin: {
+    program: string | null;
+    file: string | null;
+    version: string | null;
+    built_at_commit: string | null;
+    modified_at: string | null;
+  };
+  nodes: CodeNode[];
+  edges: CodeEdge[];
+  /** A graph file's pairs, rolled up by the window; empty for the other sources. */
+  file_pairs: FilePair[];
+  cannot_tell: string;
+  not_drawn: Record<string, number>;
+  truncated: string | null;
+  outside: string[];
+  /** Sentences about the read: a file refused by name, a form not read, a cycle stopped. */
+  notes: string[];
+}
+
+/**
+ * Read one source of the code map (spec 053). Takes no path: the host reads the project it
+ * holds. The cargo source runs `cargo metadata --no-deps --offline` from the home directory,
+ * so this is called on a press and never when a view opens.
+ */
+export const codeMapRead = (source: CodeMapSource) => invoke<CodeMap>("code_map_read", { source });
+
 // ------------------------------------------------------------------ rules
 
 export const rulesList = () => invoke<PolicyRule[]>("rules_list");

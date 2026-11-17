@@ -1,7 +1,7 @@
 /**
  * More: the places gone to deliberately, and what there is to know about this build.
  *
- * History, Diagnostics and Settings, from the one list: every surface that is not
+ * History, Graph, Diagnostics and Settings, from the one list: every surface that is not
  * `primary` and not `hidden`. Usage is hidden until it is built, so it is not here.
  *
  * **The current place is marked once.** Open, the row carries `aria-current`. Closed, the

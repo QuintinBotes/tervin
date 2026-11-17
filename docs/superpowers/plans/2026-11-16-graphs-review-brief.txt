@@ -1,0 +1,26 @@
+You are reviewing, read-only, two designs in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. Spec 010 draws a graph of how the
+coding agents in a window hand work to one another; spec 053 draws a map of how a project's code
+fits together, read from sources that already know its structure (`cargo metadata`, package and
+TypeScript project files, a graph file another tool wrote), with an overlay of which files this
+window's agents read or changed. Nothing may leave the machine, nothing may run when a view opens,
+and a file in the repository is data that never chooses what runs. This is a design and correctness
+review written by the project's owner, before the parts that change the IPC command surface are
+built. Read CLAUDE.md first.
+
+Read specs/010-fleet-graph/review-gate.md and specs/053-code-map/review-gate.md, which are the
+briefs, and the files each cites (spec.md, plan.md, research.md, tasks.md of each spec, and the
+code). Neither reviewed part is built; the branch is spec-053-graphs, made from redesign-shadcn.
+
+For 053, give particular care to running `cargo metadata` against a repository someone else wrote:
+the research measured that an ordinary run executed a `rustc-wrapper` named in the repository's
+`.cargo/config.toml` and wrote a `Cargo.lock`, and that a `rust-toolchain.toml` with a `path` entry
+ran the repository's own cargo through the rustup proxy; the planned invocation (`--no-deps`, run
+from the home directory with `--manifest-path`, `RUSTUP_AUTO_INSTALL=0`, `--offline`) ran neither.
+Say whether any other configuration a repository controls can still make that invocation run code
+or write a file, with a concrete repository layout.
+
+For each numbered item in each gate: HOLDS (with the line that shows it) or DOES NOT HOLD (with a
+concrete input). Then findings the gates missed, ranked P1 to P3 with file:line and an example;
+then GO or NO-GO for 010's section A tasks and for 053's review tasks, and for each NO-GO exactly
+what must change.

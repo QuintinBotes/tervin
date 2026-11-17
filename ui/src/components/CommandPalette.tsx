@@ -141,7 +141,7 @@ function groupOf(entry: Entry): PaletteGroup {
  * How many rows of a group are drawn while nothing is typed.
  *
  * The untyped palette is a menu of what there is, four short groups a person can read,
- * and the full list is one character away. Ten holds the seven places and a few tabs.
+ * and the full list is one character away. Ten holds the eight places and a few tabs.
  */
 const UNTYPED_ROWS_PER_GROUP = 10;
 
@@ -995,6 +995,14 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         s.setSurface("terminal");
         toggleTerminalColumn("dock");
       },
+    });
+    out.push({
+      id: "graph.code",
+      label: "Show the code map",
+      category: "Show",
+      // Opening it lists the root and nothing else; a source is read when its row is pressed.
+      hint: "the Graph surface's Code view",
+      run: () => s.showGraph("code"),
     });
     out.push({
       id: "sidebar.width",

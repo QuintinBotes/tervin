@@ -2342,6 +2342,116 @@ export const STRINGS = {
   "diagnostics.tasks": "Background work",
   "diagnostics.tasks.running": "{n} running",
   "diagnostics.tasks.none": "Nothing has run in the background this session.",
+
+  /* ------------------------------------------------------------------ the agent graph */
+
+  "graph.preview.open": "Open the graph",
+  "graph.views.label": "What the Graph shows",
+  "graph.views.agents": "Agents",
+  "graph.views.code": "Code",
+
+  // The Code view (spec 053). Each source's row says what pressing it does before anything
+  // runs, and the graph file's says no commit and no time: the root listing knows neither.
+  "graph.code.sources": "Where a map can be read from",
+  "graph.code.cargo.read": "Read the Cargo workspace",
+  "graph.code.cargo.show": "Show the Cargo workspace",
+  "graph.code.cargo.name": "Cargo workspace",
+  "graph.code.cargo.does":
+    "Runs cargo metadata --no-deps --offline with the cargo your environment selects, from your home directory. Nothing in this repository chooses the program.",
+  "graph.code.node.read": "Read the package.json workspace",
+  "graph.code.node.show": "Show the package.json workspace",
+  "graph.code.node.name": "package.json workspace",
+  "graph.code.node.does": "Reads package.json, pnpm-workspace.yaml and tsconfig.json as data. Runs nothing.",
+  "graph.code.graph_file.read": "Read graphify-out/graph.json",
+  "graph.code.graph_file.show": "Show graphify-out/graph.json",
+  "graph.code.graph_file.name": "graphify-out/graph.json",
+  "graph.code.graph_file.does": "Reads a graph graphify wrote, as data. graphify is not run.",
+  "graph.code.reading": "Reading. Nothing is drawn until it answers.",
+  "graph.code.drawn": "Drawn below.",
+  "graph.code.listing": "Looking at this project's root.",
+  "graph.code.unlisted": "This project's root could not be listed: {detail}",
+  "graph.code.readBy": "{name}, read {time} by {program}",
+  "graph.code.readFrom": "{name}, read {time} from {file}",
+  "graph.code.notDrawn": "{n} {what}, not drawn",
+  "graph.code.outside": "Named outside this project and not opened: {paths}",
+  "graph.code.external": "{n, plural, one {# dependency} other {# dependencies}} not drawn",
+  "graph.code.trail": "Where you are in the map",
+  "graph.code.up": "Up to {name}",
+  "graph.code.ignored": "ignored by git",
+  "graph.code.listingLevel": "Listing {name}.",
+  "graph.code.unlistedLevel": "{name} could not be listed: {detail}",
+  "graph.code.emptyLevel": "Nothing in this directory.",
+  "graph.code.imports": "{n, plural, one {# import link} other {# import links}}",
+  "graph.code.others": "Between these, not drawn: {list}.",
+  "graph.code.graphify": "graphify {version}",
+  "graph.code.graphifyUnversioned": "graphify, version not recorded",
+  "graph.code.builtAt": "built at {commit}",
+  "graph.code.builtAtHead": "built at HEAD",
+  "graph.code.builtUnrecorded": "built at a commit it did not record",
+  "graph.code.written": "written {when}",
+  "graph.code.head": "HEAD is {sha}",
+  "graph.code.headUnobserved": "HEAD not observed in this window",
+  "graph.code.noModuleEdges":
+    "Neither Cargo nor package.json knows which module uses which. A graph file another tool wrote is where module edges come from.",
+  // The overlay (spec 053 T012): what this window's Threads read, proposed and changed, on
+  // the nodes at the level on screen, and each place said to be the path the agent used.
+  "graph.code.overlay.label": "Threads on this map",
+  "graph.code.overlay.node":
+    "{name}, {n, plural, one {# Thread} other {# Threads}}. Each file is placed by the path the agent used.",
+  "graph.code.overlay.thread": "{title} ({runtime}): {did}",
+  "graph.code.overlay.count": "{verb} {n, plural, one {# file} other {# files}}",
+  "graph.code.overlay.file": "{verb} {path} at {time}",
+  "graph.code.verb.read": "read",
+  "graph.code.verb.asked": "asked to read",
+  "graph.code.verb.proposed": "proposed a change to",
+  "graph.code.verb.changed": "changed",
+  "graph.code.overlay.outside":
+    "{n, plural, one {# file} other {# files}} outside this map, placed by the path the agent used.",
+  "graph.code.overlay.offLevel": "{n, plural, one {# file} other {# files}} in this project on no node at this level.",
+  "graph.code.overlay.unplaced":
+    "{title} has no recorded placement, so a file in a checkout of its own is not placed on this map.",
+  "graph.code.overlay.notIncluded": "{title} is not included: this window does not hold its events.",
+  "graph.code.overlay.cut": "{title}: only its first events were loaded, so what it did later is not on this map.",
+  "graph.view.label": "Graph view",
+  "graph.view.trace": "Trace",
+  "graph.view.trace.tip": "One column per Thread, in the order things happened in it",
+  "graph.view.threads": "Threads",
+  "graph.view.threads.tip": "One circle per Thread, boxed by the Task it was launched from",
+  "graph.view.roles": "Roles",
+  "graph.view.roles.tip": "One circle per Thread, named by the role it was launched as",
+  "graph.reset": "Reset view",
+  "graph.reset.from": "Reset view, from {zoom}%",
+  "graph.inspector.label": "Inspector",
+  "graph.inspector.close": "Close the inspector",
+  "graph.inspector.open": "Open",
+  "graph.inspector.terminal": "Open in Terminal",
+  "graph.inspector.trail": "Full trail",
+  "graph.follow": "Following {name} across every pane",
+  "graph.follow.back": "Graph",
+  "graph.inspector.runtime": "Runtime",
+  "graph.inspector.state": "State",
+  "graph.inspector.role": "Role",
+  "graph.inspector.role.none": "No role recorded",
+  "graph.inspector.task": "Task",
+  "graph.inspector.task.none": "No sealed Run names a Task",
+  "graph.inspector.unreported": "not reported by this runtime",
+  "graph.inspector.finish": "Finish reason",
+  "graph.inspector.finish.running": "still running",
+  "graph.inspector.ledger": "Ledger",
+  "graph.inspector.ledger.pending": "pending",
+  "graph.inspector.command": "Command",
+  "graph.inspector.result": "Result",
+  "graph.inspector.exit": "Exit code",
+  "graph.inspector.subagent": "Subagent",
+  "graph.inspector.tokens": "Tokens",
+  "graph.caption.progress": "in progress",
+  "graph.track.cut": "{title}: the first 5,000 events were loaded; any after them are not on this track",
+  "graph.meter": "{tokens} tok last turn, {ago} ago",
+  "graph.meter.undated": "{tokens} tok last turn",
+  "graph.meter.none": "no tokens reported",
+  "graph.inspector.handoffs": "Handoffs",
+  "graph.inspector.handoffs.none": "none recorded",
+  "graph.inspector.handoffs.packet": "began from a packet Tervin built",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */
@@ -2737,6 +2847,14 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // is merely off: the three rows it covers stay on screen and dim, so the sentence is
   // the only thing carrying why they cannot be pressed.
   "menu.external.none",
+  // The code map's overlay (spec 053 T012): where a file is placed is the path the agent
+  // used, and a Thread whose events are partly or wholly absent is said to be. Without the
+  // clause, a count reads as a resolved file and a short list as a whole one.
+  "graph.code.overlay.node",
+  "graph.code.overlay.outside",
+  "graph.code.overlay.unplaced",
+  "graph.code.overlay.notIncluded",
+  "graph.code.overlay.cut",
 ]);
 
 /** Whether a translation of this string may be shortened. See `UNSHORTENABLE`. */

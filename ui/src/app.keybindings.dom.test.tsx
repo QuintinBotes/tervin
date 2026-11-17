@@ -285,16 +285,17 @@ function pendingRequest(): api.ApprovalRequest {
 /**
  * The actions with an action and no default chord.
  *
- * `keys: ""` in `DEFAULT_BINDINGS`: the three places under More since spec 048, where the
- * digits stop at the four primary places, and New pane and Swap pane with next since spec
- * 051, whose chords went to New tab and Next tab. Each is bound by whoever wants it bound.
- * Written out so that a sixth action losing its chord is a failure here rather than one
- * fewer press.
+ * `keys: ""` in `DEFAULT_BINDINGS`: the four places under More since spec 048 (spec 010
+ * added Graph), where the digits stop at the four primary places, and New pane and Swap
+ * pane with next since spec 051, whose chords went to New tab and Next tab. Each is bound
+ * by whoever wants it bound. Written out so that a seventh action losing its chord is a
+ * failure here rather than one fewer press.
  */
 const NO_DEFAULT_CHORD = [
   "pane.new",
   "pane.swap",
   "surface.diagnostics",
+  "surface.graph",
   "surface.history",
   "surface.settings",
 ];
@@ -303,7 +304,7 @@ const NO_DEFAULT_CHORD = [
  * The chords spec 048 took away from surfaces and gave to nothing: ⌘5 to ⌘0, ⇧⌘8, ⇧⌘9.
  *
  * Each is a chord a person's hands may still know, and each is free for a user to put one
- * of the three unbound places on, which is what the tests below do with them.
+ * of the four unbound places on, which is what the tests below do with them.
  */
 const FORMER_SURFACE_CHORDS: [string, boolean][] = [
   ["5", false],
@@ -328,7 +329,7 @@ describe("which bindings actually do something", () => {
       if (!status) throw new Error(`${binding.id} has no ACTION_STATUS entry`);
       // A row with no default chord has nothing to press. It is counted, not skipped, and
       // `a_place_with_no_default_chord_answers_the_chord_a_user_gives_it` presses each of
-      // them under an override, so "marked window" is still held for all five.
+      // them under an override, so "marked window" is still held for all six.
       if (binding.keys === "") {
         noChord.push(binding.id);
         continue;
@@ -366,11 +367,13 @@ describe("which bindings actually do something", () => {
 
   it("a_place_with_no_default_chord_answers_the_chord_a_user_gives_it", async () => {
     // The half of the loop above that an empty chord cannot be pressed for. Each of the
-    // three is marked as dispatched by the window handler, so each has to consume a chord
+    // four is marked as dispatched by the window handler, so each has to consume a chord
     // and land on its own surface once somebody binds one, or Settings is offering a row
-    // that records a key and does nothing with it.
+    // that records a key and does nothing with it. Graph is given 0 because spec 051's two
+    // pane actions below hold 8 and 9.
     const given: [string, string, Surface][] = [
       ["surface.history", "5", "history"],
+      ["surface.graph", "0", "graph"],
       ["surface.diagnostics", "6", "diagnostics"],
       ["surface.settings", "7", "settings"],
     ];
@@ -517,7 +520,7 @@ describe("which bindings actually do something", () => {
   });
 
   // Was `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does`. An
-  // action rather than a chord, because three of them have no default chord, and every
+  // action rather than a chord, because four of them have no default chord, and every
   // surface but the hidden one, because no route may reach that.
   it("every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does", () => {
     // The two files this claim spans cannot see each other: `App.tsx` imports

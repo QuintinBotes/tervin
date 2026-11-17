@@ -112,15 +112,15 @@ Everything in §1 above is the mechanism; none of it is a report.
   sidebar is a `navigation` landmark of buttons, one tab stop each, and the one you are on
   carries `aria-current="page"`, which is announced as "current page" rather than as
   "true": `the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more`. Four
-  places are rows, Terminal, Board, Agents and Review, and three are in a menu that the
-  More button opens, History, Diagnostics and Settings. The menu is the vendored shadcn
+  places are rows, Terminal, Board, Agents and Review, and four are in a menu that the
+  More button opens, History, Graph, Diagnostics and Settings. The menu is the vendored shadcn
   DropdownMenu on Base UI, so its popup carries `role="menu"`, its rows `menuitem`, and
   the arrow keys and Escape belong to the popup while it is open and to nobody while it is
   closed. A place in the menu that you are on cannot carry the mark while the menu is
   closed, so More carries it instead and is named for it, "More, on History":
   `marks_the_place_you_are_on_exactly_once_with_more_open_or_closed` walks every reachable
   surface on the mounted shell both ways, and
-  `more_opens_history_diagnostics_and_settings_and_does_not_offer_usage` holds that the
+  `more_opens_history_graph_diagnostics_and_settings_and_does_not_offer_usage` holds that the
   hidden surface is not a row. The top bar's tab row, a `tablist` of five, was removed on
   2026-11-14 and the top bar itself by spec 048 phase 2. History's and Board's views are the
   vendored shadcn Tabs on Base UI, whose keyboard is Base UI's.

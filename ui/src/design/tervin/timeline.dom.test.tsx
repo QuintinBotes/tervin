@@ -107,6 +107,18 @@ describe("the timeline", () => {
     expect(passed).toEqual([true, true, true, true, true, false, false]);
   });
 
+  it("the_end_mark_is_titled_with_what_was_not_loaded_and_declares_its_kind", () => {
+    // Spec 010 T046. A Thread whose stored events reached the cap has a beginning and maybe
+    // not an end on this track, and the right edge says so rather than claiming the end.
+    const sentence = "the long one: the first 5,000 events were loaded; any after them are not on this track";
+    const { container } = timeline({ ends: [sentence] });
+    const mark = container.querySelector('[data-slot="timeline-end"]')!;
+    expect(mark.getAttribute("title")).toBe(sentence);
+    // The statement and not a colour on one: nothing else on the track says it.
+    expect([mark.getAttribute("role"), mark.getAttribute("aria-label")]).toEqual(["img", sentence]);
+    expect(timeline({ ends: [] }).container.querySelector('[data-slot="timeline-end"]')).toBeNull();
+  });
+
   it("is_a_slider_that_reports_where_the_reader_put_it", () => {
     const { container } = timeline();
     const head = container.querySelector('[data-slot="timeline-playhead"]')!;
