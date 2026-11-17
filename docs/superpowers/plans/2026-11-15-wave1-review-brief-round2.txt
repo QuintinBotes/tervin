@@ -1,0 +1,156 @@
+You are reviewing, read-only, three amended design plans in the repository in the current
+directory. Change no file. Tervin is a terminal workspace for the owner's own machine, with agent
+Threads, a board that launches coding agents into worktrees, and a rules engine that asks the
+person before an agent runs something destructive. This is a design and correctness review,
+written by the project's owner, asking whether each plan, as amended, is right before it is built.
+Read CLAUDE.md first: its "Repository-specific agent policy", "The honesty rule" and "The testing
+standard" are the bar. Then read the parts of docs/ARCHITECTURE.md the gates touch. Answer in
+plain text.
+
+This is the second round of the review of wave 1 of
+docs/superpowers/plans/2026-11-14-road-to-standard.md. Round 1 returned NO-GO on all three gates. Its answer is recorded unedited in
+docs/superpowers/plans/2026-11-15-wave1-review-round1.md; read it first, because every question
+below refers to a finding in it. Since then each gate has been amended, and nothing else has:
+
+  specs/007-launch-choices/review-gate.md   model and effort at every launch
+  specs/008-isolation/review-gate.md        a Task launched in a container
+  specs/008-isolation/architecture-decision.md   new: three questions for the owner
+  specs/009-providers/review-gate.md        a Model providers panel
+
+Each gate now ends with a section "Round 1 findings and answers": one row per round 1 finding,
+numbered 007-1 to 007-22, 008-1 to 008-36 and 009-1 to 009-31, with the answer and where it lives.
+The design changes are written into the gate's items (each marked "Round 1"), into each plan.md
+under "Round 1 amendments", and into each tasks.md, where some tasks are new (007 T029 and T030;
+008 T045 to T051; 009 T023). The commits since 7657e03 change documents only; the cited code is
+unchanged since 5fc74f1, so read it there or at HEAD. As in round 1, do not take a gate's
+paragraph as evidence of what the code does: open the line it cites. One commit on another branch
+is cited, 4e91de2 on wave-1-providers (009's provider table); read it with
+`git show 4e91de2:crates/agent-runtime/src/models.rs`.
+
+What is asked, for each gate:
+
+  a. For every numbered row in "Round 1 findings and answers": CLOSED, with the line of the gate,
+     plan or task that resolves it, or OPEN, with a concrete input the amended design still gets
+     wrong: a draft the window could send, a profile in agents.toml, an rc file, an image, a
+     database or configuration file, an HTTP reply, an ordering of two calls. A row the gate
+     marks "Agreed, no change" can be CLOSED in one line.
+  b. Anything the amendments introduced that is wrong, as P1 to P3, each with file:line (a gate
+     line is fine for a design that is not built) and a concrete input. A finding without an input
+     is a worry, not a finding.
+  c. GO or NO-GO. For a NO-GO, say exactly what must change before the gate's [REVIEW] tasks may
+     start, and whether it needs an architectural change.
+
+1. Spec 007 (specs/007-launch-choices/review-gate.md).
+   - Submit-time revalidation (007-16): attempt_launch takes the runtime's current LaunchOptions
+     and refuses a withdrawn model or effort with stale_preview, never substituting (gate C1).
+     Find a path where a model or effort the current catalogue does not offer still reaches a
+     runtime, or where the check reads a different snapshot from lifecycle_refusal.
+   - Every launch door (007-4, 007-17): one rule, LaunchOptions::choice_refusal, called by the
+     Board's preview and submit and, through resolve_launch (commands.rs:4718), by thread_start
+     and by thread_handoff_send's launch target (gate C6). The handoff door was added in answer
+     to round 1's composer finding; confirm it is the only other writer of config.effort
+     (commands.rs:4814-4818), and say whether checking a composer's named model, not only its
+     effort, changes anything a person can do today.
+   - The effort token syntax (007-21): ^[a-z][a-z0-9_-]{0,31}$ without true, false, inf, nan,
+     refused in parse_catalogue and in each argument builder. Is that the right boundary for
+     Codex exec's -c, for Claude's --effort and for the app-server's JSON field? The gate records
+     the comment at codex/runtime.rs:587-590 as probably wrong and unverified; say if it is.
+   - One model-list state (007-10, 007-19): NotRead, Reading, Read, Failed with a generation, one
+     lock, last-started refresh wins, a "being read" sentence while a refresh is in flight (gate
+     C4). Find an ordering of refreshes and reads that shows a list and a sentence from two
+     different refreshes, or an empty list with no sentence.
+   - Display by origin (007-9, 007-14, 007-20): every displayed endpoint is identify::origin_of
+     (scheme://host[:port]); reqwest errors rendered without_url(). Find any string that reaches
+     the window and still carries a configured path, query or userinfo, including the model-row
+     notes the amendment found (local/mod.rs:794, :800).
+   - Found, not answered (007-12, 007-18): the four (presence, available) pairs and their labels
+     (gate C5), with available implying Observed as a tested invariant. Find a constructor that
+     violates the invariant, or a pair the table labels untruthfully.
+
+2. Spec 009 (specs/009-providers/review-gate.md).
+   - Status sends and spawns nothing (009-1, 009-2, 009-30): a discovery cache on AppState filled
+     by agents_discovery, the one production caller of discover_agents (commands.rs:3432), and
+     binaries::locate_cached, which never starts a login shell (item 1). Is the cache really
+     filled only by existing discovery? Does locate_cached hold the lock across the check and the
+     lookup as described, and can retry_login_search_path (binaries.rs:390-405) still empty the
+     cache under it? Does the test in its own binary prove the claim, with its control?
+   - The login-shell read (009-10 to 009-13, 009-28): a fresh marker per call, ${NAME+set},
+     nushell's $env.NAME?, the record read whole between exactly two markers, and the usable-key
+     check (item 4). Find an rc file, a logout file or a value that the framing reads as a
+     different key, or as unset when it is set. The gate says plainly that an rc file which reads
+     the probe's own command can print any record it likes and that the marker guards against
+     accidental output only; say whether anything in the gate still claims more than that.
+   - Response validation (009-20 to 009-22): one decoder per route, an empty list a success, a
+     continuation counted as "in this reply" (item 5). Check the three shapes against the
+     vendors' public references; the gate marks Google's {} for an empty list as inferred from
+     proto3's JSON mapping and not observed.
+   - Bounds (009-29): run_briefly_bounded with one deadline and a 64 KiB cap for shell and CLI
+     output; PROBE_TIMEOUT for the whole HTTP exchange and a 1 MiB body cap. Find output or a
+     reply that still grows without bound or outlives the deadline.
+   - The CLI fallback (009-27): a closed TestAction, request or cli_status, validated against the
+     row (item 2). Find an action, or an extra field, that selects anything outside the table.
+   - Proxy (009-19): the provider client uses .no_proxy() (reqwest 0.12.28,
+     async_impl/client.rs:1427). Confirm the method does what the gate says for HTTP_PROXY,
+     HTTPS_PROXY and ALL_PROXY.
+   - The count (009-17): OUTBOUND to ten, NUMERAL gaining "Ten", SECURITY.md's "Ten" and "Eight
+     reach something", and the three hosts, in one commit.
+   - The memory wording (009-15) and the wire spelling (009-4, built in 4e91de2).
+
+3. Spec 008 (specs/008-isolation/review-gate.md and architecture-decision.md). The owner decided
+   the three architectural questions on 2026-11-16, each as the file recommends: A1 Option 1 (the
+   agent session removes the container it started on every stop, reap and failed-launch path,
+   plus a startup sweep of containers whose Tervin process is gone); A2 Option 1 (every docker
+   call pinned to the local socket, no remote daemon); A3 Option 2 (per-project defaults in
+   config_dir()/isolation.toml, the board stays at schema 5). Review the chosen designs as written
+   in architecture-decision.md, as well as the gate. For A1: find an exit path of any of the four
+   adapters (ACP, Claude, Codex exec, Codex app-server) that leaves a container running, a sweep
+   that could remove a container another running build started (process ids are reused), and
+   what Stop reports when removal fails. For A2: find a docker call (probe, inspect, observe,
+   launch, cleanup, the sweep) that is not pinned to the socket, or a way the agent's environment
+   reaches the docker client. For A3: the file's format, where it is read, what an unreadable or
+   older file does, and that nothing in .tervin/ can lower a setting the person saved there.
+   - The retained Plan (008-13, 008-14, 008-29): composed at preview and stored in PreparedLaunch;
+     preview, argv, Task tier, placement and Ledger detail derived from it; a submit-time check
+     that refuses and never replaces (item 3). The worktree does not exist at preview, so uid:gid
+     come from the repository's owner and the created worktree is checked against them. Find a
+     field of the argv, the Task, the placement or the Ledger row that is not derived from the
+     retained Plan, or a submit path that runs something the preview did not show.
+   - The probe (008-1 to 008-7): a closed ProbeAction, Read starting no container; the version
+     read under the launch's hardening; the entrypoint contract on every container; observations
+     keyed by destination, tier, image id and agent, dated and attributed; one deadline per call
+     (item 1). Find a call that starts a container on Settings' mount, an image whose ENTRYPOINT
+     or CMD still runs, or an observation shown for a launch it does not describe.
+   - Consent and the image (008-8 to 008-10): the precedence rule in preview_launch, the re-read
+     and comparison at save and at launch, the pinned image id and the label read back as
+     "labelled", never "built from" (item 2).
+   - Mounts (008-11, 008-12): --mount, a refusal for a path it cannot carry exactly, and a
+     mount that widens reach named in the preview (item 2).
+   - The environment (008-15, 008-16, 008-31): profile env names validated and DOCKER_ variables
+     refused for a container launch (item 3). The gate splits round 1's destination finding: this
+     separation is treated as inside the existing architecture, and the binding of every call to
+     one destination is A2. Say whether the split is sound.
+   - The approvals inventory (008-18, 008-32): the Claude adapter's omitted approval bridge for a
+     container launch (claude/mod.rs:488-510) is now listed as a protected-area change. Is
+     anything else on CLAUDE.md's protected list touched and still unlisted?
+   - Bounds and evidence (008-27, 008-33, 008-34): the end-to-end deadline, observe's ownership
+     check, and IsolationDetail.evidence with the time the check returned.
+   - T032 (008-17), finish_task_launch (008-24), the nested Ledger key (008-25, 008-26).
+   - Round 1 recorded that T002's and T003's defaults are unsafe to build on. They are still
+     undecided by the owner and recorded, not changed. Say if any amended task now builds on them.
+
+4. Across the three.
+   - 009 now depends on 007 (T006 after 007's T023, Discovery.presence; addresses by 007's
+     origin rule) and 008 on 009 (T049 uses 009's run_briefly_bounded and locate_cached). Is each
+     dependency stated where the dependent task is, and is there an order in which landing them
+     leaves a tree that compiles but makes a claim the code does not hold?
+   - 007's submit-time check and 008's retained Plan both change attempt_launch's signature and
+     its first refusals. Is there an order of landing in which one undoes the other?
+   - Does any amended task touch a protected area its gate does not list? Check against the file
+     lists in each tasks.md.
+
+Report, per gate: one line per numbered round 1 row, CLOSED (with the line that resolves it) or
+OPEN (with the input that shows it is not); new findings, P1 to P3, each with file:line and a
+concrete input; then GO or NO-GO per gate, for 008 including the three decided designs. For each
+NO-GO, say exactly what must change in the gate or its plan before the [REVIEW] tasks may start,
+and whether any finding needs an architectural change. Then one line for the cross-gate
+questions.

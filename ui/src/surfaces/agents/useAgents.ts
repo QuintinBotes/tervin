@@ -563,7 +563,7 @@ export function useAgents() {
         isolation: placement
           ? placement.marker === "shared tree"
             ? t("agents.isolation.shared")
-            : t("agents.isolation.worktree")
+            : t(`agents.isolation.${placement.tier ?? "worktree"}`)
           : t("agents.absent"),
         isolationWhy: placement?.claim ?? t("agents.isolation.none.why"),
         isolationClass: placement ? "meta" : "meta dim",

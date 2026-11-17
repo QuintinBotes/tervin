@@ -122,6 +122,7 @@ beforeEach(() => {
       permissions: {} as api.PermissionState,
       placement: {
         kind: "isolated",
+        tier: "worktree" as const,
         worktree: {
           path: "/proj/.tervin/worktrees/thr",
           cwd: "/proj/.tervin/worktrees/thr",

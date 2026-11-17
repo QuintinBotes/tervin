@@ -95,8 +95,14 @@ async fn one_turn(worktree: &Path, what: &str, decision: ArbiterDecision) -> Opt
     let (docker, image) = docker_with(PYTHON_IMAGE)?;
     std::fs::write(worktree.join("peer.py"), PEER).unwrap();
     let container = Container::named(&docker, what);
-    let mut plan =
-        Plan::for_worktree(Isolation::Container, &docker, image, "python3", worktree).unwrap();
+    let mut plan = Plan::for_worktree(
+        Isolation::Container,
+        docker.clone(),
+        image,
+        "python3",
+        worktree,
+    )
+    .unwrap();
     plan.name = Some(container.name.clone());
 
     let runtime = AcpRuntime::custom(

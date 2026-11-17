@@ -42,10 +42,12 @@ import { t } from "../../lib/strings";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
 import { AppearanceSection } from "./appearance";
+import { IsolationSection } from "./isolation";
 import { NAV_COLUMN, SettingRow } from "./controls";
 import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
+import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
@@ -164,6 +166,8 @@ function SectionBody({
     return <Empty absent={section.absence.absent} route={section.absence.route} />;
   }
   if (id === "appearance") return <AppearanceSection />;
+  if (id === "providers") return <ProvidersSection />;
+  if (id === "isolation") return <IsolationSection />;
   if (id === "policy") {
     return (
       <div className="col" style={{ gap: "var(--sp-5)" }}>

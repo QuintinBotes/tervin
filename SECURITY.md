@@ -137,13 +137,14 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Nine, as of this writing, and the test above fails when a tenth appears. Seven reach something;
+Ten, as of this writing, and the test above fails when an eleventh appears. Eight reach something;
 the last two rows are files that hold one of git's network verbs as a word to recognise, listed
 because the scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
 | `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint you configured. Every address Tervin probes unasked is `127.0.0.1`, so on an unmodified install this leaves nothing; a remote address is one you typed. The list is not counted here because it grows: `known_local_endpoints` in that file is where it is written down. | On `POST /v1/chat/completions`, your prompt and the text of your attachments. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. A probed port may be held by something that is not a model server (on a stock Mac, AirPlay answers `:5000`), and such a program receives that one bodiless `GET` and nothing further. |
+| `agent-runtime/src/models.rs` | One of three hosts named in the provider table, `api.anthropic.com`, `api.openai.com` and `generativelanguage.googleapis.com`, on its model-list route, when you press Test on that provider's row under Settings, Model providers. The button names the host and the variable before anything is sent; nothing is sent at startup, at discovery or when the panel opens. The client follows no redirect and uses no proxy, so the connection goes to the host the button named. | One header holding the value of the variable the button named (`x-api-key` with `anthropic-version`, a bearer, or `x-goog-api-key`), read from Tervin's environment or, where that lacks it, your login shell, for that one request. No body and no query. The value is not written to a file, logged, sent to the window or kept between presses. |
 | `agent-runtime/src/local/identify.rs` | The same host and port as the row above, on a product's own route (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than under `/v1`, which is the shared dialect and cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has answered. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs outside any turn and stops at the first reply carrying the key that names its product. |
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call: it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
@@ -158,7 +159,9 @@ Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program
 connection to its own provider. No test here can speak for what it sends; what Tervin controls is
 that it is handed your prompt and your attachments and nothing else. And **the destination is
 subject to your proxy settings**, since reqwest consults `ALL_PROXY`/`HTTP_PROXY`/`HTTPS_PROXY`
-and, on macOS, the system network configuration, exactly as `curl` does.
+and, on macOS, the system network configuration, exactly as `curl` does, except the provider test
+in `agent-runtime/src/models.rs`, which uses no proxy: its button names one destination, and a
+network that requires a proxy for it answers "could not establish" with the error's kind.
 
 The scan finds the shapes it names. A call assembled at runtime, or an outbound path spelled in a
 way nobody listed, is invisible to it: it is a tripwire on the plausible edit rather than a proof
@@ -185,6 +188,9 @@ ACP, `fs/read_text_file` and `fs/write_text_file` are confined to the session's 
 enforced after symlink resolution, and files matching credential shapes (`.env*`, `id_rsa`,
 `id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and others) are
 refused even inside the root. If such a file is genuinely needed, the user attaches it explicitly.
+A session launched in a container is offered neither, and one it asks for anyway is refused
+before Tervin Rules with the reason: Tervin opens host paths, and a file in the mounted checkout
+swapped for a link while an approval is pending would send the write outside the mounts.
 **An error message never contains a credential**: only the *presence* of a credential variable is
 reported, and only a config directory's path. There is a test for this.
 
@@ -263,7 +269,9 @@ ended, because none was observed. `no_pane_looks_live_after_its_supervisor_goes`
 **Agent-hosted commands.** Under ACP, `terminal/create` runs commands on the agent's behalf,
 spawned directly rather than through a shell, since `sh -c` would reintroduce the word splitting
 and globbing the classifier just reasoned about. Every one goes through Tervin Rules first, and a
-session ending kills anything it started.
+session ending kills anything it started. A session launched in a container is offered no
+terminal, and one it asks for anyway is refused with the reason: Tervin would start it on the
+host, outside the container and its mounts.
 
 **No listening network port in any build you can download.** The gate uses a Unix socket
 specifically to avoid opening one. There is exactly one way to get a Tervin that listens and you
@@ -599,6 +607,45 @@ through the real scanner on a 100 KB line and on a line that matches, and assert
 inside two seconds. That guarantee belongs to the engine and not to Tervin, which is why the one
 place in the product using a *different* engine is in [Known gaps](#known-gaps).
 
+### An agent in a container
+
+**A container limits what a process can reach; Tervin Rules decide what an agent may run; neither
+is drawn as the other.** A Board launch may run its agent under the docker client, Container, or
+gVisor where docker reports `runsc`, with the worktree mounted read-write at its own path and no
+other host path but the extra mounts saved for the project in Settings, each named in the preview
+and none reaching a Claude configuration location, every capability dropped, a read-only root and
+no new privileges. That bounds what
+the agent's process can touch. It answers nothing the agent asks: the permission gate is still the
+runtime's, and the container is never shown as an approval. Container is not offered for a Claude
+Code profile until a Claude in a container has been observed asking for permission through
+Tervin, because Claude's hook gate is a settings file, a socket and Tervin's own executable, all
+host paths that do not reach inside.
+
+**Docker is reached through one local socket, and where its daemon runs is not checked.** The
+socket is the endpoint docker itself reports, accepted only as `unix://`, and every docker call for
+a launch is pinned to it, with the daemon's `ID` compared before the launch and before each
+removal. A profile's variables cross by name, `-e NAME`, so no value is in argv, the preview or the
+Ledger; the values reach whatever daemon answers on that socket, and Tervin does not establish
+where that is. The docker client, not Tervin's process, opens the socket, so the enumeration of
+where Tervin's own process reaches the network is unchanged.
+
+**A file that arrives with `git clone` can raise the tier and never lower it.** A project's saved
+defaults live in `config_dir()/isolation.toml`, mode 0600, and hold host paths, which are
+sensitive metadata and are stored and shown as paths. A launch takes the tier chosen in its modal,
+or else the highest of the Task's, the saved default and Container proposed by a
+`.tervin/Dockerfile` whose bytes the person consented to; consent is the file's digest, read again
+at save and at every preview, and a changed file is not used. The image is pinned by the id docker
+printed when it was chosen, and a tag that names another image since refuses the launch. Tervin
+never builds or pulls an image. A defaults file that cannot be read is never read as no defaults.
+Neither it nor a container record under `config_dir()/containers` is followed when it is a
+symbolic link, and neither is that directory: the write is refused and the read says the file
+cannot be used, so a link cannot send Tervin's write into a file it did not create
+(`paths::write_private_within`, `paths::open_not_following`). A record is also read, listed and
+removed only inside the records directory opened by descriptor without following a link
+(`paths::CheckedDir`), so a linked records directory makes Stop and the verdicts refuse and say
+why rather than read or remove a file in the directory it names. The configuration directory
+itself is trusted, wherever the person keeps it.
+
 ### What the final sweep found
 
 A final pass re-read the code behind this document's claims rather than the claims themselves. Two
@@ -663,7 +710,12 @@ either re-prompts on every launch or becomes unreadable. Tervin holds no secret 
 writes nothing to the Keychain: each agent authenticates through its own CLI, and a profile that
 needs a credential records the **variable's name** and reads its value from the environment at
 launch. A value you put into a profile's `env` yourself is kept as you left it, which is an entry
-in [Known gaps](#known-gaps) below. SSH passphrases stay refused for a different reason:
+in [Known gaps](#known-gaps) below. Settings, Model providers is the one place Tervin reads a key
+for itself: when you press a provider's Test, the variable the button names is read from Tervin's
+environment and, where that lacks it, from your login shell, which runs your login files to answer,
+for that one request. The value is not written to a file, logged, sent to the window or kept between
+presses; it does pass through ordinary memory (the shell's, a pipe, the HTTP client's buffers),
+which is not scrubbed afterwards, and nothing here says it is. SSH passphrases stay refused for a different reason:
 `ssh-agent` with `--apple-use-keychain` already owns them, and a second copy would only be a
 second thing worth stealing. A signed release removes the first objection and nothing else, and
 this document will not describe a Keychain Tervin does not write to.

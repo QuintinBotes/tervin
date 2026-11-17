@@ -24,12 +24,21 @@ import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { SettingsSurface } from "./SettingsSurface";
 
+const CHECKED_AT = "2026-11-16T09:41:07Z";
+
 /** One discovered runtime, in the shape the host returns. */
-function runtime(id: string, available: boolean): api.Discovery {
+function runtime(
+  id: string,
+  available: boolean,
+  presence: api.Presence = available ? { kind: "observed" } : { kind: "absent" },
+): api.Discovery {
   return {
     runtime_id: id,
     name: id,
+    display_name: id,
     available,
+    presence,
+    checked_at: CHECKED_AT,
     path: available ? `/usr/local/bin/${id}` : null,
     version: null,
     notes: available ? [] : [`Nothing is answering at http://127.0.0.1:1234/v1.`],
@@ -66,7 +75,30 @@ beforeEach(() => {
   // only the second leaves the first reaching for a Tauri `invoke` that jsdom has not
   // got, and the refresh throws before it can replace anything.
   vi.spyOn(api, "agentsOverview").mockResolvedValue(overview());
+  // Look again is under Model providers' Local row since spec 009.
+  vi.spyOn(api, "providersStatus").mockResolvedValue({
+    rows: [
+      {
+        provider: "local",
+        name: "Local",
+        runtimes: ["local-1234"],
+        variable: null,
+        cli: null,
+        tests: [],
+        endpoints: [],
+      },
+    ],
+    own_configuration: [],
+    discovered_at: null,
+  });
 });
+
+/** Settings, Model providers, with the Local row drawn and Look again under it. */
+async function openProviders() {
+  render(<SettingsSurface />);
+  fireEvent.click(await screen.findByTestId("settings-nav-providers"));
+  await waitFor(() => expect(screen.getByTestId("agents-look-again")).toBeTruthy());
+}
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -85,10 +117,7 @@ describe("looking for agents again", () => {
       import_candidates: [],
     } as unknown as api.AgentsDiscovery);
 
-    render(<SettingsSurface />);
-    fireEvent.click(await screen.findByTestId("settings-nav-advanced"));
-    fireEvent.click(await screen.findByTestId("settings-nav-agents"));
-    await waitFor(() => expect(screen.getByTestId("agents-look-again")).toBeTruthy());
+    await openProviders();
 
     // The seeded state, before the press, is the thing being complained about.
     expect(useWorkspace.getState().agentsDiscovery?.discovered[0]?.available).toBe(false);
@@ -111,14 +140,114 @@ describe("looking for agents again", () => {
       import_candidates: [],
     } as unknown as api.AgentsDiscovery);
 
-    render(<SettingsSurface />);
-    fireEvent.click(await screen.findByTestId("settings-nav-advanced"));
-    fireEvent.click(await screen.findByTestId("settings-nav-agents"));
-    fireEvent.click(await screen.findByTestId("agents-look-again"));
+    await openProviders();
+    fireEvent.click(screen.getByTestId("agents-look-again"));
 
     await waitFor(() => {
       const said = useWorkspace.getState().notices.at(-1) ?? "";
-      expect(said).toContain("none of the 2 endpoints answered");
+      expect(said).toContain("Looked again: 0 found, 2 not found, 0 could not be checked.");
     });
+  });
+
+  it("says_how_many_were_found_how_many_were_not_and_how_many_could_not_be_checked", async () => {
+    vi.spyOn(api, "agentsDiscovery").mockResolvedValue({
+      discovered: [
+        runtime("claude-code", true),
+        runtime("aider", false, { kind: "observed" }),
+        runtime("lmstudio", false),
+        runtime("codex", false, { kind: "unproven", reason: "The login shell did not answer." }),
+      ],
+      import_candidates: [],
+    } as unknown as api.AgentsDiscovery);
+
+    await openProviders();
+    fireEvent.click(screen.getByTestId("agents-look-again"));
+
+    await waitFor(() => {
+      const said = useWorkspace.getState().notices.at(-1) ?? "";
+      expect(said).toBe("Looked again: 2 found, 1 not found, 1 could not be checked. claude-code, aider");
+    });
+    // "Found" includes a binary located and never run, so nothing may say it answered.
+    expect(useWorkspace.getState().notices.at(-1)).not.toContain("answered");
+  });
+
+  it("look_again_is_reached_from_model_providers_and_asks_the_host_once", async () => {
+    const discovery = vi.spyOn(api, "agentsDiscovery").mockResolvedValue({
+      discovered: [runtime("lmstudio", true)],
+      import_candidates: [],
+    } as unknown as api.AgentsDiscovery);
+    await openProviders();
+    const local = screen.getByTestId("provider-row-local");
+    expect(local.contains(screen.getByTestId("agents-look-again"))).toBe(true);
+    const before = discovery.mock.calls.length;
+    fireEvent.click(screen.getByTestId("agents-look-again"));
+    await waitFor(() => expect(useWorkspace.getState().notices.at(-1)).toContain("Looked again"));
+    expect(discovery.mock.calls.length - before).toBe(1);
+  });
+});
+
+/** Settings, Advanced, Agents: the Discovered runtimes list, which keeps the agents. */
+async function openAgents() {
+  render(<SettingsSurface />);
+  fireEvent.click(await screen.findByTestId("settings-nav-advanced"));
+  fireEvent.click(await screen.findByTestId("settings-nav-agents"));
+  await waitFor(() => expect(document.getElementById("settings-group-body-agents")).toBeTruthy());
+}
+
+function seed(...rows: api.Discovery[]) {
+  useWorkspace.setState({ agentsDiscovery: { discovered: rows, import_candidates: [] } });
+}
+
+/** The dot drawn on the row named `id`. */
+function dotFor(id: string): HTMLElement {
+  const name = screen.getAllByTitle(id).find((el) => el.textContent === id)!;
+  return name.parentElement!.querySelector(".dot") as HTMLElement;
+}
+
+describe("what each discovered row says it found, and when", () => {
+  it("draws_the_check_time_as_a_rows_first_note_with_the_full_stamp_in_its_title", async () => {
+    seed(runtime("claude-code", true));
+    await openAgents();
+    // Computed here from the same stamp, in this test's own time zone.
+    const at = new Date(CHECKED_AT);
+    const hhmm = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+    const note = screen.getByText(`Checked ${hhmm}`);
+    expect(note.getAttribute("title")).toBe(CHECKED_AT);
+  });
+
+  it("says_looking_and_no_time_before_the_first_probe_returns", async () => {
+    useWorkspace.setState({ agentsDiscovery: null });
+    vi.spyOn(api, "agentsDiscovery").mockReturnValue(new Promise(() => {}));
+    await openAgents();
+    expect(screen.getByText("Looking for installed agents…")).toBeTruthy();
+    expect(screen.queryByText(/^Checked /)).toBeNull();
+  });
+
+  it("never_labels_a_row_that_could_not_be_checked_as_having_no_binary", async () => {
+    const reason = "The login shell did not answer within 3 seconds.";
+    seed(runtime("codex", false, { kind: "unproven", reason }));
+    await openAgents();
+    const dot = dotFor("codex");
+    expect(dot.getAttribute("aria-label")).toBe("Could not be checked");
+    expect(dot.getAttribute("title")).toContain(reason);
+    expect(document.body.textContent).not.toContain("No binary");
+  });
+
+  it("the_dot_reads_the_pair_and_a_found_row_that_is_not_ready_says_found_not_ready", async () => {
+    seed(
+      runtime("ready", true),
+      runtime("loaded-nothing", false, { kind: "observed" }),
+      runtime("absent", false),
+      runtime("unchecked", false, { kind: "unproven", reason: "Could not read the login shell's PATH." }),
+    );
+    await openAgents();
+    expect(dotFor("ready").getAttribute("aria-label")).toBe("Found");
+    expect(dotFor("ready").className).toContain("dot-green");
+    expect(dotFor("loaded-nothing").getAttribute("aria-label")).toBe("Found, not ready");
+    expect(dotFor("absent").getAttribute("aria-label")).toBe("Not found");
+    expect(dotFor("unchecked").getAttribute("aria-label")).toBe("Could not be checked");
+    for (const id of ["loaded-nothing", "absent", "unchecked"]) {
+      expect(dotFor(id).className, id).toContain("dot-muted");
+    }
   });
 });

@@ -47,7 +47,7 @@ function overviewOf(profiles: api.AgentProfile[], defaultProfile: string | null)
     profiles,
     default_profile: defaultProfile,
     launch_options: {},
-    tiers: {},
+    tiers: {}, model_selection: {},
     profiles_path: "~/Library/Application Support/tervin/agents.toml",
     mcp_path: "~/Library/Application Support/tervin/mcp.json",
   } satisfies api.AgentsOverview;

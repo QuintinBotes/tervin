@@ -743,12 +743,21 @@ without selecting and a press selects, because half of these sections ask the ho
 question when they mount and a nav that selected on focus would ask eight of them on the
 way past.
 
-**Five of the nine draw Glow's `Empty` and nothing else.** Model providers and Isolation
-defaults name phase 4, Integrations and Team phase 8, Board rules phase 6, and each routes
+**Three of the nine draw Glow's `Empty` and nothing else.** Integrations and Team name
+phase 8 and Board rules phase 6, and each routes
 by `path` at the specification rather than at a control, because nothing a reader can press
 builds a settings section. Notifications is the half-built case and is drawn as one: the
 Notification Center rows the host reports are real controls, and the events-by-channel
-matrix is an `Empty` *beside* them.
+matrix is an `Empty` *beside* them. Model providers (spec 009, `providers.tsx`) draws one
+setting row per provider the host returns, with Glow's `Pill` in the machine register and an
+inline `Button` per test the host offers; every sentence on it is `useProviders.ts`'s. Look
+again and Add a model endpoint sit under its Local row with the endpoints themselves, moved
+from Advanced, Agents, whose Discovered runtimes list now keeps the agents only. Isolation
+defaults (spec 008, `isolation.tsx`) is drawn with the same setting row and only what choosing a
+tier needs: docker's answer per tier, the saved default tier as a `Segmented`, the image tag as a
+`Field`, Save, a Check press with a profile `Select`, and each observation and unconfirmed
+container as a line; every sentence is `useSettings.ts`'s. The design's four rows, the mounts row,
+extra mounts and Dockerfile consent are the redesign's.
 
 **Advanced is an honest remainder rather than a category.** The keyboard, the shell hook,
 the terminal profiles' machinery, the agents, the bridge, the hosts, the Ledger's two rows,
@@ -985,8 +994,8 @@ moments side by side.
 `composer.queue.dom.test.tsx`: **7**; `composer.turnactive.dom.test.tsx`: **3**;
 `composer.mention.dom.test.tsx`: **9**;
 `dock.dom.test.tsx`: **13**; `tokenline.test.ts`: **7**; `usethreads.test.ts`: **21**;
-`usecomposer.test.ts`: **23**; `usefleet.test.ts`: **12**.
-**165 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
+`usecomposer.test.ts`: **27**; `usefleet.test.ts`: **12**.
+**169 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
 sites: three at zero, because a project that has run nothing, a read that has not come back
 and a read that failed are different claims, and one for a query that matches none of them.
 `useThreads.ts` reads `lib/deadline.ts` since 2c's retirement task, where it carried its own
@@ -1286,7 +1295,14 @@ several on the machine, and what is absent is a profile saying which one to use.
 **No model is drawn for a profile that names none.** The choice is then the runtime's own default,
 and Tervin does not know what that is until a session reports one: the status bar draws *that*,
 from `thread_info`. The menu under it is the agent profile picker moved rather than rebuilt: the
-same rows, the same duplicate-id refusal, the same ⇧⌘P. `agentchip.dom.test.tsx`: 6 tests.
+same rows, the same duplicate-id refusal, the same ⇧⌘P. `agentchip.dom.test.tsx`: 10 tests.
+
+**Nor for a runtime that declared it cannot be told one.** Where `AgentsOverview.model_selection`
+names the profile's runtime `unsupported` (an ACP agent reads its own configuration), the model
+segment is left out and the title ends with the adapter's reason, "by the adapter's declaration",
+because it is a declaration and not an observation. It arrives with the overview, so the chip is
+right before discovery runs. `partial` draws the model; a runtime the map does not name has
+declared nothing and draws as before.
 
 ### GitChip: the branch, and whether the tree is dirty
 

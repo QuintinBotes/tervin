@@ -1,0 +1,177 @@
+You are reviewing, read-only, three amended design plans in the repository in the current
+directory. Change no file. Tervin is a terminal workspace for the owner's own machine, with agent
+Threads, a board that launches coding agents into worktrees, and a rules engine that asks the
+person before an agent runs something destructive. This is a design and correctness review,
+written by the project's owner, asking whether each plan, as amended, is right before it is built.
+Read CLAUDE.md first: its "Repository-specific agent policy", "The honesty rule" and "The testing
+standard" are the bar. Then read the parts of docs/ARCHITECTURE.md the gates touch. Answer in
+plain text.
+
+This is the fourth round of the review of wave 1 of
+docs/superpowers/plans/2026-11-14-road-to-standard.md. Round 3 returned NO-GO on all three gates,
+narrower than round 2. Its answer is recorded unedited in
+docs/superpowers/plans/2026-11-16-wave1-review-round3.md; read it first, because every question
+below refers to an item in it. The records of rounds 1 and 2
+(docs/superpowers/plans/2026-11-15-wave1-review-round1.md, 2026-11-16-wave1-review-round2.md) are
+the background for the row numbers. Since round 3 each gate has been amended, in one commit per
+spec (a6b8169 for 007, db26630 for 009, 9029e81 for 008), and nothing else has:
+
+  specs/007-launch-choices/review-gate.md        model and effort at every launch
+  specs/009-providers/review-gate.md             a Model providers panel
+  specs/008-isolation/review-gate.md             a Task launched in a container
+  specs/008-isolation/architecture-decision.md   the owner's decisions, A1 completed again
+
+Each gate now ends with a section "Round 3 findings and answers": one row per round 3 item that was
+OPEN, and one per new round 3 finding, numbered 007-R3-1, 009-R3-1 and 008-R3-1 to 008-R3-7 in the
+order round 3 gave them (007-R3-2 and 007-R3-3 are round 3 observations the gate now writes down).
+Each row says how it is answered and where. The design changes are written into the gate's items
+(each marked "Round 3"), into each plan.md under "Round 3 amendments", into each tasks.md, and for
+008 into architecture-decision.md under "A1 completed after round 3" (parts 6 and 7), "A2 as
+decided" and "T002 and T003 as decided". The commits change documents only; the cited code is
+unchanged since 5fc74f1, so read it at HEAD. One commit on another branch is still cited, 4e91de2
+on wave-1-providers (009's provider table). As before, do not take a gate's paragraph as evidence
+of what the code does: open the line it cites.
+
+Taken as given, not reopened: the owner's decisions (A1, the session owns its container; A2, one
+pinned local socket with the contract "local socket; where its daemon runs is not checked"; A3,
+config_dir()/isolation.toml; T002, Container held back for Claude profiles; T003, only a dedicated
+config directory the profile names). Review whether the design follows them and is correct under
+them. One 008 answer disagrees in part with the direction it was written under: 008-R3-5, the
+order of DOCKER_HOST and DOCKER_CONTEXT. Its evidence is an observation of docker 29.8.2 on the
+owner's machine, recorded with its commands in architecture-decision.md, "A2 as decided". Judge
+the answer on that evidence.
+
+How this round converges. Please hold to these rules, so that a GO means the design is ready to
+build and a NO-GO names exactly what is left.
+
+  Blocking, and a reason for NO-GO:
+    - a round 3 item you mark OPEN, with a concrete input the amended design still gets wrong;
+    - a new P1 or P2 with a concrete input: a draft the window could send, a profile in
+      agents.toml, a configured base URL, an rc file, an HTTP reply, a docker daemon's answer, a
+      process table, a file system layout, a file in config_dir(), or an ordering of two calls or
+      of a crash between two steps.
+  Not blocking, and listed as such:
+    - a P3: wording, a test that could assert more, a line number, a naming choice;
+    - a concern without a concrete input;
+    - a limit the gate already states as not established (for example, that a hostname can carry a
+      token, or that ACLs are not read), unless the design claims more than that statement;
+    - disagreement with an owner decision listed above.
+  Severity: P1 is a design under which the product claims something it does not hold, loses or
+  exposes data, or runs something the person did not consent to; P2 is a correctness defect with a
+  concrete input that the gate's own named tests would not catch; P3 is everything else.
+  Rows that rounds 1 to 3 closed stay closed unless a round 3 amendment changed the line that closed
+  them; if one did, say which line and why it reopens. GO with non-blocking P3 notes is a valid
+  answer, and is the expected one when nothing blocking remains.
+
+What is asked, for each gate:
+
+  a. For every row in "Round 3 findings and answers" that is a round 3 OPEN item or a round 3
+     finding: CLOSED, with the line of the gate, plan, tasks or decision file that resolves it, or
+     OPEN, with the concrete input.
+  b. Anything the round 3 amendments introduced that is wrong, as P1 to P3, each with file:line (a
+     gate line is fine for a design that is not built), a concrete input, and "blocking" or
+     "non-blocking" under the rules above.
+  c. GO or NO-GO. For a NO-GO, say exactly what must change before the gate's [REVIEW] tasks may
+     start, and whether it needs an architectural change.
+
+1. Spec 007 (specs/007-launch-choices/review-gate.md). Rows 007-9, 007-14, 007-N1 and 007-R3-1;
+   007-R3-2 and 007-R3-3 for whether the gate now states them accurately.
+   - The display origin (C4, "Round 3"): display_origin prints url.origin().ascii_serialization()
+     only when reqwest::Url::parse succeeds and url.scheme() is http or https; every other scheme
+     and every parse failure is "the configured address"; origin_of, authority_of and port_of
+     return None under the same condition, on the same parse. Find a base URL normalise_base_url
+     (local/mod.rs:595-607) accepts whose userinfo, path, query or fragment still reaches
+     models_absent, a note, Discovery.path, Discovery.display_name, a Presence reason or a
+     LaunchChoice note; or one for which the display and reqwest 0.12.28 disagree about whether a
+     request is sent or about the origin of the first one. Say whether "the condition is the one
+     reqwest applies before it sends" (async_impl/client.rs:2581) is accurate.
+   - The tests: only_an_http_or_https_url_is_printed_as_an_origin and the production test's blob:,
+     ftp: and file: inputs, with a blob:http:// URL aimed at the recording listener that must see
+     no connection. Is that enough to fail if the scheme condition is lost?
+
+2. Spec 009 (specs/009-providers/review-gate.md). Rows 009-3, 009-8, 009-29, 009-N1 and 009-R3-1.
+   - locate_cached (item 1, "Round 3"): one std::thread per lookup takes LOGIN_PATH with a blocking
+     lock(), clones the cached answer, releases the lock and runs locate_with over the inherited
+     PATH and the clone; the caller waits with recv_timeout until its deadline and otherwise answers
+     "could not check in time" and drops the receiver; no worker starts once the deadline has
+     passed; at most eight workers are alive, process-wide. Find an ordering or input in which a
+     CLI is spawned from an answer that arrived after the deadline, a call returns materially later
+     than its deadline, an answer is drawn from two different cache states, or a reason claims a
+     cause Tervin did not observe. Say whether the eight-worker bound and its reason are sound, and
+     whether a worker left blocked on a mount that never answers is acceptable as stated.
+   - run_briefly_bounded spawns nothing once its deadline has passed (item 6, step 2). Is there
+     still a path in provider_test where a lookup answering at the last instant starts a CLI the
+     bound does not cover?
+   - The deadline tests use a resolver that sleeps in place of a stalled mount, and the gate says
+     so. Is that an acceptable statement under CLAUDE.md's testing standard, given that what is
+     under test is the deadline?
+   - The address (009-3, 009-8): is the dependency on 007's T018 in its round 3 form stated where
+     the dependent tasks are (tasks.md T008 and "Dependencies")?
+
+3. Spec 008 (specs/008-isolation/review-gate.md and architecture-decision.md). Rows 008-33, 008-35,
+   008-36, 008-N1, 008-N2, 008-N5, 008-N6 and 008-R3-1 to 008-R3-7. Review the decided and
+   completed designs as written, with the owner's decisions taken as given.
+   - A1 part 6, cancellation: LaunchGuard holds the client's stop sender and Reaped observation with
+     the container's identity until hand-over; the adapter's pre-hand-over failure paths go through
+     guard.abort(); a guard dropped without hand-over pushes all three to isolation::abandoned,
+     which the ContainerReaper on AppState takes; the reaper stops the client, waits for reaped,
+     then removes on the pinned socket, and records success only when reaped published and inspect
+     on that socket found no container. Find an exit path of any of the four adapters, or of the
+     host, in which the client can still create or start a container after success was recorded,
+     a dropped guard whose client nothing stops, or "removed" recorded before both observations.
+     Check the written residue: a create already sent can complete after the client was reaped,
+     giving a container that is created and never started. Is "never started" right for docker's
+     run, and is that container correctly described as running nothing?
+   - A1 part 7, restart: a record per container launch in config_dir()/containers/, written with
+     write_private and a directory sync after the worktree exists and before start spawns the
+     client; removed only after a confirmed cleanup; read by AppState before any command can run
+     and by each release path when it runs; a recorded Task is not approved, its checkout not
+     retired and its claim not released until removal is confirmed on the recorded socket and
+     daemon ID; unreadable records quarantine their Task, and an unexpected file name or an
+     unlistable directory quarantines every claimed Task; at most one record per claimed Task;
+     records whose owner is alive are left to that build; a client that outlived a crash is found
+     by --name <container name> in the process table, killed, and confirmed gone before removal.
+     Find an ordering (a crash at any point between claim, worktree, record, spawn, create, start,
+     removal and record removal; two builds sharing config_dir() and the board; the default socket
+     changing across a restart; a record written by another build after this one started) in which
+     a checkout is retired, a claim released or a verdict recorded while a container Tervin started
+     may still run; a record that can never be removed although cleanup was confirmed; a
+     quarantine that blocks a path the owner's direction did not ask to block (for example a send
+     back to a live session); or a process killed that is not the launch's docker client.
+   - T002 (architecture-decision.md, "Which profiles"): container_hold in agent_runtime::isolation
+     reads claude::RUNTIME_ID and the bridge's id, and holds runtime claude-code or claude-code-acp
+     whatever the binary, or a binary named claude or claude-code-acp. Find a profile that runs
+     Claude through either Claude runtime and is still offered Container.
+   - T003 ("Every mount"): every mount's source, written and canonical, is refused when it equals,
+     lies under or contains ~/.claude, ~/.claude.json, or a directory any profile names by
+     CLAUDE_CONFIG_DIR, compared by path components. Find a mount set that exposes one of those to
+     a container by spelling, link or containment. Say whether moving a home-directory mount from
+     named to refused is consistent with the owner's T003 decision, and whether leaving ~/.codex
+     and ~/.gemini off the list, as stated, is consistent with it.
+   - A2 resolution (008-R3-5): with DOCKER_HOST and DOCKER_CONTEXT both set, both tiers are unmet
+     with a sentence naming both and the disagreement, and no docker command is run; otherwise the
+     endpoint is what docker context inspect with no name reports under Tervin's environment. Say
+     whether this answers round 3's input, whether asking the CLI is consistent with the decided
+     "docker's own default", and whether the recorded observation supports the disagreement.
+   - Wording: the T003 preview line (mode bits, ACLs not read) and the withdrawn D:384 clause. Find
+     any remaining sentence in the 008 documents or the planned surfaces that claims locality or a
+     check Tervin does not make.
+   - The probe's lookup (008-33, 008-N5): locate_cached in its round 3 form, as in question 2.
+   - Protected areas: does any round 3 amendment touch something on CLAUDE.md's protected list that
+     the gate does not list? The record directory is a file under config_dir(), not a SQLite schema;
+     UnconfirmedContainer gains fields inside a payload the gate already lists.
+
+4. Across the three.
+   - 009's T008 now waits on 007's T018 in its round 3 form; 008's T049 and T051 on 009's T023 in
+     its round 3 form and on T009's runner; 008's T047 and T050 before T019. Is each dependency
+     stated where the dependent task is, and is there an order of landing that leaves a tree that
+     compiles but makes a claim the code does not hold?
+   - The combined submit-time test and the order (007's catalogue check, then 008's Plan check,
+     both before any claim) are unchanged since round 3 closed them; confirm or say what changed.
+
+Report, per gate: one line per row asked about in (a), CLOSED (with the line that resolves it) or
+OPEN (with the input); new findings, P1 to P3, each with file:line, a concrete input, and
+"blocking" or "non-blocking"; then GO or NO-GO per gate, for 008 including the decided and
+completed designs. For each NO-GO, say exactly what must change in the gate, its plan or the
+decision file before the [REVIEW] tasks may start, and whether it needs an architectural change.
+Then one line for the cross-gate questions.

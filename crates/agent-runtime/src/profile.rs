@@ -1583,9 +1583,11 @@ mod tests {
             .await;
         let request = served.join().expect("the server thread should not panic");
 
+        // The request reaching this server is the round trip; the row names the endpoint
+        // by its origin, because a key can sit in a configured path (spec 007, C4).
         assert_eq!(
             found.path.as_deref(),
-            Some(base_url.as_str()),
+            Some(format!("http://127.0.0.1:{port}").as_str()),
             "the address must survive the round trip intact, or the endpoint is listed \
              and points somewhere else"
         );
