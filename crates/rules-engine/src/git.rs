@@ -1020,105 +1020,80 @@ pub(crate) fn spells_an_assigning_expansion(text: &str) -> bool {
         .chars()
         .filter(|c| !matches!(c, '\'' | '"' | '\\'))
         .collect();
-    [text, unquoted.as_str()].iter().any(|form| {
-        let bytes = form.as_bytes();
-        (0..bytes.len()).any(|at| match &bytes[at..] {
-            [b'$', b'{', body @ ..] => {
-                parameter_assigns(body) || operator_assigns(balanced(body, b'{', b'}', 1).0)
-            }
-            [b'(', b'(', body @ ..] => operator_assigns(balanced(body, b'(', b')', 2).0),
-            [b'$', b'[', body @ ..] => operator_assigns(balanced(body, b'[', b']', 1).0),
-            [b'$', name @ ..] => {
-                let n = name
-                    .iter()
-                    .take_while(|c| c.is_ascii_alphanumeric() || **c == b'_')
-                    .count();
-                n > 0
-                    && name.get(n) == Some(&b'[')
-                    && operator_assigns(balanced(&name[n + 1..], b'[', b']', 1).0)
+    [text, unquoted.as_str()]
+        .iter()
+        .any(|form| assigns_inside_an_opener(form.as_bytes()))
+}
+
+/// One pass over `form`, each byte read once (a line of 10^6 `(` is
+/// `opening_subshells_is_linear_in_the_line`). `((`, `${`, `$[` and `$name[` each open a body
+/// that ends where its own bracket balances, or at the end of the text, and an assignment
+/// operator inside any open body asks: `=` but in `==`, `!=`, `<=` and `>=`, the compound
+/// ones (`+=` to `|=`, `<<=`, `>>=`, zsh's `**=`), `++` or `--`; and inside a `${…}`, `==`
+/// too, since `${x==v}` assigns `=v` and `${(P)x==v}` assigns through the flags.
+fn assigns_inside_an_opener(form: &[u8]) -> bool {
+    const PAREN: usize = 0;
+    const BRACE: usize = 1;
+    const BRACKET: usize = 2;
+    // Each kind's depth so far, and the depth each open body of that kind began at. A body
+    // opens only while every earlier one of its kind is open at a lower depth, so each kind's
+    // open bodies are a stack, closed from the top.
+    let mut depth = [0usize; 3];
+    let mut open: [Vec<usize>; 3] = Default::default();
+    let mut name_start = 0;
+    let at = |i: Option<usize>| i.and_then(|i| form.get(i)).copied();
+    for (i, &c) in form.iter().enumerate() {
+        let before = at(i.checked_sub(1));
+        let kind = match c {
+            b'(' | b')' => PAREN,
+            b'{' | b'}' => BRACE,
+            b'[' | b']' => BRACKET,
+            _ => usize::MAX,
+        };
+        let opens = match c {
+            b'(' => at(Some(i + 1)) == Some(b'('),
+            b'{' => before == Some(b'$'),
+            // `$[`, or the `[` after `$name`, whose name began at `name_start`.
+            b'[' => {
+                before == Some(b'$')
+                    || (name_start < i && name_start > 0 && form[name_start - 1] == b'$')
             }
             _ => false,
-        })
-    })
-}
-
-/// zsh's `^`, `=`, `~` and bash's and zsh's `#`, `+` and `!` before a parameter's name.
-fn skip_name_prefix(body: &[u8]) -> &[u8] {
-    let n = body
-        .iter()
-        .take_while(|c| matches!(c, b'^' | b'=' | b'~' | b'#' | b'+' | b'!'))
-        .count();
-    &body[n..]
-}
-
-/// The text after an opener, `depth` of them open, split where `open` and `close` balance:
-/// what is inside, and what follows. Unbalanced, all of it is inside and nothing follows.
-fn balanced(text: &[u8], open: u8, close: u8, mut depth: usize) -> (&[u8], &[u8]) {
-    for (i, &c) in text.iter().enumerate() {
-        if c == open {
-            depth += 1;
-        } else if c == close {
-            depth -= 1;
-            if depth == 0 {
-                return (&text[..i], &text[i + 1..]);
+        };
+        if !(c.is_ascii_alphanumeric() || c == b'_') {
+            name_start = i + 1;
+        }
+        if opens {
+            open[kind].push(depth[kind]);
+        }
+        match c {
+            b'(' | b'{' | b'[' => depth[kind] += 1,
+            b')' | b'}' | b']' => {
+                depth[kind] = depth[kind].saturating_sub(1);
+                while open[kind].last().is_some_and(|&began| began >= depth[kind]) {
+                    open[kind].pop();
+                }
             }
+            _ => {}
         }
-    }
-    (text, &[])
-}
-
-/// A `${…}` body, from after its `${`, with `=`, `:=` or `::=` straight after its parameter,
-/// whatever flags stand before the name (`${(P)x::=v}`, `${^=x::=v}`). A zsh flag group may
-/// hold `)` as a delimiter (`${(s:):)x::=v}` assigned in zsh 5.9), so each `)` is tried as
-/// the group's end rather than the flags read.
-fn parameter_assigns(body: &[u8]) -> bool {
-    let body = skip_name_prefix(body);
-    if body.first() == Some(&b'(') {
-        return body
-            .iter()
-            .enumerate()
-            .any(|(i, &c)| c == b')' && assigns_after_name(skip_name_prefix(&body[i + 1..])));
-    }
-    assigns_after_name(body)
-}
-
-fn assigns_after_name(body: &[u8]) -> bool {
-    let mut rest = match body {
-        // `${(P)${:-y}::=v}` assigned `y` in zsh 5.9: a nested expansion names the parameter.
-        [b'$', b'{', inner @ ..] => balanced(inner, b'{', b'}', 1).1,
-        [b'@' | b'*' | b'#' | b'?' | b'$' | b'!' | b'-', rest @ ..] => rest,
-        _ => {
-            let n = body
-                .iter()
-                .take_while(|c| c.is_ascii_alphanumeric() || **c == b'_')
-                .count();
-            &body[n..]
+        if open.iter().all(Vec::is_empty) {
+            continue;
         }
-    };
-    while let [b'[', inner @ ..] = rest {
-        rest = balanced(inner, b'[', b']', 1).1;
-    }
-    // `${x==v}` assigns `=v`, which the operators below read as a comparison.
-    matches!(rest, [b'=', ..] | [b':', b'=', ..] | [b':', b':', b'=', ..])
-}
-
-/// Whether `body` holds an arithmetic assignment operator: `=` but in `==`, `!=`, `<=` and
-/// `>=`, the compound ones (`+=` to `|=`, `<<=`, `>>=`, zsh's `**=`), `++` or `--`.
-fn operator_assigns(body: &[u8]) -> bool {
-    let at = |i: Option<usize>| i.and_then(|i| body.get(i)).copied();
-    (0..body.len()).any(|i| {
-        let (before, twice_before) = (at(i.checked_sub(1)), at(i.checked_sub(2)));
-        match body[i] {
+        let assigns = match c {
             b'=' => match before {
-                _ if at(Some(i + 1)) == Some(b'=') => false,
+                _ if at(Some(i + 1)) == Some(b'=') => !open[BRACE].is_empty(),
                 Some(b'=' | b'!') => false,
-                Some(b'<' | b'>') => twice_before == before,
+                Some(b'<' | b'>') => at(i.checked_sub(2)) == before,
                 _ => true,
             },
-            c @ (b'+' | b'-') => before == Some(c),
+            b'+' | b'-' => before == Some(c),
             _ => false,
+        };
+        if assigns {
+            return true;
         }
-    })
+    }
+    false
 }
 
 // ------------------------------------------------------------------ FR-037 (D39, D40)

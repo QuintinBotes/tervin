@@ -4359,6 +4359,49 @@ mod tests {
         assert!(on_a_small_stack(format!("awk 'BEGIN{{x={}1}}'", "(".repeat(n))) < RiskLevel::High);
     }
 
+    /// Five minutes, because the expansion scan's quadratic version took about 10^12 steps on
+    /// a line of 10^6 openers and ran two hours under a load average of 200 without returning,
+    /// while one pass over the same line is some 10^7 steps: the bound sits orders of magnitude
+    /// from both, so a loaded machine does not fail it and that regression cannot pass it.
+    const EXPANSION_SCAN_LIMIT: std::time::Duration = std::time::Duration::from_secs(300);
+
+    /// The level and reasons `cmd` gets on a small stack, or a failure naming the limit if
+    /// none comes back within it. A thread that does not return is left behind, and ends with
+    /// the process.
+    fn within_the_expansion_scan_limit(cmd: String) -> (RiskLevel, Vec<String>) {
+        let (sent, received) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .stack_size(512 * 1024)
+            .spawn(move || {
+                let rated = assess(&cmd);
+                sent.send((rated.level, rated.reasons))
+            })
+            .expect("a thread");
+        received
+            .recv_timeout(EXPANSION_SCAN_LIMIT)
+            .unwrap_or_else(|_| panic!("no level within {EXPANSION_SCAN_LIMIT:?}"))
+    }
+
+    #[test]
+    fn the_expansion_scan_returns_on_a_million_openers() {
+        // The coordinating session stopped this crate's tests after two hours on the lines of
+        // `opening_subshells_is_linear_in_the_line`: the expansion rule's first scan read each
+        // `((` body to the text's end. Each opener below is one the rule reads, with the
+        // assignment at the end, so a pass that stopped early would not give the reason.
+        let n = 1_000_000;
+        let subshells = format!("{}{}true{}", " ".repeat(n), "(".repeat(n), ")".repeat(n));
+        assert_eq!(within_the_expansion_scan_limit(subshells).0, RiskLevel::Low);
+        for opener in ["((", "${", "$[", "$a[", "${(", "${a["] {
+            let (level, reasons) =
+                within_the_expansion_scan_limit(format!("echo {}x=1", opener.repeat(n)));
+            assert!(level >= RiskLevel::High, "{opener} repeated");
+            assert!(
+                reasons.iter().any(|r| r == crate::git::EXPANSION_REASON),
+                "{opener} repeated: {reasons:?}"
+            );
+        }
+    }
+
     #[test]
     fn an_awk_scanner_s_guess_about_a_slash_never_hides_a_launch() {
         for cmd in [
@@ -5096,6 +5139,9 @@ mod tests {
             "echo ${X:=default}",
             "echo $((n++))",
             "echo ${X=default}",
+            // `${x==v}` assigns `=v`, so `==` asks inside a `${…}`, where it is no comparison.
+            "echo ${x==v}",
+            "echo ${(P)x==v}",
             "echo ${a[1]:=v}",
             "echo ${(P)x::=v}",
             "echo ${^=x::=v}",
