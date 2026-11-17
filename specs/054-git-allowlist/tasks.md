@@ -1383,6 +1383,17 @@ rather than seen failing first.
     - `cargo clippy -p rules-engine --all-targets -- -D warnings`: clean. `cargo fmt --all -- --check`:
       differs only in `tervin-core/src/ids.rs` and `work.rs`, as before.
     - The NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`.
+  - **Again after the closed list of state parameters**, 2026-11-17, with the code at `570e8977`, under
+    load averages of 7 to 34; logs in the scratchpad's `054-r2-decisions/logs`:
+    - `cargo test --workspace --no-fail-fast`: 100 test binaries, 2,978 passed, 0 failed, 2 ignored, the
+      same two. Two more than before, the two new tests.
+    - `pnpm exec vitest run --maxWorkers=4`: 386 files and 5,501 tests, all passed.
+    - `pnpm lint`: exit 0. `pnpm typecheck`: exit 0, both projects.
+    - `cargo clippy -p rules-engine --all-targets -- -D warnings`: no warning in code; cargo reports two
+      manifest warnings from files this change does not touch (an unused `tracing` dependency in
+      `rules-engine`'s Cargo.toml, `rust-version` in the workspace's). `cargo fmt --all -- --check`:
+      differs only in `tervin-core/src/ids.rs` and `work.rs`, as before.
+    - The NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`.
 - [ ] T020 [BLOCKED: owner] Write the review brief for the built change (the diff from the merge base, the reviewed
   list, every round 6 finding with the test that holds it, the lookup's tests and each caller's
   observation from T027, the message-shape tests and their shell runs, and T028's table), in the
