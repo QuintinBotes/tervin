@@ -5234,6 +5234,30 @@ mod tests {
     }
 
     #[test]
+    fn a_special_parameter_s_subscript_is_arithmetic_as_a_name_s_is() {
+        // Code review round 3 finding 3: zsh 5.9 evaluated each subscript below as arithmetic
+        // and set the command hash, and the first five were Low: the scan opened a subscript
+        // only after `$` and a name, and `?` is none. The coordinating session's rule: `$`, one
+        // special parameter and `[` open a subscript body, as `$name[` does.
+        for line in [
+            "echo $?[commands[git]=1]",
+            "echo $#[commands[git]=1]",
+            "echo $*[commands[git]=1]",
+            "echo $@[commands[git]=1]",
+            "echo $-[commands[git]=1]",
+            "echo $![commands[git]=1]",
+            "echo $$[commands[git]=1]",
+            "echo $0[commands[git]=1]",
+            "echo \"$?[i++]\"",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::EXPANSION_REASON);
+        }
+        for line in ["echo $?[1]", "echo $? [x=1]", "echo $#"] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
     fn an_assignment_whose_value_names_a_state_parameter_asks() {
         // Arithmetic evaluates a name's value as an expression: after `n='commands[git]=1'`,
         // zsh 5.9's `$((n))`, `${a[n]}`, `let n` and `[[ n -eq 1 ]]` each set the command hash

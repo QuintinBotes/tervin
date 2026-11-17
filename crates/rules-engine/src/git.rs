@@ -1027,8 +1027,10 @@ pub(crate) fn spells_an_assigning_expansion(text: &str) -> bool {
 }
 
 /// One pass over `form`, each byte read once (a line of 10^6 `(` is
-/// `opening_subshells_is_linear_in_the_line`). `((`, `${`, `$[` and `$name[` each open a body
-/// that ends where its own bracket balances, or at the end of the text, and an assignment
+/// `opening_subshells_is_linear_in_the_line`). `((`, `${`, `$[`, `$name[` and a special
+/// parameter's subscript (`$?[`, `$#[`, `$*[`, `$@[`, `$-[`, `$$[`, `$![` and `$0[` to `$9[`,
+/// code review round 3 finding 3) each open a body that ends where its own bracket balances,
+/// or at the end of the text, and an assignment
 /// operator inside any open body asks: `=` but in `==`, `!=`, `<=` and `>=`, the compound
 /// ones (`+=` to `|=`, `<<=`, `>>=`, zsh's `**=`), `++` or `--`; and inside a `${…}`, `==`
 /// too, since `${x==v}` assigns `=v` and `${(P)x==v}` assigns through the flags.
@@ -1042,6 +1044,9 @@ fn assigns_inside_an_opener(form: &[u8]) -> bool {
     let mut depth = [0usize; 3];
     let mut open: [Vec<usize>; 3] = Default::default();
     let mut name_start = 0;
+    // Just after the last `$`: a `[` there is `$[`, and one after a name or a special
+    // parameter that begins there is a subscript.
+    let mut sigil = usize::MAX;
     let at = |i: Option<usize>| i.and_then(|i| form.get(i)).copied();
     for (i, &c) in form.iter().enumerate() {
         let before = at(i.checked_sub(1));
@@ -1054,15 +1059,19 @@ fn assigns_inside_an_opener(form: &[u8]) -> bool {
         let opens = match c {
             b'(' => at(Some(i + 1)) == Some(b'('),
             b'{' => before == Some(b'$'),
-            // `$[`, or the `[` after `$name`, whose name began at `name_start`.
+            // `$[`, the `[` after `$name`, whose name began at `name_start`, or after `$?`.
             b'[' => {
-                before == Some(b'$')
-                    || (name_start < i && name_start > 0 && form[name_start - 1] == b'$')
+                sigil == i
+                    || (name_start < i && sigil == name_start)
+                    || (i > 0 && sigil == i - 1 && b"?#*@-$!0123456789".contains(&form[i - 1]))
             }
             _ => false,
         };
         if !(c.is_ascii_alphanumeric() || c == b'_') {
             name_start = i + 1;
+        }
+        if c == b'$' {
+            sigil = i + 1;
         }
         if opens {
             open[kind].push(depth[kind]);
