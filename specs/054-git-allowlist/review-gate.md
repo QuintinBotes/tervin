@@ -1022,3 +1022,31 @@ because closing them needs a rule over expansions that the decisions do not stat
 the direction of decision 2: on every line, a word holding `$` in which one of the thirty-eight names
 stands bounded asks, whatever the program; its cost is a line that only reads one (`echo
 $history`).
+
+**The coordinating session's decisions on expansions that assign**, recorded after code review round 2
+and before round 3, and not put to the owner. Each only makes a line ask. Each test is named as a claim
+and was seen failing on the decision's own inputs before its rule was written (the scratchpad's
+`054r3x/logs/red-first.log` and `red-first-2.log`). **Round 3 is the last round of this code review:**
+the owner and the coordinating session agreed a cap of three review rounds per surface, and anything
+round 3 still finds that sits in the general classifier goes to #166 as an issue, not into another
+round.
+
+| Item | The coordinating session's decision, and why | Commit, test |
+|---|---|---|
+| The record above: `ls ${options[globsubst]::=on}`, `ls ${commands[git]::=/usr/bin/printf}` and `: ${commands[git]::=…}` | **An expansion that can assign asks, on every line.** The assigning is done by the shell's expansion, not by the command, so the rule cannot be scoped to builtins (which is also why `:` can stay among decision 2's eight: the builtin does nothing). The line's text asks when it holds a `${…}` with `=`, `:=` or `::=` after its parameter, with any flags before the name (`${(P)x::=v}`), or an arithmetic expansion `$((…))` or `$[…]`, or an arithmetic command `((…))`, whose body has an assignment operator: `=` that is not part of `==`, `!=`, `<=` or `>=`, a compound one (`+=` to `\|=`, `<<=`, `>>=`), `++` or `--`. It reads the text as written and with quotes removed, as D40 does (reading (j)). Asking on a single-quoted `'${x:=1}'`, which does not expand, is an accepted cost. The stated costs: `echo ${X:=default}` and `echo $((n++))` ask, while `echo ${X:-default}` and `echo $((1+2))` stay Low | `bfeccc79`; `an_expansion_that_can_assign_asks_whatever_command_holds_it`, the round's three inputs, `ls ${BASH_ENV:=/tmp/x}` and `ls $((GIT_CONFIG_COUNT=1))` seen Low first; `an_assigning_expansion_in_ls_s_words_sets_bash_env`, the premise in bash 3.2.57 |
+| Found while building the first: a subscript, an offset and a zsh flag's argument are arithmetic. `ls ${a[commands[git]=1]}`, `ls ${x: commands[git]=1}`, `ls ${(l:commands[git]=1:)x}` and zsh's unbraced `ls $a[commands[git]=1]` each set zsh 5.9's command hash and were Low under the first rule (R25) | **The arithmetic operators ask anywhere in a `${…}` body or a `$name[…]` subscript**, the body ending at the matching `}` or `]`. Raise-only, and it reads no part of the body as one kind or another, which is the form-by-form reading this specification has replaced each time. zsh refused a `}` as a flag's delimiter with a parse error, so the brace bounds the body. The stated costs: `${x#*=}`, `${x/=/-}`, `${x:-a=b}`, `${1#--}` and zsh's `${=x}` ask; `${X:-default}` stays Low | `bfeccc79` (the same rule); the same test, those four inputs seen Low first, and the costs held as asking |
+| Found while building the first: arithmetic evaluates a name's value as an expression. After a Low `n='commands[git]=1'`, zsh 5.9's `echo $((n))`, `echo ${a[n]}`, `let n` and `[[ n -eq 1 ]]` each set the command hash, with no assignment spelled on that line (R25) | **Closed at the line that stores the expression, not at the arithmetic**: an assignment, on its own or before a program (`env`'s included), on any line, whose value names one of the thirty-eight `STATE_PARAMETERS` bounded, asks with FR-035's reason. Across lines D37 covers the rest: an agent's commands do not share a shell (T031 observed), and a persistent pane's earlier lines are the person's own or consented to. Within one line the value rule closes it. The stated cost: `msg='run these commands'` asks. `n='GIT_CONFIG_COUNT=1'` stays Low, as FR-035 says, because `GIT_*` is none of the thirty-eight and its export is D34's | `04601538`; `an_assignment_whose_value_names_a_state_parameter_asks`, `n='commands[git]=1'` seen Low first, with `n='GIT_CONFIG_COUNT=1'`, `n=commands_saved` and `msg='fix the gate'` held Low |
+| The record above: a zsh glob qualifier runs code (`ls *(e:'…':)`) | **Not 054's.** On a git line it asks already, because the reader takes plain literal words only (D24). On a line without git it is code `expand` does not read, the general classifier's question: issue **#224**, "A Low line that runs code", which gives the observed input (`ls *(e:'touch ran':)` created `ran` in zsh 5.9) and refers to #166 | `3f1daa0f`; `a_glob_qualifier_that_runs_code_asks_on_a_git_line`, `git status *(e:'true':)`, a guard true on arrival |
+
+**T016 after the decisions.** Regenerated at `3f1daa0f` to the same scratch path: byte-for-byte the list
+above, 759 changed, 748 raised and 11 lowered, with the same counts by rule. A probe over all 22,248
+lines of the corpus and the added cases (not committed) found 13 lines either new rule matches, each a
+git line holding `$` that FR-005 already rated High (`git gc ${p:---prune=now}`, `git reset ${m:---hard}
+HEAD~1` and their kin), so no line's level moved and no line became Low. The owner approved the list on
+2026-11-17 ("Approve all 11"), and it is now committed (tasks.md T016).
+
+**Found while answering, Low after the decisions, and for round 3 to place.** The value rule reads the
+value as written. A value built by expansion on the same line names no listed parameter there:
+`a=comm; n="${a}ands[git]=1"; echo $((n))` set zsh 5.9's command hash and is Low, as is an expression
+read from input, `read n < f; echo $((n))` with `f` holding `commands[git]=1` (R25). Under the cap
+above, if round 3 places either in the general classifier it goes to #166 as an issue.

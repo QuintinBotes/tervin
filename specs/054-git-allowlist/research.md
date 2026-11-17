@@ -1314,3 +1314,37 @@ and `ls ${commands[git]::=/usr/bin/printf}` and `: ${commands[git]::=/usr/bin/pr
 later `git status` print `status`. A glob qualifier runs code: `ls *(e:'…':)` evaluates its text for
 each file. Each is Low at this answer's head (a test probe, not committed), as `ls *(e:'rm -rf
 /tmp/nothing-here':)` is; review-gate.md records them for the coordinating session.
+
+**For the coordinating session's decisions on expansions** (run on 2026-11-17 with the same shells,
+`env -i` and `PATH=/usr/bin:/bin`, after the round 2 answers). "Both" is zsh 5.9 (`-f`) and bash
+3.2.57:
+
+| Line | Observed after it |
+|---|---|
+| bash: `ls ${BASH_ENV:=/tmp/x} >/dev/null` | `BASH_ENV` was `/tmp/x`; after `ls ${BASH_ENV:-/tmp/x}` it was unset (now the test `an_assigning_expansion_in_ls_s_words_sets_bash_env`) |
+| both, `GIT_CONFIG_COUNT=0` exported: `ls $((GIT_CONFIG_COUNT=1))` | the exported value was `1` |
+| zsh: `x=y; : ${(P)x::=v}` | `y` was `v` |
+| zsh: `: ${^=x::=1}`, `: ${(P)${:-y}::=1}`, `x='a)b'; : ${(s:):)x::=v}` | each set its name: prefix flags, a nested expansion standing as the name and a `)` among a flag's delimiters still assign |
+| zsh: `print -r -- "${(j:}:)a}"` | a parse error: the lexer ends a `${…}` at its brace, which is where the rule ends a body |
+| both: `: ${a[i=1]}`, `: ${#a[i=1]}`, `echo $((i++))`, `echo $[i=4]`, `(( i = 9 ))`, `for ((i=0; i<2; i++)); do :; done` | `i` was set by each |
+| bash: `: ${x:i=1}` and `: ${x:0:i=1}`; both: `: ${x: i=1}` | `i` was set: an offset and a length are arithmetic (zsh reads `${x:i…}` without the space as a modifier and refused it) |
+| zsh: `: $a[i=1]`, `: ${x[i=1,2]}`, `: $x[i=1]`, `: ${(l:i=4:)x}` | `i` was set: an unbraced subscript, a scalar's subscript and a flag's argument are arithmetic. bash read `$a[i=1]` as `$a` and a pattern, and set nothing |
+| zsh: `ls ${a[commands[git]=1]}`, `ls ${x: commands[git]=1}`, `ls ${(l:commands[git]=1:)x}`, `ls $a[commands[git]=1]` | `$commands[git]` was `1` after each |
+| both: `n='i=7'`, then `: $((n))` or `: $((n+0))` | `i` was `7`: arithmetic evaluates a name's value as an expression |
+| zsh: `n='commands[git]=1'`, then `echo $((n))`, `echo ${a[n]}`, `let n` or `[[ n -eq 1 ]]` | `$commands[git]` was `1` after each |
+| zsh: `a=comm; n="${a}ands[git]=1"; echo $((n))` | `$commands[git]` was `1`: a value built by expansion, which names no listed parameter as written |
+| zsh, with a file `f` holding `commands[git]=1`: `read n < f; echo $((n))` | `$commands[git]` was `1`: an expression read from input |
+| both: `x=1; : ${x:-$((i=3))}`; `: '${q:=1}'` | nothing was set: a default not taken is not expanded, and single quotes expand nothing |
+| zsh, in a directory holding one file: `ls *(e:'touch ran':)` | `ran` was created (issue #224) |
+
+**Today's classifier on them, before the decisions** (a test probe at `dfb90016`, not committed): Low
+for the round's three inputs, `ls ${BASH_ENV:=/tmp/x}`, `ls $((GIT_CONFIG_COUNT=1))`, `echo ${(P)x::=v}`,
+`echo $[n=1]`, `(( n = 1 ))`, `echo ${a[i=1]}`, `echo $a[i=1]`, `echo ${x:i=1}`, `echo ${x: i=1}`,
+`echo ${x:0:i=1}`, `echo ${x[i=1,2]}`, `echo ${(l:i=4:)x}`, `echo $((n))`, `let n`, `[[ n -eq 1 ]]` and
+`ls *(e:'true':)`; High for `for ((i=0; i<2; i++)); do :; done`, a group Tervin does not read, and for
+`git status *(e:'true':)`, as FR-005's. **After them** (a probe at `3f1daa0f`, not committed): every
+one-line form above that spells its assignment asks, `echo ${a[i=1]}`, `echo ${x:i=1}`,
+`echo ${(l:i=4:)x}` and `echo $x[i=1]` among them, and so does `n='commands[git]=1'`; Low remain
+`echo $((n))`, `echo ${a[n]}`, `let n` and `[[ n -eq 1 ]]`, whose expression is stored elsewhere, the
+two lines that build or read it (`a=comm; n="${a}ands[git]=1"; echo $((n))`, `read n < f; echo $((n))`),
+`ls *(e:'true':)` (issue #224), and `echo ${X:-default}` and `echo $((1+2))`, as decided.
