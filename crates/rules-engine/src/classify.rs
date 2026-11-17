@@ -5153,6 +5153,32 @@ mod tests {
     }
 
     #[test]
+    fn an_assignment_whose_value_names_a_state_parameter_asks() {
+        // Arithmetic evaluates a name's value as an expression: after `n='commands[git]=1'`,
+        // zsh 5.9's `$((n))`, `${a[n]}`, `let n` and `[[ n -eq 1 ]]` each set the command hash
+        // (research R25). The coordinating session's decision closes it where the expression
+        // is stored: an assignment, on its own or before a command, whose value names one of
+        // the thirty-eight bounded, asks.
+        for line in [
+            "n='commands[git]=1'",
+            "n='commands[git]=1'; echo $((n))",
+            "n='options[globsubst]=1' printenv",
+            "env n='commands[git]=1' printenv",
+            "msg='run these commands'",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::STATE_REASON);
+        }
+        // GIT_* is not one of the thirty-eight, and its export is D34's.
+        for line in [
+            "n='GIT_CONFIG_COUNT=1'",
+            "n=commands_saved",
+            "msg='fix the gate'",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
     fn env_given_any_option_asks_and_only_plain_assignments_are_read_through() {
         // Code review round 2 finding 1: `env -iu UNUSED_NAME '-Sgit push origin HEAD'` was
         // Low, `-iu`'s value read as the program and the split string after it unseen. The

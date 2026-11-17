@@ -901,6 +901,16 @@ pub(crate) fn sets_shell_state(seg: &Segment) -> bool {
     if assigns_through_a_subscript(seg) {
         return true;
     }
+    // Arithmetic evaluates a name's value as an expression, so `n='commands[git]=1'` is the
+    // command hash's assignment stored for a later `$((n))`, `let n` or `${a[n]}` (R25): an
+    // assignment, on its own or before any program, whose value names a listed one asks.
+    if seg
+        .env
+        .iter()
+        .any(|(_, value)| names_a_state_parameter(value))
+    {
+        return true;
+    }
     let name = seg.name.as_str();
     let args = &seg.args;
     // Both rules read every word, the assignments before the program included, which the
