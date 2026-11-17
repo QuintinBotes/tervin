@@ -10,20 +10,22 @@
 //! **It reads git's files rather than running git.** Running `git` against a repository
 //! can run that repository's `core.fsmonitor` and clean filters (graphs review round 1,
 //! P1), so nothing here starts a process or writes anything; it reads the files the way
-//! git's files backend does (research R14). Every disk call goes through one of four
-//! helpers, [`physical`], [`is_local`], [`lstat_here`] and [`open_regular`], each counting
-//! itself on a counter that belongs to one call, so a test can see that a caller with no
-//! name read nothing at all (round 2 P3 10, round 3 P3 8).
+//! git's files backend does (research R14). Every disk call goes through one of five
+//! helpers, [`physical`], [`is_local`], [`parent_without_links`], [`lstat_here`] and
+//! [`open_regular`], each counting itself on a counter that belongs to one call, so a test
+//! can see that a caller with no name read nothing at all (round 2 P3 10, round 3 P3 8).
+//! The last two reach what they read through the third, which follows no link on the way.
 //!
 //! **The answer is not a guarantee.** The reads are made one after another and the line
 //! runs later still, so a change to the repository in between can make the answer wrong
 //! (FR-031). Anything the lookup does not expect, cannot read, or reads past a bound is
 //! [`Lookup::NotConfirmed`], and the reading asks.
 
-use std::ffi::OsStr;
+use std::ffi::{CStr, CString, OsStr};
 use std::io::{self, Read};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
@@ -298,29 +300,98 @@ fn is_local(_path: &Path, calls: &AtomicUsize) -> bool {
     false
 }
 
-/// `lstat`, counted.
+/// The directory holding `path`'s last component, reached from `/` one component at a time,
+/// each opened relative to the descriptor of the one before with `O_NOFOLLOW`, and that last
+/// component. A link anywhere on the way is refused rather than followed (code review round
+/// 1 finding 7); `physical`, which resolves the gitdir and commondir FR-030 supports, is the
+/// one place a link is followed on purpose, and every path read here is under its answer.
+///
+/// What this does not close: each read walks again at its own moment, so the steps see the
+/// repository at different instants, as FR-031 says of the whole lookup; and a directory
+/// moved after the walk opened it is still read through the descriptor, which names the
+/// directory rather than the path. Every directory from `/` must be readable, not only
+/// searchable, for `O_RDONLY | O_DIRECTORY`; where one is not, the lookup is not confirmed.
+/// Counted.
+fn parent_without_links(path: &Path, calls: &AtomicUsize) -> io::Result<(OwnedFd, CString)> {
+    calls.fetch_add(1, Ordering::Relaxed);
+    let mut parts = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::RootDir => {}
+            Component::Normal(part) => parts.push(CString::new(part.as_bytes())?),
+            _ => return Err(io::Error::other("not a physical path")),
+        }
+    }
+    let leaf = match parts.pop() {
+        Some(leaf) if path.has_root() => leaf,
+        _ => return Err(io::Error::other("not a physical path")),
+    };
+    let open = |at: libc::c_int, name: &CStr| {
+        let flags = libc::O_RDONLY
+            | libc::O_DIRECTORY
+            | libc::O_NOFOLLOW
+            | libc::O_NONBLOCK
+            | libc::O_CLOEXEC;
+        // SAFETY: `name` is NUL-terminated and outlives the call.
+        let fd = unsafe { libc::openat(at, name.as_ptr(), flags) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `openat` returned a descriptor that nothing else owns.
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    };
+    let mut dir = open(libc::AT_FDCWD, c"/")?;
+    for part in &parts {
+        dir = open(dir.as_raw_fd(), part)?;
+    }
+    Ok((dir, leaf))
+}
+
+/// `lstat`, through [`parent_without_links`], counted.
 fn lstat_here(path: &Path, calls: &AtomicUsize) -> Kind {
     calls.fetch_add(1, Ordering::Relaxed);
-    match std::fs::symlink_metadata(path) {
-        Ok(found) if found.is_file() => Kind::Regular,
-        Ok(found) if found.is_dir() => Kind::Directory,
+    let found = parent_without_links(path, calls).and_then(|(dir, leaf)| {
+        let mut status = std::mem::MaybeUninit::<libc::stat>::uninit();
+        // SAFETY: `dir` is open, `leaf` is NUL-terminated, and `status` has room for the
+        // struct `fstatat` fills.
+        let failed = unsafe {
+            libc::fstatat(
+                dir.as_raw_fd(),
+                leaf.as_ptr(),
+                status.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        };
+        if failed != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `fstatat` returned 0, so it filled `status`.
+        Ok(unsafe { status.assume_init() }.st_mode & libc::S_IFMT)
+    });
+    match found {
+        Ok(libc::S_IFREG) => Kind::Regular,
+        Ok(libc::S_IFDIR) => Kind::Directory,
         Err(error) if error.kind() == io::ErrorKind::NotFound => Kind::Absent,
         _ => Kind::Other,
     }
 }
 
-/// Opens `path` without following a link or waiting on a FIFO, refuses it unless the open
-/// handle is a regular file, and reads at most `limit` bytes, a longer file being an
-/// error rather than a short read. As `read_inside_after` in tervin-app does, for the same
-/// reason: a FIFO or a link put in place after an `lstat` is refused rather than waited
-/// on or followed (round 1 P3). Counted.
+/// Opens `path` through [`parent_without_links`], without following a link or waiting on a
+/// FIFO, refuses it unless the open handle is a regular file, and reads at most `limit`
+/// bytes, a longer file being an error rather than a short read. As `read_inside_after` in
+/// tervin-app does, for the same reason: a FIFO or a link put in place after an `lstat` is
+/// refused rather than waited on or followed (round 1 P3). Counted.
 fn open_regular(path: &Path, limit: u64, calls: &AtomicUsize) -> io::Result<Vec<u8>> {
-    use std::os::unix::fs::OpenOptionsExt;
     calls.fetch_add(1, Ordering::Relaxed);
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-        .open(path)?;
+    let (dir, leaf) = parent_without_links(path, calls)?;
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+    // SAFETY: `dir` is open and `leaf` is NUL-terminated and outlives the call.
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), leaf.as_ptr(), flags) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `openat` returned a descriptor that nothing else owns.
+    let file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("not a regular file"));
     }
@@ -867,6 +938,51 @@ mod tests {
     }
 
     #[test]
+    fn a_link_anywhere_on_the_way_to_a_ref_or_a_path_is_not_followed() {
+        // Code review round 1 finding 7: only the last component was refused as a link, so
+        // `refs/heads/feature -> outside` let `feature/topic` be read from outside the
+        // repository and the checkout confirmed Low.
+        use crate::classify::{classify_in, Execution, GitLocation};
+        use tervin_core::RiskLevel;
+        let Some(scratch) = Scratch::with_git("intermediate-link") else {
+            return;
+        };
+        let repo = scratch.repo("r");
+        let oid = git(&repo, &["rev-parse", "HEAD"]);
+        let outside = scratch.path("outside");
+        fs::create_dir(&outside).expect("mkdir outside");
+        fs::write(outside.join("topic"), format!("{oid}\n")).expect("write outside/topic");
+        symlink(&outside, repo.join(".git/refs/heads/feature")).expect("link refs/heads/feature");
+        assert!(!repo.join("feature/topic").exists());
+        assert_eq!(
+            reading("feature/topic", &repo),
+            Lookup::NotConfirmed,
+            "a link inside refs/heads"
+        );
+        let here = Execution {
+            dir: text(&repo),
+            git_location: GitLocation::Observed,
+        };
+        assert!(classify_in("git checkout feature/topic", &here).level >= RiskLevel::High);
+
+        // The same for the work tree's side: `work` is a link to a directory with no `topic`.
+        git(&repo, &["branch", "work/topic"]);
+        assert_eq!(
+            reading("work/topic", &repo),
+            branch("work/topic"),
+            "before the link"
+        );
+        let elsewhere = scratch.path("elsewhere");
+        fs::create_dir(&elsewhere).expect("mkdir elsewhere");
+        symlink(&elsewhere, repo.join("work")).expect("link work");
+        assert_eq!(
+            reading("work/topic", &repo),
+            Lookup::NotConfirmed,
+            "a link in the work tree"
+        );
+    }
+
+    #[test]
     fn a_bare_repository_or_the_inside_of_a_git_directory_is_not_confirmed() {
         let Some(scratch) = Scratch::with_git("bare") else {
             return;
@@ -1073,6 +1189,7 @@ mod tests {
             "fn look(",
             "fn physical(",
             "fn is_local(",
+            "fn parent_without_links(",
             "fn lstat_here(",
             "fn open_regular(",
         ] {
@@ -1121,6 +1238,7 @@ mod tests {
         for helper in [
             "fn physical(",
             "fn is_local(",
+            "fn parent_without_links(",
             "fn lstat_here(",
             "fn open_regular(",
         ] {
@@ -1166,8 +1284,8 @@ mod tests {
         for needle in disk {
             assert!(
                 !rest.contains(needle),
-                "`{needle}` outside physical, is_local, lstat_here and open_regular, where \
-                 the counter cannot see it"
+                "`{needle}` outside physical, is_local, parent_without_links, lstat_here and \
+                 open_regular, where the counter cannot see it"
             );
         }
     }

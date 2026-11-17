@@ -452,6 +452,23 @@ and observed with 2.54.0 in scratch repositories:
   that is a symbolic link whose target begins `refs/` and is a valid ref name is read as a symbolic
   ref; any other symbolic link is "treat[ed] like a non-symlink", that is, followed as a filesystem
   link and its target read. The lookup refuses both.
+- **A link before the last component (code review round 1, finding 7).** `lstat` and an
+  `O_NOFOLLOW` open refuse a link only as the last component, and resolve every one before it:
+  with `.git/refs/heads/feature` a link to a directory outside the repository holding a file
+  `topic` with a commit id, the lookup read `feature/topic` from there and confirmed
+  `git checkout feature/topic` Low. Since the fix, every path is reached from `/` by
+  descriptor-relative opens. Each directory is opened with `openat(…, O_DIRECTORY | O_NOFOLLOW)`
+  relative to the one before, the leaf is read with `fstatat(…, AT_SYMLINK_NOFOLLOW)` or opened
+  with `openat(…, O_NOFOLLOW | O_NONBLOCK)`, and a link anywhere on the way answers *not
+  confirmed*. `libc` was already the crate's dependency. Every path read is under a directory
+  `canonicalize` resolved, which is where FR-030's gitdir and commondir links are followed on
+  purpose, so walking from `/` refuses nothing a physical path holds. **What remains:** each read
+  walks again at its own moment, so the steps can see different states of the repository, as
+  FR-031 says of the whole lookup. A directory moved after the walk opened it is still read
+  through its descriptor. A directory on the way that the process can search but not read makes
+  the lookup *not confirmed*. `repository.rs` `parent_without_links` says the same, and
+  `a_link_anywhere_on_the_way_to_a_ref_or_a_path_is_not_followed` holds the review's state and a
+  link in the work tree.
 - **Observed layouts.** A loose ref is 40 hexadecimal digits and a newline (SHA-1 repository).
   After `git pack-refs --all`, `packed-refs` begins `# pack-refs with: peeled fully-peeled sorted `
   and holds one `<hex> <refname>` line per ref. A linked worktree's `.git` is a file
