@@ -16,17 +16,24 @@ what the plan added on its own reasoning, and its table says where each finding 
 specs/031-arena/data-model.md; specs/031-arena/research.md, R5; and tasks T002, T004 to T007 and
 T054 in specs/031-arena/tasks.md. Part B of the plan and specs/031-arena/contracts/ipc.md are the
 companion IPC design, under a round 3 brief of its own. Take them as given here, except where part A
-relies on them, which is these four points:
+relies on them, which is these five points:
 
-  (a) give_arena_verdict refuses every verdict, before stopping or writing anything, while the
-      picked lane's claim is open and this window does not hold that lane's Thread registration;
+  (a) give_arena_verdict refuses Approve and Send back, before stopping or writing anything, while
+      the picked lane's claim is open and this window does not hold that lane's Thread
+      registration, on an arena that is not closed and on one already closed. It allows Reject: on
+      Reject it stops, with confirmation, and ends through end_arena_lane, before give_verdict, a
+      picked lane whose claim is open and whose Thread this window holds, and leaves one it does
+      not hold untouched;
   (b) arena_pick refuses, before pick_arena_lane, a lane whose claim is open and whose Thread this
       window does not hold;
   (c) give_arena_verdict mints a fresh attempt id per invocation, calls arm_arena_verdict with it
       before stopping anything, and reads "this invocation recorded the verdict" as the arena
       closed with verdict_attempt equal to its own id;
   (d) task_delete and task_archive read git's own worktree list once and settle each ended lane's
-      present or unknown checkout by it through set_lane_checkout.
+      present or unknown checkout by it through set_lane_checkout;
+  (e) task_archive skips its existing cleanup of a cancelled Task's own checkout
+      (work.rs:1773-1782, which removes it and deletes its branch with git branch -d) when a lane
+      whose checkout is not task names the Task's worktree.
 
 Read the code at the head of branch wave-4-031-arena. No code has changed since round 1 (3756c587);
 every code line rounds 1 and 2 cited still holds.
@@ -40,13 +47,27 @@ round 1's findings; round 2 left B3, B4a, B6a and B7 OPEN. IR2-1 to IR2-6 are th
 
 What changed since round 2 (plan.md, "Round 2 of the two design reviews"):
 
-1. The picked lane (BR2-1). The verdict ends the picked lane's claim in decide_verdict's
-   transaction, as before, but only (a) lets a verdict reach decide_verdict with that claim open,
-   and only with its registration in this window, so give_verdict (work.rs:1428-1443) either
-   confirms its stop first or finds it live and keeps it as tasks.thread_id. (b) keeps a person from
-   picking a lane no window holds. D4 now states the cost: a picked lane that becomes unobserved
-   (only a quit or a crash between the pick and the verdict does that) leaves its Task in Review
-   with its Pr gate pending, refusing every verdict, a move out of Review, archive and delete.
+1. The picked lane (BR2-1), under the coordinating session's decision 1 as it revised it before this
+   round; plan.md records the first form, the reason and the revision. The first form refused every
+   verdict while the picked lane was unobserved and had the person reopen the lane first. This build
+   cannot reopen a lane, because a resume starts a new Thread under a new id, so a quit or a crash
+   between the pick and the verdict left the Task in Review indefinitely. The revised decision:
+   Approve and Send back still refuse while the picked lane is unobserved, by (a), because each
+   would hand the picked lane's work onward. Reject is allowed. It closes the arena and moves the
+   Task to cancelled as Reject does, and decide_verdict on Reject ends no claim: a picked lane whose
+   claim has already ended becomes won with its checkout task, and one whose claim is open is not
+   written, so it stays running with its claim, its present checkout and its port, which
+   tasks.thread_id, worktree and port still name as the pick's alias. That lane then takes the
+   unobserved loser's path: its claim ends only on a stop that a window holding its Thread
+   confirms, git's own worktree list settles its checkout only after that, and its number is
+   released only once both hold. The decision's words "or when git's list confirms its checkout is
+   absent" are read as that path (plan.md, "How the revised decision's last clause is read"),
+   because a directory git no longer lists says nothing about whether an agent stopped. No window in
+   this build can get that Thread back, so the Task's port and the lane's checkout stay held
+   indefinitely; D4 states this cost. Approve and Send back reach decide_verdict with the picked
+   lane's claim open only with its registration in this window, so give_verdict
+   (work.rs:1428-1443) either confirms its stop first or finds it live and keeps it as
+   tasks.thread_id. (b) keeps a person from picking a lane no window holds.
 2. Checkout (BR2-3). A lane's checkout is unknown, absent, present or task. reserve_arena writes
    unknown, so a finish write that fails or is refused leaves unknown, never absent. fail_arena_lane
    records absent only when the attempt returned before asking git for a checkout or git accepted
@@ -102,6 +123,18 @@ Questions:
    consequence accurate for an unpicked lane and for the picked lane, and is there any route in the
    table by which a claim no window holds ends without an observation that its agent stopped or
    never started?
+7. Reject on an unobserved picked lane, the revised decision. First, check that it releases
+   nothing: from an open arena with lane A picked, running, its claim open, its checkout present
+   and its port held, a Reject that reaches decide_verdict with A's claim still open, as (a) leaves
+   it when this window does not hold A. Does that transaction close the arena and cancel the Task
+   while leaving A's outcome, ended_at, checkout and port, and the Task's thread_id, branch,
+   worktree and port, exactly as they were? Second, check that it leaves no path that loses the
+   lane: is there any later sequence of part A's operations, on one connection or several,
+   together with (d) and (e), that ends A's claim, moves its checkout out of present, makes A won,
+   gives its number to another Task or lane, or lets claim_task_launch, delete_task or
+   pick_arena_lane succeed? Include the Task reopened (status.rs:209-210), returned to Review and
+   decided again, and an allocation for another Task. Is the cost D4 now states for this case
+   accurate?
 
 Report format. Each finding has a severity. A new P1 or P2 must name a concrete input: a database
 state and a sequence of store calls, with what the code would then do. Anything without a concrete
