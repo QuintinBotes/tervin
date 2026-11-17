@@ -5118,6 +5118,28 @@ mod tests {
     }
 
     #[test]
+    fn a_ctl_read_verb_is_excepted_only_as_the_whole_line() {
+        // Code review round 1 findings 3 and 4. A `tervin` with `ctl` after it asks, its
+        // value attached to an option included (D40's reading of the seven names), unless the
+        // whole line is one `tervin ctl <read verb>` command with no other `tervin` in either
+        // text form. The wrapped reads moved here from the Low list by that rule.
+        for line in [
+            "env '-Stervin ctl send-text --pane 1 --submit x'",
+            "echo tervin; tervin ctl list-panes",
+            "watch -Stervin ctl send-text --pane 1 x",
+            "tervin ctl list-panes; tervin ctl list-panes",
+            "tervin ctl list-panes && echo tervin",
+            "env tervin ctl list-panes",
+            "bash -c 'tervin ctl list-panes'",
+            "X=1 tervin ctl list-panes",
+            "/Applications/Tervin.app/Contents/MacOS/tervin ctl list-panes",
+        ] {
+            asks_with_and_covers_nothing(line, ROUTE);
+        }
+        assert_eq!(assess("tervin ctl list-panes").level, RiskLevel::Low);
+    }
+
+    #[test]
     fn inline_code_aimed_at_a_socket_still_asks() {
         // FR-037, R23: these ask already, as code Tervin does not read; written so that a
         // change that reads such code cannot make one Low without failing here.
@@ -5135,14 +5157,13 @@ mod tests {
     #[test]
     fn ctl_s_reading_verbs_in_command_position_and_lines_that_name_nothing_keep_their_level() {
         // FR-037: each is Low at `9645c00`, and holds no named word as FR-037 defines one,
-        // or holds `tervin ctl` with a read verb in command position.
+        // or is one `tervin ctl` command with a read verb and nothing else (code review
+        // round 1, findings 3 and 4).
         for line in [
             "tervin ctl list-panes",
             "tervin ctl read-block b1",
             "tervin ctl list-threads",
             "tervin ctl disclosure",
-            "env tervin ctl list-panes",
-            "bash -c 'tervin ctl list-panes'",
             "cat ~/.tmux.conf",
             "cat ~/.config/tmux/tmux.conf",
             "TERM=screen-256color npm test",

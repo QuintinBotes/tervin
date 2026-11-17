@@ -968,29 +968,25 @@ fn ends_a_word(form: &[u8], end: usize) -> bool {
         .is_none_or(|&c| !continues_a_word(c) && c != b'/')
 }
 
-fn whole_word(form: &str, name: &str) -> bool {
-    let bytes = form.as_bytes();
-    occurrences(form, name).any(|at| {
-        (at == 0 || !continues_a_word(bytes[at - 1])) && ends_a_word(bytes, at + name.len())
-    })
+/// Whether the name of `len` bytes at `at` is a whole word, or the value attached to an
+/// option: a word that begins with `-`, then letters or `-`, then the name (`env -Stmux`,
+/// `script -qctmux`).
+fn named_at(bytes: &[u8], at: usize, len: usize) -> bool {
+    if !ends_a_word(bytes, at + len) {
+        return false;
+    }
+    if at == 0 || !continues_a_word(bytes[at - 1]) {
+        return true;
+    }
+    let mut start = at;
+    while start > 0 && (bytes[start - 1].is_ascii_lowercase() || bytes[start - 1] == b'-') {
+        start -= 1;
+    }
+    at - start >= 2 && bytes[start] == b'-' && (start == 0 || !continues_a_word(bytes[start - 1]))
 }
 
-/// An option whose value is attached: a word that begins with `-`, then letters or `-`,
-/// then the name (`env -Stmux`, `script -qctmux`).
-fn attached_value(form: &str, name: &str) -> bool {
-    let bytes = form.as_bytes();
-    occurrences(form, name).any(|at| {
-        if !ends_a_word(bytes, at + name.len()) {
-            return false;
-        }
-        let mut start = at;
-        while start > 0 && (bytes[start - 1].is_ascii_lowercase() || bytes[start - 1] == b'-') {
-            start -= 1;
-        }
-        at - start >= 2
-            && bytes[start] == b'-'
-            && (start == 0 || !continues_a_word(bytes[start - 1]))
-    })
+fn named(form: &str, name: &str) -> bool {
+    occurrences(form, name).any(|at| named_at(form.as_bytes(), at, name.len()))
 }
 
 /// Tervin's run directory: the components `tervin` and `run`, or `tervin-` and sixteen
@@ -1008,49 +1004,40 @@ fn names_the_run_directory(form: &str) -> bool {
         })
 }
 
-fn tervin_ctl_occurrences(form: &str) -> usize {
-    let first_tervin = occurrences(form, "tervin").find(|&at| {
-        let bytes = form.as_bytes();
-        (at == 0 || !continues_a_word(bytes[at - 1])) && ends_a_word(bytes, at + 6)
-    });
-    let Some(after) = first_tervin else {
-        return 0;
-    };
+/// `tervin`, read as the seven names are, with the whole word `ctl` anywhere after it.
+fn names_tervin_ctl(form: &str) -> bool {
     let bytes = form.as_bytes();
-    occurrences(form, "ctl")
-        .filter(|&at| at > after && !continues_a_word(bytes[at - 1]) && ends_a_word(bytes, at + 3))
-        .count()
+    let tervin = occurrences(form, "tervin").find(|&at| named_at(bytes, at, 6));
+    tervin.is_some_and(|after| {
+        occurrences(form, "ctl")
+            .any(|at| at > after && !continues_a_word(bytes[at - 1]) && ends_a_word(bytes, at + 3))
+    })
 }
 
 /// FR-037 (D40): whether the line's text names a way into a terminal session. It reads the
 /// text, twice, as typed and with every `'`, `"` and `\` removed, each lowercased, and reads
-/// no program's options. `segments` are the line's commands, wrappers looked through, which
-/// is how a `tervin ctl` read verb in command position is told from every other occurrence.
+/// no program's options. A `tervin ctl` read verb is excepted only where it is the whole
+/// line: `segments`, wrappers looked through, are that one command with no assignment
+/// before it, and `tervin` is in neither form anywhere else, even inside a longer word
+/// (code review round 1 findings 3 and 4).
 pub(crate) fn names_a_route(text: &str, segments: &[Segment]) -> bool {
     let typed = text.to_ascii_lowercase();
     let unquoted: String = typed
         .chars()
         .filter(|c| !matches!(c, '\'' | '"' | '\\'))
         .collect();
-    let reads = segments
-        .iter()
-        .filter(|s| {
-            s.name == "tervin"
-                && s.args.first().is_some_and(|a| a == "ctl")
-                && s.args
-                    .get(1)
-                    .is_some_and(|verb| CTL_READS.contains(&verb.as_str()))
-        })
-        .count();
-    let named = [typed.as_str(), unquoted.as_str()].into_iter().any(|form| {
-        ROUTE_NAMES
-            .iter()
-            .any(|name| whole_word(form, name) || attached_value(form, name))
-            || tervin_ctl_occurrences(form) > reads
+    let forms = [typed.as_str(), unquoted.as_str()];
+    let a_read_alone = matches!(segments, [only] if only.name == "tervin"
+        && only.env.is_empty()
+        && only.args.first().is_some_and(|a| a == "ctl")
+        && only.args.get(1).is_some_and(|verb| CTL_READS.contains(&verb.as_str())))
+        && forms.iter().all(|form| form.matches("tervin").count() == 1);
+    forms.iter().any(|form| {
+        ROUTE_NAMES.iter().any(|name| named(form, name))
+            || (names_tervin_ctl(form) && !a_read_alone)
             || form.contains(DAEMON_SOCKET)
             || names_the_run_directory(form)
-    });
-    named
+    })
 }
 
 // ------------------------------------------------------------------ the tables
