@@ -453,7 +453,7 @@ re-arm, in the transaction that reads the trip); `board_rules.rs` holds
 `only_a_move_between_two_statuses_nothing_else_decides_may_be_a_rule` and
 `rules_saved_in_one_instant_act_in_id_order`.
 
-### B. The IPC command surface (round 2: `2026-11-17-012-review-brief-ipc-round2.txt`)
+### B. The IPC command surface (round 2: `2026-11-17-012-review-brief-ipc-round2.txt`; round 3, parts B1, B3 and B4: `2026-11-17-012-review-brief-ipc-round3.txt`)
 
 Round 1 (`2026-11-17-012-review-brief-ipc.txt`; `reviews/ipc-review-round1.md`) said NO-GO on B1
 to B5. Its findings, labelled as the round 2 brief asks about them: B1.1 (P2) the Role scope check
@@ -467,6 +467,14 @@ needs historical wording and supersession; B4.5 (P3) evidence without a Block, a
 limit said; B5.1 (P3) a name scan is not a guarantee that rules cannot launch; B5.2 (P3) which
 committed transitions fire a rule; B5.3 (P3) a draft distinct from the row, host-owned fields and
 an explicit re-arm.
+
+Round 2 (`reviews/ipc-review-round2.md`, `e4d4a37c`) said GO on B2 and B5 and NO-GO on B1, B3 and
+B4. Open: B1.2 (P3), the replay notice had no carrier; B3.2 (P2), Codex's note promises a person an
+answer C1 removes, with three P3s on B3 (ACP's terminal route, the pre-session capability source
+and Claude's unreadable version, T021's order); B4.3, B4.4 and B4.5 (P3), with a P2 inside B4.4,
+an errored test run that leaves an older pass proposing, and P3s on ordering, bounded reads, the
+staged Launch action, the missing-target warning and panel sends. Round 3 amends B1, B3 and B4
+(decisions 11 and 12; rules 1 and 6 for B4). B2 and B5 are not reviewed again.
 
 Every reshaped command lands with its `api.ts` caller in the same commit; for a reshape of an
 existing command the `api.ts` type is that caller, so none waits on a 048 surface to commit. A new
@@ -487,16 +495,24 @@ a gate answer.
      another project between the drawing and the press is refused, because the check and the write
      share one transaction (B1.1). A legacy Role at the empty root may be named, and filing does not
      bind it. A Role deleted between the drawing and the press meets the same refusal.
-  2. The digest stays titles and bodies (`store.rs:2811`), as round 1 accepted. When a replayed
-     request carried any Role, the host's status sentence says "Already filed; the Roles chosen on
-     these rows were not applied. Change Roles on the Board." (`PlanGateResult.status`; no shape
-     change).
+  2. The digest stays titles and bodies (`store.rs:2811`), as round 1 accepted. *(Round 3,
+     B1.2; decision 12)* The host adds nothing for a replay, and `PlanGateResult.status` stays a
+     `TaskStatus` (`work.rs:778`): round 2 found that putting a sentence there needs a new type and
+     a new consumer. The unchanged contract already carries what the notice needs: `replayed`
+     (`work.rs:784`; `api.ts:5339`), and the rows the surface itself sent. The one consumer,
+     `useSpecs.ts:433-438`, already composes a fixed notice from `replayed` ("This plan was already
+     filed. Its Tasks are on the Board."); when any row it sent named a Role, it adds "The Roles
+     chosen on these rows were not applied; change Roles on the Board." That is T010's, with its
+     test in T009, and it is true of the replay whatever happened to the cards since (round 2:
+     replay returns current cards and restores no original assignment). No field is added, nothing
+     is deferred, and the host's test asserts what the host decides: `replayed`, and the cards as
+     they stand.
   3. Unchanged and known: a legacy Role a later `role_save` binds to one project stays on the Tasks
      of another that already hold it (`work.rs:3180`), as it does today for any Task holding one.
 
   Tests first (T005), in `crates/tervin-app/tests/board_tasks_and_the_plan_gate.rs`:
   `a_role_chosen_on_a_proposed_row_is_on_the_filed_card`, `a_row_with_no_role_files_a_card_with_none`,
-  `approving_again_with_different_roles_is_replayed_and_says_they_were_not_applied`,
+  `approving_again_with_different_roles_is_replayed_and_applies_none_of_them`,
   `a_role_from_another_project_is_refused_and_nothing_is_filed`,
   `a_role_deleted_before_the_press_refuses_the_filing_and_names_the_row`,
   `a_legacy_role_may_be_named_and_filing_does_not_bind_it`,
@@ -534,18 +550,34 @@ a gate answer.
   1. *The Role's set, and nothing subtracted by Rules* (B3.1; D12). `kinds` is the Role's set, the
      one C1 installs; `removed` is the kinds the Role lacks, each sourced to the Role. No Rules deny
      rule is read as removing a kind: Rules keep refusing actions one at a time, as today.
-  2. *Enforcement in the runtime's own words first* (B3.2). For the runtime the launch will run,
-     its declared `Capabilities.native_permission_bridge` (`capability.rs:108`), level and note
-     verbatim, as the adapter declares it before any session confirms a gate (Claude:
-     `claude/mod.rs:1084-1095`; Codex's app-server: `codex/app_server.rs:1540`), so nothing on the
-     line claims more than the declaration. Then one fixed clause on how that host holds a Role:
+  2. *Enforcement in the runtime's own words, where they hold under a Role* (B3.2; round 3
+     decision 11). For the runtime the launch will run, its declared
+     `Capabilities.native_permission_bridge` (`capability.rs:108`), level verbatim, so nothing on
+     the line claims more than the declaration. *(Round 2's P3)* The declaration is the one the
+     runtime makes before any session exists, chosen by the launch's path, never a session's
+     `permissions()`: Claude's `static_capabilities` (`claude/mod.rs:311`), `Partial`; Codex's
+     app-server, `runtime_capabilities` (`codex/app_server.rs:1365`), `Partial`; `codex exec`, the
+     exec declaration chosen from the prepared profile's mode and not from
+     `runtime.capabilities()`, which answers app-server first (`codex/runtime.rs:252, 375, 482`),
+     `Unsupported`; ACP, `Supported`, with no note (`acp/mod.rs:263`). The note is quoted verbatim
+     only where everything it says is what that adapter does under this Role:
+
+     | Path | The note on the line |
+     |---|---|
+     | Claude Code | Quoted. T021 first adds the case the note leaves out today, in `static_capabilities` and in the session's refinement (`claude/mod.rs:1084-1095`): a version Tervin could not read gets the older release's settings (`claude/mod.rs:561`), so "on an older release it cannot block if Tervin becomes unreachable" becomes "on an older release, or one whose version Tervin could not read, it cannot block if Tervin becomes unreachable". The note promises no person an answer. |
+     | Codex app-server, the Role holds `shell` | Quoted. |
+     | Codex app-server, the Role lacks `shell` | Not quoted. `COMMAND_GATE` (`codex/app_server.rs:1349-1352`) says Tervin puts each command Codex asks about to you, to allow once or deny, and under this Role C1 refuses each one before anyone is asked (round 2's input: Reviewer `{read}`, `touch /tmp/tervin-review-probe`). The line says instead: "Codex's own note is not quoted here: it says Tervin puts each command Codex asks about to you, and under the Reviewer role, which holds no shell, Tervin refuses each one before anyone is asked. A codex that does not run as an app-server falls back to codex exec, which nothing gates." |
+     | `codex exec` | Quoted: its reason says nothing can gate it, which holds under any Role. |
+     | ACP | No note. |
+
+     Then one fixed clause on how that host holds a Role, each saying only what its adapter does:
 
      | Runtime path | Clause |
      |---|---|
-     | Claude Code | "Tervin passes no --disallowed-tools; every kind, MCP tools included, is held by Tervin's PreToolUse hook. From Claude Code 2.1.295 a hook that cannot reach Tervin denies the call; below it the call goes ahead unchecked." |
+     | Claude Code | "Tervin passes no --disallowed-tools. Its PreToolUse hook intercepts every tool call, MCP tools included, and a call Claude Code also asks permission for reaches Tervin there too. A refusal is recorded as enforced when Tervin's answer reached the hook in time, and as undelivered when it did not. From Claude Code 2.1.295 a hook that cannot reach Tervin or runs out of time denies the call; below it, or when Tervin could not read the version, the call goes ahead." (approvals C1, item 5; C2) |
      | Codex app-server | "Only commands reach Tervin; file changes and network requests Codex asks about are declined, and what it does in its sandbox without asking is not checked against the Role." |
      | `codex exec` | "No Tervin gate on this path: the Role's tools are not checked." |
-     | ACP | "Held for requests the agent sends to session/request_permission and for its file writes; a call it makes without asking is not checked against the Role." |
+     | ACP | *(Round 2's P3)* "Held for requests the agent sends to session/request_permission, for its file writes and for the terminal commands it asks Tervin to run; what it does itself without asking is not checked against the Role." (`terminal/create` reaches `decide("execute", …)` with no separate permission request, `acp/mod.rs:2230`.) |
 
      Muse is not registered (T024). A Role holding all six says "This Role holds every kind; nothing
      is checked against it."
@@ -556,7 +588,10 @@ a gate answer.
 
   Tests first (T021), in `crates/tervin-app/tests/task_launch.rs`:
   `the_preview_lists_the_roles_kinds_and_the_kinds_it_lacks`,
-  `the_enforcement_line_carries_the_runtimes_own_bridge_level_and_note`,
+  `the_enforcement_line_carries_the_runtimes_own_bridge_level_and_a_note_only_where_it_holds`,
+  `a_note_promising_a_person_an_answer_is_not_quoted_under_a_role_that_refuses_first` (Codex's
+  app-server under `{read}`), `codex_exec_is_described_by_the_exec_declaration_from_the_profiles_mode`,
+  `the_claude_note_names_the_unreadable_version_case`,
   `a_profile_asking_for_a_tool_the_role_refuses_is_named`,
   `no_rule_is_read_as_removing_a_kind` (round 1's `no-fetch` deny rule leaves `web` in the set).
 
@@ -564,35 +599,59 @@ a gate answer.
   `api.ts:5114`), `evidence` `{ kind: "block", blockId, at }` or `{ kind: "event", eventId,
   eventKind, at }` (B4.5). Amended:
   1. *Target*: `coordinator::handoff_target`, the one B2 reads (B4.2).
-  2. *Evidence, only what round 1 accepted* (rule 6). For "when tests pass", the newest test
-     evidence on the maker's Thread decides: a finished Block of that Thread with a `TestSummary`,
-     or a `test.completed` event, whichever is later. It qualifies only as a Block that exited 0
-     with `passed > 0` and `failed == 0`, or a `test.completed` with outcome `passed`, `passed > 0`
-     and `failed == 0` (B4.1). A newer run that failed, errored or ran nothing means no proposal, so
-     a newer failure supersedes an older pass (B4.4). A `test.completed` whose `block_id` names a
-     Block of the Thread is that Block's run, and the Block decides. For "when the Thread ends", the
-     Thread's `thread.completed`. Never a count the agent printed.
-  3. *Historical wording* (B4.4): "tests passed in Block b12 at 10:42 (23 passed)", "cargo reported
-     23 passed at 10:42", "Coder's Thread ended at 10:42"; never that the worktree passes now. Old
+  2. *Evidence, only what can see a newer failure* (B4.1; round 2's B4.4 P2; rules 1 and 6). For
+     "when tests pass", the maker's Thread's newest Block decides, and only it. It qualifies only
+     as a finished Block that exited 0 with a `TestSummary` of `passed > 0` and `failed == 0`
+     (B4.1). Any Block after it means no proposal, whatever it ran: a test run that errored before
+     it reported a summary (round 2's input, `cargo test` exiting 101 on a compile error, which
+     writes no `TestSummary` and emits no `test.completed`), a failing run, or any other command,
+     because nothing here can tell which later commands could have changed the result. So does an
+     unfinished Block of the Thread, whose result is not known yet. *(Round 2's ordering P3)*
+     "Newest" is the Block an ordering puts first: an unfinished Block before every finished one,
+     then the largest `ended_at`, then the largest `started_at`, then the largest rowid, so two
+     runs at one instant still have one order. `test.completed` is no longer evidence: an event
+     and a Block share no ordering, a linked event's counts cannot override its Block, and an
+     unlinked one can sit beside a Block that superseded it (round 2, B4.4 and B4.5), so rule 6
+     drops the event path rather than specifying one (D15). For "when the Thread ends", the
+     Thread's `thread.completed`. Never a count the agent printed. This proposes less than before,
+     on purpose: a passing run followed by `git status` proposes nothing until the tests run
+     again.
+  3. *Historical wording* (B4.4): "tests passed in Block b12 at 10:42 (23 passed)", "Coder's
+     Thread ended at 10:42"; never that the worktree passes now. Old
      evidence still proposes, worded so, while the Thread is the Task's current maker (US4.3).
-  4. *Reads* (B4.3): it stays in `task_list`. Roles once per listing. For each unarchived Task with a
-     `thread_id` and a Role whose `handoff_target` is some, at most one newest-first read of that
-     Thread's Blocks, ending at the first with a test summary, and one of its `test.completed` and
-     `thread.completed` events, on the existing Thread indexes (block-engine `store.rs:328, 407`).
-     No event history is read whole.
+  4. *Reads* (B4.3; round 2's P3 on bounds). It stays in `task_list`. Roles once per listing. For
+     each unarchived Task with a `thread_id` and a Role whose `handoff_target` is some, one query
+     returning at most one row: that Thread's newest Block by item 2's order, with its exit
+     status, its end and its summary (`blocks_thread`, block-engine `store.rs:328`), or for "when
+     the Thread ends" one `thread.completed` lookup returning at most one row (`events_thread`,
+     `:407`). The host materialises at most one row per applicable Task and reads no history
+     whole. The database still walks that Thread's index entries to order them, so its work grows
+     with the Thread's Block count; no fixed bound on that is claimed, and the Thread indexes are
+     not described as giving one.
   5. *Proposal only* (B4.5): nothing starts without a press, and the launch waits on 028's
-     `handoff.sent` (T027, T028). Until then a handoff sent from the Thread panel does not clear the
-     proposal, because no event names the Thread a handoff came from (`handoff.received` names the
-     prompt, `events.rs:559-564`); the line says what was seen, which stays true.
+     `handoff.sent` (T027, T028). *(Round 2's P3)* Until T028 the card's line carries no Launch
+     action, because the claim refuses a Task that still holds a `thread_id`, even after its maker
+     ends (`Store::claim_task_launch`); T029 draws the line without it until T028 lands. A
+     handoff sent from the Thread panel does not clear the proposal, because no event names the
+     Thread a handoff came from (`handoff.received` names the prompt, `events.rs:559-564`); the
+     line says what was seen, which stays true. Spec US4's "never proposed again for the same
+     `from_thread`" holds from T028, when `handoff.sent` names it, and not for a panel send before
+     then.
+  6. *A rule naming no Role in the project* (round 2's P3): nothing is proposed, and the warning is
+     carried on B2's `LaunchPreview.pattern.warnings`, which already names it, not on the card:
+     `handoff: null` has no slot for a warning, and the card's warning is deferred (D16).
 
   Tests first (T025), in `crates/tervin-app/tests/board_tasks_and_the_plan_gate.rs`:
   `a_passing_test_block_on_the_makers_thread_proposes_the_handoff_its_rule_names`,
   `a_block_that_ran_no_tests_or_failed_proposes_nothing`,
-  `a_test_completed_event_qualifies_only_with_a_passed_outcome_and_a_test_that_ran`,
+  `a_run_that_errored_without_a_summary_after_a_pass_withdraws_the_proposal` (round 2's input),
+  `any_later_block_on_the_makers_thread_withdraws_a_pass`,
+  `an_unfinished_block_on_the_makers_thread_proposes_nothing`,
+  `a_test_completed_event_alone_proposes_nothing`,
   `a_newer_failing_run_withdraws_an_older_passing_ones_proposal`,
   `a_thread_ending_proposes_a_when_the_thread_ends_rule_with_the_event_as_evidence`,
   `the_reason_is_worded_as_history_with_its_time`,
-  `a_rule_naming_no_role_in_the_project_proposes_nothing_and_says_so`,
+  `a_rule_naming_no_role_in_the_project_proposes_nothing_and_the_preview_says_so`,
   `nothing_starts_without_a_press`.
 
 - **B5** (T016's IPC half, T033). Amended:
@@ -881,14 +940,14 @@ default (section "Round 1 of the three reviews", answers (a) to (f)):
   Task is not held by the gate it opened, and a later plan reopens the gate over Tasks already filed
   (a). T045, built by T046.
 
-## Deferred (2026-11-17, after review round 1)
+## Deferred (2026-11-17, after review rounds 1 and 2)
 
 Each entry is a piece of 012 taken out under the coordinating session's rules ("Round 1 of the
 three reviews"), with the round 1 finding that took it out. A deferred task in tasks.md names its
 entry. Nothing here is closed: each is a known gap, and where the finding is about today's code
 rather than a design, a task carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
 Numbered by surface: D1 to D4 are approvals, D5 to D10 the board schema and the rules it stores,
-D11 to D13 the IPC surface.
+D11 to D13 the IPC surface; after round 2, D14 is approvals and D15 and D16 the IPC surface.
 
 - **D1. Claude's `--disallowed-tools`** (T017; T018's flag half). Approvals round 1, C2.1 (P3): the
   documentation now shows deny-before-allow precedence and `mcp__*`, but the repository holds no
@@ -982,6 +1041,15 @@ D11 to D13 the IPC surface.
   C1's settle step is built for the Role refusal 012 adds; giving Rules' denials the same
   `undelivered` record changes Rules' audit outside 012 and needs its own plan and review. T049
   carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
+
+- **D15. `test.completed` as handoff evidence** (part B4, item 2). IPC round 2, B4.4 and B4.5
+  (P3, and the P2 inside B4.4): an event and a Block have no shared ordering contract, a linked
+  event's counts cannot override its Block, and a newer run that errored before it reported a
+  summary leaves no event to supersede an older pass. Rule 6 takes the event out; the Thread's
+  newest Block decides. A revisit gives events and Blocks one ordering and a supersession rule.
+- **D16. The card's missing-target warning** (part B4, item 6). IPC round 2, B4 (P3): `handoff:
+  null` carries no warning, and `TaskCard` has no field for the selected rule or its failure. The
+  launch preview's `pattern.warnings` already names a rule that names no Role in the project.
 
 ## Project Structure
 
