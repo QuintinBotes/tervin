@@ -28,8 +28,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { beginPaneMove } from "../lib/panemove";
+import { leaf, splitPane } from "../lib/panes";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
-import { TerminalPane } from "./TerminalPane";
+import { checkpointSerialiser, TerminalPane } from "./TerminalPane";
 
 /** The pane whose session the daemon still has. */
 const LIVE = "pane_live";
@@ -484,3 +485,87 @@ describe("A pane restored with a new shell after a restart", () => {
   });
 });
 
+/**
+ * Spec 055, US2: output is saved while it flows, not only when the layout changes.
+ *
+ * The real pane and the real store's `saveSession`; `scrollback_save` is the boundary.
+ * What is not held here is the timer in `App.tsx` that calls this every 30 seconds.
+ */
+describe("The checkpoint", () => {
+  /** Ids of this block's own, for the reason the block above gives. */
+  const QUIET = "pane_quiet";
+  const BUSY = "pane_busy";
+  let saved: Array<{ key: string; body: string }>;
+
+  beforeEach(() => {
+    saved = [];
+    vi.spyOn(api, "scrollbackLoad").mockResolvedValue(null);
+    vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
+    vi.spyOn(api, "scrollbackRetain").mockResolvedValue(0);
+    vi.spyOn(api, "scrollbackSave").mockImplementation(async (key, _pane, _program, _cwd, body) => {
+      saved.push({ key, body });
+    });
+    useWorkspace.setState({
+      bootstrapped: true,
+      tabs: [
+        {
+          id: "t1",
+          title: "work",
+          titlePinned: false,
+          root: splitPane(leaf(QUIET), QUIET, "row", BUSY),
+          activePaneId: BUSY,
+          zoomedPaneId: null,
+        },
+      ],
+      activeTabId: "t1",
+      panes: { [QUIET]: restoredPane(QUIET), [BUSY]: restoredPane(BUSY) },
+    });
+    // Whatever an earlier test left marked is not this test's output.
+    checkpointSerialiser();
+  });
+
+  async function twoShells() {
+    const a = document.createElement("div");
+    const b = document.createElement("div");
+    document.body.append(a, b);
+    render(<TerminalPane paneId={QUIET} active={false} onFocus={() => {}} />, { container: a });
+    render(<TerminalPane paneId={BUSY} active={false} onFocus={() => {}} />, { container: b });
+    await waitFor(() => expect(shellOutput.size).toBe(2));
+    checkpointSerialiser();
+    return { gone: b };
+  }
+
+  it("saves_output_written_since_the_last_checkpoint_without_a_layout_change", async () => {
+    const { gone } = await twoShells();
+    act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("BUILD STEP 41\r\n")));
+    await waitFor(() => expect(screenOf(gone)).toContain("BUILD STEP 41"));
+
+    const serialise = checkpointSerialiser();
+    expect(serialise).not.toBeNull();
+    await useWorkspace.getState().saveSession(serialise!);
+
+    expect(saved.map((row) => row.key)).toEqual([BUSY]);
+    expect(saved[0]!.body).toContain("BUILD STEP 41");
+  });
+
+  it("does_not_rewrite_a_pane_that_wrote_nothing_since_the_last_checkpoint", async () => {
+    const { gone } = await twoShells();
+    act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("once\r\n")));
+    await waitFor(() => expect(screenOf(gone)).toContain("once"));
+    await useWorkspace.getState().saveSession(checkpointSerialiser()!);
+    saved = [];
+
+    // Nothing printed since: there is nothing to save, and no call that would save it.
+    expect(checkpointSerialiser()).toBeNull();
+  });
+
+  it("saves_nothing_for_a_pane_at_a_password_prompt", async () => {
+    const { gone } = await twoShells();
+    useWorkspace.setState((s) => ({ panes: { ...s.panes, [BUSY]: { ...s.panes[BUSY]!, secureInput: true } } }));
+    act(() => shellOutput.get(`/fixture/${BUSY}`)!(new TextEncoder().encode("Password: \r\n")));
+    await waitFor(() => expect(screenOf(gone)).toContain("Password:"));
+
+    await useWorkspace.getState().saveSession(checkpointSerialiser()!);
+    expect(saved).toEqual([]);
+  });
+});

@@ -76,6 +76,7 @@ import {
   type Keymap,
 } from "./lib/keymap";
 import {
+  checkpointSerialiser,
   clearPane,
   currentLine,
   goToBlock,
@@ -370,6 +371,17 @@ const CELL_W_PER_FONT_PX = 8.0361 / 13;
  * assume it, and under it the well wraps the thing being read.
  */
 const WELL_MIN_COLUMNS = 80;
+
+/**
+ * How often output that flowed since the last save is saved (spec 055, FR-005).
+ *
+ * The bound on what an unclean restart loses: at most this much of each pane's output. It is
+ * also the bound on the writes, at most one row of 256 KiB per pane with new output per
+ * interval, which for one pane streaming a log without pause is about 30 MB an hour and for an
+ * idle pane is nothing. Shorter would write more for little; longer would lose a build's
+ * last steps.
+ */
+const CHECKPOINT_MS = 30_000;
 
 /**
  * Everything between the window edge and the well that is there whatever the user has
@@ -935,6 +947,19 @@ export default function App() {
     }, 1200);
     return () => clearTimeout(handle);
   }, [layoutKey, restoreEnabled]);
+
+  // The output itself, saved while it flows (spec 055, US2). A layout save and a close are
+  // the only other writers, and a kernel panic or a power cut delivers neither, so without
+  // this a restart brings back the screen from the last split or `cd`. Only the panes that
+  // wrote something since the last checkpoint are saved; see `checkpointSerialiser`.
+  useEffect(() => {
+    if (!restoreEnabled) return;
+    const handle = setInterval(() => {
+      const serialise = checkpointSerialiser();
+      if (serialise) void useWorkspace.getState().saveSession(serialise);
+    }, CHECKPOINT_MS);
+    return () => clearInterval(handle);
+  }, [restoreEnabled]);
 
   useEffect(() => {
     // The debounce above can still be pending when the window goes away, so the last

@@ -755,6 +755,15 @@ interface ScrollbackView {
 const handlesByPane = new Map<string, Handles>();
 
 /**
+ * Panes that wrote output since the last checkpoint, by the store's pane id (spec 055, US2).
+ *
+ * A set beside the handles rather than a field in the store: it changes on every chunk of
+ * output, which is exactly the state CLAUDE.md keeps out of React. Taken and emptied by
+ * {@link checkpointSerialiser}.
+ */
+const outputSinceCheckpoint = new Set<string>();
+
+/**
  * Each pane's card column, by pane id rather than on the handles: the column mounts with the
  * component and `anchorToBottom` runs from the terminal's own callbacks, which outlive a move
  * between tabs while the component on either side does not.
@@ -2122,6 +2131,22 @@ export function serialisePane(paneId: string, lines = 2000): string | null {
     // stop the session from being saved at all.
     return null;
   }
+}
+
+/**
+ * What a checkpoint saves: `serialisePane` for every pane that wrote output since the last
+ * checkpoint, and nothing for any other, or null when no pane wrote anything.
+ *
+ * Taking it empties the set, so the next one answers for output written after this call.
+ * `saveSession` skips a pane its serialiser answers null for, so an idle pane's saved row is
+ * not rewritten every interval; a pane at a password prompt is skipped by `saveSession` as on
+ * every other save.
+ */
+export function checkpointSerialiser(): ((paneId: string) => string | null) | null {
+  if (outputSinceCheckpoint.size === 0) return null;
+  const wrote = new Set(outputSinceCheckpoint);
+  outputSinceCheckpoint.clear();
+  return (paneId) => (wrote.has(paneId) ? serialisePane(paneId) : null);
 }
 
 /**
@@ -4013,7 +4038,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           sessionId,
           pane?.cwd ?? cwd ?? null,
           (bytes) => {
-            if (!handles.disposed) handles.images.write(bytes);
+            if (handles.disposed) return;
+            handles.images.write(bytes);
+            outputSinceCheckpoint.add(paneId);
           },
           // The boundary, on the same channel as the bytes and therefore after all of
           // them. This is the only line the user gets that says which half of the
@@ -4166,7 +4193,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           thread_id: threadId,
         },
         (bytes) => {
-          if (!handles.disposed) handles.images.write(bytes);
+          if (handles.disposed) return;
+          handles.images.write(bytes);
+          outputSinceCheckpoint.add(paneId);
         },
       )
       .then((response) => {
