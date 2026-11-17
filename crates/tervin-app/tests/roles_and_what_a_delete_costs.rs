@@ -20,7 +20,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use tervin_app::work::{self, RoleDraft, TaskDraft, TaskQuery};
-use tervin_work::{ExecutionMode, Role, RoleGlyph, RoleId, Store as Board};
+use tervin_work::{ExecutionMode, Role, RoleGlyph, RoleId, Store as Board, ToolKind};
 
 /// One board, and as many project directories as a claim needs.
 ///
@@ -66,7 +66,7 @@ impl Fixture {
             instructions: "Read the spec before touching the store.".to_string(),
             handoff_rules: vec!["hand to Reviewer when the tests pass".to_string()],
             subagent_policy: "none".to_string(),
-            tools: tervin_core::ToolKind::ALL.into_iter().collect(),
+            tools: ToolKind::ALL.into_iter().collect(),
             created_at: now,
             updated_at: now,
         };
@@ -74,6 +74,9 @@ impl Fixture {
         role.id
     }
 }
+
+/// The six tool words, as the Roles editor sends a Role nobody has narrowed.
+const ALL_KINDS: [&str; 6] = ["read", "edit", "shell", "web", "mcp", "subagent"];
 
 /// The plainest draft there is: a new Role with every required answer given.
 fn draft(name: &str) -> RoleDraft {
@@ -86,6 +89,7 @@ fn draft(name: &str) -> RoleDraft {
         instructions: String::new(),
         handoff_rules: Vec::new(),
         subagent_policy: String::new(),
+        tools: ALL_KINDS.iter().map(|word| word.to_string()).collect(),
     }
 }
 
@@ -228,6 +232,7 @@ fn an_edit_keeps_the_creation_time_and_every_column_the_form_carried() {
                 "never to Planner".to_string(),
             ],
             subagent_policy: "one, for search".to_string(),
+            tools: ALL_KINDS.iter().map(|word| word.to_string()).collect(),
         },
         later,
     )
@@ -345,6 +350,7 @@ fn a_role_written_before_the_column_keeps_no_tile_through_a_rename_and_is_bound_
             instructions: "Read the spec before touching the store.".to_string(),
             handoff_rules: vec!["hand to Reviewer when the tests pass".to_string()],
             subagent_policy: "none".to_string(),
+            tools: ALL_KINDS.iter().map(|word| word.to_string()).collect(),
         },
         tervin_core::now(),
     )
@@ -614,4 +620,79 @@ fn a_launch_preview_offers_this_projects_roles_and_not_the_machines() {
         HashSet::from(["Tester".to_string(), "Planner".to_string()]),
         "the picker offered another project's Role, or dropped the unbound one"
     );
+}
+
+#[test]
+fn role_save_stores_the_kinds_a_draft_names_and_lists_them() {
+    // Spec 012, IPC B5: the editor's switches cross as words and come back as kinds. Stored
+    // and shown only: nothing checks a call against them yet (plan.md D17).
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let saved = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            tools: vec!["shell".to_string(), "read".to_string()],
+            ..draft("Reviewer")
+        },
+        tervin_core::now(),
+    )
+    .expect("a narrowed Role");
+    let listed = work::list_roles(&f.board, &project).expect("a listing");
+    for role in [&saved.role, &listed[0].role] {
+        assert_eq!(
+            role.tools,
+            [ToolKind::Read, ToolKind::Shell].into_iter().collect(),
+            "the Role's tools are not the ones its draft named"
+        );
+    }
+}
+
+#[test]
+fn role_save_refuses_a_tool_word_outside_the_six_and_names_it() {
+    // A seventh word is a board schema step, so no editor of this build sends one; a draft
+    // that does is refused by name rather than stored for a reader to misread.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let refused = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            tools: vec!["read".to_string(), "browser".to_string()],
+            ..draft("Reviewer")
+        },
+        tervin_core::now(),
+    )
+    .expect_err("a word outside the six");
+    assert_eq!(refused.code, "unknown_tool_kind");
+    assert!(
+        refused.message.contains("\"browser\""),
+        "{}",
+        refused.message
+    );
+    assert!(work::list_roles(&f.board, &project)
+        .expect("a listing")
+        .is_empty());
+}
+
+#[test]
+fn role_save_refuses_a_set_without_read_and_writes_nothing() {
+    // Every Role holds read: two hosts read files without asking Tervin, so a Role without
+    // it would name a hold nothing could give (plan.md A1, item 3; D6).
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let refused = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            tools: vec!["edit".to_string(), "shell".to_string()],
+            ..draft("Reviewer")
+        },
+        tervin_core::now(),
+    )
+    .expect_err("a set without read");
+    assert_eq!(refused.code, "read_required");
+    assert!(work::list_roles(&f.board, &project)
+        .expect("a listing")
+        .is_empty());
 }

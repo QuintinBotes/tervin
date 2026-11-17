@@ -5119,6 +5119,9 @@ export const insightsSeries = (since: string) => invoke<InsightsSeries>("insight
  */
 export type RoleGlyph = "planner" | "coder" | "tester" | "reviewer" | "custom";
 
+/** A kind of action a Role's tools name: `tervin_core::ToolKind`'s six words. */
+export type ToolKind = "read" | "edit" | "shell" | "web" | "mcp" | "subagent";
+
 /**
  * A Role: what a Task is launched as.
  *
@@ -5149,8 +5152,17 @@ export interface Role {
   instructions: string;
   /** Stored and interpreted by nobody until the coordinator phase. */
   handoff_rules: string[];
-  /** What this Role's Thread may spawn beneath it. Text, and read by nobody yet. */
+  /** What this Role's Thread may spawn beneath it. Text, and read by nobody: `tools` decides. */
   subagent_policy: string;
+  /**
+   * The kinds of action this Role's Thread may take, `read` always among them; all six for a
+   * Role written before Tervin kept them.
+   *
+   * **Stored and shown, and not enforced.** The check that would refuse a call outside the
+   * set was deferred at spec 012's review cap (plan.md D17), so every surface that draws
+   * these says they are not enforced yet, and none implies a gate.
+   */
+  tools: ToolKind[];
   created_at: string;
   updated_at: string;
 }
@@ -5200,6 +5212,8 @@ export interface RoleDraft {
   instructions: string;
   handoffRules: string[];
   subagentPolicy: string;
+  /** The Role's tool kinds, `read` among them. Stored and not enforced yet (`Role.tools`). */
+  tools: ToolKind[];
 }
 
 /**
@@ -5217,8 +5231,8 @@ export const roleList = () => invoke<RoleView[]>("role_list");
  * One command rather than a create and an update, which is `specSave`'s precedent: the
  * host's write is a single upsert over every column, and a second command would be free to
  * omit one. Refusals worth drawing: `role_name_taken`, `glyph_required`, `bad_colour`,
- * `empty_role_name`, `role_name_too_long`, and `no_such_role` for an id this project's
- * board does not hold.
+ * `empty_role_name`, `role_name_too_long`, `unknown_tool_kind`, `read_required`, and
+ * `no_such_role` for an id this project's board does not hold.
  */
 export const roleSave = (draft: RoleDraft) => invoke<RoleView>("role_save", { draft });
 

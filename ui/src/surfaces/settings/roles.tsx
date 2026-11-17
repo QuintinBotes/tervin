@@ -23,6 +23,10 @@
  * delete *would* cost; the line afterwards states what it *did*, and says so when the two
  * differ because another window wrote to the board in between.
  *
+ * **A Role's tools are switches that change nothing yet**, and the sentence under them says
+ * so: spec 012 deferred the check that would hold a Thread to them (plan.md D17), and a
+ * switch that read as a gate would present a stored word as an enforced one.
+ *
  * **Instructions round-trip and change nothing yet**, and the sentence under the box says
  * so. An editable field that silently does nothing is fake parity, which this product
  * rejects by name; saving the text and admitting what reads it is the honest form.
@@ -40,9 +44,13 @@ import { t } from "../../lib/strings";
 import { CircleAlert } from "lucide-react";
 import { Empty } from "@/design/tervin/Empty";
 import { RoleTile } from "@/design/tervin/roles";
-import { ChoiceRow, Group, NAME_COLUMN, SettingsButton, TextField } from "./controls";
+import { ChoiceRow, Group, NAME_COLUMN, SettingsButton, SwitchRow, TextField } from "./controls";
 import {
   EMPTY_ROLE_FORM,
+  ROLE_READ_HELD,
+  ROLE_SUBAGENT_NOTE,
+  ROLE_TOOL_KINDS,
+  ROLE_TOOLS_NOTE,
   roleDeleteQuestion,
   roleDeletedLine,
   roleFormOf,
@@ -431,6 +439,39 @@ export function RolesSection() {
               />
             </div>
 
+            <div className="flex flex-col gap-1" data-testid="role-tools">
+              <span className="text-xs font-medium text-muted-foreground">Tools</span>
+              {ROLE_TOOL_KINDS.map((kind) =>
+                kind === "read" ? (
+                  <SwitchRow
+                    key={kind}
+                    testId={`role-tool-${kind}`}
+                    label={kind}
+                    on
+                    onChange={() => {}}
+                    disabled
+                    disabledReason={ROLE_READ_HELD}
+                  />
+                ) : (
+                  <SwitchRow
+                    key={kind}
+                    testId={`role-tool-${kind}`}
+                    label={kind}
+                    on={form.tools.includes(kind)}
+                    onChange={(on) =>
+                      setForm({
+                        ...form,
+                        tools: ROLE_TOOL_KINDS.filter((k) => (k === kind ? on : form.tools.includes(k))),
+                      })
+                    }
+                  />
+                ),
+              )}
+              <span className="text-xs text-muted-foreground" data-testid="role-tools-note">
+                {ROLE_TOOLS_NOTE}
+              </span>
+            </div>
+
             <label className="flex flex-col gap-1">
               <span className="text-xs font-medium text-muted-foreground">Instructions</span>
               <textarea
@@ -477,9 +518,8 @@ export function RolesSection() {
                 placeholder="none"
                 onChange={(subagentPolicy) => setForm({ ...form, subagentPolicy })}
               />
-              <span className="text-xs text-muted-foreground">
-                What this Role's Thread may start beneath it, in your own words. Kept with
-                the handoff rules, and read by the same phase.
+              <span className="text-xs text-muted-foreground" data-testid="role-subagent-note">
+                {ROLE_SUBAGENT_NOTE}
               </span>
             </div>
 

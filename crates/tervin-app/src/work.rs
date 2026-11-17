@@ -282,7 +282,7 @@ use crate::commands::{blocking, CommandError, Result};
 use crate::state::AppState;
 use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
@@ -748,6 +748,11 @@ pub struct RoleDraft {
     /// What this Role's Thread may spawn beneath it. Text, for the model's reason.
     #[serde(default)]
     pub subagent_policy: String,
+    /// The kinds of action this Role's Thread may take, as the six words (spec 012, IPC B5).
+    /// Words rather than `ToolKind`, so a word outside the six is refused by name rather
+    /// than as a payload that did not parse. Stored and shown, and not enforced: the check
+    /// that would hold them was deferred (spec 012, plan.md D17).
+    pub tools: Vec<String>,
 }
 
 /// One Task a plan proposed.
@@ -3133,6 +3138,34 @@ fn checked_colour(colour: &str) -> Result<String> {
     Ok(trimmed.to_string())
 }
 
+/// A draft's tool words as kinds: a word outside the six is refused by name, and so is a
+/// set without `read` (spec 012, plan.md A1, items 2 and 3). Nothing enforces the set yet
+/// (plan.md D17); this decides only what is stored.
+fn checked_tools(words: &[String]) -> Result<BTreeSet<ToolKind>> {
+    let tools = words
+        .iter()
+        .map(|word| {
+            serde_json::from_value(serde_json::Value::String(word.clone())).map_err(|_| {
+                CommandError::new(
+                    "unknown_tool_kind",
+                    format!(
+                        "{word:?} is not a tool kind this build knows. A Role's tools are \
+                         read, edit, shell, web, mcp and subagent."
+                    ),
+                )
+            })
+        })
+        .collect::<Result<BTreeSet<ToolKind>>>()?;
+    if !tools.contains(&ToolKind::Read) {
+        return Err(CommandError::new(
+            "read_required",
+            "Every Role holds read. ACP agents and Codex read files without asking Tervin, \
+             so a Role without read is not one Tervin could hold.",
+        ));
+    }
+    Ok(tools)
+}
+
 /// The glyph a save may write, or the refusal.
 ///
 /// **A new Role must name one of the five, and a Role that has one never loses it.** The
@@ -3252,6 +3285,7 @@ pub fn save_role(
         }
     };
     let glyph = checked_glyph(draft.glyph, existing.as_ref())?;
+    let tools = checked_tools(&draft.tools)?;
 
     let role = Role {
         id: existing
@@ -3272,10 +3306,7 @@ pub fn save_role(
         instructions: draft.instructions.clone(),
         handoff_rules: draft.handoff_rules.clone(),
         subagent_policy: draft.subagent_policy.clone(),
-        tools: existing.as_ref().map_or_else(
-            || ToolKind::ALL.into_iter().collect(),
-            |role| role.tools.clone(),
-        ),
+        tools,
         created_at: existing.as_ref().map_or(now, |role| role.created_at),
         updated_at: now,
     };
