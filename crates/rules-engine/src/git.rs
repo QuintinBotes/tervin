@@ -28,6 +28,10 @@ pub(crate) const STATE_REASON: &str =
 /// spells, because a single-quoted `'${x:=1}'` spells one and the shell expands nothing.
 pub(crate) const EXPANSION_REASON: &str =
     "This line spells an assignment inside an expansion or arithmetic, and Tervin did not read whether the shell makes it.";
+/// FR-035's reason for a bracket that closes a kind the innermost open one is not, inside an
+/// expansion or arithmetic (code review round 3 finding 4): which the shell ends is not modelled.
+pub(crate) const BOUNDS_REASON: &str =
+    "Tervin did not read where an expansion or arithmetic on this line ends.";
 /// FR-037's reason, on every line.
 pub(crate) const ROUTE_REASON: &str =
     "This line names a way into a terminal session, and Tervin did not read whether it uses it.";
@@ -1015,34 +1019,37 @@ pub(crate) fn set_keeps_only_control_flow(args: &[String]) -> bool {
 /// reads no command's words: the text as typed and with every `'`, `"` and `\` removed, as
 /// FR-037 does (reading (j)). `$((…))`, `((…))` and `$[…]` are arithmetic, and so is much of
 /// a `${…}` and zsh's `$name[…]` (a subscript, an offset, a flag's argument), so the
-/// arithmetic operators are read anywhere in those rather than which part is which.
-pub(crate) fn spells_an_assigning_expansion(text: &str) -> bool {
+/// arithmetic operators are read anywhere in those rather than which part is which. The
+/// reason is `EXPANSION_REASON`, or `BOUNDS_REASON` where a body's end was not read.
+pub(crate) fn expansion_reason(text: &str) -> Option<&'static str> {
     let unquoted: String = text
         .chars()
         .filter(|c| !matches!(c, '\'' | '"' | '\\'))
         .collect();
     [text, unquoted.as_str()]
         .iter()
-        .any(|form| assigns_inside_an_opener(form.as_bytes()))
+        .find_map(|form| reason_inside_an_opener(form.as_bytes()))
 }
 
 /// One pass over `form`, each byte read once (a line of 10^6 `(` is
 /// `opening_subshells_is_linear_in_the_line`). `((`, `${`, `$[`, `$name[` and a special
 /// parameter's subscript (`$?[`, `$#[`, `$*[`, `$@[`, `$-[`, `$$[`, `$![` and `$0[` to `$9[`,
-/// code review round 3 finding 3) each open a body that ends where its own bracket balances,
-/// or at the end of the text, and an assignment
+/// code review round 3 finding 3) each open a body that ends at the closer of its own
+/// bracket, or at the end of the text, and an assignment
 /// operator inside any open body asks: `=` but in `==`, `!=`, `<=` and `>=`, the compound
 /// ones (`+=` to `|=`, `<<=`, `>>=`, zsh's `**=`), `++` or `--`; and inside a `${…}`, `==`
-/// too, since `${x==v}` assigns `=v` and `${(P)x==v}` assigns through the flags.
-fn assigns_inside_an_opener(form: &[u8]) -> bool {
-    const PAREN: usize = 0;
-    const BRACE: usize = 1;
-    const BRACKET: usize = 2;
-    // Each kind's depth so far, and the depth each open body of that kind began at. A body
-    // opens only while every earlier one of its kind is open at a lower depth, so each kind's
-    // open bodies are a stack, closed from the top.
-    let mut depth = [0usize; 3];
-    let mut open: [Vec<usize>; 3] = Default::default();
+/// too, since `${x==v}` assigns `=v` and `${(P)x==v}` assigns through the flags. Inside a
+/// body every bracket of every kind is kept on one stack, so a `]` inside a nested `${…}`
+/// closes nothing around it (code review round 3 finding 4: `$[ ${x:+]} + (commands[git]=1) ]`),
+/// and a closer that meets another kind on top asks with `BOUNDS_REASON`: where the shell ends
+/// it depends on quotes and nesting this scan does not model.
+fn reason_inside_an_opener(form: &[u8]) -> Option<&'static str> {
+    // Every bracket opened since the outermost open body, innermost last: the byte that opened
+    // it, or `$` for the `{` of a `${…}`. Outside every body nothing is kept, so a closer there
+    // closes nothing.
+    let mut open: Vec<u8> = Vec::new();
+    // How many of them open a `${…}`, inside which `==` assigns.
+    let mut braces = 0usize;
     let mut name_start = 0;
     // Just after the last `$`: a `[` there is `$[`, and one after a name or a special
     // parameter that begins there is a subscript.
@@ -1050,12 +1057,6 @@ fn assigns_inside_an_opener(form: &[u8]) -> bool {
     let at = |i: Option<usize>| i.and_then(|i| form.get(i)).copied();
     for (i, &c) in form.iter().enumerate() {
         let before = at(i.checked_sub(1));
-        let kind = match c {
-            b'(' | b')' => PAREN,
-            b'{' | b'}' => BRACE,
-            b'[' | b']' => BRACKET,
-            _ => usize::MAX,
-        };
         let opens = match c {
             b'(' => at(Some(i + 1)) == Some(b'('),
             b'{' => before == Some(b'$'),
@@ -1073,25 +1074,28 @@ fn assigns_inside_an_opener(form: &[u8]) -> bool {
         if c == b'$' {
             sigil = i + 1;
         }
-        if opens {
-            open[kind].push(depth[kind]);
-        }
         match c {
-            b'(' | b'{' | b'[' => depth[kind] += 1,
+            b'(' | b'{' | b'[' if opens || !open.is_empty() => {
+                let dollar_brace = opens && c == b'{';
+                braces += usize::from(dollar_brace);
+                open.push(if dollar_brace { b'$' } else { c });
+            }
             b')' | b'}' | b']' => {
-                depth[kind] = depth[kind].saturating_sub(1);
-                while open[kind].last().is_some_and(|&began| began >= depth[kind]) {
-                    open[kind].pop();
+                if let Some(top) = open.pop() {
+                    if !matches!((top, c), (b'(', b')') | (b'[', b']') | (b'{' | b'$', b'}')) {
+                        return Some(BOUNDS_REASON);
+                    }
+                    braces -= usize::from(top == b'$');
                 }
             }
             _ => {}
         }
-        if open.iter().all(Vec::is_empty) {
+        if open.is_empty() {
             continue;
         }
         let assigns = match c {
             b'=' => match before {
-                _ if at(Some(i + 1)) == Some(b'=') => !open[BRACE].is_empty(),
+                _ if at(Some(i + 1)) == Some(b'=') => braces > 0,
                 Some(b'=' | b'!') => false,
                 Some(b'<' | b'>') => at(i.checked_sub(2)) == before,
                 _ => true,
@@ -1100,10 +1104,10 @@ fn assigns_inside_an_opener(form: &[u8]) -> bool {
             _ => false,
         };
         if assigns {
-            return true;
+            return Some(EXPANSION_REASON);
         }
     }
-    false
+    None
 }
 
 // ------------------------------------------------------------------ FR-037 (D39, D40)

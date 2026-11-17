@@ -802,8 +802,8 @@ pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -
         }
     }
     // FR-035, on every line: the shell's expansion assigns, whatever command holds the word.
-    if git::spells_an_assigning_expansion(line.typed) {
-        unread(&mut out, git::EXPANSION_REASON.to_string());
+    if let Some(reason) = git::expansion_reason(line.typed) {
+        unread(&mut out, reason.to_string());
     }
     if git::names_a_route(line.typed, &out.segments) {
         unread(&mut out, git::ROUTE_REASON.to_string());
@@ -4360,7 +4360,13 @@ mod tests {
         );
         // A regex that never ends is not skipped as one.
         assert!(on_a_small_stack(format!("awk '/{}'", "a".repeat(n))) >= RiskLevel::High);
-        assert!(on_a_small_stack(format!("awk 'BEGIN{{x={}1}}'", "(".repeat(n))) < RiskLevel::High);
+        // The awk reader finds nothing in a run of `(`. FR-035's scan reads `((` as arithmetic
+        // and asks at the `}` that meets an open `(` (code review round 3 finding 4), and that
+        // is the only reason.
+        assert_eq!(
+            within_the_expansion_scan_limit(format!("awk 'BEGIN{{x={}1}}'", "(".repeat(n))).1,
+            vec![crate::git::BOUNDS_REASON.to_string()]
+        );
     }
 
     /// Five minutes, because the expansion scan's quadratic version took about 10^12 steps on
@@ -5181,7 +5187,6 @@ mod tests {
             "echo ${(P)x::=v}",
             "echo ${^=x::=v}",
             "echo ${(P)${:-y}::=v}",
-            "echo ${(s:):)x::=v}",
             "echo $[n=1]",
             "(( n = 1 ))",
             "echo $(( n += 1 ))",
@@ -5253,6 +5258,42 @@ mod tests {
             asks_with_and_covers_nothing(line, crate::git::EXPANSION_REASON);
         }
         for line in ["echo $?[1]", "echo $? [x=1]", "echo $#"] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_bracket_inside_a_nested_expansion_does_not_end_the_body_around_it() {
+        // Code review round 3 finding 4: zsh 5.9 finishes `${x:+]}` before the `$[…]` around
+        // it, so the assignment after it is arithmetic and set the command hash, and the line
+        // was Low: the `]` inside the nested expansion closed the scan's `$[` body. The
+        // coordinating session's rule: one stack of open brackets across every kind, a `]`
+        // closing only a `[` and a `}` only a `{`, and a closer that meets another kind on top
+        // asks, because the shell's own matching is not modelled there.
+        for line in [
+            "unset x; echo $[ ${x:+]} + (commands[git]=1) ]",
+            "echo $[ ${x:+]} + (commands[git]=1) ]",
+            "echo $(( ${x:-)} + (i=1) ))",
+            // A `)` among a flag's delimiters, which asked for its assignment before and now
+            // asks at the `)`, where the scan no longer knows the body's end.
+            "echo ${(s:):)x::=v}",
+            // The stated cost: such a closer asks with no assignment anywhere.
+            "echo ${x:-]}",
+            "echo ${x%)}",
+            "echo $a[${x:-]}]",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::BOUNDS_REASON);
+        }
+        // Brackets that nest keep their level, and so does a closer no open body is waiting on.
+        for line in [
+            "echo $[ ${x:-1} + 2 ]",
+            "echo ${x:-$(date)}",
+            "echo $[ ${#a[@]} + 1 ]",
+            "echo ${x:-{a,b}}",
+            "echo ${a[${i}]}",
+            "echo ${x%[0-9]}",
+            "echo ] ) }",
+        ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
     }
