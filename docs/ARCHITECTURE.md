@@ -208,6 +208,17 @@ breaks a seal. A verdict writes a `verdicts` row with its human actor and note. 
 overrules decision 28's Ledger sentence: a decision about work is not a command outcome,
 so this flow adds nothing to the sealed chain.
 
+`coordinator.rs` is spec 012's coordinator, and it is pure: the pattern a launch runs under
+(single, plan first, fan-out, maker-checker, handoff), the reading of a Role's handoff rule
+lines, and a Thread's tool set as the Role's minus what a Rules denial covers. Every input
+is a fact the caller already read and handed in, because the launch preview asks on every
+change to the form and two previews of one launch must say one sentence, which only a
+function of its arguments can promise. Nothing in it launches, proposes or enforces: the
+sentence is drawn and chooses nothing, and whether a host held a tool set is the adapter's
+to say. `ToolKind` is in `tervin-core` rather than beside it, because each adapter in
+`agent-runtime` keeps the table of its own tool names per kind, and `agent-runtime` cannot
+see this crate.
+
 `TaskStatus` is SCF's eight verbatim, which is what spec section 8.4 asks for, and
 `TASK_STATUS_TRANSITIONS` is **not** SCF's table verbatim, which is what the same sentence
 asks for and cannot have. Verbatim refuses three moves the specification's own flows require.

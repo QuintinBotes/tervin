@@ -44,7 +44,9 @@ pub use platform::{Platform, PlatformCapabilities, Support as PlatformSupport};
 pub use risk::{Answering, RiskAssessment, RiskCategory, RiskLevel};
 pub use task::{Task, TaskKind, TaskProgress, TaskState};
 pub use thread::{AgentIdentity, ThreadState};
-pub use work::{ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, Verdict};
+pub use work::{
+    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ToolKind, Verdict,
+};
 
 /// Wall-clock instant used across every module, so timeline ordering is
 /// comparable between terminal, git, and agent sources.
