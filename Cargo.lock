@@ -4902,6 +4902,7 @@ dependencies = [
  "objc2-user-notifications",
  "parking_lot",
  "rules-engine",
+ "rusqlite",
  "serde",
  "serde_json",
  "serde_norway",

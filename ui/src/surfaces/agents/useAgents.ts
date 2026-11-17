@@ -144,7 +144,7 @@ function whoAsked(actor: string, profiles: { name: string; runtime_id: string }[
  *
  * The id where no event has: a Thread read back from disk has none until it is opened.
  */
-function runtimeName(view: ThreadView): string {
+export function runtimeName(view: ThreadView): string {
   for (let i = view.events.length - 1; i >= 0; i--) {
     const name = view.events[i]!.agent?.display_name;
     if (name) return name;

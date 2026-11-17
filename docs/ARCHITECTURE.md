@@ -2337,17 +2337,21 @@ History, Graph, Usage, Diagnostics and Settings; `SURFACES` in `App.tsx` is
 exported and the sidebar, the More menu, the palette and the surface dispatch read it rather than a
 literal of their own, which is how History came to be the one surface a search could not find.
 Four carry a `primary` flag, which is where in the sidebar a surface is drawn rather than a second
-list: Terminal, Board, Agents and Review are rows of their own, History, Graph, Diagnostics and
+list: Terminal, Board, Agents and Review are rows of their own, History, Graph, Usage, Diagnostics and
 Settings are in the More menu at the sidebar's foot, and the sidebar is the only navigation in the frame.
 The top bar was removed by spec 048 phase 2, and its tab row before it on 2026-11-14. That phase
 also took the list from twelve to eight. Specs is a view of Board, chosen by `boardView` in
 `store.ts`; Runs and the Ledger are views of History, chosen by `historyView`; each mounts the
 component it was as a surface and reads the commands it read. Overview is removed, Debug is
 renamed Diagnostics, and Insights is renamed Usage. Spec 010 added Graph, the agent graph at full
-width, whose preview is the Terminal's right-hand column. Usage is the one of the nine not written in
-this tree, and it carries `hidden: true`: the owner's decision is that an unbuilt surface is not
-offered, so no sidebar row, no palette row and no keymap action reaches it. Its sentence stays in
-`UnbuiltSurface`, which is what the switch would draw for it. Eight are built and reachable.
+width, whose preview is the Terminal's right-hand column. All nine are built and reachable. Usage was
+the last: it carried `hidden: true` while it was not built, the owner's decision that an unbuilt
+surface is not offered, and spec 011 built it from what is already recorded (the usage reports
+this window's Threads hold and `ledger_recent`'s gate column), so the flag and `UnbuiltSurface`
+went with it. One command was added for it after review: `work::insights_series`, which counts
+the open project's verdicts and how long its board gates waited over a window the surface
+names, every row it selects in exactly one count and no stored text in the answer
+(`specs/011-overview-insights/review-gate.md`).
 
 **The frame is one sidebar, and what it says first is what is waiting.** `shell/Shell.tsx`
 draws `shell/Sidebar.tsx`, on the vendored shadcn Sidebar, and the surface beside it. It is 256px
@@ -2363,7 +2367,7 @@ nothing, because an answer is given where the request can be read. The problem r
 `shell/ProblemRow.tsx`, is drawn only while `problems(state)` in `store.ts` is non-empty: a
 daemon the window can no longer reach, log errors nobody has seen, a remote session that ended.
 A lost daemon is said there as a lost connection and never as an exit. `shell/MoreMenu.tsx`
-holds the four surfaces that are not places, then Keyboard shortcuts, Documentation, Release
+holds the five surfaces that are not places, then Keyboard shortcuts, Documentation, Release
 notes, Report an issue, the version and the git identity, read through `useAbout` in
 `shell/Identity.tsx`. The second live region, the sentence for a command that finished in a pane
 nobody is looking at, is `shell/Announcements.tsx`. The glyphs are `shell/nav-icons.ts`, a
@@ -2388,9 +2392,8 @@ between Tailwind's `base` and `components`. `docs/COMPONENTS.md` lists the parts
 `React.lazy` per surface module under one `Suspense` boundary whose `fallback` is `null`: a
 spinner claims a duration nobody has measured, and a blank surface for a frame is an absence
 stated as one. Two of the nine are deliberately still in the first chunk, the Terminal and
-the Board, and `app.codesplit.test.ts` holds both there with the reason written beside each,
-along with `UnbuiltSurface`, which is not a surface but is what the one unwritten one is
-drawn with and so would be a fetch to say a place does not exist yet. Board was the surface
+the Board, and `app.codesplit.test.ts` holds both there with the reason written beside each.
+`UnbuiltSurface` was held there too until spec 011 built the last surface it drew. Board was the surface
 `store.ts` opened every launch on, which is how it came to be static; a launch opens on the
 Terminal since 2026-11-14 and Board has stayed in the first chunk because the launch has not
 been measured with it split out. It is still *inside* the boundary and still conditional, because what

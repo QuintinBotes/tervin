@@ -290,8 +290,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // Surfaces. Every one the sidebar offers has an action, and four have a default chord.
   //
   // ⌘1 to ⌘4 are the four places a working session moves between, in the sidebar's own
-  // order, which is the brief's. History, Graph, Diagnostics and Settings are under More and are
-  // gone to deliberately, so each has an action somebody can bind and an empty default:
+  // order, which is the brief's. History, Graph, Usage, Diagnostics and Settings are under More
+  // and are gone to deliberately, so each has an action somebody can bind and an empty default:
   // `keys: ""` is "no default chord", and `mergeBindings` leaves such a row out of the
   // keymap until an override gives it one. ⌘5 to ⌘0, ⇧⌘8 and ⇧⌘9 were surface chords
   // until spec 048 and are bound to nothing now, so they reach the program in the pane.
@@ -300,8 +300,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // `App.tsx` imports this module and the reverse would be a cycle. So
   // `every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does` in
   // `app.keybindings.dom.test.tsx` holds the two together from a file that can see both.
-  // Usage is in the list and not here: it is hidden until it is built, and an action for
-  // it would be a row in Settings' editor naming a place nobody can open.
+  // Usage had no action while it was hidden and unbuilt; spec 011 built it.
   //
   // **A user who had already rebound one keeps their chord.** Overrides are stored against
   // the action id, so a default sliding underneath one is exactly the case `mergeBindings`
@@ -313,6 +312,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "surface.review", label: "Review surface", keys: "mod+4", when: "global" },
   { id: "surface.history", label: "History surface", keys: "", when: "global" },
   { id: "surface.graph", label: "Graph surface", keys: "", when: "global" },
+  { id: "surface.usage", label: "Usage surface", keys: "", when: "global" },
   { id: "surface.diagnostics", label: "Diagnostics surface", keys: "", when: "global" },
   { id: "surface.settings", label: "Settings surface", keys: "", when: "global" },
   { id: "connections.open", label: "Connections", keys: "mod+shift+o", when: "global" },
@@ -548,6 +548,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "surface.review": { where: "window" },
   "surface.history": { where: "window" },
   "surface.graph": { where: "window" },
+  "surface.usage": { where: "window" },
   "surface.diagnostics": { where: "window" },
   "surface.settings": { where: "window" },
   "connections.open": { where: "window" },

@@ -285,11 +285,11 @@ function pendingRequest(): api.ApprovalRequest {
 /**
  * The actions with an action and no default chord.
  *
- * `keys: ""` in `DEFAULT_BINDINGS`: the four places under More since spec 048 (spec 010
- * added Graph), where the digits stop at the four primary places, and New pane and Swap
- * pane with next since spec 051, whose chords went to New tab and Next tab. Each is bound
- * by whoever wants it bound. Written out so that a seventh action losing its chord is a
- * failure here rather than one fewer press.
+ * `keys: ""` in `DEFAULT_BINDINGS`: the five places under More since spec 048 (spec 010
+ * added Graph and spec 011 built Usage), where the digits stop at the four primary places,
+ * and New pane and Swap pane with next since spec 051, whose chords went to New tab and
+ * Next tab. Each is bound by whoever wants it bound. Written out so that an eighth action
+ * losing its chord is a failure here rather than one fewer press.
  */
 const NO_DEFAULT_CHORD = [
   "pane.new",
@@ -298,6 +298,7 @@ const NO_DEFAULT_CHORD = [
   "surface.graph",
   "surface.history",
   "surface.settings",
+  "surface.usage",
 ];
 
 /**
@@ -329,7 +330,7 @@ describe("which bindings actually do something", () => {
       if (!status) throw new Error(`${binding.id} has no ACTION_STATUS entry`);
       // A row with no default chord has nothing to press. It is counted, not skipped, and
       // `a_place_with_no_default_chord_answers_the_chord_a_user_gives_it` presses each of
-      // them under an override, so "marked window" is still held for all six.
+      // them under an override, so "marked window" is still held for all seven.
       if (binding.keys === "") {
         noChord.push(binding.id);
         continue;
@@ -367,15 +368,16 @@ describe("which bindings actually do something", () => {
 
   it("a_place_with_no_default_chord_answers_the_chord_a_user_gives_it", async () => {
     // The half of the loop above that an empty chord cannot be pressed for. Each of the
-    // four is marked as dispatched by the window handler, so each has to consume a chord
+    // five is marked as dispatched by the window handler, so each has to consume a chord
     // and land on its own surface once somebody binds one, or Settings is offering a row
-    // that records a key and does nothing with it. Graph is given 0 because spec 051's two
-    // pane actions below hold 8 and 9.
+    // that records a key and does nothing with it. Spec 051's two pane actions below hold 8
+    // and 9, so Graph is given 0 and Usage a letter no default holds.
     const given: [string, string, Surface][] = [
       ["surface.history", "5", "history"],
       ["surface.graph", "0", "graph"],
       ["surface.diagnostics", "6", "diagnostics"],
       ["surface.settings", "7", "settings"],
+      ["surface.usage", "y", "usage"],
     ];
     // And the two pane actions, each answered by its own change to the tab.
     const panes: [string, string][] = [
@@ -520,31 +522,23 @@ describe("which bindings actually do something", () => {
   });
 
   // Was `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does`. An
-  // action rather than a chord, because four of them have no default chord, and every
-  // surface but the hidden one, because no route may reach that.
+  // action rather than a chord, because five of them have no default chord. Every surface,
+  // since spec 011 built Usage, the one that was hidden while it was not built.
   it("every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does", () => {
     // The two files this claim spans cannot see each other: `App.tsx` imports
     // `lib/keymap.ts`, so the keymap writes the surface ids a second time and something
     // outside both has to hold them together. This is that something, and it is the
     // guard CLAUDE.md's one-list rule needs where a literal was unavoidable.
-    const ids = SURFACES.filter((surface) => !surface.hidden)
-      .map((surface) => `surface.${surface.id}`)
-      .sort();
-    const hidden = SURFACES.filter((surface) => surface.hidden).map((s) => `surface.${s.id}`);
-    // Usage, which is not built and is hidden until it is. Named so that the two
-    // assertions below are known to have had a hidden surface to leave out.
-    expect(hidden).toEqual(["surface.usage"]);
-    for (const id of hidden) expect(ids).not.toContain(id);
+    const ids = SURFACES.map((surface) => `surface.${surface.id}`).sort();
+    expect(ids, "Usage is in the list and has an action").toContain("surface.usage");
 
     expect(
       DEFAULT_BINDINGS.filter((b) => b.id.startsWith("surface.")).map((b) => b.id).sort(),
-      "a surface in the one list with no action, an action for the hidden surface, or an " +
-        "action naming a surface that is gone",
+      "a surface in the one list with no action, or an action naming a surface that is gone",
     ).toEqual(ids);
     expect(
       Object.keys(ACTION_STATUS).filter((id) => id.startsWith("surface.")).sort(),
-      "a surface in the one list with no ACTION_STATUS row, a row for the hidden surface, " +
-        "or a row for a surface that is gone",
+      "a surface in the one list with no ACTION_STATUS row, or a row for a surface that is gone",
     ).toEqual(ids);
   });
 
@@ -558,16 +552,12 @@ describe("which bindings actually do something", () => {
     // cannot be imported into a WebDriver spec without pulling the whole application into
     // a Node process, and it takes the chord off the same row. That derivation is sound
     // exactly while this passes.
-    //
-    // Every surface but the hidden one, which has no binding to label.
     expect(
       DEFAULT_BINDINGS.filter((b) => b.id.startsWith("surface."))
         .map((b) => `${b.id} is "${b.label}"`)
         .sort(),
     ).toEqual(
-      SURFACES.filter((surface) => !surface.hidden)
-        .map((surface) => `surface.${surface.id} is "${surface.label} surface"`)
-        .sort(),
+      SURFACES.map((surface) => `surface.${surface.id} is "${surface.label} surface"`).sort(),
     );
   });
 

@@ -79,6 +79,7 @@ describe("where the Graph surface is", () => {
     expect(within(menu).getAllByTestId("more-place").map((item) => item.textContent)).toEqual([
       "History",
       "Graph",
+      "Usage",
       "Diagnostics",
       "Settings⌘,",
     ]);
@@ -102,6 +103,7 @@ describe("where the Graph surface is", () => {
       "Review",
       "History: commands, runs, and decisions",
       "Graph",
+      "Usage",
       "Diagnostics",
       "Settings",
     ]);

@@ -1342,7 +1342,8 @@ const APP = readFileSync(join(SRC, "App.tsx"), "utf8");
  * A copy here would be the second list `SURFACES`' own docblock is about: it exists
  * because the palette had one, and History was the surface no search could find. Twelve
  * until spec 048, which kept eight: four `primary` rows in the sidebar, three under More
- * and one hidden until it is built. Spec 010 put Graph under More, which made nine.
+ * and one hidden until it is built. Spec 010 put Graph under More, which made nine, and spec
+ * 011 built Usage, which took the flag away.
  */
 function surfaces(): { label: string; primary: boolean; hidden: boolean }[] {
   const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);

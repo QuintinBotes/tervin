@@ -2452,6 +2452,76 @@ export const STRINGS = {
   "graph.inspector.handoffs": "Handoffs",
   "graph.inspector.handoffs.none": "none recorded",
   "graph.inspector.handoffs.packet": "began from a packet Tervin built",
+  // Usage (spec 011): what was recorded or reported, and never a rate, a share of nothing
+  // or a projection. Each figure is one report as the runtime sent it: some runtimes
+  // report one turn, others a running total, and a stored report does not say which.
+  "usage.note": "Recorded and reported figures only. Nothing here is estimated.",
+  "usage.agents": "Agents in this window",
+  "usage.agents.about":
+    "Every usage report each Thread in this window holds is counted. Tokens and cost are each taken from the newest report that carried them, at that report's own time, as the runtime sent it. Some runtimes report one turn and others a running total, and a report does not say which, so nothing is added up or worked out from two reports. A Thread from an earlier launch is counted once its timeline is opened.",
+  "usage.column.agent": "Agent",
+  "usage.column.reports": "Reports",
+  "usage.column.tokens": "Tokens",
+  "usage.column.cost": "Cost",
+  "usage.cell.noTokens": "no tokens reported",
+  "usage.cell.noCost": "no cost reported",
+  "usage.reports": "{n, plural, one {# report} other {# reports}}",
+  "usage.reports.newest": "the newest {at}",
+  "usage.reports.lastLoaded": "the last loaded {at}",
+  "usage.partial":
+    "These figures come from the first {n} events loaded; later events were not read, so a newer report may exist.",
+  "usage.at": "at {time}",
+  "usage.at.untimed": "at a time that did not parse",
+  "usage.cost.none": "No agent in this window has reported a cost. Most runtimes report tokens and no price.",
+  "usage.cost.some":
+    "{usd} reported by {priced} of {agents, plural, one {# agent} other {# agents}} in this window. The rest reported tokens and no price.",
+  "usage.cost.all": "{usd} reported by {agents, plural, one {the one agent} other {all # agents}} in this window.",
+  "usage.gates": "Gate results",
+  "usage.gates.all":
+    "{n, plural, one {The one run} other {All # runs}} in this machine's ledger, by what stood between each and running.",
+  "usage.gates.newest":
+    "The newest {n} runs in this machine's ledger, by what stood between each and running. Any older runs are in History.",
+  "usage.gates.count": "{count} of {n}",
+  "usage.gates.unknown":
+    "A gate word this build does not know is read as Observed (issue #195), so that count can hold runs nobody observed.",
+  "usage.gates.reading": "Reading the ledger…",
+  "usage.board": "On this project's board",
+  "usage.board.about":
+    "The last 30 local days, today included so far. A row that records no project is counted apart, whenever it was written, because it cannot be placed in one.",
+  "usage.board.reading": "Reading the board…",
+  "usage.board.unread": "The board could not be read: {problem}",
+  "usage.verdicts": "Verdict outcomes",
+  "usage.verdicts.total":
+    "{n, plural, one {# verdict} other {# verdicts}} recorded in the window. These are decisions still stored: a Task sent back and then approved is one of each, and a deleted Task's verdicts go with it.",
+  "usage.verdicts.none": "No verdict recorded in the window.",
+  "usage.verdicts.approve": "Approve",
+  "usage.verdicts.sendBack": "Send back",
+  "usage.verdicts.reject": "Reject",
+  "usage.verdicts.unreadable":
+    "{n, plural, one {# verdict on this board could not be read and is} other {# verdicts on this board could not be read and are}} in no outcome.",
+  "usage.verdicts.unscoped":
+    "{n, plural, one {# verdict on a Task that records no project is not counted, whenever it was given: it cannot} other {# verdicts on Tasks that record no project are not counted, whenever they were given: they cannot}} be placed in a project.",
+  "usage.waits": "How long gates waited",
+  "usage.waits.about":
+    "The board's review gates, each in the window by when it was requested. An agent's request for permission is not one of them.",
+  "usage.waits.median": "Median wait {wait}, over {answered} answered of {requests, plural, one {# gate request} other {# gate requests}} made in the window.",
+  "usage.waits.noMedian":
+    "{requests, plural, one {# gate request} other {# gate requests}} made in the window, none with an answered wait, so there is no median.",
+  "usage.waits.none": "No gate was requested in the window.",
+  "usage.waits.open": "{n, plural, one {# is} other {# are}} still open.",
+  "usage.waits.negative":
+    "{n, plural, one {# was answered before being requested and is} other {# were answered before being requested and are}} in no median.",
+  "usage.waits.unreadable": "{n, plural, one {# gate on this board} other {# gates on this board}} could not be read.",
+  "usage.waits.unscoped":
+    "{n, plural, one {# gate records no project and is not counted, whenever it was requested: it cannot} other {# gates record no project and are not counted, whenever they were requested: they cannot}} be placed in a project.",
+  "usage.notDrawn": "Not drawn yet",
+  "usage.notDrawn.days": "Cost and tokens per day",
+  "usage.notDrawn.days.why":
+    "A stored usage report does not say whether its counts are a running total or one turn's, so these reports cannot be reliably totalled by day. Codex reports both kinds under one name; a local model reports its latest response.",
+  "usage.notDrawn.waits": "How long agents' requests for permission waited",
+  "usage.notDrawn.waits.why": "Approval wait is not recorded: answers carry no request id.",
+  "usage.notDrawn.where":
+    "Why each is not computed, and what would change that, is in specs/011-overview-insights/review-gate.md.",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

@@ -376,10 +376,10 @@ Search in the sidebar draws the cap of whatever chord `palette.open` is bound to
 palette too, under `palette.open.previous`, so a hand that learned the previous chord still works.
 
 **The four places have four chords, and the four under More have an action and no chord.** ⌘1 to
-⌘4 are Terminal, Board, Agents and Review, in the sidebar's own order. History, Graph, Diagnostics
-and Settings are gone to deliberately, so `surface.history`, `surface.graph`, `surface.diagnostics`
-and `surface.settings` each exist with an empty default, which `mergeBindings` leaves out of the keymap
-until somebody binds one in Settings. Usage is hidden until it is built and has no action at all.
+⌘4 are Terminal, Board, Agents and Review, in the sidebar's own order. History, Graph, Usage,
+Diagnostics and Settings are gone to deliberately, so `surface.history`, `surface.graph`,
+`surface.usage`, `surface.diagnostics` and `surface.settings` each exist with an empty default,
+which `mergeBindings` leaves out of the keymap until somebody binds one in Settings.
 
 | Key | Action |
 |---|---|

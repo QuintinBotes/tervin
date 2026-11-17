@@ -333,7 +333,7 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
   { id: "diagnostics", label: "Diagnostics", present: "No log lines yet.", keeps: null },
   // Specs, Runs and the Ledger are views of Board and History since spec 048, and each is
   // the component it was as a surface: `surfaces/merged.dom.test.tsx` mounts them. Overview
-  // is removed, and Usage is hidden until it is built, so neither can be opened to measure.
+  // is removed, so it cannot be opened to measure. Usage, built by spec 011, has no row yet.
   // Board, redrawn in spec 048's phase 4 with no line under its title. `app.harness`
   // leaves the backend absent, so the read rejects and what is on screen at 900 is the
   // header over the sentence saying the board could not be read, which is what this row

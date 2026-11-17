@@ -1,8 +1,8 @@
 /**
  * More: the places gone to deliberately, and what there is to know about this build.
  *
- * History, Graph, Diagnostics and Settings, from the one list: every surface that is not
- * `primary` and not `hidden`. Usage is hidden until it is built, so it is not here.
+ * History, Graph, Usage, Diagnostics and Settings, from the one list: every surface that is
+ * not `primary`. Usage was hidden, and not here, until spec 011 built it.
  *
  * **The current place is marked once.** Open, the row carries `aria-current`. Closed, the
  * row cannot, so More itself does and says which place in its name: a mark on nothing is
@@ -40,7 +40,7 @@ export function MoreMenu({ keymap, rail, rowClass }: { keymap: Keymap; rail: boo
   const about = useAbout();
   // Controlled, because where the current-place mark sits depends on it.
   const [open, setOpen] = useState(false);
-  const places = SURFACES.filter((surface) => !surface.primary && !surface.hidden);
+  const places = SURFACES.filter((surface) => !surface.primary);
   const here = places.find((surface) => surface.id === s.surface);
   const referenceChord = keymap.keysFor("keybindings.reference");
 

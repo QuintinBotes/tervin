@@ -4894,6 +4894,45 @@ export const gateAnswer = (id: string, outcome: Verdict, note?: string) =>
 export const taskVerdict = (taskId: string, verdict: Verdict, note?: string) =>
   invoke<Task>("task_verdict", { taskId, verdict, note });
 
+// -------------------------------------------------------------- insights (spec 011)
+
+/** `tervin-work`'s `VerdictCounts`: stored decisions on the open project's board in the window. */
+export interface VerdictCounts {
+  approve: number;
+  send_back: number;
+  reject: number;
+  /** This project's rows whose time or verdict word could not be read. */
+  unreadable: number;
+  /** Rows on a Task recording no project, at any time. */
+  unscoped: number;
+}
+
+/** `tervin-work`'s `GateWaits`: gates requested in the window. `requests` is answered + open + negative. */
+export interface GateWaits {
+  requests: number;
+  answered: number;
+  open: number;
+  negative: number;
+  /** Over `answered` only; null with none answered. */
+  median_ms: number | null;
+  unreadable: number;
+  unscoped: number;
+}
+
+/** One figure, or the host's fixed sentence for why it is missing. */
+export type InsightsMember<T> = { ok: T } | { failed: string };
+
+export interface InsightsSeries {
+  verdicts: InsightsMember<VerdictCounts>;
+  gate_waits: InsightsMember<GateWaits>;
+}
+
+/**
+ * Verdict outcomes and board gate waits for the open project, from `since` (an RFC 3339
+ * instant) to the host's now. The host refuses a span over 31 days in one fixed sentence.
+ */
+export const insightsSeries = (since: string) => invoke<InsightsSeries>("insights_series", { since });
+
 // -------------------------------------------------------------- roles
 
 /**

@@ -90,9 +90,9 @@ describe("the keyboard reference sheet", () => {
         missing.push(`${binding.id}: chord reads “${chord?.textContent}”, not “${expected}”`);
       }
     }
-    // The four places under More in the sidebar, which spec 048 left without a digit (spec
-    // 010 added Graph), and New pane and Swap pane with next, whose chords spec 051 gave to
-    // New tab and Next tab.
+    // The five places under More in the sidebar, which spec 048 left without a digit (spec
+    // 010 added Graph, spec 011 built Usage), and New pane and Swap pane with next, whose
+    // chords spec 051 gave to New tab and Next tab.
     expect(noChord.sort()).toEqual([
       "pane.new",
       "pane.swap",
@@ -100,6 +100,7 @@ describe("the keyboard reference sheet", () => {
       "surface.graph",
       "surface.history",
       "surface.settings",
+      "surface.usage",
     ]);
 
     expect(

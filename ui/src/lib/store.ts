@@ -114,8 +114,8 @@ import { createToastSlice, type ToastSlice } from "./toasts";
  * and which four the sidebar draws above More. Spec 048 took the list from twelve to eight:
  * Specs is a view of Board ({@link BoardView}), Runs and the Ledger are views of History
  * ({@link HistoryView}), Overview is removed, Insights is `usage` and Debug is
- * `diagnostics`. Usage is not built and is hidden until it is, which `SURFACES` says with a
- * flag on its row. Spec 010 added `graph`, under More, whose view is {@link GraphSurfaceView}.
+ * `diagnostics`. Spec 010 added `graph`, under More, whose view is {@link GraphSurfaceView},
+ * and spec 011 built `usage`, which was hidden until then.
  *
  * Nothing keys on a surface's position: the actions are `surface.<id>` and `keymap.ts`
  * binds ids, which is what lets a user who has already rebound one keep their chord while
@@ -2989,10 +2989,14 @@ export interface ThreadView {
    */
   storedOnly?: boolean;
   /**
-   * Set where the stored events read back reached `STORED_EVENTS_LIMIT` (spec 010 T046).
+   * Set where the stored events read back reached {@link STORED_THREAD_EVENTS} (spec 010
+   * T046, spec 011). `thread_events` returns the first that many in insertion order, so
+   * the beginning is here and later events may not be: a reader drawing this Thread's end,
+   * or a figure taken from its newest report, has to say so.
    *
-   * `thread_events` returns the first that many in insertion order, so the beginning is
-   * here and later events may not be: a reader drawing this Thread's end has to say so.
+   * shortcut: the host drops a stored row whose payload does not decode, so a read that
+   * reached the cap with one dropped comes back one short and is not marked; exact needs
+   * `thread_events` to return the rows it read, which the handoff's reader already counts.
    */
   eventsCut?: boolean;
   /**
@@ -4891,11 +4895,14 @@ function putHeld(
 const COST_SERIES_POINTS = 60;
 
 /**
- * How many of a stored Thread's events are read back, which is `thread_events`' own cap in
- * `crates/tervin-app/src/commands.rs`: asking for more returns no more. A Thread that reaches
- * it carries `eventsCut`, because its later events are not in memory.
+ * How many of a stored Thread's events are read back, the oldest first.
+ *
+ * Five thousand because it is the host's own ceiling: `thread_events` clamps any larger
+ * request to it (`crates/tervin-app/src/commands.rs`), so asking for more would read no
+ * more. A Thread that reaches it carries `eventsCut`, because its later events may not be
+ * in memory.
  */
-const STORED_EVENTS_LIMIT = 5000;
+export const STORED_THREAD_EVENTS = 5000;
 
 /**
  * Every token field a `cost.updated` snapshot carried, added up, or null where it carried
@@ -8161,7 +8168,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   loadThreadEvents: async (threadId) => {
-    const events = await api.threadEvents(threadId, STORED_EVENTS_LIMIT);
+    const events = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
     set((s) => {
       const was = s.threads[threadId];
       // Gone, or loaded by somebody else while this read was out: theirs stands.
@@ -8169,7 +8176,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return {
         threads: {
           ...s.threads,
-          [threadId]: { ...was, events, eventsCut: events.length >= STORED_EVENTS_LIMIT },
+          [threadId]: { ...was, events, eventsCut: events.length >= STORED_THREAD_EVENTS },
         },
       };
     });
@@ -8182,7 +8189,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
-    const events = await api.threadEvents(threadId, STORED_EVENTS_LIMIT);
+    const events = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
     // The title comes from the first thing recorded, which is what the Thread was for.
     // The payload type is `Record<string, unknown>`, so every consumer narrows by hand.
     // Cast rather than assert: a stored event from an older version may not have the
@@ -8210,7 +8217,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           title: existing?.title ?? title,
           state: lastThreadState(events) ?? "completed",
           events,
-          eventsCut: events.length >= STORED_EVENTS_LIMIT,
+          eventsCut: events.length >= STORED_THREAD_EVENTS,
           capabilities: existing?.capabilities ?? null,
           permissions: existing?.permissions ?? null,
           info: existing?.info ?? null,
