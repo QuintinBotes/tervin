@@ -981,6 +981,27 @@ pub struct LaunchedSession {
     pub events: mpsc::UnboundedReceiver<TervinEvent>,
 }
 
+/// Where a prompt from the composer goes: into the running turn where the session says it
+/// can steer one, and otherwise to [`AgentSession::send_input`] as today (spec 030 FR-001).
+///
+/// The one place this is decided, so no host is handed a steer it did not declare. A turn
+/// that ends between the check and the call is the host's to refuse in its own words.
+pub async fn dispatch_prompt(
+    session: &dyn AgentSession,
+    content: String,
+    attachments: Vec<Attachment>,
+) -> Result<Sent> {
+    let steers = matches!(
+        session.capabilities().steer,
+        tervin_core::CapabilityLevel::Supported | tervin_core::CapabilityLevel::Partial { .. }
+    );
+    if steers && session.turn_active() {
+        session.steer(content, attachments).await
+    } else {
+        session.send_input(content, attachments).await
+    }
+}
+
 /// A running agent session.
 #[async_trait]
 pub trait AgentSession: Send + Sync {
@@ -990,6 +1011,21 @@ pub trait AgentSession: Send + Sync {
     /// `user.prompted` is emitted and the bytes written, and a failure from there is
     /// `Dispatch { PossiblySent }`.
     async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent>;
+
+    /// Put a prompt into the turn that is running now, where the host takes one (spec 030
+    /// FR-001).
+    ///
+    /// The default refuses before anything is sent, in the adapter's own words for its
+    /// `steer` capability: a host that cannot steer is never handed a prompt under that name.
+    async fn steer(&self, _content: String, _attachments: Vec<Attachment>) -> Result<Sent> {
+        let reason = self
+            .capabilities()
+            .steer
+            .note()
+            .map(String::from)
+            .unwrap_or_else(|| "this runtime cannot steer a running turn".into());
+        Err(RuntimeError::not_sent(RuntimeError::Protocol(reason)))
+    }
 
     /// Ask the agent to stop what it is doing.
     async fn interrupt(&self) -> Result<()>;
@@ -1024,7 +1060,8 @@ pub trait AgentSession: Send + Sync {
         self.is_running()
     }
 
-    /// True when one turn is in flight *and* a second prompt would be refused for it.
+    /// True when one turn is in flight *and* a second prompt would be refused for it, or,
+    /// on a runtime that declares `steer`, would be steered into it by [`dispatch_prompt`].
     ///
     /// This is the narrow question "would `send_input` refuse right now", not the broad
     /// one "is the agent working" — `ThreadState` answers that from the event stream,

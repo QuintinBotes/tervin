@@ -301,6 +301,10 @@ impl AcpRuntime {
                  is refused rather than queued, because queuing would reorder the \
                  conversation. Interrupt it first, or start a second Thread.",
             ),
+            steer: CapabilityLevel::unsupported(
+                "ACP version 1 has no way to add to a running turn. Tervin holds a prompt \
+                 sent mid-turn until the turn ends; interrupt it first to send it now.",
+            ),
             interrupt: CapabilityLevel::Supported,
         }
     }

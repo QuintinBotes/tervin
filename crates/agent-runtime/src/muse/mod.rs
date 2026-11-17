@@ -180,6 +180,11 @@ pub fn capabilities() -> Capabilities {
         concurrent_turns: unobserved(
             "Muse queues a prompt sent while a turn runs (`ifBusy: queue`).",
         ),
+        steer: unobserved(
+            "A prompt sent from the composer while a turn runs goes into that turn with \
+             `turn/steer`, naming the turn. Raised for the session once Muse reports the \
+             prompt as steered.",
+        ),
         interrupt: unobserved("MSP has `turn/interrupt`."),
     }
 }
@@ -448,7 +453,8 @@ impl MuseRuntime {
             metadata: Mutex::new(SessionMetadata::default()),
             running: AtomicBool::new(true),
             stopped: AtomicBool::new(false),
-            turn_active: AtomicBool::new(false),
+            active_turn: Mutex::new(None),
+            steered: AtomicBool::new(false),
             arbiter: self.arbiter.clone(),
             stop: Mutex::new(None),
             waiting: Mutex::new(HashMap::new()),
@@ -607,7 +613,11 @@ struct Shared {
     metadata: Mutex<SessionMetadata>,
     running: AtomicBool,
     stopped: AtomicBool,
-    turn_active: AtomicBool,
+    /// The turn Muse said is running (`turn/started`) and has not said ended
+    /// (`turn/completed`): what a steer names as `expectedTurnId`.
+    active_turn: Mutex<Option<String>>,
+    /// Set when Muse reported a prompt as steered (`userMessage.steered`) in this session.
+    steered: AtomicBool,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
     stop: Mutex<Option<oneshot::Sender<()>>>,
     /// Approvals put to the gate and not yet settled, by id, with what each asks for.
@@ -818,7 +828,16 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
             }
             (Some(method), None) => {
                 match method.as_str() {
-                    "turn/completed" => shared.turn_active.store(false, Ordering::SeqCst),
+                    "turn/started" => {
+                        *shared.active_turn.lock() = params["turnId"].as_str().map(String::from);
+                    }
+                    "turn/completed" => *shared.active_turn.lock() = None,
+                    "item/started" | "item/completed"
+                        if params["item"]["kind"] == "userMessage"
+                            && params["item"]["steered"] == true =>
+                    {
+                        shared.steered.store(true, Ordering::SeqCst);
+                    }
                     "approval/resolved" => {
                         let ours = params["decidedByCommandId"]
                             .as_str()
@@ -1383,21 +1402,29 @@ impl MuseSession {
         Ok(())
     }
 
-    /// One prompt. While a turn runs Muse queues it for the next (`ifBusy: queue`).
-    async fn turn(&self, text: String, effort: Option<String>) -> Result<Sent> {
-        let shared = &self.shared;
-        let session = shared.session().map_err(RuntimeError::not_sent)?;
-        let prompted = shared.normalizer.lock().event(
+    /// The one `user.prompted` for a prompt, emitted before its write so no reply precedes it.
+    fn prompted(&self, text: &str) -> tervin_core::EventId {
+        let prompted = self.shared.normalizer.lock().event(
             text.lines()
                 .next()
                 .unwrap_or("")
                 .chars()
                 .take(120)
                 .collect::<String>(),
-            EventPayload::UserPrompted { text: text.clone() },
+            EventPayload::UserPrompted {
+                text: text.to_string(),
+            },
         );
         let prompt_event = prompted.id.clone();
-        shared.emit(vec![prompted]);
+        self.shared.emit(vec![prompted]);
+        prompt_event
+    }
+
+    /// One prompt. While a turn runs Muse queues it for the next (`ifBusy: queue`).
+    async fn turn(&self, text: String, effort: Option<String>) -> Result<Sent> {
+        let shared = &self.shared;
+        let session = shared.session().map_err(RuntimeError::not_sent)?;
+        let prompt_event = self.prompted(&text);
         let mut params = json!({
             "commandId": uuid7(),
             "sessionId": session,
@@ -1407,7 +1434,6 @@ impl MuseSession {
         if let Some(effort) = effort.filter(|e| !e.trim().is_empty()) {
             params["reasoningEffort"] = json!(effort);
         }
-        shared.turn_active.store(true, Ordering::SeqCst);
         shared
             .request("turn/start", params, REQUEST_TIMEOUT)
             .await
@@ -1450,6 +1476,37 @@ impl AgentSession for MuseSession {
     async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
         self.turn(with_attachments(content, &attachments)?, None)
             .await
+    }
+
+    /// Into the turn Muse said is running, named, so input meant for it cannot reach the
+    /// next one (`TurnSteerParams.expectedTurnId`).
+    async fn steer(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        let text = with_attachments(content, &attachments)?;
+        let shared = &self.shared;
+        let session = shared.session().map_err(RuntimeError::not_sent)?;
+        let Some(turn) = shared.active_turn.lock().clone() else {
+            return Err(RuntimeError::not_sent(MuseRuntime::refuse(
+                "a steer with no turn running: send the prompt as the next turn",
+            )));
+        };
+        let prompt_event = self.prompted(&text);
+        shared
+            .request(
+                "turn/steer",
+                json!({
+                    "commandId": uuid7(),
+                    "sessionId": session,
+                    "expectedTurnId": turn,
+                    "input": [{"type": "text", "text": text}],
+                }),
+                REQUEST_TIMEOUT,
+            )
+            .await
+            .map_err(RuntimeError::possibly_sent)?;
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
     }
 
     async fn interrupt(&self) -> Result<()> {
@@ -1505,6 +1562,9 @@ impl AgentSession for MuseSession {
                 )),
             };
         }
+        if self.shared.steered.load(Ordering::SeqCst) {
+            declared.steer = CapabilityLevel::Supported;
+        }
         declared
     }
 
@@ -1512,9 +1572,10 @@ impl AgentSession for MuseSession {
         self.shared.running.load(Ordering::SeqCst)
     }
 
+    /// Muse refuses nothing mid-turn (`send_input` queues), so this is not the trait's
+    /// "would refuse": it is the turn a composer's prompt is steered into instead.
     fn turn_active(&self) -> bool {
-        // Muse queues a prompt sent mid-turn, so nothing is refused.
-        false
+        self.shared.active_turn.lock().is_some()
     }
 
     fn take_raw_stream(&self) -> Option<mpsc::UnboundedReceiver<(String, String)>> {

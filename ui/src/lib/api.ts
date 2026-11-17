@@ -578,6 +578,8 @@ export interface Capabilities {
    * has to refuse a prompt — so a limit is read before it is met.
    */
   concurrent_turns: CapabilityLevel;
+  /** Whether a prompt can be put into the running turn; what the composer's steer reads. */
+  steer: CapabilityLevel;
   interrupt: CapabilityLevel;
 }
 

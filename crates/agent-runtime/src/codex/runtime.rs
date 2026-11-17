@@ -285,6 +285,9 @@ pub fn codex_capabilities() -> Capabilities {
         concurrent_turns: CapabilityLevel::Unsupported {
             reason: "`codex exec` runs one turn at a time, and nothing is held open between them: a second turn is a fresh `codex exec resume` of the same thread, so two at once would be two processes resuming the same conversation. Tervin refuses the second and says so. Start another Thread to work in parallel.".to_string(),
         },
+        steer: CapabilityLevel::unsupported(
+            "`codex exec` is one non-interactive turn with no channel to send more into it. Interrupt the turn and send the prompt as the next one.",
+        ),
         interrupt: CapabilityLevel::Partial {
             note: "Tervin kills the running turn. Codex is not asked to wind down first, because a one-shot invocation has nothing to ask.".to_string(),
         },

@@ -349,6 +349,14 @@ impl ClaudeCodeRuntime {
                  is written onto the same input stream, not run alongside it. Start a \
                  second Thread to work on two things at once.",
             ),
+            // What Claude Code does with a prompt read mid-turn is its own, and nothing
+            // here has watched it change a turn already running.
+            steer: CapabilityLevel::unsupported(
+                "A prompt sent while Claude Code is working is written onto the same input \
+                 stream and joins the conversation when Claude Code reads it; Tervin has not \
+                 observed one redirect the running turn. To redirect it, interrupt the turn \
+                 and send the prompt.",
+            ),
             interrupt: CapabilityLevel::Supported,
         }
     }

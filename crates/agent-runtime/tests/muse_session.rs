@@ -76,6 +76,8 @@ def answer(m, p):
                 "status": "accepted", "terminal": True}
     if m == "userInput/answer":
         return {"commandId": p["commandId"], "status": "accepted", "userInputId": p["userInputId"]}
+    if m == "turn/steer":
+        return {"commandId": p["commandId"], "status": "accepted", "turnId": p["expectedTurnId"]}
     if m == "skill/list":
         return {"skills": []}
     if m == "hook/list":
@@ -408,6 +410,177 @@ async fn a_prompt_is_sent_as_turn_start_and_queued_when_busy() {
         .await
         .unwrap();
     assert_eq!(peer.calls("turn/start").len(), 2);
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+// ------------------------------------------------------------------ steering (spec 030)
+
+/// Muse's `turn/started` for turn `t-1`, in the schema's shape (`TurnStartedParams`).
+fn turn_started() -> Value {
+    json!({"jsonrpc": "2.0", "method": "turn/started", "params": {
+        "commandId": "t-1", "sessionId": "s-1", "turnId": "t-1",
+        "sourceRange": "r", "viewCursor": "v1"}})
+}
+
+/// The user message a steer produced, `steered` as Muse sets it (`Item.steered`).
+fn steered_message(steered: bool) -> Value {
+    let mut item = json!({"itemId": "u-2", "kind": "userMessage", "text": "and the tests too"});
+    if steered {
+        item["steered"] = json!(true);
+    }
+    json!({"jsonrpc": "2.0", "method": "item/started", "params": {
+        "sessionId": "s-1", "turnId": "t-1", "item": item, "viewCursor": "v2"}})
+}
+
+fn turn_completed() -> Value {
+    json!({"jsonrpc": "2.0", "method": "turn/completed", "params": {
+        "sessionId": "s-1", "turnId": "t-1", "terminal": "completed", "viewCursor": "v3"}})
+}
+
+/// Until `done` holds of the session, or the timeout.
+async fn session_until(session: &LaunchedSession, done: impl Fn(&LaunchedSession) -> bool) {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while !done(session) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the session never got there"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn steer_level(session: &LaunchedSession) -> tervin_core::CapabilityLevel {
+    session.session.capabilities().steer
+}
+
+#[tokio::test]
+async fn a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered(
+) {
+    let (peer, config) = Peer::new(
+        json!([
+            {"send": turn_started()},
+            {"wait": "turn/steer"},
+            {"send": steered_message(true)},
+        ]),
+        json!([]),
+    );
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    session_until(&session, |s| s.session.turn_active()).await;
+    assert!(
+        matches!(
+            steer_level(&session),
+            tervin_core::CapabilityLevel::Partial { .. }
+        ),
+        "unproven before Muse has said a prompt was steered"
+    );
+
+    let sent = session
+        .session
+        .steer("and the tests too".into(), Vec::new())
+        .await
+        .expect("Muse admitted the steer");
+    let steer = &peer.calls("turn/steer")[0]["params"];
+    assert_eq!(steer["sessionId"], "s-1");
+    assert_eq!(
+        steer["expectedTurnId"], "t-1",
+        "the turn Muse said is running"
+    );
+    assert_eq!(
+        steer["input"],
+        json!([{"type": "text", "text": "and the tests too"}])
+    );
+    assert!(peer.calls("turn/start").is_empty(), "a steer is not a turn");
+
+    session_until(&session, |s| {
+        steer_level(s) == tervin_core::CapabilityLevel::Supported
+    })
+    .await;
+    let events = events_until(&mut session, |e| e.id == sent.prompt_event).await;
+    assert!(events.iter().any(|e| matches!(
+        &e.payload,
+        EventPayload::UserPrompted { text } if text == "and the tests too"
+    )));
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_steer_muse_admits_without_saying_steered_leaves_the_capability_unproven() {
+    let (peer, config) = Peer::new(
+        json!([
+            {"send": turn_started()},
+            {"wait": "turn/steer"},
+            {"send": steered_message(false)},
+            {"send": turn_completed()},
+        ]),
+        json!([]),
+    );
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    session_until(&session, |s| s.session.turn_active()).await;
+    session
+        .session
+        .steer("and the tests too".into(), Vec::new())
+        .await
+        .expect("Muse admitted the steer");
+    // `turn/completed` follows the unflagged message, so once the turn is over the message
+    // has been read.
+    session_until(&session, |s| !s.session.turn_active()).await;
+    assert_eq!(peer.calls("turn/steer").len(), 1);
+    assert!(matches!(
+        steer_level(&session),
+        tervin_core::CapabilityLevel::Partial { .. }
+    ));
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_composer_prompt_is_a_steer_while_a_turn_runs_and_a_turn_when_none_does() {
+    // `dispatch_prompt` is what `thread_send` runs: the one place a prompt is routed.
+    let (peer, config) = Peer::new(
+        json!([{"send": turn_started()}, {"wait": "turn/steer"}, {"send": turn_completed()}]),
+        json!([]),
+    );
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    session_until(&session, |s| s.session.turn_active()).await;
+    agent_runtime::runtime::dispatch_prompt(&*session.session, "mid-turn".into(), Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(peer.calls("turn/steer").len(), 1);
+    assert!(
+        peer.calls("turn/start").is_empty(),
+        "not queued behind the turn it was meant to change"
+    );
+
+    session_until(&session, |s| !s.session.turn_active()).await;
+    agent_runtime::runtime::dispatch_prompt(&*session.session, "next".into(), Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(peer.calls("turn/start").len(), 1);
+    assert_eq!(peer.calls("turn/steer").len(), 1);
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_steer_with_no_turn_running_sends_nothing() {
+    let (peer, config) = Peer::new(json!([]), json!([]));
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    assert!(!session.session.turn_active());
+    let refused = session
+        .session
+        .steer("and the tests too".into(), Vec::new())
+        .await
+        .expect_err("no turn is running");
+    assert!(
+        matches!(
+            refused,
+            RuntimeError::Dispatch {
+                reached: agent_runtime::runtime::Reached::NotSent,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+    assert!(peer.calls("turn/steer").is_empty());
+    assert!(peer.calls("turn/start").is_empty());
     session.session.shutdown_and_wait().await.unwrap();
 }
 

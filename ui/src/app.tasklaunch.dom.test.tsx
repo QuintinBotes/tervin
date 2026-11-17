@@ -45,6 +45,7 @@ function launched(): api.ThreadLaunched {
       remote_execution: { level: "unknown" },
       multi_turn: { level: "supported" },
       concurrent_turns: { level: "supported" },
+      steer: { level: "unknown" },
       interrupt: { level: "supported" },
     },
     permissions: {

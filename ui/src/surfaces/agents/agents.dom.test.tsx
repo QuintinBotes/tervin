@@ -176,6 +176,7 @@ function capabilities(): api.Capabilities {
     remote_execution: { level: "unsupported", reason: "Runs locally only." },
     multi_turn: supported,
     concurrent_turns: { level: "unsupported", reason: "One turn at a time per session." },
+    steer: { level: "unknown" },
     interrupt: supported,
   };
 }

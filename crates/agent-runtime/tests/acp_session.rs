@@ -2539,3 +2539,65 @@ async fn a_container_session_hosts_no_file_methods_so_a_link_swapped_in_during_a
         );
     }
 }
+
+// ------------------------------------------------------- steering (spec 030 US1)
+
+/// An arbiter nobody answers, so a turn waiting on it stays open as long as the test needs.
+struct Unanswered;
+
+#[async_trait]
+impl PermissionArbiter for Unanswered {
+    async fn decide(&self, _request: ArbiterRequest<'_>) -> ArbiterDecision {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn a_prompt_to_a_host_that_cannot_steer_is_sent_as_a_prompt_and_never_as_a_steer() {
+    let Some(python) = python() else { return };
+    let fixture = Fixture::new();
+    let runtime = AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python,
+        vec![fixture.script.display().to_string(), "allow".to_string()],
+    )
+    .with_arbiter(Arc::new(Unanswered));
+    let config = LaunchConfig::new(ThreadId::new(), fixture.root().display().to_string())
+        .with_prompt("do the thing");
+    let launched = tokio::time::timeout(TIMEOUT, runtime.launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("launch failed");
+    // The agent is waiting on a permission nobody answers, inside its first turn.
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while !launched.session.turn_active() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the turn never started"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let refused =
+        agent_runtime::runtime::dispatch_prompt(&*launched.session, "redirect".into(), Vec::new())
+            .await
+            .expect_err("ACP takes nothing into a running turn");
+    let said = refused.to_string();
+    assert!(said.contains("interrupt it first"), "{said}");
+    assert!(
+        !said.contains("no way to add to a running turn"),
+        "routed to `steer` on a host that declares it cannot: {said}"
+    );
+    assert!(
+        matches!(
+            refused,
+            agent_runtime::runtime::RuntimeError::Dispatch {
+                reached: agent_runtime::runtime::Reached::NotSent,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}

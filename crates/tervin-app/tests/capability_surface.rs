@@ -865,6 +865,20 @@ fn every_capability_a_runtime_declares_absent_says_why() {
 }
 
 #[test]
+fn no_runtime_declares_a_steer_before_a_session_has_observed_one() {
+    // `steer` rises to `Supported` per session, on the host's own word that a steer
+    // landed (spec 030 FR-002). A declaration made before any session ran cannot carry
+    // that word, so every set the app hands the interface says absent or unproven, and
+    // `every_capability_a_runtime_declares_absent_says_why` holds the sentence.
+    for (runtime, caps) in declared_capability_sets() {
+        assert!(
+            !matches!(caps.steer, CapabilityLevel::Supported),
+            "{runtime} declares steering supported with no session behind it"
+        );
+    }
+}
+
+#[test]
 fn the_overview_carries_each_runtimes_own_model_selection_and_nothing_it_did_not_declare() {
     // The same registry `AppState` builds, which already registers an ACP agent
     // (`FAMILIES` holds that it does). The map is a copy of a declaration: nothing is

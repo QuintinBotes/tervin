@@ -5435,8 +5435,7 @@ pub async fn thread_send(
     let id = ThreadId::from_external(thread_id);
     let worktree = state.thread_worktree(&id);
     let (attachments, notices) = rebase_attachments(attachments, worktree.as_ref());
-    session
-        .send_input(content, attachments)
+    agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
         .map_err(|e| CommandError::new("send", e))?;
     Ok(notices)

@@ -108,6 +108,7 @@ function capabilities(mcp: api.CapabilityLevel): api.Capabilities {
     remote_execution: unknown,
     multi_turn: unknown,
     concurrent_turns: unknown,
+    steer: unknown,
     interrupt: unknown,
   };
 }

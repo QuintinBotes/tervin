@@ -138,6 +138,13 @@ pub struct Capabilities {
     /// runtime and is otherwise only discovered by hitting it: what happens to a
     /// prompt sent into a session that is already busy.
     pub concurrent_turns: CapabilityLevel,
+    /// Whether a prompt can be put into the turn that is running now and change it.
+    ///
+    /// Not `concurrent_turns`, which asks what happens to a second prompt: Claude Code
+    /// takes one mid-turn and nothing has observed it redirect the turn, so a composer
+    /// that read "accepted" as "steered" would offer a control that only queues. Raised
+    /// per session only on the host's own word that a steer landed.
+    pub steer: CapabilityLevel,
     pub interrupt: CapabilityLevel,
 }
 
@@ -161,6 +168,7 @@ impl Capabilities {
             remote_execution: CapabilityLevel::Unknown,
             multi_turn: CapabilityLevel::Unknown,
             concurrent_turns: CapabilityLevel::Unknown,
+            steer: CapabilityLevel::Unknown,
             interrupt: CapabilityLevel::Unknown,
         }
     }
@@ -195,6 +203,10 @@ impl Capabilities {
                  typed, and what it does with a second request is its own business. Open \
                  another pane to run something alongside it.",
             ),
+            steer: CapabilityLevel::unsupported(
+                "No adapter for this command: what you type goes to the process as typed. To \
+                 redirect it, interrupt it in the pane and type the new instruction.",
+            ),
             interrupt: CapabilityLevel::partial("Signals the process; the agent may not exit cleanly."),
         }
     }
@@ -220,6 +232,7 @@ impl Capabilities {
             ("Remote execution", &self.remote_execution),
             ("Multi-turn session", &self.multi_turn),
             ("Concurrent turns", &self.concurrent_turns),
+            ("Steer a running turn", &self.steer),
             ("Interrupt", &self.interrupt),
         ]
     }
@@ -246,6 +259,24 @@ mod tests {
         };
         assert!(
             reason.contains("pane"),
+            "the reason should say what to do instead: {reason}"
+        );
+    }
+
+    #[test]
+    fn a_baseline_capability_set_claims_nothing_about_steering() {
+        let caps = Capabilities::unknown(Tier::Structured);
+        assert_eq!(caps.steer, CapabilityLevel::Unknown);
+    }
+
+    #[test]
+    fn an_unmanaged_command_says_how_to_redirect_a_running_turn() {
+        let caps = Capabilities::generic_terminal();
+        let CapabilityLevel::Unsupported { reason } = &caps.steer else {
+            panic!("expected a stated absence, got {:?}", caps.steer);
+        };
+        assert!(
+            reason.contains("interrupt"),
             "the reason should say what to do instead: {reason}"
         );
     }
