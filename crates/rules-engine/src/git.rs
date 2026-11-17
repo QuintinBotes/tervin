@@ -3369,6 +3369,14 @@ mod tests {
     }
 
     #[test]
+    fn a_glob_qualifier_that_runs_code_asks_on_a_git_line() {
+        // zsh evaluates `e:…:`'s text for each file a glob matches. On a git line the reader
+        // takes plain literal words only (D24), so this asks; the same qualifier on a line
+        // with no git is the general classifier's question (issue #224).
+        asks_with("git status *(e:'true':)", PLAIN_REASON);
+    }
+
+    #[test]
     fn an_equals_sign_is_plain_only_after_an_option_name_an_assignment_or_a_config_key() {
         // Round 4 finding 2, D29.
         for line in [
