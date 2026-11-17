@@ -8,7 +8,7 @@ rule. Then read the record this round answers, in full:
   one P2, a stale bracketed-paste mode; one P3, unconditional "nothing runs" promises; T034 item 2
   CLOSED and its merge GO, which this round does not reopen).
 Then docs/ARCHITECTURE.md:2928-2968 (the picker paragraph), the round 4 paragraph of
-specs/037-boundary-hardening/plan.md (section 6, :977-994), and the `[US3]` T110 line of
+specs/037-boundary-hardening/plan.md (section 6, :977-994), and the `[US3]` T115 line (numbered T110 before the merge) of
 specs/037-boundary-hardening/tasks.md (:321). Since the merge described below, tasks.md has a second,
 unrelated T110 at :174 (`[US4]`, edit-and-run, from the other branch); it is not this item.
 
@@ -28,7 +28,7 @@ here is the head's line, which is after the merge. The four gates on this head a
 message of the commit that adds this brief.
 
 The coordinating session decided how both findings would be answered, and the decision is recorded
-as its own in plan.md section 6, tasks.md T110 and the ARCHITECTURE.md picker paragraph, replacing
+as its own in plan.md section 6, tasks.md T115 and the ARCHITECTURE.md picker paragraph, replacing
 round 3's bracketed-paste decision. Judge whether the code does what the decision says and whether
 the decision closes each finding; say so if the decision is the wrong one.
 
