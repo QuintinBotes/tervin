@@ -6,7 +6,7 @@
 
 **Blockers**: a task marked `[BLOCKED: …]` must not start until what it names has happened; the bracket says who unblocks it. A review is run by the coordinating session from the brief named, with `codex exec --sandbox read-only` (allowed by the owner on 2026-11-14).
 
-**Converged on 2026-11-17** against `74c3a12` (waves 0, 1 and 3 merged) on branch `wave-4-030-steer`. Line numbers below were read that day; plan.md "Spec claims checked against the tree" item 8 says what the merged waves made false. Commits on this branch: `b2047514` (the host side of US1), `8be75b88` (the composer, AGENTS.md, TODO.md), `28a5802d` (T005).
+**Converged on 2026-11-17** against `74c3a12` (waves 0, 1 and 3 merged) on branch `wave-4-030-steer`. Line numbers below were read that day; plan.md "Spec claims checked against the tree" item 8 says what the merged waves made false. Commits on this branch: `b2047514` (the host side of US1), `8be75b88` and `38deff1a` (the composer, AGENTS.md, TODO.md), `28a5802d` (T005), `c24d764e` (COMPONENTS.md counts).
 
 ## Format: `- [ ] T### [P?] [US#?] Description with file path`
 
@@ -107,7 +107,7 @@ No shared prerequisite: each story's first task is its own. (The feature adds no
 
 ## Phase 7: Polish
 
-- [ ] T050 Run `pnpm exec vitest run --maxWorkers=4`, `cargo test --workspace --no-fail-fast`, `pnpm lint`, `pnpm typecheck`, `cargo fmt --check`, `cargo clippy --workspace`, the NUL-byte sweep; confirm `crates/tervin-app/tests/nothing_leaves_this_machine.rs` is unchanged (SC-004) and `grep -rni steer ui/src` finds no control on an `unsupported` Thread (SC-001)
+- [x] T050 **Run 2026-11-17, each gate alone.** `cargo test --workspace --no-fail-fast` at `e174f303`: 3,172 passed, 1 failed in 105 suites; the one is `a_dropped_launch_stops_and_reaps_its_client_before_removing_the_container` (`agent-runtime/tests/isolation_container.rs:1118`, a fixed 3 s wait on real Docker, a file this branch did not touch), which failed in both whole-workspace runs and passed alone, its file 21 of 21. The commits after `e174f303` touch `ui/src` and `docs/` only. `pnpm exec vitest run --maxWorkers=4` at `c24d764e`: 390 files, 5,581 passed (the first run failed `components.test.ts`'s two count checks on `docs/COMPONENTS.md`, fixed in `c24d764e`). `pnpm lint` and `pnpm typecheck`: exit 0. `cargo clippy -p agent-runtime -p tervin-core -p tervin-app --all-targets`: no code warnings. `cargo fmt --check`: differs only in `tervin-core/src/ids.rs` and `work.rs`, untouched here and unformatted in the base. NUL sweep: only `ui/src/lib/markdown.test.ts`, the known one. `nothing_leaves_this_machine.rs` unchanged (SC-004); the only "steer" string drawn is `thread.composer.steer`, under `steers` (SC-001). Was: run `pnpm exec vitest run --maxWorkers=4`, `cargo test --workspace --no-fail-fast`, `pnpm lint`, `pnpm typecheck`, `cargo fmt --check`, `cargo clippy --workspace`, the NUL-byte sweep; confirm `crates/tervin-app/tests/nothing_leaves_this_machine.rs` is unchanged (SC-004) and `grep -rni steer ui/src` finds no control on an `unsupported` Thread (SC-001)
 
 ---
 
