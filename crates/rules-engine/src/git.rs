@@ -899,14 +899,18 @@ pub(crate) fn sets_shell_state(seg: &Segment) -> bool {
     }
     let name = seg.name.as_str();
     let args = &seg.args;
-    if SUBSCRIPT_BUILTINS.contains(&name) && args.iter().any(|a| a.contains('[')) {
+    // Both rules read every word, the assignments before the program included, which the
+    // parser keeps apart from the arguments (code review round 2 finding 4: `X='[' printf x`).
+    let assignments: Vec<String> = seg.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    let words = || assignments.iter().chain(args);
+    if SUBSCRIPT_BUILTINS.contains(&name) && words().any(|a| a.contains('[')) {
         return true;
     }
     // A control word's command is a segment of its own, read here when `expand` follows it.
     if is_shell_word(name)
         && !CANNOT_ASSIGN.contains(&name)
         && !CONTROL_WORDS.contains(&name)
-        && args.iter().any(|a| names_a_state_parameter(a))
+        && words().any(|a| names_a_state_parameter(a))
     {
         return true;
     }

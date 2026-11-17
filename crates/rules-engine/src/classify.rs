@@ -5055,6 +5055,23 @@ mod tests {
     }
 
     #[test]
+    fn an_assignment_before_a_builtin_is_one_of_the_words_its_rules_read() {
+        // Code review round 2 finding 4: `X='[' printf x` was Low, its `[` in an assignment
+        // the parser keeps apart from the arguments. Both rules read every word of the
+        // segment, the assignments before the program included.
+        for line in [
+            "X='[' printf x",
+            "X='a[1]' read y",
+            "X=commands zstyle -a :x y z",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::STATE_REASON);
+        }
+        for line in ["X=1 printf x", "X=1 read y"] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
     fn env_given_any_option_asks_and_only_plain_assignments_are_read_through() {
         // Code review round 2 finding 1: `env -iu UNUSED_NAME '-Sgit push origin HEAD'` was
         // Low, `-iu`'s value read as the program and the split string after it unseen. The
