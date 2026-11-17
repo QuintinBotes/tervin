@@ -233,32 +233,48 @@ adds no path: a steer carries the prompt the person typed to the host the Thread
 7. **015's "Approval requested" post** (US2.3) leaves through 015's connector when a routine's
    request parks. Its fields are 015's to state.
 
-## Open questions (carried from the spec; not resolved here)
+## Decisions (all questions are closed)
 
-- **Q1 (spec decision 1)**: the event row's tag. [NEEDS CLARIFICATION: keep `webhook` as drawn,
-  with the sub saying "polled"?] Default here: `event`, and the design word is reported as a
-  design-file defect. Owner.
-- **Q2 (spec decision 2, restated 2026-11-17)**: 029 has landed, and a `claude` from 2.1.295
-  denies an unanswered hook after 60 seconds rather than letting it run. May a routine launch a
-  Claude Thread on such a `claude`? Default: no, because research R6 admits only an adapter that
-  declares `native_permission_bridge: Supported`, and Claude's is `Partial` until a session
-  confirms its gate. Owner.
-- **Q3 (spec decision 3)**: closed by the owner on 2026-11-07. Deny-only until a confirmation an
-  agent cannot give (Touch ID or the window) is designed and reviewed as its own change.
-- **Q4 (spec decision 4)**: the New routine sheet and the "Routine outcomes" Insights section are
-  design gaps. Default: composed from the component sheet (ruling 4) and named as gaps. Owner.
+**The owner's answers, 2026-11-17**, in the owner's words "Accept all six":
 
-Raised by planning (owner or controller to answer; defaults stated):
+1. **Q1 (spec decision 1)**: a routine's event row is tagged `event`. (Event routines are
+   deferred, Deferred D1; the tag stands for when they return.)
+2. **Q2 (spec decision 2)**: a routine may not launch Claude Code. Only an adapter declaring the
+   needed capability, `native_permission_bridge: Supported`, qualifies; that is ACP today.
+3. **Q4 (spec decision 4)**: the New routine sheet and the "Routine outcomes" Insights section are
+   composed from the component sheet.
+4. **Q5**: 030 does not create the `automations` table itself if 012 has not. Since 012's review
+   round 1 (`5411fc16`, its D7) 012 creates no shared table: its board rules are a `board_rules`
+   table of its own. 030's routines are a `routines` table of 030's own (the coordinating session,
+   below), so this answer holds by construction: 030 duplicates nothing of 012's.
+5. **Q8**: the paid live Claude steer run, T011, is not run.
+6. **Q3's follow-on**: the socket grant confirmation is its own later change (T051), not this
+   spec. (Q3 itself was closed by the owner on 2026-11-07: deny-only until a confirmation an agent
+   cannot give, Touch ID or the window, is designed and reviewed as its own change.)
 
-- **Q5**: if 030 is built before 012 FR-009, may it create `automations` itself? Default: no; US2
-  waits for 012. (012 T032 allows either order.)
-- **Q6**: should `steer` be the only caller of `turn/steer` on the Codex app-server? 027 landed
-  first and steers from `send_input`; this branch added `steer` beside it and left `send_input`
-  steering, so a handoff sent mid-turn still steers as 027 built it. Default if moved: `send_input`
-  refuses mid-turn with a sentence pointing at the composer. Controller.
-- **Q7**: the relay's absence as `LaunchOptions.channel_relay` (default, research R9) or as a
-  seventeenth `Capabilities` field. In brief A.
-- **Q8 (new)**: T011's live run spends on a paid Claude session. Default: not run. Owner.
+**The coordinating session's answers, 2026-11-17, recorded as its own:**
+
+- **Q6**: `dispatch_prompt` stays the one place a prompt is routed. 027's `send_input` steering
+  remains as built; `steer` sits beside it. T016b is closed with nothing to build.
+- **Q7**: the relay's absence is a `Capabilities` field, `channel_relay`, with an `Unsupported`
+  reason, because a capability row is where Tervin states what it cannot do. It is not on
+  `LaunchOptions`. (Part A item 5.)
+- **Routines' table** (after 012's D7): routines get a table of their own, `routines`, created by
+  030's own board schema step. The step's number is fixed when the first of 012, 030 and 031
+  lands.
+
+**The coordinating session's rules, 2026-11-17, recorded as its own:**
+
+- **Converge by narrowing.** Where a finding can be met by more mechanism or by taking a feature
+  out of 030, take it out, unless that leaves a story with nothing. Each removal is in "Deferred"
+  below, with the finding as its reason.
+- **At most three review rounds per surface.** Agreed by the owner and the coordinating session on
+  2026-11-17. Round 1 of both surfaces is on record (`23500d7f`).
+- **Approvals part A**: meet round 1's two requirements as worded. A denial whose source is
+  external is attributed in its reason, and the request carries `thread_id`.
+- **Routines**: preserve existing board rows; make a durable fire claim before any launch; share
+  preparation with the runtime attachment. If sharing preparation means rewriting the Task launch
+  path, narrow routines to what reuses `PreparedLaunch` as it is.
 
 ## Project Structure
 
@@ -309,9 +325,9 @@ storage stays in `tervin-work`'s board file where 012 puts `automations`.
 
 | Slice | State on 2026-11-17 | Blocked by |
 |---|---|---|
-| US1 core, Claude, ACP, codex exec, local, composer | Built on this branch | none; T011 is a paid live run (Q8) |
+| US1 core, Claude, ACP, codex exec, local, composer | Built on this branch | none; T011 is not run (owner, Q8) |
 | US1 Muse steer | Built on this branch, against 003's peer | Muse is registered by 003 T002 |
-| US1 Codex app-server steer | Built on this branch, beside 027's | Q6 (whether `send_input` stops steering) |
+| US1 Codex app-server steer | Built on this branch, beside 027's | none; Q6 keeps `send_input` steering |
 | US3 socket verbs, deny-only, sheet row, relay probe | Not built | brief A; the coordinating session runs it |
 | US3 `decided_via` (FR-010) | Not built | 016 decision 3, then one seal review with it |
 | US2 schedule routines | Not built | 012 FR-009 and its review; brief B; 016 E4 panel for the rows |

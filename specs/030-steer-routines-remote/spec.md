@@ -343,3 +343,8 @@ None. `--channels` is Anthropic's flag; this spec reads its presence and never r
    the owner allows it: below High, with the digest; the audit names the tool either way.
 4. Two design gaps to draw in Claude Design or accept as composed: the New routine sheet (D:1444's
    toast) and the "Routine outcomes" Insights section.
+
+**Answered by the owner on 2026-11-17** ("Accept all six"; plan.md "Decisions" lists all six):
+1 is `event`; 2 is no, a routine may not launch Claude Code, and only an adapter declaring
+`native_permission_bridge: Supported` qualifies (ACP today); 3 is `deny` only, with the grant
+confirmation its own later change (T051); 4 is composed from the component sheet.
