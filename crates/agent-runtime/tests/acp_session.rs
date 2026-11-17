@@ -2599,5 +2599,29 @@ async fn a_prompt_to_a_host_that_cannot_steer_is_sent_as_a_prompt_and_never_as_a
         ),
         "{refused:?}"
     );
+
+    // Asked directly, ACP's `steer` is the trait's refusal in the adapter's own sentence,
+    // before anything is written.
+    let steered = launched
+        .session
+        .steer("redirect".into(), Vec::new())
+        .await
+        .expect_err("ACP 1 cannot steer");
+    assert!(
+        steered
+            .to_string()
+            .contains("ACP version 1 has no way to add to a running turn"),
+        "{steered}"
+    );
+    assert!(
+        matches!(
+            steered,
+            agent_runtime::runtime::RuntimeError::Dispatch {
+                reached: agent_runtime::runtime::Reached::NotSent,
+                ..
+            }
+        ),
+        "{steered:?}"
+    );
     let _ = launched.session.shutdown_and_wait().await;
 }
