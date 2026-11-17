@@ -969,3 +969,14 @@ exported `BASH_ENV` in bash 3.2.57. The second has the effect of `BASH_ENV=/tmp/
 Low and places with #166. Into one of the hashes, the attached form sets nothing: `print -voptions
 'globsubst on'` failed with "attempt to set slice of associative array". Neither is fixed here,
 because the decision reads words and does not read option values.
+
+**The coordinating session's decision on the attached values**, recorded before code review round 2
+and not put to the owner. It only makes a line ask.
+
+| Item | The coordinating session's decision, and why | Commit, test |
+|---|---|---|
+| `print -vdirstack /tmp` and `printf -vBASH_ENV %s /tmp/x` | **Closed by applying reading (j)(4)'s attached-value rule to `STATE_PARAMETERS`.** In a segment of any of the twelve builtins, a word that begins with `-` followed by one or more ASCII letters asks when what follows those letters is one of the thirty-eight names, or begins with one before `[`, `=`, `+=` or the end. Why: an option's attached value names a variable exactly as a separate word does (`-vNAME`), and (j)(4) already reads attached values this way for D40's names. Which letter takes the value is not read, so the name may follow any of the letters, as (j)(4)'s does. A name matches whole, never as part of a longer identifier: `export NODE_ENV=test`, `read -A options_saved` and `let x=1` stay Low. The cost is a cluster whose letters end in a listed name (`printf -vmyENV %s x`) | `10e41bd3`; `an_option_s_attached_value_naming_a_state_parameter_asks_as_the_separate_word_does`, the two lines seen Low first, with `print -rvoptions[x] y` and `printf -v BASH_CMDS[git] %s /tmp/x`, which asked before and after through the bracket rule, and the three Low lines held; `an_attached_value_names_a_state_parameter_without_the_bracket_rule`, the name rule alone on `-rvoptions[x]`, seen failing first |
+
+**T016 after the attached-value rule.** Regenerated at `10e41bd3` to the same scratch path:
+byte-for-byte the list above, 759 changed, 748 raised and 11 lowered, with the same counts by rule.
+No corpus line's level moved, and no line became Low.

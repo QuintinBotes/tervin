@@ -1067,6 +1067,9 @@ rather than seen failing first.
   - **Regenerated after the closed list of state parameters** (2026-11-17, at `570e8977`), to the same
     path: byte-for-byte identical again, 759 changed, 748 raised and 11 lowered, the same counts by
     rule. No corpus line's level moved.
+  - **Regenerated after the attached-value rule for state parameters** (2026-11-17, at `10e41bd3`), to
+    the same path: byte-for-byte identical again, 759 changed, 748 raised and 11 lowered, the same
+    counts by rule. No corpus line's level moved.
 - [x] T025 [REVIEW] `repository.rs` (FR-030), `git::checkout_question` (FR-029), `classify_in`,
   `inspect_in` and the `&Lookup` parameter of `assess`, `read` and `expand` (FR-028, FR-031; plan.md
   Design 9). After T013. T022 and T023 pass; `classify` and `inspect` read nothing, which T022's last
