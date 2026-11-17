@@ -1154,7 +1154,11 @@ fn expand_one(
                 );
             }
         }
-        "nohup" | "builtin" | "chronic" => follow(after_options(&args, &[], 0), out, budget),
+        // `noglob`, `nocorrect` and `-` are zsh's precommand modifiers: the rest of the
+        // command runs, with globbing, spelling correction or argv[0] changed.
+        "nohup" | "builtin" | "chronic" | "noglob" | "nocorrect" | "-" => {
+            follow(after_options(&args, &[], 0), out, budget)
+        }
         "time" => follow(after_options(&args, &["-o", "-f"], 0), out, budget),
         "timeout" => follow(
             after_options(&args, &["-s", "-k", "--signal", "--kill-after"], 1),
@@ -4963,6 +4967,33 @@ mod tests {
             "command export 'a[x]=1'",
         ] {
             asks_with_and_covers_nothing(line, crate::git::STATE_REASON);
+        }
+    }
+
+    #[test]
+    fn zsh_s_precommand_modifiers_are_looked_through() {
+        // Found while answering code review round 1: zsh runs the rest of the command after
+        // `noglob`, `nocorrect` and `-`, and `expand` did not follow them, so each line on
+        // the left was Low with its git or its builtin unseen.
+        for (wrapped, bare) in [
+            ("noglob git push origin main", "git push origin main"),
+            (
+                "noglob git push --force origin main",
+                "git push --force origin main",
+            ),
+            ("nocorrect git reset --hard", "git reset --hard"),
+            (
+                "- git push --force origin main",
+                "git push --force origin main",
+            ),
+            ("noglob setopt globsubst", "setopt globsubst"),
+            (
+                "noglob typeset 'options[globsubst]=on'",
+                "typeset 'options[globsubst]=on'",
+            ),
+        ] {
+            at_least_high(wrapped);
+            as_risky_as(wrapped, bare);
         }
     }
 
