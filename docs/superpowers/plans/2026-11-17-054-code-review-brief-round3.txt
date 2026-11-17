@@ -10,23 +10,36 @@ FR-001 to FR-037, review-gate.md D19 to D40 and the readings). Round 2 of this c
 was NO-GO on four P2s and one P3. The change under review now is `git diff 8641aba6..HEAD -- crates`,
 the answers made since round 2 was recorded.
 
+This is the last round. The owner and the coordinating session agreed a cap of three review rounds
+per surface. Anything this round finds that sits in the general classifier (a line with no git whose
+risk is outside what FR-035 and FR-037 claim) goes to issue #166 as an issue of its own, not into
+another round, so say for each finding whether it is 054's or the general classifier's.
+
 Read first:
   specs/054-git-allowlist/code-review-round2.md        the five findings and their inputs
   specs/054-git-allowlist/review-gate.md               "Code review round 2 answers": the coordinating
-                                                       session's decisions, one per finding, and what
-                                                       was found while answering and not changed
+                                                       session's decisions, one per finding, then its
+                                                       decisions on expansions that assign, and what
+                                                       was found while answering and left for you
   crates/rules-engine/src/classify.rs                  the `env` arm, env_given_an_option and
-                                                       ENV_OPTION_REASON; CONTROL_WORDS
+                                                       ENV_OPTION_REASON; CONTROL_WORDS; `expand`,
+                                                       where the expansion rule is applied per line
   crates/rules-engine/src/git.rs                       CANNOT_ASSIGN, SUBSCRIPT_BUILTINS,
                                                        STATE_PARAMETERS, names_a_state_parameter,
-                                                       sets_shell_state, is_shell_word and the
-                                                       fixture it reads; off_table_findings
+                                                       sets_shell_state (its value rule included),
+                                                       is_shell_word and the fixture it reads;
+                                                       spells_an_assigning_expansion,
+                                                       parameter_assigns, operator_assigns, balanced
+                                                       and EXPANSION_REASON; off_table_findings
   crates/rules-engine/src/explain.rs                   from_matched_rule
   crates/rules-engine/tests/fixtures/shells/           the captured builtins and reserved words
+  crates/rules-engine/tests/fixtures/054/changed.tsv   the changed-level list the owner approved
 and the tests these commits add. spec.md's wrapper note under the git segments, FR-025's dry-run
-bullet and FR-035's third list carry the decisions; research.md R25's last part records what the
-shells did. The proposed list of corpus lines whose level changes is not in the tree; tasks.md T016
-says it was regenerated after these answers and is unchanged: 759 lines, 748 raised, 11 lowered.
+bullet and FR-035 (its third list, and the paragraphs on expansions and on values after the `set`
+forms) carry the decisions; research.md R25's last two parts record what the shells did. The owner
+approved the changed-level list on 2026-11-17 ("Approve all 11"). It is committed, and
+`every_line_whose_level_changed_from_v3_p4_models_is_on_the_reviewed_list` is no longer ignored:
+759 lines, 748 raised, 11 lowered, byte-for-byte the list regenerated after every answer below.
 
 The decisions, as the coordinating session made them:
   1. Any `env` given a word of its own that begins with `-` asks, with a not-read reason. Tervin does
@@ -49,13 +62,37 @@ The decisions, as the coordinating session made them:
   4. An off-table `prune` whose words may be a dry run (a short cluster holding `n`, or a long word
      that may abbreviate `--dry-run` or `--no-dry-run`, before any `--`) gets no Guided sentence.
      Its finding and level stay.
+  5. An expansion that can assign asks, on every line. zsh's and bash's expansion assigns in the
+     words of any command, a builtin or not (`ls ${options[globsubst]::=on}`,
+     `ls ${commands[git]::=/usr/bin/printf}`, `: ${commands[git]::=...}`, and in bash
+     `ls ${BASH_ENV:=/tmp/x}`), so the rule is not scoped to builtins. The line's text, as written and
+     with every `'`, `"` and `\` removed (reading (j), as D40 reads it), asks when it holds: a `${...}`
+     with `=`, `:=` or `::=` straight after its parameter, whatever flags stand before the name
+     (`${(P)x::=v}`); or an arithmetic assignment operator (`=` but in `==`, `!=`, `<=`, `>=`; a
+     compound one; `++` or `--`) inside `$((...))`, `((...))` or `$[...]`, anywhere in a `${...}`
+     body (to its matching `}`), or in zsh's `$name[...]` subscript (to its matching `]`). The last
+     two come from a subscript, an offset and a zsh flag's argument being arithmetic:
+     `ls ${a[commands[git]=1]}`, `ls ${x: commands[git]=1}`, `ls ${(l:commands[git]=1:)x}` and
+     `ls $a[commands[git]=1]` each set zsh 5.9's command hash. The stated costs: `echo ${X:=default}`,
+     `echo $((n++))`, a single-quoted `'${x:=1}'` (which does not expand), `${x#*=}`, `${x/=/-}`,
+     `${x:-a=b}`, `${1#--}` and zsh's `${=x}` ask; `echo ${X:-default}` and `echo $((1+2))` stay Low.
+  6. An assignment whose value names a state parameter asks, on every line. Arithmetic evaluates a
+     name's value as an expression, so after `n='commands[git]=1'`, `echo $((n))`, `echo ${a[n]}`,
+     `let n` and `[[ n -eq 1 ]]` each set the hash with no assignment on their line. The rule closes
+     it where the expression is stored: an assignment, on its own or before a program (`env`'s
+     included), whose value names one of the thirty-eight bounded, asks with FR-035's reason. Across
+     lines D37 covers the rest; within one line this rule does. The stated cost:
+     `msg='run these commands'` asks. `n='GIT_CONFIG_COUNT=1'` stays Low: GIT_* is none of the
+     thirty-eight, and its export is D34's.
+  7. A zsh glob qualifier that runs code (`ls *(e:'...':)`) is not 054's. On a git line it asks
+     already, because the reader takes plain literal words only (D24), which
+     `a_glob_qualifier_that_runs_code_asks_on_a_git_line` holds with `git status *(e:'true':)`. On a
+     line with no git it is the general classifier's, issue #224.
 
-Recorded at this head and not changed (review-gate.md, "Found while answering"): zsh's parameter
-expansion assigns in the words of any command, a builtin or not. `ls ${options[globsubst]::=on}`
-turned globsubst on, and `ls ${commands[git]::=/usr/bin/printf}` and `: ${commands[git]::=...}` each
-made a later `git status` run printf; each is Low. A glob qualifier, `ls *(e:'...':)`, runs code the
-same way and is Low whatever the code. The record names a candidate rule and leaves the decision to
-the coordinating session.
+Found while answering and left for you to place (review-gate.md, the last paragraph): decision 6
+reads the value as written, so a value built by expansion on the same line
+(`a=comm; n="${a}ands[git]=1"; echo $((n))`) or read from input (`read n < f; echo $((n))`, with `f`
+holding `commands[git]=1`) set zsh 5.9's command hash and is Low.
 
 Questions:
 1. For each of round 2's five findings, CLOSED or OPEN against `git diff 8641aba6..HEAD -- crates`:
@@ -70,9 +107,11 @@ Questions:
    whose child loses a word the rule should read.
 3. Does decision 1 leave a concrete Low line in which `env` runs something other than the program
    Tervin read, through an option, an option's value, or a word order the rule does not consider?
-4. Is the item recorded above inside revision 9's scope? If it is, say whether it blocks merging and
-   which requirement it falls under; if not, where it belongs (FR-035, #166's general classifier, or
-   elsewhere).
+4. Do decisions 5 and 6 leave a concrete line, in one command line, that is Low and assigns a
+   variable through an expansion or arithmetic in a way a later Low git line would see? Consider an
+   expansion or arithmetic context the text rule does not reach, a spelling of an operator it misses,
+   a body bound it ends too early, a text form other than the two it reads, and a value the value
+   rule does not see. Place the two lines recorded above: 054's, or the general classifier's (#166)?
 5. Did any answer lower a line, or change a level that the T016 list should show and does not? Is
    each new or changed reason true of every line its rule matches, and does it say what Tervin did
    not read rather than what the command does (FR-025)?
@@ -83,6 +122,6 @@ Severity: a new P1 or P2 needs a concrete input (a command line, and any reposit
 needs) and the level the code gives against the level revision 9 requires. Anything without one is
 P3, including wording and speed.
 
-Report: CLOSED or OPEN for each of the five findings; each new finding with severity, file:line and
-its input; your answer on the recorded item; then GO or NO-GO for merging, and for a NO-GO exactly
-what must change first.
+Report: CLOSED or OPEN for each of the five findings; each new finding with severity, file:line, its
+input, and whether it is 054's or the general classifier's; your placement of the two recorded lines;
+then GO or NO-GO for merging, and for a NO-GO exactly what must change first.
