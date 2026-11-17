@@ -11,14 +11,17 @@
 Four stories. US1 adds `Capabilities.steer`, a refusing default `AgentSession::steer`, one host
 dispatch in `thread_send`, and three composer sentences; every adapter in the tree declares
 `Unsupported` with its own reason, and Muse (003) and the Codex app-server (027) add the two
-`turn/steer` implementations when they land. US2 stores routines in 012's `automations` table and
-fires them through the existing `preview_launch` and `attempt_launch` path with
-`Actor::Trigger { name }` and no gate answered; it is blocked on 012 (table and IPC) and, for event
-routines, on 015's poll. US3 adds `tervin ctl list-approvals` and `tervin ctl answer` over the
+`turn/steer` implementations when they land. US2 stores schedule routines in a `routines` table of
+030's own (012 keeps its board rules in its own `board_rules`, 012 D7), claims each routine's local
+date durably before anything launches, and fires through the Task launch's own two halves,
+`prepare_launch` and `launch_prepared`, moved out of `launch_preview` and `task_launch` unchanged,
+with `Actor::Trigger { name }` and no gate answered. Event routines, fire-now, delete and the
+unattended deadline sentence are deferred ("Deferred"); the Settings rows wait on 016 E4. US3 adds `tervin ctl list-approvals` and `tervin ctl answer` over the
 existing socket, threads an actor through `resolve_request`, takes `deny` only (decision 3's
 default), states the relay's absence as `Capabilities.channel_relay` from one bounded
 `claude --help` read, and draws "Answerable from" on the approval sheet. A socket denial's reason
-names the tool, and each listed request carries its `thread_id` (round 1). US4 adds a routine-outcomes series and section, blocked on 011 and US2.
+names the tool, and each listed request carries its `thread_id` (round 1). US4 adds a
+routine-outcomes series and section, blocked on 011 and US2.
 
 Research: [research.md](research.md). Entities: [data-model.md](data-model.md). Contracts:
 [contracts/](contracts/). Validation: [quickstart.md](quickstart.md).
@@ -32,7 +35,8 @@ Research: [research.md](research.md). Entities: [data-model.md](data-model.md). 
 `crates/tervin-app/src/daemon.rs:811`). No new dependency.
 
 **Storage**: the board SQLite file (`crates/tervin-work/src/store.rs`, `SCHEMA_VERSION = 5` at
-`:53`) for routines and fires, in the next free step when it lands; the workspace store
+`:53`) for routines and fires, in 030's own step of three `CREATE TABLE`s that alters no existing
+table, numbered when the first of 012, 030 and 031 lands; the workspace store
 (`crates/block-engine/src/store.rs`, `SCHEMA_VERSION = 2`) is unchanged except through the seal
 change of FR-010, which is blocked on 016.
 
@@ -46,7 +50,8 @@ for the composer, the approval sheet and Settings.
 **Project Type**: desktop app (Rust workspace and React UI).
 
 **Performance Goals**: the schedule tick is 30 s (`ROUTINE_TICK`, research R7) and does a SQLite
-read only; a fire launches at most `LOOP_GUARD_PER_MINUTE` (012's constant, 10) Tasks.
+read only; a fire launches at most `ROUTINE_LAUNCHES_PER_FIRE` Tasks (10, D:1449's number; 012
+D8 leaves the launch guard to 030), and a routine fires at most once per local date.
 
 **Constraints**: no listener and no outbound site (SC-004, `nothing_leaves_this_machine.rs`
 unchanged); a fire needs the window; `.tervin/` never defines a routine; no gate is answered by a
@@ -61,12 +66,12 @@ routine; nothing merges.
 | Principle | How this plan meets it | Status |
 |---|---|---|
 | I Honesty | `steer` is `Partial` until a steer was observed, `Supported` only after; every `Unsupported` carries a reason; the relay row is `Unsupported` while Tervin passes no `--channels`, and says whether `--help` was read; a relayed answer is `observed`; `held` and the routine counts have no denominator | Pass |
-| II Real thing | ACP python peer over a real pipe for steer refusal, routine launch and socket deny; real socket for ctl; real temp git repos for routine worktrees; live Claude test behind `TERVIN_LIVE_CLAUDE=1`; Muse and Codex tests use 003's and 027's hand-written peers | Pass |
+| II Real thing | ACP python peer over a real pipe for steer refusal, routine launch and socket deny; real socket for ctl; real temp git repos for routine worktrees; live Claude test behind `TERVIN_LIVE_CLAUDE=1`, not run by the owner's choice (T011); Muse and Codex tests use 003's and 027's hand-written peers | Pass |
 | III Consent | `list-approvals` serves fields only, through `crate::disclosure`; no scrollback, files or environment; `.tervin/` cannot schedule; nothing sent to a pane | Pass |
-| IV Gate integrity | `resolve_request` gains an actor (approvals and audit path), the ctl verbs, the board schema step, the two IPC commands and the `decided_via` seal field each have a "plan and adversarial Codex review" task before code; socket `allow_once` refused by default; a routine never answers a gate | Pass, with review tasks |
+| IV Gate integrity | `resolve_request` gains an actor (approvals and audit path), the ctl verbs, the board schema step, `routine_save` and `routine_list`, and the `decided_via` seal field each have a written plan and a Codex design review before code (at most three rounds per surface); socket `allow_once` refused by default; a routine never answers a gate | Pass, with review tasks |
 | V Out of process | the bridge is the user's own process on the socket; Tervin ships no bot and no listener | Pass |
-| VI Host neutrality | `steer` is a capability every adapter declares; host-specific wording lives in each adapter; routines refuse by capability, not by host name, except the sentence naming the lifting spec | Pass |
-| VII One list | `entries()` and `CAPABILITY_IN_PROSE` and the UI mirror move in one commit; ctl verbs come from `cli::CTL`; routines share 012's table and command set | Pass |
+| VI Host neutrality | `steer` is a capability every adapter declares; host-specific wording lives in each adapter; routines refuse by capability, not by host name, quoting the host's own capability sentence | Pass |
+| VII One list | `entries()` and `CAPABILITY_IN_PROSE` and the UI mirror move in one commit; ctl verbs come from `cli::CTL`; routines have one table and one command pair, and board rules are 012's, a different thing in a different table (012 D7); a press and a fire run the same two launch functions | Pass |
 | VIII Smallest change | no new IPC for steer; no `attempt_launch` signature change; no new crate; `channel_relay` is one more capability row (Q7) | Pass |
 
 **Post-design re-check**: Pass. The design adds one module (`crates/tervin-app/src/routines.rs`,
@@ -133,6 +138,14 @@ True as cited unless listed here.
    - `claude --help` on 2.1.326 (read 2026-11-17) still lists no `--channels`; T043 stays blocked.
    - The Agents surface has its own composer (`components/ThreadPanel.tsx:767-768`); it is
      unchanged, and a steer there is not in this spec.
+
+9. **Spec 012's review round 1 changed what 030 builds on** (`5411fc16`, on
+   `wave-4-012-coordinator`, 2026-11-17). 012 no longer creates a shared `automations` table: its
+   board rules are a `board_rules` table of 012's own, with one action (moving a card) and no
+   `kind` column, shared with nothing (012 D7). 012 D8 leaves the per-minute guard on launches to
+   030. So routines wait on no 012 table: they are a `routines` table of 030's own (the
+   coordinating session), and the spec's "a row of 012's `automations`" (spec.md US2, FR-004) is
+   corrected. Nothing of 012's is read, altered or shared by 030.
 
 ## Protected surfaces: exactly what changes
 
@@ -223,33 +236,167 @@ Amended on 2026-11-17; each round 1 finding and where it is met is listed after 
 | 7. "No file contents or environment" means no additional read | P3 | edge item 1 |
 | 7. A relay could approve as well as deny | P3 | edge item 3 |
 
-### B. The board schema and the IPC surface (US2: T017 to T024). Brief: `docs/superpowers/plans/2026-11-17-030-review-brief-routines.txt`
+### B. The board schema, the launch path and the IPC surface (US2: T017 to T024). Briefs: `docs/superpowers/plans/2026-11-17-030-review-brief-routines.txt` (round 1), `…-routines-round2.txt` (round 2)
 
-Every item waits on spec 012 T032 creating `automations` behind 012's own review (012 T002,
-item g); this is 030's increment on top of it.
+Round 1 (`reviews/routines-review-round1.md`): NO-GO until the plan specifies preservation of
+existing board rows, a durable pre-launch fire claim, and shared preparation with runtime
+attachment. Amended on 2026-11-17, after 012's D7 (claims item 9) and by narrowing: event routines,
+fire-now, delete and the unattended deadline sentence are out (Deferred D3 to D6). Each round 1
+finding and where it is met is listed after the items.
 
-1. A board schema step after 012's (`SCHEMA_VERSION` is 5, `tervin-work/src/store.rs:53`; never a
-   shared step): `automations.kind`'s CHECK gains `schedule` and `event`, which in SQLite is a
-   table rebuild; columns `config_json`, `owner_name`, `owner_email`, `last_fired_at`,
-   `last_fire_sub`; and `routine_fires (id, routine_id, fire_key, fired_at, outcome CHECK IN
-   ('launched','refused','failed','missed'), reason, task_id, thread_id)`. Store methods: take a
-   `(routine_id, fire_key)` in one transaction, append a fire's rows, read rows in a window.
-2. IPC: `automation_delete {id}` and `automation_fire_now {id} -> FireReport`, each with an
-   `invoke()` caller; 012's `automation_save` accepts `schedule` and `event` and refuses an
-   unparsable config or a host whose gate does not hold with nobody present.
-3. The launch path: `PreparedLaunch` (`work.rs:3871`) gains a private `actor`, `Actor::Human` from
-   `preview_launch` (`:3945`), and `by_routine(name)` sets `Actor::Trigger { name }`;
-   `attempt_launch` writes it at `:4417`; `task_launch`'s body after `launches.take` (`:5053`)
-   becomes `launch_prepared`, which a press and a fire both run. The Ledger seal does not change:
-   `Actor::Trigger` is already in the sealed vocabulary and already filed for a `Run` trigger's
-   command (`ledger.rs:627`).
-4. How the window learns a Thread was a routine's, for "waiting since 02:14, nobody was present"
-   (T025, T026). Default: a `launched_by` field on `thread_info`'s reply.
-5. Which hosts a routine may use (research R6). Written before 027, 029 and 003 landed. Today
-   ACP declares `native_permission_bridge: Supported` at the adapter level; the Codex app-server
-   parks a request and declares `Partial` until a session confirms one; Muse parks and is
-   unregistered; Claude Code from 2.1.295 denies an unanswered hook after 60 seconds. Default:
-   R6 as written, adapter-level `Supported` only, which admits ACP alone.
+1. **The schema step: three new tables, nothing altered.** One board step, its number fixed when
+   the first of 012, 030 and 031 lands (5 today, `tervin-work/src/store.rs:53`; never a shared
+   step), an `Upgrade::Sql` run in the step's immediate transaction with the version stamp
+   (`store.rs:722`, rechecked under the write lock at `:742`):
+
+   ```sql
+   CREATE TABLE routines (
+     id TEXT PRIMARY KEY, project_root TEXT NOT NULL, name TEXT NOT NULL,
+     config_json TEXT NOT NULL,          -- a ScheduleConfig; a row that does not parse never fires
+     owner_name TEXT, owner_email TEXT,  -- git identity at save; NULL is "no git user.name"
+     enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+   CREATE TABLE routine_fires (
+     id TEXT PRIMARY KEY,
+     routine_id TEXT NOT NULL,           -- no foreign key: a fire outlives its routine
+     routine_name TEXT NOT NULL,         -- the name at the claim, so history stays named
+     fire_key TEXT NOT NULL,             -- the local date, YYYY-MM-DD
+     claimed_at TEXT NOT NULL, ended_at TEXT,
+     outcome TEXT NOT NULL CHECK (outcome IN ('claimed','fired','refused','missed')),
+     reason TEXT,                        -- for 'refused' and 'missed'
+     left_over INTEGER,                  -- ready Tasks beyond the per-fire cap, at the fire
+     UNIQUE (routine_id, fire_key));
+   CREATE TABLE routine_fire_tasks (
+     fire_id TEXT NOT NULL REFERENCES routine_fires(id),
+     task_id TEXT NOT NULL,
+     outcome TEXT NOT NULL CHECK (outcome IN ('launched','refused','failed')),
+     reason TEXT, thread_id TEXT,
+     PRIMARY KEY (fire_id, task_id));
+   CREATE INDEX routines_project ON routines(project_root);
+   ```
+
+   **Existing rows are preserved by construction** (round 1, P2 1): the step creates and never
+   alters, copies or rebuilds a table, so every row of every table a board at the previous
+   version holds, 012's `board_rules` included if 012 lands first, is what it was. No `kind`
+   column and no CHECK to widen: every row is a schedule, and the Settings tag is constant until
+   event routines return (Deferred D3), when an `ADD COLUMN kind TEXT NOT NULL DEFAULT 'schedule'`
+   rewrites no row. `last_fired_at` and `last_fire_sub` are not stored: the sub is composed at
+   read from the routine's newest fire and its Task rows. Test:
+   `a_board_written_at_the_previous_schema_keeps_every_row_of_every_table`, which reads every
+   table of a board written at the previous version, with a row in each, before and after
+   opening it, and compares them row for row, then `PRAGMA integrity_check` and
+   `PRAGMA foreign_key_check`.
+
+2. **The fire claim, durable and before any launch** (round 1, P2 1):
+   1. The tick (every `ROUTINE_TICK`, 30 s, research R7) reads enabled routines and computes the
+      pure `due(now_local, routine) -> Option<fire_key>`: due on a listed day from `at` until
+      `at` plus `DUE_GRACE` (2 minutes: four ticks, so a tick a loaded machine ran late still
+      fires, and a window opened at 09:00 does not fire a 02:00 routine seven hours late).
+   2. **Claim**: in one immediate transaction, `INSERT INTO routine_fires (…, outcome 'claimed',
+      ended_at NULL) ON CONFLICT (routine_id, fire_key) DO NOTHING`; the insert's change count
+      says whether this caller took the key. 0 means another tick, another window on the same
+      board file, or a `missed` row has it: the caller writes nothing more and launches nothing.
+      SQLite's write lock serialises two windows; the `UNIQUE` constraint is the guarantee, and
+      nothing in memory takes part.
+   3. Only after the claim commits does the fire revalidate (item 5) and read the
+      `ready_for_agent` Tasks, newest first, at most `ROUTINE_LAUNCHES_PER_FIRE`. A
+      revalidation that fails writes `outcome 'refused'` with the sentence on the claim row and
+      launches nothing.
+   4. Each Task's result is a `routine_fire_tasks` row, written as its launch returns. Then the
+      claim row gets `ended_at` and `outcome 'fired'`.
+   5. **An empty fire** (no `ready_for_agent` Task at 02:00) still leaves the claim row, so the
+      02:00:30 tick finds the key taken.
+   6. **An interrupted fire** (the window closes or the process dies mid-fire) leaves `outcome
+      'claimed'` and `ended_at` NULL. The key stays taken: a routine fires at most once per local
+      date, and a fire is never resumed or repeated. A Task it launched has already left
+      `ready_for_agent` through the launch's own Task claim; one it had not reached waits for the
+      next date. No window marks such a row, because a second window cannot tell a fire that died
+      from one still running; the Settings sub reads it as "Started at 02:00 and recorded no
+      end."
+   7. **Missed**: on each tick, the first included, each enabled routine gets one `outcome
+      'missed'` row (reason "the window was closed or the Mac was asleep") per scheduled local
+      date whose fire window has ended with no row for it, after the later of the routine's
+      `created_at` and its newest fire row, at most the seven most recent, through the same
+      `ON CONFLICT DO NOTHING` insert, so a missed row and a fire cannot both hold a key. Seven,
+      because a week holds every day a schedule can list exactly once.
+   8. **Deleting a routine** is not in 030 (Deferred D5); because `routine_id` has no foreign key
+      and the name is snapshotted, a later delete leaves its history readable and named.
+   9. **A clock change**: the key is the local date, so a clock set back across 02:00 finds the
+      date taken, and one set forward past a listed day's fire window records it `missed` at the
+      next tick rather than firing late.
+
+3. **Shared preparation, with the runtime attached** (round 1, P2 2). Two functions are moved
+   out of the two existing commands, each with its body unchanged:
+   - `pub(crate) fn prepare_launch(state: &Arc<AppState>, draft: &LaunchDraft) ->
+     Result<PreparedLaunch>`: what `launch_preview` runs inside `blocking` today
+     (`work.rs:4737-4764`): the profiles, the runtimes map, `launch_options`,
+     `launch_isolation`, `preview_launch`, and the attachment `prepared.runtime = …`.
+     `launch_preview` becomes `prepare_launch` then `state.launches.remember`.
+   - `pub(crate) async fn launch_prepared(state, app, prepared) -> Result<Task>`: `task_launch`'s
+     body after `state.launches.take` (`work.rs:5054-5120`): the built-in refusal, the runtime
+     check, `attempt_launch`, the container hand-off and `register_launched_thread`, which
+     registers the Thread and drains its events. `task_launch` becomes `take` then
+     `launch_prepared`.
+
+   A fire runs `prepare_launch(&draft)?.by_routine(name)` and then `launch_prepared`. It never
+   calls `preview_launch` or `attempt_launch` itself and never touches `state.launches`, the
+   window's ticket cache, so a routine's ticket cannot be taken by a press nor a press's by a
+   fire. `PreparedLaunch` (`work.rs:3871`) gains one private field, `actor`: `Actor::Human` from
+   `preview_launch` (`:3945`), `Actor::Trigger { name }` from `by_routine(name)`, written by
+   `attempt_launch` at `:4417` in place of the literal. That is code moved and one field added,
+   not a rewrite of the launch path, so routines are not narrowed further on this count (the
+   coordinating session's rule). The Ledger seal does not change: `Actor::Trigger` is already in
+   the sealed vocabulary and already filed for a `Run` trigger's command (`ledger.rs:627`; round
+   1 agreed). Tests: `routines::fire` takes the launch as an argument; production passes
+   `launch_prepared`, and `tests/routines.rs` passes `attempt_launch` as `task_launch.rs` does,
+   because no test builds a Tauri app; `a_routine_reaches_a_launch_only_through_launch_prepared`
+   is a source scan of `routines.rs` for `attempt_launch`, `preview_launch`, `launches.`,
+   `resolve_request`, `RulesEngine::resolve`, `gate_answer` and `task_verdict`.
+
+4. **IPC**: `routine_save {routine} -> Routine` and `routine_list {} -> Vec<RoutineRow>`, each
+   with an `invoke()` caller in `ui/src/lib/api.ts` (`ipc.registered.test.ts`), landing with the
+   Settings rows (T027, T028, after 016 E4), because `exports.reachable.test.ts` needs a reader.
+   `routine_save` turns a routine on and off through `enabled`, and refuses with a sentence a
+   config that does not parse and a profile whose runtime does not declare
+   `native_permission_bridge: Supported`. No fire-now and no delete (Deferred D4, D5). Nothing
+   else in the IPC surface changes.
+
+5. **Which hosts** (owner answer 2; round 1, finding 4). Only a runtime declaring
+   `native_permission_bridge: Supported` at the adapter level, which is ACP today, checked at
+   save and again at each fire before any side effect (finding 5): the profile exists, its
+   runtime declares it, and its binary resolves through `tervin_core::binaries` (`NotInstalled`
+   and `Unproven` each refuse with `Located`'s own sentence). The refusal names the host and
+   quotes its own capability sentence; no table keyed on runtime ids, and no spec named as the
+   one that lifts it, since 029 and 027 have landed and the owner excluded Claude Code. This is
+   an admission rule and not a claim about the host: ACP's `Supported` says a request it asks is
+   answered bindingly, not that every action raises one, and no capability is raised to admit a
+   host.
+
+6. **No gate answered** (round 1, finding 3, qualified). Nothing in the routine path reaches
+   `RulesEngine::resolve`, `resolve_request`, `gate_answer` or `task_verdict` (the scan in item
+   3). A request a routine's Thread raises meets Rules as any Thread's does: an allow rule, a
+   standing grant or the low-risk allowance can let it through with nobody answering, and a
+   request that needs an answer is held until a person gives one. So the claim is "a routine
+   never answers", not "every request parks", and SC-002's `permission.granted` clause narrows to
+   "no audit `decided` row names the routine, and no request a routine's Thread raised is
+   answered by anything but Rules' own policy or a person".
+
+**Round 1's findings, and where each is met:**
+
+| Round 1 | Rank | Met by |
+|---|---|---|
+| 1. Board rows not preserved (`config_json NOT NULL` on a shared table) | P2 | item 1: a table of 030's own; nothing altered |
+| 1. No durable fire claim; empty fires and interruption undefined | P2 / P3 | item 2 |
+| 2. The fire's ticket has no runtime attached; direct `attempt_launch` | P2 | item 3 |
+| 2. Attribution: keep routine tickets out of the UI cache | (sound) | item 3 |
+| 3. "Every request parks" and no `permission.granted` too broad | P3 | item 6 |
+| 4. Admission safety is not capability evidence | P3 | item 5 |
+| 5. Fire-now consuming a date key undefined | P3 | removed, Deferred D4 |
+| 5. Validation at fire as well as save | P3 | item 5 |
+| 5. Deletion versus retained fire rows | P3 | item 2.8; delete removed, Deferred D5 |
+| 6. `launched_by` has no source; origin is not presence | P3 | removed, Deferred D6 |
+| 7. Saving is standing authorization; fetch before the claim | P3 | edge item 6 |
+| 7. The event body never reaches the prompt | P3 | removed, Deferred D3 |
+| 7. `.tervin/` cannot create a routine | (sound) | kept: no reader of `.tervin/` names a routine |
 
 ### C. The Ledger seal (FR-010, T044). No brief
 
@@ -288,14 +435,17 @@ adds no path: a steer carries the prompt the person typed to the host the Thread
    What that binary, or a wrapper installed as `claude`, does when run is its own and is not
    verified here.
 5. **`--remote-control`** is never passed.
-6. **A routine's fire** runs the launch's `git fetch --all` (the existing `git-service` row) and
-   starts an agent that sends the Task's composed prompt to its provider with nobody pressing, as
-   a trigger's `start a Thread` does. Saving the routine is the attaching; the Task's text is
-   whoever filed it.
-7. **An event routine** turns a GitHub check's name, URL and conclusion, read by 015's poll (015's
-   outbound row), into a Task body that becomes that prompt: outside input, sent on unattended.
-8. **015's "Approval requested" post** (US2.3) leaves through 015's connector when a routine's
-   request parks. Its fields are 015's to state.
+6. **A routine's fire** runs the launch's `git fetch --all` (the existing `git-service` row,
+   `git-service/lib.rs:654`) and starts an agent that sends the Task's composed prompt to its
+   provider with nobody pressing, as a trigger's `start a Thread` does. The fetch contacts the
+   configured remotes before the Task claim and the launch Run (`work.rs:4394`), so it can happen
+   on a fire that ends with no agent started. Saving the routine is the attaching, and it is a
+   standing authorization: it covers every Task that reaches `ready_for_agent` later, including
+   Tasks other people filed after the routine was saved. What is sent is the shared composer's
+   prompt (title, criteria, paths, branch, port, review note; not the Task body, `work.rs:4282`).
+7. **An event routine**: deferred (D3). Nothing in 030 reads GitHub.
+8. **015's "Approval requested" post** (US2.3) would leave through 015's connector when a
+   routine's request is held. Its fields are 015's to state; 030 adds no call to it.
 
 ## Decisions (all questions are closed)
 
@@ -354,6 +504,29 @@ its reason. A deferred item is not built here and is not claimed anywhere in the
   textually and does not prevent visual spoofing. The finding offered documenting or sanitising;
   this documents it, because the name is a self-report either way.
 
+- **D3. Event routines** (US2's event half: FR-007, `EventConfig`, T029, T030, edge item 7).
+  Routines round 1, finding 7 (P3): the shared composer sends title, criteria, paths, branch,
+  port and review note and not the Task body (`work.rs:4282`), so an event Task's URL and
+  conclusion in its body would never reach the agent; meeting it means widening the prompt
+  every launch shares. Also blocked on 015's poll. The owner's answer 1 (the tag `event`) stands
+  for when they return.
+- **D4. Fire now** (`automation_fire_now`). Routines round 1, finding 5 (P3): a second entry
+  point, and whether a manual fire consumes the date's key was undefined. A person who wants a
+  Task launched now presses Launch on it, which is the same launch.
+- **D5. Deleting a routine** (`automation_delete`). Routines round 1, finding 5 (P3): retained
+  fire rows needed deletion semantics settled before the schema. A routine is turned off through
+  `routine_save`'s `enabled`; the fire rows carry no foreign key and the routine's name, so a
+  later delete keeps history readable.
+- **D6. "waiting since 02:14, nobody was present" and `launched_by` on `thread_info`** (T025,
+  T026). Routines round 1, finding 6 (P3): no source or setter was specified, and a launch's
+  origin proves who started a Thread, not who is present when it asks. A request a routine's
+  Thread raises reads as any Thread's ("waits for your answer").
+- **D7. A per-minute guard across routines, and its tripped sub** (T027's "a tripped guard").
+  012 D8 leaves D:1449's per-minute launch guard to 030, and 012's board schema round 1 (B.1, P2)
+  is why a guard across windows needs durable rows counted in one transaction. A routine fires at
+  most once per local date and launches at most ten per fire (part B item 2), so no single routine
+  can trip a per-minute guard; a count across routines is mechanism, and is taken out.
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -382,11 +555,11 @@ crates/tervin-app/src/commands.rs              # thread_send dispatch; resolve_r
 crates/tervin-app/src/ctl.rs, cli.rs           # list-approvals, answer
 crates/tervin-app/src/disclosure.rs            # the approval row projection
 crates/tervin-app/src/macos.rs                 # resolve_request caller passes "user"
-crates/tervin-app/src/work.rs                  # PreparedLaunch.actor; launch_prepared
-crates/tervin-app/src/routines.rs              # NEW: schedule decision, fire, refusal table (blocked on 012)
-crates/tervin-app/src/lib.rs                   # tick task; ctl wiring; generate_handler entries
-crates/tervin-work/src/store.rs                # schema step: routine columns, routine_fires (blocked on 012)
-crates/tervin-app/tests/{steer_dispatch,routines}.rs   # NEW
+crates/tervin-app/src/work.rs                  # PreparedLaunch.actor; prepare_launch and launch_prepared, moved
+crates/tervin-app/src/routines.rs              # NEW: due(), the claim, fire, revalidation, missed
+crates/tervin-app/src/lib.rs                   # tick task; ctl wiring; routine_save and routine_list
+crates/tervin-work/src/store.rs                # schema step: routines, routine_fires, routine_fire_tasks
+crates/tervin-app/tests/routines.rs              # NEW
 crates/tervin-app/tests/{external_control,approval_decision_path,menu_bar_extra,man_and_completions,capability_surface}.rs
 ui/src/lib/api.ts, strings.ts, docs.changelog.test.ts
 ui/src/surfaces/terminal/useComposer.ts, composer.turnactive.dom.test.tsx
@@ -398,7 +571,7 @@ docs/AGENTS.md, docs/ARCHITECTURE.md, docs/superpowers/TODO.md, CHANGELOG.md
 
 **Structure Decision**: existing crates only. Routine logic lives in `tervin-app` beside `work.rs`
 because it composes the board, the launch path and the rules engine, which only `tervin-app` sees;
-storage stays in `tervin-work`'s board file where 012 puts `automations`.
+storage is a table of 030's own in `tervin-work`'s board file, beside 012's `board_rules`.
 
 ## Sequencing and blockers
 
@@ -407,10 +580,11 @@ storage stays in `tervin-work`'s board file where 012 puts `automations`.
 | US1 core, Claude, ACP, codex exec, local, composer | Built on this branch | none; T011 is not run (owner, Q8) |
 | US1 Muse steer | Built on this branch, against 003's peer | Muse is registered by 003 T002 |
 | US1 Codex app-server steer | Built on this branch, beside 027's | none; Q6 keeps `send_input` steering |
-| US3 socket verbs, deny-only, sheet row, relay probe | Not built | brief A; the coordinating session runs it |
+| US3 relay probe and reason (T041, T042) | Built on this branch next | GO in round 1 |
+| US3 socket verbs, deny-only, sheet row | Not built | brief A round 2; the coordinating session runs it |
 | US3 `decided_via` (FR-010) | Not built | 016 decision 3, then one seal review with it |
-| US2 schedule routines | Not built | 012 FR-009 and its review; brief B; 016 E4 panel for the rows |
-| US2 event routines | Not built | 015 poll; Q1 |
+| US2 schedule routines | Not built | brief B round 2; the schema step's number (the first of 012, 030 and 031 to land); 016 E4's panel for the rows and the two commands |
+| US2 event routines | Deferred (D3) | finding 7; 015's poll |
 | US4 | Not built | 011 FR-001 and FR-005 (wave 2, not in this base); US2 |
 
 ## Complexity Tracking

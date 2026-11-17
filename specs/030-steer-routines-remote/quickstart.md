@@ -68,7 +68,7 @@ pnpm exec vitest run --maxWorkers=4 ui/src/surfaces/settings/settings.bridge.dom
 Expected: every set declares "Channel relay" and none as usable; Claude's reason says whether its
 `--help` was read and whether it lists `--channels`; Settings › Bridge draws each adapter's reason.
 
-## US2 and US4 (after 012, 015, 011 land)
+## US2 and US4 (US2 after brief B round 2 and 016 E4; US4 after 011)
 
 ```sh
 cargo test -p tervin-app --test routines

@@ -31,19 +31,25 @@ Partial --(activeTurnNotSteerable | any refusal)--> Partial   (prompt held by Te
   `HELP_PROBE_BYTES` (256 KiB, more than eleven times 2.1.326's 22,193 bytes); a non-zero exit, a timeout or
   a longer answer is "not read".
 
-## Routine (a row of 012's `automations`, board file)
+## Routine (`routines`, board file, 030's own table)
 
-Blocked on spec 012 FR-009 creating the table. Columns this spec adds in its own schema step (the
-next free `SCHEMA_VERSION` of `crates/tervin-work/src/store.rs` when it lands; 5 today):
+Amended 2026-11-17 after 012's D7 and routines review round 1 (plan.md part B item 1). Created by
+030's own board schema step, numbered when the first of 012, 030 and 031 lands; no existing table
+is altered.
 
 | Column | Type | Rule |
 |---|---|---|
-| `kind` | TEXT | 012's column; this spec adds the values `schedule` and `event` to its CHECK |
-| `config_json` | TEXT NOT NULL | a `ScheduleConfig` or `EventConfig`, below; parsed on read, a row that does not parse is listed with the parse sentence and never fires |
+| `id` | TEXT PK | |
+| `project_root` | TEXT NOT NULL | the project key, as a Task's |
+| `name` | TEXT NOT NULL | drawn as the row's main line |
+| `config_json` | TEXT NOT NULL | a `ScheduleConfig`, below; parsed on read, a row that does not parse is listed with the parse sentence and never fires |
 | `owner_name` | TEXT | from `git_service::identity::identity(project_root).name` at save; NULL draws "no git user.name" and does not block save |
 | `owner_email` | TEXT | as above, `.email` |
-| `last_fired_at` | TEXT | RFC 3339 UTC, NULL before the first fire |
-| `last_fire_sub` | TEXT | the sentence the Settings sub draws, written at the end of each fire |
+| `enabled` | INTEGER NOT NULL | turned on and off through `routine_save` |
+| `created_at`, `updated_at` | TEXT NOT NULL | RFC 3339 UTC |
+
+No `kind` (every row is a schedule; event routines are deferred, plan D3), and no `last_fired_at`
+or `last_fire_sub`: the Settings sub is composed at read from the newest fire.
 
 `ScheduleConfig`:
 
@@ -52,38 +58,48 @@ next free `SCHEMA_VERSION` of `crates/tervin-work/src/store.rs` when it lands; 5
   "action": "launch_ready_for_agent", "profile_id": "...", "role_id": "...|null", "isolation": "worktree" }
 ```
 
-- `at`: 24-hour local time, `00:00` to `23:59`.
+- `at`: 24-hour local time, `00:00` to `23:59`. Due from `at` until `at` plus `DUE_GRACE` (2
+  minutes).
 - `days`: non-empty subset of the seven, no duplicates.
 - `action`: exactly `launch_ready_for_agent` (no merge action exists, US2).
-- `isolation`: `worktree` only (`attempt_launch` refuses anything else, `work.rs:3821-3823`).
+- `isolation`: `worktree` only (`attempt_launch` refuses anything else).
 
-`EventConfig` (blocked on spec 015):
+Validation at save and again at every fire, before any side effect:
+- the config parses;
+- the profile exists, its runtime declares `native_permission_bridge: Supported` (owner answer 2:
+  ACP today), and its binary resolves (`NotInstalled` and `Unproven` refuse in `Located`'s words);
+- a `.tervin/` file never creates or changes a routine (Constitution III): nothing that reads
+  `.tervin/` names a routine.
 
-```json
-{ "source": "github", "condition": { "check_failed": { "branch": "main" } } | { "issue_labelled": { "label": "..." } },
-  "action": "file_and_launch", "profile_id": "...", "role_id": "...|null", "isolation": "worktree" }
-```
-
-Validation at save (and again at fire):
-- the profile exists and its runtime declares `native_permission_bridge: Supported` (research R6);
-- a `.tervin/` file never creates or changes a routine (Constitution III).
-
-## RoutineFire (`routine_fires`, board file, same schema step)
+## RoutineFire (`routine_fires`, the claim; same schema step)
 
 | Column | Type | Rule |
 |---|---|---|
 | `id` | TEXT PK | |
-| `routine_id` | TEXT NOT NULL | references the `automations` row |
-| `fire_key` | TEXT NOT NULL | local date `YYYY-MM-DD` for a schedule; `check:<id>` or `issue:<id>` for an event. An addition to the spec's column list: it is the dedupe key both "two fires in one minute" and "a repeat poll files none" need |
-| `fired_at` | TEXT NOT NULL | RFC 3339 UTC |
-| `outcome` | TEXT NOT NULL | CHECK in `launched`, `refused`, `failed`, `missed` |
-| `reason` | TEXT | the sentence for `refused`, `failed`, `missed` |
-| `task_id` | TEXT | NULL for `missed` |
+| `routine_id` | TEXT NOT NULL | no foreign key: a fire outlives its routine |
+| `routine_name` | TEXT NOT NULL | the routine's name at the claim |
+| `fire_key` | TEXT NOT NULL | the local date `YYYY-MM-DD`; `UNIQUE (routine_id, fire_key)` |
+| `claimed_at` | TEXT NOT NULL | RFC 3339 UTC |
+| `ended_at` | TEXT | NULL while the fire runs, and forever for a fire that was interrupted |
+| `outcome` | TEXT NOT NULL | CHECK in `claimed`, `fired`, `refused`, `missed` |
+| `reason` | TEXT | the sentence for `refused` (revalidation failed) and `missed` |
+| `left_over` | INTEGER | `ready_for_agent` Tasks beyond `ROUTINE_LAUNCHES_PER_FIRE` when the fire read them; the sub's "<k> left for the next fire" |
+
+- The claim is this row, inserted with `ON CONFLICT (routine_id, fire_key) DO NOTHING` in an
+  immediate transaction before any Task is read or launched; a caller whose insert changed no row
+  writes nothing more. An empty fire is a claim with no Task rows. A fire is at most once per
+  routine per local date and is never resumed.
+
+## RoutineFireTask (`routine_fire_tasks`, same schema step)
+
+| Column | Type | Rule |
+|---|---|---|
+| `fire_id` | TEXT NOT NULL | references `routine_fires(id)` |
+| `task_id` | TEXT NOT NULL | `PRIMARY KEY (fire_id, task_id)` |
+| `outcome` | TEXT NOT NULL | CHECK in `launched`, `refused`, `failed` |
+| `reason` | TEXT | the sentence for `refused` and `failed` |
 | `thread_id` | TEXT | set for `launched` |
 
-- A fire writes one row per Task it considered, all with the same `fire_key`. A fire whose
-  `(routine_id, fire_key)` already has a row does nothing (checked in the same transaction as the
-  first insert).
 - `held` is **not stored**: it is a `launched` row whose `thread_id` has a request in
   `RulesEngine::pending_requests()` at read time (spec Assumptions).
 - `failed` is stored for a launch that started and errored; a Thread that later emits
@@ -124,4 +140,5 @@ the audit `decided` row's actor (`external tool “<name>”`) is the record.
 ## `RoutineOutcomes` series row (US4, blocked on 011)
 
 `{ routine_id, name, fired, launched, held, refused, failed, missed }`, counts only, no total.
-`fired` is the number of distinct non-`missed` `fire_key`s in the window.
+`fired` is the number of `routine_fires` rows in the window whose outcome is not `missed`;
+`name` is the newest `routine_name`.

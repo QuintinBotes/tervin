@@ -10,7 +10,7 @@ fact could not be checked, it says so.
 |---|---|---|
 | Muse adapter and `crates/agent-runtime/tests/muse_session.rs` (spec 003) | No | `crates/agent-runtime/src/` holds `acp/`, `claude/`, `codex/`, `local/` only; no `muse` match under `crates/` |
 | Codex app-server adapter and `crates/agent-runtime/tests/codex_app_server.rs` (spec 027) | No | `crates/agent-runtime/src/codex/` holds `mod.rs`, `normalize.rs`, `runtime.rs`; `app-server` appears only in schema comments (`codex/normalize.rs:20`, `instructions.rs:64`) |
-| `automations` table, `automation_save`, `automation_list`, `LOOP_GUARD_PER_MINUTE` (spec 012 FR-009) | No | no `automation` or `LOOP_GUARD` match under `crates/` or `ui/src` except an e2e comment (`crates/tervin-app/src/lib.rs:902`) |
+| `automations` table, `automation_save`, `automation_list`, `LOOP_GUARD_PER_MINUTE` (spec 012 FR-009) | No, and no longer 012's to build | 012's review round 1 (`5411fc16`, D7, D8): board rules are 012's own `board_rules`, shared with nothing, and the launch guard is 030's. Routines are a `routines` table of 030's own (plan.md claims item 9) |
 | GitHub poll (spec 015) | No | nothing polls GitHub; `nothing_leaves_this_machine.rs` is unchanged |
 | `insights_series` and an Insights surface (spec 011) | No | no match; `ui/src/surfaces/` has no `insights/` folder |
 | Settings "Unattended runs" panel (spec 016 E4) | No | no "Unattended" or "Loop guard" string in `ui/src` |
@@ -25,8 +25,9 @@ with the blocker in the task text.
 **Rationale**: the spec states these as hands from other specs (Context 3, 4, 9; FR-004, FR-007,
 FR-010, FR-011); building their foundations here would duplicate another spec's schema step and
 IPC review (Constitution VII).
-**Alternatives considered**: 030 creates `automations` itself if it lands before 012. Rejected as a
-default and carried as open question Q5, because it takes 012's schema step and IPC review.
+**Alternatives considered**: 030 creates `automations` itself if it lands before 012. Rejected
+(owner answer 4, Q5); after 012's D7 there is no shared table to create, and 030's `routines` is
+its own.
 
 ## R2. Where a steer is dispatched
 
@@ -92,7 +93,10 @@ by `preview_launch`, and a `pub fn by_routine(self, name: &str) -> Self` that se
 `Actor::Trigger { name }`; `attempt_launch` writes `prepared.actor` instead of the literal. No
 caller of `attempt_launch` changes signature. `task_launch`'s body after `state.launches.take`
 moves into a `pub(crate) async fn launch_prepared(state, app, prepared)` so a fire and a press run
-the same code (FR-005, "no second launch path").
+the same code (FR-005, "no second launch path"). **Amended 2026-11-17** (routines round 1, P2 2):
+the preview's own half moves too, `prepare_launch(state, draft)`, which is `launch_preview`'s body
+including the runtime attachment `preview_launch` leaves `None`; a fire runs `prepare_launch`,
+`by_routine`, `launch_prepared` and never `attempt_launch` directly (plan.md part B item 3).
 **Gate on the launch row**: stays `Gate::Ungated`, which is what the launch itself met today; the
 gates a routine's Thread later raises are the arbiter's rows.
 **Alternatives considered**: an `actor` parameter on `attempt_launch` (touches every test call
@@ -100,12 +104,13 @@ site in `task_launch.rs` and `task_verdict.rs` for no gain).
 
 ## R6. Which hosts a routine may use
 
-**Decision**: a routine is accepted at save and at fire only when the profile's runtime declares
-`native_permission_bridge: Supported`. Today that is ACP (`acp/mod.rs:215`). Claude Code is
-`Partial` ("it cannot block if Tervin becomes unreachable", `claude/mod.rs:237-241`); `codex exec`
-and the local endpoint are `Unsupported` (`codex/runtime.rs:221`, `local/mod.rs:402`). The refusal
-sentence is a small table keyed on runtime id: `claude-code` gets US2.5's sentence naming spec 029,
-`codex` names spec 027, anything else quotes the capability's own reason.
+**Decision** (confirmed by the owner, answer 2, 2026-11-17): a routine is accepted at save and at
+fire only when the profile's runtime declares `native_permission_bridge: Supported`. Today that is
+ACP. Claude Code is `Partial`; `codex exec` and the local endpoint are `Unsupported`; the Codex
+app-server is `Partial` until a session confirms its gate, and Muse is unregistered. **Amended**:
+no table keyed on runtime ids. The refusal names the host and quotes the capability's own
+sentence, because 029 and 027 have landed and the owner excluded Claude Code, so no spec is named
+as the one that lifts it.
 **Rationale**: the capability is already the one declaration of "can Tervin stop this before it
 runs"; when 029 lands and Claude's bridge is observed fail-closed, it rises and routines follow
 without a second switch. Owner decision 2's default (no Claude routine before 029) is what this
@@ -118,11 +123,13 @@ yields.
 **Decision**: one `tokio` task spawned at app setup in `crates/tervin-app/src/lib.rs` ticks every
 30 s (constant `ROUTINE_TICK`, reason: a schedule is minute-grained `HH:MM`, and half a minute is
 the coarsest tick that cannot skip a minute). The decision itself is a pure function
-`due(now_local, routine, fired_keys) -> Option<FireKey>` in `crates/tervin-app/src/routines.rs`,
-tested without a clock. Local time is `chrono::Local` (already used, `crates/tervin-app/src/daemon.rs:811`).
-At startup, each enabled schedule writes one `missed` row per scheduled local date between its last
-row and now that has no row, reason "the window was closed". The `(routine_id, fire_key)` pair
-dedupes: a schedule's key is the local date, an event's is the check-run or issue id.
+`due(now_local, routine) -> Option<FireKey>` in `crates/tervin-app/src/routines.rs`, tested
+without a clock. Local time is `chrono::Local` (already used, `crates/tervin-app/src/daemon.rs:811`).
+**Amended 2026-11-17** (routines round 1, P2 1): a schedule is due from `at` until `at` plus
+`DUE_GRACE` (2 minutes); the key is the local date; the dedupe is a durable claim, a
+`routine_fires` row inserted with `ON CONFLICT (routine_id, fire_key) DO NOTHING` in an immediate
+transaction before any launch, not an in-memory set; each tick writes `missed` rows (at most
+seven) for fire windows that ended with no row. plan.md part B item 2 is the full sequence.
 **Alternatives considered**: a launchd job (refused by the spec: Tervin is a `.app` with no
 launchd job, and a fire needs the window); cron syntax (Assumptions: "Nightly at 02:00").
 
