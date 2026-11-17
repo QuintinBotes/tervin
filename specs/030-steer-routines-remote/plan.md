@@ -97,29 +97,168 @@ True as cited unless listed here.
 7. **The CLI names itself**: `tervin ctl` always sends `tool: "tervin ctl"` (`ctl.rs:1133`); a bridge
    that wants its own name in the audit row speaks the socket directly.
 
+8. **Converged on 2026-11-17 against `74c3a12`** (waves 0, 1 and 3 merged). What the merged
+   waves made false, and what this branch did about it:
+   - `send_input` returns `Result<Sent>`, not `Result<()>` (`runtime.rs:125-132`), so
+     `AgentSession::steer` returns `Result<Sent>` too, and its default refusal is
+     `Dispatch { NotSent }` around the adapter's `steer` sentence.
+   - Spec 027 built the Codex app-server and already steers a prompt sent mid-turn from
+     `send_input` (`1acb9d15`, `codex/app_server.rs` `steer_into`), with the
+     `activeTurnNotSteerable` fixture (`steer-refused`). This branch adds the `steer` override
+     beside it; `send_input` still steers (Q6).
+   - Spec 003 built Muse, unregistered (`e1a0f852`). MSP's `turn/steer` result carries no
+     `disposition` (Muse 1.4.20 schema, sha256 `70c91759…`, `TurnSteerResult {commandId, status,
+     turnId}`); `disposition` belongs to `turn/start`. So Muse's `steer` rises on the steered
+     prompt's own user message, `Item.steered: true`, which is the host saying it landed, and
+     not on a `disposition`. Muse's `turn_active` now reads the turn Muse named in
+     `turn/started` until `turn/completed`; it was always `false`.
+   - `dispatch_prompt` lives in `crates/agent-runtime/src/runtime.rs`, not `commands.rs`, so the
+     ACP, Codex and Muse peers in `crates/agent-runtime/tests/` exercise both of its branches;
+     `thread_send` (`commands.rs:5428`) calls it. `steer_dispatch.rs` was not created.
+   - The composer's send is ⌘⏎ (`lib/editing.ts:509`), not Enter, so the sentences say ⌘⏎.
+     The Claude sentence is not "Queued by Claude Code for its next turn": nothing has observed
+     when Claude reads a mid-turn prompt (T011 is the observation), so it says the prompt goes
+     into the same conversation without stopping the turn, which `claude/mod.rs:344-351`
+     already states.
+   - Spec 029 landed `onFailure: "block"` (`cb4dd617`): on Claude Code 2.1.295 or later a hook
+     that cannot reach Tervin denies, and the hold is 60 seconds (`hooks.rs:90-124`). US2.5's
+     sentence ("fails open after about 3.5 s") is true only of an older `claude`. Q2 is restated.
+   - Decision 3 was taken on 2026-11-07 (spec.md US3): the socket is deny-only until a
+     confirmation an agent cannot give is designed and reviewed as its own change. Q3 is closed;
+     the grant refusals (digest, `interceptable`, High) belong to that change, not this one.
+   - The owner decided on 2026-11-14 (road plan, spec 040) that one access rule covers every
+     control-socket verb: processes started in a Tervin pane by default, widened in Settings.
+     040 is not built; the two US3 verbs take that rule when it lands.
+   - `claude --help` on 2.1.326 (read 2026-11-17) still lists no `--channels`; T043 stays blocked.
+   - The Agents surface has its own composer (`components/ThreadPanel.tsx:767-768`); it is
+     unchanged, and a steer there is not in this spec.
+
+## Protected surfaces: exactly what changes
+
+`CLAUDE.md` protects the rules engine's policy, approvals and audit; the ledger's seal; the SQLite
+schemas; the IPC command surface; the shell-integration hooks. Two groups of tasks touch one, each
+with one brief. US1 touches none: `Capabilities.steer` is a field of a type existing replies
+already carry, `thread_send`'s arguments are unchanged, and no command was added.
+
+### A. The approvals and audit path (US3: T033 to T042). Brief: `docs/superpowers/plans/2026-11-17-030-review-brief-approvals.txt`
+
+1. `commands::resolve_request(state, request_id, outcome)` (`commands.rs:2953`) gains a fourth
+   parameter, `actor: &str`, written into the two `append_audit` rows (`:2990`, `:3010`) in place
+   of the literal `"user"`. Nothing else in the function moves: the once-only refusal,
+   `confirm_high_risk`, `RulesEngine::resolve` and `holds.release` are as they are. Every existing
+   caller passes `"user"`: `rules_resolve` (`:2926`), `answer_from_banner` (`:3253`),
+   `macos::menu_bar` (`macos.rs:1484`), and the test calls in `tests/approval_decision_path.rs`
+   and `tests/menu_bar_extra.rs`.
+2. `tervin ctl list-approvals` (reads, ungated like the five read verbs): each request in
+   `RulesEngine::pending_requests()` (`policy.rs:830`) projected by a new
+   `disclosure::approval_row` onto exactly `id`, `action`, `kind`, `risk` (the level only),
+   `reason`, `deadline` (`waits`, or `holds_until`), `created_at`, `interceptable`, and `digest`
+   (lowercase hex SHA-256 of `action`). No audit row. `ApprovalRequest` is never serialised whole.
+3. `tervin ctl answer {request_id, outcome, tool}` (acts): `outcome` must be `deny`. `allow_once`,
+   or any other word, is refused with a sentence before anything is read or decided, naming
+   decision 3. A denial runs `resolve_request(state, id, Deny, actor)` with
+   `actor = ActionContext::external(tool, project_root).actor` (`policy.rs:337`), which composes
+   `external tool “<tool>”`. The `CtlDeps` (`ctl.rs:224`) closure that reaches it takes a request
+   id and an actor and no outcome, so a grant cannot be expressed on the socket at all.
+   `CtlDeps::for_state` (`:251`) gains the emitter that tells the window the request is gone, and
+   `ApprovalResolved` (`api.ts:2334`) gains `via: string | null`.
+4. Two `CTL` rows and two verb constants in `cli.rs` (beside `VERB_LIST_RUNS`, `:59`; `CTL` at
+   `:208`), the client in `ctl.rs`, and the verb counts in `ctl.rs`'s header, `docs/AGENTS.md`
+   ("nine verbs", `:1028`), `docs/ARCHITECTURE.md` and SECURITY.md's "Driving Tervin from outside
+   it", which gains the two verbs and the edge they put text across (below).
+5. `LaunchOptions.channel_relay: CapabilityLevel` (`runtime.rs:817`, serde default
+   `Unsupported`), set by Claude's discovery from one `claude --help` read; copied onto
+   `LaunchProfile` (`work.rs:3709`); the launch modal draws the reason and no switch. Nothing
+   passes `--channels` (T043) or `--remote-control` (never).
+6. Not protected, and waiting on items 2 and 3: the sheet's "Answerable from" row
+   (`ApprovalSheet.tsx`, from `api.ctlStatus`, `api.ts:5299`) and the toast "Refused via <tool>.
+   Recorded in the audit." (`App.tsx:722`).
+
+### B. The board schema and the IPC surface (US2: T017 to T024). Brief: `docs/superpowers/plans/2026-11-17-030-review-brief-routines.txt`
+
+Every item waits on spec 012 T032 creating `automations` behind 012's own review (012 T002,
+item g); this is 030's increment on top of it.
+
+1. A board schema step after 012's (`SCHEMA_VERSION` is 5, `tervin-work/src/store.rs:53`; never a
+   shared step): `automations.kind`'s CHECK gains `schedule` and `event`, which in SQLite is a
+   table rebuild; columns `config_json`, `owner_name`, `owner_email`, `last_fired_at`,
+   `last_fire_sub`; and `routine_fires (id, routine_id, fire_key, fired_at, outcome CHECK IN
+   ('launched','refused','failed','missed'), reason, task_id, thread_id)`. Store methods: take a
+   `(routine_id, fire_key)` in one transaction, append a fire's rows, read rows in a window.
+2. IPC: `automation_delete {id}` and `automation_fire_now {id} -> FireReport`, each with an
+   `invoke()` caller; 012's `automation_save` accepts `schedule` and `event` and refuses an
+   unparsable config or a host whose gate does not hold with nobody present.
+3. The launch path: `PreparedLaunch` (`work.rs:3871`) gains a private `actor`, `Actor::Human` from
+   `preview_launch` (`:3945`), and `by_routine(name)` sets `Actor::Trigger { name }`;
+   `attempt_launch` writes it at `:4417`; `task_launch`'s body after `launches.take` (`:5053`)
+   becomes `launch_prepared`, which a press and a fire both run. The Ledger seal does not change:
+   `Actor::Trigger` is already in the sealed vocabulary and already filed for a `Run` trigger's
+   command (`ledger.rs:627`).
+4. How the window learns a Thread was a routine's, for "waiting since 02:14, nobody was present"
+   (T025, T026). Default: a `launched_by` field on `thread_info`'s reply.
+5. Which hosts a routine may use (research R6). Written before 027, 029 and 003 landed. Today
+   ACP declares `native_permission_bridge: Supported` at the adapter level; the Codex app-server
+   parks a request and declares `Partial` until a session confirms one; Muse parks and is
+   unregistered; Claude Code from 2.1.295 denies an unanswered hook after 60 seconds. Default:
+   R6 as written, adapter-level `Supported` only, which admits ACP alone.
+
+### C. The Ledger seal (FR-010, T044). No brief
+
+Waits on spec 016's decision 3 (`decided_by`), and is reviewed inside that seal change as one
+review, not two. No brief is written, because what it reviews is not in the tree.
+
+## What crosses the machine's edge
+
+SECURITY.md: "Nothing leaves your machine that you did not attach", and no listening port. US1
+adds no path: a steer carries the prompt the person typed to the host the Thread already runs, as
+`send_input` does. The paths this spec opens or leans on, none of them built here:
+
+1. **`list-approvals` puts a held request's text where a bridge can send it.** The action is a
+   command line or a tool's summarised input and can carry a path or an inline secret. Tervin's
+   process sends nothing; any process that can connect to `ctl.sock` (external control on, and
+   after 040 the access rule) can read it, and a bridge the person runs may forward it off the
+   machine. The text is already on disk in the `requested` audit row (`state.rs:2662-2666`).
+2. **`answer` accepts a decision that came from outside the machine**, relayed by that bridge.
+   Deny-only: the outside can refuse and cannot grant. The audit names the tool as a self-report.
+3. **Claude Code's `--channels` relay** (T043, blocked): Claude's own channel server would send
+   permission prompts to a third-party channel and take answers there. It leaves through Claude's
+   process; Tervin would pass the flag only on a per-session switch. Not listed by 2.1.326.
+4. **`--remote-control`** is never passed.
+5. **A routine's fire** runs the launch's `git fetch --all` (the existing `git-service` row) and
+   starts an agent that sends the Task's composed prompt to its provider with nobody pressing, as
+   a trigger's `start a Thread` does. Saving the routine is the attaching; the Task's text is
+   whoever filed it.
+6. **An event routine** turns a GitHub check's name, URL and conclusion, read by 015's poll (015's
+   outbound row), into a Task body that becomes that prompt: outside input, sent on unattended.
+7. **015's "Approval requested" post** (US2.3) leaves through 015's connector when a routine's
+   request parks. Its fields are 015's to state.
+
 ## Open questions (carried from the spec; not resolved here)
 
 - **Q1 (spec decision 1)**: the event row's tag. [NEEDS CLARIFICATION: keep `webhook` as drawn,
   with the sub saying "polled"?] Default here: `event`, and the design word is reported as a
-  design-file defect.
-- **Q2 (spec decision 2)**: may a routine launch a Claude Thread before 029 lands? Default: no
-  (US2.5); research R6 yields that from `native_permission_bridge: Partial`.
-- **Q3 (spec decision 3)**: may `tervin ctl answer` grant (`allow_once`) below High at all?
-  [NEEDS CLARIFICATION: decision 3, whether the socket may grant at all.] Default: the control
-  socket ships **deny-only**. The digest, `interceptable` and High/Critical refusals are built and
-  tested behind the decision so that permitting grants is a one-line change reviewed on its own.
+  design-file defect. Owner.
+- **Q2 (spec decision 2, restated 2026-11-17)**: 029 has landed, and a `claude` from 2.1.295
+  denies an unanswered hook after 60 seconds rather than letting it run. May a routine launch a
+  Claude Thread on such a `claude`? Default: no, because research R6 admits only an adapter that
+  declares `native_permission_bridge: Supported`, and Claude's is `Partial` until a session
+  confirms its gate. Owner.
+- **Q3 (spec decision 3)**: closed by the owner on 2026-11-07. Deny-only until a confirmation an
+  agent cannot give (Touch ID or the window) is designed and reviewed as its own change.
 - **Q4 (spec decision 4)**: the New routine sheet and the "Routine outcomes" Insights section are
-  design gaps. Default: composed from the component sheet (ruling 4) and named as gaps.
+  design gaps. Default: composed from the component sheet (ruling 4) and named as gaps. Owner.
 
 Raised by planning (owner or controller to answer; defaults stated):
 
 - **Q5**: if 030 is built before 012 FR-009, may it create `automations` itself? Default: no; US2
-  waits for 012.
-- **Q6**: spec 027 FR-008 says the app-server's `send_input` during a turn *is* `turn/steer`; FR-001
-  here adds `steer()`. Default: the `steer()` method is the only caller of `turn/steer`, and
-  whichever of 027 and 030 lands second moves the call there.
+  waits for 012. (012 T032 allows either order.)
+- **Q6**: should `steer` be the only caller of `turn/steer` on the Codex app-server? 027 landed
+  first and steers from `send_input`; this branch added `steer` beside it and left `send_input`
+  steering, so a handoff sent mid-turn still steers as 027 built it. Default if moved: `send_input`
+  refuses mid-turn with a sentence pointing at the composer. Controller.
 - **Q7**: the relay's absence as `LaunchOptions.channel_relay` (default, research R9) or as a
-  seventeenth `Capabilities` field.
+  seventeenth `Capabilities` field. In brief A.
+- **Q8 (new)**: T011's live run spends on a paid Claude session. Default: not run. Owner.
 
 ## Project Structure
 
@@ -168,16 +307,16 @@ storage stays in `tervin-work`'s board file where 012 puts `automations`.
 
 ## Sequencing and blockers
 
-| Slice | Ships on today's tree? | Blocked by |
+| Slice | State on 2026-11-17 | Blocked by |
 |---|---|---|
-| US1 core, Claude, ACP, codex exec, local, composer | Yes | none |
-| US1 Muse steer | No | 003 (adapter and `muse_session.rs`) |
-| US1 Codex app-server steer | No | 027 (adapter and `codex_app_server.rs`); Q6 |
-| US3 socket verbs, deny-only, sheet row, relay probe | Yes | Constitution IV review of `resolve_request` and the ctl verbs |
-| US3 `decided_via` (FR-010) | No | 016 decision 3 |
-| US2 schedule routines | No | 012 FR-009 (`automations`, `automation_save`, `automation_list`, `LOOP_GUARD_PER_MINUTE`); 016 E4 panel for the rows |
-| US2 event routines | No | 015 poll |
-| US4 | No | 011 FR-001 and FR-005; US2 |
+| US1 core, Claude, ACP, codex exec, local, composer | Built on this branch | none; T011 is a paid live run (Q8) |
+| US1 Muse steer | Built on this branch, against 003's peer | Muse is registered by 003 T002 |
+| US1 Codex app-server steer | Built on this branch, beside 027's | Q6 (whether `send_input` stops steering) |
+| US3 socket verbs, deny-only, sheet row, relay probe | Not built | brief A; the coordinating session runs it |
+| US3 `decided_via` (FR-010) | Not built | 016 decision 3, then one seal review with it |
+| US2 schedule routines | Not built | 012 FR-009 and its review; brief B; 016 E4 panel for the rows |
+| US2 event routines | Not built | 015 poll; Q1 |
+| US4 | Not built | 011 FR-001 and FR-005 (wave 2, not in this base); US2 |
 
 ## Complexity Tracking
 
