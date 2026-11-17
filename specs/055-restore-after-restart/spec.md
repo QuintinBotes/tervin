@@ -2,7 +2,7 @@
 
 **Feature Branch**: `spec-055-restore-after-restart` (cut from `origin/v3-p4-models` at `d46bfe69`, which holds the redesign and waves 0 to 3)
 **Created**: 2026-11-17
-**Status**: Specified. The tasks that touch no protected surface are built (tasks.md says which, with their tests); the Keychain seal, the schema it needs and the IPC it needs wait on the three reviews named in plan.md. The Context below is the tree at `d46bfe69`, before this spec.
+**Status**: Partly built, 2026-11-17. FR-001, FR-002 (without the saved time), FR-003 and FR-005 are built with their tests (tasks.md T001 to T008). Not done: the real-window checks T006 and T009 and the measurement T010, which this session did not run. The Keychain seal, the schema it needs and the IPC it needs wait on the three reviews named in plan.md. Q1 to Q5 are open, and their defaults stand. The Context below is the tree at `d46bfe69`, before this spec.
 **Input**: Owner, 2026-11-17: "my machine randomly restarted ... cmux auto resumed all my sessions and nothing was lost, love it can you add it to tervin"
 
 Companion documents: [plan.md](plan.md) and [tasks.md](tasks.md). The review briefs are under `docs/superpowers/plans/2026-11-17-055-review-brief-*.txt`.

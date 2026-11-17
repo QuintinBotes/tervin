@@ -57,4 +57,4 @@
 ## Phase 6: Owner and gates
 
 - [ ] T018 Owner: Q1 (the Keychain item's access), Q2 (an agent seen in a pane), Q3 (open at login), Q4 (sealing the layout), Q5 (the interval). Each has a default the tasks above build on.
-- [ ] T019 The four gates, one at a time, logs under the session scratchpad (the counts are in the commit that ticks this).
+- [x] T019 The four gates, one at a time, at `859137b8`, 2026-11-17: `cargo test --workspace --no-fail-fast`, 110 test binaries, 3,287 passed, 0 failed, 2 ignored (this spec changes no Rust); `pnpm exec vitest run --maxWorkers=4`, 384 files, 5,417 tests passed; `pnpm lint`, no warnings; `pnpm typecheck`, both projects clean. The e2e suite was not run.
