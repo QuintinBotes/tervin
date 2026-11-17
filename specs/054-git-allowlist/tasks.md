@@ -1443,15 +1443,19 @@ rather than seen failing first.
   form of `docs/superpowers/plans/2026-11-16-054-review-brief-round4.txt`, with D19, D21 to D23 and
   the confirmed readings as the promise under review; the owner runs it and records it as the first review of the built change, numbered
   after the specification's last round.
-  - **[BLOCKED: owner, through T016]** The brief names the reviewed list, which waits on the owner's
-    reading.
-- [ ] T021 [BLOCKED: owner] Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
+  - **T016's part is cleared** (the owner approved the list on 2026-11-17, and it is committed).
+    **[BLOCKED: owner, through T027]** The brief still names each caller's observation from T027,
+    which waits on the owner and the coordinating session; T028 is done.
+- [ ] T021 Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
   and #166 with what 054 closed and what stays open (spec.md "Round 6, #165 and #166"), and add to
   #166 the variables-as-code rows D37 leaves there (`PS4`, `PROMPT_COMMAND`, `BASH_ENV`, `PAGER`,
   `EDITOR`, `VISUAL`, `PATH`, `HOME`, `XDG_CONFIG_HOME`, `ZDOTDIR`, `DYLD_*`, `GIT_*` off FR-011's
   table); close neither until the branch merges.
-  - **[BLOCKED: owner, through T016]** The counts are T016's; the comments on #165 and #166 are
-    posted after the owner has read the list, and neither issue closes before the branch merges.
+  - **Unblocked 2026-11-17**: T016, which was all it waited on, is approved. spec.md "Approval
+    fatigue" now gives T016's counts in place of the estimate. The two comments are written and **not
+    posted**: posting them was refused by this session's permission check, so they wait for someone
+    allowed to post them. The text is in the scratchpad, `054r3x/comment-165.md` and
+    `054r3x/comment-166.md`. Neither issue closes before the branch merges.
 
 ## Dependencies
 
