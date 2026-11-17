@@ -1359,3 +1359,20 @@ one-line form above that spells its assignment asks, `echo ${a[i=1]}`, `echo ${x
 `echo $((n))`, `echo ${a[n]}`, `let n` and `[[ n -eq 1 ]]`, whose expression is stored elsewhere, the
 two lines that build or read it (`a=comm; n="${a}ands[git]=1"; echo $((n))`, `read n < f; echo $((n))`),
 `ls *(e:'true':)` (issue #224), and `echo ${X:-default}` and `echo $((1+2))`, as decided.
+
+**After code review round 3** (run on 2026-11-17 with `env -i PATH=/usr/bin:/bin zsh -f -c`, zsh 5.9,
+each line followed by `print -r -- "=> ${commands[git]}"`). "Set" means `$commands[git]` was `1`
+after the line:
+
+| Line | Observed after it |
+|---|---|
+| `echo x \| read -A a; test -v 'a[commands[git]=1]'`, and the same with `[ -v … ]` | set (round 3 finding 2; the correction above) |
+| `echo $?[commands[git]=1]`, and with `$#`, `$*`, `$@`, `$-`, `$$`, `$!` and `$0` in place of `$?` | set (finding 3) |
+| `unset x; echo $[ ${x:+]} + (commands[git]=1) ]` | set (finding 4): the nested expansion ends at its own `}` |
+| `a=(x)`, then `echo $#a[commands[git]=1]`, and with `$+a`, `$^a`, `$=a`, `$~a` and `$^^a`; and `echo $#?[commands[git]=1]` | set: the characters between `$` and the name are flags, and the subscript is still arithmetic (found while answering) |
+| `a=(xy); echo $a[1][commands[git]=1]`, and `echo ${?}[commands[git]=1]` | not set: "no matches found", the second bracket globbed as a pattern |
+| `x=0; test x=6 -eq 6` | not set: `/usr/bin/git` |
+
+**Today's classifier on them** (a test probe, not committed): Low at `bcf9c9b8` for the five spellings
+of finding 3 and `$![…]` (`$$[…]` and `$0[…]` asked already), for finding 4's line in both forms and for
+every flag form; High for each at `86f22427`.

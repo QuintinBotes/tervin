@@ -1063,3 +1063,44 @@ a cost FR-035 now states: `==` anywhere inside a `${…}` asks, and no corpus li
 opener. It was seen failing against the quadratic scan and passes in about 4 s. A probe (not
 committed) ran every one of the 22,248 corpus lines and added cases through `classify` within a 10 s
 limit per line; the slowest took 2.7 ms.
+
+## Code review round 3 answers
+
+`code-review-round3.md` ran against `91415ab0` and was NO-GO: round 2's five findings CLOSED, and
+four P2s in which the code rated a line Low where revision 9 requires asking. **Round 3 was the last
+round of this code review**, under the cap of three rounds per surface that the owner and the
+coordinating session agreed (above). **The decisions below are the coordinating session's, under
+that cap**: recorded as its own after the code review, not put to the owner, and not reviewed again,
+because there is no round 4. Each closes a class, follows the reviewer's input, and only makes a line
+ask. Each test is named as a claim and was seen failing on the review's own input before its fix (the
+coordinating session's scratchpad, `054r4/logs/red-*.log`).
+
+| # | Code review round 3 | The coordinating session's decision, and why | Commit, test |
+|---|---|---|---|
+| 1 | P2: `env A-B=1 git push origin HEAD` was Low. `take_prefix` took only ASCII-identifier names, so `A-B=1` was read as `env`'s program and git was never read; macOS `env` sets it and runs `git` | **For `env`'s reading, a word that does not begin with `-` and contains `=` is an assignment, whatever its name's characters.** `env_given_an_option` and `child_of` under an `env` parent read assignments that way; the shell's own assignments before a program are read as before | `e5a364ad`; `env_reads_any_word_holding_an_equals_sign_before_its_program_as_an_assignment`, the review's input, `env 'a b=1' …`, `env A=1 B.C=2 …` and `nice env A-B=1 …`, each asking with the push reason, and `env A-B=1 -i git status` asking with the option reason |
+| 2 | P2: after `echo x \| read -A a`, `test -v 'a[commands[git]=1]'` and `[ -v 'a[commands[git]=1]' ]` set zsh 5.9's command hash and were Low. `-v` evaluates an existing array's subscript; `test` and `[` were in `CANNOT_ASSIGN` and not in `SUBSCRIPT_BUILTINS` | **`test` and `[` leave `CANNOT_ASSIGN`, now six, and join `SUBSCRIPT_BUILTINS`, now fourteen:** a `[` in any operand word asks, and the state-parameter name rule reads them. The program word is not one of the words read, and the closing `]` of `[` holds no `[`. Research R25's premise, that they compare integers and so cannot assign, is corrected with the observation. **The cost:** `[ -n "$a[1]" ]`, `test -n options` and `[ -n options ]` ask; `[ -f x ]`, `test -n "$y"`, `[ "$x" = y ]` and `test -d .git` stay Low | `bcf9c9b8`; `test_and_its_bracket_form_assign_through_a_subscript_so_a_bracket_in_an_operand_asks`. `a_state_parameter_named_in_any_word_of_a_builtin_that_can_assign_asks` no longer holds `test -n options` and `[ -n options ]` Low |
+| 3 | P2: `echo $?[commands[git]=1]` was Low, and so were `$#[…]`, `$*[…]`, `$@[…]` and `$-[…]`. The scan opened a subscript only after `$` and an alphanumeric name | **A `$`, one special-parameter character (`?`, `#`, `*`, `@`, `-`, `$`, `!`, `0` to `9`) and then `[` open a subscript body, as `$name[` does.** The scan keeps the index just after the last `$`, which expresses the two existing openers as well, so it still reads each byte once | `e7598fd2`; `a_special_parameter_s_subscript_is_arithmetic_as_a_name_s_is`, the five spellings and `$![…]` seen Low first (`$$[…]` and `$0[…]` asked already), with `echo $?[1]` held Low |
+| 4 | P2: `unset x; echo $[ ${x:+]} + (commands[git]=1) ]` was Low. Each bracket kind had its own stack, so the `]` inside `${x:+]}` closed the `$[` body around it | **Once a body is open, every bracket of every kind goes on one stack: a `]` closes only a `[`, a `}` only a `{`, and a closer that does not match the top asks**, because the shell's own matching is not modelled there. Its reason is its own, "Tervin did not read where an expansion or arithmetic on this line ends.", since such a line need spell no assignment. Outside every body nothing is kept, as before. The scan is still one pass: `the_expansion_scan_returns_on_a_million_openers` ran in 1.37 s and 1.39 s, against 1.53 s and 1.60 s before. **The cost:** `echo ${x:-]}`, `echo ${x%)}` and `echo $a[${x:-]}]` ask; `echo ${(s:):)x::=v}`, whose `)` is a flag's delimiter, asked already and now gives the new reason; and the last line of `an_awk_program_is_scanned_once_however_long_it_is` (`x=` and 10^6 `(` in an awk program), which was below High, now asks for its bounds and for nothing else, which that test now states | `b7dca167`; `a_bracket_inside_a_nested_expansion_does_not_end_the_body_around_it`, the review's input in both forms and `echo $(( ${x:-)} + (i=1) ))`, with `echo $[ ${x:-1} + 2 ]`, `echo ${x:-$(date)}`, `echo ${x:-{a,b}}`, `echo ${x%[0-9]}` and `echo ] ) }` held Low |
+
+**Found while answering, outside the four decisions, and fixed raise-only in a commit of its own for
+the coordinating session to keep or drop.** zsh reads `#`, `+`, `^`, `=` and `~` after `$` as flags on
+the name after them, and the subscript is still arithmetic: after `a=(x)`, `echo
+$#a[commands[git]=1]`, `$+a[…]`, `$^a[…]`, `$=a[…]`, `$~a[…]`, `$^^a[…]` and `$#?[…]` each set zsh
+5.9's command hash (R25), and each was Low after decision 3. The scan's index after the last `$` now
+also moves past a run of those five characters, so a name or a special parameter after them opens a
+subscript as it does straight after `$` (`86f22427`;
+`a_subscript_after_zsh_s_unbraced_flags_is_arithmetic_as_a_name_s_is`, seen failing first, with `echo
+$#a[1]` held Low). Not changed, because zsh 5.9 did not evaluate it: a second unbraced subscript,
+`$a[1][…]`, which it globbed as a pattern (R25).
+
+**Placed by round 3 and not changed here.** The two residuals recorded after round 2, `a=comm;
+n="${a}ands[git]=1"; echo $((n))` and `read n < f; echo $((n))`, belong to the general classifier,
+in issues linked to #166, as round 3 placed them. No issue was filed with these answers.
+
+**T016 after the answers.** Regenerated at `86f22427` to the coordinating session's scratchpad
+(`054r4/changed-regenerated.tsv`): byte-for-byte the committed
+`crates/rules-engine/tests/fixtures/054/changed.tsv` (SHA-256 `49d2d3e0…a1505`), 759 changed, 748
+raised and 11 lowered, with the same counts by rule and the same eleven lowered lines; the list is
+unchanged, so no new fixture was committed. A probe over all 22,248 lines of the corpus and the added
+cases (not committed), rated at `ca7a2faa`, after the four decisions and after the flag forms, found no
+line whose level or reasons changed: no line became Low, and none pays one of the costs above.

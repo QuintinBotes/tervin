@@ -1084,6 +1084,11 @@ rather than seen failing first.
     coordinating session: the eleven lowered lines above by name. The list is committed as
     `crates/rules-engine/tests/fixtures/054/changed.tsv`, where the test reads it, and the test's
     `#[ignore]` is gone; it passes, 759 lines on the list and none off it.
+  - **Regenerated after code review round 3's answers** (2026-11-17, at `86f22427`): byte-for-byte the
+    committed list again (SHA-256 `49d2d3e0…a1505`), 759 changed, 748 raised and 11 lowered, the same
+    counts by rule and the same eleven lowered lines, so the fixture is unchanged. A probe over the whole
+    corpus and the added cases (not committed) found no line whose level or reasons moved
+    (review-gate.md, "Code review round 3 answers").
 - [x] T025 [REVIEW] `repository.rs` (FR-030), `git::checkout_question` (FR-029), `classify_in`,
   `inspect_in` and the `&Lookup` parameter of `assess`, `read` and `expand` (FR-028, FR-031; plan.md
   Design 9). After T013. T022 and T023 pass; `classify` and `inspect` read nothing, which T022's last
