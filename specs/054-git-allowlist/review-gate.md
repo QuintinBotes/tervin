@@ -980,3 +980,45 @@ and not put to the owner. It only makes a line ask.
 **T016 after the attached-value rule.** Regenerated at `10e41bd3` to the same scratch path:
 byte-for-byte the list above, 759 changed, 748 raised and 11 lowered, with the same counts by rule.
 No corpus line's level moved, and no line became Low.
+
+## Code review round 2 answers
+
+`code-review-round2.md` ran against `19860714` and was NO-GO: round 1's eight findings CLOSED, four
+new P2s in which the code rated a line Low where revision 9 requires asking, and one P3. **The
+decisions below are the coordinating session's**, recorded as its own after the code review and not
+put to the owner. Rounds 1 and 2 each found another builtin, or another spelling inside one, that
+assigns to zsh's special parameters (`typeset`, `print -rv`, `read -A`, `let`, `read -A
+'commands?prompt'`, `zstyle -a`), and a list of the builtins that can assign does not close; this
+specification has converged each time by turning such a list around into the small set that cannot
+do the thing, and decisions 1 and 2 do that. Each only makes a line ask, or, for the P3, removes a
+sentence. Each test is named as a claim and was seen failing on the review's own input before its fix
+(the scratchpad's `054r3/logs/red-first.log`).
+
+| # | Code review round 2 | The coordinating session's decision, and why | Commit, test |
+|---|---|---|---|
+| 1 | P2: `env -iu UNUSED_NAME '-Sgit push origin HEAD'` was Low. `env_splits` knew value-taking options only as exact words, so `-iu`'s value was read as the program and the attached split string was never seen | **Any `env` given a word of its own that begins with `-` asks**, with a not-read reason; only `env NAME=value … program …` with plain assignments is read through. Tervin does not read `env`'s options: a scan of them has to know which take a value, in which clusters and abbreviations, for BSD's and GNU's `env`, which is the reading that failed. The first of `env`'s words that is neither an assignment nor a redirection is its program or an option, so that word is the one read. `env_splits` goes; a split string given as a word of its own is still expanded and keeps its reason, so no finding in it loses its level. The reason, "Tervin did not read what `env` makes of a word that begins with `-`.", is said of the word because after an assignment (`env FOO=1 -i git status`) the word is the program and no option (FR-025) | `db3ca4b6`, `27071353` (the reason's wording); `env_given_any_option_asks_and_only_plain_assignments_are_read_through`, the review's input, `env -i git status`, `env -u S git status`, `env -- git status`, `env 2>/dev/null -i git status`, `env FOO=1 -i git status` and `nice env -i git status`, with `env`, `env git status` and `env NODE_ENV=test npm test` held Low; `env_given_a_split_string_asks_however_the_string_is_given` now names this reason for its nine lines, and `env -u S git status`, which it held Low, asks |
+| 2 and 3 | P2: in zsh 5.9, `echo 'git /tmp/x' \| read -A 'commands?prompt'` (`?prompt` is `read`'s prompt) and `zstyle :x y git /tmp/x; zstyle -a :x y commands` each replaced the command hash, and each was Low: the name matched only whole or before `[` or `=`, and `zstyle` is none of the twelve | **The name rule reads every builtin but the eight that cannot assign.** In a segment whose program is a builtin or reserved word of zsh 5.9 or bash 3.2.57, as FR-026's captured fixture lists them (`tests/fixtures/shells/zsh-5.9.txt` and `bash-3.2.57.txt`, from `${(k)builtins} ${(k)reswords}` and `enable -a; compgen -k`; it holds `zstyle`), other than `echo`, `pwd`, `true`, `false`, `cd`, `test`, `[` and `:`, a word asks when one of the thirty-eight `STATE_PARAMETERS` stands in it bounded: no ASCII letter, digit or `_` directly beside it, or the word's start or end; reading (j)(4)'s attached value after `-` and letters still counts. The eight were each read in the zsh 5.9 and bash 3.2.57 manuals and none was dropped: none assigns a variable a word names; `:`'s manual entry notes that argument expansion can set parameters, which is expansion, done for every command (below); `test` and `[` compare integers and did not evaluate `x=5` in either shell, where `[[ x=5 -eq 5 ]]` did; `cd` is D36's (R25). Reserved words stay in scope, because `[[ 'commands[git]=1' -eq 1 ]]` set the hash through arithmetic and `for` assigns its name. A control word `expand` looks through (`if`, `then`, `do`, `while` and the rest of `CONTROL_WORDS`) is not read itself, since its command is a segment of its own and read there, so `while true; do echo history; done` keeps its level. The twelve-builtin `[` rule is unchanged. **The cost:** a builtin line naming one of these words asks: `type history`, `whence commands`, `unset history`, and `alias commands=ls`, which asked already as an alias definition | `d1125ec6`; `a_state_parameter_named_in_any_word_of_a_builtin_that_can_assign_asks`, both inputs, `builtin read -A 'commands?prompt'`, `zstyle -a :x y options`, `vared commands`, `zparseopts -A commands a`, `[[ 'commands[git]=1' -eq 1 ]]`, `for options in x; do :; done`, `type history` and `alias commands=ls`, with the eight, `export NODE_ENV=test`, `read -A options_saved`, `while read line; do echo "$line"; done < f`, `while true; do echo history; done`, `echo history`, `cd history`, `history` and `functions` held Low; `an_attached_value_names_a_state_parameter_without_the_bracket_rule` now holds `--options` and `commands?prompt` as names; `zstyle_given_commands_replaces_the_command_hash`, the premise in real zsh 5.9, with `zstyle -a :x y arr` as the case that can fail |
+| 4 | P2: `X='[' printf x` was Low. The parser keeps an assignment before the program in `seg.env`, and the rule read only the arguments | **Both rules read every word of the segment, the assignment-prefix words included**, each as the `NAME=value` it was written as | `35370597`; `an_assignment_before_a_builtin_is_one_of_the_words_its_rules_read`, the review's input, `X='a[1]' read y` and `X=commands zstyle -a :x y z`, with `X=1 printf x` and `X=1 read y` held Low |
+| 5 | P3: `git prune -nv` and `git prune --dry` were High, as required, and Guided said "Deletes commits and files that no branch, tag or reflog holds." The off-table arm saw only the exact `-n` and `--dry-run` | **No sentence** (None is an answer). A word before any `--` that is a short cluster holding `n`, or a long word that may abbreviate `--dry-run` or `--no-dry-run`, adds "Tervin did not read whether this is a dry run.", under which Guided gives none, as round 1's finding 8 did on the tables. The finding and the level stay | `0a450b88`; `a_prune_that_may_be_a_dry_run_is_not_described_as_a_deletion`, both inputs, `git prune -vn` and `git prune --dry-r --expire=now`, with `git prune` and `git prune -v --expire=now` keeping the deletion sentence |
+
+**T016 after the answers.** Regenerated at `27071353` to the same scratch path: byte-for-byte the list
+above, 759 changed, 748 raised and 11 lowered, with the same counts by rule (`execution.unread` 723,
+`git.branch_overwrite` 17, `git.branch_delete` 5, `git.rm_worktree` 3, `git.resolution_discard` 2,
+`git.push_delete` 1, `git.worktree_prune` 1, `git.worktree_remove` 1, and 6 the floor decided). No
+count moved, and no line became Low. The whole corpus, git lines and the rest, was also rated before
+the first commit and after the last with a test probe that was not committed: no line's level moved,
+so no corpus line holds one of the round's inputs or pays one of the costs above.
+
+**Found while answering, Low at `27071353`, and outside the decisions above; recorded for the
+coordinating session.** zsh's parameter expansion assigns in the words of any command, a builtin or
+not, and FR-035's rules read builtins: `ls ${options[globsubst]::=on}` turned `globsubst` on in zsh
+5.9, and `ls ${commands[git]::=/usr/bin/printf}` and `: ${commands[git]::=/usr/bin/printf}` each made
+a later `git status` run `printf` (R25). Each sets what FR-035 names, an option or the command hash, on
+a line with no git, where FR-005's refusal of `$` does not apply; `:` stays among the eight because
+the builtin does nothing and the expansion is the shell's, the same for `ls`. A zsh glob qualifier
+runs code the same way, `ls *(e:'…':)`, and `ls *(e:'rm -rf /tmp/nothing-here':)` is Low too, which
+makes it the general classifier's question (#166), as code `expand` does not read is. Not changed here,
+because closing them needs a rule over expansions that the decisions do not state. One candidate, in
+the direction of decision 2: on every line, a word holding `$` in which one of the thirty-eight names
+stands bounded asks, whatever the program; its cost is a line that only reads one (`echo
+$history`).

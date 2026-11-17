@@ -1276,3 +1276,41 @@ not committed): `commands=(git /tmp/x)`, `options=(globsubst on)`, `typeset -A o
 `print -voptions on` and `unset options` are Low and set nothing, above; `ENV=/tmp/x` and
 `BASH_ENV=/tmp/x` are Low, as D37 leaves them; `print -vdirstack /tmp` and `printf -vBASH_ENV %s /tmp/x`
 are Low and set what they name, because an attached `-v` value is no word of its own.
+
+**After code review round 2** (run on 2026-11-17 with the same shells, `env -i` and `PATH=/usr/bin:/bin`,
+against `8641aba6`). Each line below was run with `zsh -f -c` unless it names bash:
+
+| Line | Observed after it |
+|---|---|
+| `zstyle :x y git /usr/bin/printf; zstyle -a :x y commands; git status` | printed `status`: `$commands[git]` was `/usr/bin/printf` (round 2 finding 3; now the test `zstyle_given_commands_replaces_the_command_hash`) |
+| `echo 'git /usr/bin/printf' \| read -A 'commands?prompt'; git status` | printed `status` (round 2 finding 2: `?prompt` is `read`'s prompt, the name is `commands`) |
+| `[[ 'commands[git]=1' -eq 1 ]]` | `$commands[git]` was `1`: `[[` evaluates `-eq`'s operands as arithmetic |
+| `x=0; [[ x=7 -eq 7 ]]`, zsh and bash | `x` was `7` in both |
+| `x=0; [ x=5 -eq 5 ]` and `test x=6 -eq 6`, zsh and bash | "integer expression expected", status 2, `x` still `0` in both |
+| `for options in x; do :; done` | "options: attempt to set slice of associative array"; nothing set |
+
+**The builtin list the state-parameter rule reads** is FR-026's captured fixture,
+`crates/rules-engine/tests/fixtures/shells/zsh-5.9.txt` and `bash-3.2.57.txt`, written by
+`scripts/git-option-tables.sh` from zsh 5.9's `${(k)builtins} ${(k)reswords}` and bash 3.2.57's
+`enable -a; compgen -k`. It is the union of builtins and reserved words, so `zstyle`, `vared`,
+`zparseopts`, `[[`, `for` and `select` are on it; the observations above are why a reserved word is
+kept in scope rather than removed.
+
+**The eight that cannot assign, read in both manuals on this machine** (`man zshbuiltins`, zsh 5.9;
+`man bash`, "GNU Bash-3.2", SHELL BUILTIN COMMANDS). `echo [-neE] [arg ...]` writes its arguments;
+`pwd [-rLP]` (bash `[-LP]`) prints the directory; `true [arg ...]` and `false [arg ...]` "Do nothing and
+return an exit status"; `: [arg ...]` "does nothing, although normal argument expansions is performed
+which may have effects on shell parameters" (zsh), "does nothing beyond expanding arguments and
+performing any specified redirections" (bash), which is expansion, done for every command, and not
+the builtin; `test` and `[` compare "integer arguments rather than arithmetic expressions" (zsh) and
+take integers (bash), as the table shows. None assigns a variable a word names. `cd` changes `PWD` and
+`OLDPWD`, pushes onto `dirstack` under `AUTO_PUSHD`, and under `CDABLE_VARS` adds a parameter it
+reads to the named directory table (zsh manual, `cd`); it is left to D36's reading as the coordinating
+session decided, and none of those is a parameter a word of the line names.
+
+**Found while answering, Low after the rule, and outside it.** zsh's parameter expansion assigns, in
+the words of any command, builtin or not: `ls ${options[globsubst]::=on}` turned `globsubst` on,
+and `ls ${commands[git]::=/usr/bin/printf}` and `: ${commands[git]::=/usr/bin/printf}` each made a
+later `git status` print `status`. A glob qualifier runs code: `ls *(e:'…':)` evaluates its text for
+each file. Each is Low at this answer's head (a test probe, not committed), as `ls *(e:'rm -rf
+/tmp/nothing-here':)` is; review-gate.md records them for the coordinating session.
