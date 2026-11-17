@@ -63,8 +63,9 @@ for a Role's handoff rule lines, `pattern(input) -> CoordinationPlan` choosing a
 `fan_out`, `maker_checker` and `handoff`, and the intersection of a Role's tool set with Rules. The
 launch preview carries the pattern sentence and the tool line; the modal draws them and chooses
 nothing. Around it: a proposed plan row carries a Role into `plan_gate_approve`, and a Task under a
-supervised Spec cannot launch while its Plan gate is open (US1); a Role gains `tools`, enforced per
-host where the host has a gate and said "observed" where it has not (US3); a handoff is proposed from
+supervised Spec cannot launch while its Plan gate is open (US1); a Role gains `tools`, checked by
+Tervin's arbiter before Rules wherever a host asks Tervin, and said to be unchecked where it does not
+(US3); a handoff is proposed from
 an observed condition and launched only by a person's press (US4); board automation rules with the
 design's loop guard (US6); and the card draws ports and file overlap from recorded facts (US7).
 
@@ -77,7 +78,8 @@ Protected, each covered by one review brief (T002, section "Protected changes, e
 board schema step for `Role.tools` and the one for `automations`; the IPC reshapes
 (`ProposedTask.role_id`, `LaunchPreview.pattern` and `.tools`, a handoff proposal on `task_list`,
 `RoleDraft.tools`) and two new commands (`automation_save`, `automation_list`); the arbiter's tool-set
-check before Rules, which is also the Claude hook's denial, and Claude's `--disallowed-tools`.
+check before Rules, which is also the Claude hook's denial. *(After review round 1)* Claude's
+`--disallowed-tools` is not passed (D1).
 
 ## Technical Context
 
@@ -97,19 +99,21 @@ peer over a real pipe; a new `board_automation.rs`; a new `handoff_launch.rs` on
 `pnpm exec vitest run --maxWorkers=4` for the surfaces.
 
 **Constraints**: no model is called and nothing is read from disk in `pattern`; a Thread never gains a
-tool kind its Role lacks; a denial is `enforced_deny` only where the host's gate held, otherwise
-`observed`; no board rule launches, answers a gate or merges; a handoff starts only on a press, with
+tool kind its Role lacks; a refusal at the arbiter is sealed `enforced_deny`, and a call a host makes
+without asking is not checked or recorded against the Role and nothing says it was (D2); no board rule launches, answers a gate or merges; a handoff starts only on a press, with
 the bundle bytes shown before consent equal to the bytes sent; nothing on the card says a port is
 "in use".
 
 **Scale/Scope**: one new module, edits to `work.rs`, `state.rs`, `tervin-work/src/store.rs` and
-`model.rs`, `claude/mod.rs` and `claude/hooks.rs`, four surfaces, two documents.
+`model.rs`, `claude/normalize.rs` and `claude/hooks.rs`, the ACP adapter's permission parser and
+wording, `agent-runtime/src/handoff.rs` and `tervin-core/src/events.rs` (one optional field), four
+surfaces, two documents.
 
 ## Constitution Check
 
 | Principle | Status | How this plan meets it |
 |---|---|---|
-| I Honesty | Pass | Every tool subtraction names its source; enforcement is named per host and "observed" where none exists; "recorded" and "mentioned" for ports, never "in use"; an unreadable rule is quoted back. |
+| I Honesty | Pass | Every tool subtraction names its source; enforcement is named per host with that host's own capability level and caveat, and a call the host does not ask about is said to be unchecked; a Role refusal is never attributed to Tervin Rules; "recorded" and "mentioned" for ports, never "in use"; an unreadable rule is quoted back. |
 | II Real-thing testing | Pass | ACP fixture peer over a real pipe for a refused write; real worktrees and repository for the plan gate and the handoff; a real board file for the loop guard. |
 | III Consent | Pass | A handoff's bundle is shown in full before the press; a `.tervin/` file naming a Role or tools is data until consented and can only subtract. |
 | IV Gate integrity | Pass with required review | Arbiter tool-set check, hook denial, two schema steps, IPC reshapes and two commands: three briefs (T002) before every task they name. Claude's hook answers only `deny` or nothing (`hooks.rs:24-37`). |
@@ -172,12 +176,14 @@ Found at `74c3a12a` on 2026-11-17 (spec.md is corrected in place, each marked *(
 9. **The hook needs no change for US3.** It asks the same `PermissionArbiter` as ACP, Codex's
    app-server and Muse (`hooks.rs:498`; `acp/mod.rs:1219`; `codex/app_server.rs:1117`;
    `muse/mod.rs:1106`), so the arbiter's tool-set check (T020) is the hook's denial. T017's hook
-   test moves to T019, where the same claim is already named.
+   test moves to T019, where the same claim is already named. *(After review round 1)* Its
+   wording changes for a Role refusal (C1.3): "Denied by Tervin Rules" would name the wrong gate.
 10. **`mcp__*` is not a name the normaliser classifies** (no arm; `claude --help` documents only
-    `Bash`, `Edit`, `Read`). As a `--disallowed-tools` value it is unverified.
+    `Bash`, `Edit`, `Read`). As a `--disallowed-tools` value it is unverified. *(After review round
+    1)* No `--disallowed-tools` is passed (C2, D1); C1 maps the `mcp__` prefix to `mcp`.
 11. **The Ledger writes at two moments only** (`crates/tervin-app/src/ledger.rs:9-21`), so the spec's
     "`observed` with the same words" for a call the host never asks about has no slot without a
-    third moment; that is review part C3.
+    third moment; that was review part C3, and it is deferred (D2).
 12. **Nothing requests a Plan gate.** Only `Pr` rows are written (`store.rs:2065`); `request_gate`
     has no caller in `crates/tervin-app/src`. T008's refusal holds once something requests one; when
     that is was owner question Q6, answered on 2026-11-17 (a) and built by T046.
@@ -258,24 +264,141 @@ existing command the `api.ts` type is that caller, so none waits on a 048 surfac
 
 Unchanged: every other command's name, arguments and reply; `task_move` still takes no actor.
 
-### C. Approvals and audit (`2026-11-17-012-review-brief-approvals.txt`)
+### C. Approvals and audit (round 2: `2026-11-17-012-review-brief-approvals-round2.txt`)
 
-- **C1** (T019, T020). In `TervinArbiter::decide` (`state.rs:2602-`), before `rules.evaluate*`: map
-  the request to a `ToolKind` (Claude names, `mcp__` prefix, `SHELL_TOOLS` at `state.rs:2368`, Muse's
-  subject, an ACP tool call's `kind`); if the Thread's recorded set lacks it, write the audit pair
-  with "outside the Reviewer role's tools: edit", `record_refusal` with `Gate::EnforcedDeny`
-  (`ledger.rs:267`), and answer `Deny` without consulting Rules. The set is snapshotted at launch on
-  spec 005's `ThreadRole` (005 T008), extended with `tools`. A Thread with no recorded set is not
-  checked. The hook needs no change (finding 9 above).
-- **C2** (T017, T018). `task_launch` fills `LaunchConfig.disallowed_tools` with the Claude names of
-  every kind outside the set, after the profile's own arguments (`claude/mod.rs:447-449, 488-495`).
-- **C3** (T019's second test). A call the host never asks about: default is no third Ledger moment;
-  an audit row "observed: outside ..." that a Block of the call reads back as `Gate::Observed`
-  through `gate_of` (`ledger.rs:161-175`), and a `diagnostic.detected` on the Thread for a call that
-  makes no Block.
+Round 1 (`2026-11-17-012-review-brief-approvals.txt`; `reviews/approvals-review-round1.md`) said
+NO-GO on C1, C2 and C3. Its findings are labelled here as the round 2 brief asks about them: C1.1
+ACP's direct write route missing from the table (P2); C1.2 the snapshot must exist before the
+runtime starts (P2); C1.3 the refusal recorder cannot carry the Role, and the hook says "Tervin
+Rules" (P2); C1.4 the unclassified call (P3); C1.5 subagents, one ceiling and a nested-call
+fixture (from its answers); C2.1 the flag's behaviour is shown only by documentation and argv
+(P3); C2.2 the enforcement sentence cannot rest on `native_permission_bridge` alone (P3); C3.1 no
+Ledger Run for a non-Block write (P2); C3.2 an observed audit row reads back `Ungated` (P2); C3.3
+Thread plus action text cannot tell a gated call from an ungated one (P2).
+
+**C1. The arbiter refuses a request outside the Thread's tool set, before Rules** (T018's name
+table, T019, T020). Amended:
+
+1. *The snapshot exists before the runtime starts* (C1.2). The preview reads the launched Role's
+   `tools` once and the set travels with the prepared launch, so the set enforced is the set the
+   person was shown. In `attempt_launch`, after `claim_task_launch` has bound the Thread id
+   (`work.rs:4454-4459`) and before `runtime.launch` is called (`:5086-5089`), the host installs
+   `{ role_id, role_name, tools }` in an in-memory map on `AppState` keyed by that Thread id, which
+   the arbiter reads. Installed once and never replaced: a second install for one id is refused
+   and refuses the launch. Removed when the launch fails; kept after the Thread ends, so a late
+   request is still checked. It does not wait for `register_launched_thread`
+   (`commands.rs:5229`), which runs after the runtime returns, so an ACP peer's first request
+   after the prompt (`acp/mod.rs:665`) finds it. Not persisted: an agent session is the app's
+   child (the daemon holds pseudo-terminals, not agents), so no Thread id is live again after a
+   restart without a launch that installs its own. This replaces spec 005's `ThreadRole` as the
+   snapshot's home, so T018 and T020 no longer wait on 005 T008. The only exemption is a Thread
+   with no entry: one started by `thread_start`, a resumed session included, which gets a new
+   Thread id (`commands.rs:5159-5161`), or a Task launched with no Role.
+2. *The mapping is by what each host hands the arbiter* (C1.1). The Claude names live beside the
+   normaliser (T018) and the ACP words beside its permission parser, so each host's names are
+   classified in one place.
+
+   | Host and route | Name the arbiter receives | Kind |
+   |---|---|---|
+   | Claude hook (`hooks.rs:498`), `can_use_tool` (`claude/mod.rs:1251`) | `Read`, `Glob`, `Grep`, `NotebookRead` / `Edit`, `Write`, `MultiEdit`, `NotebookEdit` / `Bash`, `BashOutput` / `WebFetch`, `WebSearch` / `Task`, `Agent` / any name beginning `mcp__` | read / edit / shell / web / subagent / mcp |
+   | ACP `session/request_permission` (`acp/mod.rs:1771-1785`) | `execute` for any request carrying a command, whatever its `kind` (the adapter does this today and it is kept); otherwise the `kind`: `read`, `search` / `edit`, `delete`, `move` / `fetch` | shell; read / edit / web |
+   | ACP `fs/write_text_file` (`acp/mod.rs:2102-2107`) | `fs/write_text_file` | edit |
+   | ACP terminal (`acp/mod.rs:2230`) | `execute` | shell |
+   | Codex app-server (`codex/app_server.rs:1120`) | `shell`; file changes, network and wider grants are declined before the arbiter (`:1004-1036`) | shell |
+   | Muse, not registered (`muse/mod.rs:1106`) | its rated subject | file read: read; file write: edit; network: web |
+
+   Anything else is unclassified: ACP `think`, `other` or an unknown kind with no command, a Claude
+   name outside the table such as `TodoWrite`, a Muse subject of another kind. ACP's
+   `fs/read_text_file` (`acp/mod.rs:2002`) never reaches the arbiter, which is one reason every
+   Role holds `read` (part A1).
+3. *Unclassified, under a narrower set* (C1.4). A Thread whose set holds all six kinds is not
+   checked at all. One holding fewer refuses an unclassified call: "Tervin cannot classify
+   `TodoWrite` under the Reviewer role's tools (read, shell), so it is refused." No exemptions
+   (D3). The call's event and raw payload are kept as today: this is a permission answer, not a
+   dropped event.
+4. *Subagents* (C1.5). One snapshot per Thread is the ceiling for every call that Thread's
+   arbiter handler receives, a subagent's included, which round 1 accepted. Every call is
+   classified on its own name, so a child's `Write` is checked as `edit` whatever spawned it, and
+   there is no special case for the spawning tool.
+5. *The answer, the record and the attribution* (C1.3). When the kind is outside the set, or
+   unclassified under a narrower set, the arbiter answers before `rules.evaluate*`
+   (`state.rs:2655-2660`) and never consults Rules, so no grant, allow rule or approval re-admits
+   it (round 1 found none that bypasses `decide`).
+   - *Audit.* The `requested` row as today; then a `decided` row with `actor` `role-tools`,
+     `decision` `denied`, `authority` `tervin` and `detail` "Outside the Reviewer role's tools
+     (role <id>): edit." `actor` is the machine-readable source: a decided row's actor already
+     says who decided (`tervin` for Rules, `user` for a person, `commands.rs:2990-2999`), and no
+     reader branches on it (the three readers of `audit`, block-engine `store.rs:2041, 2077,
+     2153`, read `decision` or list the rows). `decision` stays `denied`, so a Block's gate reads
+     back as a Rules denial's does (`store.rs:2727`).
+   - *Ledger.* `record_refusal` with `Gate::EnforcedDeny`, the same Run a Rules refusal writes
+     (`state.rs:2689-2705`; `ledger.rs:267`): intent the rendered action, outcome refused. The
+     Runs surface draws it "Refused by a gate" (`ui/src/lib/api.ts:1880`), which names no rule.
+     The Role's explanation is in the audit row and is not sealed (D4).
+   - *The host's answer.* `ArbiterDecision::Deny` gains `role: Option<String>`, the Role's name
+     when its tool set refused and `None` for Rules or a person. Each adapter's wording reads it:
+     the hook writes "Denied by Tervin: {reason}" for a Role refusal and keeps "Denied by Tervin
+     Rules: {reason}" otherwise (`hooks.rs:511-514`), still exit 2, and nothing with exit 0 for
+     an allow; ACP's "Tervin Rules declined: {reason}" (`acp/mod.rs:2118, 2234`) becomes "Tervin
+     declined: {reason}" for a Role refusal; every other site that words an arbiter denial
+     likewise.
+   - *Events.* The `permission.denied` an adapter emits for that answer carries the Role:
+     `PermissionDenied` gains `role: Option<String>`, skipped when `None`
+     (`tervin-core/src/events.rs:504-510`); its authority stays `tervin`.
+   - *Handoff.* A Role refusal is not "stopped by Tervin Rules", whose bundle text tells the
+     receiver the same wall is in front of it (`handoff.rs:1279-1285`), which is false when its
+     Role holds the kind. `RefusedBy` gains `Role` (`handoff.rs:166-200`), mapped from authority
+     `tervin` with a Role (`:858-863`), phrase "refused under the role it was working under", read
+     back by `parse_refusal` like the other two; the receiver is told its own Role decides those
+     kinds and Tervin Rules still apply. Spec 028 owns the bundle's format: this adds one
+     attribution and changes none, and the 028 session is told.
+
+   Tests first (T019), in a new `crates/tervin-app/tests/role_tools.rs` with the ACP fixture peer
+   of `crates/agent-runtime/tests/acp_session.rs` over a real pipe, in a real temporary
+   repository's worktree, unless another file is named:
+   `an_acp_agent_under_a_role_without_edit_is_refused_a_write_by_permission_and_by_fs_write_and_the_file_is_absent`
+   (both routes; each refusal Run `enforced_deny`; each audit decided row `role-tools` naming the
+   Role; an enabled allow rule matching the same action does not admit it);
+   `the_first_request_after_the_prompt_is_checked` (the peer asks to edit on receiving the
+   prompt, before the launch returns); `a_command_labelled_other_is_checked_as_shell`;
+   `an_unclassified_call_is_refused_under_a_narrower_set_and_unchecked_under_all_six`;
+   `a_thread_with_no_snapshot_is_not_checked` (a `thread_start` Thread);
+   `a_claude_task_call_under_a_role_without_subagent_is_denied_by_the_hook` (the hook's real
+   socket: exit 2, "Denied by Tervin: ...", never "Tervin Rules", never `allow`);
+   `a_subagents_write_is_held_to_its_threads_set` (the hook's real socket, a `Write` as Claude
+   sends it from inside a `Task` subagent in the same session, under read, shell and subagent;
+   `Agent`, `MultiEdit` and `NotebookEdit` likewise); `a_todowrite_under_a_narrower_set_is_refused_as_unclassified`;
+   and in `crates/agent-runtime/src/handoff.rs`
+   `a_role_refusal_is_carried_as_the_roles_and_not_as_tervin_rules` and
+   `a_role_refusal_reads_back_from_a_briefing_with_its_attribution`.
+
+**C2. Claude's `--disallowed-tools` is not passed** (T017 deferred; T018 narrowed). Round 1 found
+the flag's behaviour shown only by documentation and argv construction, not against the CLI a
+profile may select (C2.1), and the sentence unable to claim native exclusion from configuration
+(C2.2). Real CLI verification is not in hand (rule 3), so Tervin fills no
+`LaunchConfig.disallowed_tools` (nothing in `crates/tervin-app/src` fills it today, and that stays
+so) and infers nothing from argument order. On Claude the Role is held by the PreToolUse hook
+asking C1's arbiter, for every kind, MCP tools included, on the terms the hook holds Tervin Rules:
+a delivered exit 2 blocks; from Claude Code 2.1.295 a hook that cannot reach Tervin denies
+(`hooks.rs:41-47, 115-124`); below it the call goes ahead unchecked and is not recorded against the
+Role (C3). The preview says each of these (IPC B3), including that the hook is unproven until it
+first calls in (`claude/mod.rs:1084-1095`). A profile's `--allowed-tools Edit` under a Role without
+`edit` is named on the preview and Tervin appends nothing after it. T018 keeps only the Claude name
+table, which C1 reads. Deferred: D1.
+
+**C3. A call the host never asks about is deferred** (T019's second test). Round 1's three P2s
+are met by not building what they are about (rule 4): no third Ledger moment (C3.1), no `observed`
+decision value or parser mapping (C3.2), no per-call identity (C3.3). SC-004 now says what is
+recorded: a refusal at the arbiter, sealed `enforced_deny`, with the Role in its audit row; a call a
+host makes without asking is not checked or recorded against the Role, and the preview says so per
+host. Such a call is in the event stream and its Block as it is today, and a Block's Run reads its
+gate from the audit and says `Ungated` when nothing decided it (`ledger.rs:154-175`). Deferred:
+D2, with C3.3's finding in today's code.
 
 Unchanged: `PolicyRule` (no scope added), `evaluate`, the hook's two answers, the seal, `Gate`'s
-five arms.
+five arms, the audit table's columns, `record_refusal`'s signature, `LaunchConfig`. Changed
+vocabulary, in one commit with every adapter that reads it (T020): `ArbiterDecision::Deny.role`,
+`PermissionDenied.role`, `RefusedBy::Role`.
 
 Not in any brief: T028's claim transfer (the receiver takes `tasks.thread_id`, `branch` and
 `worktree` in the claim's transaction). It waits on 028's `handoff.sent`, whose shape decides the
@@ -302,6 +425,46 @@ default (section "Round 1 of the three reviews", answers (a) to (f)):
   Task is not held by the gate it opened, and a later plan reopens the gate over Tasks already filed
   (a). T045, built by T046.
 
+## Deferred (2026-11-17, after review round 1)
+
+Each entry is a piece of 012 taken out under the coordinating session's rules ("Round 1 of the
+three reviews"), with the round 1 finding that took it out. A deferred task in tasks.md names its
+entry. Nothing here is closed: each is a known gap, and where the finding is about today's code
+rather than a design, a task carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
+Numbered by surface: D1 to D4 are approvals.
+
+- **D1. Claude's `--disallowed-tools`** (T017; T018's flag half). Approvals round 1, C2.1 (P3): the
+  documentation now shows deny-before-allow precedence and `mcp__*`, but the repository holds no
+  observation of the flag against the CLI a profile may select, wildcard handling or a conflicting
+  `--allowed-tools`, and argv order proves nothing. C2.2 (P3): native MCP exclusion cannot be claimed
+  from configuration. Rule 3: no flag without real CLI verification. Kept instead: the hook asks
+  C1's arbiter for every kind (part C2), and the preview says the hook is the Role's only hold on
+  Claude, with its proof state and failure mode. A revisit verifies the flag against each version a
+  profile may select and adds it as a second hold with evidence of its own.
+- **D2. Recording a call the host never asks about** (T019's second test; spec US3's "`observed`
+  with the same words"). Approvals round 1, C3.1, C3.2 and C3.3 (P2 each): an audit row and a
+  diagnostic leave a non-Block write with no Ledger Run; an `observed` decision reads back `Ungated`
+  (`store.rs:2727`); and only a stable call id carried through the arbiter, the audit, the
+  normalised events and Block association can tell a gated call from an ungated one (Claude's hook
+  receives `tool_use_id` and drops it at the arbiter, `hooks.rs:199`; ACP's permission parser omits
+  the call id, `acp/protocol.rs:411`). Rule 4 defers it rather than add a Ledger moment. SC-004 says
+  what is recorded instead. **Found in today's code** (C3.3): `gate_recorded_as`'s lookup by Thread
+  and action text (block-engine `store.rs:2037`) can seal an unasked call with an earlier identical
+  call's decision: a command that ran can be sealed `enforced_deny`, or inherit an allowance it was
+  never given. It predates 012 and holds for Rules decisions; C1 adds denials for it to find. Not
+  fixed here, because it changes the Ledger's gate read, which needs its own plan and review; T048
+  carries it.
+- **D3. Exemptions from the unclassified refusal** (part C1, item 3). Approvals round 1, C1.4 (P3): an
+  exemption such as Claude's `TodoWrite` needs explicit semantics. Under a set narrower than all six,
+  every unclassified call is refused, `TodoWrite` included. A revisit names each exempt tool and why
+  it changes nothing outside the agent's own session.
+- **D4. A sealed Role explanation** (part C1, item 5). Approvals round 1, C1.3 (P2): `record_refusal`
+  seals only the rendered action (`ledger.rs:267-300`). A structured `intent` would give the field a
+  second meaning beside the one the Runs surface reads, "the command line, or the prompt that opened
+  the turn" (`ui/src/lib/api.ts:1756-1757`). Kept instead: the Run every refusal writes, gate
+  `enforced_deny`, drawn "Refused by a gate", and the Role and kind in the audit's decided row,
+  which is not sealed.
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -322,7 +485,9 @@ crates/tervin-work/src/{lib,model,store}.rs   # Role.tools, MoveActor::Automatio
 crates/tervin-app/src/work.rs           # ProposedTask.role_id, plan-gate refusal, LaunchPreview.pattern/tools, handoff proposal
 crates/tervin-app/src/state.rs          # arbiter: tool-set check before Rules
 crates/tervin-app/src/automation.rs     # NEW: board rule evaluator and guard (no launch path)
-crates/agent-runtime/src/claude/{mod,hooks}.rs   # --disallowed-tools; hook denies excluded kinds
+crates/agent-runtime/src/claude/{normalize,hooks}.rs   # the name table; the hook's wording for a Role refusal
+crates/agent-runtime/src/{acp/mod,handoff,runtime}.rs  # ACP words and wording; RefusedBy::Role; ArbiterDecision::Deny.role
+crates/tervin-core/src/events.rs        # PermissionDenied.role
 crates/tervin-app/tests/{board_tasks_and_the_plan_gate,task_launch,role_tools,board_automation,handoff_launch}.rs
 ui/src/surfaces/{specs,board,settings}/, ui/src/components/LaunchModal.tsx, ui/src/lib/{api,strings}.ts
 docs/ARCHITECTURE.md, docs/AGENTS.md
