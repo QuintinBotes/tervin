@@ -164,13 +164,17 @@ pub fn explain(parse: &LineParse) -> Option<String> {
 /// `None` where the floor decided the level or a dry run did (spec 054, FR-025, D15): the
 /// first is the old reading's and can be untrue of the line (`git clean -nd` is a dry run,
 /// and that reading says it deletes), and the second describes Tervin's rating rather than
-/// the command. The approval sheet still shows both, where they are true.
+/// the command. `None` too where Tervin did not read whether the line is a dry run (code
+/// review round 1 finding 8), since a finding's sentence would then say what a rehearsal
+/// does not do. The approval sheet still shows each, where it is true.
 fn from_matched_rule(parse: &LineParse) -> Option<String> {
     let ranked = ranked_reasons(parse);
-    if ranked
-        .iter()
-        .any(|r| *r == crate::classify::FLOOR_REASON || *r == crate::git::DRY_RUN_REASON)
-    {
+    let silent = [
+        crate::classify::FLOOR_REASON,
+        crate::git::DRY_RUN_REASON,
+        crate::git::DRY_RUN_UNREAD_REASON,
+    ];
+    if ranked.iter().any(|r| silent.contains(r)) {
         return None;
     }
     ranked.into_iter().find_map(one_sentence)
@@ -555,6 +559,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_dry_run_removal_is_not_described_as_a_deletion_however_its_dry_run_is_spelled() {
+        // Code review round 1 finding 8: `git rm -n -- f` was described as deleting. A
+        // removal under a dry run, or under an abbreviation git may take for one, gets no
+        // sentence, and its level stays.
+        for (line, certain) in [
+            ("git rm -n -- f", true),
+            ("git rm --dry-run f", true),
+            ("git rm -rn f", true),
+            ("git rm --dry f", false),
+            ("git rm --dry-r -- f", false),
+            ("git push --dry origin :main", false),
+            ("git push --dry-ru --delete origin main", false),
+            ("git remote prune --dry origin", false),
+            ("git worktree prune --dry", false),
+        ] {
+            let parse = inspect(line, CWD);
+            assert_eq!(parse.explanation, None, "`{line}` was given a sentence");
+            assert!(parse.line.level >= RiskLevel::High, "`{line}`");
+            if certain {
+                for reason in &parse.line.reasons {
+                    assert!(!reason.starts_with("Deletes"), "`{line}`: {reason}");
+                }
+            }
+        }
+        // `--no-dry-run` after `-n` ends the dry run, and the deletion is said again.
+        assert_eq!(
+            sentence("git rm -n --no-dry-run f").as_deref(),
+            Some("Deletes the named files from the work tree as well as from the index.")
+        );
     }
 
     #[test]

@@ -48,6 +48,9 @@ pub(crate) const LOOKUP_REASON: &str =
     "Tervin could not confirm from the repository that this names a local branch and no file.";
 /// FR-025: a finding matched under the subcommand's dry run.
 pub(crate) const DRY_RUN_REASON: &str = "A dry run, rated as the command it rehearses.";
+/// An abbreviation git may take for `--dry-run` or `--no-dry-run` (code review round 1
+/// finding 8): whether the command rehearses or acts is then unread, and Guided says nothing.
+pub(crate) const DRY_RUN_UNREAD_REASON: &str = "Tervin did not read whether this is a dry run.";
 
 // The not-read reasons below say what Tervin did not read and never what git would do
 // (FR-025), so each is true of every line that gets it.
@@ -1755,6 +1758,9 @@ struct Walk<'a> {
     dashdash: bool,
     off_table: bool,
     runs_program: bool,
+    /// A word that may abbreviate `--dry-run` or `--no-dry-run` (code review round 1
+    /// finding 8).
+    dry_run_unread: bool,
     findings: Vec<&'static Rule>,
 }
 
@@ -1768,6 +1774,12 @@ impl<'a> Walk<'a> {
     }
     fn any(&self, labels: &[&str]) -> bool {
         self.seen.iter().any(|s| labels.contains(&s.label))
+    }
+    /// The final state of a subcommand whose `-n` is `--dry-run`: last wins, and a listed
+    /// `--no-dry-run` ends it.
+    fn dry_run(&self) -> bool {
+        self.last(&["-n", "--dry-run", "--no-dry-run"])
+            .is_some_and(|s| s.on && s.label != "--no-dry-run")
     }
     fn find(&mut self, rule: &'static Rule) {
         if !self.findings.iter().any(|r| std::ptr::eq(*r, rule)) {
@@ -1938,6 +1950,15 @@ fn walk<'a>(sub: &'static Sub, words: &[&'a str], consumed: &mut Vec<Entry>) -> 
             }
             // Not an entry, an abbreviation git might accept among them (D3).
             w.off_table = true;
+            let has_dry_run =
+                table_long(sub, "--dry-run").is_some() || other(sub, "--dry-run").is_some();
+            if has_dry_run
+                && ["--dry-run", "--no-dry-run"]
+                    .iter()
+                    .any(|full| full.starts_with(name))
+            {
+                w.dry_run_unread = true;
+            }
             continue;
         }
         if word.len() > 1 && word.starts_with('-') {
@@ -2315,6 +2336,9 @@ fn read_subcommand(name: &str, rest: &[&str], lookup: &Lookup, r: &mut Reading) 
     if w.off_table {
         r.not_read(OPTION_REASON);
     }
+    if w.dry_run_unread {
+        r.not_read(DRY_RUN_UNREAD_REASON);
+    }
     if w.runs_program {
         r.not_read(RUNS_PROGRAM_REASON);
     }
@@ -2324,9 +2348,8 @@ fn read_subcommand(name: &str, rest: &[&str], lookup: &Lookup, r: &mut Reading) 
         }
     };
     let dry_run = match name {
-        "push" => w.on(&["-n", "--dry-run"]),
+        "push" | "mv" | "add" | "rm" => w.dry_run(),
         "fetch" | "pull" => w.on(&["--dry-run"]),
-        "mv" | "add" => w.on(&["-n", "--dry-run"]),
         "clean" => w.on(&["--dry-run"]),
         "commit" => commit_is_a_dry_run(&w),
         _ => false,
@@ -2601,6 +2624,9 @@ fn mode_walk<'a>(parent: &str, mode: &str, rest: &[&'a str], r: &mut Reading) ->
     if w.off_table {
         r.not_read(OPTION_REASON);
     }
+    if w.dry_run_unread {
+        r.not_read(DRY_RUN_UNREAD_REASON);
+    }
     Some(w)
 }
 
@@ -2698,7 +2724,7 @@ fn read_remote(words: &[&str], r: &mut Reading) {
         }
         "prune" => {
             if let Some(w) = mode_walk("remote", "prune", rest, r) {
-                let dry = w.on(&["-n", "--dry-run"]);
+                let dry = w.dry_run();
                 finish(vec![&REF_PRUNE], dry, false, r);
             }
         }
@@ -2728,13 +2754,13 @@ fn read_reflog(words: &[&str], r: &mut Reading) {
                 // `gc` would have kept (today's finding).
                 r.not_read(FORM_REASON);
                 if w.any(&["--expire", "--expire-unreachable"]) {
-                    finish(vec![&REFLOG_EXPIRE], w.on(&["-n", "--dry-run"]), false, r);
+                    finish(vec![&REFLOG_EXPIRE], w.dry_run(), false, r);
                 }
             }
         }
         "delete" | "drop" => {
             if let Some(w) = mode_walk("reflog", mode, rest, r) {
-                finish(vec![&REFLOG_EXPIRE], w.on(&["-n", "--dry-run"]), false, r);
+                finish(vec![&REFLOG_EXPIRE], w.dry_run(), false, r);
             }
         }
         "" => {
@@ -2791,7 +2817,7 @@ fn read_worktree(words: &[&str], r: &mut Reading) {
         }
         "prune" => {
             if let Some(w) = mode_walk("worktree", "prune", rest, r) {
-                finish(vec![&WORKTREE_PRUNE], w.on(&["-n", "--dry-run"]), false, r);
+                finish(vec![&WORKTREE_PRUNE], w.dry_run(), false, r);
             }
         }
         _ => unread_mode(rest, OPTION_REASON, r),
