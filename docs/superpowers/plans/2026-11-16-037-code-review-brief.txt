@@ -1,0 +1,140 @@
+You are reviewing, read-only, built code in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine: a correct terminal first, with a
+rules engine that holds an agent's request until a person answers it, a hash-chained ledger of
+what ran, and shell hooks that report each prompt and directory to the app. This is a design and
+correctness review of code written to plans that were themselves reviewed before any code existed.
+The question for each surface is whether the code does what its reviewed plan says, and nothing
+that plan did not ask for.
+
+The subject is `git diff b9de2171..HEAD` on branch wave-3-boundary-hardening. b9de2171 is the
+commit that put the round 2 design reviews on record. Read, in order: CLAUDE.md; SECURITY.md;
+specs/037-boundary-hardening/plan.md, sections "Round 2 of the five reviews, and what follows from
+it" (the coordinating session's decisions, which govern what was built and what was deferred) and
+"The open protected work, grouped for review", parts 2 to 5; the round 2 records in
+specs/037-boundary-hardening/reviews/*-review-round2.md for the five surfaces below; and the
+commit messages in the range, which name every test and how each was seen failing or why it was
+not. The last of them, which adds this brief, records the gates.
+
+Not this review's subject: plan.md part 1 and tasks T042 to T045 and T110 ("edit and run"), which
+are amended documents waiting on their own design review round 3 and have no code; T034 and T101,
+which another agent builds elsewhere; anything deferred under plan.md "Deferred" (D1 to D8), except
+where a document in the range says something the code does not do.
+
+The machine the code was built on has zsh 5.9, bash 3.2.57 and /usr/bin/sqlite3, and has no fish,
+PowerShell or nushell. Tests that need an absent shell return early, and the commits say which.
+
+SURFACE 1. Approvals, part A: a standing grant (US5.1; T048, T049; commit 16ff66f2).
+Plan: plan.md part 2, A. Round 2 said GO for it as written.
+Code: crates/rules-engine/src/policy.rs (`Grant`, `Pending`, `place_of`, `decide`'s scope offer,
+`resolve`, `refusal`, `find_grant`); fixtures in crates/tervin-app/tests/approval_decision_path.rs
+and menu_bar_extra.rs; docs/AGENTS.md "What 'for this workspace' covers".
+What the plan says the code must do: the grant key is the exact action text (no `normalise`);
+the place is computed once when the request is held, from `ctx.cwd` and `ctx.ground`, canonically,
+worktree root before project root, component-wise, unknown otherwise; "for this workspace" is
+offered only for a known place; `resolve` refuses an unoffered scope with nothing decided;
+`find_grant` matches a workspace grant only on equal text, host, non-empty actor and validated
+place, and a task grant on text, actor and thread id; `ApprovalRequest` does not change shape.
+Known differences, stated by the build: the filesystem root is never a root (it can only remove a
+grant); the place for a match is computed lazily, once a grant with the same text and actor
+exists; `resolve_request` in crates/tervin-app/src/commands.rs reports every `Refused` on the wire
+as `once_only`, so an unoffered-scope refusal would arrive with that word and an accurate reason
+(not changed, because the IPC surface was outside the plan; round 2 found no surface that sends
+one).
+Questions: is there a pair of requests, contexts and directories for which a grant answers a
+request the plan says it must not, or fails to answer one the plan says it must (the stated
+breadth: every Thread of the runtime, every directory under the root)? Can the place computed at
+`evaluate` and the place computed at `find_grant` disagree for the same directory in a way that
+lets something through? Is the `once_only` wire word for the new refusal reachable from any
+production caller?
+
+SURFACE 2. Approvals, part B: what verification says it cannot detect (US5.2 as narrowed; T111;
+commit 6cba94ae).
+Plan: plan.md part 2, B, with round 2's three P3 applied as worded (the paragraph beginning
+"Round 2 (part B, three P3), applied as worded"). No seal mechanism change.
+Code: docs/ARCHITECTURE.md "Tamper-evident, not signed"; `tervin_verify_ledger`'s `Intact`
+answer and its tool description in crates/tervin-app/src/mcp_server.rs; `settings.seal.hint` and
+`ledger.intact.empty` in ui/src/lib/strings.ts; three doc comments (ui/src/lib/api.ts,
+commands.rs's `ledger_verify`, crates/block-engine/src/run.rs); the test
+`a_ledger_cut_at_its_tail_verifies_as_a_shorter_intact_one` in crates/block-engine/src/store.rs.
+Questions: does any place in the tree that describes ledger verification still imply that rows
+removed from the end would be noticed, or that an empty ledger means nothing has run? Did any
+byte of `Verification`, `verify`, `append_run`, the seal or a reader change?
+
+SURFACE 3. The MCP server: off is off, and a read is bounded (US6.2, US6.3; T062, T063; commit
+2cbef79c).
+Plan: plan.md part 3, with round 2's two P3 applied as worded: `SWITCHED_OFF_CODE` is 1001, and the
+sentence about what a client is told while off is qualified.
+Code: crates/tervin-app/src/mcp_server.rs (`handle`'s admission check, `unimplemented`, `serve`,
+`MAX_LINE_BYTES`, `SWITCHED_OFF_CODE`, `TOOLS_TTL_MS`'s comment); docs/AGENTS.md "`tervin mcp`,
+the other direction".
+What the plan says the code must do: the switch is read per request after the revision check and
+before `record_seen`, the argument clone, any tool and any Ledger record; every off branch returns
+before anything writes; supported methods answer 1001 with `SWITCHED_OFF` and
+`data.switchedOff`; notifications get nothing; a modern `ping` and unimplemented methods keep
+-32601; a failed read is off; a line over 1 MiB counted with its newline gets one -32600 with a
+null id and ends the session with `InvalidData`; a line that is not UTF-8 gets -32700 and the
+session carries on. Known: the off branch's list of supported methods repeats the main match by
+hand, and one test fails if they drift.
+Questions: is there a request, sequence of requests or byte stream that, while the switch is off,
+reaches `record_seen`, a tool or the Ledger, or gets an answer other than the plan's? Is the
+bound exact at MAX_LINE_BYTES and MAX_LINE_BYTES + 1, with and without a final newline, and at
+end of input? Can a line that is not UTF-8 desynchronise the framing of the next line?
+
+SURFACE 4. The shell hooks: neither a directory name nor a host name can write a prompt mark
+(US8.1; T072 to T076; commit 7a2073f9).
+Plan: plan.md part 4, round 2 GO, with its two P3 documentation corrections.
+Code: crates/shell-integration/assets/tervin.{zsh,bash,fish,ps1,nu}; the static test in
+crates/shell-integration/src/lib.rs; the reader and tests in
+crates/shell-integration/tests/real_shells.rs; two unit tests in
+crates/terminal-core/src/signals.rs; SECURITY.md's paragraph after "Shell integration".
+What the plan says the code must do: every byte of the directory outside `A-Za-z0-9/._~-` is
+percent-encoded before OSC 7, with no subprocess or subshell anywhere in the cwd report; zsh and
+bash encode byte by byte under a function-local `LC_ALL=C`, with a fast path and `printf -v`, and
+return through `__tervin_encoded`; fish uses `string escape --style=url` and `$hostname`;
+PowerShell converts the whole string to UTF-8 once; the host is written only when non-empty and
+every byte is in `A-Za-z0-9._-`, else `localhost`; the OSC 7 format, OSC 133, OSC 7373 and the
+parser are unchanged. Known: zsh's functions also begin with `emulate -L zsh`, which the plan did
+not name; fish and PowerShell were checked by reading only.
+Questions: is there a directory name, a host value, a locale or a shell option under which a hook
+still writes a byte that ends OSC 7 early or forms another sequence, or writes a path Tervin then
+records differently from the directory (other than the stated non-UTF-8 limit)? Does any hook now
+run a process per prompt? Is the caller's locale and option state the same after the report as
+before it? Read the fish and PowerShell hooks closely, since nothing here executed them. Do the
+tests observe the hook rather than the test's own setup, and does the changed reader in
+real_shells.rs leave every earlier test asserting what it asserted?
+
+SURFACE 5. The stores (US9.1's notebook copy and US9.2's migration lock; T081, T082 to T085;
+commits 0e92d3c7 and f6e8b539).
+Plans: plan.md part 5, A (round 2 GO, with the A4 source-documentation sweep) and part 5, B
+(round 2 GO, with B5's wording and B6's correction).
+Code: ui/src/components/Notebook.tsx and the comments the A4 sweep lists; both `migrate` functions
+and their error types in crates/block-engine/src/store.rs and crates/tervin-work/src/store.rs,
+with their `configure` comments and tests.
+What the plan says the code must do: both take `BEGIN IMMEDIATE` before reading the stamp, re-read
+it and refuse a newer one under the lock before any statement, and keep the early unlocked check;
+the workspace runs its batch, columns, indexes and annotation reindex under the lock on every open,
+current files included, and skips only the numbered steps and the restamp; the board keeps its
+unlocked current-file return and runs its steps before its batch; `SQLITE_BUSY` on the lock
+becomes "Another connection is writing to this database ({path}); nothing was changed. Open it
+again when that finishes." with no new constant. Known: the test that two simultaneous workspace
+opens leave each annotation indexed once passed against the old code in 15 runs (the doubling did
+not reproduce), and the board's lock tests count a stand-in step rather than step 5.
+Questions: is there a file state and an interleaving of two openers (the app and `tervin mcp`, or
+two builds one schema apart) that half-migrates, runs a step twice, leaves an annotation indexed
+twice, stamps a newer file back, or reports the busy error after having changed something? Does
+taking the immediate lock on every workspace open change anything for an ordinary launch beside
+another process's ordinary write, beyond the five-second wait the plan states? Is any statement
+that can commit implicitly left inside the transaction?
+
+THE DOCUMENTS IN THE RANGE. plan.md, tasks.md and spec.md record round 2's dispositions, the
+deferral of stores part C (D8) and a new "Not claimed" section in spec.md; docs/AGENTS.md,
+SECURITY.md and docs/ARCHITECTURE.md say what each surface changed. Question: does any document in
+the range claim a behaviour the code does not have, or a verification that did not happen (for
+instance, that a fish or PowerShell hook was observed)?
+
+Report format. Findings per surface. Each has a severity. A P1 or a P2 must name a concrete input:
+a request and its context, a directory and its name's bytes, a byte stream, a pair of database
+openers and their order, with what the code then does and what the reviewed plan says it should
+do. Anything without a concrete input is a P3. Give file:line for each. Say per surface whether the
+code does what its reviewed plan says. End with GO or NO-GO for merging the range, and for a NO-GO
+exactly what must change and in which surface.

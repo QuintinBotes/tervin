@@ -738,8 +738,10 @@ export function TerminalProfilesSection() {
  *
  * The notice names counts rather than a bare "done", because the useful fact is whether
  * the answer moved: pressing this and being told nothing is a worse outcome than pressing
- * it and being told the same three endpoints still do not answer. `found` counts the
- * endpoints that replied; `total` is every endpoint and binary the walk considered.
+ * it and being told the same three endpoints still do not answer. Three counts, one per
+ * `presence`: found (located, spawned, or an endpoint that answered, so never "answered"),
+ * not found, and could not be checked, which is not an absence Tervin established. The
+ * names are the found runtimes' ids.
  */
 export function LookAgain() {
   const s = useWorkspace();
@@ -760,16 +762,17 @@ export function LookAgain() {
             .then(() => {
               // Read after the refresh rather than from the closure: `discovery` in this
               // component's scope is the value from the render that queued the press.
-              const found = useWorkspace.getState().agentsDiscovery?.discovered ?? [];
-              const answered = found.filter((d) => d.available);
+              const rows = useWorkspace.getState().agentsDiscovery?.discovered ?? [];
+              const count = (kind: api.Presence["kind"]) =>
+                rows.filter((d) => d.presence.kind === kind);
+              const found = count("observed");
               s.pushNotice(
-                answered.length === 0
-                  ? t("settings.lookAgain.foundNone", { total: String(found.length) })
-                  : t("settings.lookAgain.found", {
-                      found: String(answered.length),
-                      total: String(found.length),
-                      names: answered.map((d) => d.runtime_id).join(", "),
-                    }),
+                t("settings.lookAgain.found", {
+                  observed: String(found.length),
+                  absent: String(count("absent").length),
+                  unproven: String(count("unproven").length),
+                  names: found.map((d) => d.runtime_id).join(", "),
+                }).trimEnd(),
               );
             })
             .finally(() => setBusy(false));

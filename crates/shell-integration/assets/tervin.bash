@@ -6,6 +6,15 @@
 # Blocks.
 #
 # Works on bash 3.2 (still the system bash on macOS) as well as bash 5.
+#
+# The directory in OSC 7 is percent-encoded: every byte outside A-Za-z0-9/._~- is
+# written %XX, so no directory name can end the sequence and write a prompt mark of
+# its own. The host is checked rather than encoded: `$HOSTNAME` is written only when
+# every byte is in A-Za-z0-9._-, and as `localhost` otherwise, so a remote host named
+# outside that set reads as this machine. A path byte that is not part of valid UTF-8
+# is written as its %XX and Tervin's percent-decoder records it as U+FFFD; before the
+# encoding, such a byte went out raw and the parser recorded no directory at all.
+#
 # Disable with: export TERVIN_SHELL_INTEGRATION=0
 
 [[ "$TERM_PROGRAM" == "Tervin" ]] || return 0
@@ -26,8 +35,47 @@ __tervin_debug_settled=""
 __tervin_osc() { printf '\033]%s\007' "$1"; }
 __tervin_b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
 
+# Percent-encode $1 into `__tervin_encoded`, byte by byte.
+#
+# `LC_ALL=C` is its own `local`, before anything measures, slices or takes an ordinal,
+# so a multi-byte character is encoded as its bytes (é is %C3%A9; a character-wise
+# encoder writes %E9, which Tervin decodes to U+FFFD). The result comes back in a
+# variable and never through `$(...)`, which forks even around builtins, and this runs
+# at every prompt: a path with nothing to encode returns at once, and a run of safe
+# bytes is copied whole. `printf -v` is bash 3.1's, so 3.2 has it.
+__tervin_url_encode() {
+  local LC_ALL=C
+  local rest="$1" safe="" n=""
+  __tervin_encoded=""
+  case "$rest" in
+    *[!A-Za-z0-9/._~-]*) ;;
+    *) __tervin_encoded="$rest"; return 0 ;;
+  esac
+  while [[ -n "$rest" ]]; do
+    safe="${rest%%[!A-Za-z0-9/._~-]*}"
+    rest="${rest#"$safe"}"
+    __tervin_encoded="$__tervin_encoded$safe"
+    [[ -z "$rest" ]] && break
+    printf -v n '%d' "'${rest:0:1}"
+    # Masked, because bash 3.2 gives a byte above 0x7F sign-extended: %02X of it
+    # printed FFFFFFFFFFFFFFC3.
+    printf -v n '%%%02X' $(( n & 255 ))
+    __tervin_encoded="$__tervin_encoded$n"
+    rest="${rest:1}"
+  done
+}
+
 __tervin_report_cwd() {
-  __tervin_osc "7;file://${HOSTNAME:-localhost}${PWD}"
+  local LC_ALL=C
+  # Checked, not encoded: an encoder keeps `/`, and a `/` in the host moves where the
+  # path begins. Anything outside a host name's own bytes, a BEL and a mark included,
+  # is written as the `localhost` an unset `HOSTNAME` already was.
+  local host="${HOSTNAME:-}"
+  case "$host" in
+    ''|*[!A-Za-z0-9._-]*) host=localhost ;;
+  esac
+  __tervin_url_encode "$PWD"
+  __tervin_osc "7;file://${host}${__tervin_encoded}"
 }
 
 __tervin_report_git() {

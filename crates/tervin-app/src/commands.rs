@@ -3362,6 +3362,15 @@ pub struct AgentsOverview {
     /// costs a subprocess per adapter and may never arrive, and a marker that appears a
     /// second after the picker opens is one the reader has already decided without.
     pub tiers: std::collections::BTreeMap<String, tervin_core::Tier>,
+    /// Whether each runtime can be told a model, keyed by runtime id: the adapter's own
+    /// declaration, as `tiers` is, and never an observation.
+    ///
+    /// Here and not with discovery for the reason `tiers` is: the default-agent chip and
+    /// the composer decide whether to draw a model before any probe has run, and a runtime
+    /// that declared it cannot be told one must not have one drawn for it in the meantime.
+    /// A configured Claude profile before any Thread reads `Supported` here because the
+    /// adapter says it can take a model, not because a launch showed it.
+    pub model_selection: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
     /// Where the files the UI mentions actually are.
     ///
     /// Resolved rather than written into the interface, because the location differs by
@@ -3407,12 +3416,14 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         .iter()
         .map(|a| (a.runtime_id().to_string(), a.capabilities().tier))
         .collect();
+    let model_selection = model_selection_by_runtime(&adapters);
 
     Ok(AgentsOverview {
         default_profile: profiles.default_profile,
         profiles: profiles.profiles,
         launch_options,
         tiers,
+        model_selection,
         profiles_path: tervin_core::paths::abbreviate(&ProfileConfig::path()),
         mcp_path: tervin_core::paths::abbreviate(&agent_runtime::McpConfig::path()),
     })
@@ -3456,7 +3467,12 @@ async fn discover_agents(state: &AppState) -> Vec<agent_runtime::Discovery> {
 /// What is installed. Slow and failure-prone by nature, which is why it stands alone.
 #[tauri::command]
 pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsDiscovery> {
-    let discovered = discover_agents(state.inner()).await;
+    // Kept for Model providers, which draws its endpoints from this answer rather than
+    // probing them again; of two overlapping calls, the one started last is kept.
+    let discovered = state
+        .discovery
+        .discover(discover_agents(state.inner()))
+        .await;
 
     let existing: Vec<String> = state
         .profiles
@@ -3478,6 +3494,39 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
         discovered,
         import_candidates,
     })
+}
+
+/// Settings, Model providers: one row per provider (spec 009).
+///
+/// Sends nothing and starts no process: the endpoints are the discovery `agents_discovery`
+/// last cached, a CLI is looked up without starting a login shell, and a variable is read by
+/// name and presence. On the blocking pool because the CLI lookups may wait up to
+/// `providers::STATUS_LOOKUP_WAIT` together.
+#[tauri::command]
+pub async fn providers_status(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::providers::ProvidersStatus> {
+    let state = state.inner().clone();
+    blocking(move || Ok(crate::providers::status_from_state(&state))).await
+}
+
+/// Settings, Model providers: one press of a row's Test button (spec 009).
+///
+/// Both arguments are closed enums, so an unknown provider or action fails before this body
+/// runs, and the row is then asked whether it offers the action; nothing in the arguments can
+/// name a host, a header, a variable or a command. On the blocking pool, because a press may
+/// wait for the login shell or a CLI.
+#[tauri::command]
+pub async fn provider_test(
+    provider_id: agent_runtime::models::ProviderId,
+    action: crate::providers::TestAction,
+) -> Result<crate::providers::TestResult> {
+    blocking(move || {
+        tokio::runtime::Handle::current()
+            .block_on(crate::providers::test(provider_id, action))
+            .map_err(|refusal| CommandError::new("not_offered", refusal))
+    })
+    .await
 }
 
 /// One runtime's blind spot, with the name a person reads instead of the id.
@@ -3709,6 +3758,18 @@ pub async fn agents_add_local_model(
     api_key: Option<String>,
     api_key_env: Option<String>,
 ) -> Result<agent_runtime::Discovery> {
+    add_local_model(state.inner(), display_name, base_url, api_key, api_key_env).await
+}
+
+/// `agents_add_local_model`'s body, reachable without a window so a test can hold what a
+/// typed key reaches: the adapter's memory, and no file.
+pub async fn add_local_model(
+    state: &AppState,
+    display_name: String,
+    base_url: String,
+    api_key: Option<String>,
+    api_key_env: Option<String>,
+) -> Result<agent_runtime::Discovery> {
     let added = added_local_model(
         &state.profiles.read(),
         &display_name,
@@ -3865,7 +3926,12 @@ pub fn agents_save_profiles(
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ThreadPlacement {
     /// The Thread has a checkout to itself.
-    Isolated { worktree: ThreadWorktree },
+    /// `tier` is what the Thread was launched in: `Worktree` for the composer, and the
+    /// retained Plan's tier for a Board launch (spec 008, T032). Never a claim of a gate.
+    Isolated {
+        worktree: ThreadWorktree,
+        tier: tervin_core::Isolation,
+    },
     /// The Thread edits the directory it was given, alongside everything else there.
     Shared { path: PathBuf, reason: String },
 }
@@ -3874,14 +3940,14 @@ impl ThreadPlacement {
     /// The directory the agent is actually launched in.
     pub fn cwd(&self) -> &Path {
         match self {
-            Self::Isolated { worktree } => &worktree.cwd,
+            Self::Isolated { worktree, .. } => &worktree.cwd,
             Self::Shared { path, .. } => path,
         }
     }
 
     pub fn worktree(&self) -> Option<&ThreadWorktree> {
         match self {
-            Self::Isolated { worktree } => Some(worktree),
+            Self::Isolated { worktree, .. } => Some(worktree),
             Self::Shared { .. } => None,
         }
     }
@@ -4043,7 +4109,12 @@ pub fn place_thread(
         // [`thread_worktrees`] to report — Tervin passing `--force` on a path it
         // chose, in a branch nobody is watching, is exactly the habit this slice's
         // cleanup policy exists to not have.
-        let _ = crate::work::remove_thread_worktree(git, &repo, &root);
+        let _ = crate::work::remove_thread_worktree(
+            git,
+            &repo,
+            &root,
+            &agent_runtime::isolation::records_dir(),
+        );
         let _ = git.delete_branch(&repo, &branch);
 
         return shared(format!(
@@ -4063,6 +4134,7 @@ pub fn place_thread(
             // only if `worktree list` reported none.
             branch: created.branch.unwrap_or(branch),
         },
+        tier: tervin_core::Isolation::Worktree,
     }
 }
 
@@ -4123,7 +4195,12 @@ pub fn retire_worktree(
     // `false`, always. See [`git_service::GitService::remove_worktree`]: without it
     // git refuses a worktree that "contains modified or untracked files", and that
     // refusal is the policy rather than an obstacle to it.
-    if let Err(e) = crate::work::remove_thread_worktree(git, &worktree.repo, &worktree.path) {
+    if let Err(e) = crate::work::remove_thread_worktree(
+        git,
+        &worktree.repo,
+        &worktree.path,
+        &agent_runtime::isolation::records_dir(),
+    ) {
         // Counted *after* the refusal, never before. What keeps a worktree is git's
         // answer; this is only the sentence that describes it, and a count taken first
         // would be a second opinion competing with the one that decided.
@@ -4801,7 +4878,12 @@ pub async fn thread_start(
     app: AppHandle,
     request: ThreadStartRequest,
 ) -> Result<ThreadStartResponse> {
-    let resolved = resolve_launch(&state, request.profile_id.as_deref())?;
+    let resolved = resolve_launch(
+        &state,
+        request.profile_id.as_deref(),
+        request.model.as_deref(),
+        request.effort.as_deref(),
+    )?;
     let prompt = Some(request.prompt.clone());
     launch_thread(state.inner(), &app, resolved, request, prompt, false).await
 }
@@ -4813,7 +4895,16 @@ pub struct ResolvedLaunch {
     pub runtime: Arc<dyn agent_runtime::runtime::AgentRuntime>,
 }
 
-pub(crate) fn resolve_launch(state: &AppState, profile_id: Option<&str>) -> Result<ResolvedLaunch> {
+/// `model` and `effort` are the request's, and are checked as [`launch_thread`] will send them:
+/// a blank model is the profile's own, a blank effort is none. A model or effort the runtime
+/// does not offer is refused here, by the rule the Board's launch reads, rather than reaching
+/// the runtime's argv. The window filters the same way; this is the check that holds.
+pub(crate) fn resolve_launch(
+    state: &AppState,
+    profile_id: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<ResolvedLaunch> {
     let profile = state
         .profile(profile_id)
         .ok_or_else(|| CommandError::new("no_profile", "No agent profile is configured."))?;
@@ -4856,6 +4947,18 @@ pub(crate) fn resolve_launch(state: &AppState, profile_id: Option<&str>) -> Resu
                 ),
             )
         })?;
+
+    let model = model
+        .filter(|m| !m.trim().is_empty())
+        .or(profile.model.as_deref());
+    let effort = effort.filter(|e| !e.trim().is_empty());
+    if let Some(refusal) =
+        runtime
+            .launch_options()
+            .choice_refusal(profile.model.as_deref(), model, effort)
+    {
+        return Err(CommandError::new("launch_unmet", refusal));
+    }
 
     Ok(ResolvedLaunch { profile, runtime })
 }
@@ -5555,7 +5658,12 @@ where
             permission_mode,
             share_worktree,
         } => {
-            let resolved = resolve_launch(state, profile_id.as_deref())?;
+            let resolved = resolve_launch(
+                state,
+                profile_id.as_deref(),
+                model.as_deref(),
+                effort.as_deref(),
+            )?;
             Ready::Launch(
                 resolved,
                 Box::new(ThreadStartRequest {
@@ -5816,8 +5924,9 @@ pub async fn ledger_recent(
 /// **Tamper-evident, and not signed.** Nothing built on this may describe the result as a
 /// signature or the ledger as proof against a determined local attacker: anything that
 /// can write the database can recompute the whole chain. What an intact result means is
-/// that the file has not been edited by something that did not know how — which is the
-/// realistic threat to a local file, and is a real thing to be able to say.
+/// that every row present agrees with the one before it, so an edit inside the chain by
+/// something that did not recompute it is named. Rows removed from the end are not
+/// detected: a ledger cut at its tail verifies as a shorter, intact one.
 ///
 /// On the blocking pool because it reads every row: a ledger is small per row and
 /// unbounded in length, and this is the one operation that cannot be paged.
@@ -17333,7 +17442,7 @@ mod tests {
     fn saving_more_runs_than_a_cell_keeps_writes_the_newest_and_says_how_many_went() {
         // The file is committed, so an unbounded run log turns every rerun into somebody's
         // diff. What is dropped is a reference: the Blocks themselves stay in the history
-        // store, which has its own retention.
+        // store.
         let project = testbed();
         let store = block_engine::Store::open_in_memory().expect("an in-memory store");
         let mut cell = block_engine::notebook::Cell::new("make test");

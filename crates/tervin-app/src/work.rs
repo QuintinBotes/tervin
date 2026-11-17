@@ -49,6 +49,13 @@
 //! directory, and starts the selected runtime. Neither takes a filesystem path
 //! from the webview; both scope the Task through [`task_row`].
 //!
+//! [`isolation_probe`] asks docker what it has (spec 008): `Read` starts no container,
+//! and `CheckImage` names a profile by id, which must be one of the loaded profiles, and
+//! starts the short version read and observation containers, each bounded and removed.
+//! [`isolation_defaults_save`] writes this project's table in `config_dir()/isolation.toml`
+//! and nothing else. Each takes extra mounts as data and runs nothing on them; the project is
+//! `project_key` of the root `AppState` holds, never one the webview names.
+//!
 //! [`gate_list`] reads this project's review Tasks and their Pr gates. [`gate_answer`]
 //! and [`task_verdict`] scope that same identity before deciding anything. An approval
 //! squashes into the project's current checkout, validates the stored worktree against
@@ -1116,7 +1123,8 @@ pub async fn task_delete(state: State<'_, Arc<AppState>>, task_id: String) -> Re
     // shape anyway: what it answers is "was a Thread running when you asked", and a
     // Thread that starts in the millisecond after is a race no lock here would settle.
     let live: HashSet<ThreadId> = state.threads.read().keys().cloned().collect();
-    blocking(move || delete_task(&board, &project, &id, &live)).await
+    let records = state.containers.dir.clone();
+    blocking(move || delete_task(&board, &project, &id, &live, &records)).await
 }
 
 /// Replace a card's acceptance criteria with the list given.
@@ -1167,6 +1175,9 @@ pub struct VerdictHost<'a> {
     pub threads: &'a parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadRuntime>>,
     pub worktrees: &'a parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadWorktree>>,
     pub serial: &'a tokio::sync::Mutex<()>,
+    /// The reaper whose directory holds the container records a releasing verdict reads
+    /// first (008, A1 part 7), and which takes a removal a stop could not confirm.
+    pub containers: &'a crate::containers::Reaper,
 }
 
 pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
@@ -1177,7 +1188,39 @@ pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
         threads: &state.threads,
         worktrees: &state.worktrees,
         serial: &state.verdicts,
+        containers: &state.containers,
     }
+}
+
+/// Stop a Task's Thread and see its container launch's cleanup to the end (wave 1 code
+/// review, finding 5). `Ok` once the client was reaped and the container confirmed removed,
+/// by the session or since by the reaper, with the record of that cleanup removed. A removal
+/// that failed after the client was reaped is handed to the reaper, which retries it while
+/// Tervin runs, and the error says so; the record stays, and so does the quarantine it holds.
+async fn stop_confirmed(
+    host: &VerdictHost<'_>,
+    session: &Arc<dyn agent_runtime::runtime::AgentSession>,
+    task: &TaskId,
+    thread: &ThreadId,
+) -> std::result::Result<(), String> {
+    if let Err(e) = session.shutdown_and_wait().await {
+        // The session keeps answering with the removal it saw fail; the reaper's later
+        // confirmation is what ends it.
+        if !host.containers.confirmed(thread) {
+            return Err(match host.containers.take_after_failed_stop(task, thread) {
+                true => format!(
+                    "{e} Tervin retries the removal every {} s while it runs.",
+                    crate::containers::REMOVE_RETRY.as_secs()
+                ),
+                false => e.to_string(),
+            });
+        }
+    }
+    crate::containers::forget(&host.containers.dir, task, thread).map_err(|e| {
+        // Cleaned up and still on disk: the reaper removes it, as for a launch it was handed.
+        host.containers.hand(thread);
+        e.message
+    })
 }
 
 #[tauri::command]
@@ -1387,20 +1430,34 @@ pub async fn give_verdict(
         .is_some_and(|(session, _)| session_can_continue(session.as_ref()));
     // A closed protocol stream can make an adapter unable to continue before its
     // process exits. Ready for agent must not release that process's launch claim.
-    if verdict == Verdict::Approve || (verdict == Verdict::SendBack && !thread_live) {
-        if let Some((session, _)) = &live {
-            session.shutdown_and_wait().await.map_err(|e| {
-                CommandError::new(
-                    "verdict_stop",
-                    format!("The Thread could not be confirmed stopped, so no verdict was recorded: {e}"),
-                )
-            })?;
+    // Reject stops here too, so its cleanup is confirmed before the check below and
+    // before anything is recorded; one that cannot be confirmed records nothing.
+    if matches!(verdict, Verdict::Approve | Verdict::Reject)
+        || (verdict == Verdict::SendBack && !thread_live)
+    {
+        if let (Some((session, _)), Some(thread)) = (&live, &task.thread_id) {
+            // Stopped with its cleanup confirmed, so its record, if a container launch
+            // left one, goes before the check below reads the records.
+            stop_confirmed(&host, session, &task.id, thread)
+                .await
+                .map_err(|e| {
+                    CommandError::new(
+                        "verdict_stop",
+                        format!("The Thread could not be confirmed stopped, so no verdict was recorded: {e}"),
+                    )
+                })?;
             remove_verdict_thread(&host, &task, session);
         }
+    }
+    // A verdict that releases the Task's claim or checkout refuses while a container
+    // started for it is not confirmed removed (008, A1 part 7).
+    if verdict != Verdict::SendBack || !thread_live {
+        crate::containers::quarantine(&host.containers.dir, &task.id, task.thread_id.is_some())?;
     }
     let board = host.board.clone();
     let git = host.git.clone();
     let root = host.root.clone();
+    let records = host.containers.dir.clone();
     let expected = task.clone();
     let gate_id = gate_id.map(str::to_owned);
     let submitted_note = note.clone();
@@ -1422,13 +1479,13 @@ pub async fn give_verdict(
             Ok(())
         }).map_err(|e| CommandError::new("verdict_failed", format!("{e}. If Git already committed before the board write failed, reconcile that commit before retrying.")))?;
         if let Some(merged) = merged {
-            cleanup_approved(&git, &merged).map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {e}")))?;
+            cleanup_approved(&git, &merged, &records).map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {e}")))?;
         }
         Ok(result)
     }).await;
     forget_removed_checkout(&host, &task);
     let decided = decided?;
-    if let Some((session, _)) = live {
+    if let (Some((session, _)), Some(thread)) = (live, &task.thread_id) {
         match verdict {
             Verdict::SendBack if thread_live => {
                 let delivered = session
@@ -1449,9 +1506,9 @@ pub async fn give_verdict(
                         .err()
                         .map(ToString::to_string)
                         .unwrap_or_else(|| "The session ended during delivery".into());
-                    // Observe termination before releasing the claim that prevents
-                    // a second agent from sharing this Task's work.
-                    session.shutdown_and_wait().await.map_err(|stop| CommandError::new("verdict_stop", format!("Send back is recorded, but {delivery_note} and the Thread could not be confirmed stopped: {stop}. Its launch claim is kept.")))?;
+                    // Observe termination, and a container's removal, before releasing the
+                    // claim that prevents a second agent from sharing this Task's work.
+                    stop_confirmed(&host, &session, &task.id, thread).await.map_err(|stop| CommandError::new("verdict_stop", format!("Send back is recorded, but {delivery_note} and the Thread could not be confirmed stopped: {stop}. Its launch claim is kept.")))?;
                     let board = host.board.clone();
                     let expected = decided.clone();
                     let recovered = blocking(move || {
@@ -1467,12 +1524,9 @@ pub async fn give_verdict(
                     return Err(CommandError::new("verdict_prompt", format!("Send back is recorded and the Task is in progress, but the Thread did not accept the note as its next prompt: {error}. Open the Thread to send it explicitly; do not repeat the verdict.")));
                 }
             }
-            Verdict::SendBack => {}
-            Verdict::Reject => {
-                session.shutdown_and_wait().await.map_err(|e| CommandError::new("verdict_stop", format!("Reject is recorded and the worktree is kept, but the Thread could not be stopped: {e}")))?;
-                remove_verdict_thread(&host, &task, &session);
-            }
-            Verdict::Approve => {}
+            // Each stopped before the decision; a Send back without a live Thread delivers
+            // nothing.
+            Verdict::SendBack | Verdict::Reject | Verdict::Approve => {}
         }
     }
     Ok(decided)
@@ -1506,25 +1560,28 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
         let board = host.board.clone();
         let thread = id.clone();
         let path = host.worktrees.read().get(id).map(|w| w.path.clone());
-        let task_owned = blocking(move || {
+        let owner = blocking(move || {
             let tasks = board
                 .tasks(&TaskFilter {
                     include_archived: true,
                     ..Default::default()
                 })
                 .map_err(|e| CommandError::new("board_unreadable", e))?;
-            Ok(tasks.iter().any(|task| {
-                task.thread_id.as_ref() == Some(&thread)
-                    || path.as_ref().is_some_and(|path| {
-                        task.worktree.as_deref().map(Path::new) == Some(path.as_path())
-                    })
-            }))
+            Ok(tasks
+                .into_iter()
+                .find(|task| {
+                    task.thread_id.as_ref() == Some(&thread)
+                        || path.as_ref().is_some_and(|path| {
+                            task.worktree.as_deref().map(Path::new) == Some(path.as_path())
+                        })
+                })
+                .map(|task| task.id))
         })
         .await?;
         // A stopped Task Thread becomes eligible for a later approval. Removing its
         // registration before it exits would let that approval race its final writes.
-        if task_owned {
-            session.shutdown_and_wait().await.map_err(|e| CommandError::new("thread_stop", format!("The Task's Thread could not be confirmed stopped; its registration and worktree are kept: {e}")))?;
+        if let Some(task) = owner {
+            stop_confirmed(&host, &session, &task, id).await.map_err(|e| CommandError::new("thread_stop", format!("The Task's Thread could not be confirmed stopped; its registration and worktree are kept: {e}")))?;
         } else {
             session
                 .shutdown()
@@ -1612,8 +1669,12 @@ pub(crate) fn remove_thread_worktree(
     git: &git_service::GitService,
     repo: &Path,
     path: &Path,
-) -> std::result::Result<(), git_service::GitError> {
-    git.remove_worktree(repo, path, false)?;
+    records: &Path,
+) -> std::result::Result<(), String> {
+    // A checkout a container may still be writing is never retired (008, A1 part 7).
+    crate::containers::worktree_quarantine(records, path)?;
+    git.remove_worktree(repo, path, false)
+        .map_err(|e| e.to_string())?;
     if let Some(thread) = path.file_name().and_then(|name| name.to_str()) {
         // The checkout is gone either way; a ref left behind is a listing nobody
         // reads, so it is logged rather than reported as a failed removal.
@@ -1627,6 +1688,7 @@ pub(crate) fn remove_thread_worktree(
 fn cleanup_approved(
     git: &git_service::GitService,
     merged: &VerdictMerge,
+    records: &Path,
 ) -> std::result::Result<(), String> {
     let unchanged = || -> std::result::Result<(), String> {
         let tip = git
@@ -1643,7 +1705,7 @@ fn cleanup_approved(
     unchanged()?;
     // Non-force removal is the defence for an agent's uncommitted work. A successful
     // squash proves nothing about edits made after its source commit.
-    remove_thread_worktree(git, &merged.repo, &merged.path).map_err(|e| {
+    remove_thread_worktree(git, &merged.repo, &merged.path, records).map_err(|e| {
         format!(
             "Worktree {} and branch {} were kept: {e}",
             merged.path.display(),
@@ -1870,7 +1932,7 @@ fn read_snapshot(path: &Path) -> Snapshot {
 /// has gone still needs its Specs to be findable rather than to silently become a
 /// second set. The path a summary *shows* is built from the root as the user named it,
 /// which is what they would paste into an editor.
-fn project_key(root: &Path) -> String {
+pub(crate) fn project_key(root: &Path) -> String {
     std::fs::canonicalize(root)
         .unwrap_or_else(|_| root.to_path_buf())
         .display()
@@ -2832,8 +2894,10 @@ pub fn delete_task(
     project: &str,
     id: &TaskId,
     live: &HashSet<ThreadId>,
+    records: &Path,
 ) -> Result<()> {
     let task = task_row(board, project, id)?;
+    crate::containers::quarantine(records, &task.id, task.thread_id.is_some())?;
     if let Some(thread) = task.thread_id.as_ref().filter(|id| live.contains(id)) {
         return Err(CommandError::new(
             "thread_running",
@@ -3362,19 +3426,250 @@ fn findings_for(
 
 // ------------------------------------------------------ the composed launch
 
-/// Phase 3 deliberately makes no Docker or runsc observation. This is the sole
-/// refusal sentence, shared by the preview and the submit path (ruling AC).
-const ISOLATION_UNMET: &str =
-    "Phase 4 adds Container and gVisor isolation; this build launches only in a worktree.";
-/// The same fact, short enough to sit inside a segment.
-///
-/// `Segmented` draws an unmet option's reason on its own face, which is right, and a
-/// control that wide cannot hold a sentence: two segments each showed the full one,
-/// clipped, saying the same thing twice. The segment carries the short form and the
-/// modal states the sentence once underneath.
-const ISOLATION_SEGMENT_UNMET: &str = "Phase 4";
+/// T004's default, said in every container preview: nothing is mounted for git, and a
+/// worktree's `.git` names a directory outside its checkout.
+const GIT_IN_CONTAINER: &str =
+    "git: not available inside the container; the repository's git directory is not mounted";
 const COST_BASIS: &str =
     "Phase 4 adds pricing sources and cost estimates; this build has no pricing table.";
+
+/// Why a container launch cannot take this profile's environment, or `None` (008 T048).
+///
+/// Each variable crosses into the container by name, `-e NAME`, so a name has to be one;
+/// the refusal does not repeat it, because a malformed entry can hold a value. A `DOCKER_`
+/// name is the docker client's own setting, which could move it off the pinned socket,
+/// and is never the agent's.
+fn container_env_refusal(profile: &agent_runtime::profile::AgentProfile) -> Option<String> {
+    let is_variable = |name: &str| {
+        let mut chars = name.chars();
+        chars
+            .next()
+            .is_some_and(|c| c == '_' || c.is_ascii_alphabetic())
+            && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+    };
+    let names = profile.env.keys().chain(&profile.secrets_from_env);
+    for name in names {
+        if !is_variable(name) {
+            return Some(format!(
+                "Profile {} sets an environment entry whose name is not a variable name, \
+                 which a container launch cannot pass by name. Fix it in Settings, or launch \
+                 in a worktree.",
+                profile.name
+            ));
+        }
+        if name.starts_with("DOCKER_") {
+            return Some(format!(
+                "Profile {} sets {name}, a setting of the docker client rather than of the \
+                 agent; a container launch reaches docker only through the socket Tervin \
+                 pinned. Remove it from the profile, or launch in a worktree.",
+                profile.name
+            ));
+        }
+    }
+    None
+}
+
+/// The one `Plan` a container launch of `tier` would run, or why there is none (008 T019).
+///
+/// Composed at preview, before the worktree exists: the mount is the checkout path with
+/// its longest existing ancestor made canonical, so docker is told the path that will
+/// exist, and the `uid:gid` is the repository's, which `attempt_launch` checks the new
+/// checkout against. The image is the saved one's pinned id while its tag still names it
+/// (T037), and each saved extra mount's source is made canonical, refused when it does not
+/// resolve. Nothing here runs docker.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Each is a separate fact the Plan is composed from, and the preview holds them apart."
+)]
+fn container_plan(
+    tier: Isolation,
+    docker: &LaunchIsolation,
+    profile: &agent_runtime::profile::AgentProfile,
+    root: &Path,
+    repo: &Path,
+    worktree: &Path,
+    project_subdir: &Path,
+    thread: &ThreadId,
+) -> std::result::Result<agent_runtime::isolation::Plan, String> {
+    use agent_runtime::isolation as iso;
+    use std::os::unix::fs::MetadataExt;
+    if let Some(hold) = iso::container_hold(&profile.runtime_id, &profile.binary) {
+        return Err(hold.into());
+    }
+    let saved = crate::isolation_defaults::image(&docker.defaults, &docker.probe, root);
+    if let Some(Err(why)) = saved {
+        return Err(why);
+    }
+    if let Some(why) = iso::unmet(&docker.probe, tier) {
+        return Err(why);
+    }
+    // Only this project's own saved selection names the image. The probe on `AppState`
+    // answered for whichever project's saved tag it was last read with, so its image alone
+    // is never this project's.
+    let Some(Ok(image)) = saved else {
+        return Err(iso::NO_IMAGE.into());
+    };
+    let Some(pinned) = docker.probe.pinned() else {
+        return Err(iso::COULD_NOT_CHECK.into());
+    };
+    let agent = Path::new(&profile.binary)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| {
+            format!(
+                "Profile {} names no agent to run in the image",
+                profile.name
+            )
+        })?;
+    let owner = std::fs::metadata(repo)
+        .map_err(|e| format!("the repository {} could not be read: {e}", repo.display()))?;
+    let mount = iso::canonical_through_ancestor(worktree);
+    let mut plan = iso::Plan {
+        tier,
+        docker: pinned,
+        image,
+        mounts: Vec::new(),
+        network: iso::Network::Bridge,
+        agent: agent.to_string(),
+        uid: owner.uid(),
+        gid: owner.gid(),
+        name: None,
+        labels: Vec::new(),
+        // `join("")` would add a trailing separator the checkout's own path does not have.
+        workdir: if project_subdir.as_os_str().is_empty() {
+            mount.clone()
+        } else {
+            mount.join(project_subdir)
+        },
+    }
+    .named("launch", thread.as_str());
+    plan.add_mount(iso::Mount::same_path(mount, iso::Mode::Rw))?;
+    for written in extra_mounts(docker) {
+        if let Some(why) = iso::reaches_a_config_location(written, &docker.config_locations) {
+            return Err(why);
+        }
+        let host = std::fs::canonicalize(&written.host)
+            .map_err(|_| format!("the mount source {} does not exist", written.host.display()))?;
+        plan.add_mount(iso::Mount {
+            host,
+            ..written.clone()
+        })?;
+    }
+    for mount in &plan.mounts {
+        if let Some(why) = iso::reaches_a_config_location(mount, &docker.config_locations) {
+            return Err(why);
+        }
+    }
+    Ok(plan)
+}
+
+/// The saved extra mounts as the person wrote them, in the order the Plan mounts them.
+fn extra_mounts(docker: &LaunchIsolation) -> &[agent_runtime::isolation::Mount] {
+    docker
+        .defaults
+        .defaults()
+        .map_or(&[], |d| d.extra_mounts.as_slice())
+}
+
+/// What the preview and the Ledger row say about `plan`, from it and from what the probe
+/// and the observations said about the same destination, tier, image and agent.
+fn isolation_detail(
+    plan: &agent_runtime::isolation::Plan,
+    docker: &LaunchIsolation,
+    runtime_id: &str,
+) -> IsolationDetail {
+    // Each mount as the Plan holds it and, for an extra one, as it was written, so a link
+    // cannot carry `~/.ssh` past the sentence.
+    let spellings = plan.mounts.iter().chain(extra_mounts(docker));
+    let probe = &docker.probe;
+    let observed = docker.observations.iter().rev().find(|o| {
+        o.destination == plan.docker.destination
+            && o.tier == plan.tier
+            && o.image_id == plan.image.digest
+            && o.agent == plan.agent
+    });
+    let configured = match plan.tier {
+        Isolation::Gvisor => probe.gvisor.clone(),
+        _ => probe.container.clone(),
+    };
+    let read_for_this_agent = probe.agent.as_deref() == Some(plan.agent.as_str())
+        && probe.image.as_ref().map(|i| &i.digest) == Some(&plan.image.digest);
+    IsolationDetail {
+        image: plan.image.tag.clone(),
+        digest: plan.image.digest.clone(),
+        destination: plan.docker.destination.sentence(),
+        network: plan.network.sentence().into(),
+        agent: plan.agent.clone(),
+        agent_in_image: probe.agent_in_image.clone().filter(|_| read_for_this_agent),
+        git: GIT_IN_CONTAINER.into(),
+        gate_note: agent_runtime::isolation::gate_note(runtime_id).map(String::from),
+        widened: {
+            let mut widened: Vec<String> = spellings
+                .filter_map(|m| {
+                    agent_runtime::isolation::widens_reach(m)
+                        .map(|why| format!("{}: {why}", m.host.display()))
+                })
+                .collect();
+            widened.dedup();
+            widened
+        },
+        level: match observed {
+            Some(o) => o.level.clone(),
+            // A Plan exists only where the probe found nothing in the way, so what is left to
+            // say is which observation is missing: one made for this agent and image here.
+            None if docker.observations.iter().any(|o| {
+                o.tier == plan.tier && o.image_id == plan.image.digest && o.agent == plan.agent
+            }) =>
+            {
+                tervin_core::CapabilityLevel::partial(
+                    "observed earlier on another docker daemon, not through this socket",
+                )
+            }
+            None => tervin_core::CapabilityLevel::partial(format!(
+                "{}, which is configuration: not yet checked for {} in this image",
+                configured
+                    .note()
+                    .unwrap_or("docker answered and the image is present"),
+                plan.agent
+            )),
+        },
+        evidence: observed.map(|o| Evidence {
+            check: o.check.clone(),
+            observed_at: o.observed_at.to_rfc3339(),
+            destination: o.destination.sentence(),
+        }),
+    }
+}
+
+/// The submit-time check (008 T019): the retained Plan may be refused, never replaced. The
+/// tier must still be offered by the probe as it is now, the daemon behind the pinned
+/// socket must be the one the Plan names, and the image id must still be in its store.
+fn plan_refusal(
+    plan: &agent_runtime::isolation::Plan,
+    profile: &agent_runtime::profile::AgentProfile,
+    probe: &agent_runtime::isolation::Probe,
+) -> Option<String> {
+    use agent_runtime::isolation as iso;
+    if let Some(hold) = iso::container_hold(&profile.runtime_id, &profile.binary) {
+        return Some(hold.into());
+    }
+    if let Some(why) = iso::unmet(probe, plan.tier) {
+        return Some(why);
+    }
+    let deadline = std::time::Instant::now() + iso::READ_DEADLINE;
+    if let Err(why) = iso::check_destination(&plan.docker, deadline) {
+        return Some(why);
+    }
+    let digest = &plan.image.digest;
+    match iso::inspect_image(&plan.docker, digest, deadline) {
+        Some(image) if &image.digest == digest => None,
+        _ => Some(format!(
+            "image {} ({digest}) is no longer in docker's local store",
+            plan.image.tag
+        )),
+    }
+}
 
 fn lifecycle_refusal(options: &agent_runtime::runtime::LaunchOptions) -> Option<String> {
     match &options.observed_termination {
@@ -3391,6 +3686,7 @@ pub struct LaunchDraft {
     pub task_id: String,
     pub profile_id: Option<String>,
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub role_id: Option<String>,
     pub isolation: Option<Isolation>,
     pub branch: Option<String>,
@@ -3405,6 +3701,10 @@ pub struct LaunchProfile {
     pub name: String,
     pub runtime_id: String,
     pub models: Vec<agent_runtime::runtime::LaunchChoice>,
+    /// The runtime-wide list, for a model row that carries none of its own.
+    pub efforts: Vec<agent_runtime::runtime::LaunchChoice>,
+    /// The adapter's own sentence for an empty `models`, drawn where the picker would be.
+    pub models_absent: Option<String>,
     pub default_model: Option<String>,
     pub located: Option<tervin_core::binaries::Located>,
     pub note: Option<String>,
@@ -3424,6 +3724,105 @@ pub struct IsolationOption {
     pub label: String,
     pub unmet: Option<String>,
 }
+
+/// What a container preview shows beside the mounts, derived from the retained `Plan` as
+/// the argv is, and written into the Ledger row as the same value (008 T019, SC-002).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IsolationDetail {
+    /// The tag the image was chosen by.
+    pub image: String,
+    /// The image id the container starts from.
+    pub digest: String,
+    /// The pinned socket and the daemon's `ID`; never a place.
+    pub destination: String,
+    pub network: String,
+    /// The executable the entrypoint names.
+    pub agent: String,
+    /// What the image printed for that agent's version, bounded; never a claim.
+    pub agent_in_image: Option<String>,
+    pub git: String,
+    pub gate_note: Option<String>,
+    /// One sentence per mount that reaches past a worktree.
+    pub widened: Vec<String>,
+    /// Observed or configured, never "approved".
+    pub level: tervin_core::CapabilityLevel,
+    /// What `level` rests on, and when.
+    pub evidence: Option<Evidence>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Evidence {
+    /// The check that produced the level.
+    pub check: String,
+    /// RFC 3339, when that check returned; not the preview's time.
+    pub observed_at: String,
+    /// The docker it ran against.
+    pub destination: String,
+}
+
+/// What a launch reads about docker (008 T019): the probe and the observations `AppState`
+/// holds, never a fresh probe, so a preview starts no container; where a container
+/// launch's record is written; and the Claude configuration locations no mount may reach.
+#[derive(Debug, Clone)]
+pub struct LaunchIsolation {
+    pub probe: agent_runtime::isolation::Probe,
+    pub observations: Vec<agent_runtime::isolation::Observation>,
+    pub records: PathBuf,
+    pub config_locations: Vec<PathBuf>,
+    /// This project's saved defaults as `isolation.toml` was read for this preview (T037).
+    pub defaults: crate::isolation_defaults::Saved,
+}
+
+impl Default for LaunchIsolation {
+    fn default() -> Self {
+        Self {
+            probe: agent_runtime::isolation::Probe::from_parts(
+                tervin_core::binaries::Located::Unproven {
+                    reason: NOT_PROBED.into(),
+                },
+                None,
+                Vec::new(),
+                None,
+                None,
+                None,
+            ),
+            observations: Vec::new(),
+            records: agent_runtime::isolation::records_dir(),
+            config_locations: config_locations(&[]),
+            defaults: Default::default(),
+        }
+    }
+}
+
+/// What a launch in the project at `root` reads about docker: the probe and observations
+/// `AppState` holds, the Claude configuration locations its profiles name, and `root`'s
+/// saved defaults as `isolation.toml` holds them now. The one place a preview and a submit
+/// assemble it, so neither can launch without the project's own defaults.
+pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
+    let mut docker = state.isolation.read().clone();
+    docker.config_locations = config_locations(&state.profiles.read().profiles);
+    docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
+    docker
+}
+
+/// Docker before anything asked it: a preview runs no docker, so this is what both tiers
+/// say until the probe has been read.
+const NOT_PROBED: &str = "docker has not been checked since Tervin started";
+
+/// `~/.claude`, `~/.claude.json`, and each directory a profile names by `CLAUDE_CONFIG_DIR`
+/// (T003 as decided, "Every mount").
+pub fn config_locations(profiles: &[agent_runtime::profile::AgentProfile]) -> Vec<PathBuf> {
+    let named = profiles.iter().filter_map(|p| {
+        p.env
+            .get("CLAUDE_CONFIG_DIR")
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)
+    });
+    match dirs::home_dir() {
+        Some(home) => agent_runtime::isolation::claude_config_locations(&home, named),
+        None => named.collect(),
+    }
+}
 #[derive(Debug, Clone, Serialize)]
 pub struct LaunchPreview {
     pub preview_id: String,
@@ -3434,6 +3833,7 @@ pub struct LaunchPreview {
     pub roles: Vec<LaunchRole>,
     pub profile_id: Option<String>,
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub role_id: Option<RoleId>,
     pub isolation: Isolation,
     pub branch: String,
@@ -3443,6 +3843,11 @@ pub struct LaunchPreview {
     pub fetch_note: String,
     pub worktree: String,
     pub mounts: Vec<String>,
+    /// `None` for the worktree tier. Derived from the retained `Plan`, as the argv is.
+    pub isolation_detail: Option<IsolationDetail>,
+    /// What set the tier, when anything but the Task did: the saved default, a consented
+    /// `.tervin/Dockerfile`, the modal lowering it, or saved defaults that could not be read.
+    pub isolation_note: Option<String>,
     pub cost_basis: String,
     pub isolation_options: Vec<IsolationOption>,
     pub prompt: String,
@@ -3467,10 +3872,17 @@ pub struct PreparedLaunch {
     /// The ref `view.base_sha` was read from, so the launch can read it again.
     base_ref: String,
     project_subdir: PathBuf,
-    thread_id: ThreadId,
+    pub thread_id: ThreadId,
     env: Vec<(String, String)>,
     runtime: Option<Arc<dyn agent_runtime::runtime::AgentRuntime>>,
     lifecycle_unmet: Option<String>,
+    /// The one value a container launch is composed from: the argv, the Task's and the
+    /// placement's tier and the Ledger's detail are derived from it, and the submit never
+    /// composes another. `None` for a worktree launch.
+    pub plan: Option<agent_runtime::isolation::Plan>,
+    /// Each saved extra mount's source as written, in the Plan's order after the worktree's,
+    /// so the submit can resolve it again and refuse one that moved.
+    mount_sources: Vec<PathBuf>,
 }
 
 /// Tickets survive out-of-order completion of previews for the same Task. The
@@ -3528,6 +3940,7 @@ pub fn preview_launch(
     profiles: &[agent_runtime::profile::AgentProfile],
     options: &std::collections::HashMap<String, agent_runtime::runtime::LaunchOptions>,
     draft: &LaunchDraft,
+    docker: &LaunchIsolation,
 ) -> Result<PreparedLaunch> {
     let task = task_row(
         board,
@@ -3631,6 +4044,13 @@ pub fn preview_launch(
                 name: p.name.clone(),
                 runtime_id: p.runtime_id.clone(),
                 models,
+                efforts: options
+                    .get(&p.runtime_id)
+                    .map(|o| o.efforts.clone())
+                    .unwrap_or_default(),
+                models_absent: options
+                    .get(&p.runtime_id)
+                    .and_then(|o| o.models_absent.clone()),
                 default_model: p.model.clone(),
                 located,
                 note,
@@ -3648,7 +4068,13 @@ pub fn preview_launch(
         .clone()
         .or_else(|| profile.model.clone())
         .filter(|s| !s.trim().is_empty());
-    let isolation = draft.isolation.unwrap_or(task.isolation);
+    // Not trimmed or case-folded: `" high "` and `"HIGH"` are in no list, so both are refused.
+    let effort = draft.effort.clone().filter(|s| !s.trim().is_empty());
+    // The precedence rule (T037): the modal's choice, else the highest of the Task's tier,
+    // the saved default and a consented `.tervin/Dockerfile`'s proposal.
+    let decided =
+        crate::isolation_defaults::tier(draft.isolation, task.isolation, &docker.defaults, root);
+    let isolation = decided.tier;
     let role_id = draft
         .role_id
         .as_deref()
@@ -3668,6 +4094,21 @@ pub fn preview_launch(
             default_mode: role.default_mode,
         })
         .collect();
+    let thread_id = ThreadId::new();
+    let worktree = worktrees.join(thread_id.as_str()).display().to_string();
+    let plan_for = |tier| {
+        container_plan(
+            tier,
+            docker,
+            &profile,
+            root,
+            &repo,
+            Path::new(&worktree),
+            &project_subdir,
+            &thread_id,
+        )
+    };
+    let plan = (isolation != Isolation::Worktree).then(|| plan_for(isolation));
     let mut unmet = None;
     if task.archived_at.is_some() {
         unmet = Some("Restore this archived Task before launching.".into());
@@ -3681,8 +4122,13 @@ pub fn preview_launch(
             || !matches!(s.status, SpecStatus::Approved | SpecStatus::Executing)
     }) {
         unmet = Some("Approve the Spec before launching this Task.".into());
-    } else if isolation != Isolation::Worktree {
-        unmet = Some(ISOLATION_UNMET.into());
+    } else if let Some(why) = decided.unmet.clone() {
+        unmet = Some(why);
+    } else if let Some(why) = plan
+        .as_ref()
+        .and_then(|plan| container_env_refusal(&profile).or_else(|| plan.as_ref().err().cloned()))
+    {
+        unmet = Some(why);
     } else if !options.contains_key(&profile.runtime_id) {
         unmet = Some(
             "This profile has no structured adapter. Run it in a managed pane instead.".into(),
@@ -3697,12 +4143,12 @@ pub fn preview_launch(
         unmet = selected.note.clone();
     } else if model.is_none() {
         unmet = Some("Pick a model to launch.".into());
-    } else if !selected
-        .models
-        .iter()
-        .any(|m| Some(&m.value) == model.as_ref())
-    {
-        unmet = Some("Choose a model offered by this profile.".into());
+    } else if let Some(refusal) = options[&profile.runtime_id].choice_refusal(
+        profile.model.as_deref(),
+        model.as_deref(),
+        effort.as_deref(),
+    ) {
+        unmet = Some(refusal.into());
     } else if role_id
         .as_ref()
         .is_some_and(|id| !roles.iter().any(|r| &r.id == id))
@@ -3715,7 +4161,6 @@ pub fn preview_launch(
             profile.missing_secrets().join(", ")
         ));
     }
-    let thread_id = ThreadId::new();
     let branch = draft
         .branch
         .clone()
@@ -3730,7 +4175,6 @@ pub fn preview_launch(
                 first
             }
         });
-    let worktree = worktrees.join(thread_id.as_str()).display().to_string();
     let working_directory = if project_subdir.as_os_str().is_empty() {
         PathBuf::from(&worktree)
     } else {
@@ -3761,11 +4205,46 @@ pub fn preview_launch(
     normalized_draft.preview_id = None;
     let env = profile.resolved_env();
     let lifecycle_unmet = selected.lifecycle_unmet.clone();
+    // A refused preview retains no Plan: nothing can be launched from it.
+    let plan = plan.and_then(|plan| plan.ok()).filter(|_| unmet.is_none());
+    let isolation_detail = plan
+        .as_ref()
+        .map(|plan| isolation_detail(plan, docker, &profile.runtime_id));
+    let isolation_options = [
+        (Isolation::Worktree, "Worktree"),
+        (Isolation::Container, "Container"),
+        (Isolation::Gvisor, "gVisor"),
+    ]
+    .into_iter()
+    .map(|(value, label)| IsolationOption {
+        value,
+        label: label.into(),
+        unmet: (value != Isolation::Worktree)
+            .then(|| plan_for(value).err())
+            .flatten(),
+    })
+    .collect();
     Ok(PreparedLaunch { view: LaunchPreview {
         preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
-        profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, role_id, isolation, branch,
+        profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, effort, role_id, isolation, branch,
         base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,
-        mounts:{
+        mounts: if let Some(plan) = &plan {
+            plan.mounts
+                .iter()
+                .map(|m| {
+                    let mode = match m.mode {
+                        agent_runtime::isolation::Mode::Rw => "read-write",
+                        agent_runtime::isolation::Mode::Ro => "read-only",
+                    };
+                    if m.host == m.guest {
+                        format!("Mounted at its own path: {} ({mode})", m.host.display())
+                    } else {
+                        format!("Mounted: {} at {} ({mode})", m.host.display(), m.guest.display())
+                    }
+                })
+                .chain([format!("Working directory in the container: {}", plan.workdir.display())])
+                .collect()
+        } else {
             // The working directory is the worktree in every launch this build makes, so
             // naming the path twice in one breath was one fact wearing two labels and a
             // paragraph nobody could scan. Say it once, and say so when they differ.
@@ -3775,10 +4254,10 @@ pub fn preview_launch(
             } else {
                 vec![format!("Worktree: {worktree}"), format!("Working directory: {wd}"), "Direct host access; no container mounts or container sandbox.".into()]
             }
-        }, worktree,
-        cost_basis:COST_BASIS.into(), isolation_options:[(Isolation::Worktree,"Worktree"),(Isolation::Container,"Container"),(Isolation::Gvisor,"gVisor")].into_iter().map(|(value,label)| IsolationOption { value,label:label.into(),unmet:(value != Isolation::Worktree).then(|| ISOLATION_SEGMENT_UNMET.into()) }).collect(),
+        }, isolation_detail, isolation_note: decided.line, worktree,
+        cost_basis:COST_BASIS.into(), isolation_options,
         prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
 
 fn launch_prompt(
@@ -3804,9 +4283,40 @@ fn launch_prompt(
     prompt
 }
 
+/// A runtime's launch failure as the command reports it. A container that could not be
+/// confirmed removed has its own code, because what may be released differs (008, A1 part 2).
+pub fn launch_error(error: agent_runtime::runtime::RuntimeError) -> CommandError {
+    let code = match error {
+        agent_runtime::runtime::RuntimeError::ContainerUnconfirmed { .. } => {
+            "container_unconfirmed"
+        }
+        _ => "launch",
+    };
+    CommandError::new(code, error)
+}
+
+/// Write the launch's outcome into its record (A1 part 9).
+fn record_outcome(
+    path: &Path,
+    outcome: agent_runtime::isolation::Outcome,
+    code: Option<&str>,
+) -> std::result::Result<(), String> {
+    let mut record = agent_runtime::isolation::read_record(path).map_err(|e| {
+        format!(
+            "the container record {} could not be read: {e}",
+            path.display()
+        )
+    })?;
+    record.outcome = Some(outcome);
+    record.error_code = code.map(String::from);
+    agent_runtime::isolation::write_record(path, &record)
+}
+
 pub struct LaunchAttempt<T> {
     pub task: Task,
     pub worktree: crate::state::ThreadWorktree,
+    /// The retained Plan's tier, or `Worktree` when there is none: what the placement says.
+    pub tier: Isolation,
     pub launched: T,
     /// A process did start. Keep it registered even if persistence then failed.
     pub problem: Option<String>,
@@ -3819,14 +4329,25 @@ pub struct LaunchAttempt<T> {
 /// The row describes the launch attempt, not the future agent turn. A process killed
 /// during the attempt itself leaves no row: the honest cost of an append-only seal.
 /// The approved digest is carried from the Spec row, never from a second file read.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Explicit stores, the current options and the current probe let tests use real Git, SQLite and docker without opening the user's application state."
+)]
 pub fn attempt_launch<T>(
     board: &Board,
     ledger: &block_engine::Store,
     git: &git_service::GitService,
     prepared: &PreparedLaunch,
+    current: &agent_runtime::runtime::LaunchOptions,
+    docker: &LaunchIsolation,
     start: impl FnOnce(agent_runtime::runtime::LaunchConfig) -> Result<T>,
 ) -> Result<LaunchAttempt<T>> {
     use block_engine::run::{Actor, Gate, Outcome, Run};
+    // The runtime as it is now, read once by the caller, so the lifecycle and the choices
+    // are checked against one snapshot and before any claim, checkout, fetch or Ledger row.
+    if let Some(reason) = lifecycle_refusal(current) {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
     if let Some(reason) = &prepared.lifecycle_unmet {
         return Err(CommandError::new("launch_unmet", reason));
     }
@@ -3834,9 +4355,28 @@ pub fn attempt_launch<T>(
         return Err(CommandError::new("launch_unmet", reason));
     }
     let view = &prepared.view;
-    if view.isolation != Isolation::Worktree {
-        return Err(CommandError::new("launch_unmet", ISOLATION_UNMET));
+    // A catalogue refreshed since the preview can withdraw what it showed. The retained
+    // choices are sent exactly or not at all: never substituted, never checked against the
+    // draft, and the profile that authorises a configured model is the one retained.
+    if let Some(refusal) = current.choice_refusal(
+        prepared.profile.model.as_deref(),
+        view.model.as_deref(),
+        view.effort.as_deref(),
+    ) {
+        return Err(CommandError::new(
+            "stale_preview",
+            format!("The runtime's model list changed since the preview: {refusal} Preview again."),
+        ));
     }
+    // Second, and before anything is claimed: the retained Plan, refused or run exactly.
+    let plan = prepared.plan.as_ref();
+    if let Some(why) = plan.and_then(|plan| plan_refusal(plan, &prepared.profile, &docker.probe)) {
+        return Err(CommandError::new(
+            "stale_preview",
+            format!("The container this preview showed cannot run as shown: {why}. Preview again."),
+        ));
+    }
+    let tier = plan.map_or(Isolation::Worktree, |plan| plan.tier);
     // Before the claim and before the Ledger row: a base that moved is a preview to
     // redo, not a launch that was attempted. The person was shown `base_sha`, so a
     // newer tip is never checked out in its place and an older one is never started on
@@ -3852,14 +4392,20 @@ pub fn attempt_launch<T>(
         ));
     }
     let now = chrono::Utc::now();
-    let intent = |error: Option<&str>| {
-        serde_json::json!({"kind":"task_launch", "prompt":view.prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error}).to_string()
+    // One nested value beside `mounts`, the same the preview carried, and no key at all
+    // for a worktree launch, so its row is the string it always was (review-gate item 7).
+    let intent = |prompt: &str, error: Option<&str>| {
+        let mut row = serde_json::json!({"kind":"task_launch", "prompt":prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error});
+        if let Some(detail) = &view.isolation_detail {
+            row["isolation_detail"] = serde_json::json!(detail);
+        }
+        row.to_string()
     };
     let mut run = Run {
         id: tervin_core::RunId::new(),
         parent_id: None,
         actor: Actor::Human,
-        intent: intent(None),
+        intent: intent(&view.prompt, None),
         cwd: if prepared.project_subdir.as_os_str().is_empty() {
             view.worktree.clone()
         } else {
@@ -3894,6 +4440,7 @@ pub fn attempt_launch<T>(
         &prepared.thread_id,
     )?;
     let mut created = None;
+    let mut recorded = None;
     let mut allocated_port = None;
     let mut submitted_prompt = view.prompt.clone();
     let attempt = (|| {
@@ -3938,6 +4485,61 @@ pub fn attempt_launch<T>(
                 "The project path in the reviewed base is not a directory. Nothing was started.",
             ));
         }
+        if let Some(plan) = plan {
+            // The checkout must be where the preview mounted it: nothing is derived anew.
+            // The worktree's mount is the Plan's first, by construction.
+            let mounted = &plan.mounts[0].host;
+            if &checkout_root != mounted || cwd != plan.workdir {
+                return Err(CommandError::new(
+                    "stale_preview",
+                    format!(
+                        "The worktree resolves to {}, not the {} the preview mounted. Nothing was started; preview again.",
+                        cwd.display(),
+                        plan.workdir.display()
+                    ),
+                ));
+            }
+            // Each extra mount's source, resolved again from its written spelling, must be the
+            // one the preview mounted, and still reach no Claude configuration location.
+            for (written, mounted) in prepared.mount_sources.iter().zip(&plan.mounts[1..]) {
+                let now = std::fs::canonicalize(written).ok();
+                if now.as_ref() != Some(&mounted.host) {
+                    return Err(CommandError::new(
+                        "stale_preview",
+                        format!(
+                            "The mount source {} no longer resolves to the {} the preview mounted. Nothing was started; preview again.",
+                            written.display(),
+                            mounted.host.display()
+                        ),
+                    ));
+                }
+            }
+            for mount in &plan.mounts {
+                if let Some(why) = agent_runtime::isolation::reaches_a_config_location(
+                    mount,
+                    &docker.config_locations,
+                ) {
+                    return Err(CommandError::new(
+                        "stale_preview",
+                        format!("{why}. Nothing was started; preview again."),
+                    ));
+                }
+            }
+            use std::os::unix::fs::MetadataExt;
+            let owner = checkout_root.metadata()?;
+            if (owner.uid(), owner.gid()) != (plan.uid, plan.gid) {
+                return Err(CommandError::new(
+                    "worktree_owner",
+                    format!(
+                        "The worktree is owned by {}:{}, not the {}:{} the container would run as. Nothing was started.",
+                        owner.uid(),
+                        owner.gid(),
+                        plan.uid,
+                        plan.gid
+                    ),
+                ));
+            }
+        }
         worktree.path = checkout_root;
         worktree.cwd = cwd;
         run.cwd = worktree.cwd.display().to_string();
@@ -3962,6 +4564,7 @@ pub fn attempt_launch<T>(
         submitted_prompt = config.prompt.clone().unwrap_or_default();
         config.task_title = Some(prepared.task.title.clone());
         config.model = view.model.clone();
+        config.effort = view.effort.clone();
         config.permission_mode = prepared.profile.permission_mode.clone();
         config.env = prepared.env.clone();
         config.binary = view
@@ -3973,11 +4576,52 @@ pub fn attempt_launch<T>(
             .map(|p| p.display().to_string())
             .or_else(|| Some(prepared.profile.binary.clone()).filter(|p| !p.is_empty()));
         config.extra_args = prepared.profile.args.clone();
-        let launched = start(config.with_port(Some(port)))?;
+        let mut config = config.with_port(Some(port));
+        if let Some(plan) = plan {
+            // On disk before the client is spawned, so a crash after the spawn leaves the
+            // container findable (A1 part 7). Written or nothing is started.
+            use agent_runtime::isolation as iso;
+            let name = plan.name.clone().unwrap_or_default();
+            let path = iso::record_path(
+                &docker.records,
+                prepared.task.id.as_str(),
+                prepared.thread_id.as_str(),
+            );
+            iso::write_record(
+                &path,
+                &iso::ContainerRecord {
+                    container: name.clone(),
+                    docker: plan.docker.path.clone(),
+                    socket: plan.docker.destination.socket.clone(),
+                    daemon_id: plan.docker.destination.daemon_id.clone(),
+                    task: prepared.task.id.to_string(),
+                    thread: prepared.thread_id.to_string(),
+                    worktree: worktree.path.clone(),
+                    branch: view.branch.clone(),
+                    port: allocated_port,
+                    owner_pid: std::process::id(),
+                    written_at: chrono::Utc::now(),
+                    outcome: None,
+                    error_code: None,
+                    cleaned_at: None,
+                    client: None,
+                },
+            )
+            .map_err(|e| CommandError::new("container_record", e))?;
+            recorded = Some(path.clone());
+            config.container = Some(iso::ContainerIdentity {
+                name,
+                thread: prepared.thread_id.clone(),
+                docker: plan.docker.clone(),
+                record: path,
+            });
+            config = iso::wrap(config, plan);
+        }
+        let launched = start(config)?;
         Ok((worktree, launched))
     })();
     run.ended_at = chrono::Utc::now();
-    run.intent = serde_json::json!({"kind":"task_launch", "prompt":submitted_prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":null}).to_string();
+    run.intent = intent(&submitted_prompt, None);
     match attempt {
         Ok((worktree, launched)) => {
             run.outcome = Outcome::Ok;
@@ -3991,6 +4635,7 @@ pub fn attempt_launch<T>(
                 &worktree.branch,
                 &worktree.path.display().to_string(),
                 view.role_id.as_ref(),
+                tier,
             ) {
                 Ok(task) => task,
                 Err(e) => {
@@ -4002,19 +4647,58 @@ pub fn attempt_launch<T>(
                         .unwrap_or_else(|| prepared.task.clone())
                 }
             };
-            Ok(LaunchAttempt {task, worktree, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
+            if let Some(path) = &recorded {
+                if let Err(e) =
+                    record_outcome(path, agent_runtime::isolation::Outcome::Launched, None)
+                {
+                    problems.push(e);
+                }
+            }
+            Ok(LaunchAttempt {task, worktree, tier, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
         }
         Err(error) => {
             let error: CommandError = error;
-            run.intent = serde_json::json!({"kind":"task_launch", "prompt":submitted_prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error.message}).to_string();
+            let code = error.code;
             let mut message = error.message;
+            // Before the Ledger row and before anything is released (A1 part 9). A write
+            // that fails leaves no outcome, which recovery reads as uncertain.
+            if let Some(path) = &recorded {
+                if let Err(e) =
+                    record_outcome(path, agent_runtime::isolation::Outcome::Failed, Some(&code))
+                {
+                    message.push_str(&format!(" {e}."));
+                }
+            }
+            let unconfirmed = code == "container_unconfirmed";
+            if unconfirmed {
+                if let Some(worktree) = &created {
+                    message.push_str(&format!(
+                        " It may still be running with {} mounted, so the worktree, its branch and the Task's launch claim are kept until it is.",
+                        worktree.path.display()
+                    ));
+                }
+            }
+            run.intent = intent(&submitted_prompt, Some(&message));
             if let Err(e) = ledger.append_run(&run) {
                 message.push_str(&format!(" Launch ledger row could not be written: {e}"));
+            }
+            if unconfirmed {
+                return Err(CommandError::new(&code, message));
+            }
+            // An adapter's ordinary error comes only after it saw the container gone, so the
+            // record goes first and then the checkout; a record that stays is the reaper's.
+            if let Some(path) = &recorded {
+                if let Err(e) = agent_runtime::isolation::remove_record(path) {
+                    message.push_str(&format!(" {e}, so the worktree, its branch and the Task's launch claim are kept until Tervin removes it."));
+                    return Err(CommandError::new("container_unconfirmed", message));
+                }
             }
             if let Some(worktree) = created {
                 // Git owns the dirty-work refusal. A failed runtime may have written
                 // before refusing, so never force-delete this checkout or its branch.
-                if let Err(e) = remove_thread_worktree(git, &worktree.repo, &worktree.path) {
+                if let Err(e) =
+                    remove_thread_worktree(git, &worktree.repo, &worktree.path, &docker.records)
+                {
                     message.push_str(&format!(
                         " Worktree kept at {}: {e}",
                         worktree.path.display()
@@ -4028,7 +4712,7 @@ pub fn attempt_launch<T>(
             {
                 message.push_str(&format!(" Launch claim could not be released: {e}"));
             }
-            Err(CommandError::new(&error.code, message))
+            Err(CommandError::new(&code, message))
         }
     }
 }
@@ -4056,6 +4740,7 @@ pub async fn launch_preview(
             .iter()
             .map(|(id, runtime)| (id.clone(), runtime.launch_options()))
             .collect();
+        let docker = launch_isolation(&state, &root);
         let mut prepared = preview_launch(
             &state.work,
             &state.git,
@@ -4064,6 +4749,7 @@ pub async fn launch_preview(
             &profiles,
             &options,
             &draft,
+            &docker,
         )?;
         prepared.runtime = runtimes.get(&prepared.profile.runtime_id).cloned();
         let view = prepared.view.clone();
@@ -4071,6 +4757,280 @@ pub async fn launch_preview(
         Ok(view)
     })
     .await
+}
+
+/// What `isolation_probe` may do: a closed choice, so nothing else selects a container.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProbeAction {
+    /// `docker info` and `image inspect` of the saved image. Starts no container; what
+    /// Settings and the launch modal send when they open.
+    Read,
+    /// The above, then the version read and an observation for one profile's agent, each a
+    /// container under the launch's own flags. Sent only by a press.
+    CheckImage { profile_id: String },
+}
+
+/// A container whose cleanup the reaper has not confirmed, as it last found it.
+#[derive(Debug, Clone, Serialize)]
+pub struct UnconfirmedContainer {
+    pub record: PathBuf,
+    pub said: String,
+}
+
+/// What Settings and the launch modal read about docker (008 T036).
+#[derive(Debug, Clone, Serialize)]
+pub struct IsolationStatus {
+    pub probe: agent_runtime::isolation::Probe,
+    /// Every observation kept, each with what it was about and when it was taken.
+    pub observed: Vec<agent_runtime::isolation::Observation>,
+    pub defaults: crate::isolation_defaults::Saved,
+    pub unconfirmed: Vec<UnconfirmedContainer>,
+}
+
+/// What `probe` answered for `action`, and the observations a check made. `probe` is
+/// `isolation::probe` in the app and a stand-in docker in a test. The saved image is the one
+/// asked about, so the preview can compare its pinned id with what the tag names now.
+pub fn read_docker(
+    action: &ProbeAction,
+    profiles: &[agent_runtime::profile::AgentProfile],
+    saved: &crate::isolation_defaults::Saved,
+    probe: impl FnOnce(
+        Option<&str>,
+        Option<&str>,
+        std::time::Instant,
+    ) -> agent_runtime::isolation::Probe,
+) -> Result<(
+    agent_runtime::isolation::Probe,
+    Vec<agent_runtime::isolation::Observation>,
+)> {
+    use agent_runtime::isolation as iso;
+    let image = saved.defaults().and_then(|d| d.image.as_deref());
+    let ProbeAction::CheckImage { profile_id } = action else {
+        return Ok((
+            probe(image, None, std::time::Instant::now() + iso::READ_DEADLINE),
+            Vec::new(),
+        ));
+    };
+    let profile = profiles
+        .iter()
+        .find(|p| &p.id == profile_id)
+        .ok_or_else(|| CommandError::new("no_profile", "No profile has that id."))?;
+    if let Some(hold) = iso::container_hold(&profile.runtime_id, &profile.binary) {
+        return Err(CommandError::new("held_back", hold));
+    }
+    let agent = Path::new(&profile.binary)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_agent",
+                format!(
+                    "Profile {} names no agent to run in the image.",
+                    profile.name
+                ),
+            )
+        })?;
+    let deadline = std::time::Instant::now() + iso::CHECK_DEADLINE;
+    let found = probe(image, Some(agent), deadline);
+    let (Some(docker), Some(image)) = (found.pinned(), found.image.clone()) else {
+        return Ok((found, Vec::new()));
+    };
+    // A directory of this process's own, mounted in place of a worktree: what is observed
+    // is the flags and the image, and nobody's checkout is a place to write a probe.
+    let scratch =
+        std::env::temp_dir().join(format!("tervin-observe-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir(&scratch)?;
+    let scratch_real = scratch.canonicalize()?;
+    let mut observed = Vec::new();
+    for tier in [Isolation::Container, Isolation::Gvisor] {
+        if iso::unmet(&found, tier).is_none() {
+            let mut plan = iso::Plan::for_probe(docker.clone(), image.clone(), agent);
+            plan.tier = tier;
+            observed.push(iso::observe(&plan, &scratch_real, deadline));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    Ok((found, observed))
+}
+
+/// Keep `observed`, each replacing an earlier one about the same destination, tier, image
+/// and agent, so the list is bounded by what was asked about rather than by presses.
+pub fn keep_observations(
+    held: &mut Vec<agent_runtime::isolation::Observation>,
+    observed: Vec<agent_runtime::isolation::Observation>,
+) {
+    for o in observed {
+        held.retain(|k| {
+            !(k.destination == o.destination
+                && k.tier == o.tier
+                && k.image_id == o.image_id
+                && k.agent == o.agent)
+        });
+        held.push(o);
+    }
+}
+
+#[tauri::command]
+pub async fn isolation_probe(
+    state: State<'_, Arc<AppState>>,
+    action: ProbeAction,
+) -> Result<IsolationStatus> {
+    let state = state.inner().clone();
+    let root = state.project_root();
+    blocking(move || {
+        let saved = crate::isolation_defaults::read(&crate::isolation_defaults::path(), &root);
+        let profiles = state.profiles.read().profiles.clone();
+        let (probe, observed) =
+            read_docker(&action, &profiles, &saved, agent_runtime::isolation::probe)?;
+        let mut held = state.isolation.write();
+        held.probe = probe;
+        keep_observations(&mut held.observations, observed);
+        Ok(IsolationStatus {
+            probe: held.probe.clone(),
+            observed: held.observations.clone(),
+            defaults: saved,
+            unconfirmed: crate::containers::notes()
+                .into_iter()
+                .map(|(record, said)| UnconfirmedContainer { record, said })
+                .collect(),
+        })
+    })
+    .await
+}
+
+/// What Settings saves for this project (008 T036).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IsolationDefaultsDraft {
+    pub default_tier: Isolation,
+    pub image: Option<String>,
+    pub image_source: Option<crate::isolation_defaults::ImageSource>,
+    #[serde(default)]
+    pub extra_mounts: Vec<agent_runtime::isolation::Mount>,
+    /// The `.tervin/Dockerfile` digest the window showed when the person consented.
+    pub consented_digest: Option<String>,
+}
+
+/// Save `draft` as the project's defaults at `root`, in `path`. Consent is to the bytes the
+/// window showed, so the file is read again and a different digest stores nothing. The image
+/// is pinned by the id docker prints for it now, through the socket `probe` pinned.
+pub fn save_defaults(
+    path: &Path,
+    root: &Path,
+    draft: &IsolationDefaultsDraft,
+    probe: &agent_runtime::isolation::Probe,
+) -> Result<crate::isolation_defaults::ProjectIsolation> {
+    use crate::isolation_defaults::ImageSource;
+    use agent_runtime::isolation as iso;
+    if let Some(shown) = &draft.consented_digest {
+        let now = block_engine::workspace_dir::dockerfile(root).and_then(|read| read.ok());
+        if now.map(|file| file.digest).as_ref() != Some(shown) {
+            return Err(CommandError::new(
+                "consent_stale",
+                "`.tervin/Dockerfile` changed after you read it; read it again. Nothing was saved.",
+            ));
+        }
+    } else if draft.image_source == Some(ImageSource::Dockerfile) {
+        return Err(CommandError::new(
+            "consent_required",
+            "An image built from `.tervin/Dockerfile` is used only after you consent to the file's bytes. Nothing was saved.",
+        ));
+    }
+    for mount in &draft.extra_mounts {
+        if !mount.host.is_absolute() || !mount.guest.is_absolute() {
+            return Err(CommandError::new(
+                "mount_relative",
+                format!(
+                    "A mount is written as two absolute paths; {} at {} is not.",
+                    mount.host.display(),
+                    mount.guest.display()
+                ),
+            ));
+        }
+    }
+    let image = draft
+        .image
+        .as_deref()
+        .map(str::trim)
+        .filter(|tag| !tag.is_empty());
+    let image_id = match image {
+        None => None,
+        // Passed to `docker image inspect` as an argument, so it may not read as a flag.
+        Some(tag)
+            if tag.starts_with('-') || tag.chars().any(|c| c.is_whitespace() || c.is_control()) =>
+        {
+            return Err(CommandError::new(
+                "image_name",
+                format!("{tag:?} is not an image name."),
+            ));
+        }
+        Some(tag) => {
+            let docker = probe.pinned().ok_or_else(|| {
+                CommandError::new(
+                    "docker_unchecked",
+                    format!(
+                        "The image's id could not be read, so it was not saved: {}.",
+                        iso::unmet(probe, Isolation::Container)
+                            .unwrap_or_else(|| iso::COULD_NOT_CHECK.into())
+                    ),
+                )
+            })?;
+            let found = iso::inspect_image(&docker, tag, std::time::Instant::now() + iso::READ_DEADLINE)
+                .ok_or_else(|| {
+                    CommandError::new(
+                        "no_image",
+                        format!("Docker did not report image {tag} in its local store, so it was not saved: build it with `docker build -t {tag} .tervin`. Tervin never pulls an image."),
+                    )
+                })?;
+            Some(found.digest)
+        }
+    };
+    let defaults = crate::isolation_defaults::ProjectIsolation {
+        default_tier: draft.default_tier,
+        image: image.map(String::from),
+        image_id,
+        image_source: image.and(draft.image_source),
+        consented_digest: draft.consented_digest.clone(),
+        extra_mounts: draft.extra_mounts.clone(),
+    };
+    crate::isolation_defaults::save(path, root, &defaults)
+        .map_err(|why| CommandError::new("defaults_unsaved", why))?;
+    Ok(defaults)
+}
+
+/// Save `draft` as the open project's defaults, only while the open project is still
+/// `expected_project`, the root Settings read the draft's fields for. The value is compared
+/// and never written to: the destination is the host's own root.
+pub fn save_project_defaults(
+    state: &AppState,
+    expected_project: &str,
+    draft: &IsolationDefaultsDraft,
+) -> Result<crate::isolation_defaults::ProjectIsolation> {
+    let root = state.project_root();
+    if Path::new(expected_project) != root {
+        return Err(CommandError::new(
+            "project_moved",
+            format!(
+                "These defaults were read for {expected_project}, and the open project is now \
+                 {}. Nothing was saved.",
+                root.display()
+            ),
+        ));
+    }
+    let probe = state.isolation.read().probe.clone();
+    save_defaults(&crate::isolation_defaults::path(), &root, draft, &probe)
+}
+
+#[tauri::command]
+pub async fn isolation_defaults_save(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+    draft: IsolationDefaultsDraft,
+) -> Result<crate::isolation_defaults::ProjectIsolation> {
+    let state = state.inner().clone();
+    blocking(move || save_project_defaults(&state, &expected_project, &draft)).await
 }
 
 #[tauri::command]
@@ -4087,26 +5047,44 @@ pub async fn task_launch(
             "The selected runtime is no longer registered.",
         )
     })?;
-    if let Some(reason) = lifecycle_refusal(&runtime.launch_options()) {
-        return Err(CommandError::new("launch_unmet", reason));
-    }
+    let current = runtime.launch_options();
+    let docker = launch_isolation(&state, &state.project_root());
     let host = state.clone();
     let bridge = tokio::runtime::Handle::current();
     let identity = runtime.identity();
     let profile = prepared.profile.clone();
     let thread_id = prepared.thread_id.clone();
     let title = prepared.task.title.clone();
+    let handed = thread_id.clone();
     let attempt = blocking(move || {
-        attempt_launch(&host.work, &host.store, &host.git, &prepared, |config| {
-            bridge
-                .block_on(runtime.launch(config))
-                .map_err(|e| CommandError::new("launch", e))
-        })
+        attempt_launch(
+            &host.work,
+            &host.store,
+            &host.git,
+            &prepared,
+            &current,
+            &docker,
+            |config| {
+                bridge
+                    .block_on(runtime.launch(config))
+                    .map_err(launch_error)
+            },
+        )
     })
-    .await?;
+    .await;
+    // The reaper now owns the container's cleanup and what the record's outcome says
+    // happens to the Task after it (A1 parts 3 and 9).
+    if attempt
+        .as_ref()
+        .is_err_and(|e| e.code == "container_unconfirmed")
+    {
+        state.containers.hand(&handed);
+    }
+    let attempt = attempt?;
     let problem = attempt.problem.clone();
     let placement = crate::commands::ThreadPlacement::Isolated {
         worktree: attempt.worktree,
+        tier: attempt.tier,
     };
     let registration = crate::commands::register_launched_thread(
         &state,
@@ -4427,10 +5405,11 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            25,
+            27,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             seven board Task commands, the plan gate, two launch commands, three verdict \
-             commands, three Role commands and three Run read commands"
+             seven board Task commands, the plan gate, two launch commands, two isolation \
+             commands, three verdict commands, three Role commands and three Run read \
+             commands"
         );
 
         let missing: Vec<&String> = commands

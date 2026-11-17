@@ -1,0 +1,88 @@
+You are reviewing, read-only, an amended design in the repository in the current directory. Change
+no file. Tervin is a terminal workspace for the owner's own machine. Its rules engine holds an
+agent's request until a person answers it, and every answer is recorded. This is round 3 of a
+design and correctness review of one change before any code is written. Rounds 1 and 2 said NO-GO;
+their records are specs/037-boundary-hardening/reviews/edit-and-run-review-round1.md and
+edit-and-run-review-round2.md.
+
+Read, in order: CLAUDE.md; the round 2 record (and round 1's where round 2 refers to it);
+specs/037-boundary-hardening/spec.md, User Story 4, scenario 2; specs/037-boundary-hardening/plan.md,
+section "The open protected work, grouped for review", part 1, which is the amended design; and
+tasks T043, T044, T110 and T045 in specs/037-boundary-hardening/tasks.md, with the Phase 5 goal
+above them. Read the code at the head of branch wave-3-boundary-hardening. No file this design
+changes has been edited since round 2 (ui/src/components/ApprovalSheet.tsx, ui/src/lib/store.ts's
+approval actions, ui/src/lib/strings.ts's approval keys, crates/tervin-app/src/commands.rs's
+resolve_request), so every line round 2 cited still holds. Other parts of the branch moved; they
+are not this review's subject.
+
+What changed in the design since round 2 (documents only):
+
+1. The settled result is bound to the request that was answered. The sheet's `resolve` handler
+   (ApprovalSheet.tsx:158-171) captures the pressed request's id, as now, and also its
+   classification (an agent's request when it carries a `thread_id`, a step's otherwise) before it
+   awaits anything. On `re_evaluate` for that id the sheet keeps `settled = { requestId, forAgent }`
+   from those captured values. The settled rendering is drawn only while the request on screen has
+   that id. It is not cleared by, and does not depend on, the request-change effect (:92-104). The
+   existing `notConfirmed` message is keyed by its request id the same way.
+2. The settled rendering. While the answered request A is still drawn (the failed-refresh case),
+   the hold line `approval.held` (strings.ts:683) is not drawn and the settled sentence stands in its
+   place as a status; no decision control is drawn whatever the edit box holds (the three allow
+   controls, "Record a refusal", "Answer in ...", the edit button), and the action is read-only. One
+   control is drawn: Close, which removes exactly A's id from the window's pending list through a new
+   store action and then reads the list again. The design argues this is the host's answer applied,
+   since `resolve` already removed A from the engine's pending set (policy.rs:694-707).
+3. The failed-refresh notice (store.ts:7085) no longer says "Nothing was decided and no action was
+   let through." It reads: "Tervin could not read its pending permission requests, so the requests
+   on screen may be out of date: one already answered can still be shown, and one that is waiting
+   can be missing." followed by the error.
+4. The button is labelled by the same classification: an agent's request reads "Deny original
+   request" (tooltip: the request is denied as asked; the edited command is not run and not sent to
+   the agent); a step's reads "Run edited line if Tervin Rules allow it" (tooltip: the original line
+   is denied; only a running workflow, notebook or trigger can run the edit, and it must pass Tervin
+   Rules first). `approval.edit.label` and `approval.edit.why` (strings.ts:706-708) are replaced.
+5. The step's settled sentence is now "The original request was denied. Only a running workflow,
+   notebook or trigger can run the edit, and it must pass Tervin Rules first.", following round 2's
+   note about the step runner's edit cap (steprunner.ts:1056). The agent's sentence is unchanged.
+6. Round 2's P3s: T045 and plan part 1 add Claude Code's `can_use_tool` control bridge
+   (crates/agent-runtime/src/claude/mod.rs:1231, :1255, :1279) to the per-adapter account; the
+   Phase 5 goal no longer says "edited and re-ran" or promises the reason unconditionally; and the
+   sheet's "Afterwards" row (ApprovalSheet.tsx:392) becomes "Tervin cannot undo it. Allowing or
+   refusing it is written to the audit log." in place of the promise of a sealed Ledger row.
+7. T110's DOM tests now include the failed refresh with the edit cleared and Close pressed; the
+   advance while A's handler awaits its refresh, once with B another agent's request and once with
+   B the edited step's own new pending request; the two labels; and the Afterwards row.
+8. Unchanged from round 2, which called it sound: the host change (the `ReEvaluate` arm appends one
+   `decided`/`denied` audit row and releases the hold with "Original request denied because the
+   user edited the command."), the wire answer, the word "denied", the `once_only` refusal,
+   policy.rs and the step runner.
+
+Round 2's three P2 findings, as this review numbers them:
+
+R1 (P2) The failed-refresh state still contradicts the completed denial: the old request stays
+   drawn with the live-hold sentence and, once the edit is cleared, ordinary decision controls for
+   an already-settled id; the refresh notice says nothing was decided.
+R2 (P2) The settled sentence is not bound to the request that was answered: an unkeyed message
+   assigned after the refresh can land on request B.
+R3 (P2) The agent-facing button still reads "Run edited command".
+
+Questions:
+
+1. For each of R1, R2 and R3: CLOSED or OPEN. For OPEN, say exactly what the amended design still
+   lacks, with the concrete sequence that shows it.
+2. For round 2's two P3s (the Claude control bridge; the Ledger promise in the Afterwards row) and
+   its note on the step sentence: is each met by the amendment? A short answer is enough.
+3. Is the Close control sound: can removing exactly A's id from the window's list, after the host
+   answered `re_evaluate` for it, ever hide a request that is still pending in the engine, or leave
+   the sheet with no way to proceed? Consider a refresh that keeps failing, and a second window or
+   the Agents inbox answering requests at the same time.
+4. Is the new refresh notice true in every state that reaches it, including a failed read with no
+   decision before it?
+5. Is "Allowing or refusing it is written to the audit log." true for every answer the sheet can
+   send, including Acknowledge on an observed action and the edit's denial after the host change?
+6. Anything else in the amended design that leaves the agent, the audit table or the person
+   believing something that is not true.
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a sequence of
+answers, a request, a session state, with what the code would then do. Anything without a concrete
+input is a P3. Give file:line for each. End with GO or NO-GO for starting code on T043, T044, T110
+and T045, and for a NO-GO exactly what must change in the design.

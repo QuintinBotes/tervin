@@ -692,6 +692,7 @@ describe("the isolation indicator", () => {
   /** A Thread Tervin cut a worktree for, working inside it. */
   const ISOLATED: api.ThreadPlacement = {
     kind: "isolated",
+    tier: "worktree" as const,
     worktree: {
       path: "/Users/dev/Library/Application Support/tervin/worktrees/thr_bar",
       cwd: "/Users/dev/Library/Application Support/tervin/worktrees/thr_bar",
@@ -718,6 +719,20 @@ describe("the isolation indicator", () => {
     expect(el.querySelector('[data-testid="bar-isolation"]')?.getAttribute("title")).toContain(
       "/Users/dev/Library/Application Support/tervin/worktrees/thr_bar",
     );
+  });
+
+  it("a_container_thread_reads_container_in_the_band_and_a_thread_with_no_placement_draws_nothing", () => {
+    useWorkspace.setState({
+      threads: { [THREAD]: thread({ placement: { ...ISOLATED, tier: "container" } }) },
+      activeThreadId: THREAD,
+    });
+    expect(slot(bar(), "bar-isolation")).toBe("Container");
+    cleanup();
+    useWorkspace.setState({
+      threads: { [THREAD]: thread({ placement: undefined }) },
+      activeThreadId: THREAD,
+    });
+    expect(bar().querySelector('[data-testid="bar-isolation"]')).toBeNull();
   });
 
   it("is_a_readout_rather_than_a_control", () => {
@@ -964,6 +979,7 @@ describe("the two versions the strip draws", () => {
         [THREAD]: thread({
           placement: {
             kind: "isolated",
+            tier: "worktree" as const,
             worktree: {
               path: "/w/thr_bar",
               cwd: "/w/thr_bar",

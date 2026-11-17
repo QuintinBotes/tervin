@@ -1133,7 +1133,7 @@ const SITES: Site[] = [
   // Ledger's two.
   {
     file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-empty",
-    says: "Nothing has run yet.", kind: "list", routes: [{ chord: "pane.new" }],
+    says: "No rows in the ledger.", kind: "list", routes: [{ chord: "pane.new" }],
   },
   {
     file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-nomatch",
@@ -1287,9 +1287,21 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
   "surfaces/settings/controls.tsx": { sites: false, because: "The folder's row primitives; it draws no list of its own." },
+  "surfaces/settings/isolation.tsx": {
+    sites: false,
+    because:
+      "Rows the probe always fills; no observation and no unconfirmed container draw nothing, " +
+      "and the sentences above them already say what docker answered.",
+  },
   "surfaces/settings/keyboard.tsx": { sites: false, because: "The bindings table is never empty: every action has a row." },
   "surfaces/settings/ledger.tsx": { sites: false, because: "The seal's controls; the runs live on the Ledger surface." },
   "surfaces/settings/macos.tsx": { sites: false, because: "A fixed set of notification switches." },
+  "surfaces/settings/providers.tsx": {
+    sites: false,
+    because:
+      "The provider table always has five rows, and a row with nothing observed says so in its " +
+      "own sentence (`useProviders.ts`); the Local row's empty case is a sentence, not a list.",
+  },
   "surfaces/settings/roles.tsx": { sites: true },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {
@@ -1501,7 +1513,7 @@ describe("the composed surfaces' Empty sites, mounted", () => {
     await waitFor(() => expect(container.querySelector('[data-testid="ledger-empty"] .empty')).not.toBeNull());
     const site = SITES.find((entry) => entry.testId === "ledger-empty")!;
     const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
-    expect(empty.textContent).toContain("Nothing has run yet.");
+    expect(empty.textContent).toContain("No rows in the ledger.");
     expect(empty.textContent).toContain("opens a shell");
     expect(empty.querySelectorAll("kbd")).toHaveLength(1);
     const route = site.routes![0]!;

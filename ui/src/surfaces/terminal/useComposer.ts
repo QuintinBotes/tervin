@@ -816,16 +816,23 @@ export function useComposer() {
   const models = options?.models ?? [];
   const scope = thread?.info?.running ? t("thread.appliesToNext") : "";
   /**
-   * Whether the model picker is drawn at all.
+   * What stands where the model picker would be, of three things.
    *
-   * Two conditions, and they answer different questions: the adapter has to offer models,
-   * and the running runtime has to be one that lets a model be chosen. A runtime that
-   * reported `model_selection: unsupported` gets the reason in place of the control, which
-   * is the capability model doing the job it exists for. No capabilities at all is a
-   * Thread that has not started, where the picker is a launch flag and is offered.
+   * A list is a picker. A refusal is the adapter's reason in the control's place, read from
+   * a started Thread's own capabilities and, before any Thread has started, from the
+   * overview's copy of the adapter's declaration, so a runtime that cannot be told a model
+   * is never offered one. An empty list is the adapter's own sentence for why it is empty,
+   * never nothing. A runtime the overview does not name has declared and offered nothing,
+   * and nothing is drawn for it.
    */
-  const modelUnsupported =
-    caps?.model_selection?.level === "unsupported" ? caps.model_selection.reason : null;
+  const selection = caps
+    ? caps.model_selection
+    : profile
+      ? s.agents?.model_selection?.[profile.runtime_id]
+      : undefined;
+  const modelUnsupported = selection?.level === "unsupported" ? selection.reason : null;
+  const modelAbsent =
+    models.length === 0 && modelUnsupported === null ? (options?.models_absent ?? null) : null;
   const modelGroups: SelectGroup[] = [
     {
       label: t("thread.model.label"),
@@ -1110,6 +1117,8 @@ export function useComposer() {
     onModel: (id: string) => s.setActiveModel(id),
     /** The picker's replacement where the runtime said the model cannot be changed. */
     modelUnsupported,
+    /** The adapter's sentence where its list is empty, in the picker's place. */
+    modelAbsent,
     hasModels: models.length > 0,
 
     shareWorktree,

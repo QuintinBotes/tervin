@@ -1,6 +1,6 @@
 /**
  * Settings' section model: the design's eight, the ninth that keeps what does not fit,
- * and which phase brings the five that are not built.
+ * and which phase brings the four that are not built.
  *
  * ## One list
  *
@@ -12,9 +12,10 @@
  * ## The eight, and the ninth
  *
  * The design draws Appearance, Model providers, Isolation defaults, Integrations, Policy,
- * Team, Notifications and Board rules, in that order. Five of those have nothing behind
+ * Team, Notifications and Board rules, in that order. Four of those have nothing behind
  * them in this tree, and each says so on its own face with the phase that brings it: an
- * absence a reader can act on rather than a nav row that opens onto a blank.
+ * absence a reader can act on rather than a nav row that opens onto a blank. Model
+ * providers was the fifth until spec 009 built it.
  *
  * **Advanced is the ninth and it is not a category, it is an honest remainder.** Settings
  * today holds a keybinding editor, the shell-integration hook, the agents' profiles and
@@ -80,7 +81,7 @@ export interface SettingsSection {
   /**
    * What this section says instead of controls, where the tree has none.
    *
-   * Present on exactly the five the v3 build has not written. `absent` is the noun
+   * Present on exactly the four the v3 build has not written. `absent` is the noun
    * phrase, `route` is the way out, and both are handed to Glow's `Empty`, whose type
    * makes an absence with no way out unwritable.
    */
@@ -101,25 +102,19 @@ function unbuilt(section: string, spec: string, phase: string): SettingsSection[
   };
 }
 
-/** The specification the five absences point at. */
+/** The specification the four absences point at. */
 const SPEC = "docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md";
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "appearance", name: t("settings.nav.appearance"), line: t("settings.nav.appearance.line") },
-  {
-    id: "providers",
-    name: t("settings.nav.providers"),
-    // Section 9 is where the launcher, `models.rs` and Test connection are specified, and
-    // phase 4 is the one that builds them. What exists today is the discovered-runtime
-    // list under Advanced, which is an observation rather than a provider setting.
-    line: t("settings.nav.providers.line"),
-    absence: unbuilt("Model providers", `${SPEC} section 9`, "phase 4 of the v3 build adds them"),
-  },
+  // Spec 009: one row per provider the host returns, and a test only on a press.
+  { id: "providers", name: t("settings.nav.providers"), line: t("settings.nav.providers.line") },
   {
     id: "isolation",
     name: t("settings.nav.isolation"),
+    // Spec 008: what docker answered, the saved default tier and image, and a check that
+    // starts containers only on a press.
     line: t("settings.nav.isolation.line"),
-    absence: unbuilt("Isolation defaults", `${SPEC} section 9`, "phase 4 of the v3 build adds them"),
   },
   {
     id: "integrations",
@@ -691,6 +686,64 @@ export const RENDERER_NAMES: Record<RendererMode, string> = {
   dom: "DOM",
 };
 
+
+/* ------------------------------------------------------------------ isolation (spec 008) */
+
+const TIER_WORDS: Record<api.Isolation, string> = {
+  worktree: "Worktree",
+  container: "Container",
+  gvisor: "gVisor",
+};
+
+/** HH:MM of an RFC 3339 time, as the observation's own words name it. */
+function clock(at: string): string {
+  return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/**
+ * What docker answered, one sentence per tier, each the probe's own. A tier's sentence is the
+ * one the launch modal's segment reads, so the two cannot disagree.
+ */
+export function dockerLines(probe: api.IsolationStatus["probe"]): string[] {
+  const found =
+    probe.docker.kind === "on_path" || probe.docker.kind === "on_login_path"
+      ? [`docker found: ${probe.docker.value}${probe.socket ? `, through ${probe.socket}` : ""}.`]
+      : [];
+  return [
+    ...found,
+    `Container: ${capabilityNote(probe.container)}`,
+    `gVisor: ${capabilityNote(probe.gvisor)}`,
+  ];
+}
+
+/** What is saved for this project, and what an unreadable file means for a launch. */
+export function savedLine(saved: api.IsolationStatus["defaults"]): string {
+  if (saved.state === "absent") {
+    return "Nothing saved for this project: a launch takes its Task's own tier.";
+  }
+  if (saved.state === "unusable") {
+    return `${saved.path} could not be read: ${saved.reason}. Until it is fixed or removed, a launch needs a tier chosen in its modal.`;
+  }
+  const d = saved.defaults;
+  const image = d.image ? `, image ${d.image} (${d.image_id ?? "no id"})` : "";
+  return `Saved: ${TIER_WORDS[d.default_tier]}${image}.`;
+}
+
+/** The image row's sub: the honest absence until an image was chosen and pinned. */
+export function imageLine(saved: api.IsolationStatus["defaults"]): string {
+  const d = saved.state === "read" ? saved.defaults : null;
+  if (!d?.image) return "No image set. Tervin ships none.";
+  return `${d.image}, pinned to ${d.image_id ?? "no id"} when it was chosen. Tervin never pulls an image.`;
+}
+
+/** One observation: what it was of, when it returned, and what it saw. Never "supported". */
+export function observationLine(o: api.IsolationStatus["observed"][number]): string {
+  const saw =
+    o.level.level === "supported"
+      ? "every check held (a write inside the mount, none outside, no capabilities)"
+      : capabilityNote(o.level);
+  return `${TIER_WORDS[o.tier]}, ${o.agent} in ${o.image_id}, observed at ${clock(o.observed_at)}: ${saw}`;
+}
 
 export interface Settings {
   sections: SettingsSection[];
