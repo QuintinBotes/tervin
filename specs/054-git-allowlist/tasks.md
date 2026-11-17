@@ -1414,6 +1414,19 @@ rather than seen failing first.
     - `cargo clippy -p rules-engine --all-targets -- -D warnings`: no warning in code; the same two
       manifest warnings. `rustfmt --check` on the two changed files: clean.
     - The NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`.
+  - **Again after code review round 2's answers**, 2026-11-17, with the code at `27071353` and the
+    documents at `41666c30`, under load averages of 13 to 157; logs in the scratchpad's `054r3/logs`:
+    - `cargo test --workspace --no-fail-fast`: 100 test binaries, 2,985 passed, 0 failed, 2 ignored, the
+      same two. Five more than before, the round's five new tests.
+    - `pnpm exec vitest run --maxWorkers=4`, Node 22: 386 files, 5,501 tests; 384 files and 5,499 tests
+      passed. The two failures each found no element: `names_the_renderer_that_attached_rather_than_the_one_that_was_asked_for`
+      in `app.renderer.dom.test.tsx` and `is_turned_on_by_the_settings_control_and_by_nothing_else` in
+      `components/panetree.dim.dom.test.tsx`, under a load average of 157. Run alone, each file passed,
+      10 of 10 and 5 of 5. These commits change nothing under `ui/`.
+    - `pnpm lint`: exit 0. `pnpm typecheck`: exit 0, both projects.
+    - `cargo clippy -p rules-engine --all-targets -- -D warnings`: no warning in code; the same two
+      manifest warnings. `cargo fmt -p rules-engine --check`: clean.
+    - The NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`.
 - [ ] T020 [BLOCKED: owner] Write the review brief for the built change (the diff from the merge base, the reviewed
   list, every round 6 finding with the test that holds it, the lookup's tests and each caller's
   observation from T027, the message-shape tests and their shell runs, and T028's table), in the
