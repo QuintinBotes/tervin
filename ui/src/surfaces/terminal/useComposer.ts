@@ -586,6 +586,22 @@ export function useComposer() {
   const holdsPrompt =
     turnActive && continuesThread && caps?.concurrent_turns?.level === "unsupported";
   /**
+   * What the send chord does while a turn runs, read off `steer` here and nowhere else
+   * (spec 030 FR-003). `steers`: the host declared it can take a prompt into the running
+   * turn, and `thread_send` routes it there. `joins`: a runtime that reports no turn while
+   * it works and declares no steer, so the prompt goes into the conversation as it always
+   * did; its sentence says that and not "steer" or "queued", neither of which was observed.
+   */
+  const steerLevel = caps?.steer?.level;
+  const steers =
+    turnActive && continuesThread && (steerLevel === "supported" || steerLevel === "partial");
+  const joins =
+    !turnActive &&
+    continuesThread &&
+    steerLevel === "unsupported" &&
+    !!thread &&
+    deckGroup(thread.state) === "working";
+  /**
    * That sentence, plus what Tervin does about it.
    *
    * The runtime's reason is left as the runtime wrote it and the second clause is plainly
@@ -747,9 +763,9 @@ export function useComposer() {
       return;
     }
     // Still refused, for the runtimes that report a turn in flight without saying they
-    // refuse a second one. The submit chord reaches here without the button's disabled
-    // state.
-    if (turnActive) return;
+    // refuse a second one or can steer into it. The submit chord reaches here without the
+    // button's disabled state.
+    if (turnActive && !steers) return;
 
     setBusy(true);
     try {
@@ -918,6 +934,15 @@ export function useComposer() {
         stops: true,
       };
     }
+    if (steers) {
+      return {
+        label: t("thread.send.send"),
+        onPress: () => void send(),
+        disabled: !prompt.trim(),
+        reason: null,
+        stops: false,
+      };
+    }
     if (turnActive) {
       return {
         label: continuesThread ? t("thread.send.send") : t("thread.send.start"),
@@ -956,9 +981,13 @@ export function useComposer() {
     placeholder:
       route === "terminal"
         ? t("thread.composer.terminal")
-        : continuesThread
-          ? t("thread.composer.reply")
-          : t("thread.composer.start"),
+        : steers
+          ? t("thread.composer.steer")
+          : joins
+            ? t("thread.composer.joins")
+            : continuesThread
+              ? t("thread.composer.reply")
+              : t("thread.composer.start"),
 
     // The route, always on screen with the composer and moved only by the user.
     route,

@@ -564,6 +564,24 @@ no. Everything said about a waiting prompt names Tervin as the one holding it an
 the agent — which is precisely why it can still be cancelled: the runtime has never been
 told it exists.
 
+**Steering a running turn is a capability of its own, `steer`.** Where a host can take a
+prompt into the turn it is running, the composer's placeholder reads *Steer the running
+turn* and the send chord puts the prompt there, naming the turn: Codex over its app-server
+with `turn/steer`, and Muse the same way once Muse is launchable. Each is partial until the
+host has taken one in that session and supported for the rest of it: Codex by accepting the
+`turn/steer`, Muse by reporting the prompt as steered
+(`a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered`).
+Both are exercised against test peers over a real pipe and neither against a real turn.
+Nowhere else is the word drawn
+(`the_placeholder_names_what_the_send_chord_does_and_never_offers_a_steer_that_queues`).
+Claude Code's composer says the prompt goes into the same conversation without stopping the
+turn, because that is what is known: nothing has observed one redirect the turn, so `steer`
+is unsupported there with that reason, and interrupting is the way to redirect it. ACP
+version 1, `codex exec` and a model endpoint cannot take a prompt into a running turn at
+all, and Tervin holds it as above. Which of the two a prompt gets is decided in one place,
+`agent_runtime::runtime::dispatch_prompt`, so no host is sent a steer it did not declare
+(`a_prompt_to_a_host_that_cannot_steer_is_sent_as_a_prompt_and_never_as_a_steer`).
+
 ## Reading the permission status
 
 The Thread panel states who decides. There are four states and they are not

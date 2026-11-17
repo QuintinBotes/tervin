@@ -922,6 +922,11 @@ export const STRINGS = {
   // Both meanings of the at sign, because it has two on this route and one of them would
   // otherwise be a list that appears with nothing having said it would.
   "thread.composer.reply": "Reply to the agent… @ attaches a file or addresses a live Thread",
+  // Spec 030: the two mid-turn sentences, each a claim about what the chord does. The
+  // second never says "steer" or "queued": the runtime has not been observed doing either.
+  "thread.composer.steer": "Steer the running turn. ⌘⏎ sends this into it.",
+  "thread.composer.joins":
+    "The agent is working. ⌘⏎ sends this into the same conversation without stopping the turn.",
   "thread.composer.start":
     "Describe a task. @ attaches a file or addresses a live Thread, ⌘⏎ sends.",
   "thread.composer.label": "Prompt",
