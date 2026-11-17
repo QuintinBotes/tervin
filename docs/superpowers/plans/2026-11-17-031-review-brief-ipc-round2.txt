@@ -1,0 +1,125 @@
+You are reviewing, read-only, one amended design in the repository in the current directory. Change
+no file. Tervin is a terminal workspace for the owner's own machine: a Tauri host
+(crates/tervin-app) and a React window (ui/src) that reaches the host only through registered
+commands. CLAUDE.md lists the IPC command surface in tervin-app as a surface that needs a plan and
+a review before code. This is round 2 of a design and correctness review before any code is
+written. Round 1 said NO-GO; its record is specs/031-arena/reviews/ipc-review-round1.md.
+
+Read, in order: CLAUDE.md (the honesty rule, the consent rule for anything sent to a pane or an
+agent, "Never answer allow through a Claude Code hook"); the round 1 record;
+specs/031-arena/plan.md, section "Round 1 of the two design reviews, and what round 2 asks" (the
+coordinating session's rules recorded there govern this round, and its table says where each
+finding went), section "Design notes the tasks depend on" (notes 1 to 3 and 6 to 11 are amended or
+new), section "Protected surfaces", part B, which is the amended design, and section "Deferred"
+(D1 to D5); specs/031-arena/contracts/ipc.md, rewritten, which is the contract; research.md R2, R3
+and R8; and tasks T003, T008 to T014, T016, T019, T020, T025 to T027, T029 to T031, T048, T049
+and T051 to T053 in specs/031-arena/tasks.md. Part A of the plan and specs/031-arena/data-model.md are
+the companion board-schema design, under a round 2 brief of its own; take the store operations in
+part A's table as given here. Read the code at the head of branch wave-4-031-arena. No code has
+changed since round 1 (3756c587); every code line round 1 cited still holds.
+
+Names used here, as plan.md uses them: I1 to I13 are round 1's findings in its own order. B1 to B12
+are the board-schema review's round 1 findings.
+
+What changed since round 1:
+
+1. Narrowed (plan.md "Deferred"). Lanes are worktrees only: arena_preview refuses any other
+   Isolation (D5), which takes out I1's container half and I5. The judge is deferred (D2), which
+   takes out ArenaDraft.judge and I13's disclosure path. One arena per Task, only on a Task never
+   launched, and one pick per arena, made in Review (D3): a replacement pick is refused. A lane
+   claim no window holds is never released on that absence (D4).
+2. The arena guard (I1; design note 10). AppState gains arena_guard, a tokio Mutex taken first and
+   held for the whole command by arena_launch, arena_pick, task_verdict and gate_answer (through
+   give_arena_verdict), thread_stop, task_archive and task_delete. Lock order: arena_guard, then the
+   verdict mutex (taken inside give_verdict at crates/tervin-app/src/work.rs:1375, inside
+   archive_with_cleanup at :1755, and by thread_stop at commands.rs:6219), then the board's
+   connection mutex inside each store call, then the threads and worktrees locks, never held across
+   an await or a store call. Nothing holding the verdict mutex takes arena_guard; the wrapper never
+   holds the verdict mutex while calling give_verdict. One guard per window, not per Task.
+3. The verdict (I1, I2, I3; contracts/ipc.md, "Verdict on an arena"). Both task_verdict and
+   gate_answer gain reviewed_pick, the pick's lane id from GateReview.arena in the listing the
+   verdict was given on. give_arena_verdict, under the guard: validates the Task, the gate, the note
+   and the reviewed pick before stopping anything; stops every losing lane this window holds through
+   stop_confirmed (work.rs:1193) and ends it once confirmed, refusing the verdict on a stop it cannot
+   confirm; calls give_verdict unchanged; reads whether the verdict was recorded from the arena (part
+   A's decide_verdict closes it in the verdict's transaction), not from give_verdict's result; after
+   a recorded Approve removes each loser's checkout with remove_thread_worktree (work.rs:1661),
+   non-force and with no branch deletion, whether give_verdict returned Ok or a later error such as
+   verdict_cleanup, and reports both.
+4. Stop, archive, delete (I4, I6; design note 7). thread_stop recognizes a lane by its Thread or its
+   checkout path, both on the lane row from reservation; stops it with stop_confirmed; ends its claim
+   once confirmed; answers WorktreeOutcome::Kept naming the Task and lane; never reaches
+   retire_unowned_worktree (work.rs:1727-1752) or retire_worktree (commands.rs:4281-4317) for a
+   lane. A lane this window
+   does not hold is not stopped and keeps its claim. task_archive removes each ended lane's present
+   checkout non-force with no branch deletion and leaves a lane whose claim is open. task_delete
+   records absent for a present checkout git's own worktree list no longer names, then the store
+   refuses while any lane claim is open or checkout present.
+5. The launch (I7, I8, I10, I12; design notes 1, 2, 6). One single-use, project-scoped ticket binds
+   the whole ordered draft (count, profiles, models, efforts, Role, isolation, base) and the retained
+   preparation (each lane's PreparedLaunch, the prompt bytes and hash, base_sha). The preview runs no
+   fetch and is refused unless every lane read one Task row, criteria and approval hash and rendered
+   the same bytes. arena_launch fetches once and checks the base, which yields a private CheckedBase
+   only that step constructs; reserve_arena claims every lane; each lane's attempt carries
+   LaunchSlot::Lane with a reference to CheckedBase, skips its own fetch and base check, and submits
+   the retained bytes without recomposition. ArenaLaunched names every lane: started or not, its
+   Thread, branch, worktree and port, its own persistence problems, and a failure sentence for a lane
+   that did not start. A started lane is registered and never marked failed. The press reads "Launch
+   N agents" beside "Each agent runs on its own model and uses that model's quota."; the cost row
+   keeps "No cost basis in this build".
+6. Effort per lane (I9; design note 9), checked against its own runtime at preview and submission,
+   drawn beside its lane.
+7. Review's trees (I11): read in gate_list only, for an open arena's lanes, on its existing blocking
+   worker; a tip that does not resolve is unavailable; equal trees mean identical committed diffs.
+   Unmeasured.
+
+Round 1's findings, by its own summary: I1 (P2) the verdict wrapper needs serialization beyond
+give_verdict's mutex, with one lock order, validation before any stop, and loser shutdown before the
+verdict; I2 (P2) a verdict binds to the Task read at submission, not the pick Review displayed; I3
+(P2) a recorded approval can return an error before the wrapper stops the losers; I4 (P2) archive
+cannot reuse ordinary retirement while promising to keep loser branches, and Stop Thread must
+recognize a lane by Thread or path; I5 (P2) the container reaper releases only Task claims; I6 (P2)
+task_delete can erase the only ownership records of running lanes; I7 (P3) partial launch results
+from process-start facts; I8 (P3) fetch once, bound to the retained preparation, with R3 and the
+performance paragraph corrected; I9 (P3) effort per lane; I10 (P3) one press naming N, one ticket
+for the whole draft; I11 (P3) trees per listing, off the executor, unmeasured; I12 (P3) one renderer
+with an arena mode, one snapshot, the retained bytes; I13 (P3) no transfer between agents, and the
+judge's read requests as a disclosure path.
+
+Questions:
+
+1. For each of I1 to I13: CLOSED or OPEN. A finding is CLOSED if the amended design meets the
+   change round 1 required, or if the part it was about is deferred and nothing kept claims it. For
+   OPEN, say what is still missing.
+2. The lock order. Is there a path among the seven guarded commands, give_verdict,
+   archive_with_cleanup, stop_before_retirement, register_launched_thread and the store calls they
+   make, on which a lock is taken out of the stated order, or on which arena_guard is awaited while
+   the verdict mutex is held, including thread_stop called from the menu at
+   crates/tervin-app/src/lib.rs:431?
+3. The verdict's order: validate, stop and end the losers this window holds, give_verdict, then read
+   "recorded" from the arena. Name any input on which a loser is stopped and the verdict is then not
+   recorded, and say whether what the person is told in that case is accurate. Name any input on
+   which a verdict is recorded while a loser this window holds is still running.
+4. The reviewed pick. With picks made only in Review and only once per arena, and reviewed_pick
+   required on both verdict commands, is there a sequence of two windows' listings, picks and
+   verdicts that records a verdict on a pick the deciding window did not list?
+5. Stop Thread on a lane through thread_stop, and archive's lane cleanup: can either reach a path
+   that deletes a lane's branch, removes a checkout whose claim is open, or ends a claim without a
+   confirmed stop?
+6. The launch. Is every way an attempt can end (returned before start; started with a failed Ledger
+   row, finish write or Thread persistence; the host's own error after start) reported in
+   ArenaLaunched as the contract says, with the board's lane row in a state part A's table allows,
+   and is the board ever left with a started agent that no lane row names?
+7. Consent. Does one ticket binding the ordered draft and the retained preparation, a press naming
+   N, and the copy about each agent's quota give the person what they need to consent to N agents?
+   Does any path in the amended design send a lane's output, diff, file contents or worktree path to
+   another agent?
+8. What a claim nobody holds costs (D4): is the consequence the plan states, from part B's side,
+   accurate for thread_stop, the verdict, archive and delete?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input: a Task with
+its lanes, profiles and isolation, and a sequence of commands, with what the code would then do.
+Anything without a concrete input is a P3. Give file:line for each. End with GO or NO-GO for
+starting code on tasks T008 to T012, T014, T019, T020, T025 to T027, T029, T048, T049 and T051 to
+T053 (T034 and T050 are deferred), and for a NO-GO say exactly what must change in the design. This is
+round 2 of at most three for this surface.
