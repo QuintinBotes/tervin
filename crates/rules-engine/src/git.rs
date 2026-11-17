@@ -2922,7 +2922,27 @@ fn off_table_findings(name: &str, rest: &[&str], r: &mut Reading) {
         // none unless given one, so only its dry run deletes nothing.
         "gc" if rest.iter().any(|a| a.starts_with("--prune=")) => r.findings.push(PRUNE.finding()),
         "prune" if !rest.iter().any(|a| *a == "-n" || *a == "--dry-run") => {
-            r.findings.push(PRUNE.finding())
+            r.findings.push(PRUNE.finding());
+            // A cluster holding `n`, or a word git may take for `--dry-run` or `--no-dry-run`,
+            // may be a dry run, which is not read here; Guided then gives no sentence (code
+            // review round 2 finding 5).
+            let may_be_a_dry_run = |a: &str| match a.strip_prefix("--") {
+                Some(long) => {
+                    let name = long.split('=').next().unwrap_or_default();
+                    !name.is_empty()
+                        && ["dry-run", "no-dry-run"]
+                            .iter()
+                            .any(|f| f.starts_with(name))
+                }
+                None => a.starts_with('-') && a.contains('n'),
+            };
+            if rest
+                .iter()
+                .take_while(|a| **a != "--")
+                .any(|a| may_be_a_dry_run(a))
+            {
+                r.not_read(DRY_RUN_UNREAD_REASON);
+            }
         }
         _ => {}
     }

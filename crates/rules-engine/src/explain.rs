@@ -594,6 +594,30 @@ mod tests {
     }
 
     #[test]
+    fn a_prune_that_may_be_a_dry_run_is_not_described_as_a_deletion() {
+        // Code review round 2 finding 5: `prune` is on no table, and only its exact `-n` and
+        // `--dry-run` were seen, so a cluster or an abbreviation was said to delete.
+        for line in [
+            "git prune -nv",
+            "git prune -vn",
+            "git prune --dry",
+            "git prune --dry-r --expire=now",
+        ] {
+            let parse = inspect(line, CWD);
+            assert_eq!(parse.explanation, None, "`{line}` was given a sentence");
+            assert!(parse.line.level >= RiskLevel::High, "`{line}`");
+        }
+        // A prune none of whose words may be a dry run is still described.
+        for line in ["git prune", "git prune -v --expire=now"] {
+            assert_eq!(
+                sentence(line).as_deref(),
+                Some("Deletes commits and files that no branch, tag or reflog holds."),
+                "`{line}`"
+            );
+        }
+    }
+
+    #[test]
     fn a_reason_asserts_nothing_tervin_did_not_observe() {
         // Round 1 finding 11: each reason is true of the operation git resolves, and says
         // "if there is one" where Tervin has not looked.
