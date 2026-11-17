@@ -1,0 +1,155 @@
+You are reviewing, read-only, code in the repository in the current directory. Change no file.
+This is round 5 of a design and correctness review of the pane writes in spec 037 (boundary
+hardening). Tervin is a terminal workspace for the owner's own machine. Read CLAUDE.md first, in
+particular "A picker fills the pane; only a sequence consented to in full submits" and the honesty
+rule. Then read the record this round answers, in full:
+- specs/037-boundary-hardening/reviews/pane-and-file-writes-review-round3.md
+- specs/037-boundary-hardening/reviews/pane-and-file-writes-review-round4.md (pane writes D OPEN on
+  one P2, a stale bracketed-paste mode; one P3, unconditional "nothing runs" promises; T034 item 2
+  CLOSED and its merge GO, which this round does not reopen).
+Then docs/ARCHITECTURE.md:2928-2968 (the picker paragraph), the round 4 paragraph of
+specs/037-boundary-hardening/plan.md (section 6, :977-994), and the `[US3]` T110 line of
+specs/037-boundary-hardening/tasks.md (:321). Since the merge described below, tasks.md has a second,
+unrelated T110 at :174 (`[US4]`, edit-and-run, from the other branch); it is not this item.
+
+The change under review is the first-parent, non-merge history from bb813229 to the head of branch
+wave-3-boundary-build:
+    git log --first-parent --no-merges -p bb813229..HEAD
+That is four commits, and the commit that adds this brief:
+- dac0326d  D: a fill sends the validated text and nothing else
+- 3a0b3e65  the P3: every picker says what it sends, not that nothing runs
+- afd1f20d  the decision record quotes the footers' own words (prose only)
+- 23b34a99  the picker paragraph names the platform's paste rather than a chord (prose only; a
+            gate, docs.chords.test.ts, refused the chord dac0326d wrote there)
+The merge a84c186d (origin/v3-p4-models: wave 1, #218, and 037's main branch, #219) sits between
+3a0b3e65 and afd1f20d. It is not under review: it merged with no textual conflict, and none of its
+incoming lines under ui/src promise that nothing runs or add a `writeToPane` caller. Every line cited
+here is the head's line, which is after the merge. The four gates on this head are recorded in the
+message of the commit that adds this brief.
+
+The coordinating session decided how both findings would be answered, and the decision is recorded
+as its own in plan.md section 6, tasks.md T110 and the ARCHITECTURE.md picker paragraph, replacing
+round 3's bracketed-paste decision. Judge whether the code does what the decision says and whether
+the decision closes each finding; say so if the decision is the wrong one.
+
+The decision:
+- A fill sends only the validated printable text: no frame, no ESC, no Return, no control
+  character, ever.
+- Reason: no terminal-side signal reliably says which editor will read the bytes (round 4), and any
+  byte Tervin adds beyond the text can act as a key in some editor. The text itself is what the
+  person chose to fill.
+- What the person's own line editor does with typed text, their key bindings included, is their
+  configuration, exactly as if they had typed it. Round 4 accepted that reading of the person's
+  bindings. The completion menu still never erases: no DEL, a suffix only, or nothing.
+- Every picker footer and comment that promised that nothing runs states the limited contract
+  instead. CLAUDE.md's "Enter fills the pane and does not run" stays as written: it is about the
+  bytes Tervin sends.
+
+Pane writes, item D: a departed program's bracketed-paste mode framed a fill for an editor that
+   could not receive the frame (P2). Commit dac0326d.
+   - `writeToPane` (ui/src/components/TerminalPane.tsx:1539-1543) asks `paneTextRefusal` (:1555),
+     unchanged: any U+000D or U+000A is `notOneLine`, and any other code point in
+     `CONTROL_CHARACTER` (:1503, U+0000 to U+001F, U+007F to U+009F) is `controlCharacter`. It then
+     hands the text itself to `submitToPane` (:1595), which encodes it as UTF-8 and writes it with
+     `ptyWrite`. The wrap in U+001B U+005B U+0032 U+0030 U+0030 U+007E ... U+001B U+005B U+0032
+     U+0030 U+0031 U+007E is gone. The comment above it (:1505-1538) gives the reason.
+   - `paneFramesPaste` (:1718) stays: its other reader is `stepPaneAccess` (:1737), which
+     `lib/steprunner.ts` uses for its consented multi-line submit. `writeToPane` no longer reads it.
+   - Every caller of `writeToPane` therefore sends the bare text: Saved Commands
+     (SavedCommands.tsx:91), Command History (CommandHistory.tsx:76), Directory Jump
+     (DirectoryJump.tsx:104), the palette's three writes (CommandPalette.tsx:424, :1178, :1255), the
+     completion menu (CompletionMenu.tsx:165, the suffix from `insertionFor` at :81), the Thread
+     panel (ThreadPanel.tsx:604), the Blocks panel (BlocksPanel.tsx:922), the file explorer
+     (FileExplorer.tsx:1060), Universal Search (UniversalSearch.tsx:658), a file drop and a stored
+     command in TerminalPane.tsx (:3273, :5092), the Ledger (surfaces/ledger/useLedger.ts:222) and
+     the composer (surfaces/terminal/useComposer.ts:674). Paste History does not call it: it goes
+     through `pasteIntoPane` (TerminalPane.tsx:1925) and xterm's own `term.paste`, framed or not by
+     xterm exactly as a Cmd-V paste is, after the same `paneTextRefusal`.
+   Tests in ui/src/components/pane-oneline.dom.test.tsx, against a real `TerminalPane` whose xterm
+   reads `CSI ? 2004 h` and `l` out of the PTY output (`mountPaneWithOutput`, :551):
+   - `a_fill_sends_exactly_the_validated_text_and_no_esc_whatever_xterms_paste_mode_reports` (:585):
+     `dd` (U+0064 U+0064) with the mode off, then on with no `l` after it (the state round 4's killed
+     zsh leaves), then off again. Asserts the PTY receives `dd` three times and no U+001B anywhere.
+     Seen failing on the framed code: the second write was framed.
+   - `a_completion_suffix_sends_exactly_the_validated_text_and_no_esc_whatever_xterms_paste_mode_reports`
+     (:601): round 3's two inputs through the completion menu with the mode on, `echo abc` completed
+     to `abckkX` and to `abck`. Asserts `kkX` and `k`, bare. Seen failing on the framed code.
+   - `a_fill_holding_an_escape_is_refused_whatever_xterms_paste_mode_reports` (:614): `abc` U+001B
+     `dd`, `abc` U+001B `[201~k` and `abc` U+009B `201~k` each answer `controlCharacter` and nothing
+     reaches the PTY. Green before and after: the guard is older.
+   Real PTYs, crates/terminal-core/tests/pty_roundtrip.rs:
+   - `a_fill_after_a_killed_nested_zsh_arrives_as_typed_text_in_bash_3_2_vi_mode` (:487), round 4's
+     transition. `/bin/bash --norc --noprofile -i` (3.2.57 here; the test returns early, saying so,
+     where `/bin/bash` is not 3.2), `set -o vi`; asserts bash itself never turned the mode on. Then
+     `zsh -f -i` (5.9), which turns it on; the test reads the nested zsh's pid from its own output
+     and sends it SIGKILL from the test process, as from another pane. It asserts that bash drew its
+     prompt again and that the last bracketed-paste change in the output is still the dead zsh's
+     `h`, which is the reading xterm would report. Then `echo abc`, then the fill `dd`, both bare,
+     and it asserts the line drawn reads `echo abcdd`. No U+000D is written: running the line is the
+     person's. Seen failing with the fill written framed by hand: the line was deleted and the
+     prompt left empty, as round 4 found. Five consecutive runs of the whole file passed.
+   - Round 3's two real-zsh tests, renamed as observations of the person's configuration rather
+     than claims that Tervin prevents anything, now sending the bare text, each asserting that zsh
+     had bracketed paste on (its default), so xterm's reading was on and the fill was still bare:
+     `a_fill_typed_under_the_persons_own_backward_kill_word_binding_erases_as_that_binding_says_in_a_real_zsh`
+     (:431; `bindkey k backward-kill-word`, `print -r -- ER''ASED abc`, `kkX`, then U+000D written
+     by the test to read the line: prints `ERX`) and
+     `a_fill_typed_under_the_persons_own_accept_line_binding_runs_the_line_as_that_binding_says_in_a_real_zsh`
+     (:462; `bindkey k accept-line`, `print -r -- RAN''-abc`, `k`, no U+000D written: prints
+     `RAN-abc`).
+   Not observed, named so it is not taken for an omission: bash 5.1 and later and fish are not on
+   this machine, and no editor other than zsh 5.9 and bash 3.2.57's Readline is driven.
+
+The P3: unconditional promises that nothing runs. Commits 3a0b3e65, afd1f20d and 23b34a99.
+   - The surfaces that type into a shell now state the limited contract. "No Return is sent with
+     it; your shell's key bindings apply." on Saved Commands (SavedCommands.tsx:244), Command
+     History (CommandHistory.tsx:229), Directory Jump (DirectoryJump.tsx:294), the palette's empty
+     row (CommandPalette.tsx:1427), Universal Search (UniversalSearch.tsx:969), the Thread panel
+     (ThreadPanel.tsx:1618), the composer's route note (useComposer.ts:1156) and its two catalogue
+     strings (ui/src/lib/strings.ts:892, :924), and the Ledger's row (strings.ts:476). The completion
+     menu (CompletionMenu.tsx:420-421) says "them" for the missing characters. The short rows say the
+     first half only: the file explorer's footer (strings.ts:1376), the Blocks panel's tooltip
+     (BlocksPanel.tsx:913) and the drag setting (ui/src/surfaces/settings/appearance.tsx:875). Paste
+     History (PasteHistory.tsx:230) says "Enter pastes it at the pane's prompt as Cmd-V would. No
+     Return is sent with it.", without the bindings clause, because a paste can carry xterm's frame.
+   - The comments that promised an outcome say what is sent: `writeToPane`'s first line
+     (TerminalPane.tsx:1506), the drop (:3258), useComposer.ts:12, SavedCommands.tsx:14, and
+     FileExplorer.tsx:926-938, :1058 and :1522. docs/AGENTS.md:1043 says `send-text` "types the text
+     at the prompt and sends no Return of its own". Comments that quote CLAUDE.md's rule, "fills the
+     pane and does not run", were left as quotations of it.
+   - ui/src/design/wording.test.ts:114 requires each surface's contract in its drawn text, with
+     comments blanked, and refuses "nothing runs", "runs nothing", "does not run", "doesn't run",
+     "without running" and "never runs" there. Seen failing on Saved Commands' old footer, and on
+     the new footer with "Nothing runs." added by hand. The DOM tests that read the old sentences
+     read the new ones (surfaces.dom.test.tsx:1463 and :1520, palette.ranking.dom.test.tsx:507,
+     fileview.dom.test.tsx:757, usecomposer.test.ts, ledger.dom.test.tsx).
+
+Outside this change, named so a reader can weigh it rather than find it:
+- `lib/steprunner.ts`'s consented multi-line submit still frames a step by `paneFramesPaste`, the
+  same xterm reading round 4 showed can be stale, and appends U+000D. Not changed, not driven here.
+  It is the one consented submit CLAUDE.md names, not a fill; say whether round 4's transition
+  reaches it and with what severity.
+- Paste History's recall is framed by xterm's `term.paste` from the same reading, as Cmd-V is.
+- CLAUDE.md, kept as written by the decision, still says the short form of the rule "is still what
+  every picker's own footer says"; the footers now say "No Return is sent with it".
+- The inherited P3s are unchanged: the pane context-menu Paste discarding `pasteIntoPane`'s answer,
+  the unsupported-platform refusal code, and the Specs view keeping a former approval after a writer
+  refusal. GitHub issue #216, the read-back through an ancestor link, is a separate task.
+
+Questions:
+
+1. Pane writes item D, against the commits above: CLOSED or OPEN, with the line that shows it. For
+   OPEN: the picker, the text it is handed and the line at the prompt (as code points), the state of
+   the pane, its program and its editor, the bindings in force, and what reaches the PTY.
+2. The P3, against the same commits: CLOSED or OPEN. For OPEN, the file and line of each sentence,
+   drawn or in a comment, that still promises what the shell will do with a fill.
+3. On any path through `writeToPane`, does Tervin itself now send any byte beyond the validated
+   text: a frame, an ESC, a Return, a DEL or any other control character? Name the input if so. And
+   does any sentence about the rule (the footers, `writeToPane`'s comment, ARCHITECTURE.md, plan.md,
+   tasks.md, docs/AGENTS.md, or the tests' names and comments) claim more than the code does?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input, in the shape
+question 1 asks for; everything else is a P3. Give file:line for each. End with CLOSED or OPEN for
+pane writes D and for the P3; then GO or NO-GO for signing off the pane writes (baa2418, 359965c and
+the follow-up commits through 23b34a99) and for merging the branch. For a NO-GO, say exactly what
+must change.
