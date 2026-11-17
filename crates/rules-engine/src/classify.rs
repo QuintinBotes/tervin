@@ -934,42 +934,24 @@ const INTERPRETERS: [&str; 12] = [
     "lua",
 ];
 
-/// `env -S` in any spelling (code review round 1 finding 2): Tervin reads no split string.
+/// `env -S` with its string a word of its own, which is still expanded so that a finding in
+/// it keeps its level (code review round 1 finding 2). Every other spelling is an option,
+/// and `ENV_OPTION_REASON`'s.
 pub(crate) const ENV_SPLIT_REASON: &str =
     "Tervin did not read the command `env` splits from a string.";
 
-/// `env`'s options that take the next word as their value, BSD's and GNU's.
-const ENV_WITH_VALUE: [&str; 9] = [
-    "-u", "--unset", "-C", "--chdir", "-P", "-a", "--argv0", "-L", "-U",
-];
+/// `env` given any option (code review round 2 finding 1): Tervin reads none of them.
+pub(crate) const ENV_OPTION_REASON: &str = "Tervin did not read the options given to `env`.";
 
-/// Whether `env`'s own options give it a split string: an `S` anywhere in a cluster, its
-/// value separate or attached, or `--split-string` or any abbreviation GNU's `getopt_long`
-/// takes for it (no other `env` long option begins with `s`). A cluster such as `-uS`,
-/// which unsets `S`, counts too: which letters take a value is a reading this does not make.
-fn env_splits(args: &[String]) -> bool {
-    let mut i = 0;
-    while let Some(a) = args.get(i) {
-        if a == "--" || !a.starts_with('-') {
-            return false;
-        }
-        let splits = match a.strip_prefix("--") {
-            Some(long) => {
-                let name = long.split('=').next().unwrap_or_default();
-                !name.is_empty() && "split-string".starts_with(name)
-            }
-            None => a.contains('S'),
-        };
-        if splits {
-            return true;
-        }
-        i += if ENV_WITH_VALUE.contains(&a.as_str()) {
-            2
-        } else {
-            1
-        };
-    }
-    false
+/// Whether `env` is given an option. Its own words end at the first that is neither an
+/// assignment nor a redirection, which is its program or an option, so that word is the one
+/// to read: an option there, in any spelling or cluster, is one Tervin does not read
+/// (`env -iu UNUSED_NAME '-S…'`, code review round 2 finding 1), and a program named `-…`
+/// is no plain one either.
+fn env_given_an_option(args: &[String]) -> bool {
+    let mut words = args.iter().cloned().peekable();
+    take_prefix(&mut words, &mut Vec::new());
+    words.next().is_some_and(|w| w.starts_with('-'))
 }
 
 fn expand_one(
@@ -1121,8 +1103,11 @@ fn expand_one(
             let split = args.iter().position(|a| {
                 a == "-S" || a == "--split-string" || a.starts_with("--split-string=")
             });
-            if split.is_some() || env_splits(&args) {
+            if split.is_some() {
                 unread(out, ENV_SPLIT_REASON.to_string());
+            }
+            if env_given_an_option(&args) {
+                unread(out, ENV_OPTION_REASON.to_string());
             }
             // Still expanded where the string is a word of its own, so that a finding in it
             // keeps its level; the reason above is what keeps the line from Low.
@@ -5027,6 +5012,29 @@ mod tests {
     }
 
     #[test]
+    fn env_given_any_option_asks_and_only_plain_assignments_are_read_through() {
+        // Code review round 2 finding 1: `env -iu UNUSED_NAME '-Sgit push origin HEAD'` was
+        // Low, `-iu`'s value read as the program and the split string after it unseen. The
+        // coordinating session's rule: Tervin reads none of `env`'s options, so a word of its
+        // own that begins with `-` asks, wherever the assignments and redirections put it.
+        for line in [
+            "env -iu UNUSED_NAME '-Sgit push origin HEAD'",
+            "env -i git status",
+            "env -u S git status",
+            "env -- git status",
+            "env 2>/dev/null -i git status",
+            "env FOO=1 -i git status",
+            "nice env -i git status",
+        ] {
+            asks_with_and_covers_nothing(line, ENV_OPTION_REASON);
+        }
+        // Plain assignments and then the program are read through, as before.
+        for line in ["env", "env git status", "env NODE_ENV=test npm test"] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
     fn zsh_s_precommand_modifiers_are_looked_through() {
         // Found while answering code review round 1: zsh runs the rest of the command after
         // `noglob`, `nocorrect` and `-`, and `expand` did not follow them, so each line on
@@ -5056,7 +5064,8 @@ mod tests {
     #[test]
     fn env_given_a_split_string_asks_however_the_string_is_given() {
         // Code review round 1 finding 2: `env '-Sgit push origin HEAD'` was Low, its value
-        // attached where only a separate one was read. Tervin reads no split string.
+        // attached where only a separate one was read. Tervin reads no split string, and
+        // since code review round 2 no option of `env`'s, which each of these gives it.
         for line in [
             "env '-Sgit push origin HEAD'",
             "env -S 'git status'",
@@ -5068,10 +5077,10 @@ mod tests {
             "env --split-string='git status'",
             "env --split='git status'",
         ] {
-            asks_with_and_covers_nothing(line, ENV_SPLIT_REASON);
+            asks_with_and_covers_nothing(line, ENV_OPTION_REASON);
         }
-        // The next word is `-u`'s value, and the command after it is read as it was.
-        assert_eq!(assess("env -u S git status").level, RiskLevel::Low);
+        // Where the string is a word of its own it is still read, as before.
+        asks_with_and_covers_nothing("env -S 'git status'", ENV_SPLIT_REASON);
     }
 
     #[test]
