@@ -4,6 +4,60 @@
 
 **Input**: `specs/012-coordinator/spec.md`, checked against the tree at `baa2418` (`wave-3-gate-reach`), and again at `9b06f82f` on `wave-4-012-coordinator` (cut from `v3-p4-models` at `74c3a12a`, waves 0, 1 and 3) on 2026-11-17.
 
+## Round 3 and the cap (2026-11-17)
+
+Round 3 ran on 2026-11-17 against `efa1f067` and is on record in
+`specs/012-coordinator/reviews/<surface>-review-round3.md` (`888dd24d`). Board schema part A:
+GO, no new findings. IPC B1: GO. Approvals C1, C2 and C3, and IPC B3 and B4: NO-GO, and the
+reviewer says to defer each whole, carrying its open P2, with its P3s going to tasks.md rather
+than to a fourth round.
+
+**The coordinating session's decision, recorded as its own** (rule 2, the three-round cap).
+What is GO is built in this pass: part A as T015 and T016, with IPC B5's `RoleDraft.tools` (GO
+in round 2) and its Settings control; B1 as T005 and T006. Each part still NO-GO is deferred
+whole out of 012, as D17 to D21 under "Deferred", with its open finding as its reason. Nothing
+deferred is built. A re-plan starts from its part's round 3 text, which is kept below as the
+reviewer read it, and from the P3s tasks.md carries under "Re-plan notes from round 3".
+
+| Part | Round 3 | Deferred as | The open finding it carries |
+|---|---|---|---|
+| C1, the Role tool-set check in the arbiter, with sealed refusal recording | NO-GO | D17 | P2: "delivered" can be true before the hook client consumes the answer |
+| C2, Claude's enforcement line | NO-GO | D18 | its enforced-recording promise rests on D17's P2 |
+| C3, recording | NO-GO | D19 | its recording guarantee rests on D17's P2 |
+| B3, the tool line on the launch preview | NO-GO | D20 | P2: Codex with `shell` still promises a person an answer |
+| B4, the handoff proposal on the Task listing | NO-GO | D21 | P2: the query cannot observe unfinished Blocks |
+
+**The consequence, said plainly.** With C1 deferred, a Role's tool set is stored and shown, and
+nothing enforces it at the arbiter yet: `TervinArbiter::decide` asks Tervin Rules alone, as it
+did before 012, so a Thread launched under a Role without `edit` can edit wherever Rules and
+its host let it. Every surface that shows a Role's tools says they are not enforced yet, and
+none implies a gate (CLAUDE.md: never present an observation as a gate). Exactly these
+strings, built with part A in T016, in `ui/src/surfaces/settings/useSettings.ts` beside the
+Role form's other sentences:
+
+1. Settings, Advanced, Roles, the editor's Tools group, beneath the switches
+   (`role-tools-note`): "Not enforced yet. Tervin keeps these with the Role and does not check
+   an agent's calls against them in this build, so a Role without edit can still edit wherever
+   Tervin Rules and the agent's own settings allow it."
+2. The `read` switch, held on, its reason beside it: "Always on. ACP agents and Codex read
+   files without asking Tervin, so a Role without read is not one Tervin could hold."
+3. The Subagent policy note (`role-subagent-note`), replacing "Kept with the handoff rules, and
+   read by the same phase.": "Kept as you wrote it and read by nothing. The subagent switch
+   under Tools is what decides whether this Role's Thread may start one once Tervin enforces a
+   Role's tools, which it does not yet."
+
+Not surfaces, and worded the same way so a reader of the code is not told otherwise: the doc
+comments on `Role.tools` (`crates/tervin-work/src/model.rs`), `RoleDraft.tools`
+(`crates/tervin-app/src/work.rs`) and `Role.tools` and `RoleDraft.tools` (`ui/src/lib/api.ts`),
+and ARCHITECTURE.md's board paragraph.
+
+Planned for the surfaces built later, so none is drawn without it. T012's pattern sentence is
+the one other reader of a Role's tools (maker-checker when the target holds no `edit`): its
+maker-checker and handoff sentences gain "A Role's tools are not enforced yet." before the
+existing "This build does not yet propose or launch a handoff.". A re-planned tool line (D20)
+opens with "Not enforced yet" for as long as D17 stands. No other surface draws a Role's
+tools: the Roles list rows, the launch picker and the Board card do not.
+
 ## Round 2 of the three reviews, and what round 3 asks (2026-11-17)
 
 Round 2 ran on 2026-11-17 against `5aee66c7` and is on record in
@@ -106,9 +160,9 @@ for a Role's handoff rule lines and `pattern(input) -> CoordinationPlan` choosin
 Rules deny rule is read as removing a kind from a Role's set (D12). The launch preview carries the
 pattern sentence and the tool line; the modal draws them and chooses nothing. Around it: a proposed
 plan row carries a Role into `plan_gate_approve`, and a Task under a supervised Spec cannot launch
-while its Plan gate is open (US1); a Role gains `tools`, checked by Tervin's arbiter before Rules
-wherever a host asks Tervin, and said to be unchecked where it does not (US3); a handoff is proposed
-from an observed condition and launched only by a person's press (US4); board rules that move a card
+while its Plan gate is open (US1); a Role gains `tools`, stored and shown and said to be not
+enforced yet, because the arbiter's check (C1) was deferred at the cap (D17) (US3); a handoff
+proposal and launch, the proposal deferred at the cap (D21) (US4); board rules that move a card
 when it moves into a status, with a loop guard (US6); and the card draws ports and file overlap from
 recorded facts (US7).
 
@@ -141,9 +195,9 @@ peer over a real pipe; board rule tests in `crates/tervin-work` on a real board 
 `board_rules.rs` for the commands; a new `handoff_launch.rs` once 028 lands; `pnpm exec vitest run
 --maxWorkers=4` for the surfaces.
 
-**Constraints**: no model is called and nothing is read from disk in `pattern`; a Thread never gains a
-tool kind its Role lacks; a refusal at the arbiter is sealed `enforced_deny`, and a call a host makes
-without asking is neither checked nor recorded against the Role, and nothing claims it was (D2); no
+**Constraints**: no model is called and nothing is read from disk in `pattern`; *(round 3, at the
+cap)* nothing checks a call against a Role's tools in 012 (D17 to D19), and every surface that
+shows them says they are not enforced yet ("Round 3 and the cap"); no
 board rule launches, answers a gate, merges or does anything but move a card (D9); a handoff starts
 only on a press, with the bundle bytes shown before consent equal to the bytes sent; nothing on the card says a port is
 "in use".
@@ -157,7 +211,7 @@ surfaces, two documents.
 
 | Principle | Status | How this plan meets it |
 |---|---|---|
-| I Honesty | Pass | Every tool subtraction names its source; enforcement is named per host with that host's own capability level and caveat, and a call the host does not ask about is said to be unchecked; a Role refusal is never attributed to Tervin Rules; "recorded" and "mentioned" for ports, never "in use"; an unreadable rule is quoted back. |
+| I Honesty | Pass | *(Round 3, at the cap)* A Role's tools are stored and shown, and every surface showing them says they are not enforced yet, because the check that would hold them is deferred (D17); "recorded" and "mentioned" for ports, never "in use"; an unreadable rule is quoted back. |
 | II Real-thing testing | Pass | ACP fixture peer over a real pipe for a refused write; real worktrees and repository for the plan gate and the handoff; a real board file for the loop guard. |
 | III Consent | Pass | A handoff's bundle is shown in full before the press; a `.tervin/` file naming a Role or tools is data until consented and can only subtract. |
 | IV Gate integrity | Pass with required review | Arbiter tool-set check, hook denial, two schema steps, IPC reshapes and two commands: three briefs (T002) before every task they name. Claude's hook answers only `deny` or nothing (`hooks.rs:24-37`). |
@@ -547,7 +601,8 @@ a gate answer.
   `a_task_filed_with_siblings_by_one_plan_previews_single_and_is_never_called_independent`,
   `the_preview_and_the_card_follow_the_same_rule`.
 
-- **B3** (T021). `LaunchPreview.tools: { kinds, removed, enforcement, conflicts }`. Amended:
+- **B3** (T021). *(Round 3: NO-GO, deferred whole at the cap, D20; kept as round 3 read it.)*
+  `LaunchPreview.tools: { kinds, removed, enforcement, conflicts }`. Amended:
   1. *The Role's set, and nothing subtracted by Rules* (B3.1; D12). `kinds` is the Role's set, the
      one C1 installs; `removed` is the kinds the Role lacks, each sourced to the Role. No Rules deny
      rule is read as removing a kind: Rules keep refusing actions one at a time, as today.
@@ -596,7 +651,8 @@ a gate answer.
   `a_profile_asking_for_a_tool_the_role_refuses_is_named`,
   `no_rule_is_read_as_removing_a_kind` (round 1's `no-fetch` deny rule leaves `web` in the set).
 
-- **B4** (T025, T026). `TaskCard.handoff: { toRole, because, evidence } | null` (`work.rs:554-558`;
+- **B4** (T025, T026). *(Round 3: NO-GO, deferred whole at the cap, D21; kept as round 3 read
+  it.)* `TaskCard.handoff: { toRole, because, evidence } | null` (`work.rs:554-558`;
   `api.ts:5114`), `evidence` `{ kind: "block", blockId, at }` or `{ kind: "event", eventId,
   eventKind, at }` (B4.5). Amended:
   1. *Target*: `coordinator::handoff_target`, the one B2 reads (B4.2).
@@ -690,6 +746,9 @@ a gate answer.
 Unchanged: every other command's name, arguments and reply; `task_move` still takes no actor.
 
 ### C. Approvals and audit (round 2: `2026-11-17-012-review-brief-approvals-round2.txt`; round 3: `2026-11-17-012-review-brief-approvals-round3.txt`)
+
+*(Round 3: C1, C2 and C3 NO-GO, each deferred whole at the cap, D17 to D19. What follows is kept as
+round 3 read it, the starting text for a re-plan, and describes nothing this build does.)*
 
 Round 1 (`2026-11-17-012-review-brief-approvals.txt`; `reviews/approvals-review-round1.md`) said
 NO-GO on C1, C2 and C3. Its findings are labelled here as the round 2 brief asks about them: C1.1
@@ -941,14 +1000,16 @@ default (section "Round 1 of the three reviews", answers (a) to (f)):
   Task is not held by the gate it opened, and a later plan reopens the gate over Tasks already filed
   (a). T045, built by T046.
 
-## Deferred (2026-11-17, after review rounds 1 and 2)
+## Deferred (2026-11-17, after review rounds 1, 2 and 3)
 
 Each entry is a piece of 012 taken out under the coordinating session's rules ("Round 1 of the
 three reviews"), with the round 1 finding that took it out. A deferred task in tasks.md names its
 entry. Nothing here is closed: each is a known gap, and where the finding is about today's code
 rather than a design, a task carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
 Numbered by surface: D1 to D4 are approvals, D5 to D10 the board schema and the rules it stores,
-D11 to D13 the IPC surface; after round 2, D14 is approvals and D15 and D16 the IPC surface.
+D11 to D13 the IPC surface; after round 2, D14 is approvals and D15 and D16 the IPC surface;
+after round 3, D17 to D21 are the parts deferred whole at the cap ("Round 3 and the cap"), D17 to
+D19 approvals and D20 and D21 the IPC surface, each with the round 3 finding that kept it NO-GO.
 
 - **D1. Claude's `--disallowed-tools`** (T017; T018's flag half). Approvals round 1, C2.1 (P3): the
   documentation now shows deny-before-allow precedence and `mcp__*`, but the repository holds no
@@ -1039,9 +1100,10 @@ D11 to D13 the IPC surface; after round 2, D14 is approvals and D15 and D16 the 
   approvals round 2, C2.2). The arbiter records a Rules denial, decided row and sealed
   `enforced_deny`, before the hook writes it (`state.rs:2689-2705`; `hooks.rs:702`), so an answer
   that reaches Claude Code after its hook gave up leaves an enforced refusal for a call that ran.
-  C1's settle step is built for the Role refusal 012 adds; giving Rules' denials the same
-  `undelivered` record changes Rules' audit outside 012 and needs its own plan and review. T049
-  carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
+  C1's settle step was designed for the Role refusal 012 would add, and is deferred with C1
+  (D17), whose own P2 shows a completed write does not establish delivery either; giving Rules'
+  denials an `undelivered` record changes Rules' audit outside 012 and needs its own plan and
+  review. T049 carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
 
 - **D15. `test.completed` as handoff evidence** (part B4, item 2). IPC round 2, B4.4 and B4.5
   (P3, and the P2 inside B4.4): an event and a Block have no shared ordering contract, a linked
@@ -1051,6 +1113,47 @@ D11 to D13 the IPC surface; after round 2, D14 is approvals and D15 and D16 the 
 - **D16. The card's missing-target warning** (part B4, item 6). IPC round 2, B4 (P3): `handoff:
   null` carries no warning, and `TaskCard` has no field for the selected rule or its failure. The
   launch preview's `pattern.warnings` already names a rule that names no Role in the project.
+
+- **D17. C1, the Role tool-set check in the arbiter, with sealed refusal recording** (T018, T019,
+  T020; T044's refused write). Approvals round 3, finding 1 (P2), open: on Claude's hook a write
+  that completes within the hold budget is not Claude receiving the answer. Claude Code 2.1.294,
+  a Reviewer `{read}` Thread, `Bash` with `printf x > out.txt`: the hook client sends its request
+  and is suspended before it reads the reply; Tervin's `Deny` enters the socket buffer and
+  `respond` returns at 0.10 s, so settlement would record `denied`, seal `enforced_deny` and emit
+  the Role's denial, while at Claude's five-second deadline the hook fails open and the command
+  runs. Runs would say "Never ran · Refused by a gate". `respond` observes `write_all` and
+  `flush`, Claude Code acknowledges nothing, and no margin closes it. What a revisit needs:
+  evidence of receipt beyond the transport, or hook recording narrowed to an attempted answer
+  with unconfirmed receipt and no sealed Role refusal. Its P3s are in tasks.md ("Re-plan notes
+  from round 3"). **The consequence**: nothing in 012 checks a call against a Role's tools; the
+  tools are stored and shown and said to be not enforced yet ("Round 3 and the cap").
+- **D18. C2, Claude's enforcement line** (part C2). Approvals round 3: NO-GO because its promise
+  that a refusal is recorded as enforced once delivered rests on D17's P2, with finding 4 (P3) on
+  its "the call goes ahead". With C1 deferred there is no Role refusal on Claude to describe.
+  `--disallowed-tools` stays unpassed (D1).
+- **D19. C3, recording** (part C3; SC-004's first clause). Approvals round 3: NO-GO as specified,
+  its recording guarantee resting on D17's P2, with findings 5 and 6 (P3) on unconditional
+  sealing sentences and an agent Block-to-Run wiring that does not exist. D2 stands as it was.
+- **D20. B3, the tool line on the launch preview** (T021; T022's modal half; T023's sentence).
+  IPC round 3, B3.2 (P2), open: holding `shell` does not make Codex's "each one to you" true.
+  Codex's app-server under Reviewer `{read, shell}`, an enabled Rules deny with
+  `Pattern::Exact` matching `touch /tmp/tervin-review-probe`, Codex asking about that command:
+  the note B3 quotes says Tervin puts each command to the person to allow once or deny, and
+  Rules refuse it at once (`HumanOnce` keeps automatic deny rules, `policy.rs:573, 618`), so no
+  person is asked. A revisit suppresses or qualifies the note for shell-holding Roles as well
+  (only commands neither the Role nor Rules refused are put to a person), keeping `Partial`, the
+  confirmation caveat and the fallback warning, and opens with "Not enforced yet" while D17
+  stands.
+- **D21. B4, the handoff proposal on the Task listing** (T025, T026; T029's line). IPC round 3,
+  B4.4 (P2), open: the query cannot observe the unfinished Blocks the design says withdraw a pass.
+  An ACP maker under a Role with "to Reviewer when tests pass" finishes a passing test Block b12,
+  then starts `/bin/sleep 60` through `terminal/create`; `task_list` while it runs still proposes
+  from b12, because a started Block is emitted to the window and only a finished one is persisted
+  (`acp/mod.rs:2314`; `agent_blocks.rs:128, 287`). A revisit, under rules 1 and 6, scopes the
+  evidence to persisted completed Blocks, drops the unfinished-Block withdrawal and its test, and
+  says that limit; a test inserting an unfinished row would not verify the real producer path.
+  Until then nothing proposes a handoff, and T012's sentence keeps "This build does not yet
+  propose or launch a handoff." throughout.
 
 ## Project Structure
 
