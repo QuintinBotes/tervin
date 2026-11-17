@@ -5007,6 +5007,26 @@ mod tests {
     }
 
     #[test]
+    fn an_option_s_attached_value_naming_a_state_parameter_asks_as_the_separate_word_does() {
+        // Named for code review round 2: zsh 5.9's `print -vdirstack /tmp` set the directory
+        // stack and bash's `printf -vBASH_ENV %s /tmp/x` set an exported `BASH_ENV` (R25), and
+        // both were Low because the value was no word of its own. The coordinating session
+        // applied reading (j)(4)'s attached-value rule to the list. The last two ask through
+        // the bracket rule as well.
+        for line in [
+            "print -vdirstack /tmp",
+            "printf -vBASH_ENV %s /tmp/x",
+            "print -rvoptions[x] y",
+            "printf -v BASH_CMDS[git] %s /tmp/x",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::STATE_REASON);
+        }
+        for line in ["export NODE_ENV=test", "read -A options_saved", "let x=1"] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
     fn zsh_s_precommand_modifiers_are_looked_through() {
         // Found while answering code review round 1: zsh runs the rest of the command after
         // `noglob`, `nocorrect` and `-`, and `expand` did not follow them, so each line on

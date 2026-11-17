@@ -865,10 +865,19 @@ const STATE_PARAMETERS: [&str; 38] = [
 ];
 
 /// Whether `word` is one of `STATE_PARAMETERS`, or begins with one before `[` or `=`. A `+`
-/// before the `=` is the same assignment: bash's `export ENV+=/tmp/x` set `ENV`.
+/// before the `=` is the same assignment: bash's `export ENV+=/tmp/x` set `ENV`. So does an
+/// option's attached value, after `-` and one or more letters, which may end anywhere because
+/// which letter takes the value is not read (`print -vdirstack /tmp`, reading (j)(4)'s rule).
 fn names_a_state_parameter(word: &str) -> bool {
-    let name = word.split(['[', '=']).next().unwrap_or(word);
-    STATE_PARAMETERS.contains(&name.strip_suffix('+').unwrap_or(name))
+    let whole = |w: &str| {
+        let name = w.split(['[', '=']).next().unwrap_or(w);
+        STATE_PARAMETERS.contains(&name.strip_suffix('+').unwrap_or(name))
+    };
+    let attached = word.strip_prefix('-').is_some_and(|rest| {
+        let letters = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+        (1..letters).any(|i| whole(&rest[i..]))
+    });
+    whole(word) || attached
 }
 
 /// FR-035: whether `seg` sets something in the shell that runs later commands, other than a
@@ -4203,6 +4212,23 @@ mod tests {
                 shell_words().contains(builtin),
                 "`{builtin}` is not a builtin of zsh 5.9 or bash 3.2.57"
             );
+        }
+    }
+
+    #[test]
+    fn an_attached_value_names_a_state_parameter_without_the_bracket_rule() {
+        // The bracket rule also makes `-rvoptions[x]` ask; this holds the name rule on its own.
+        for word in ["-vdirstack", "-vBASH_ENV", "-rvoptions[x]", "-AENV+=x"] {
+            assert!(names_a_state_parameter(word), "{word}");
+        }
+        for word in [
+            "-voptions_saved",
+            "-vENVIRONMENT",
+            "--options",
+            "-_ENV",
+            "+voptions",
+        ] {
+            assert!(!names_a_state_parameter(word), "{word}");
         }
     }
 
