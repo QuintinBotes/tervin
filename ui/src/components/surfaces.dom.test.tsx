@@ -318,7 +318,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: WORKTREE.cwd,
         }),
       },
@@ -362,7 +362,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: WORKTREE.cwd,
         }),
       },
@@ -382,7 +382,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: "/Users/dev/Projects/tervin",
         }),
       },
@@ -437,7 +437,7 @@ describe("asking for the project's tree instead of a worktree", () => {
   it("starts a Thread in a worktree of its own unless sharing was asked for", async () => {
     const start = vi
       .spyOn(api, "threadStart")
-      .mockResolvedValue(started({ kind: "isolated", worktree: WORKTREE }));
+      .mockResolvedValue(started({ kind: "isolated", worktree: WORKTREE, tier: "worktree" }));
 
     const { getByTestId } = compose("fix the parser");
     fireEvent.click(getByTestId("thread-send"));
@@ -478,7 +478,7 @@ describe("asking for the project's tree instead of a worktree", () => {
       "`notes/scratch.md` is not in this Thread's worktree, so it was attached from " +
       "the project directory instead.";
     vi.spyOn(api, "threadStart").mockResolvedValue(
-      started({ kind: "isolated", worktree: WORKTREE }, [notice]),
+      started({ kind: "isolated", worktree: WORKTREE, tier: "worktree" }, [notice]),
     );
 
     const { getByTestId } = compose("read @notes/scratch.md");
@@ -682,7 +682,7 @@ describe("the composer's launch pickers", () => {
         ],
         default_profile: "p1",
         launch_options: { "claude-code": { models, efforts, modes } },
-        tiers: {},
+        tiers: {}, model_selection: {},
         profiles_path: "~/.config/tervin/agents.toml",
         mcp_path: "~/.config/tervin/mcp.json",
       },
@@ -1979,7 +1979,7 @@ describe("agent profiles in Settings", () => {
       profiles,
       default_profile: profiles[0]?.id ?? null,
       launch_options: {},
-      tiers: {},
+      tiers: {}, model_selection: {},
       profiles_path: "~/.config/tervin/agents.toml",
       mcp_path: "~/.config/tervin/mcp.json",
     };
@@ -2015,13 +2015,34 @@ describe("agent profiles in Settings", () => {
     expect(container.textContent).not.toContain("ANTHROPIC_API_KEY=sk");
   });
 
-  it("says the endpoint's address is written down and asks for a variable, not a key", () => {
+  it("says the endpoint's address is written down and asks for a variable, not a key", async () => {
     // The form used to say the opposite, truthfully: nothing was persisted, so both
     // fields had to be typed again after a restart. Now the address is written to
     // agents.toml and the key field collects the *name* of an environment variable,
     // so the copy has to make both of those explicit — a form that says "your key is
     // saved here" would be claiming a secret store Tervin deliberately does not have.
-    const { container } = agentsSection([keyed({ secrets_from_env: [] })]);
+    //
+    // Under Model providers' Local row since spec 009 T018, with the endpoints.
+    vi.spyOn(api, "providersStatus").mockResolvedValue({
+      rows: [
+        {
+          provider: "local",
+          name: "Local",
+          runtimes: [],
+          variable: null,
+          cli: null,
+          tests: [],
+          endpoints: [],
+        },
+      ],
+      own_configuration: [],
+      discovered_at: null,
+    });
+    useWorkspace.setState({ agents: overview([keyed({ secrets_from_env: [] })]) });
+    const view = render(<SettingsSurface />);
+    fireEvent.click(view.getByTestId("settings-nav-providers"));
+    await view.findByTestId("provider-row-local");
+    const { container } = view;
 
     expect(container.textContent).toContain("written to agents.toml");
     expect(container.textContent).toContain("survives a restart");

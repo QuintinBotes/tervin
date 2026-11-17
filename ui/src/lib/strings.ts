@@ -462,7 +462,7 @@ export const STRINGS = {
   "ledger.seal.why.unsealable":
     "One row holds the byte the seal separates fields with, so nothing can say whether it was changed.",
 
-  "ledger.intact.empty": "Nothing has run yet. An empty ledger is intact.",
+  "ledger.intact.empty": "No rows are present. An empty ledger is intact.",
   "ledger.intact.walked":
     "{n, plural, one {Walked # run. Its seal matches.} other {Walked all # runs. Every seal matches the row before it.}}",
   "ledger.broken":
@@ -815,6 +815,10 @@ export const STRINGS = {
   "agents.duration.none.why":
     "Nothing was observed on this Thread, so there are no two ends to measure between. A Thread read back from the database has no events until it is opened.",
   "agents.isolation.worktree": "Worktree",
+  // The tier a Board launch ran in, from the placement's own field. A word for where the
+  // agent runs, never for whether anything it asks is gated.
+  "agents.isolation.container": "Container",
+  "agents.isolation.gvisor": "gVisor",
   "agents.isolation.shared": "Shared",
   // The word for a column whose value nobody observed. One key for the two columns that
   // can be unobserved, because they are the same claim about two different facts, and a
@@ -1555,8 +1559,11 @@ export const STRINGS = {
     "Escape leaves insert mode. The composer shows NORMAL or INSERT, because an invisible modal state is worse than no modal editing.",
   "settings.composer.vim.why":
     "Normal and insert modes, with the motions and operators that carry the weight.",
-  "settings.field.binaryResolves": "Its binary resolves on this machine",
-  "settings.field.noBinary": "No binary for it resolved",
+  "settings.discovered.found": "Found",
+  "settings.discovered.foundNotReady": "Found, not ready",
+  "settings.discovered.notFound": "Not found",
+  "settings.discovered.unproven": "Could not be checked",
+  "settings.discovered.checked": "Checked {time}",
   "settings.label.announcing": "Announcing terminal output",
   "settings.label.notAnnouncing": "Terminal output is not announced",
   "settings.notice.fallbackCleared":
@@ -1669,10 +1676,58 @@ export const STRINGS = {
     "The chrome, the terminal palette, the fonts, the renderer, and the profiles a pane opens with.",
   "settings.nav.providers": "Model providers",
   "settings.nav.providers.line":
-    "Phase 4 brings providers: Anthropic, OpenAI, Google and the local endpoints, each with a key and what it answered.",
+    "Which provider serves each agent, whether its key variable is set, and what a test you press reports.",
+  // Model providers (spec 009). Every sentence names whose answer it is: a reply Tervin
+  // received, a CLI's own words, or what Tervin could not establish.
+  "providers.cli.manages": "{binary} manages its own sign-in; Tervin does not read it.",
+  "providers.cli.unread": "Tervin has not read your login shell's PATH yet, so it did not look for {binary}.",
+  "providers.cli.absent": "{binary} is on neither Tervin's PATH nor your login shell's.",
+  "providers.cli.unproven": "Could not check whether {binary} is installed: {reason}.",
+  "providers.variable.set": "{name} is set in Tervin's environment{namedBy}.",
+  "providers.variable.notSet": "{name} is not set in Tervin's environment{namedBy}.",
+  "providers.variable.namedBy": ", named by profile {profiles}",
+  "providers.result.answered":
+    "Reached {host}, {models, plural, one {# model} other {# models}} listed, {time}.",
+  "providers.result.answeredMore":
+    "Reached {host}, {models, plural, one {# model} other {# models}} listed in this reply, {time}; the provider says there are more.",
+  "providers.result.fromLoginShell": "The key was read from your login shell.",
+  "providers.result.refused": "Nothing is answering at {host}. Checked {time}.",
+  "providers.result.undecided": "Could not establish what is at {host}: {reason}. Checked {time}.",
+  "providers.result.signedIn": "{command} reports signed in, {time}.",
+  "providers.result.notSignedIn": "{command} reports not signed in, {time}.",
+  "providers.result.noKey": "No key set. {binary} not found on PATH either.",
+  "providers.result.unset":
+    "{name} is not set in your environment: neither Tervin's nor your login shell's has it. Nothing was sent.",
+  "providers.result.unusable": "{name} {where} {reason}, so nothing was sent.",
+  "providers.result.unusable.tervin": "in Tervin's environment",
+  "providers.result.unusable.loginShell": "in your login shell",
+  "providers.result.couldNotCheckVariable": "Could not check whether {name} is set: {reason}.",
+  "providers.result.couldNotCheckCli": "Could not check with {command}: {reason}.",
+  "providers.reading": "Reading the providers from Tervin.",
+  "providers.error": "Could not read the providers: {error}",
+  "providers.runtimes": "Serves {ids}.",
+  "providers.runtimes.none": "No runtime registered in this build is served by {name}.",
+  "providers.ownConfiguration":
+    "{names}: provider chosen in their own configuration; Tervin does not read it.",
+  "providers.local.notRun": "Discovery has not run in this window yet.",
+  "providers.local.checked": "Checked {time}.",
+  "providers.local.none": "No model endpoint is registered in this build.",
+  "providers.local.answeredNamed":
+    "{product} at {address} answered with {models, plural, one {# model} other {# models}}.",
+  "providers.local.answered": "{address} answered with {models, plural, one {# model} other {# models}}.",
+  "providers.local.refused": "Not answering: {names}.",
+  "providers.local.undecided": "Could not establish what is at {address}: {reason}.",
+  "providers.local.unsetKey":
+    "{variable} is not set in the environment Tervin was launched in, so requests to {address} carry no key.",
+  "providers.button.request": "Test: GET {host}{path} with {variable}",
+  "providers.button.requestLoginShell":
+    "Test: GET {host}{path} with {variable}, read from your login shell if Tervin's environment does not have it",
+  "providers.button.cli": "Test: {command}",
+  "providers.button.pending": "Waiting for the answer to the {name} test.",
+  "providers.refused": "The test was not run: {error}",
   "settings.nav.isolation": "Isolation defaults",
   "settings.nav.isolation.line":
-    "Phase 4 brings isolation: the default tier, the image, what is mounted, and whether docker and runsc were found.",
+    "What docker answered, the tier and image a launch here starts from, and a check that starts containers only when pressed.",
   "settings.nav.integrations": "Integrations",
   "settings.nav.integrations.line":
     "Phase 8 brings integrations: GitHub, Slack, the trackers a board syncs with, and the MCP connectors.",
@@ -1719,9 +1774,7 @@ export const STRINGS = {
     "Discovery ran when this window opened. An agent started since then is not on this list yet.",
   "settings.lookAgain.busy": "Looking\u2026",
   "settings.lookAgain.found":
-    "Looked again: {found} of {total} answered. {names}",
-  "settings.lookAgain.foundNone":
-    "Looked again: none of the {total} endpoints answered, and no agent binary resolved.",
+    "Looked again: {observed} found, {absent} not found, {unproven} could not be checked. {names}",
   "settings.label.externalControl": "External control",
   "settings.label.flagCompletionFromHelp": "Flag completion from --help",
   "settings.label.followTheSystemLight": "Follow the system light/dark setting",
@@ -1847,7 +1900,7 @@ export const STRINGS = {
   "settings.retention.route":
     "Closes Settings and opens History, where the window is set beside the transcripts it prunes.",
   "settings.seal.hint":
-    "Walks every row from the first and names the first that does not agree. Tamper-evident, not signed: anything that can write this database can also reseal every row in it.",
+    "Names the first row that disagrees with the one before it. Rows removed from the end are not detected. Tamper-evident, not signed: anything that can write this database can also reseal every row in it.",
   "settings.seal.unread": "The walk did not finish: {reason}. Nothing about the seal changed.",
   "settings.export.hint":
     "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs. The seal is tamper-evident, and proof is the one word it may not be described with.",
@@ -2489,17 +2542,17 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // Notices and states that carry a bound rather than a description: what turning a
   // switch off has already deleted, what clearing the fallback record does and does not
   // change, the renderer that can take the window down, a read that failed and changed
-  // nothing, and the two answers `Located` keeps apart — a binary that resolved, which is
-  // not proof it works, and a command Tervin could not confirm runs, which is not an
-  // absence it established.
+  // nothing, and the two discovery answers that are easiest to overstate — a runtime found
+  // but not ready, which is not proof it works, and one Tervin could not check, which is
+  // not an absence it established.
   "settings.notice.sessionDeleted",
   "settings.notice.pasteHistoryEmptied",
   "settings.notice.fallbackCleared",
   "settings.renderer.webgl.why",
   "settings.renderer.none",
   "settings.profile.unreadable",
-  "settings.field.binaryResolves",
-  "settings.field.noBinary",
+  "settings.discovered.foundNotReady",
+  "settings.discovered.unproven",
   "settings.acp.unconfirmed",
   "connections.forwards.idle",
   // Triggers: an action stated rather than offered, and the answer that has stopped

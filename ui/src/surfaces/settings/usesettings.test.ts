@@ -53,6 +53,8 @@ function discovery(overrides: Partial<api.Discovery> = {}): api.Discovery {
     runtime_id: "codex",
     display_name: "Codex",
     available: true,
+    presence: { kind: "observed" },
+    checked_at: "2026-11-16T09:41:07Z",
     version: "1.2.0",
     path: "/opt/homebrew/bin/codex",
     notes: [],
@@ -129,7 +131,7 @@ describe("the section model", () => {
     }
   });
 
-  it("files_a_group_under_exactly_one_of_the_nine_and_none_under_the_five_that_are_absent", () => {
+  it("files_a_group_under_exactly_one_of_the_nine_and_none_under_the_four_that_are_absent", () => {
     const filed = SETTINGS_SECTIONS.flatMap((s) => groupsOf(s.id).map((g) => g.id));
     expect(new Set(filed).size, "a group is filed under more than one section").toBe(filed.length);
     // A section that says it is not built must not also file eight settings under it.

@@ -221,7 +221,7 @@ export function StatusBar() {
       return { tier: "Project directory", note: placed, path: placement.path };
     }
     return placed.marker === placement.worktree.branch
-      ? { tier: "Worktree", note: placed, path: placement.worktree.path }
+      ? { tier: t(`agents.isolation.${placement.tier}`), note: placed, path: placement.worktree.path }
       : null;
   })();
 

@@ -120,7 +120,7 @@ fn isolated(repo: &Repo, root: &Path, cwd: Option<&Path>) -> tervin_app::state::
         false,
     );
     match placement {
-        ThreadPlacement::Isolated { worktree } => worktree,
+        ThreadPlacement::Isolated { worktree, .. } => worktree,
         ThreadPlacement::Shared { path, reason } => {
             panic!("no worktree was created for {}: {reason}", path.display())
         }
@@ -818,7 +818,7 @@ fn a_thread_in_its_own_worktree_records_the_project_it_was_started_from() {
         &worktrees_root(&root_dir),
         false,
     );
-    let ThreadPlacement::Isolated { worktree } = &placement else {
+    let ThreadPlacement::Isolated { worktree, .. } = &placement else {
         panic!("no worktree was cut, so this test proves nothing: {placement:?}");
     };
     let project = repo
@@ -867,7 +867,7 @@ fn removing_a_worktree_deletes_its_checkpoint_refs_and_a_kept_worktree_keeps_the
     let root = worktrees_root(&root_dir);
     let placed = |thread: &ThreadId| match place_thread(&git(), thread, &repo.path(), &root, false)
     {
-        ThreadPlacement::Isolated { worktree } => worktree,
+        ThreadPlacement::Isolated { worktree, .. } => worktree,
         ThreadPlacement::Shared { reason, .. } => panic!("no worktree: {reason}"),
     };
     let budget = std::time::Duration::from_secs(30);

@@ -19,7 +19,9 @@ use tervin_app::commands::{
     add_acp_agent, resolve_launch, start_thread_agent, CommandError, ThreadStartRequest,
 };
 use tervin_app::state::AppState;
-use tervin_app::work::{attempt_launch, create_task, preview_launch, LaunchDraft, TaskDraft};
+use tervin_app::work::{
+    attempt_launch, create_task, launch_isolation, preview_launch, LaunchDraft, TaskDraft,
+};
 
 /// `AppState::new` and the profile save in Add read `HOME`, which is one value per process:
 /// tests take turns at whatever reads it.
@@ -227,7 +229,8 @@ impl World {
     /// Start a Thread's agent from a profile, through the resolution and the assembly a
     /// Thread uses, and read back the arguments it was started with.
     async fn launch(&self, profile_id: &str) -> Result<Vec<String>, CommandError> {
-        let resolved = resolve_launch(&self.state, Some(profile_id))?;
+        // The request's model and effort, both `None` below, as `thread_start` passes them.
+        let resolved = resolve_launch(&self.state, Some(profile_id), None, None)?;
         let mut request = ThreadStartRequest {
             profile_id: Some(profile_id.to_string()),
             cwd: Some(self.project.display().to_string()),
@@ -343,6 +346,7 @@ impl World {
         let profiles = self.state.profiles.read().profiles.clone();
         let runtime = self.state.agents.read().get(profile_id).unwrap();
         let options = HashMap::from([(profile_id.to_string(), runtime.launch_options())]);
+        let docker = launch_isolation(&self.state, &root);
         let prepared = preview_launch(
             &self.state.work,
             &self.state.git,
@@ -355,6 +359,7 @@ impl World {
                 profile_id: Some(profile_id.to_string()),
                 ..Default::default()
             },
+            &docker,
         )
         .expect("the preview failed");
         let located = prepared
@@ -373,6 +378,8 @@ impl World {
             &self.state.store,
             &self.state.git,
             &prepared,
+            &runtime.launch_options(),
+            &docker,
             |config| {
                 cwd = Some(PathBuf::from(&config.cwd));
                 executor

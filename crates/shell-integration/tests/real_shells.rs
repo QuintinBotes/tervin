@@ -138,6 +138,11 @@ struct Observed {
     /// prompt is drawn. Counting that as one of the commands a submission produced is how
     /// a test about how many commands a paste turns into passes on the wrong evidence.
     commands_before_typing: usize,
+    /// How many signals of any kind had arrived when the test typed.
+    ///
+    /// The directory tests count every signal a submission produced, a forged prompt mark
+    /// included, and the first prompt's own marks and directory are not among them.
+    signals_before_typing: usize,
     /// Kept so a failure message can show what the shell actually said, which is
     /// the difference between "the hook is wrong" and "the shell never started".
     text: String,
@@ -186,6 +191,11 @@ impl Observed {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Every signal that arrived after the submission.
+    fn after_typing(&self) -> &[ShellSignal] {
+        &self.signals[self.signals_before_typing.min(self.signals.len())..]
     }
 
     /// The command lines reported after the submission, which are the only ones it made.
@@ -241,6 +251,33 @@ fn observe_with_env(
         args,
         &format!("{command}\r"),
         Duration::ZERO,
+        false,
+        extra_env,
+    )
+}
+
+/// The same, read through the prompt drawn after the command rather than to its exit.
+///
+/// The directory a command leaves the shell in is reported *after* that command's
+/// completion: the hook writes `133;D`, then OSC 7, then `133;A`, and the prompt carries
+/// `133;B`. Stopping at the completion, as [`observe_with_env`] does, ends the read before
+/// the one signal the directory tests are about, and before any mark a directory name
+/// could forge. This stops at the first `133;B` that follows a `133;A` after the
+/// submission, which needs no exit status from the shell at all.
+fn observe_through_prompt(
+    shell: Shell,
+    program: &Path,
+    args: &[&str],
+    command: &str,
+    extra_env: &[(&str, String)],
+) -> Observed {
+    observe_written(
+        shell,
+        program,
+        args,
+        &format!("{command}\r"),
+        Duration::ZERO,
+        true,
         extra_env,
     )
 }
@@ -252,12 +289,14 @@ fn observe_with_env(
 /// shell rather than about the UI. `drain` is how long to keep reading *after* the prompt
 /// that closes the first command: a test asking "how many commands did that submission
 /// turn into" cannot stop at the first one, because the second is what it is looking for.
+/// `through_prompt` is [`observe_through_prompt`]'s stop, and `drain` is unused under it.
 fn observe_written(
     shell: Shell,
     program: &Path,
     args: &[&str],
     written: &str,
     drain: Duration,
+    through_prompt: bool,
     extra_env: &[(&str, String)],
 ) -> Observed {
     let scratch = Scratch::new(shell.name());
@@ -302,6 +341,7 @@ fn observe_written(
         signals: Vec::new(),
         exits_before_typing: 0,
         commands_before_typing: 0,
+        signals_before_typing: 0,
         text: String::new(),
     };
     let deadline = Instant::now() + TIMEOUT;
@@ -344,13 +384,28 @@ fn observe_written(
                     typed = true;
                     observed.exits_before_typing = observed.exit_codes().len();
                     observed.commands_before_typing = observed.reported_commands().len();
+                    observed.signals_before_typing = observed.signals.len();
                     session
                         .write(written.as_bytes())
                         .expect("could not write the command");
                 }
 
+                if typed && through_prompt {
+                    let after = observed.after_typing();
+                    let drawn = after
+                        .iter()
+                        .position(|s| *s == ShellSignal::PromptStart)
+                        .is_some_and(|start| after[start..].contains(&ShellSignal::PromptEnd));
+                    if drawn {
+                        break;
+                    }
+                }
+
                 // Stop once *this* command has finished rather than at the timeout.
-                if typed && observed.exit_codes().len() > observed.exits_before_typing {
+                if typed
+                    && !through_prompt
+                    && observed.exit_codes().len() > observed.exits_before_typing
+                {
                     finished_at.get_or_insert_with(Instant::now);
                 }
             }
@@ -1097,6 +1152,7 @@ fn observe_pasted(shell: Shell, program: &Path, args: &[&str]) -> Option<Observe
         args,
         &format!("\x1b[200~{TWO_LINES}\x1b[201~\r"),
         PASTE_DRAIN,
+        false,
         &[],
     );
     // DECSET 2004, written by the line editor itself. xterm.js reads the same bytes and
@@ -1596,4 +1652,377 @@ fn the_zsh_hook_puts_its_end_mark_back_when_a_theme_rewrites_the_prompt_each_tim
         "no exit status was reported. Output was:\n{}",
         observed.text
     );
+}
+
+/// A shell to point the directory tests at, with a prompt that cannot write the directory.
+///
+/// The prompt is the shell's own business and it is not what these tests measure. A stock
+/// prompt that prints the directory's name (`%1~` in macOS's `/etc/zshrc`, `\W` in its
+/// `/etc/bashrc`, fish's `prompt_pwd`, PowerShell's `PS <path>>`) writes a BEL and a mark
+/// out of that name all by itself, which is the "prompt theme writing the directory raw"
+/// `SECURITY.md` keeps open, and would fail these tests on a fixed hook. So each shell is
+/// given a fixed prompt through the same files a person's own configuration lives in.
+struct Probe {
+    shell: Shell,
+    program: PathBuf,
+    args: &'static [&'static str],
+    env: Vec<(&'static str, String)>,
+    /// Holds the stand-in configuration directory for as long as the shell reads it.
+    _config: Scratch,
+}
+
+/// The zsh, bash (every one this machine has) and fish probes, skipping what is absent.
+fn posix_and_fish_probes() -> Vec<Probe> {
+    let mut probes = Vec::new();
+    match find(&["zsh"]) {
+        Some(zsh) => {
+            let config = Scratch::new("zsh-fixed-prompt");
+            std::fs::write(config.0.join(".zshrc"), "PROMPT='%# '\n")
+                .expect("could not write a .zshrc");
+            probes.push(Probe {
+                shell: Shell::Zsh,
+                program: zsh,
+                args: &["-l"],
+                // The variable the generated `ZDOTDIR` reads the user's own files through.
+                env: vec![("TERVIN_USER_ZDOTDIR", config.0.display().to_string())],
+                _config: config,
+            });
+        }
+        None => eprintln!("skipping zsh: not installed"),
+    }
+    for bash in every_bash() {
+        let config = Scratch::new("bash-fixed-prompt");
+        std::fs::write(config.0.join(".bash_profile"), "PS1='$ '\n")
+            .expect("could not write a .bash_profile");
+        probes.push(Probe {
+            shell: Shell::Bash,
+            program: bash,
+            args: &["-l"],
+            env: vec![("HOME", config.0.display().to_string())],
+            _config: config,
+        });
+    }
+    match find(&["fish"]) {
+        Some(fish) => {
+            let config = Scratch::new("fish-fixed-prompt");
+            let functions = config.0.join("fish").join("functions");
+            std::fs::create_dir_all(&functions).expect("could not create fish's functions");
+            // Autoloaded, so the hook's `functions -c fish_prompt` copies this one, and a
+            // title that would otherwise carry `prompt_pwd` is empty.
+            std::fs::write(
+                functions.join("fish_prompt.fish"),
+                "function fish_prompt\n    printf '> '\nend\n",
+            )
+            .expect("could not write fish_prompt");
+            std::fs::write(
+                functions.join("fish_title.fish"),
+                "function fish_title\nend\n",
+            )
+            .expect("could not write fish_title");
+            probes.push(Probe {
+                shell: Shell::Fish,
+                program: fish,
+                args: &[],
+                env: vec![("XDG_CONFIG_HOME", config.0.display().to_string())],
+                _config: config,
+            });
+        }
+        None => eprintln!("skipping fish: not installed"),
+    }
+    probes
+}
+
+/// `text` as an expression `shell` evaluates to exactly those bytes, typed in printable ASCII.
+///
+/// A control byte typed raw through the PTY is read by the line editor before the shell
+/// ever sees it, so the tests would measure the line editor. Escaped, the bytes reach the
+/// shell's own variable and from there only the hook can write them.
+fn escaped(shell: Shell, text: &str) -> String {
+    let printable = |b: u8| (0x20..0x7f).contains(&b);
+    match shell {
+        Shell::Zsh | Shell::Bash => {
+            let mut out = String::from("$'");
+            for b in text.bytes() {
+                if printable(b) && b != b'\'' && b != b'\\' {
+                    out.push(b as char);
+                } else {
+                    out.push_str(&format!("\\x{b:02x}"));
+                }
+            }
+            out.push('\'');
+            out
+        }
+        // fish's `printf` reads the escapes; `%` would otherwise be a directive.
+        Shell::Fish => {
+            let mut out = String::from("(printf '");
+            for b in text.bytes() {
+                if printable(b) && !matches!(b, b'\'' | b'\\' | b'%') {
+                    out.push(b as char);
+                } else {
+                    out.push_str(&format!("\\x{b:02x}"));
+                }
+            }
+            out.push_str("')");
+            out
+        }
+        Shell::PowerShell => format!(
+            "([Text.Encoding]::UTF8.GetString([byte[]]({})))",
+            text.bytes()
+                .map(|b| b.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        Shell::Nushell => {
+            let mut out = String::from("\"");
+            for c in text.chars() {
+                if c.is_ascii() && printable(c as u8) && c != '"' && c != '\\' {
+                    out.push(c);
+                } else {
+                    out.push_str(&format!("\\u{{{:x}}}", c as u32));
+                }
+            }
+            out.push('"');
+            out
+        }
+    }
+}
+
+/// The command that moves `shell` into `dir`.
+fn cd_into(shell: Shell, dir: &Path) -> String {
+    let target = escaped(shell, &dir.display().to_string());
+    match shell {
+        // The prompt is replaced in the same line, for the reason `Probe` gives.
+        Shell::PowerShell => format!(
+            "function global:__Tervin-OriginalPrompt {{ 'PS> ' }}; Set-Location -LiteralPath {target}"
+        ),
+        _ => format!("cd {target}"),
+    }
+}
+
+/// A directory name holding a BEL, a forged completion and a forged prompt start.
+///
+/// Each mark is BEL-terminated, so it would close the hook's own OSC 7 early and then be
+/// read as a sequence of its own, which is what made the name a route at all.
+const FORGING_NAME: &str = "tervin-bel\x07\x1b]133;D;0\x07\x1b]133;A\x07end";
+
+/// One `Cwd` naming `want` as local, and no completion or prompt start but the shell's own.
+///
+/// The second half follows from the first for the hook's own OSC 7 — a forged mark has to
+/// cut that sequence short, and a cut one does not name `want` — and is asserted anyway
+/// because it is the claim the test is named for.
+fn assert_one_exact_cwd_and_no_forged_mark(probe: &str, observed: &Observed, want: &str) {
+    let after = observed.after_typing();
+    let cwds: Vec<&ShellSignal> = after
+        .iter()
+        .filter(|s| matches!(s, ShellSignal::Cwd { .. }))
+        .collect();
+    assert_eq!(
+        cwds,
+        vec![&ShellSignal::Cwd {
+            host: None,
+            path: want.to_string()
+        }],
+        "{probe}: the directory was not reported as exactly one local Cwd naming it. \
+         Signals after typing: {after:?}\nOutput was: {:?}",
+        observed.text
+    );
+    let completions = after
+        .iter()
+        .filter(|s| matches!(s, ShellSignal::CommandFinished { .. }))
+        .count();
+    let starts = after
+        .iter()
+        .filter(|s| **s == ShellSignal::PromptStart)
+        .count();
+    for (what, count) in [("completion", completions), ("prompt start", starts)] {
+        assert_eq!(
+            count, 1,
+            "{probe}: one command produced {count} of {what}, so something other than the \
+             shell wrote one. Signals after typing: {after:?}\nOutput was: {:?}",
+            observed.text
+        );
+    }
+}
+
+#[test]
+fn a_directory_named_with_a_bel_and_a_prompt_mark_forges_no_signal() {
+    // A name a repository can commit, and before this the zsh, bash, fish and PowerShell
+    // hooks wrote it into OSC 7 as it was: its first BEL ended the hook's sequence and the
+    // two marks after it arrived as the shell's own. Named for the signal, not for a Block:
+    // a `cd` reports its own completion before the hook reports the directory, so a forged
+    // `D;0` here is not by itself a Block whose status was overwritten.
+    for probe in posix_and_fish_probes() {
+        let scratch = Scratch::new("forging-dir");
+        let dir = scratch.0.join(FORGING_NAME);
+        std::fs::create_dir_all(&dir).expect("could not create the directory");
+        let observed = observe_through_prompt(
+            probe.shell,
+            &probe.program,
+            probe.args,
+            &cd_into(probe.shell, &dir),
+            &probe.env,
+        );
+        assert_one_exact_cwd_and_no_forged_mark(
+            &probe.program.display().to_string(),
+            &observed,
+            &dir.display().to_string(),
+        );
+    }
+}
+
+#[test]
+fn a_directory_with_a_space_a_percent_triplet_and_non_ascii_names_round_trips_through_the_hook() {
+    // The distinguishing inputs: `%41` comes back as `A` from a hook that writes it raw,
+    // `é` as U+FFFD from one that encodes characters rather than bytes, and `😀` breaks one
+    // that encodes UTF-16 code units. One path holds all four, so each is recorded exactly
+    // or the whole path is not.
+    for probe in posix_and_fish_probes() {
+        let scratch = Scratch::new("round-trip-dir");
+        let dir = scratch.0.join("a b").join("%41").join("é").join("😀");
+        std::fs::create_dir_all(&dir).expect("could not create the directory");
+        let observed = observe_through_prompt(
+            probe.shell,
+            &probe.program,
+            probe.args,
+            &cd_into(probe.shell, &dir),
+            &probe.env,
+        );
+        assert_one_exact_cwd_and_no_forged_mark(
+            &probe.program.display().to_string(),
+            &observed,
+            &dir.display().to_string(),
+        );
+    }
+}
+
+#[test]
+fn a_host_name_holding_a_bel_and_a_prompt_mark_forges_no_signal() {
+    // zsh's `HOST` and bash's `HOSTNAME` are ordinary variables anything in the shell can
+    // assign, and a percent-encoder for the path cannot help here: it keeps `/`, which is
+    // what moves the boundary between host and path. A host outside `A-Za-z0-9._-` is
+    // written as `localhost` instead, the value the hooks already wrote for an unset one.
+    // fish's `$hostname` is read-only and PowerShell's is a .NET call, so neither can be
+    // given this value from inside the shell and neither is here.
+    const HOST: &str = "localhost/anchor\x07\x1b]133;D;0\x07\x1b]133;A\x07";
+    for probe in posix_and_fish_probes() {
+        let variable = match probe.shell {
+            Shell::Zsh => "HOST",
+            Shell::Bash => "HOSTNAME",
+            _ => continue,
+        };
+        let scratch = Scratch::new("forging-host");
+        let command = format!(
+            "{} && {variable}={}",
+            cd_into(probe.shell, &scratch.0),
+            escaped(probe.shell, HOST)
+        );
+        let observed = observe_through_prompt(
+            probe.shell,
+            &probe.program,
+            probe.args,
+            &command,
+            &probe.env,
+        );
+        assert_one_exact_cwd_and_no_forged_mark(
+            &probe.program.display().to_string(),
+            &observed,
+            &scratch.0.display().to_string(),
+        );
+    }
+}
+
+#[test]
+fn the_powershell_hook_writes_a_forging_or_a_non_ascii_directory_name_as_one_exact_cwd() {
+    // The PowerShell half of the two directory tests above. No machine that has run this
+    // suite has had `pwsh`, so this has only ever skipped and `tervin.ps1`'s encoder is
+    // checked by reading alone. The host case is not here: the hook asks .NET for the
+    // name, and a script cannot override `[System.Net.Dns]::GetHostName()`.
+    let Some(pwsh) = find(&["pwsh"]) else {
+        eprintln!("skipping: PowerShell is not installed");
+        return;
+    };
+    let scratch = Scratch::new("pwsh-dirs");
+    for dir in [
+        scratch.0.join(FORGING_NAME),
+        scratch.0.join("a b").join("%41").join("é").join("😀"),
+    ] {
+        std::fs::create_dir_all(&dir).expect("could not create the directory");
+        let observed = observe_through_prompt(
+            Shell::PowerShell,
+            &pwsh,
+            &["-NoLogo"],
+            &cd_into(Shell::PowerShell, &dir),
+            &[],
+        );
+        // The prompt start and the directory only: whether this hook reports an exit
+        // status for a typed command has never been observed (see
+        // `powershell_reports_the_prompt_boundaries_and_a_command_start`).
+        let after = observed.after_typing();
+        assert_eq!(
+            after
+                .iter()
+                .filter(|s| matches!(s, ShellSignal::Cwd { .. }))
+                .collect::<Vec<_>>(),
+            vec![&ShellSignal::Cwd {
+                host: None,
+                path: dir.display().to_string()
+            }],
+            "PowerShell did not report the directory as one exact local Cwd. Signals: \
+             {after:?}\nOutput was: {:?}",
+            observed.text
+        );
+        assert_eq!(
+            after
+                .iter()
+                .filter(|s| **s == ShellSignal::PromptStart)
+                .count(),
+            1,
+            "PowerShell wrote a prompt start the prompt did not. Signals: {after:?}"
+        );
+    }
+}
+
+#[test]
+fn nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it() {
+    // A record, not a fix. nushell writes its own OSC 7 and Tervin does not take it over
+    // (spec 037, plan.md D7). What round 1 read in nushell 0.114.1's source, and what this
+    // prints the installed nushell doing: its OSC 7 encodes control bytes and non-ASCII
+    // but not a literal `%`, so `%41` is recorded as `A`, and its OSC 2 title carries the
+    // directory raw, which writes the mark its OSC 7 does not. The whole stream is printed,
+    // title included, because the title is the half the OSC 7 cannot show.
+    let Some(nu) = find(&["nu"]) else {
+        eprintln!("skipping: nushell is not installed");
+        return;
+    };
+    let version = std::process::Command::new(&nu)
+        .arg("--version")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let scratch = Scratch::new("nu-dirs");
+    for dir in [scratch.0.join(FORGING_NAME), scratch.0.join("%41")] {
+        std::fs::create_dir_all(&dir).expect("could not create the directory");
+        let observed = observe_through_prompt(
+            Shell::Nushell,
+            &nu,
+            &[],
+            &cd_into(Shell::Nushell, &dir),
+            &[],
+        );
+        eprintln!(
+            "nushell {version}, cd into {:?}:\nsignals after typing: {:?}\nwhole stream: {:?}",
+            dir.display().to_string(),
+            observed.after_typing(),
+            observed.text
+        );
+        // The one thing claimed: nushell reported a directory at all after the `cd`.
+        assert!(
+            observed
+                .after_typing()
+                .iter()
+                .any(|s| matches!(s, ShellSignal::Cwd { .. })),
+            "nushell {version} reported no directory after the cd. Output was: {:?}",
+            observed.text
+        );
+    }
 }

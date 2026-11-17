@@ -36,6 +36,12 @@ futures-util = { version = "0.3.33", default-features = false, features = ["std"
 # there is no OpenSSL system dependency; remote endpoints still work over HTTPS.
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "http2"] }
 
+# `getuid` and `getgid` for the probe's short containers, and, for the container records,
+# `proc_pidinfo`, `proc_pidpath` and `kill` (spec 008, A1 part 8). The version the other
+# crates already use, so the lock file gains no package.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 ctor = "1.0.12"
 tempfile = "3"

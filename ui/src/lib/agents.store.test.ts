@@ -46,7 +46,7 @@ const OVERVIEW: api.AgentsOverview = {
       modes: [{ value: "plan", label: "Plan" }],
     },
   },
-  tiers: {},
+  tiers: {}, model_selection: {},
   profiles_path: "~/.config/tervin/agents.toml",
   mcp_path: "~/.config/tervin/mcp.json",
 };

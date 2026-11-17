@@ -407,12 +407,89 @@ token moved. `Tervin.dc.html` was identical again.
 
 ## Phase 4: isolation and providers (spec 9, 7)
 
-- [ ] `agent-runtime/src/isolation.rs`: container and gVisor wrappers; `isolation_probe`. open.
-- [ ] docker and runsc discovery through `binaries`; Settings Isolation defaults with image and mounts. open.
-- [ ] Mounts recorded in the Ledger row. open.
-- [ ] `models.rs` provider to runtime table and its test. open.
-- [ ] Provider keys, Test connection, the Local row listing discovered endpoints. open.
-- [ ] Real-docker tests with return-early skips. open.
+- [ ] `agent-runtime/src/isolation.rs`: container and gVisor wrappers; `isolation_probe`. partly
+      done 2026-11-16 (spec 008 T045 to T051, `0da795d` to `885c8d7`): the wrapper with
+      `--entrypoint`, `--mount` and a pinned `--host`; the bounded, pinned probe; the hardened,
+      named and removed short containers; the record, the client's kernel identity, the launch
+      guard and the four adapters' removal on reap; `tervin-app/src/containers.rs`'s quarantine,
+      reaper and startup sweep. T019 with T020 and T032 (2026-11-16): a Board launch composes and
+      retains one `Plan` at preview, refuses it at submit or runs it exactly, writes the container
+      record before the spawn and the outcome after, and records the tier on the Task, the
+      placement and the Ledger row; Container is held back for Claude profiles. T033 to T037
+      (2026-11-16): `isolation_probe` (`Read` starts no container; `CheckImage` is a press) and
+      `isolation_defaults_save`, the defaults in `config_dir()/isolation.toml`, and the precedence
+      rule in the preview, so Settings and the launch modal now fill the probe a preview reads and
+      Container can be chosen once docker answers and an image is saved. Not built: the window's
+      design rows (T021's, T026, T035's, T040, deferred to spec 048). Not observed: anybody
+      choosing Container in the built app; every claim is a test's.
+- [ ] docker and runsc discovery through `binaries`; Settings Isolation defaults with image and mounts. partly
+      done 2026-11-16. Docker discovery is built (spec 008 T049, `locate_cached`); `runsc` is read
+      from docker's runtime list, and none is registered on this machine, so gVisor is unmet here
+      (T029, observed 2026-11-16). Settings draws the Isolation defaults section with this
+      branch's setting row (docker's answer, the default tier, the image, Save, Check); the
+      design's rows, the mounts row, extra mounts and Dockerfile consent wait on spec 048.
+- [x] Spec 008 T022: the docker client's own last stderr line in a launch error, and the Codex
+      app-server's and exec's exit reports naming the docker client for a container launch. done
+      2026-11-16 for ACP's launch error and both Codex reports (exec's held by a stand-in-client
+      test; the app-server's by none). Not observed against a daemon: the ACP test returned early
+      because OrbStack's daemon stopped answering partway through the session.
+- [x] Mounts recorded in the Ledger row. done 2026-11-16 (spec 008 T019): `intent` carries
+      `mounts` and, for a container launch, the preview's own `isolation_detail`.
+- [x] `models.rs` provider to runtime table and its test. done 2026-11-16 (spec 009 T001,
+      `4e91de2`; the request in T010, `7c6dd17`).
+- [x] Provider keys, Test connection, the Local row listing discovered endpoints. done
+      2026-11-16 (spec 009, `36a3f5a` to the T020 commit). Observed: the installed `claude` and
+      `codex` answering their status verbs as signed in, and `muse usage --json` taking 1.4 to
+      1.6 s against a 1500 ms bound (research.md R4.2), since raised to 3000 ms. Not observed: any request to a real
+      provider host (the `TERVIN_LIVE_PROVIDERS=1` request test was not run), Google's route,
+      fish and nushell, and whether the three CLI verbs reach the network. The Meta row lists no
+      runtime until spec 003 registers `muse`.
+- [x] Real-docker tests with return-early skips. done 2026-11-16 for what is built (spec 008).
+      Run on this machine against docker 29.8.2 under OrbStack, started for the run, with
+      `alpine:3.20.3`, `hello-world:linux` and `python:3.12-alpine` already local; none returned
+      early. Ran: `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities`,
+      `observing_a_tier_reports_supported_only_when_every_check_held`,
+      `an_image_entrypoint_never_runs_in_a_version_read_an_observation_or_a_launch`,
+      `the_version_read_runs_under_the_launchs_hardening`,
+      `a_version_read_or_observation_past_its_deadline_leaves_no_container`,
+      `a_path_with_a_colon_is_mounted_where_the_plan_says`,
+      `an_observation_carries_when_it_was_taken_and_on_which_daemon`,
+      `observe_reports_partial_when_the_write_reaches_the_host_owned_by_another_uid` (OrbStack
+      maps the write to the person, so ownership was reached and differed),
+      `docker_reports_the_endpoint_each_single_selector_names`,
+      `a_daemon_that_changed_behind_the_socket_refuses_the_launch_and_leaves_removal_unconfirmed`
+      (the `ID` comparison against the real daemon; a second daemon behind one socket was not
+      arranged, and the test prints so), `an_acp_launch_whose_container_cannot_be_removed_returns_container_unconfirmed`,
+      `reaped_is_published_only_after_the_container_is_gone`,
+      `a_dropped_launch_stops_and_reaps_its_client_before_removing_the_container`, the two in
+      `isolation_gate.rs`, and `a_client_that_outlived_its_tervin_is_stopped_before_the_container_is_removed`
+      in `tervin-app/tests/container_records.rs`; and with T019, in `tervin-app/tests/task_launch.rs`,
+      `the_ledger_row_records_the_same_detail_the_preview_showed`,
+      `no_environment_value_reaches_the_preview_or_the_ledger_row`,
+      `a_probe_read_after_the_preview_does_not_change_what_the_launch_runs`,
+      `the_task_the_placement_and_the_ledger_row_carry_the_retained_plans_tier`,
+      `a_plan_that_can_no_longer_run_is_refused_at_submit_and_never_replaced`,
+      `a_worktree_owned_by_another_user_than_the_plan_names_is_refused`,
+      `the_guest_working_directory_is_the_one_the_preview_mounted_when_the_worktrees_directory_is_a_link`,
+      `a_worktree_that_resolves_elsewhere_than_the_preview_mounted_is_refused_and_nothing_starts`,
+      `a_record_is_written_before_the_client_is_spawned_and_removed_only_after_a_confirmed_cleanup`
+      and `a_launch_whose_container_cannot_be_removed_keeps_its_worktree_claim_and_branch` (each
+      passes the submit-time check against the real daemon; none starts an agent, the `start`
+      closure stands for the runtime); and with T037, in `tervin-app/tests/isolation_defaults.rs`,
+      `a_tag_that_moved_since_the_image_was_chosen_refuses_the_launch`,
+      `defaults_saved_after_the_preview_do_not_change_what_the_launch_runs` and
+      `a_mount_source_that_moved_after_the_preview_is_refused`. Returned early, the daemon not
+      answering (`_ping` timed out) from partway through the 2026-11-16 session:
+      `a_saved_image_is_pinned_by_the_id_docker_printed_when_it_was_chosen` and
+      `a_client_that_exits_before_the_agent_spoke_fails_the_launch_with_its_own_last_stderr_line`.
+      Not run: the workspace suite with docker absent from PATH (SC-006's second half); any gVisor
+      container (`runsc` is not registered here, T007's default); a real Claude in a container
+      (T027, and T002 holds Claude back from the Board); a real agent of any kind started by a
+      Board container launch (every launch test's `start` closure stands for the runtime); the
+      SC-001, SC-003 and SC-005 runs through the window; whether a mounted config directory or a
+      variable passed by name signs a Linux agent in; a host Unix socket bind-mounted into
+      OrbStack or Docker Desktop (the assumption that would upgrade FR-004's note); and the Debug
+      Diagnostics docker row, which spec 016 draws and this feature only feeds.
 
 **Choosing a CLI and a model**, researched 2026-09-14 across four fronts and written up in
 `docs/research/choosing-a-cli-and-a-model.md`. The headline refutes a comment in this tree:
@@ -433,7 +510,7 @@ items are at the end of the note.
       only use of that list is `.next()`. done 2026-09-19, `e91103d`. The probe's answer is cached and offered, and a failed refresh clears it rather than going on offering the previous server's catalogue.
 - [x] Stop reporting a requested model as a reported one, on codex and local, so the status
       bar's "the model this session reports using" is true wherever it is drawn. done 2026-09-19, `e91103d`. Codex's `session_metadata` returns `model: None` with the reason written beside it — *"`exec --json` has not reported a model. A launch request is no report."* — and the local adapter reports what the endpoint's own response named, clearing it at the start of every turn because a new turn may be routed differently.
-- [ ] Read `config.model` in the ACP adapter or stop drawing it for ACP profiles; and re-check
+- [x] Read `config.model` in the ACP adapter or stop drawing it for ACP profiles; and re-check
       `docs/AGENTS.md:303` against ACP's session config options, stabilised 2026-06-24. open, and
       **narrowed 2026-09-19 to one element, because the adapter turned out to be honest already**:
       `acp/mod.rs:239` declares `model_selection: Unsupported` with the reason *"The model is
@@ -447,12 +524,19 @@ items are at the end of the note.
       made and will not act on — the same defect the codex and local adapters were just fixed for,
       arriving from the interface's side instead. The fix is one condition: draw the model only
       where the profile's runtime does not declare `model_selection: Unsupported`, and say why at
-      the line. Held back only because another task owns that file this afternoon.
-- [ ] The composer's missing branch: an empty list at `supported` or `partial` draws the
-      runtime's own sentence where the picker would be, never nothing. open.
-- [ ] **A Task launched from the Board cannot choose a reasoning effort at all.** open, found 2026-09-19 while the per-model efforts landed: `grep -rn effort crates/tervin-work/src/` returns nothing, and `LaunchDraft`/`LaunchPreview` carry `model` with no `effort`. The per-model lists already reach that modal in `LaunchProfile.models[].efforts` and are ignored. A fix touches `crates/tervin-work/src/`, `crates/tervin-app/src/work.rs` (IPC surface, so a plan and an adversarial review first), `ui/src/lib/api.ts` and `ui/src/components/LaunchModal.tsx`. `LaunchConfig.effort` already exists, so `agent-runtime` needs nothing.
-- [ ] `Discovery` gains a typed discriminant for "could not establish" and a `checked_at`;
-      not a match on the note's text, which `binaries.rs:99-111` forbids by name. open.
+      the line. Held back only because another task owns that file this afternoon. done
+      2026-11-16, `c7164f4` (spec 007 T013 to T015, with `d94d35e` carrying the declaration on
+      `agents_overview`): the chip leaves the model out where the overview's `model_selection`
+      says `unsupported`, and its title ends with the adapter's reason.
+- [x] The composer's missing branch: an empty list at `supported` or `partial` draws the
+      runtime's own sentence where the picker would be, never nothing. done 2026-11-16,
+      `4c6f185` (the adapters' `models_absent`) and `70c4ad6` (the composer and the modal draw
+      it), spec 007 T016 to T020.
+- [x] **A Task launched from the Board cannot choose a reasoning effort at all.** done 2026-11-16, `d373a9f` (the host, with revalidation at submit) and `e58faf7` (the modal's Effort row, the composed form), spec 007 T008 to T011; `tervin-work` needed nothing, because the effort is checked and sent by `work.rs` and never stored. Found 2026-09-19 while the per-model efforts landed: `grep -rn effort crates/tervin-work/src/` returns nothing, and `LaunchDraft`/`LaunchPreview` carry `model` with no `effort`. The per-model lists already reach that modal in `LaunchProfile.models[].efforts` and are ignored. A fix touches `crates/tervin-work/src/`, `crates/tervin-app/src/work.rs` (IPC surface, so a plan and an adversarial review first), `ui/src/lib/api.ts` and `ui/src/components/LaunchModal.tsx`. `LaunchConfig.effort` already exists, so `agent-runtime` needs nothing.
+- [x] `Discovery` gains a typed discriminant for "could not establish" and a `checked_at`;
+      not a match on the note's text, which `binaries.rs:99-111` forbids by name. done
+      2026-11-16, `a3fd53c` (spec 007 T021 to T025): `Discovery.presence` and
+      `Discovery.checked_at`, drawn in Settings. What follows is the record of how it got there.
       **The type landed on 2026-11-15 and is a field of nothing yet** (spec 007, T005 and
       T006): `agent_runtime::Presence` has the three arms and is built from `Located` and from
       the local adapter's `ProbeOutcome`, held by
@@ -460,7 +544,12 @@ items are at the end of the note.
       `an_endpoint_that_answered_is_observed_a_refusal_is_absent_and_an_undecided_one_says_why`.
       `Discovery` does not carry it and has no `checked_at`: both change what
       `agents_discovery` returns, so they wait for the review in
-      `specs/007-launch-choices/review-gate.md`, which has not run.
+      `specs/007-launch-choices/review-gate.md`, which has not run. (That review returned GO
+      in round 4 on 2026-11-16.)
+- [ ] Not observed by a test: what the installed Codex CLI does with the value after
+      `-c model_reasoning_effort=`. The comment in `codex/runtime.rs` `turn_args` cites the
+      upstream override parser (`codex-rs/utils/cli/src/config_override.rs`), read on
+      2026-11-16 and not executed. open (spec 007, T030).
 
 ## Phase 5: the live picture (spec 6)
 
@@ -536,7 +625,7 @@ this tree is in `docs/TESTING.md`.
 - [x] `docs/DESIGN.md` carries the Glow column, the motion table, the mark. done in phase 2, verified 2026-09-18: all three are present and machine-checked by `design-doc.test.ts` and `motion.test.ts`, which read the scales, the rungs, the motion table and every hex back out of the stylesheets and fail when either side moves.
 - [x] `CLAUDE.md` surface count, consent exceptions, status. done, 2026-09-18. The surface count moved with each surface as it was built, because `docs.claudemd.test.ts` reads it back. **The consent exceptions are unchanged and that is the finding**: phase 3 built a board that launches agents and added no new writer to a pane, because a launch composes a `LaunchConfig` and is not on that path. The status line now says what phase 3 left.
 
-## Spec 039: program status (OSC 7501), built 2026-11-15, not committed
+## Spec 039: program status (OSC 7501), built 2026-11-15 (`c474b93`), run in the window 2026-11-16
 
 Built from revision 0.4 of the Program Status Protocol, read on 2026-11-15 from the
 specification kitty 0.50.0's own page names; the grammar, the URLs and what follows from them
@@ -545,12 +634,36 @@ because discovering it later is the failure:
 
 - [ ] **No program has been observed emitting OSC 7501.** Every sequence in every test was
       printed by the test. "Observed from a real program" is unmade until one is seen. open.
-- [ ] **Not run in the real application** (T046). The host's one `emit` of
-      `pane://program-status` has no test of its own, as `pane://progress` has none: the parser
-      is driven through a real PTY and the interface through the real `App`, and the line
-      between them is unverified. The daemon on PATH has to be rebuilt first, because the
-      protocol number is now 4. Nothing was seen on a screen: the label, the ring, the `[>]`
-      mark, the alternate screen, `ssh`. open.
+- [x] **Run in the real application** (T046). done, 2026-11-16: `tests/e2e/program-status.e2e.ts`
+      drives the e2e build with a real zsh and a real vim, and crosses the host's one `emit` of
+      `pane://program-status`, which still has no unit test of its own; the journey failed
+      with that `emit` removed. Seen: each of the five states, printed with `printf`, drawn as
+      `<state> · reported by the program` on the pane head, the tab and the spoken name;
+      `idle`, `working` and `blocked` gone at the next prompt, `done` and `error` kept through it
+      and gone at `exit`; a `blocked` report made while the keyboard was in the other pane set
+      `data-wants-you`, drew `[>]` and its sentence on the tab, and ⌥⌘U (dispatched in the
+      page, not pressed through macOS) moved the focus line and the keyboard there; the same
+      inside vim's alternate screen, the bytes written by vim's own `echoraw()`.
+- [ ] **The ring does not paint.** Seen 2026-11-16 in the real window: with `data-wants-you`
+      set by a blocked report, a photograph showed no ring. `[data-pane][data-wants-you]` is an
+      inset `outline` (`base.css`), and the pane's `.terminal-surface` is `position: relative`
+      with an opaque background, so WebKit paints it over its parent's outline;
+      `elementsFromPoint` at the pane's edge returns the surface. Made `position: static` in the
+      page (with the outline moved 6px inward), the dashed amber ring appeared. The tab's `[>]`
+      mark paints. `[data-split] [data-pane][data-focused]` is drawn the same way and is likely
+      hidden the same way; not photographed on its own. This is spec 036's drawing, not 039's,
+      and is not fixed here. open.
+- [ ] **The pane head's label is elided at ordinary widths.** In a two-pane tab of a 1440px
+      window with both side panels open, the label showed 49 of its 263 pixels, `[>] b…`, so
+      the provenance words were whole on the tab and in the spoken name and not on the head.
+      The journey's log line says `(elided on screen)` while that holds. open.
+- [ ] **The daemon was not exercised with the new protocol in a window.** There is no `tervin`
+      on this machine's PATH, a login shell's included, so there was no installed daemon to
+      rebuild and `tervin daemon status` from PATH could not be read; the e2e window ran its
+      panes itself. The socket half is held by `every_state_the_protocol_defines_survives_the_socket`
+      in `terminal-core`. open.
+- [ ] **Not run over `ssh`.** Nothing listens on port 22 here (Remote Login is off), so
+      `ssh localhost` was refused before any prompt. open.
 - [ ] **The feature-detection query (`OSC 7501 ; ?`) is not answered.** A program that asks
       first and sends nothing without a reply will send Tervin no reports. An answer is a write
       to a program that may be on another host and needs its own plan and review. open.

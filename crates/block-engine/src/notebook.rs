@@ -49,9 +49,10 @@
 //! Command output routinely carries a token, an internal hostname, an absolute path with
 //! someone's user name in it. `.tervin/` is committed, so embedding output would commit
 //! all of that by default — as a side effect of opening a document, which is the worst
-//! possible way for it to happen. Referenced, the output stays in the `blocks` table
-//! where `history_set_retention` already governs how long it is kept, and putting it in a
-//! file stays an explicit act with a stated consequence, which is what export is for.
+//! possible way for it to happen. Referenced, the output stays in the `blocks` table,
+//! which keeps a Block for as long as the database exists (the retention window prunes
+//! agent transcripts and saved pane output, never a Block), and putting it in a file stays
+//! an explicit act with a stated consequence, which is what export is for.
 //!
 //! The reference carries the command as it was submitted, not only the Block id. A
 //! notebook is a document people edit: the cell above a reference can have been rewritten
@@ -108,7 +109,7 @@ pub const MAX_CELLS: usize = 128;
 /// enough to see the shape of a cell's recent history — it failed, then it passed — and
 /// small enough that re-running a cell each morning does not turn the notebook into a
 /// log. Nothing is lost by the bound: the Blocks themselves stay in the history store,
-/// which has its own retention setting and is where a full history belongs.
+/// which keeps them for as long as the database exists and is where a full history belongs.
 pub const MAX_RUNS_PER_CELL: usize = 8;
 
 /// A notebook, as its file says it.
@@ -178,9 +179,10 @@ pub struct RunRef {
     /// The Block this run produced.
     ///
     /// Not resolvable is not the same as never run, and it is not the same as aged out
-    /// either: the id can be missing because the history store's retention dropped it, or
-    /// because the run happened on a machine that is not this one and arrived here with a
-    /// pull. Tervin cannot tell those apart, so whatever reports this must not pick one.
+    /// either, since retention never prunes a Block: the id can be missing because the run
+    /// happened on a machine that is not this one and arrived here with a pull, because
+    /// this database was replaced, or because the Block's write failed. Tervin cannot tell
+    /// those apart, so whatever reports this must not pick one.
     pub block_id: String,
     /// When the run happened, as the file writes it. Not validated: a timestamp this
     /// build cannot parse is still what the file says, and rewriting it would be Tervin
@@ -1006,8 +1008,7 @@ mod tests {
     #[test]
     fn recording_a_ninth_run_drops_the_oldest_rather_than_growing_the_file() {
         // The bound is about how much one more run may add to a committed document. What
-        // it drops is a reference: the Blocks themselves stay in the history store, which
-        // has its own retention setting.
+        // it drops is a reference: the Blocks themselves stay in the history store.
         let mut cell = Cell::new("make test");
         for i in 0..(MAX_RUNS_PER_CELL + 3) {
             cell.runs.push(RunRef {
@@ -1063,8 +1064,8 @@ mod tests {
     #[test]
     fn a_notebook_holds_no_output_however_it_is_written() {
         // The decision this format is built around, asserted as a property of the file
-        // rather than left in a comment: what a run wrote is in the Blocks store, under
-        // the retention the user set, and a committed file gets an id instead. Output
+        // rather than left in a comment: what a run wrote is in the Blocks store, and a
+        // committed file gets an id instead. Output
         // routinely carries a token, an internal hostname and somebody's home directory.
         let mut notebook = parse(ONBOARDING);
         for cell in notebook.cells_mut() {

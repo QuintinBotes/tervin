@@ -116,7 +116,7 @@ describe("the shell's grid", () => {
             id: "work", name: "Work account", runtime_id: "claude-code", binary: "claude",
             args: [], env: {}, model, permission_mode: null, badge: null, sensitive: false,
           }],
-          profiles_path: "/Users/dev/.tervin/agents.toml", tiers: {},
+          profiles_path: "/Users/dev/.tervin/agents.toml", tiers: {}, model_selection: {},
           default_profile: "work", launch_options: {}, mcp_path: "/Users/dev/.tervin/mcp.json",
         },
         activeProfileId: "work",

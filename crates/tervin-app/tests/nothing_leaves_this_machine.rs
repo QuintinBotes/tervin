@@ -163,7 +163,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Nine rows, seven of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// Ten rows, eight of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -186,6 +186,9 @@ struct Site {
 /// network verbs as a word to *recognise*, and they are rows for the reason the fixture
 /// is: the sweep reads text, and a verb that starts being run in either file is the edit
 /// this list is for.
+///
+/// The tenth is spec 009's provider test: one `GET` to a provider's own list route, sent
+/// only when a person presses the button that names the host and the variable first.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
@@ -201,6 +204,21 @@ const OUTBOUND: &[Site] = &[
                   outside any turn, no body at all — including when the port turns out \
                   to be held by something that is not a model server, which on a stock \
                   Mac `:5000` is.",
+    },
+    Site {
+        path: "crates/agent-runtime/src/models.rs",
+        constructs: &["reqwest"],
+        reaches: "one of three hosts Tervin names in its provider table, `api.anthropic.com`, \
+                  `api.openai.com` and `generativelanguage.googleapis.com`, on the route \
+                  that lists models, and only when a person presses Test on that \
+                  provider's row in Settings, a button that names the host and the \
+                  variable before anything is sent. Nothing at startup, at discovery or \
+                  when the panel opens. The client follows no redirect and uses no proxy, \
+                  so the connection goes to the host the button named.",
+        carries: "one header holding the value of the variable the button named \
+                  (`x-api-key` with `anthropic-version`, a bearer, or `x-goog-api-key`), \
+                  read from Tervin's environment or the login shell for that request \
+                  only, and nothing else: no body, no query, no other header of Tervin's.",
     },
     Site {
         path: "crates/agent-runtime/src/local/identify.rs",
@@ -686,8 +704,8 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 10] = [
-        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    const NUMERAL: [&str; 11] = [
+        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(
