@@ -418,6 +418,24 @@ fills are not refused there, because that would take every picker away from bash
 in the picker rule's terms: the text is typed as if the person typed it, with no Return and no
 control character, and the person's own key bindings apply to it. A person's key bindings are
 their configuration, which Tervin neither reads nor overrides. Round 4 asks D again.
+**Round 4 (2026-11-17), and the coordinating session's decision on it, replacing round 3's.** D
+stayed open (P2): xterm's bracketed-paste mode is the last program's request and can describe one
+that has gone. A nested zsh killed with SIGKILL never sends `CSI ? 2004 l`, so the mode stays on for
+the bash 3.2 that gets its prompt back, and bash 3.2's vi-mode Readline read the frame's ESC as a
+key and a fill of `dd` as deleting the line. A P3 besides: the pickers' unconditional "nothing
+runs" promises, which the typed text already falsified under a person's own `bindkey k
+accept-line`. The decision: **a fill sends only the validated printable text, with no frame, no
+ESC, no Return and no control character, ever.** No terminal-side signal reliably says which
+editor will read the bytes, and any byte Tervin adds beyond the text can act as a key in some
+editor; the text itself is what the person chose to fill. What the person's own line editor does
+with typed text, their key bindings included, is their configuration, exactly as if they had typed
+it, which round 4 accepted as the reading of the person's bindings. The completion menu still never
+erases: no DEL, a suffix only, or nothing. `writeToPane` loses the frame; `paneFramesPaste` stays,
+because `lib/steprunner.ts`'s consented multi-line submit reads it. Every picker footer and comment
+that promised that nothing runs states the limited contract instead: the text is typed at the
+prompt, nothing is sent with a Return, and the shell's key bindings apply. `CLAUDE.md`'s "Enter
+fills the pane and does not run" stays as written, since it is about the bytes Tervin sends. Round
+5 asks D and the P3.
 
 ### 7. file-writes: the fourth save goes through the held directory (FR-002; T034)
 

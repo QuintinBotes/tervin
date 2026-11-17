@@ -33,7 +33,7 @@
 
 mod harness;
 
-use harness::{only_in_output, plain, run, InProcess};
+use harness::{only_in_output, plain, run, InProcess, Pane};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -404,21 +404,21 @@ fn a_completion_suffix_lands_after_the_typed_word_in_a_real_zsh() {
     );
 }
 
-/// `typed`, then `fill` inside the bracketed-paste frame `writeToPane` puts around a fill
-/// while the pane's program has turned the mode on, then Return, written to a real zsh
-/// under `binding`; and whether zsh turned the mode on, which is the frame's precondition.
-fn line_after_a_framed_fill(binding: &str, typed: &str, fill: &str, done: &str) -> (bool, String) {
+/// `typed`, then `fill` exactly as `writeToPane` sends it, the text and nothing else, written
+/// to a real zsh under the person's own `binding`, then `after`; and whether zsh had turned
+/// bracketed paste on, which is what xterm would have been reporting when the fill was sent.
+fn line_after_a_typed_fill(
+    binding: &str,
+    typed: &str,
+    fill: &str,
+    after: &str,
+    done: &str,
+) -> (bool, String) {
     let collected = run(
         &InProcess,
         "zsh",
         &["-f", "-i"],
-        &[
-            "bindkey -e\n",
-            binding,
-            typed,
-            &format!("\x1b[200~{fill}\x1b[201~"),
-            "\r",
-        ],
+        &["bindkey -e\n", binding, typed, fill, after],
         |text| plain(text).contains(done),
     );
     (
@@ -428,60 +428,165 @@ fn line_after_a_framed_fill(binding: &str, typed: &str, fill: &str, done: &str) 
 }
 
 #[test]
-fn a_framed_suffix_is_inserted_whole_under_a_printable_key_bound_to_backward_kill_word_in_a_real_zsh(
+fn a_fill_typed_under_the_persons_own_backward_kill_word_binding_erases_as_that_binding_says_in_a_real_zsh(
 ) {
     if !shell_present("zsh") {
         return;
     }
+    // An observation of the person's configuration, not a claim that Tervin prevents it.
     // Pane-and-file-writes review round 3, finding 1, first input: `echo abc` completed to
-    // `abckkX`, whose suffix `kkX`, typed as keys under the person's own
-    // `bindkey k backward-kill-word`, erased `abc` and then `echo` and left `X`. Inside the
-    // frame zsh reads it as one paste and not as keys. Held in
+    // `abckkX`, whose suffix `kkX` is what the completion menu sends, held in
     // `ui/src/components/pane-oneline.dom.test.tsx` by
-    // `a_completion_suffix_is_framed_as_a_paste_while_the_program_has_bracketed_paste_on`.
-    // No lowercase `k` is typed after the binding but the fill's.
-    let (framed, text) = line_after_a_framed_fill(
+    // `a_completion_suffix_sends_exactly_the_validated_text_and_no_esc_whatever_xterms_paste_mode_reports`.
+    // Typed under the person's own `bindkey k backward-kill-word`, each `k` erases a word, as
+    // it would had they typed it: `abc`, then `ASED`, and `X` lands after `ER''`. No
+    // lowercase `k` is typed after the binding but the fill's. The Return is the test reading
+    // the line, standing in for the person's.
+    let (mode_on, text) = line_after_a_typed_fill(
         "bindkey k backward-kill-word\n",
         "print -r -- ER''ASED abc",
         "kkX",
-        "ERASED abckkX",
+        "\r",
+        "ERX",
     );
-    // zsh's default, `zle_bracketed_paste`, stated rather than assumed: without it there is
-    // no frame and this would be a different claim.
-    assert!(framed, "zsh did not turn bracketed paste on:\n{text}");
-    // The echo reads `ER''ASED abckkX`; only running the line joins the halves.
+    // zsh's default, `zle_bracketed_paste`: xterm was reporting the mode on, and the fill
+    // was still the bare text.
+    assert!(mode_on, "zsh did not turn bracketed paste on:\n{text}");
     assert!(
-        text.contains("ERASED abckkX"),
-        "the framed suffix was not inserted whole after the typed word:\n{text}"
+        text.contains("ERX"),
+        "the typed suffix was not read through the person's binding:\n{text}"
     );
 }
 
 #[test]
-fn a_framed_suffix_does_not_run_the_line_under_a_printable_key_bound_to_accept_line_in_a_real_zsh()
-{
+fn a_fill_typed_under_the_persons_own_accept_line_binding_runs_the_line_as_that_binding_says_in_a_real_zsh(
+) {
     if !shell_present("zsh") {
         return;
     }
-    // The same finding's second input: `echo abc` completed to `abck`, whose suffix `k`,
-    // typed as a key under `bindkey k accept-line`, ran `echo abc` with no Return. Framed,
-    // the `k` is inserted and the line runs once, on the Return written after it, which is
-    // the person's.
-    let (framed, text) = line_after_a_framed_fill(
+    // The same finding's second input, and the same kind of observation: `echo abc`
+    // completed to `abck`, whose suffix `k` is what the menu sends. Under the person's own
+    // `bindkey k accept-line` that `k` runs the line, exactly as their own `k` would; no
+    // Return is written here at all. Tervin sent the text and nothing that submits it; what
+    // the person bound `k` to is theirs.
+    let (mode_on, text) = line_after_a_typed_fill(
         "bindkey k accept-line\n",
         "print -r -- RAN''-abc",
         "k",
-        "RAN-abck",
+        "",
+        "RAN-abc",
     );
-    assert!(framed, "zsh did not turn bracketed paste on:\n{text}");
+    assert!(mode_on, "zsh did not turn bracketed paste on:\n{text}");
     assert!(
-        text.contains("RAN-abck"),
-        "the framed `k` was not inserted into the line:\n{text}"
+        text.contains("RAN-abc") && !text.contains("RAN-abck"),
+        "the typed `k` was not read through the person's binding:\n{text}"
     );
-    // A run at the `k` would print the line without it.
+}
+
+#[test]
+fn a_fill_after_a_killed_nested_zsh_arrives_as_typed_text_in_bash_3_2_vi_mode() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // Pane-and-file-writes review round 4, finding 1, on its own transition. A nested
+    // `zsh -f -i` turns bracketed paste on and is killed with SIGKILL, so nothing turns it
+    // off; bash 3.2 gets its prompt back with no bracketed paste of its own, and xterm still
+    // reads the mode as on. A fill framed on that reading reached vi-mode Readline as
+    // U+001B, which left insert mode, and the `dd` inside the frame deleted the line. What
+    // `writeToPane` sends is the text and nothing else, held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_fill_sends_exactly_the_validated_text_and_no_esc_whatever_xterms_paste_mode_reports`;
+    // here those bytes arrive as `dd` typed in insert mode. No Return is written: running the
+    // line is the person's.
+    let mut pane = Pane::open(&InProcess, "/bin/bash", &["--norc", "--noprofile", "-i"]);
+    pane.send(b"PS1='B32> '; set -o vi; echo V''ER-${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}\n");
     assert!(
-        !text.replace("RAN-abck", "").contains("RAN-abc"),
-        "the line ran before the Return:\n{text}"
+        pane.wait_for_text("VER-"),
+        "bash never answered:\n{}",
+        pane.plain()
     );
+    // The claim is about a bash with no bracketed paste of its own; a later one turns the
+    // mode on at its own prompt and there is no stale reading to test.
+    if !pane.plain().contains("VER-3.2") {
+        eprintln!("/bin/bash is not 3.2 here; the stale-mode transition was not exercised");
+        return;
+    }
+    assert!(
+        !pane.saw_mode(PrivateMode::BracketedPaste, true),
+        "bash 3.2 turned bracketed paste on itself:\n{}",
+        pane.plain()
+    );
+
+    pane.send(b"zsh -f -i\n");
+    assert!(
+        pane.wait_for(|p| p.saw_mode(PrivateMode::BracketedPaste, true)),
+        "the nested zsh did not turn bracketed paste on:\n{}",
+        pane.plain()
+    );
+    // Typed only once ZLE is up, since it flushes input queued before it starts. Running it
+    // turns the mode off and the next prompt turns it on again.
+    pane.send(b"print -r -- Z''PID-$$\n");
+    assert!(
+        pane.wait_for(|p| zsh_pid(&p.plain()).is_some() && bracketed_paste_reading(p) == Some(true)),
+        "the nested zsh did not say its pid and come back to a prompt:\n{}",
+        pane.plain()
+    );
+    let pid = zsh_pid(&pane.plain()).unwrap();
+    // From outside, as from another pane: a command run inside zsh would turn the mode off first.
+    let killed = std::process::Command::new("/bin/kill")
+        .args(["-KILL", &pid])
+        .status()
+        .expect("kill could not be run");
+    assert!(killed.success(), "kill -KILL {pid} failed");
+
+    let before = pane.plain().len();
+    assert!(
+        pane.wait_for(|p| after(p, before).contains("B32> ")),
+        "bash did not come back to its prompt:\n{}",
+        pane.plain()
+    );
+    // The stale reading round 4 found: the last word on the mode is the dead zsh's `h`.
+    assert_eq!(
+        bracketed_paste_reading(&pane),
+        Some(true),
+        "something turned bracketed paste off, so xterm would not be reporting it on:\n{}",
+        pane.plain()
+    );
+
+    let prompt = pane.plain().len();
+    pane.send(b"echo abc");
+    assert!(
+        pane.wait_for(|p| after(p, prompt).contains("echo abc")),
+        "bash did not draw the typed line:\n{}",
+        pane.plain()
+    );
+    pane.send(b"dd");
+    assert!(
+        pane.wait_for(|p| after(p, prompt).contains("echo abcdd")),
+        "the fill did not arrive as `dd` typed at the end of the line:\n{}",
+        pane.plain()
+    );
+}
+
+/// The last word any program in `pane` said on bracketed paste, which is what xterm reports.
+fn bracketed_paste_reading(pane: &Pane) -> Option<bool> {
+    pane.modes
+        .iter()
+        .rev()
+        .find(|(mode, _)| *mode == PrivateMode::BracketedPaste)
+        .map(|&(_, on)| on)
+}
+
+/// What `pane` has drawn since its plain text was `from` bytes long.
+fn after(pane: &Pane, from: usize) -> String {
+    pane.plain().get(from..).unwrap_or_default().to_string()
+}
+
+/// The nested zsh's pid from its `ZPID-` line, read off the output rather than the echo.
+fn zsh_pid(text: &str) -> Option<String> {
+    let rest = &text[text.find("ZPID-")? + "ZPID-".len()..];
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    (!digits.is_empty()).then_some(digits)
 }
 
 #[test]

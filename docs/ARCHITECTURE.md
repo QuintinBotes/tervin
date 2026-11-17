@@ -2881,24 +2881,25 @@ wrong somewhere in a real zsh: UTF-16 units took the space before an emoji and t
 `^A` as two cells for one character, both measured in the same file, and under `bindkey '^?'
 backward-kill-word` the DELs for a word of plain ASCII took the command before it, which the
 pane-writes review's second round measured. A printable character is a key too, read through the
-same bindings: under `bindkey k backward-kill-word` the suffix `kkX` erased the word and the
-command before it, and under `bindkey k accept-line` the suffix `k` ran the line, which the
-review's third round measured in real zsh. So while the pane's program has turned bracketed paste
-on, which is xterm's reading of `CSI ? 2004 h`, `writeToPane` puts every fill inside
-`ESC[200~ … ESC[201~`, and the line editor inserts it as one paste rather than reading it as keys:
-measured for zsh under both bindings in the same file, and what bash 5.1 and later and fish do with
-the same frame by their own documentation, not observed here. The refusal of control characters keeps ESC, and with it the closing marker, out of the
-text, so a fill cannot end its frame early. With the mode off, as in bash 3.2, the macOS default,
-there is no frame to offer, and the fill is typed as if the person typed it, with no Return and no
-control character, and the person's own key bindings apply to it. A person's key bindings are their
-configuration, which Tervin neither reads nor overrides: a picker fills the pane with what could
-have been typed and sends nothing of its own that submits it, and that is the whole of what this
-rule claims. Refusing fills where the mode is off would take every picker away from bash 3.2. The
-completion menu's footer says the same. The two writers
-that may send a carriage return go through `submitToPane`: this one, and a `terminal.sendText`
-binding whose author wrote the carriage return into it. Paste History recalls through the pane's
-own paste rather than `writeToPane`, and holds an entry to the same test of the text first
-(`paneTextRefusal`), because a paste's gate counts line feeds and nothing else.
+same bindings: under `bindkey k backward-kill-word` the suffix `kkX` erases the word and the
+command before it, and under `bindkey k accept-line` the suffix `k` runs the line, as each would
+typed by hand, observed in real zsh in the same file. A bracketed-paste frame around every fill was
+tried for that and withdrawn. xterm's reading of `CSI ? 2004 h` is the last program's request, not
+the current editor's: a nested zsh killed with SIGKILL leaves it on for a bash 3.2 that has no
+bracketed paste, and that bash's vi-mode Readline read the frame's ESC as leaving insert mode and a
+fill of `dd` as deleting the line (the review's fourth round; the transition is driven in the same
+file). No terminal-side signal says which editor will read the bytes, and any byte Tervin added
+beyond the text could act as a key in one of them. So a fill sends the validated printable text and
+nothing else: no frame, no ESC, no Return, no control character. The text is what the person chose
+to fill, and what their line editor then does with typed text, their key bindings included, is
+their configuration, exactly as if they had typed it, which Tervin neither reads nor overrides. That
+is the whole of what this rule claims, and the pickers' footers say it in those terms: the text is
+typed at the prompt, nothing is sent with a Return, and the shell's key bindings apply. The two
+writers that may send a carriage return go through `submitToPane`: this one, and a
+`terminal.sendText` binding whose author wrote the carriage return into it. Paste History recalls
+through the pane's own paste rather than `writeToPane`, framed or not exactly as ⌘V would be, and
+holds an entry to the same test of the text first (`paneTextRefusal`), because a paste's gate
+counts line feeds and nothing else.
 A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
 with the installer; judge a new surface by the argument above rather than by precedent.
 

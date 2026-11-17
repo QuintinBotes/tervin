@@ -568,51 +568,56 @@ async function mountPaneWithOutput() {
 }
 
 /**
- * Pane-and-file-writes review round 3, finding 1: a printable character is a key too.
+ * Pane-and-file-writes review round 4, finding 1: xterm's paste mode can describe a program
+ * that has gone.
  *
- * Under a person's own `bindkey k backward-kill-word` the suffix `kkX` that completes `abc`
- * to `abckkX` erased `abc` and then `echo`, and under `bindkey k accept-line` the suffix `k`
- * ran `echo abc` with no Return. No test of the characters can see a binding, so
- * `writeToPane` frames every fill as a paste while the pane's program has bracketed paste on,
- * and the line editor inserts it without reading it through the key bindings. What zsh does
- * with these bytes under both bindings is
- * `a_framed_suffix_is_inserted_whole_under_a_printable_key_bound_to_backward_kill_word_in_a_real_zsh`
- * and `a_framed_suffix_does_not_run_the_line_under_a_printable_key_bound_to_accept_line_in_a_real_zsh`
- * in `crates/terminal-core/tests/pty_roundtrip.rs`.
+ * A nested `zsh -f -i` turns bracketed paste on and is killed with SIGKILL, so it never turns
+ * it off; bash 3.2 gets its prompt back, has no bracketed paste at all, and xterm still says
+ * the mode is on. A fill of `dd` framed on that reading reached bash's vi-mode Readline as
+ * U+001B, which left insert mode, and the `dd` after it deleted the line. No terminal-side
+ * signal says which editor will read the bytes, so a fill sends the validated text and
+ * nothing else: no frame, no ESC, no Return, whatever the mode reports. What bash does with
+ * those bytes on that transition is
+ * `a_fill_after_a_killed_nested_zsh_arrives_as_typed_text_in_bash_3_2_vi_mode` in
+ * `crates/terminal-core/tests/pty_roundtrip.rs`.
  */
-describe("a fill is framed as a paste while the program asks for one", () => {
-  it("a_completion_suffix_is_framed_as_a_paste_while_the_program_has_bracketed_paste_on", async () => {
+describe("a fill sends exactly the validated text", () => {
+  it("a_fill_sends_exactly_the_validated_text_and_no_esc_whatever_xterms_paste_mode_reports", async () => {
+    const bracketedPaste = await mountPaneWithOutput();
+
+    // Off, as in bash 3.2 from the start.
+    expect(writeToPane(PANE, "dd")).toBe("written");
+    // On, read out of the output exactly as round 4's nested zsh left it, with no `l` after.
+    await bracketedPaste(true);
+    expect(writeToPane(PANE, "dd")).toBe("written");
+    // Off again, as zsh turns it while a command runs.
+    await bracketedPaste(false);
+    expect(writeToPane(PANE, "dd")).toBe("written");
+
+    expect(written()).toEqual(["dd", "dd", "dd"]);
+    expect(written().join("")).not.toContain("\x1b");
+  });
+
+  it("a_completion_suffix_sends_exactly_the_validated_text_and_no_esc_whatever_xterms_paste_mode_reports", async () => {
     const bracketedPaste = await mountPaneWithOutput();
     await bracketedPaste(true);
 
     // Round 3's two inputs: U+0061 U+0062 U+0063 U+006B U+006B U+0058 and U+0061 U+0062
-    // U+0063 U+006B, each completing the U+0061 U+0062 U+0063 of `echo abc`.
+    // U+0063 U+006B, each completing the U+0061 U+0062 U+0063 of `echo abc`. What a person's
+    // own binding of `k` then does with them is their configuration, as if typed:
+    // `a_fill_typed_under_the_persons_own_backward_kill_word_binding_erases_as_that_binding_says_in_a_real_zsh`.
     for (const value of ["abckkX", "abck"]) (await acceptCompletion("echo abc", value)).menu.unmount();
 
-    expect(written()).toEqual(["\x1b[200~kkX\x1b[201~", "\x1b[200~k\x1b[201~"]);
+    expect(written()).toEqual(["kkX", "k"]);
   });
 
-  it("a_fill_is_framed_only_while_the_program_has_bracketed_paste_on", async () => {
-    const bracketedPaste = await mountPaneWithOutput();
-
-    // bash 3.2, the macOS default, never turns the mode on: there the text is typed.
-    expect(writeToPane(PANE, "abck")).toBe("written");
-    await bracketedPaste(true);
-    expect(writeToPane(PANE, "abck")).toBe("written");
-    // zsh turns it off while a command runs, and a fill then is typed again.
-    await bracketedPaste(false);
-    expect(writeToPane(PANE, "abck")).toBe("written");
-
-    expect(written()).toEqual(["abck", "\x1b[200~abck\x1b[201~", "abck"]);
-  });
-
-  it("a_fill_holding_the_end_of_paste_marker_is_refused_before_it_is_framed", async () => {
+  it("a_fill_holding_an_escape_is_refused_whatever_xterms_paste_mode_reports", async () => {
     const bracketedPaste = await mountPaneWithOutput();
     await bracketedPaste(true);
 
-    // `ESC [ 2 0 1 ~` inside the text would close the frame early, and what followed it
-    // would be read as keys again: here, the `k` that runs the line under round 3's binding.
-    // U+009B is the one-character form of `ESC [`.
+    // U+001B is the key round 4's frame turned into: in vi insert mode it leaves insert mode,
+    // and what follows is read as commands. U+009B is the one-character form of `ESC [`.
+    expect(writeToPane(PANE, "abc\x1bdd")).toBe("controlCharacter");
     expect(writeToPane(PANE, "abc\x1b[201~k")).toBe("controlCharacter");
     expect(writeToPane(PANE, "abc\u009b201~k")).toBe("controlCharacter");
 
