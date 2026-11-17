@@ -404,15 +404,17 @@ that can connect to the socket can open the workspace's SQLite file itself.
 control character is refused, not only `\r` and `\n`, with nothing sent and nothing trimmed:
 `0x0F` runs the line at a zsh prompt, observed on a real pty, with `bind -q operate-and-get-next`
 saying the same of bash (`a_control_character_that_would_run_the_line_is_refused_like_a_return`).
-`submit: true` is the one way a command runs from here, classified, gated and audited exactly as a
-trigger's command is, as an external tool rather than as you. A `RequireApproval` verdict is
+A fill sends the text and nothing else; what your line editor then does with typed text, your key
+bindings included, is your configuration, as it would be had you typed it.
+`submit: true` is the one way Tervin sends a Return from here, classified, gated and audited
+exactly as a trigger's command is, as an external tool rather than as you. A `RequireApproval` verdict is
 refused on the spot and said in full, because the caller is a script that will not be there when
 somebody answers a sheet. What reaches the pty for an allowed command is a kill-line byte, then
 the command, then the return Tervin appends after the rules have answered, so what runs is the
 line that was judged (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`).
 
-**Both forms are refused at a pane whose pty has stopped echoing.** A fill is safe because the text
-lands where you can read it, and at a password prompt the bytes are invisible while the process
+**Both forms are refused at a pane whose pty has stopped echoing.** A fill is typed where you can
+read it, and at a password prompt the bytes are invisible while the process
 waiting on them decides with the answer. So the fill is refused there as much as the submit, and
 the submit is refused *before* the rules are consulted, since the trailing return an allowed
 command earns is itself the answer at a `read`.

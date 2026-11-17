@@ -686,7 +686,7 @@ const LONG_ON_PURPOSE: {
     file: "surfaces/settings/agents.tsx",
     label: "External control",
     category: "safety",
-    why: "The longest string in the product, and it is the sentence somebody reads before ticking a box that opens a local socket. Every clause is a bound on what the socket exposes — the verbs, the read-only properties, that text put at a prompt does not run, that a --submit passes Tervin Rules, and that anything running as your user can reach it. A disclosure is not an explanation and a trim cannot take facts out of one.",
+    why: "The longest string in the product, and it is the sentence somebody reads before ticking a box that opens a local socket. Every clause is a bound on what the socket exposes — the verbs, the read-only properties, that text put at a prompt is typed with no Return, that a --submit passes Tervin Rules, and that anything running as your user can reach it. A disclosure is not an explanation and a trim cannot take facts out of one.",
   },
   {
     file: "surfaces/settings/rules.tsx",

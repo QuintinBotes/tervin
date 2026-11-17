@@ -57,8 +57,8 @@
 //!
 //! ## The picker rule, one layer down
 //!
-//! `send-text` fills the prompt and never runs: a payload carrying `\r` or `\n` is
-//! refused whole, never trimmed, because a silently shortened send is the
+//! `send-text` types at the prompt and sends no Return of its own: a payload carrying
+//! `\r` or `\n` is refused whole, never trimmed, because a silently shortened send is the
 //! paste-truncation defect one layer up. That refusal holds for `submit: true` as
 //! well — the gate evaluates one command, so one command is what may be sent, and the
 //! trailing return is appended here after the rules have answered, the way
@@ -881,8 +881,7 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // return is not the only one that runs the line. `0x0F` is the one that made this
     // a defect rather than a tidiness — `bind -q operate-and-get-next` in bash and
     // `bindkey ^O` in zsh both answer it, and a real zsh on a pty was observed running
-    // a filled command on it. That is precisely what "fills the prompt and does not
-    // run" says cannot happen, and the audit row for it read "nothing ran".
+    // a filled command on it, while the audit row for it read "nothing ran".
     //
     // The whole class rather than the byte that is known to execute: a list of named
     // bytes is a list the next keymap falsifies, and nothing legitimate is lost — a
@@ -982,11 +981,13 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     }
 }
 
-/// The fill half of `send-text`: bytes at the prompt, nothing run.
+/// The fill half of `send-text`: the text at the prompt, and no Return.
 ///
-/// Ungated by the rules on purpose — the picker rule is that a fill cannot execute,
-/// and the returns that would falsify that were refused above — but still audited,
-/// because words appearing at a prompt with nobody typing is worth a record. The rule's
+/// Ungated by the rules on purpose — the picker rule is that a fill sends the text
+/// alone, and the returns and other control characters that would add a key to it were
+/// refused above; what the shell's own bindings do with typed text is the person's
+/// configuration — but still audited, because words appearing at a prompt with nobody
+/// typing is worth a record. The rule's
 /// other half is that the words appear somewhere they can be read, which is why the
 /// unechoed prompt is refused above as well and is not a case reaching here.
 fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value {
@@ -997,7 +998,7 @@ fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value
                 &ctx.actor,
                 text,
                 "allowed",
-                "Filled the prompt without submitting; nothing ran.",
+                "Typed at the prompt with no Return.",
             );
             json!({ "ok": true, "submitted": false })
         }
