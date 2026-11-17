@@ -1,0 +1,1056 @@
+{
+ "chromium": "HeadlessChrome/153.0.8010.12",
+ "sources": 2,
+ "dom": {
+  "session": {
+   "rung": "dom",
+   "cards": 10,
+   "unattributed": 0,
+   "swapped": 10,
+   "storedEqualsSnapshot": 8,
+   "releaseMs": {
+    "n": 10,
+    "p50": 0.10000000894069672,
+    "p95": 1,
+    "max": 1
+   },
+   "gridAfter": [
+    "spike spike049-y8yhx_9r",
+    "% exit"
+   ],
+   "commands": [
+    "% seq 45",
+    "% printf 'no newline at end'",
+    "% ls -G",
+    "% printf '\\e[31mred \\e[1;38;5;208morange-bold \\e[38;2;10;200;90mtruecolor\\e[0m \\",
+    "% for i in 1 2 3 4 5; do printf '\\rprogress %d/5' $i; sleep 0.05; done; printf '",
+    "% echo '漢字テスト wide 字'",
+    "% printf 'x%.0s' {1..300}; echo",
+    "% printf 'bad \\xff\\xfe end\\n'",
+    "% printf '\\e[32mgreen start\\nstill green\\e[0m\\n'",
+    "% vim -u NONE -N"
+   ],
+   "differs": [
+    {
+     "command": "% printf '\\e[31mred \\e[1;38;5;208morange-bold \\e[38;2;10;200;90mtruecolor\\e[0m \\",
+     "snapshot": [
+      "e[7minverse\\e[0m\\n'",
+      "red orange-bold truecolor inverse"
+     ],
+     "stored": [
+      "red orange-bold truecolor inverse"
+     ]
+    },
+    {
+     "command": "% for i in 1 2 3 4 5; do printf '\\rprogress %d/5' $i; sleep 0.05; done; printf '",
+     "snapshot": [
+      "\\n'",
+      "progress 5/5"
+     ],
+     "stored": [
+      "progress 5/5"
+     ]
+    }
+   ]
+  },
+  "selectionAcross": "spike spike049-y8yhx_9r\n% seq 45\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40\n41\n42\n43\n44\n45\n% printf 'no newline at end'\nspike spike049-y8yhx_9r\n% printf 'no newline at end'\nno newline at end%                                                              ",
+  "selectionWrapped": "spike spike049-y8yhx_9r\n% printf 'x%.0s' {1..300}; echo\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "afterResize": [
+   "spike spike049-y8yhx_9r",
+   "% exit"
+  ],
+  "replay": {
+   "rung": "dom",
+   "bufferBefore": 10001,
+   "unattributedCards": 1,
+   "replayedInCards": 10000,
+   "blockCards": 0,
+   "gridAfter": [
+    "spike spike049-y8yhx_9r",
+    "% "
+   ],
+   "releaseMs": [
+    510.20000000298023
+   ],
+   "foldedCardMs": 5.4000000059604645
+  },
+  "baseline": {
+   "typing": {
+    "n": 60,
+    "p50": 33.30000001192093,
+    "p95": 35,
+    "max": 35.29999999701977
+   },
+   "jsHeapMB": 8.7,
+   "nodes": 144
+  },
+  "build": [
+   {
+    "n": 50,
+    "folded": true,
+    "cv": false,
+    "build": {
+     "rung": "dom",
+     "parseMs": 240.1000000089407,
+     "domMs": 4.299999997019768,
+     "toPaintMs": 18.799999997019768,
+     "lines": 3000,
+     "elements": 1200,
+     "scrollHeight": 13973
+    },
+    "scroll": {
+     "value": {
+      "frames": 45,
+      "interval": {
+       "n": 45,
+       "p50": 16.699999999999818,
+       "p95": 16.700000000000273,
+       "max": 16.800000000000182
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 4.2,
+      "FunctionCall": 1.6,
+      "PrePaint": 1.5,
+      "Paint": 6.4,
+      "Layerize": 0.7,
+      "Commit": 2.1,
+      "RasterTask": 128
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.29999999701977,
+     "p95": 35.099999994039536,
+     "max": 35.30000001192093
+    },
+    "jsHeapMB": 4.8,
+    "nodes": 1886
+   },
+   {
+    "n": 50,
+    "folded": true,
+    "cv": true,
+    "build": {
+     "rung": "dom",
+     "parseMs": 238.80000001192093,
+     "domMs": 2.5999999940395355,
+     "toPaintMs": 11.5,
+     "lines": 3000,
+     "elements": 1200,
+     "scrollHeight": 12305
+    },
+    "scroll": {
+     "value": {
+      "frames": 45,
+      "interval": {
+       "n": 45,
+       "p50": 16.699999999999818,
+       "p95": 16.700000000000728,
+       "max": 50
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 41.7,
+      "FunctionCall": 0.5,
+      "PrePaint": 7.1,
+      "Paint": 13.2,
+      "Layerize": 3.5,
+      "Commit": 3.7,
+      "RasterTask": 301.9,
+      "UpdateLayoutTree": 4.5,
+      "Layout": 7.7
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.30000001192093,
+     "p95": 35.20000000298023,
+     "max": 35.30000001192093
+    },
+    "jsHeapMB": 4.8,
+    "nodes": 1886
+   },
+   {
+    "n": 500,
+    "folded": true,
+    "cv": false,
+    "build": {
+     "rung": "dom",
+     "parseMs": 2591.7000000029802,
+     "domMs": 32.3999999910593,
+     "toPaintMs": 38.3999999910593,
+     "lines": 30000,
+     "elements": 12000,
+     "scrollHeight": 135951
+    },
+    "scroll": {
+     "value": {
+      "frames": 452,
+      "interval": {
+       "n": 452,
+       "p50": 16.69999999999891,
+       "p95": 16.799999999999272,
+       "max": 83.30000000000109
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 358.6,
+      "FunctionCall": 4.7,
+      "PrePaint": 15.3,
+      "Paint": 191.8,
+      "Layerize": 13.8,
+      "Commit": 20.6,
+      "RasterTask": 2789.3
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.29999999701977,
+     "p95": 35.29999999701977,
+     "max": 35.30000001192093
+    },
+    "jsHeapMB": 5.2,
+    "nodes": 18086
+   },
+   {
+    "n": 500,
+    "folded": true,
+    "cv": true,
+    "build": {
+     "rung": "dom",
+     "parseMs": 2571.2999999970198,
+     "domMs": 12.200000002980232,
+     "toPaintMs": 26.599999994039536,
+     "lines": 30000,
+     "elements": 12000,
+     "scrollHeight": 117605
+    },
+    "scroll": {
+     "value": {
+      "frames": 452,
+      "interval": {
+       "n": 452,
+       "p50": 16.700000000000728,
+       "p95": 16.799999999999272,
+       "max": 66.70000000000073
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 103.9,
+      "FunctionCall": 5,
+      "PrePaint": 215,
+      "Paint": 210.8,
+      "Layerize": 35.7,
+      "Commit": 47.2,
+      "RasterTask": 2187.9,
+      "UpdateLayoutTree": 76,
+      "Layout": 242.5
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.30000001192093,
+     "p95": 35,
+     "max": 35.29999999701977
+    },
+    "jsHeapMB": 5.2,
+    "nodes": 18086
+   },
+   {
+    "n": 2000,
+    "folded": true,
+    "cv": false,
+    "build": {
+     "rung": "dom",
+     "parseMs": 10342.09999999404,
+     "domMs": 125,
+     "toPaintMs": 147.70000000298023,
+     "lines": 120000,
+     "elements": 48000,
+     "scrollHeight": 542545
+    },
+    "scroll": {
+     "value": {
+      "frames": 1807,
+      "interval": {
+       "n": 1807,
+       "p50": 16.69999999999709,
+       "p95": 16.79999999998836,
+       "max": 50
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 145.1,
+      "FunctionCall": 18.7,
+      "PrePaint": 59.9,
+      "Paint": 1372.9,
+      "Layerize": 60.7,
+      "Commit": 96,
+      "RasterTask": 4864.3
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.29999999701977,
+     "p95": 35,
+     "max": 35.400000005960464
+    },
+    "jsHeapMB": 6,
+    "nodes": 72086
+   },
+   {
+    "n": 2000,
+    "folded": true,
+    "cv": true,
+    "build": {
+     "rung": "dom",
+     "parseMs": 10325.29999999702,
+     "domMs": 92,
+     "toPaintMs": 102.29999999701977,
+     "lines": 120000,
+     "elements": 48000,
+     "scrollHeight": 468605
+    },
+    "scroll": {
+     "value": {
+      "frames": 1807,
+      "interval": {
+       "n": 1807,
+       "p50": 16.69999999999709,
+       "p95": 16.80000000000291,
+       "max": 966.7000000000116
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 2932.2,
+      "FunctionCall": 18.7,
+      "PrePaint": 2891.1,
+      "Paint": 1914.3,
+      "Layerize": 159.4,
+      "Commit": 313.9,
+      "RasterTask": 14905.6,
+      "UpdateLayoutTree": 690.8,
+      "Layout": 3359.6
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.3999999910593,
+     "p95": 35.1000000089407,
+     "max": 35.20000000298023
+    },
+    "jsHeapMB": 6.1,
+    "nodes": 72086
+   },
+   {
+    "n": 50,
+    "folded": false,
+    "cv": false,
+    "build": {
+     "rung": "dom",
+     "parseMs": 236.70000000298023,
+     "domMs": 16.200000002980232,
+     "toPaintMs": 20,
+     "lines": 3000,
+     "elements": 6225,
+     "scrollHeight": 57992
+    },
+    "scroll": {
+     "value": {
+      "frames": 192,
+      "interval": {
+       "n": 192,
+       "p50": 16.69999999999709,
+       "p95": 16.80000000000291,
+       "max": 500
+      }
+     },
+     "traceMs": {
+      "RasterTask": 1271.2,
+      "FireAnimationFrame": 567,
+      "FunctionCall": 1.9,
+      "PrePaint": 6.3,
+      "Paint": 62.7,
+      "Layerize": 4.6,
+      "Commit": 8.4
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.30000001192093,
+     "p95": 35,
+     "max": 35.20000000298023
+    },
+    "jsHeapMB": 5.3,
+    "nodes": 9436
+   },
+   {
+    "n": 50,
+    "folded": false,
+    "cv": true,
+    "build": {
+     "rung": "dom",
+     "parseMs": 234.5,
+     "domMs": 3.5,
+     "toPaintMs": 6.699999988079071,
+     "lines": 3000,
+     "elements": 6225,
+     "scrollHeight": 16707
+    },
+    "scroll": {
+     "value": {
+      "frames": 192,
+      "interval": {
+       "n": 192,
+       "p50": 16.699999999982538,
+       "p95": 16.79999999998836,
+       "max": 100
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 213.7,
+      "FunctionCall": 2,
+      "PrePaint": 15.3,
+      "Paint": 24.8,
+      "Layerize": 5.3,
+      "Commit": 9.7,
+      "RasterTask": 987.9,
+      "UpdateLayoutTree": 7.8,
+      "Layout": 17.4
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.30000001192093,
+     "p95": 35,
+     "max": 35.20000000298023
+    },
+    "jsHeapMB": 5.3,
+    "nodes": 9436
+   },
+   {
+    "n": 500,
+    "folded": false,
+    "cv": false,
+    "build": {
+     "rung": "dom",
+     "parseMs": 2576.2000000029802,
+     "domMs": 178.09999999403954,
+     "toPaintMs": 206.5,
+     "lines": 30000,
+     "elements": 62250,
+     "scrollHeight": 576139
+    },
+    "scroll": {
+     "value": {
+      "frames": 1919,
+      "interval": {
+       "n": 1919,
+       "p50": 16.699999999982538,
+       "p95": 16.79999999998836,
+       "max": 300
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 2476.8,
+      "FunctionCall": 19.8,
+      "PrePaint": 64.8,
+      "Paint": 944.7,
+      "Layerize": 53.5,
+      "Commit": 92.4,
+      "RasterTask": 10950
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.29999999701977,
+     "p95": 35.1000000089407,
+     "max": 35.20000000298023
+    },
+    "jsHeapMB": 6.7,
+    "nodes": 93586
+   },
+   {
+    "n": 500,
+    "folded": false,
+    "cv": true,
+    "build": {
+     "rung": "dom",
+     "parseMs": 2568.4000000059605,
+     "domMs": 32.79999999701977,
+     "toPaintMs": 45.19999998807907,
+     "lines": 30000,
+     "elements": 62250,
+     "scrollHeight": 122007
+    },
+    "scroll": {
+     "value": {
+      "frames": 1919,
+      "interval": {
+       "n": 1919,
+       "p50": 16.699999999982538,
+       "p95": 16.70000000001164,
+       "max": 16.800000000017462
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 127.3,
+      "FunctionCall": 18.8,
+      "PrePaint": 304.1,
+      "Paint": 328.1,
+      "Layerize": 50.1,
+      "Commit": 129,
+      "RasterTask": 2946.6,
+      "UpdateLayoutTree": 128.2,
+      "Layout": 424.4
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.29999999701977,
+     "p95": 35.099999994039536,
+     "max": 35.29999999701977
+    },
+    "jsHeapMB": 6.7,
+    "nodes": 93586
+   }
+  ],
+  "pageErrors": [],
+  "parseCost": {
+   "n": 500,
+   "perBlockMs": 5.128399999976158,
+   "oneWriteMs": 36.79999999701977,
+   "bytes": 1394250
+  },
+  "replayReleaseMsSecondRun": [
+   446
+  ]
+ },
+ "webgl": {
+  "session": {
+   "rung": "webgl",
+   "cards": 10,
+   "unattributed": 0,
+   "swapped": 10,
+   "storedEqualsSnapshot": 8,
+   "releaseMs": {
+    "n": 10,
+    "p50": 0.19999998807907104,
+    "p95": 0.8999999910593033,
+    "max": 0.8999999910593033
+   },
+   "gridAfter": [
+    "spike spike049-y8yhx_9r",
+    "% exit"
+   ],
+   "commands": [
+    "% seq 45",
+    "% printf 'no newline at end'",
+    "% ls -G",
+    "% printf '\\e[31mred \\e[1;38;5;208morange-bold \\e[38;2;10;200;90mtruecolor\\e[0m \\",
+    "% for i in 1 2 3 4 5; do printf '\\rprogress %d/5' $i; sleep 0.05; done; printf '",
+    "% echo '漢字テスト wide 字'",
+    "% printf 'x%.0s' {1..300}; echo",
+    "% printf 'bad \\xff\\xfe end\\n'",
+    "% printf '\\e[32mgreen start\\nstill green\\e[0m\\n'",
+    "% vim -u NONE -N"
+   ],
+   "differs": [
+    {
+     "command": "% printf '\\e[31mred \\e[1;38;5;208morange-bold \\e[38;2;10;200;90mtruecolor\\e[0m \\",
+     "snapshot": [
+      "e[7minverse\\e[0m\\n'",
+      "red orange-bold truecolor inverse"
+     ],
+     "stored": [
+      "red orange-bold truecolor inverse"
+     ]
+    },
+    {
+     "command": "% for i in 1 2 3 4 5; do printf '\\rprogress %d/5' $i; sleep 0.05; done; printf '",
+     "snapshot": [
+      "\\n'",
+      "progress 5/5"
+     ],
+     "stored": [
+      "progress 5/5"
+     ]
+    }
+   ]
+  },
+  "selectionAcross": "spike spike049-y8yhx_9r\n% seq 45\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40\n41\n42\n43\n44\n45\n% printf 'no newline at end'\nspike spike049-y8yhx_9r\n% printf 'no newline at end'\nno newline at end%                                                              ",
+  "selectionWrapped": "spike spike049-y8yhx_9r\n% printf 'x%.0s' {1..300}; echo\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "afterResize": [
+   "spike spike049-y8yhx_9r",
+   "% exit"
+  ],
+  "replay": {
+   "rung": "webgl",
+   "bufferBefore": 10001,
+   "unattributedCards": 1,
+   "replayedInCards": 10000,
+   "blockCards": 0,
+   "gridAfter": [
+    "spike spike049-y8yhx_9r",
+    "% "
+   ],
+   "releaseMs": [
+    1024.1000000089407
+   ],
+   "foldedCardMs": 6.4000000059604645
+  },
+  "baseline": {
+   "typing": {
+    "n": 60,
+    "p50": 33.400000005960464,
+    "p95": 34.79999999701977,
+    "max": 35.29999999701977
+   },
+   "jsHeapMB": 9.2,
+   "nodes": 106
+  },
+  "build": [
+   {
+    "n": 50,
+    "folded": true,
+    "cv": false,
+    "build": {
+     "rung": "webgl",
+     "parseMs": 417.3999999910593,
+     "domMs": 3.4000000059604645,
+     "toPaintMs": 11.100000008940697,
+     "lines": 3000,
+     "elements": 1200,
+     "scrollHeight": 13973
+    },
+    "scroll": {
+     "value": {
+      "frames": 45,
+      "interval": {
+       "n": 45,
+       "p50": 16.699999999999818,
+       "p95": 16.800000000000182,
+       "max": 16.800000000000182
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 3.6,
+      "FunctionCall": 1.4,
+      "PrePaint": 1.4,
+      "Paint": 6.2,
+      "Layerize": 0.6,
+      "Commit": 2,
+      "RasterTask": 45.7
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.3999999910593,
+     "p95": 34.69999998807907,
+     "max": 35.20000000298023
+    },
+    "jsHeapMB": 5.2,
+    "nodes": 1850
+   },
+   {
+    "n": 50,
+    "folded": true,
+    "cv": true,
+    "build": {
+     "rung": "webgl",
+     "parseMs": 423,
+     "domMs": 1.2000000029802322,
+     "toPaintMs": 11.5,
+     "lines": 3000,
+     "elements": 1200,
+     "scrollHeight": 12305
+    },
+    "scroll": {
+     "value": {
+      "frames": 45,
+      "interval": {
+       "n": 45,
+       "p50": 16.699999999999818,
+       "p95": 16.799999999999272,
+       "max": 16.800000000000182
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 3.5,
+      "FunctionCall": 0.5,
+      "PrePaint": 6.5,
+      "Paint": 13,
+      "Layerize": 3.4,
+      "Commit": 3.5,
+      "RasterTask": 87.6,
+      "UpdateLayoutTree": 3.8,
+      "Layout": 7.4
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.29999999701977,
+     "p95": 34.79999999701977,
+     "max": 35.20000000298023
+    },
+    "jsHeapMB": 5.3,
+    "nodes": 1850
+   },
+   {
+    "n": 500,
+    "folded": true,
+    "cv": false,
+    "build": {
+     "rung": "webgl",
+     "parseMs": 2749.9000000059605,
+     "domMs": 31.299999997019768,
+     "toPaintMs": 37.3999999910593,
+     "lines": 30000,
+     "elements": 12000,
+     "scrollHeight": 135951
+    },
+    "scroll": {
+     "value": {
+      "frames": 452,
+      "interval": {
+       "n": 452,
+       "p50": 16.69999999999891,
+       "p95": 16.700000000000728,
+       "max": 16.80000000000291
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 31.2,
+      "FunctionCall": 4.3,
+      "PrePaint": 13.5,
+      "Paint": 175.4,
+      "Layerize": 13.3,
+      "Commit": 19.6,
+      "RasterTask": 594.2
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.30000001192093,
+     "p95": 34.900000005960464,
+     "max": 35
+    },
+    "jsHeapMB": 5.7,
+    "nodes": 18050
+   },
+   {
+    "n": 500,
+    "folded": true,
+    "cv": true,
+    "build": {
+     "rung": "webgl",
+     "parseMs": 2730.5999999940395,
+     "domMs": 9.400000005960464,
+     "toPaintMs": 12,
+     "lines": 30000,
+     "elements": 12000,
+     "scrollHeight": 117605
+    },
+    "scroll": {
+     "value": {
+      "frames": 452,
+      "interval": {
+       "n": 452,
+       "p50": 16.700000000000728,
+       "p95": 16.700000000000728,
+       "max": 16.80000000000291
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 31.4,
+      "FunctionCall": 4.4,
+      "PrePaint": 195.4,
+      "Paint": 197,
+      "Layerize": 33.3,
+      "Commit": 45.2,
+      "RasterTask": 649.7,
+      "UpdateLayoutTree": 65.4,
+      "Layout": 217.7
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.3999999910593,
+     "p95": 35,
+     "max": 35.1000000089407
+    },
+    "jsHeapMB": 5.8,
+    "nodes": 18050
+   },
+   {
+    "n": 2000,
+    "folded": true,
+    "cv": false,
+    "build": {
+     "rung": "webgl",
+     "parseMs": 10454.29999999702,
+     "domMs": 153.6000000089407,
+     "toPaintMs": 175.1000000089407,
+     "lines": 120000,
+     "elements": 48000,
+     "scrollHeight": 542545
+    },
+    "scroll": {
+     "value": {
+      "frames": 1807,
+      "interval": {
+       "n": 1807,
+       "p50": 16.69999999999709,
+       "p95": 16.799999999995634,
+       "max": 266.70000000000437
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 1120.2,
+      "FunctionCall": 18.3,
+      "PrePaint": 59.4,
+      "Paint": 1349.8,
+      "Layerize": 59.1,
+      "Commit": 94.2,
+      "RasterTask": 5799.4
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.29999999701977,
+     "p95": 35.20000000298023,
+     "max": 35.29999999701977
+    },
+    "jsHeapMB": 6.5,
+    "nodes": 72050
+   },
+   {
+    "n": 2000,
+    "folded": true,
+    "cv": true,
+    "build": {
+     "rung": "webgl",
+     "parseMs": 10357.60000000894,
+     "domMs": 80.29999999701977,
+     "toPaintMs": 90.5,
+     "lines": 120000,
+     "elements": 48000,
+     "scrollHeight": 468605
+    },
+    "scroll": {
+     "value": {
+      "frames": 1807,
+      "interval": {
+       "n": 1807,
+       "p50": 16.69999999999709,
+       "p95": 16.80000000000291,
+       "max": 1816.6000000000058
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 9857.7,
+      "FunctionCall": 18.2,
+      "PrePaint": 2883.3,
+      "Paint": 1916.9,
+      "Layerize": 159.5,
+      "Commit": 311.5,
+      "RasterTask": 23311,
+      "UpdateLayoutTree": 691.4,
+      "Layout": 3360.4
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.3999999910593,
+     "p95": 35.099999994039536,
+     "max": 43.70000000298023
+    },
+    "jsHeapMB": 6.6,
+    "nodes": 72050
+   },
+   {
+    "n": 50,
+    "folded": false,
+    "cv": false,
+    "build": {
+     "rung": "webgl",
+     "parseMs": 431.29999999701977,
+     "domMs": 16.299999997019768,
+     "toPaintMs": 20.200000002980232,
+     "lines": 3000,
+     "elements": 6225,
+     "scrollHeight": 57992
+    },
+    "scroll": {
+     "value": {
+      "frames": 192,
+      "interval": {
+       "n": 192,
+       "p50": 16.699999999982538,
+       "p95": 16.70000000001164,
+       "max": 100
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 106.6,
+      "FunctionCall": 2,
+      "PrePaint": 6.5,
+      "Paint": 62.5,
+      "Layerize": 4.8,
+      "Commit": 9,
+      "RasterTask": 759.9
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.3999999910593,
+     "p95": 35.20000000298023,
+     "max": 35.30000001192093
+    },
+    "jsHeapMB": 5.9,
+    "nodes": 9400
+   },
+   {
+    "n": 50,
+    "folded": false,
+    "cv": true,
+    "build": {
+     "rung": "webgl",
+     "parseMs": 426.1000000089407,
+     "domMs": 3.5,
+     "toPaintMs": 6.5999999940395355,
+     "lines": 3000,
+     "elements": 6225,
+     "scrollHeight": 16707
+    },
+    "scroll": {
+     "value": {
+      "frames": 192,
+      "interval": {
+       "n": 192,
+       "p50": 16.699999999982538,
+       "p95": 16.79999999998836,
+       "max": 50
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 126.6,
+      "FunctionCall": 2,
+      "PrePaint": 15,
+      "Paint": 24.7,
+      "Layerize": 5.3,
+      "Commit": 9.9,
+      "RasterTask": 958.3,
+      "UpdateLayoutTree": 7.6,
+      "Layout": 17.4
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.29999999701977,
+     "p95": 35.29999999701977,
+     "max": 35.29999999701977
+    },
+    "jsHeapMB": 6,
+    "nodes": 9400
+   },
+   {
+    "n": 500,
+    "folded": false,
+    "cv": false,
+    "build": {
+     "rung": "webgl",
+     "parseMs": 2802.7000000029802,
+     "domMs": 174.70000000298023,
+     "toPaintMs": 201.5,
+     "lines": 30000,
+     "elements": 62250,
+     "scrollHeight": 576139
+    },
+    "scroll": {
+     "value": {
+      "frames": 1919,
+      "interval": {
+       "n": 1919,
+       "p50": 16.699999999982538,
+       "p95": 16.79999999998836,
+       "max": 933.2999999999884
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 4331.8,
+      "FunctionCall": 19.9,
+      "PrePaint": 64.8,
+      "Paint": 940.3,
+      "Layerize": 53.9,
+      "Commit": 93.7,
+      "RasterTask": 13714.3
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.29999999701977,
+     "p95": 35.29999999701977,
+     "max": 49.79999999701977
+    },
+    "jsHeapMB": 7.2,
+    "nodes": 93550
+   },
+   {
+    "n": 500,
+    "folded": false,
+    "cv": true,
+    "build": {
+     "rung": "webgl",
+     "parseMs": 2760.9000000059605,
+     "domMs": 34.20000000298023,
+     "toPaintMs": 42.79999999701977,
+     "lines": 30000,
+     "elements": 62250,
+     "scrollHeight": 122007
+    },
+    "scroll": {
+     "value": {
+      "frames": 1919,
+      "interval": {
+       "n": 1919,
+       "p50": 16.699999999982538,
+       "p95": 16.79999999998836,
+       "max": 683.2999999999884
+      }
+     },
+     "traceMs": {
+      "FireAnimationFrame": 2649.4,
+      "FunctionCall": 19.5,
+      "PrePaint": 303.4,
+      "Paint": 331.6,
+      "Layerize": 51,
+      "Commit": 130.3,
+      "RasterTask": 9086.5,
+      "UpdateLayoutTree": 130.7,
+      "Layout": 428.8
+     }
+    },
+    "typing": {
+     "n": 60,
+     "p50": 33.400000005960464,
+     "p95": 34.69999998807907,
+     "max": 35.1000000089407
+    },
+    "jsHeapMB": 7.2,
+    "nodes": 93550
+   }
+  ],
+  "pageErrors": [],
+  "parseCost": {
+   "n": 500,
+   "perBlockMs": 5.11259999999404,
+   "oneWriteMs": 40.70000000298023,
+   "bytes": 1394250
+  },
+  "replayReleaseMsSecondRun": [
+   969.6000000089407
+  ]
+ }
+}

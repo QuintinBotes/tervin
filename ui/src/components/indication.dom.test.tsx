@@ -239,8 +239,8 @@ describe("what the runtime says about itself", () => {
     );
     // Severity is carried through rather than flattened: an error and a warning about
     // the same session are not the same news.
-    expect(rows[1]!.querySelector(".dot-red")).not.toBeNull();
-    expect(rows[0]!.querySelector(".dot-amber")).not.toBeNull();
+    expect(rows[1]!.querySelector('[role="img"][aria-label="error"]')).not.toBeNull();
+    expect(rows[0]!.querySelector('[role="img"][aria-label="warning"]')).not.toBeNull();
   });
 
   it("ordinary_runtime_chatter_is_counted_rather_than_drawn_as_a_problem", () => {
@@ -414,7 +414,6 @@ describe("Tervin Rules in Settings", () => {
    */
   async function rulesSection() {
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByTestId("settings-nav-policy"));
     await act(async () => {});
     return view;
   }
@@ -519,7 +518,6 @@ describe("controls that cannot act", () => {
     const view = render(<SettingsSurface />);
     // Two presses: the shell-integration hook is none of the design's eight sections, so
     // it is a group under Advanced.
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
 
     const install = view.getByTestId("shell-install-zsh") as HTMLButtonElement;
@@ -606,10 +604,10 @@ describe("what a finished command said about itself", () => {
     // The count, not a word standing in for it: "23 passed, 1 failed", never "Almost
     // there!". Twelve is a different fact from one and the row says which.
     expect(view.getByTestId("block-warnings").textContent).toBe("12 warnings");
-    // Amber and never red. The exit code beside this already says the command
-    // succeeded, and a red chip on a Block that worked is the interface contradicting
-    // the shell.
-    expect(view.getByTestId("block-warnings").className).toContain("tone-amber");
+    // In the foreground ink and never red. The exit code beside this already says the
+    // command succeeded, and a red chip on a Block that worked is the interface
+    // contradicting the shell.
+    expect(view.getByTestId("block-warnings").className).not.toContain("text-destructive");
     expect(view.queryByTestId("block-errors")).toBeNull();
   });
 
@@ -804,15 +802,10 @@ describe("a program that states its own progress", () => {
     // an agent turn, a background task or an updater download would be the same refusal
     // broken, and none of those would touch a Block's row.
     //
-    // **Two files are exempt, each named with what it may write and why.** The exemption is
-    // per pattern rather than per file, so neither of them is licensed to draw the thing
-    // the scan is actually about.
-    //
-    // `Bar` draws acceptance criteria met against acceptance criteria written, and both
-    // halves are things a person typed into a spec, so it is not an estimate, not somebody
-    // else's number in Tervin's voice, and not work in flight. `CLAUDE.md`'s instant reject
-    // has always been worded for this shape, *a progress bar whose denominator is not the
-    // criteria you wrote*, and §8 carries the argument in full.
+    // **One file is exempt, named with what it may write and why.** The exemption is per
+    // pattern rather than per file, so it is not licensed to draw the thing the scan is
+    // actually about. The Glow `Bar`, the acceptance-criteria meter, was the second until
+    // phase 8 deleted the Glow library; nothing draws a criteria meter now.
     //
     // `Timeline` is a **scrub control**, and the attribute it needs is the one a
     // `role="slider"` cannot be without. What §8 refuses is a picture of how far work has
@@ -824,8 +817,7 @@ describe("a program that states its own progress", () => {
     // exempt from the current-value attribute alone; the progressbar role, `<progress>` and
     // `<meter>` would still fail there.
     const EXEMPT: Record<string, RegExp> = {
-      "ui/src/design/glow/Bar.tsx": /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/g,
-      "ui/src/design/glow/Timeline.tsx": /aria-valuenow/g,
+      "ui/src/design/tervin/Timeline.tsx": /aria-valuenow/g,
     };
     const bar = /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/;
 
@@ -867,7 +859,7 @@ describe("a program that states its own progress", () => {
       findings(
         "control.tsx",
         '<div role="progressbar" aria-valuenow={n} />\n<div aria-valuenow={n} />',
-        EXEMPT["ui/src/design/glow/Timeline.tsx"],
+        EXEMPT["ui/src/design/tervin/Timeline.tsx"],
       ),
     ).toEqual(["control.tsx:1"]);
 
@@ -923,11 +915,9 @@ describe("the disabled-control inventory", () => {
    * directory, because `surfaces/` is a folder per surface. A census that has to be widened
    * by hand every time a directory appears is the defect twice.
    *
-   * `design/glow` is deliberately still outside it. A primitive's `disabled` is a prop it
-   * was handed, and the rule this section is about is that a *control on screen* says why
-   * it is dim: `Button` and `Kebab` enforce that with `disabledReason`, which their own
-   * tests hold, and counting the two of them here would be counting the mechanism as
-   * though it were a site.
+   * `design/` is deliberately outside it. A primitive's `disabled` is a prop it was handed,
+   * and the rule this section is about is that a *control on screen* says why it is dim;
+   * counting a primitive here would be counting the mechanism as though it were a site.
    */
   const SCANNED = [
     join(REPO, "ui", "src", "components"),

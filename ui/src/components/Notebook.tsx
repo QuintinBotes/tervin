@@ -49,6 +49,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { save as chooseDestination } from "@tauri-apps/plugin-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { CommandDialog } from "@/components/ui/command";
 import * as api from "../lib/api";
 import { parseMarkdown, type MdTarget } from "../lib/markdown";
 import { describeError, errorCode, useWorkspace } from "../lib/store";
@@ -309,119 +313,104 @@ export function Notebook() {
   );
 
   return (
-    <div
-      className="overlay-scrim"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Notebooks"
-      onClick={close}
-      style={{ display: "grid", placeItems: "start center", paddingTop: "10vh", zIndex: 160 }}
-    >
-      <div
-        className="overlay-surface col"
-        onClick={(e) => e.stopPropagation()}
-        style={{ width: "min(860px, 94vw)", maxHeight: "78vh" }}
-      >
-        <div className="panel-header">
-          <span className="label">Notebooks</span>
-          <span className="meta truncate grow" title={list?.project_root}>
-            {open
-              ? `${open.path}${open.dirty ? " · unsaved" : ""}`
-              : list
-                ? `.tervin/notebooks/ in ${list.project_root}`
-                : "Reading .tervin/…"}
-          </span>
-          {open && (
-            <button
-              className="btn btn-xs btn-ghost"
-              data-testid="notebook-back"
-              onClick={() => {
-                setOpen(null);
-                setEditing(false);
-                setRefusal(null);
-                // Both halves of "this panel is showing a run". `runCell` left behind
-                // would paint the next document's cell of that number as in flight.
-                setRunId(null);
-                setRunCell(null);
-              }}
-            >
-              Notebooks
-            </button>
-          )}
-          <button className="btn btn-xs btn-ghost" data-testid="notebooks-close" onClick={close}>
-            Close
-          </button>
-        </div>
-
-        {refusal && (
-          <div
-            className="meta tone-amber"
-            data-testid="notebook-refusal"
-            style={{ padding: "var(--sp-2) var(--sp-4)", textWrap: "pretty" }}
-          >
-            {refusal}
-          </div>
-        )}
-
-        {exported && (
-          // The path, in full and selectable: it is the whole answer to "where did it
-          // go", and there is no second place to look it up.
-          <div
-            className="meta selectable"
-            data-testid="notebook-export-result"
-            style={{ padding: "var(--sp-2) var(--sp-4)", textWrap: "pretty" }}
-          >
-            {exported}
-          </div>
-        )}
-
-        {open === null ? (
-          <ListView
-            list={list}
-            onOpen={(path) => void show(path)}
-            onCreate={(name) => void create(name)}
-          />
-        ) : editing ? (
-          <EditView
-            open={open}
-            onChange={(segments) => setOpen({ ...open, segments, dirty: true })}
-            onCancel={() => {
-              // Back to the file, which is the only thing that was ever true.
+    <CommandDialog label="Notebooks" onClose={close} className="max-h-[78vh] w-[860px]">
+      <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
+        <span className="text-xs font-medium text-muted-foreground">Notebooks</span>
+        <span className="text-xs text-muted-foreground min-w-0 overflow-hidden text-ellipsis whitespace-nowrap min-h-0 flex-1" title={list?.project_root}>
+          {open
+            ? `${open.path}${open.dirty ? " · unsaved" : ""}`
+            : list
+              ? `.tervin/notebooks/ in ${list.project_root}`
+              : "Reading .tervin/…"}
+        </span>
+        {open && (
+          <Button
+            variant="ghost" size="sm"
+            data-testid="notebook-back"
+            onClick={() => {
+              setOpen(null);
               setEditing(false);
               setRefusal(null);
-              if (open.file) setOpen({ ...open, segments: open.file.segments, dirty: false });
+              // Both halves of "this panel is showing a run". `runCell` left behind
+              // would paint the next document's cell of that number as in flight.
+              setRunId(null);
+              setRunCell(null);
             }}
-            onSave={() => void save(open)}
-          />
-        ) : (
-          <ReadView
-            open={open}
-            run={run}
-            runCell={runCell}
-            inFlight={inFlight}
-            paneId={paneId}
-            onEdit={() => setEditing(true)}
-            onSave={() => void save(open)}
-            onExport={(includeOutput) => void exportToFile(open, includeOutput)}
-            onRun={(index) => void runOne(open, index)}
-            onCancelRun={() => handle.current?.cancel()}
-            onFollow={(target) =>
-              // The document's own path, absolute where the host can be asked about it:
-              // a relative link in a notebook is relative to the notebook, and
-              // `project_root` is the only thing here that says where that is. A
-              // `~/` prefix is the host's to expand, which it already does.
-              void followTarget(target, `${list?.project_root ?? "."}/.tervin/${open.path}`, {
-                notice: (message) => useWorkspace.getState().pushNotice(message),
-                // A link out of a notebook opens the document viewer, which is the one
-                // place a markdown file is read. This panel is about one file.
-                open: (path) => useWorkspace.getState().setMarkdownFile(path),
-                scrollTo: () => {},
-              })
-            }
-          />
+          >
+            Notebooks
+          </Button>
         )}
+        <Button variant="ghost" size="sm" data-testid="notebooks-close" onClick={close}>
+          Close
+        </Button>
       </div>
-    </div>
+
+      {refusal && (
+        <div
+          className="text-xs text-foreground py-1.5 px-2.5 text-pretty"
+          data-testid="notebook-refusal"
+        >
+          {refusal}
+        </div>
+      )}
+
+      {exported && (
+        // The path, in full and selectable: it is the whole answer to "where did it
+        // go", and there is no second place to look it up.
+        <div
+          className="text-xs text-muted-foreground select-text py-1.5 px-2.5 text-pretty"
+          data-testid="notebook-export-result"
+        >
+          {exported}
+        </div>
+      )}
+
+      {open === null ? (
+        <ListView
+          list={list}
+          onOpen={(path) => void show(path)}
+          onCreate={(name) => void create(name)}
+        />
+      ) : editing ? (
+        <EditView
+          open={open}
+          onChange={(segments) => setOpen({ ...open, segments, dirty: true })}
+          onCancel={() => {
+            // Back to the file, which is the only thing that was ever true.
+            setEditing(false);
+            setRefusal(null);
+            if (open.file) setOpen({ ...open, segments: open.file.segments, dirty: false });
+          }}
+          onSave={() => void save(open)}
+        />
+      ) : (
+        <ReadView
+          open={open}
+          run={run}
+          runCell={runCell}
+          inFlight={inFlight}
+          paneId={paneId}
+          onEdit={() => setEditing(true)}
+          onSave={() => void save(open)}
+          onExport={(includeOutput) => void exportToFile(open, includeOutput)}
+          onRun={(index) => void runOne(open, index)}
+          onCancelRun={() => handle.current?.cancel()}
+          onFollow={(target) =>
+            // The document's own path, absolute where the host can be asked about it:
+            // a relative link in a notebook is relative to the notebook, and
+            // `project_root` is the only thing here that says where that is. A
+            // `~/` prefix is the host's to expand, which it already does.
+            void followTarget(target, `${list?.project_root ?? "."}/.tervin/${open.path}`, {
+              notice: (message) => useWorkspace.getState().pushNotice(message),
+              // A link out of a notebook opens the document viewer, which is the one
+              // place a markdown file is read. This panel is about one file.
+              open: (path) => useWorkspace.getState().setMarkdownFile(path),
+              scrollTo: () => {},
+            })
+          }
+        />
+      )}
+    </CommandDialog>
   );
 
   /** Create a notebook, which is writing the file: it is in the listing from then on. */
@@ -488,13 +477,13 @@ function ListView({
   onCreate: (name: string) => void;
 }) {
   const [name, setName] = useState("");
-  if (!list) return <div className="empty">Reading this project's notebooks…</div>;
+  if (!list) return <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]">Reading this project's notebooks…</div>;
 
   return (
     <>
-      <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         {list.notebooks.length === 0 && list.problems.length === 0 && (
-          <div className="empty" data-testid="notebooks-empty">
+          <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]" data-testid="notebooks-empty">
             This project has no notebooks. <strong>New notebook</strong> below writes one:
             a markdown file in <code>.tervin/notebooks/</code>, committed to the
             repository, holding prose and command cells that run one at a time.
@@ -505,7 +494,7 @@ function ListView({
           <div
             key={notebook.path}
             data-testid="notebook-row"
-            className="block-row col"
+            className="flex min-w-0 cursor-pointer flex-col gap-0.5 px-2.5 py-1.5 outline-none hover:bg-accent focus-visible:bg-accent"
             role="button"
             tabIndex={0}
             onClick={() => onOpen(notebook.path)}
@@ -515,24 +504,23 @@ function ListView({
                 onOpen(notebook.path);
               }
             }}
-            style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-4)", cursor: "pointer" }}
           >
-            <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-              <span className="truncate" style={{ minWidth: "12rem" }} title={notebook.name}>
+            <div className="flex min-w-0 gap-1.5 items-baseline">
+              <span className="overflow-hidden text-ellipsis whitespace-nowrap min-w-[12rem]"  title={notebook.name}>
                 {notebook.name}
               </span>
-              <span className="meta truncate grow" style={{ minWidth: 0 }}>
+              <span className="text-xs text-muted-foreground min-w-0 overflow-hidden text-ellipsis whitespace-nowrap min-h-0 flex-1">
                 {notebook.path}
               </span>
               {/* Said as what it is. A cell is a command line, and "3 cells" reads as
                   three commands rather than three paragraphs. */}
-              <span className="chip">
+              <Badge variant="outline">
                 {notebook.cells} command{notebook.cells === 1 ? "" : "s"}
-              </span>
+              </Badge>
               {notebook.runs > 0 && (
-                <span className="chip">
+                <Badge variant="outline">
                   {notebook.runs} run{notebook.runs === 1 ? "" : "s"} recorded
-                </span>
+                </Badge>
               )}
             </div>
           </div>
@@ -542,18 +530,17 @@ function ListView({
           <div
             key={problem.path}
             data-testid="notebook-problem"
-            className="col"
-            style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-4)" }}
+            className="flex min-w-0 flex-col gap-0.5 py-1.5 px-2.5"
           >
-            <span className="truncate">{problem.path}</span>
-            <span className="meta selectable" style={{ textWrap: "pretty" }}>
+            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{problem.path}</span>
+            <span className="text-xs text-muted-foreground select-text text-pretty">
               {problem.sentence}
             </span>
           </div>
         ))}
 
         {list.truncated && (
-          <div className="meta" style={{ padding: "var(--sp-2) var(--sp-4)" }}>
+          <div className="text-xs text-muted-foreground py-1.5 px-2.5">
             Discovery stopped at its cap, so this is part of what is in there rather than
             all of it.
           </div>
@@ -561,8 +548,8 @@ function ListView({
       </div>
 
       <Footer>
-        <input
-          className="grow"
+        <Input
+          className="min-h-0 min-w-0 flex-1"
           data-testid="notebook-new-name"
           placeholder="New notebook name"
           value={name}
@@ -576,8 +563,8 @@ function ListView({
             }
           }}
         />
-        <button
-          className="btn btn-xs"
+        <Button
+          variant="outline" size="sm"
           data-testid="notebook-create"
           disabled={name.trim().length === 0}
           title={name.trim().length === 0 ? "Type a name first." : undefined}
@@ -587,7 +574,7 @@ function ListView({
           }}
         >
           New notebook
-        </button>
+        </Button>
       </Footer>
     </>
   );
@@ -653,12 +640,11 @@ function ReadView({
   return (
     <>
       <div
-        className="col grow selectable"
+        className="flex min-h-0 min-w-0 flex-1 flex-col select-text overflow-auto p-3 gap-3"
         data-testid="notebook-document"
-        style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-5)", gap: "var(--sp-5)" }}
       >
         {open.file?.runs_dropped ? (
-          <div className="meta" data-testid="notebook-runs-dropped">
+          <div className="text-xs text-muted-foreground" data-testid="notebook-runs-dropped">
             {open.file.runs_dropped} older run reference
             {open.file.runs_dropped === 1 ? " was" : "s were"} dropped: a notebook keeps the
             most recent few per cell. The Blocks themselves are still in the history.
@@ -668,22 +654,21 @@ function ReadView({
         {open.file?.problems.map((problem) => (
           <div
             key={`${problem.line}-${problem.detail}`}
-            className="meta tone-amber"
+            className="text-xs text-foreground text-pretty"
             data-testid="notebook-file-problem"
-            style={{ textWrap: "pretty" }}
           >
             Line {problem.line}: {problem.detail}
           </div>
         ))}
 
         {blocked !== null && (
-          <span className="meta tone-amber" data-testid="notebook-blocked" style={{ textWrap: "pretty" }}>
+          <span className="text-xs text-foreground text-pretty" data-testid="notebook-blocked">
             {blocked}
           </span>
         )}
 
         {open.segments.length === 0 && (
-          <div className="empty" data-testid="notebook-empty">
+          <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]" data-testid="notebook-empty">
             This notebook is empty. <strong>Edit</strong> below adds prose and command
             cells; a cell is one command, run one at a time.
           </div>
@@ -710,18 +695,12 @@ function ReadView({
           decides whether command output ends up in a file needs the sentence about what
           output carries next to it, and a footer row has no space for one. */}
       <div
-        className="col"
+        className="flex min-w-0 flex-col flex-none gap-1.5 py-1.5 px-2 border-t"
         data-testid="notebook-export-controls"
-        style={{
-          flex: "none",
-          gap: "var(--sp-2)",
-          padding: "var(--sp-2) var(--sp-3)",
-          borderTop: "1px solid var(--tervin-line)",
-        }}
       >
-        <div className="row" style={{ gap: "var(--sp-3)", alignItems: "center" }}>
-          <button
-            className="btn btn-xs"
+        <div className="flex min-w-0 gap-2 items-center">
+          <Button
+            variant="outline" size="sm"
             data-testid="notebook-export"
             onClick={() => onExport(withOutput)}
             disabled={open.file === null}
@@ -732,18 +711,18 @@ function ReadView({
             }
           >
             Export to a file
-          </button>
-          <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
-            <input
+          </Button>
+          <label className="flex min-w-0 items-center gap-1.5 cursor-pointer">
+            <input className="size-4 flex-none accent-primary"
               type="checkbox"
               data-testid="notebook-export-output"
               checked={withOutput}
               onChange={(e) => setWithOutput(e.target.checked)}
             />
-            <span className="meta">Include what each run printed</span>
+            <span className="text-xs text-muted-foreground">Include what each run printed</span>
           </label>
         </div>
-        <span className="meta" style={{ textWrap: "pretty" }}>
+        <span className="text-xs text-muted-foreground text-pretty">
           Export writes the markdown where you point it on this machine. Nothing is sent
           anywhere.
           {withOutput
@@ -756,23 +735,23 @@ function ReadView({
       </div>
 
       <Footer>
-        <span className="meta grow" style={{ textWrap: "pretty" }}>
+        <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1 text-pretty">
           {open.dirty
             ? "Not written yet. Saving records the prose and a reference to each run: its Block id, exit code and time. Never its output."
             : "A cell is put to Tervin Rules, typed at the focused pane's prompt, and sent. What it prints stays in the Blocks history."}
         </span>
-        <button className="btn btn-xs" data-testid="notebook-edit" onClick={onEdit}>
+        <Button variant="outline" size="sm" data-testid="notebook-edit" onClick={onEdit}>
           Edit
-        </button>
-        <button
-          className="btn btn-xs btn-primary"
+        </Button>
+        <Button
+          variant="default" size="sm"
           data-testid="notebook-save"
           onClick={onSave}
           disabled={!open.dirty}
           title={open.dirty ? undefined : "Nothing here differs from the file."}
         >
           Save
-        </button>
+        </Button>
       </Footer>
     </>
   );
@@ -784,9 +763,8 @@ function Prose({ text, onFollow }: { text: string; onFollow: (target: MdTarget) 
   if (blocks.length === 0) return null;
   return (
     <div
-      className="col"
+      className="flex min-w-0 flex-col gap-2.5 max-w-[74ch]"
       data-testid="notebook-prose"
-      style={{ gap: "var(--sp-4)", maxWidth: "74ch" }}
     >
       <MarkdownBlocks blocks={blocks} onFollow={onFollow} />
     </div>
@@ -813,46 +791,35 @@ function CellView({
   const unsaved = cell.runs.slice(cell.evidence.length);
 
   return (
-    <div className="col" data-testid="notebook-cell" style={{ gap: "var(--sp-2)" }}>
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
+    <div className="flex min-w-0 flex-col gap-1.5" data-testid="notebook-cell">
+      <div className="flex min-w-0 gap-1.5 items-start">
         {/* Its own element and never assembled from parts: this is the string that goes
             to the prompt, and it is what a reader will select and copy. */}
         <pre
-          className="mono selectable grow"
+          className="font-mono select-text min-h-0 min-w-0 flex-1 m-0 p-1.5 whitespace-pre-wrap break-all rounded-md border bg-muted text-xs"
           data-testid="notebook-command"
-          style={{
-            margin: 0,
-            padding: "var(--sp-2)",
-            background: "var(--tervin-bg)",
-            border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-chip)",
-            whiteSpace: "pre-wrap",
-            wordBreak: "break-all",
-            fontSize: "var(--text-meta)",
-            minWidth: 0,
-          }}
         >
           {cell.command}
         </pre>
         {running ? (
-          <button className="btn btn-xs" data-testid="notebook-cancel" onClick={onCancel}>
+          <Button variant="outline" size="sm" data-testid="notebook-cancel" onClick={onCancel}>
             Cancel
-          </button>
+          </Button>
         ) : (
-          <button
-            className="btn btn-xs"
+          <Button
+            variant="outline" size="sm"
             data-testid="notebook-run"
             onClick={onRun}
             disabled={blocked !== null}
             title={blocked ?? undefined}
           >
             Run
-          </button>
+          </Button>
         )}
       </div>
 
       {run && (
-        <span className="meta" data-testid="notebook-run-status" style={{ textWrap: "pretty" }}>
+        <span className="text-xs text-muted-foreground text-pretty" data-testid="notebook-run-status">
           {describeStepRun(run)}
         </span>
       )}
@@ -864,9 +831,8 @@ function CellView({
       {unsaved.map((reference, i) => (
         <div
           key={`u${i}-${reference.block_id}`}
-          className="meta"
+          className="text-xs text-muted-foreground text-pretty"
           data-testid="notebook-unsaved-run"
-          style={{ textWrap: "pretty" }}
         >
           Ran just now: {reference.status}
           {reference.exit_code === null ? "" : ` · exit ${reference.exit_code}`}. Not in
@@ -897,11 +863,10 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
   if (evidence.kind === "unresolved") {
     return (
       <div
-        className="col"
+        className="flex min-w-0 flex-col gap-0.5 text-pretty"
         data-testid="notebook-run-unresolved"
-        style={{ gap: "var(--sp-0)", textWrap: "pretty" }}
       >
-        <span className="meta">
+        <span className="text-xs text-muted-foreground">
           Recorded here: {evidence.status ?? "ran"}
           {evidence.exit_code === null ? "" : ` · exit ${evidence.exit_code}`}
           {evidence.at ? ` · ${stamp(evidence.at)}` : ""}
@@ -910,12 +875,12 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
             first names something that cannot have happened, and the second is false.
             Another machine is offered as an example rather than the diagnosis, since a
             replaced database or a Block write that failed leave the same gap. */}
-        <span className="meta">
+        <span className="text-xs text-muted-foreground">
           Block {evidence.block_id} is not in this machine's history, so what it printed
           cannot be shown. The run may have happened on another machine and arrived here
           with the file.
         </span>
-        <span className="mono meta selectable" style={{ wordBreak: "break-all" }}>
+        <span className="font-mono text-xs text-muted-foreground select-text break-all">
           {evidence.command}
         </span>
       </div>
@@ -923,8 +888,8 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
   }
 
   return (
-    <div className="col" data-testid="notebook-run-block" style={{ gap: "var(--sp-0)" }}>
-      <span className="meta">
+    <div className="flex min-w-0 flex-col gap-0.5" data-testid="notebook-run-block">
+      <span className="text-xs text-muted-foreground">
         {evidence.status}
         {evidence.exit_code === null ? "" : ` · exit ${evidence.exit_code}`} ·{" "}
         {stamp(evidence.started_at)}
@@ -933,34 +898,22 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
       {/* The command the Block ran, which is not the cell's text once either has been
           edited. Shown so the two can be compared rather than assumed equal. */}
       {evidence.command && (
-        <span className="mono meta selectable" style={{ wordBreak: "break-all" }}>
+        <span className="font-mono text-xs text-muted-foreground select-text break-all">
           {evidence.command}
         </span>
       )}
       {(full ?? evidence.preview) && (
         <pre
-          className="mono selectable"
+          className="font-mono select-text m-0 p-1.5 whitespace-pre-wrap break-all max-h-[16rem] overflow-auto rounded-md border bg-muted text-xs"
           data-testid="notebook-run-output"
-          style={{
-            margin: 0,
-            padding: "var(--sp-2)",
-            background: "var(--tervin-bg)",
-            border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-chip)",
-            whiteSpace: "pre-wrap",
-            wordBreak: "break-all",
-            fontSize: "var(--text-meta)",
-            maxHeight: "16rem",
-            overflow: "auto",
-          }}
         >
           {full ?? evidence.preview}
         </pre>
       )}
-      {failed && <span className="meta tone-amber">{failed}</span>}
+      {failed && <span className="text-xs text-foreground">{failed}</span>}
       {full === null && evidence.preview_truncated && (
-        <button
-          className="btn btn-xs btn-ghost"
+        <Button
+          variant="ghost" size="sm"
           data-testid="notebook-show-output"
           onClick={() => {
             setFailed(null);
@@ -971,7 +924,7 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
           }}
         >
           Show all {evidence.output_bytes.toLocaleString()} bytes
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -1008,30 +961,29 @@ function EditView({
   return (
     <>
       <div
-        className="col grow"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto p-2.5 gap-2.5"
         data-testid="notebook-editor"
-        style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-4)", gap: "var(--sp-4)" }}
       >
         {open.segments.map((segment, i) => (
-          <div key={i} className="col" style={{ gap: 4 }}>
-            <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-              <span className="meta grow">
+          <div key={i} className="flex min-w-0 flex-col gap-1">
+            <div className="flex min-w-0 gap-1.5 items-baseline">
+              <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1">
                 {segment.kind === "prose" ? "Prose · markdown" : "Command cell"}
                 {segment.kind === "cell" && segment.runs.length > 0
                   ? ` · ${segment.runs.length} run${segment.runs.length === 1 ? "" : "s"} recorded`
                   : ""}
               </span>
-              <button
-                className="btn btn-xs btn-ghost"
+              <Button
+                variant="ghost" size="sm"
                 data-testid="notebook-remove-segment"
                 onClick={() => remove(i)}
               >
                 Remove
-              </button>
+              </Button>
             </div>
             <textarea
+              className={`w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 resize-y ${segment.kind === "cell" ? "font-mono" : ""}`}
               data-testid={segment.kind === "prose" ? "notebook-prose-input" : "notebook-command-input"}
-              className={segment.kind === "cell" ? "mono" : undefined}
               value={segment.kind === "prose" ? segment.text : segment.command}
               spellCheck={false}
               rows={segment.kind === "prose" ? 4 : 2}
@@ -1043,21 +995,20 @@ function EditView({
                     : { ...segment, command: e.target.value },
                 )
               }
-              style={{ width: "100%", resize: "vertical", fontSize: "var(--text-body)" }}
             />
           </div>
         ))}
 
-        <div className="row" style={{ gap: "var(--sp-2)" }}>
-          <button className="btn btn-xs" data-testid="notebook-add-prose" onClick={() => add("prose")}>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Button variant="outline" size="sm" data-testid="notebook-add-prose" onClick={() => add("prose")}>
             Add prose
-          </button>
-          <button className="btn btn-xs" data-testid="notebook-add-cell" onClick={() => add("cell")}>
+          </Button>
+          <Button variant="outline" size="sm" data-testid="notebook-add-cell" onClick={() => add("cell")}>
             Add command cell
-          </button>
+          </Button>
         </div>
 
-        <span className="meta" style={{ textWrap: "pretty" }}>
+        <span className="text-xs text-muted-foreground text-pretty">
           The file is markdown: prose is written as markdown and each command cell is a
           fenced block Tervin marks as runnable. It stays readable in any editor and in a
           pull request.
@@ -1065,13 +1016,13 @@ function EditView({
       </div>
 
       <Footer>
-        <div className="grow" />
-        <button className="btn btn-xs" data-testid="notebook-cancel-edit" onClick={onCancel}>
+        <div className="min-h-0 min-w-0 flex-1" />
+        <Button variant="outline" size="sm" data-testid="notebook-cancel-edit" onClick={onCancel}>
           Cancel
-        </button>
-        <button className="btn btn-xs btn-primary" data-testid="notebook-save-edit" onClick={onSave}>
+        </Button>
+        <Button variant="default" size="sm" data-testid="notebook-save-edit" onClick={onSave}>
           Save
-        </button>
+        </Button>
       </Footer>
     </>
   );
@@ -1094,14 +1045,7 @@ function renumber(segments: api.NotebookSegment[]): api.NotebookSegment[] {
 function Footer({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className="row"
-      style={{
-        flex: "none",
-        padding: "var(--sp-2) var(--sp-3)",
-        borderTop: "1px solid var(--tervin-line)",
-        gap: "var(--sp-2)",
-        alignItems: "center",
-      }}
+      className="flex min-w-0 flex-none py-1.5 px-2 border-t gap-1.5 items-center"
     >
       {children}
     </div>

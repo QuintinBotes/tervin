@@ -266,6 +266,66 @@ pub fn locate_with(
     }
 }
 
+/// How long [`locate_without_probe`] waits for the login-PATH cache's lock.
+///
+/// The lock is held across a login-shell probe of up to [`LOGIN_PATH_TIMEOUT`], and the
+/// one caller is a person's press (the code map's cargo row), which answers "could not
+/// check" rather than wait ten seconds behind a probe somebody else started. An
+/// uncontended lock is taken in microseconds, so a quarter of a second only ever costs
+/// the case where the answer is not there to read.
+pub const LOOKUP_DEADLINE: Duration = Duration::from_millis(250);
+
+/// How often [`locate_without_probe`] tries the lock within [`LOOKUP_DEADLINE`]: ten tries.
+const LOOKUP_POLL: Duration = Duration::from_millis(25);
+
+/// [`locate`] for a caller that must never start the login shell.
+///
+/// The inherited PATH first, then the login PATH only if the probe has already answered.
+/// It never runs the probe and never waits behind one in flight past [`LOOKUP_DEADLINE`],
+/// because the probe sources the person's rc files, which can reach the network, and the
+/// code map promises to start nothing but cargo. No answer is `Unproven`, never
+/// `NotInstalled`: absence was not checked.
+pub fn locate_without_probe(binary: &str) -> Located {
+    locate_without_probe_over(binary, std::env::var_os("PATH").as_deref(), &LOGIN_PATH)
+}
+
+/// [`locate_without_probe`] over a cache given rather than the process's own, for the reason
+/// [`forget_a_failure`] is split out.
+fn locate_without_probe_over(
+    binary: &str,
+    inherited: Option<&OsStr>,
+    cache: &Mutex<Option<Result<OsString, String>>>,
+) -> Located {
+    if let Some(found) = inherited.and_then(|path| resolve_in(binary, path)) {
+        return Located::OnPath(found);
+    }
+    // What the probe left, or a reason; never a probe of its own.
+    let read = |cached: &Option<Result<OsString, String>>| {
+        cached.clone().unwrap_or_else(|| {
+            Err("your login shell has not been asked yet in this session".to_string())
+        })
+    };
+    let started = std::time::Instant::now();
+    let login = loop {
+        match cache.try_lock() {
+            Ok(cached) => break read(&cached),
+            // The same tolerance `login_search_path` has: a panicked probe left an answer
+            // or nothing, and either is still readable.
+            Err(std::sync::TryLockError::Poisoned(e)) => break read(&e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) if started.elapsed() < LOOKUP_DEADLINE => {
+                std::thread::sleep(LOOKUP_POLL);
+            }
+            Err(std::sync::TryLockError::WouldBlock) => {
+                break Err(format!(
+                    "your login shell was still being asked after {} ms",
+                    LOOKUP_DEADLINE.as_millis()
+                ))
+            }
+        }
+    };
+    locate_with(binary, inherited, login.as_deref().map_err(String::as_str))
+}
+
 /// Resolve a binary to an absolute path, on either PATH Tervin can see.
 ///
 /// The only `which` in this crate. Discovery, profiles and every adapter answer
@@ -641,7 +701,7 @@ pub fn run_briefly(
 /// [`run_briefly`], for a caller that has to know whether the command *succeeded*.
 ///
 /// The two shapes are one implementation because the timeout is the hard part and a
-/// second copy of it is a second place for the pipe-drain deadlock above to come back.
+/// second copy of it is a second place for the pipe-drain deadlock in [`run_bounded`] to come back.
 ///
 /// The distinction exists because [`run_briefly`]'s own callers genuinely do not need
 /// it — a login shell that printed a PATH has answered the question whatever it exited
@@ -655,45 +715,105 @@ pub fn run_briefly_for_status(
     command: &mut std::process::Command,
     limit: std::time::Duration,
 ) -> Option<(std::process::ExitStatus, Vec<u8>)> {
+    run_bounded(command, limit, u64::MAX).ok()
+}
+
+/// Why [`run_bounded`] has no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunFailure {
+    /// The program could not be started, with the system's reason.
+    NotStarted(String),
+    /// It ran past its time and was killed, or its output did not end in time after it
+    /// exited.
+    TimedOut,
+    /// It printed more than `limit` bytes; the read stopped there and it was killed.
+    Overflow { limit: u64 },
+}
+
+/// Run a command with a bound on its time and on the standard output Tervin holds.
+///
+/// The output bound is enforced by the read, not checked after it: the drain reads
+/// through `take(max_bytes + 1)`, and one byte past the bound ends the read, kills the
+/// child and answers `Overflow`. A check after collecting bounds nothing, because the
+/// collecting is the allocation, and a child that never stops printing (`yes`, or a
+/// manifest's `[package.metadata]` repeated by `cargo metadata`) would otherwise be held
+/// whole until the deadline. `u64::MAX` is no bound, which is [`run_briefly_for_status`].
+///
+/// Standard error is discarded; a caller that needs to know whether the command
+/// succeeded reads the status.
+pub fn run_bounded(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+    max_bytes: u64,
+) -> Result<(std::process::ExitStatus, Vec<u8>), RunFailure> {
     let mut child = command
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .ok()?;
+        .map_err(|e| RunFailure::NotStarted(e.to_string()))?;
+    let stop = |child: &mut std::process::Child, failure: RunFailure| {
+        let _ = child.kill();
+        let _ = child.wait();
+        Err(failure)
+    };
 
     // Drain the pipe on another thread. A child that fills the pipe buffer blocks
     // until someone reads it, so waiting for exit without draining would be waiting
     // for a child that is itself waiting for us.
-    let mut pipe = child.stdout.take()?;
+    let Some(pipe) = child.stdout.take() else {
+        return stop(
+            &mut child,
+            RunFailure::NotStarted("no standard output".to_string()),
+        );
+    };
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut buf = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
+        let _ = std::io::Read::read_to_end(
+            &mut std::io::Read::take(pipe, max_bytes.saturating_add(1)),
+            &mut buf,
+        );
         let _ = tx.send(buf);
     });
+    let past = |buf: &Vec<u8>| buf.len() as u64 > max_bytes;
 
     let deadline = std::time::Instant::now() + limit;
+    let mut drained: Option<Vec<u8>> = None;
     let status = loop {
+        // Read while it runs, so a child still printing past the bound is stopped now
+        // rather than at the deadline.
+        if drained.is_none() {
+            if let Ok(buf) = rx.try_recv() {
+                if past(&buf) {
+                    return stop(&mut child, RunFailure::Overflow { limit: max_bytes });
+                }
+                drained = Some(buf);
+            }
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
             // Out of time, or a child that cannot be waited on at all. Kill it either
-            // way: whatever the rc files are still doing, nobody is waiting for it now.
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
+            // way: whatever it is still doing, nobody is waiting for it now.
+            _ => return stop(&mut child, RunFailure::TimedOut),
         }
     };
 
     // A second `limit`, so the worst case here is twice it. The exit is not the end of the
     // output: a grandchild that inherited the pipe holds it open past its parent, which is
     // exactly what a version-manager shim that backgrounds work does, and the reader thread
-    // ends at EOF rather than at the exit.
-    rx.recv_timeout(limit).ok().map(|stdout| (status, stdout))
+    // ends at EOF rather than at the exit. A reader that died without sending is folded in
+    // here too: either way no output arrived to answer with.
+    let stdout = match drained {
+        Some(buf) => buf,
+        None => rx.recv_timeout(limit).map_err(|_| RunFailure::TimedOut)?,
+    };
+    if past(&stdout) {
+        return Err(RunFailure::Overflow { limit: max_bytes });
+    }
+    Ok((status, stdout))
 }
 
 /// How much a login shell asked for one variable may print before Tervin stops reading.
@@ -1408,6 +1528,206 @@ mod tests {
         let mut fresh = None;
         assert!(!forget_a_failure(&mut fresh));
         assert_eq!(fresh, None);
+    }
+
+    #[test]
+    fn a_cached_lookup_finds_a_binary_on_the_inherited_path_without_the_cache() {
+        // The cache's lock is held across the whole call, as a probe in flight holds it:
+        // an answer that arrives at all came from the inherited PATH without waiting.
+        let cache = Mutex::new(None);
+        let _held = cache.lock().expect("lock");
+        let started = std::time::Instant::now();
+        let located = locate_without_probe_over("sh", Some(&bare_path()), &cache);
+        assert!(matches!(located, Located::OnPath(_)), "{located:?}");
+        assert!(
+            started.elapsed() < LOOKUP_DEADLINE,
+            "the inherited PATH answered, so nothing should have waited on the lock"
+        );
+    }
+
+    #[test]
+    fn a_cached_lookup_before_the_probe_is_unproven_and_never_not_installed() {
+        let cold = Mutex::new(None);
+        let located = locate_without_probe_over("tervin-absent-agent", Some(&bare_path()), &cold);
+        assert!(matches!(located, Located::Unproven { .. }), "{located:?}");
+        let note = located.note("tervin-absent-agent").expect("a note");
+        assert!(note.contains(ABSENCE_NOT_ESTABLISHED), "{note}");
+        assert!(
+            !note.contains("not installed"),
+            "a login PATH nobody has read yet is no evidence of absence: {note}"
+        );
+        assert!(
+            cold.lock().expect("lock").is_none(),
+            "a cached lookup stores nothing"
+        );
+
+        // Once the probe has answered, its answer is used, found and absent alike.
+        let install = Install::with("tervin-fake-agent");
+        let warm = Mutex::new(Some(Ok(install.bin().into_os_string())));
+        assert_eq!(
+            locate_without_probe_over("tervin-fake-agent", Some(&bare_path()), &warm),
+            Located::OnLoginPath(install.bin().join("tervin-fake-agent"))
+        );
+        assert_eq!(
+            locate_without_probe_over("tervin-absent-agent", Some(&bare_path()), &warm),
+            Located::NotInstalled
+        );
+        // And a probe that failed is still "could not check", with its own reason.
+        let failed = Mutex::new(Some(Err("`zsh` did not answer within 10s".to_string())));
+        let located = locate_without_probe_over("tervin-absent-agent", Some(&bare_path()), &failed);
+        let note = located.note("tervin-absent-agent").expect("a note");
+        assert!(note.contains("did not answer within 10s"), "{note}");
+        assert!(!note.contains("not installed"), "{note}");
+    }
+
+    /// The child half of [`a_cached_lookup_never_starts_the_login_shell`]: the real
+    /// `locate_without_probe` over the real cache, in a process whose `$SHELL` writes a mark.
+    /// Ignored in an ordinary run, because it proves nothing without that `$SHELL`.
+    #[test]
+    #[ignore = "run in a process of its own by a_cached_lookup_never_starts_the_login_shell"]
+    fn locate_cached_in_a_process_of_its_own() {
+        let located = locate_without_probe("tervin-absent-agent");
+        println!("located={located:?}");
+        println!("resolved={}", login_path_is_resolved());
+    }
+
+    #[test]
+    fn a_cached_lookup_never_starts_the_login_shell() {
+        // A process of its own, because `$SHELL` and the cache are the process's: setting
+        // either here would reach every other test in this binary that resolves a name.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mark = dir.path().join("mark");
+        let shell = dir.path().join("marking-shell");
+        std::fs::write(
+            &shell,
+            format!(
+                "#!/bin/sh\necho ran > '{}'\nprintf '\\n{PATH_MARKER}/usr/bin\\n'\n",
+                mark.display()
+            ),
+        )
+        .expect("write shell");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod");
+        }
+
+        let exe = std::env::current_exe().expect("this test binary");
+        let out = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "binaries::tests::locate_cached_in_a_process_of_its_own",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("SHELL", &shell)
+            .env("PATH", bare_path())
+            .output()
+            .expect("the child should run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{stdout}");
+        // Without this the assertions below pass for a child that ran no test at all.
+        assert!(
+            stdout.contains("located="),
+            "the child ran nothing: {stdout}"
+        );
+
+        assert!(
+            !mark.exists(),
+            "a cached lookup started the login shell: {stdout}"
+        );
+        assert!(
+            stdout.contains("resolved=false"),
+            "a cached lookup filled the cache: {stdout}"
+        );
+        assert!(stdout.contains("Unproven"), "{stdout}");
+    }
+
+    #[test]
+    fn a_cached_lookup_does_not_wait_on_a_probe_in_flight_past_its_deadline() {
+        let cache = std::sync::Arc::new(Mutex::new(None));
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        // A probe in flight, as `login_search_path` holds the lock across one: three
+        // seconds, ten times the deadline, so a lookup that waited for it cannot pass.
+        let holder = std::thread::spawn({
+            let cache = cache.clone();
+            move || {
+                let _guard = cache.lock().expect("lock");
+                held_tx.send(()).expect("send");
+                let _ = release_rx.recv_timeout(Duration::from_secs(3));
+            }
+        });
+        held_rx.recv().expect("the lock is held");
+
+        let started = std::time::Instant::now();
+        let located = locate_without_probe_over("tervin-absent-agent", Some(&bare_path()), &cache);
+        let waited = started.elapsed();
+        let _ = release_tx.send(());
+        holder.join().expect("holder");
+
+        assert!(matches!(located, Located::Unproven { .. }), "{located:?}");
+        // One poll past the deadline is the design; the rest is a loaded machine's
+        // scheduling, which on 2026-09-03 ran at a load average of 70 here.
+        let slack = Duration::from_millis(500);
+        assert!(
+            waited < LOOKUP_DEADLINE + LOOKUP_POLL + slack,
+            "waited {waited:?} behind a probe in flight"
+        );
+    }
+
+    #[test]
+    fn a_child_that_prints_past_the_bound_is_stopped_while_it_is_still_printing() {
+        // `yes` never exits, so the only way to an answer before the deadline is a read
+        // that stopped at the bound: collecting to the end and checking afterwards would
+        // run the whole thirty seconds and come back timed out.
+        let Some(yes) = ["/usr/bin/yes", "/bin/yes"]
+            .into_iter()
+            .find(|p| Path::new(p).exists())
+        else {
+            return;
+        };
+        let limit = Duration::from_secs(30);
+        let started = std::time::Instant::now();
+        let answer = run_bounded(&mut std::process::Command::new(yes), limit, 64 * 1024);
+        assert_eq!(answer, Err(RunFailure::Overflow { limit: 64 * 1024 }));
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "took {:?}: the read did not stop at the bound",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_child_within_the_bound_is_answered_with_its_status_and_output() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "printf 'within'; exit 3"]);
+        let (status, stdout) =
+            run_bounded(&mut command, Duration::from_secs(10), 6).expect("an answer");
+        assert_eq!(status.code(), Some(3));
+        assert_eq!(stdout, b"within", "exactly the bound is within it");
+    }
+
+    #[test]
+    fn a_child_that_outlives_the_deadline_is_killed_and_reported_as_timed_out() {
+        if !Path::new("/bin/sleep").exists() {
+            return;
+        }
+        let mut command = std::process::Command::new("/bin/sleep");
+        command.arg("30");
+        let started = std::time::Instant::now();
+        let answer = run_bounded(&mut command, Duration::from_millis(200), 1024);
+        assert_eq!(answer, Err(RunFailure::TimedOut));
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "took {:?}: the child was waited for rather than killed",
+            started.elapsed()
+        );
     }
 
     /// The budget is the whole difference between finding a user's agents and telling

@@ -54,12 +54,11 @@ const GUTTER = "5ch";
 function fillFor(row: DiffRow, which: "mine" | "theirs"): string | undefined {
   if (row.mine !== null && row.theirs !== null) return undefined;
   // The reader's own line and the disk's line are marked differently, because "which of
-  // these is mine" is the question the whole surface is about. Amber is the state colour
-  // this product already uses for *something is waiting on you*; the muted fill is the
-  // other side of the same row and is deliberately quieter than a second state colour
-  // would be — two competing highlights on one row is a row nobody can read.
-  if (which === "mine") return row.mine !== null ? "var(--tervin-amber-bg)" : undefined;
-  return row.theirs !== null ? "var(--tervin-block-hover)" : undefined;
+  // these is mine" is the question the whole surface is about. The reader's line takes
+  // the accent fill and the disk's line the quieter muted one; neither is a state colour,
+  // and the Half's label above both columns says which is which.
+  if (which === "mine") return row.mine !== null ? "bg-primary/15" : undefined;
+  return row.theirs !== null ? "bg-muted" : undefined;
 }
 
 /** One column of one row: the number, then the line, or nothing at all. */
@@ -67,27 +66,12 @@ function Half({ row, which }: { row: DiffRow; which: "mine" | "theirs" }) {
   const line = row[which];
   const at = which === "mine" ? row.mineAt : row.theirsAt;
   return (
-    <div
-      className="row"
-      style={{
-        gap: 0,
-        alignItems: "baseline",
-        background: fillFor(row, which),
-        minWidth: 0,
-        flex: "1 1 0",
-      }}
-    >
+    <div className={`flex min-w-0 flex-1 items-baseline ${fillFor(row, which) ?? ""}`}>
+      {/* The ruler does not come with the text, for `FileView`'s reason: a copy that
+          interleaved line numbers with the code would have to be cleaned up by hand. */}
       <span
-        className="meta tabular"
-        style={{
-          width: GUTTER,
-          flex: "none",
-          textAlign: "right",
-          paddingRight: "var(--sp-2)",
-          // The ruler does not come with the text, for `FileView`'s reason: a copy that
-          // interleaved line numbers with the code would have to be cleaned up by hand.
-          userSelect: "none",
-        }}
+        className="flex-none pr-2 text-right text-xs text-muted-foreground tabular-nums select-none"
+        style={{ width: GUTTER }}
       >
         {at ?? ""}
       </span>
@@ -128,51 +112,49 @@ export function FileCompare({ mine, theirs }: FileCompareProps) {
   const diff = diffLines(mine, theirs);
 
   return (
-    <div className="col" data-testid="file-compare-view" style={{ gap: "var(--sp-3)", minWidth: 0 }}>
-      <div className="row" style={{ gap: "var(--sp-3)" }}>
-        <span className="label grow" data-testid="file-compare-mine-label">
+    <div className="tv flex min-w-0 flex-col gap-2" data-testid="file-compare-view">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="min-h-0 min-w-0 flex-1 text-xs font-medium text-muted-foreground" data-testid="file-compare-mine-label">
           {t("viewer.compare.mine")}
         </span>
-        <span className="label grow" data-testid="file-compare-theirs-label">
+        <span className="min-h-0 min-w-0 flex-1 text-xs font-medium text-muted-foreground" data-testid="file-compare-theirs-label">
           {t("viewer.compare.theirs")}
         </span>
       </div>
 
       {diff.refused !== null ? (
-        <div className="col" style={{ gap: "var(--sp-3)", minWidth: 0 }}>
+        <div className="flex min-w-0 flex-col gap-2">
           {/* The refusal in its own words, above both versions whole. Not an empty diff,
               which is the one thing this may not degrade into: an empty diff reads as
               "these two are the same", which is the opposite of why it refused. */}
-          <div className="empty" data-testid="file-compare-refusal">
+          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground" data-testid="file-compare-refusal">
             {diff.refused}
           </div>
-          <div className="row" style={{ gap: "var(--sp-3)", alignItems: "flex-start" }}>
-            <div style={{ flex: "1 1 0", minWidth: 0 }}>
+          <div className="flex min-w-0 items-start gap-2">
+            <div className="min-w-0 flex-1">
               <FileView text={mine} />
             </div>
-            <div style={{ flex: "1 1 0", minWidth: 0 }}>
+            <div className="min-w-0 flex-1">
               <FileView text={theirs} />
             </div>
           </div>
         </div>
       ) : (
         <div
-          className="mono selectable"
+          className="min-w-0 font-mono select-text"
           data-testid="file-compare-rows"
           style={{
             fontSize: "var(--font-mono-size)",
             lineHeight: "var(--font-mono-line-height)",
-            minWidth: 0,
           }}
         >
           {diff.rows.map((row, i) => (
             <div
               key={i}
-              className="row"
               // The gap is the seam between the two versions, and it is the only thing
               // separating them: a vertical rule here would be a third line weight on a
               // surface that is already drawing two kinds of fill.
-              style={{ gap: "var(--sp-4)", alignItems: "flex-start" }}
+              className="flex min-w-0 items-start gap-3"
               data-changed={row.mine === null || row.theirs === null ? "true" : undefined}
             >
               <Half row={row} which="mine" />

@@ -31,6 +31,7 @@ import {
   serialisePane,
 } from "./TerminalPane";
 import { disposeAll } from "../terminal/blockcards";
+import { historyCards, holdReleases } from "../terminal/history";
 
 const PANE = "pane_blockcards";
 const BACKEND_PANE = "backend_blockcards";
@@ -111,6 +112,9 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // These claims read finished cards off the grid, where spec 049's release no longer leaves
+  // them; the pairing they hold is what the release binds records by. See `holdReleases`.
+  holdReleases(true);
   feed = null;
   replayed = REPLAYED;
   listeners = new Map();
@@ -168,6 +172,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  holdReleases(false);
   cleanup();
   disposeAll();
   window.localStorage.clear();
@@ -1345,13 +1350,12 @@ describe("a Block becoming a card in a mounted pane", () => {
 
     await waitFor(() => expect(cards()[0]!.status).toBe("failed"));
     expect(cards()[0]!.durationMs).toBe(2_500);
-    // The word, which is the statement. The colour beside it is the dot, and the
-    // stylesheet keys it off `data-status`, which is the attribute asserted here because
-    // jsdom applies no stylesheet.
+    // The glyph and its word are the statement. This pane's call site does not yet hand
+    // the header the exit status, so it reads "Failed" until it does and "exit 1" after.
     await waitFor(() => {
       const header = document.querySelector<HTMLElement>(".block-card-header");
       expect(header?.dataset.status).toBe("failed");
-      expect(header?.textContent).toContain("failed");
+      expect(header?.textContent).toMatch(/failed|exit 1/i);
     });
     // The rows the command produced are inside the card, so its body is the output rather
     // than only the line the prompt was on.
@@ -1506,5 +1510,149 @@ describe("a Block becoming a card in a mounted pane", () => {
     // Nothing, which is what a Block with no rows left honestly gets.
     expect(cards()).toEqual([]);
     expect(document.querySelector(".block-card-header")).toBeNull();
+  });
+});
+
+describe("spec 049: the release in a mounted pane", () => {
+  it("the_alternate_screen_hides_the_column_and_pauses_release", async () => {
+    holdReleases(false);
+    await mounted();
+    output(fastCommand("seq 2", "1\r\n2") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(1));
+    const column = document.querySelector<HTMLElement>('[data-testid="history-column"]')!;
+    await waitFor(() => expect(column.hidden).toBe(false));
+    // vim takes the grid: the column gives up its rows, and a prompt mark drawn on the
+    // program's screen releases nothing.
+    output("vim\r\n" + COMMAND_START + ALT_ON + PROMPT_START + "~");
+    await waitFor(() => expect(column.hidden).toBe(true));
+    expect(historyCards(PANE)).toHaveLength(1);
+    output(ALT_OFF + commandEnd(0) + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(2));
+    await waitFor(() => expect(column.hidden).toBe(false));
+  });
+
+  it("a_reattach_replay_becomes_one_card_before_the_next_clear", async () => {
+    holdReleases(false);
+    act(() => {
+      useWorkspace.setState({
+        panes: { [PANE]: { ...useWorkspace.getState().panes[PANE]!, attachId: "session_from_the_last_window" } },
+      });
+    });
+    render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+    await waitFor(() => expect(document.body.textContent).toContain("reattached"));
+    // The replay's own marks made no card: no event is coming for them.
+    expect(historyCards(PANE)).toEqual([]);
+    output(fastCommand("printf live", "live") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(2));
+    const [replay, live] = historyCards(PANE);
+    const text = (row: { text: string }[]) => row.map((r) => r.text).join("");
+    expect(replay!.source).toBe("replay");
+    expect(replay!.lines.map(text).join("\n")).toContain("from-the-daemon");
+    expect(replay!.lines.map(text).join("\n")).toContain("reattached");
+    expect(live!.lines.map(text)).toEqual(["live"]);
+  });
+
+  it("a_release_never_resizes_the_pty", async () => {
+    holdReleases(false);
+    await mounted();
+    const resize = vi.mocked(api.ptyResize);
+    const before = resize.mock.calls.length;
+    output(fastCommand("seq 3", "1\r\n2\r\n3") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(1));
+    expect(resize.mock.calls.length).toBe(before);
+  });
+
+  it("the_grid_box_is_as_tall_as_its_rows_in_use_and_the_terminal_keeps_its_size", async () => {
+    holdReleases(false);
+    await mounted();
+    output(fastCommand("seq 3", "1\r\n2\r\n3") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(1));
+    const column = document.querySelector<HTMLElement>('[data-testid="history-column"]')!;
+    const screenEl = document.querySelector<HTMLElement>(".xterm-screen")!;
+    // The grid holds one row, the prompt; every row above it is the column's, and the
+    // terminal still has every row it had, which is what the shell was told.
+    const rowsTold = Number(screenEl.closest(".xterm")?.querySelectorAll(".xterm-rows > div").length);
+    await waitFor(() => expect(column.dataset.rows).toBe(String(rowsTold - 1)));
+    expect(column.style.height).toBe(screenEl.style.top || "0px");
+    expect(column.hidden).toBe(false);
+  });
+
+  it("pairs_each_released_card_with_its_own_record_when_a_burst_precedes_the_events", async () => {
+    // The shipped path: no hold. A burst of ten commands lands before a single event, as in
+    // `opens_every_block_on_its_own_prompt_row_when_a_10_command_burst_precedes_the_events`,
+    // and each prompt mark releases the command before it into a card.
+    holdReleases(false);
+    await mounted();
+    const commands = Array.from({ length: 10 }, (_, i) => `printf burst_${i + 1}_done`);
+    output(commands.map((c, i) => fastCommand(c, `out_${i + 1}`)).join("") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(currentLine(PANE)).toBe(""));
+    expect(historyCards(PANE)).toHaveLength(10);
+    // What a relaunch saves holds each command once: from its card, and not again from the
+    // grid, which the release left holding the prompt alone.
+    expect(rows().filter((r) => r.includes("printf"))).toHaveLength(10);
+
+    commands.forEach((command, i) => emit("block://started", summary({ id: `block-${i + 1}`, command })));
+    commands.forEach((command, i) =>
+      emit("block://finished", summary({ id: `block-${i + 1}`, command, status: "succeeded", exit_code: 0, duration_ms: 5 })),
+    );
+    await waitFor(() => expect(historyCards(PANE).every((c) => c.block?.status === "succeeded")).toBe(true));
+    historyCards(PANE).forEach((card, i) => {
+      const text = (row: { text: string }[]) => row.map((r) => r.text).join("");
+      expect({ block: card.block?.id, command: card.block?.command, out: card.lines.map(text) }).toEqual({
+        block: `block-${i + 1}`,
+        command: commands[i],
+        out: [`out_${i + 1}`],
+      });
+    });
+    expect(cards()).toEqual([]);
+  });
+
+  it("command_k_during_a_sliced_release_brings_back_nothing_it_cleared", async () => {
+    holdReleases(false);
+    await mounted();
+    // More rows than one slice reads, ahead of a prompt mark: the mark holds the parser while
+    // they are read a slice a turn, and ⌘K is pressed between two slices.
+    let rowsOut = "";
+    for (let i = 1; i <= 3_000; i++) rowsOut += `cleared row ${i}\r\n`;
+    output(rowsOut + PROMPT_START + PROMPT + PROMPT_END);
+    // The parse reaches the mark in the turn that writes its last row; the read takes the turns after.
+    await act(async () => {
+      for (let turn = 0; turn < 100 && !buffer().includes("cleared row 3000"); turn++) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    });
+    expect(historyCards(PANE)).toEqual([]);
+    act(() => clearPane(PANE));
+    await waitFor(() => expect(currentLine(PANE)).toBe(""));
+    expect(historyCards(PANE)).toEqual([]);
+    expect(buffer()).not.toContain("cleared row");
+    // The pane releases the next command as it would have without the interruption.
+    output(fastCommand("printf after", "after") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(1));
+    expect(historyCards(PANE)[0]!.lines.map((row) => row.map((r) => r.text).join(""))).toEqual(["after"]);
+  });
+
+  it("the_saved_history_holds_its_line_bound_across_cards_and_grid", async () => {
+    holdReleases(false);
+    await mounted();
+    const lines = (n: number, word: string) => Array.from({ length: n }, (_, i) => `${word} ${i + 1}`).join("\r\n");
+    // Sixty finished lines in a card, then a running command's forty rows in the grid.
+    output(
+      fastCommand("seq 60", lines(60, "done")) +
+        PROMPT_START +
+        PROMPT +
+        PROMPT_END +
+        "seq 40\r\n" +
+        COMMAND_START +
+        lines(40, "running") +
+        "\r\n",
+    );
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(1));
+    await waitFor(() => expect(buffer()).toContain("running 40"));
+    const saved = serialisePane(PANE, 50)!;
+    expect(saved.split("\r\n").length).toBeLessThanOrEqual(50);
+    // What the bound keeps is the newest: the grid whole, then the card's last lines.
+    expect(saved).toContain("running 1\r\n");
+    expect(saved).toContain("done 60");
   });
 });

@@ -16,7 +16,7 @@ import {
   DISCLOSURE_READS_TODAY,
 } from "../../lib/disclosure";
 import { t } from "../../lib/strings";
-import { Button } from "../../design/glow/Button";
+import { Badge } from "@/components/ui/badge";
 import {
   AUDIT_ACTOR_COLUMN,
   AUDIT_DECISION_COLUMN,
@@ -25,6 +25,7 @@ import {
   ChoiceRow,
   Group,
   RULE_COLUMN,
+  SettingsButton,
 } from "./controls";
 
 /**
@@ -56,13 +57,12 @@ export function DisclosureField() {
         value={s.disclosure}
         onChange={(level) => s.setDisclosure(level)}
       />
-      <div className="meta" style={{ marginTop: "var(--sp-2)", maxWidth: "68ch", textWrap: "pretty" }}>
+      <div className="max-w-[68ch] text-xs text-pretty text-muted-foreground">
         {DISCLOSURE_NOTES[s.disclosure]}
       </div>
       <div
-        className="meta"
+        className="max-w-[68ch] text-xs text-pretty text-muted-foreground"
         data-testid="disclosure-reads-today"
-        style={{ maxWidth: "68ch", textWrap: "pretty" }}
       >
         {DISCLOSURE_READS_TODAY}
       </div>
@@ -101,7 +101,7 @@ export function RulesSection() {
   }, []);
 
   return (
-    <div className="col" style={{ gap: "var(--sp-5)" }}>
+    <div className="tv flex min-w-0 flex-col">
       <Group
         label={t("settings.label.clipboardWritesFromPrograms")}
         // Three of these four sentences are things a trim must not touch: the refusal,
@@ -123,25 +123,22 @@ export function RulesSection() {
             permanent grant with no way back, which is the dead-end control DESIGN.md
             rejects, so the list is here whether or not it has anything in it, and says
             what it would hold. */}
-        <div className="field-list" style={{ marginTop: "var(--sp-2)" }}>
+        <div className="overflow-hidden rounded-lg border divide-y">
           {s.clipboardAllowedHosts.length === 0 ? (
-            <div className="empty-row" data-testid="clipboard-hosts-empty">
+            <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="clipboard-hosts-empty">
               No host is allowed without asking. Ticking <strong>Always allow</strong> on a
               request adds one here.
             </div>
           ) : (
             s.clipboardAllowedHosts.map((host) => (
-              <div
-                key={host}
-                className="row"
-                style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}
-              >
-                <span className="dot dot-amber" aria-hidden="true" />
-                <code className="mono grow truncate selectable">{describeHost(host)}</code>
-                <span className="meta">writes without asking</span>
-                <Button variant="ghost" size="band" onClick={() => s.forgetClipboardHost(host)}>
+              <div key={host} className="flex min-w-0 items-center gap-2 p-2">
+                <code className="min-h-0 min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap select-text">
+                  {describeHost(host)}
+                </code>
+                <span className="text-xs text-muted-foreground">writes without asking</span>
+                <SettingsButton variant="ghost" size="band" onClick={() => s.forgetClipboardHost(host)}>
                   Forget
-                </Button>
+                </SettingsButton>
               </div>
             ))
           )}
@@ -153,23 +150,32 @@ export function RulesSection() {
         hint={t("settings.policyRules.hint")}
       >
         {unread.rules && (
-          <div className="meta tone-amber" data-testid="rules-unread">
+          <div className="text-xs text-foreground" data-testid="rules-unread">
             Tervin could not read its policy rules, so none are listed. This says nothing
             about which rules are in force: the engine has its own copy.{" "}
             {unread.rules}
           </div>
         )}
         {rules.length > 0 && (
-          <div className="field-list">
+          <div className="overflow-hidden rounded-lg border divide-y">
             {rules.map((r) => (
-              <div key={r.id} className="row" style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}>
-                <span className={`chip tone-${r.effect === "deny" ? "red" : r.effect === "allow" ? "green" : "amber"}`}>
+              <div key={r.id} className="flex min-w-0 items-center gap-2 p-2">
+                <Badge
+                  variant="outline"
+                  className={r.effect === "deny" ? "text-destructive" : r.effect === "allow" ? "text-success" : undefined}
+                >
                   {r.effect.replace(/_/g, " ")}
-                </span>
-                <span className="truncate" title={r.name} style={{ width: RULE_COLUMN, flex: "none" }}>
+                </Badge>
+                <span
+                  className="flex-none overflow-hidden text-ellipsis whitespace-nowrap"
+                  title={r.name}
+                  style={{ width: RULE_COLUMN }}
+                >
                   {r.name}
                 </span>
-                <span className="meta truncate grow">{r.reason}</span>
+                <span className="min-h-0 min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground">
+                  {r.reason}
+                </span>
               </div>
             ))}
           </div>
@@ -177,46 +183,54 @@ export function RulesSection() {
       </Group>
 
       <Group label={t("settings.label.auditLog")} hint={t("settings.auditLog.hint")}>
-        <div className="field-log" style={{ maxHeight: 260 }}>
+        <div className="max-h-[260px] overflow-auto rounded-lg border">
           {unread.audit ? (
             // Deliberately not the empty state. "Nothing recorded yet" is a claim about
             // an append-only log, and a read that failed is no evidence for it.
-            <div className="empty-row tone-amber" data-testid="audit-unread">
+            <div data-slot="empty-row" className="px-4 py-1 text-xs text-foreground" data-testid="audit-unread">
               Tervin could not read the audit log, so this shows none of it. Entries are
               written by the rules engine and are not lost by a failed read. {unread.audit}
             </div>
           ) : audit.length === 0 ? (
-            <div className="empty-row" data-testid="audit-empty">
+            <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="audit-empty">
               Nothing recorded yet. An entry is written when a Thread asks to run
               something and when a rule decides about it.
             </div>
           ) : (
             audit.map((r) => (
-              <div key={r.id} className="row meta" style={{ gap: "var(--sp-2)" }}>
+              <div key={r.id} className="flex min-w-0 items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
                 {/* Truncated with the whole stamp in a `title`. `toLocaleString` is the
                     reader's locale, and no width settles every one of them, so the column
                     is sized for the two forms this repository can measure, 24-hour and
                     12-hour, and the ellipsis answers the rest. */}
                 <span
-                  className="tabular truncate"
+                  className="flex-none overflow-hidden text-ellipsis whitespace-nowrap tabular-nums"
                   title={new Date(r.ts).toLocaleString()}
-                  style={{ width: AUDIT_TIME_COLUMN, flex: "none" }}
+                  style={{ width: AUDIT_TIME_COLUMN }}
                 >
                   {new Date(r.ts).toLocaleString()}
                 </span>
                 {/* The actor is a runtime id, which is `claude-code-acp` for one Tervin
                     ships and whatever a user typed for an agent they registered. */}
-                <span className="truncate" title={r.actor} style={{ width: AUDIT_ACTOR_COLUMN, flex: "none" }}>
+                <span
+                  className="flex-none overflow-hidden text-ellipsis whitespace-nowrap"
+                  title={r.actor}
+                  style={{ width: AUDIT_ACTOR_COLUMN }}
+                >
                   {r.actor}
                 </span>
-                <span style={{ width: AUDIT_PHASE_COLUMN, flex: "none" }}>{r.phase}</span>
+                <span className="flex-none" style={{ width: AUDIT_PHASE_COLUMN }}>
+                  {r.phase}
+                </span>
                 <span
-                  style={{ width: AUDIT_DECISION_COLUMN, flex: "none" }}
-                  className={r.decision === "denied" ? "tone-red" : r.decision === "allowed" ? "tone-green" : ""}
+                  style={{ width: AUDIT_DECISION_COLUMN }}
+                  className={r.decision === "denied" ? "flex-none text-destructive" : r.decision === "allowed" ? "flex-none text-success" : "flex-none"}
                 >
                   {r.decision ?? ""}
                 </span>
-                <code className="mono truncate grow selectable">{r.action}</code>
+                <code className="min-h-0 min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap select-text">
+                  {r.action}
+                </code>
               </div>
             ))
           )}

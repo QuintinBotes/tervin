@@ -1429,6 +1429,8 @@ describe("ConnectionsPanel reachability", () => {
   });
 });
 
+// Both pickers draw on the stock Dialog, which portals out of the render container, so
+// they are read off the document body.
 describe("SavedCommands", () => {
   function view(over: Partial<api.SavedCommandView> = {}): api.SavedCommandView {
     return {
@@ -1447,17 +1449,17 @@ describe("SavedCommands", () => {
 
   it("explains what a saved command is when there are none", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("Nothing saved yet");
-    expect(container.textContent).toContain("{{env:staging}}");
+    expect(document.body.textContent).toContain("Nothing saved yet");
+    expect(document.body.textContent).toContain("{{env:staging}}");
   });
 
   it("says how many parts a command needs filled", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("2 to fill");
+    expect(document.body.textContent).toContain("2 to fill");
   });
 
   it("states that Enter sends no Return and that the shell's key bindings apply", async () => {
@@ -1465,25 +1467,25 @@ describe("SavedCommands", () => {
     // and no more than that: the text is typed as if by hand (pane-and-file-writes review
     // round 4), so a person's own binding of a printable key still acts on it.
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
-    expect(container.textContent).not.toContain("does not run");
+    expect(document.body.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
+    expect(document.body.textContent).not.toContain("does not run");
   });
 
   it("shows the filled-in line and warns about anything left blank", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
 
-    const row = container.querySelector('[role="button"]') as HTMLElement;
+    const row = document.querySelector('[data-testid="saved-commands-result"]') as HTMLElement;
     row.click();
     await new Promise((r) => setTimeout(r, 20));
 
     // The default is prefilled; `service` is not, so its hole stays visible rather than
     // being emptied. An argument silently missing changes what a command does.
-    expect(container.textContent).toContain("deploy staging --service {{service}}");
-    expect(container.textContent).toContain("not filled in");
+    expect(document.body.textContent).toContain("deploy staging --service {{service}}");
+    expect(document.body.textContent).toContain("not filled in");
   });
 });
 
@@ -1504,34 +1506,34 @@ describe("CommandHistory", () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([
       hit({ command: "cargo test", failed_last_time: true }),
     ]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("failed last time");
+    expect(document.body.textContent).toContain("failed last time");
   });
 
   it("says nothing about a command that succeeded", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("cargo test --workspace");
-    expect(container.textContent).not.toContain("failed last time");
+    expect(document.body.textContent).toContain("cargo test --workspace");
+    expect(document.body.textContent).not.toContain("failed last time");
   });
 
   it("states that Enter sends no Return and that the shell's key bindings apply", async () => {
     // Reusing a command from history is exactly when you want to glance at it: it may name
     // a branch that no longer exists.
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
-    expect(container.textContent).not.toContain("does not run");
+    expect(document.body.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
+    expect(document.body.textContent).not.toContain("does not run");
   });
 
   it("explains that history fills up by use rather than showing a blank panel", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("as you run them");
+    expect(document.body.textContent).toContain("as you run them");
   });
 
   it("searches every project by default, since that is the point", async () => {
@@ -1734,7 +1736,7 @@ describe("ConnectionsPanel", () => {
     });
     const { container } = render(<ConnectionsPanel />);
 
-    const chip = container.querySelector(".chip");
+    const chip = container.querySelector('[data-slot="badge"]');
     expect(chip).not.toBeNull();
     // Verbatim, not summarised.
     expect(chip?.getAttribute("title")).toBe(note);
@@ -1766,7 +1768,7 @@ describe("ConnectionsPanel", () => {
     });
     const { container } = render(<ConnectionsPanel />);
     expect(container.textContent).toContain("zsh");
-    expect(container.querySelector(".chip")).toBeNull();
+    expect(container.querySelector('[data-slot="badge"]')).toBeNull();
   });
 });
 
@@ -2000,7 +2002,6 @@ describe("agent profiles in Settings", () => {
     const view = render(<SettingsSurface />);
     // Two presses: the agents' profiles are none of the design's eight sections, so they
     // are a group under Advanced.
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-agents"));
     return view;
   }
@@ -2087,7 +2088,6 @@ describe("clipboard permissions in Settings", () => {
     const view = render(<SettingsSurface />);
     // One press. Tervin Rules is the body of Policy now rather than a row filed under
     // another section: what an agent may run is the question the section is named for.
-    fireEvent.click(view.getByTestId("settings-nav-policy"));
     return view;
   }
 
@@ -2436,13 +2436,13 @@ describe("the project's committed .tervin/ directory", () => {
     }
   });
 
-  it("says of the two members nothing yet uses that being enabled does not adopt them", async () => {
+  it("says that enabling adopts no saved command, and that a layout opens only through its review", async () => {
     // The gap between "enabled" and "usable". Consent covers every line in the directory,
     // so every row gets the green tag — but a committed `commands.toml` does not reach
-    // Saved commands and a committed layout is not offered by Connections, and both
-    // refusals are recorded in a spec document nobody reading this panel is holding.
-    // Without a sentence here, enabling and then not finding the command is the first
-    // time anyone learns it.
+    // Saved commands, and a committed layout is not offered by Connections: since spec 051
+    // (T041) it opens from this panel, through a review, and nowhere else. Without a
+    // sentence here, enabling and then not finding either is the first time anyone learns
+    // where it went.
     vi.spyOn(api, "workspaceDir").mockResolvedValue(
       listing({
         consent: { state: "given", at: "2026-08-12T09:00:00Z" },
@@ -2478,8 +2478,9 @@ describe("the project's committed .tervin/ directory", () => {
     expect(commands).toContain("not adopted");
     expect(commands).toContain("Enabling does not add these to it");
     const layout = notes.find((n) => n?.includes("Launch configurations"));
-    expect(layout).toContain("not adopted");
-    expect(layout).toContain("Enabling does not add this one to it");
+    expect(layout).toContain("Opened from here only, by Review");
+    expect(layout).toContain("nothing opens until you press Open there");
+    expect(layout).toContain("Launch configurations offers only the ones stored on this machine");
   });
 
   it("shows the parser's own message for a file it could not read", async () => {

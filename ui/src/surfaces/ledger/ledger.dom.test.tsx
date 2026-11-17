@@ -79,23 +79,23 @@ async function show(rows: api.SealedRun[]): Promise<HTMLElement> {
 /**
  * The rendered rows and their cells, by class rather than by a test id.
  *
- * Glow's table cells carry their content and tooltips inside real table elements.
+ * The cells carry their content and tooltips inside real table elements.
  * Reading them in order makes the column *order* part of every
  * assertion below. That is the stronger claim: a Stoppable value that appeared under
  * "What happened" would pass a test that found it by name.
  */
 function rows(container: HTMLElement): HTMLElement[] {
-  return [...container.querySelectorAll<HTMLElement>(".glow-row")];
+  return [...container.querySelectorAll<HTMLElement>("tbody tr")];
 }
 
 function cells(row: HTMLElement): HTMLElement[] {
-  return [...row.querySelectorAll<HTMLElement>(".glow-cell")].map((cell, index) => {
+  return [...row.querySelectorAll<HTMLElement>("td")].map((cell, index) => {
     const content = cell.firstElementChild as HTMLElement;
     return index === RAN ? content.firstElementChild as HTMLElement : content;
   });
 }
 
-/** The six columns, in the order the Glow table names them. */
+/** The six columns, in the order the table names them. */
 const WHO = 0;
 const RAN = 1;
 const WHEN = 2;
@@ -104,7 +104,7 @@ const HAPPENED = 4;
 const STOPPABLE = 5;
 
 function chip(container: HTMLElement, label: string): HTMLElement {
-  const found = [...container.querySelectorAll<HTMLElement>(".glow-chip.is-filter")].find(
+  const found = [...container.querySelectorAll<HTMLElement>('[data-slot="filter-chip"]')].find(
     (c) => c.textContent === label,
   );
   if (!found) throw new Error(`no filter chip reads "${label}"`);
@@ -155,11 +155,11 @@ describe("The Ledger surface", () => {
     await waitFor(() => expect(state.textContent).toBe("seal checked"));
     // Green only once something has walked the file, so the tone follows the word rather
     // than arriving with the surface.
-    expect(state.className).toContain("tone-green");
+    expect(state.className).toContain("text-success");
   });
 
   it("separates_what_you_ran_from_what_ran_without_you_by_more_than_the_word", async () => {
-    // `You` in the row's own ink and every other actor a step back in `--ink-2`, so a
+    // `You` in the row's own ink and every other actor a step back in the muted ink, so a
     // column read down splits before any name in it has been read. Reinforcement and
     // never the carrier: the name is still different and the role suffix beside it still
     // says what kind of thing ran the command.
@@ -168,14 +168,14 @@ describe("The Ledger surface", () => {
       row({ id: "theirs", actor: { kind: "agent", runtime_id: "codex" }, seq: 2 }),
     ]);
     const [mine, theirs] = rows(container).map((r) => cells(r)[WHO]!);
-    const name = (cell: HTMLElement) => cell.querySelector(".truncate")!;
-    expect(name(mine!).className).not.toContain("tone-ink2");
-    expect(name(theirs!).className).toContain("tone-ink2");
+    const name = (cell: HTMLElement) => cell.querySelector("[data-who]")!;
+    expect(name(mine!).className).not.toContain("text-muted-foreground");
+    expect(name(theirs!).className).toContain("text-muted-foreground");
     // The words carry it on their own, which is what keeps the half-step of ink from
     // being a state told by colour.
     expect(name(mine!).textContent).toBe("You");
     expect(name(theirs!).textContent).toBe("Codex");
-    expect(theirs!.querySelector(".label")?.textContent).toBe("agent");
+    expect(theirs!.querySelector("[data-who-role]")?.textContent).toBe("agent");
   });
 
   it("lines_up_the_two_columns_a_reader_scans_down_and_quiets_the_clock", async () => {
@@ -192,10 +192,10 @@ describe("The Ledger surface", () => {
       const clock = cells(r)[WHEN]!;
       expect(clock.className).toContain("tabular");
       expect(clock.className).toContain("mono");
-      expect(clock.className).toContain("dim");
-      // Not the row's size: `.meta` is the rung under it, and a clock at the row's own
+      expect(clock.className).toContain("text-muted-foreground");
+      // Not the row's size: 12px is the rung under it, and a clock at the row's own
       // size competes with the command beside it.
-      expect(clock.className).toContain("meta");
+      expect(clock.className).toContain("text-xs");
     }
   });
 
@@ -206,7 +206,7 @@ describe("The Ledger surface", () => {
     const container = await show([row()]);
     const state = container.querySelector('[data-testid="ledger-seal-state"]');
     expect(state?.textContent).toBe("seal not checked");
-    expect(state?.className).not.toMatch(/tone-green/);
+    expect(state?.className).not.toMatch(/text-success/);
     const said = container.textContent ?? "";
     expect(said).not.toMatch(/unbroken/i);
     expect(said).not.toMatch(/\bintact\b/i);
@@ -276,15 +276,16 @@ describe("The Ledger surface", () => {
   it("an_observed_action_is_never_drawn_as_one_a_gate_allowed", async () => {
     // The claim the whole product rests on. `observed` means Tervin watched it go past
     // and could not have prevented it; drawing it like `enforced_allow` tells the user
-    // they have a gate they do not have. The column now answers in one word, so the test
-    // is that the two words differ and that the sentence behind each says which.
+    // they have a gate they do not have. The Gate column answers in one word (spec 048
+    // phase 6 named the gate where the Stoppable column said yes or no), so the test is
+    // that the two words differ and that the sentence behind each says which.
     const container = await show([
       row({ id: "run_a", gate: "enforced_allow", seq: 1 }),
       row({ id: "run_b", gate: "observed", seq: 2 }),
     ]);
     const [allowed, observed] = rows(container).map((r) => cells(r)[STOPPABLE]!);
-    expect(allowed!.textContent).toBe("yes");
-    expect(observed!.textContent).toBe("no");
+    expect(allowed!.textContent).toBe("Allowed");
+    expect(observed!.textContent).toBe("Observed");
     expect(observed!.getAttribute("title")).toContain("could not stop it");
     expect(observed!.getAttribute("title")).toContain("recorded, not approved");
     // And the two are not distinguished by colour alone: the words differ before the
@@ -305,9 +306,9 @@ describe("The Ledger surface", () => {
 
     const container = await show([row({ gate: "ungated" })]);
     const cell = cells(rows(container)[0]!)[STOPPABLE]!;
-    // Neither "yes" nor "no": no rule asked, which is a third answer and not a weaker
-    // version of either.
-    expect(cell.textContent).toBe("not asked");
+    // Neither "Allowed" nor "Observed": no rule asked, which is a third answer and not a
+    // weaker version of either.
+    expect(cell.textContent).toBe("Not asked");
     expect(cell.getAttribute("title")).toMatch(/no rule asked/i);
   });
 
@@ -554,7 +555,7 @@ describe("The Ledger surface", () => {
   it("filters_couldnt_stop_to_what_tervin_watched_rather_than_to_what_it_never_asked_about", async () => {
     // The chip is the filter for runs Tervin could not have prevented. `ungated` is not
     // one of those: nothing asked about it, which is a different fact and the one the
-    // `not asked` in the column already tells.
+    // `Not asked` in the column already tells.
     const container = await show([
       row({ id: "seen", gate: "observed", seq: 1 }),
       row({ id: "unasked", gate: "ungated", seq: 2 }),
@@ -564,9 +565,9 @@ describe("The Ledger surface", () => {
       fireEvent.click(chip(container, "Couldn't stop"));
     });
     expect(rows(container)).toHaveLength(1);
-    expect(cells(rows(container)[0]!)[STOPPABLE]!.textContent).toBe("no");
+    expect(cells(rows(container)[0]!)[STOPPABLE]!.textContent).toBe("Observed");
     // And the chip says in a sentence what its two words cannot.
-    expect(chip(container, "Couldn't stop").parentElement!.getAttribute("title")).toMatch(/could not have prevented/i);
+    expect(chip(container, "Couldn't stop").getAttribute("title")).toMatch(/could not have prevented/i);
   });
 
   it("narrows_by_the_three_fields_a_row_actually_carries", async () => {
@@ -696,11 +697,12 @@ describe("The Ledger surface", () => {
     expect(button.textContent).not.toMatch(/proof/i);
   });
 
-  it("opens_with_the_surfaces_own_name_a_title_and_exactly_one_line_of_explanation", async () => {
+  it("says_what_a_row_is_in_exactly_one_line_beside_the_seal", async () => {
+    // Since spec 048 phase 6 this is History's Decisions view, and History's header names
+    // the surface; the view draws no title of its own, and its one line sits with the seal.
     const container = await show([row()]);
-    expect(container.querySelector(".label")?.textContent).toBe("ledger");
-    expect(container.querySelector(".surface-title")?.textContent).toBe("Everything that ran");
-    const line = container.querySelector(".surface-line")?.textContent ?? "";
+    expect(container.querySelector("h1, h2")).toBeNull();
+    const line = container.querySelector('[data-testid="ledger-line"]')?.textContent ?? "";
     expect(line).toBe("One command or one agent turn, each row sealing the one before it.");
     // One sentence. A second one on a surface header is the rule the redesign states and
     // the shape the old surface had.
@@ -715,7 +717,7 @@ describe("The Ledger surface", () => {
       "When",
       "Duration",
       "What happened",
-      "Stoppable",
+      "Gate",
     ]);
     expect(cells(rows(wide)[0]!)).toHaveLength(6);
     // A row from another day draws a date rather than a bare clock, because `17:38` on a
@@ -867,7 +869,7 @@ describe("The Ledger surface", () => {
     const outcomes: api.SealedRun["outcome"][] = ["ok", "failed", "interrupted", "unobserved", "refused"];
     const container = await show(outcomes.map((outcome) => row({ id: outcome, outcome })));
     for (const run of rows(container)) {
-      const outcome = cells(run)[HAPPENED]!.querySelector(".glow-pill")!;
+      const outcome = cells(run)[HAPPENED]!.querySelector('[data-slot="outcome"]')!;
       expect(outcome.textContent).toBeTruthy();
       expect(outcome.hasAttribute("data-live")).toBe(false);
     }

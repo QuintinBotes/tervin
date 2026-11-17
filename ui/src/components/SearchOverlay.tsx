@@ -13,7 +13,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useWorkspace } from "../lib/store";
-import { clearSearch, searchInPane, type SearchOptions } from "./TerminalPane";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { clearSearch, findInPane, type FindResult, type SearchOptions } from "./TerminalPane";
+
+/** Where the matches are, in words: the finished commands and the grid are separate places. */
+export function findStatus(result: FindResult): string {
+  if (!result.found) return "no match";
+  if (result.commands === 0) return "match";
+  const commands = result.commands === 1 ? "in 1 command" : `in ${result.commands} commands`;
+  return result.onScreen ? `${commands} and on screen` : commands;
+}
 
 export function SearchOverlay({ paneId }: { paneId: string | null }) {
   const s = useWorkspace();
@@ -23,7 +33,7 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
     caseSensitive: false,
     wholeWord: false,
   });
-  const [found, setFound] = useState<boolean | null>(null);
+  const [found, setFound] = useState<FindResult | null>(null);
   const [regexError, setRegexError] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -54,7 +64,7 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
       }
     }
 
-    setFound(searchInPane(paneId, query, true, options));
+    setFound(findInPane(paneId, query, true, options, true));
   }, [paneId, query, options]);
 
   // Leave no highlights behind when the overlay closes.
@@ -66,7 +76,7 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
 
   function step(forward: boolean) {
     if (!paneId || !query) return;
-    setFound(searchInPane(paneId, query, forward, options));
+    setFound(findInPane(paneId, query, forward, options, false));
   }
 
   function close() {
@@ -79,35 +89,27 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
   // letter or digit at all, so a screen reader reads it as the names of two punctuation
   // characters. The title is already the words, so the name is the title.
   const toggle = (key: keyof SearchOptions, label: string, title: string) => (
-    <button
+    <Button
       key={key}
-      className="btn btn-xs"
+      variant="outline"
+      size="xs"
+      className="aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-foreground"
       aria-pressed={options[key] ?? false}
       aria-label={title}
       title={title}
       onClick={() => setOptions((o) => ({ ...o, [key]: !o[key] }))}
-      style={{
-        borderColor: options[key] ? "var(--tervin-accent)" : "var(--tervin-line)",
-        color: options[key] ? "var(--tervin-accent)" : "var(--tervin-muted)",
-      }}
     >
       {label}
-    </button>
+    </Button>
   );
 
   return (
+    // A find bar pinned inside a pane, not a dialog: the terminal under it stays readable
+    // and keeps the keyboard's other half, so it is drawn as a popover and nothing is
+    // made inert.
     <div
       role="search"
-      className="overlay-surface row"
-      style={{
-        position: "absolute",
-        top: "var(--sp-3)",
-        right: "var(--sp-3)",
-        zIndex: 60,
-        padding: "var(--sp-2) var(--sp-3)",
-        gap: "var(--sp-2)",
-        width: "min(520px, calc(100% - 24px))",
-      }}
+      className="tv absolute top-3 right-3 z-[60] flex w-[min(520px,calc(100%-24px))] items-center gap-2 rounded-xl bg-popover px-3 py-2 text-popover-foreground ring-1 ring-foreground/10"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -118,21 +120,19 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
         }
       }}
     >
-      <input
+      <Input
         ref={inputRef}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder={options.regex ? "Regular expression" : "Find in scrollback"}
         aria-label="Find in terminal"
-        className="mono grow"
-        style={{
-          border: "none",
-          background: "transparent",
-          padding: "0 var(--sp-1)",
-          // Red only for a genuine miss, never while a regex is half-typed.
-          color:
-            found === false && !regexError ? "var(--tervin-red)" : "var(--tervin-ink)",
-        }}
+        // Destructive only for a genuine miss, never while a regex is half-typed, and the
+        // status word beside it says the same thing in words.
+        className={
+          found?.found === false && !regexError
+            ? "h-7 min-w-0 flex-1 border-0 bg-transparent px-1 font-mono text-destructive focus-visible:ring-0 dark:bg-transparent"
+            : "h-7 min-w-0 flex-1 border-0 bg-transparent px-1 font-mono text-foreground focus-visible:ring-0 dark:bg-transparent"
+        }
       />
 
       {/* `match` only on a real answer. `found` starts null and the effect above returns
@@ -143,10 +143,9 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
           result of what was just typed is only ever painted: `role="status"` is what
           gets it announced. */}
       <span
-        className="meta tabular"
+        className="min-w-[62px] text-right text-xs text-muted-foreground tabular-nums"
         role="status"
         aria-live="polite"
-        style={{ minWidth: 62, textAlign: "right" }}
       >
         {paneId === null
           ? "no pane"
@@ -156,16 +155,14 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
               ? ""
               : found === null
                 ? ""
-                : found
-                  ? "match"
-                  : "no match"}
+                : findStatus(found)}
       </span>
 
       {toggle("caseSensitive", "Aa", "Match case")}
       {toggle("wholeWord", "ab|", "Whole word")}
       {toggle("regex", ".*", "Regular expression")}
 
-      <span style={{ width: 1, height: 18, background: "var(--tervin-line)" }} />
+      <span aria-hidden className="h-[18px] w-px flex-none bg-border" />
 
       {/* Written out rather than read from the keymap, which is the exception to that
           rule and not an oversight: `search.next` and `search.prev` are bound in the
@@ -177,30 +174,15 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
           these three announced as the arrows' and the cross's own dictionary entries
           and identified nothing. The chord stays in the tooltip and out of the name:
           a name is what a control is called, and ⇧⏎ is how it is reached. */}
-      <button
-        className="btn btn-xs"
-        onClick={() => step(false)}
-        aria-label="Previous match"
-        title="Previous (⇧⏎)"
-      >
+      <Button variant="outline" size="xs" onClick={() => step(false)} aria-label="Previous match" title="Previous (⇧⏎)">
         ↑
-      </button>
-      <button
-        className="btn btn-xs"
-        onClick={() => step(true)}
-        aria-label="Next match"
-        title="Next (⏎)"
-      >
+      </Button>
+      <Button variant="outline" size="xs" onClick={() => step(true)} aria-label="Next match" title="Next (⏎)">
         ↓
-      </button>
-      <button
-        className="btn btn-xs"
-        onClick={close}
-        aria-label="Close find in terminal"
-        title="Close (Esc)"
-      >
+      </Button>
+      <Button variant="outline" size="xs" onClick={close} aria-label="Close find in terminal" title="Close (Esc)">
         ✕
-      </button>
+      </Button>
     </div>
   );
 }

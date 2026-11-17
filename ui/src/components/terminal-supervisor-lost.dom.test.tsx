@@ -349,13 +349,16 @@ describe("A pane whose supervisor went away", () => {
     await waitFor(() => expect(listeners.has("pane://supervisor-lost")).toBe(true));
     // Two presses: Shell integration is filed under Appearance since the settings rail
     // became five pages.
-    fireEvent.click(document.querySelector('[data-testid="settings-nav-advanced"]')!);
     fireEvent.click(document.querySelector('[data-testid="settings-nav-shell"]')!);
 
     const row = () => document.querySelector('[data-testid="pane-supervisor"]');
     await waitFor(() => expect(row()).not.toBeNull());
-    // Green and a bare socket, which is the true reading while the daemon is there.
-    expect(row()?.querySelector(".dot-green")).not.toBeNull();
+    // Green and a bare socket, which is the true reading while the daemon is there. The
+    // dot is the settings `Mark` since spec 048's phase 7: a glyph in the success ink
+    // whose accessible name is the sentence, so it is found by the sentence.
+    const held = () => row()?.querySelector('[role="img"][aria-label="a daemon holds these panes"]');
+    expect(held()).not.toBeNull();
+    expect(held()?.getAttribute("class")).toContain("text-success");
     expect(row()?.textContent).not.toContain("unreachable");
 
     await theSupervisorGoes();
@@ -367,7 +370,11 @@ describe("A pane whose supervisor went away", () => {
     expect(row()?.textContent).toContain(SOCKET);
     // The dot is the only part of the row read at a glance, and a green one over a
     // connection this window has already said it lost is the whole of the defect.
-    expect(row()?.querySelector(".dot-green")).toBeNull();
+    expect(held()).toBeNull();
+    expect(row()?.querySelector(".text-success")).toBeNull();
+    expect(row()?.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
+      "the daemon is unreachable",
+    );
   });
 
   it("asks_the_backend_who_owns_the_panes_rather_than_writing_the_answer_itself", async () => {

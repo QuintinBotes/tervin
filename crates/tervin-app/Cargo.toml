@@ -62,6 +62,15 @@ dirs = "6.0.0"
 sha2 = "0.11.0"
 # 128 random bits for a prepared packet's id; already locked through Tauri.
 getrandom = "0.3.4"
+# The code map's `node` arm (spec 053). `serde_norway` reads `pnpm-workspace.yaml`, the
+# same crate and version `block-engine` reads `.tervin/` YAML with, and with the same
+# caveat its line there records: it pulls in `unsafe-libyaml-norway`, a machine
+# translation of libyaml, so the parser reading a file out of a cloned repository is not
+# memory-safe Rust; `a_yaml_bomb_is_rejected_rather_than_expanded` measured it against an
+# alias bomb. `globset` matches workspace patterns and is already locked through `ignore`.
+# Both are direct edges into crates the lock file already resolves.
+serde_norway = "0.9.42"
+globset = "0.4.19"
 # `src/isolation_defaults.rs` reads and writes `config_dir()/isolation.toml` (spec 008, A3). The
 # version agent-runtime, block-engine and session-manager already use, so the lock file gains
 # an edge and no crate.
@@ -175,3 +184,6 @@ tempfile = "3.27.0"
 session-manager = { workspace = true, features = ["sshd-fixture"] }
 # The shell hook base64-encodes the command; a Block test has to do the same.
 base64.workspace = true
+# `tests/insights_series.rs` writes values no board writer produces, and drops a table, on
+# the board's own file. The version and features `tervin-work` already locks.
+rusqlite = { version = "0.40.1", features = ["bundled"] }

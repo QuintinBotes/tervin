@@ -8,16 +8,13 @@
  *
  * **The columns are not this module's.** `lib/board.ts` mirrors `crates/tervin-work/src/
  * status.rs`, `board.transitions.test.ts` binds the two, and a column table written here
- * would be the third copy and the one nothing checks. So `COLUMNS` and `columnFor` are
- * read and never re-derived, which is also what makes `Review and approval` the header,
- * spelled as the Rust spells it rather than as the design writes it.
+ * would be the third copy and the one nothing checks. So the board draws `DRAWN_COLUMNS`,
+ * which is `COLUMNS` under the design's titles with Done after it, and never a table of
+ * its own.
  *
- * **Three chips of the design's five, and the other two are named rather than dropped.**
- * Nothing in this tree reports what a Task cost, and no command reads a Task's
- * transitions, so "Cost this week" and "Average cycle time" would both be figures
- * invented at the one place a reader takes a number on trust. They are absences with a
- * sentence, which is ruling R10, and the strip is honest about being three rather than
- * quietly short of two.
+ * **What the design draws and this tree cannot is named rather than dropped**, which is
+ * ruling R10. Since the fidelity pass it is named in `specs/048-redesign-shadcn/gaps.md`
+ * rather than in a panel at the foot of the board, which the design does not draw.
  *
  * **A failed read is not an empty board.** "Nothing on the board yet" is a claim about
  * the project; "the board could not be read" is a claim about Tervin. The surface draws
@@ -30,52 +27,38 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
-import { COLUMNS, columnFor, type Column, type ColumnId, type TaskStatus } from "../../lib/board";
+import {
+  DRAWN_COLUMNS,
+  drawnColumnFor,
+  type Column,
+  type DrawnColumnId,
+  type TaskStatus,
+} from "../../lib/board";
 import type { BoardDragTarget } from "../../lib/boarddrag";
-import { deckGroup } from "../../lib/threadstate";
-import { describeError, useWorkspace } from "../../lib/store";
-import type { KebabItem } from "../../design/glow/Kebab";
-import type { PillState } from "../../design/glow/Pill";
-import type { StatTone } from "../../design/glow/StatChip";
+import { threadStatus } from "../../lib/threadstate";
+import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
+import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
+import type { GlyphState } from "../../design/tervin/StateGlyph";
+import { agentGlyph } from "../terminal/panefacts";
 
-/** One chip in the stats strip, with the count already formatted. */
-export interface BoardStat {
-  tone: StatTone;
-  value: string;
-  label: string;
-  /**
-   * Which glyph goes in the disc, as a name rather than an element.
-   *
-   * A hook decides the words on a surface and never the pictures, so this is the name of
-   * the thing being counted and `BoardSurface` maps it to one of `icons.tsx`'s glyphs.
-   * The mockup leaves its own `s.icon` a slot with nothing behind it, so the three are
-   * chosen at the call site and said here.
-   */
-  glyph: "agents" | "specs" | "blocked";
-  /**
-   * Whether the count is still moving, which is the only thing that makes a badge glow.
-   *
-   * `CLAUDE.md` rejects an ambient glow on anything idle, so this is true only where
-   * something is happening *now*: agents that are working. A count of blocked cards is a
-   * standing condition and a count of approved Specs is a record, and neither glows.
-   */
-  live?: boolean;
-}
-
-/** Something the design draws on this board that this tree does not, and why not. */
-export interface BoardAbsence {
-  /** The design's own name for it, so a reader can find it in the specification. */
-  what: string;
-  /** What is missing and which phase brings it. Never "not supported". */
-  because: string;
-}
-
-/** How a card's status reads: the word, the colour it is drawn in, and whether it is live. */
-export interface BoardPill {
-  state: PillState;
-  label: string;
-  live: boolean;
-}
+/**
+ * Who is working on a card, as far as this window can say.
+ *
+ * `unseen` is a Task that names a Thread this window does not hold: one from another
+ * window, or one since forgotten. Saying "No agent" there would be false, and drawing a
+ * state would be a claim about a process nobody here is watching.
+ */
+export type BoardAgent =
+  | { kind: "none" }
+  | { kind: "unseen" }
+  | {
+      kind: "thread";
+      name: string;
+      /** Null where Tervin cannot say what it is doing: the name is drawn alone. */
+      glyph: GlyphState | null;
+      /** Where a press on a waiting badge goes: the pane, or Agents. */
+      go: () => void;
+    };
 
 /** One card, with every word it draws already decided. */
 export interface BoardCardView {
@@ -83,40 +66,58 @@ export interface BoardCardView {
   /** The short human key, `TERV-14` style. Not the id. */
   key: string;
   title: string;
-  /** What the Task asks for, which the card draws as its description. */
-  description: string;
   status: TaskStatus;
-  column: ColumnId;
-  pill: BoardPill;
+  column: DrawnColumnId;
+  /** The last segment of the project root the Task belongs to. */
+  repo: string;
   /**
-   * Criteria met over criteria written.
+   * The status in a word, where the column's title does not already say it.
    *
-   * `written: 0` means no bar at all, which is decision 8 and is guarded at the card
-   * rather than inside `Bar`: `Bar` draws "no acceptance criteria written" at zero, and a
-   * column of thirty of those is a column of apologies.
+   * To do holds three statuses and In progress two, so a card whose status is not the
+   * column's own keeps its word: a held card and a blocked one are told apart by it.
    */
-  criteria: { met: number; written: number };
+  statusWord: string | null;
+  /** Done or Cancelled, for a card in the Done column. */
+  ended: "done" | "cancelled" | null;
   /**
-   * The metadata items this tree has a value for, in the design's order.
+   * The acceptance criteria as a count, or null where nobody wrote any.
    *
-   * An item with no value is dropped rather than drawn blank, which is what the pixel
-   * authority does. Most of the design's row, elapsed and files touched and tests and cost, has
-   * no source in this tree at all, so most cards draw no metadata row.
+   * A count rather than a bar: the brief draws no bar, and "1 of 2 criteria met" says the
+   * same thing with its denominator in words.
+   */
+  criteria: string | null;
+  /**
+   * The metadata items this tree has a value for. An item with no value is dropped rather
+   * than drawn blank.
    */
   meta: string[];
+  agent: BoardAgent;
+  /** Open the Spec this Task was filed under, or null for a Task filed under none. */
+  openSpec: (() => void) | null;
+  /** Assign an agent: the launch consent dialog. Null where a launch is not the next step. */
+  assign: (() => void) | null;
+  /** Open Review, for a card waiting on a verdict. */
+  openReview: (() => void) | null;
+  /**
+   * Open a terminal in the worktree the launch cut, or bring its tab forward (spec 051,
+   * US8). Null before a launch has cut one: nothing opens in the project root as though it
+   * were the worktree.
+   */
+  openTerminal: (() => void) | null;
+  /** Whether the card can be picked up. A finished card is moved by nothing on this board. */
+  movable: boolean;
   kebab: KebabItem[];
   kebabReason?: string;
 }
 
-/** One column: what it is called, how many cards it holds, and what its foot offers. */
+/** One column: what it is called, how many cards it holds, and where a drop goes. */
 export interface BoardColumnView {
-  id: ColumnId;
+  id: DrawnColumnId;
   title: string;
-  /** The count as the mono pill draws it. */
   count: string;
   cards: BoardCardView[];
-  /** Review opens its verdict bar; the other feet still explain their absence. */
-  add: { label: string; because: string | null; onPress?: () => void };
+  /** The Rust column a drop here moves a card by, or null for Done, which takes none. */
+  drop: Column | null;
 }
 
 /**
@@ -151,7 +152,7 @@ export interface PendingDelete {
  * same "read before an await, trusted after it" shape as the project snapshot above.
  */
 export type BoardFocus =
-  | { kind: "card"; id: string; column: ColumnId }
+  | { kind: "card"; id: string; column: DrawnColumnId }
   | { kind: "heading" };
 
 /** Everything the Board surface draws. */
@@ -160,20 +161,15 @@ export interface BoardView {
   refuseColumn: (column: Column, source?: TaskStatus) => string | null;
   dropCard: (id: string, column: Column) => void;
   refuseCard: (target: BoardDragTarget) => void;
-  kicker: string;
-  title: string;
-  line: string;
   /** False until the first read has answered either way. Nothing is claimed before. */
   loaded: boolean;
   /** Why the cards could not be read, in the host's own words. */
   problem: string | null;
-  stats: BoardStat[];
   columns: BoardColumnView[];
-  /** How many cards are drawn in no column, and why, or null where none are. */
+  /** How many cards have a status no column holds, and which, or null where none do. */
   offBoard: string | null;
   /** True once the read has answered and this project has no cards at all. */
   empty: boolean;
-  absences: BoardAbsence[];
   /** Read the board again. The one way out of a failed read. */
   reload: () => void;
   /** The delete waiting on a confirmation, or null where none is. */
@@ -199,46 +195,23 @@ export interface BoardView {
 }
 
 /**
- * The word a status is drawn as, and the colour the pill takes for it.
+ * The word a card's status is drawn as, where its column's title does not say it.
  *
- * The word is the fact and the colour reinforces it, which is `docs/DESIGN.md`'s first
- * component rule. Three of these are worth the argument:
- *
- * - **`ready` reads "held".** Nothing promotes a Task into it, because `spec_approve`
+ * - **`ready` reads "Held".** Nothing promotes a Task into it, because `spec_approve`
  *   promotes into `ready_for_agent`, so a card sitting there is one somebody put by hand,
  *   and `status.rs` says the board labels it that way for exactly that reason.
- * - **`blocked` takes the amber that means "this wants you".** It is the same amber the
- *   Blocked chip carries, and a blocked card is stopped on something outside the Task,
- *   which is a standing condition rather than an activity: the glow is decided per card
- *   below and is never on for this one.
- * - **`in_review` is `waiting` and does not glow.** The status alone is no observation
- *   of a blocked process, so a review card carries no activity glow.
+ * - **`backlog` reads "Backlog"**: the Spec above it is not approved, which is decision 25.
+ * - **`done` and `cancelled` are drawn as a glyph and a word** in the Done column instead.
  */
-const PILL: Record<TaskStatus, { state: PillState; label: string }> = {
-  backlog: { state: "draft", label: "backlog" },
-  ready: { state: "held", label: "held" },
-  ready_for_agent: { state: "approved", label: "ready for an agent" },
-  in_progress: { state: "running", label: "in progress" },
-  in_review: { state: "waiting", label: "in review" },
-  blocked: { state: "waiting", label: "blocked" },
-  done: { state: "done", label: "done" },
-  cancelled: { state: "paused", label: "cancelled" },
-};
-
-/** Review has a verdict bar; neither of the other feet creates a Task. */
-const COLUMN_FEET: Record<ColumnId, { label: string; because: string | null }> = {
-  backlog: {
-    label: "Add spec",
-    because:
-      "Tervin writes no Spec it was not given: a Spec is a file under .tervin/specs/ that " +
-      "arrives with the repository, and there is no command here that creates one.",
-  },
-  in_progress: {
-    label: "Add task",
-    because:
-      "This control does not create Tasks. Approve a plan in Specs, then launch its card.",
-  },
-  review: { label: "Open verdict bar", because: null },
+const STATUS_WORD: Record<TaskStatus, string | null> = {
+  backlog: "Backlog",
+  ready: "Held",
+  ready_for_agent: null,
+  in_progress: null,
+  in_review: null,
+  blocked: "Blocked",
+  done: null,
+  cancelled: null,
 };
 
 function refuseColumn(column: Column, source?: TaskStatus): string | null {
@@ -249,58 +222,33 @@ function refuseColumn(column: Column, source?: TaskStatus): string | null {
     : null;
 }
 
+/** A Rust column under the title the board draws it with. */
+function titleOf(column: Column): string {
+  return DRAWN_COLUMNS.find((drawn) => drawn.drop?.id === column.id)?.title ?? column.title;
+}
+
 /**
- * Everything the design puts on this board that the tree does not draw.
- *
- * Stated rather than omitted, which is the rule the four unbuilt surfaces already keep:
- * a feature that is simply missing looks like one nobody thought of, and a dim control
- * that will never work is worse than either. Each names what is absent and what it is
- * waiting on.
- *
- * Two of these are chips and are conditional, so they are assembled below rather than
- * written here: a spec read that failed takes "Specs approved" out of the strip and puts
- * it in this list instead, with the host's own words for why.
+ * The agent's state on a card: the pane header's glyph, with Observed where Tervin can
+ * see the Thread working and could not stop it.
  */
-const FIXED_ABSENCES: BoardAbsence[] = [
-  {
-    what: "Cost this week, where reported",
-    because:
-      "Nothing in this tree reports what a Task cost, so the chip would be a figure " +
-      "nobody measured. Phase 4 of the v3 build adds cost.",
-  },
-  {
-    what: "Average cycle time",
-    because:
-      "The board records every move a Task makes and no command reads them back, so " +
-      "nothing here can measure how long one took.",
-  },
-  {
-    what: "The role avatar",
-    because:
-      "The launch preview names the available Roles; cards do not yet draw their " +
-      "names or avatars.",
-  },
-  {
-    what: "The overlap badge",
-    because:
-      "Nothing reports which files another live Task has touched. Phase 7 of the v3 " +
-      "build adds it.",
-  },
-  {
-    what: "The orchestration graph and timeline",
-    because: "The right dock is phase 5 of the v3 build.",
-  },
-  {
-    what: "The stat chips' sparklines",
-    because:
-      "Nothing records what any of these three counts was an hour ago, so a line " +
-      "through them would be a shape nobody measured. StatChip draws one where a " +
-      "caller has a series, and this caller has none.",
-  },
-];
+function boardGlyph(thread: ThreadView, pending: readonly api.ApprovalRequest[]): GlyphState | null {
+  const glyph = agentGlyph(thread, [...pending]);
+  return glyph === "running" && !threadStatus(thread, pending).enforceable ? "observed" : glyph;
+}
+
+/** The last segment of a path, which is what a card calls its repository. */
+function repoOf(root: string): string {
+  return root.replace(/\/+$/, "").split("/").pop() || root;
+}
 
 export function useBoard(): BoardView {
   const threads = useWorkspace((s) => s.threads);
+  const pendingApprovals = useWorkspace((s) => s.pendingApprovals);
+  const showWaiting = useWorkspace((s) => s.showWaiting);
+  const profiles = useWorkspace((s) => s.agents?.profiles);
+  /** The name a person gave the profile, or the runtime's id where none answers. */
+  const profileName = (thread: ThreadView): string =>
+    profiles?.find((profile) => profile.id === thread.profileId)?.name ?? thread.runtimeId;
   const pushNotice = useWorkspace((s) => s.pushNotice);
   /**
    * Which project this board is of, as far as *this window* knows.
@@ -350,10 +298,8 @@ export function useBoard(): BoardView {
    */
   const reading = useRef(0);
   const [cards, setCards] = useState<api.TaskCard[]>([]);
-  const [specs, setSpecs] = useState<api.SpecSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [specProblem, setSpecProblem] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [launching, setLaunching] = useState<BoardView["pendingLaunch"]>(null);
   const [focus, setFocus] = useState<BoardFocus | null>(null);
@@ -406,10 +352,8 @@ export function useBoard(): BoardView {
   if (here !== drawnAt) {
     setDrawnAt(here);
     setCards([]);
-    setSpecs([]);
     setLoaded(false);
     setProblem(null);
-    setSpecProblem(null);
     // A dialog about a card in the project that has just been left has nothing to confirm,
     // and confirming it would send a delete for a Task the host no longer scopes to.
     setDeletingId(null);
@@ -443,21 +387,6 @@ export function useBoard(): BoardView {
      * rather than in a test, so it is gone and this sentence is what it left behind.
      */
     const wanted = () => reading.current === mine;
-    // The Spec list is a second read and a second failure: it feeds one chip, and a
-    // project whose Specs cannot be listed still has a board worth drawing. Started here
-    // and deliberately not awaited below, so a slow spec walk cannot hold up the cards.
-    void api
-      .specList()
-      .then((found) => {
-        if (!wanted()) return;
-        setSpecs(found);
-        setSpecProblem(null);
-      })
-      .catch((e: unknown) => {
-        if (!wanted()) return;
-        setSpecs([]);
-        setSpecProblem(describeError(e));
-      });
     try {
       const found = await api.taskList();
       if (!wanted()) return;
@@ -590,7 +519,7 @@ export function useBoard(): BoardView {
     // A column can draw several statuses. Returning to it preserves the actual status,
     // even when its dropStatus differs, and never needs an arrival workflow.
     const held = cards.find((entry) => entry.task.id === id);
-    if (held && columnFor(held.task.status)?.id === column.id) return;
+    if (held && drawnColumnFor(held.task.status)?.drop?.id === column.id) return;
     const refusal = refuseColumn(column, held?.task.status);
     if (refusal !== null) {
       pushNotice(refusal);
@@ -620,9 +549,9 @@ export function useBoard(): BoardView {
    */
   const neighbourOf = (id: string): BoardFocus => {
     const going = cards.find((entry) => entry.task.id === id);
-    const column = going ? columnFor(going.task.status)?.id : undefined;
+    const column = going ? drawnColumnFor(going.task.status)?.id : undefined;
     if (column === undefined) return { kind: "heading" };
-    const siblings = cards.filter((entry) => columnFor(entry.task.status)?.id === column);
+    const siblings = cards.filter((entry) => drawnColumnFor(entry.task.status)?.id === column);
     const at = siblings.findIndex((entry) => entry.task.id === id);
     const next = siblings[at + 1] ?? siblings[at - 1];
     return next ? { kind: "card", id: next.task.id, column } : { kind: "heading" };
@@ -667,7 +596,7 @@ export function useBoard(): BoardView {
    * `task_*` commands perform. The other two open a place rather than act: Edit spec
    * would land on Specs with nothing selected, because the selection is that surface's own
    * state, and View trail would land on Runs, which is not built, so both are named in
-   * the surface's absences instead of drawn as rows that appear to do something.
+   * `gaps.md` instead of drawn as rows that appear to do something.
    *
    * A plain function rather than a `useCallback`, and that is finding 2's lesson rather
    * than a tidy-up: every closure below holds *this* render's project and cards, so there
@@ -782,33 +711,67 @@ export function useBoard(): BoardView {
     await read();
   };
 
-  const view = (entry: api.TaskCard, column: ColumnId): BoardCardView => {
+  const view = (entry: api.TaskCard, column: DrawnColumnId): BoardCardView => {
     const task = entry.task;
-    const pill = PILL[task.status];
-    // A card in `in_progress` is the board's record of where the work is. Whether an agent
-    // is *running* is a different question, and the only honest answer this window has is
-    // the Threads it can see: one in another window, or one that has finished, is not
-    // something this board may claim to be watching.
-    const live =
-      task.status === "in_progress" &&
-      task.thread_id !== null &&
-      deckGroup(threads[task.thread_id]?.state ?? "idle") === "working";
+    const thread = task.thread_id === null ? undefined : threads[task.thread_id];
+    const met = entry.criteria.filter((c) => c.met_at !== null).length;
+    const ended = task.status === "done" || task.status === "cancelled" ? task.status : null;
+    // A launch is the next step only where nobody is on it and no verdict is pending.
+    const launchable =
+      task.thread_id === null && ended === null && task.status !== "in_review";
     return {
       id: task.id,
       key: task.key,
       title: task.title,
-      description: task.body,
       status: task.status,
       column,
-      pill: { ...pill, live },
-      criteria: {
-        met: entry.criteria.filter((c) => c.met_at !== null).length,
-        written: entry.criteria.length,
-      },
-      // Update 3 puts the port in this row, and it is the one item of the design's five
-      // that has a source in this tree. The other four are dropped rather than drawn
-      // empty, which is what the pixel authority does with an absent metadata item.
+      repo: repoOf(task.project_root),
+      // `null` is an answer, "no word": the column title says it.
+      statusWord: STATUS_WORD[task.status],
+      ended,
+      criteria:
+        entry.criteria.length === 0
+          ? null
+          : `${met} of ${entry.criteria.length} criteria met`,
+      // Update 3 puts the port in this row, and it is the one metadata item with a source
+      // in this tree.
       meta: task.port === null ? [] : [`Port ${task.port}`],
+      agent:
+        task.thread_id === null
+          ? { kind: "none" }
+          : thread === undefined
+            ? { kind: "unseen" }
+            : {
+                kind: "thread",
+                name: profileName(thread),
+                glyph: boardGlyph(thread, pendingApprovals),
+                go: () =>
+                  showWaiting({
+                    id: `thread:${thread.id}`,
+                    agent: thread.title,
+                    kind: "approval",
+                    needs: "",
+                    paneId: thread.windowPaneId ?? null,
+                  }),
+              },
+      openSpec:
+        task.spec_id === null
+          ? null
+          : () => {
+              if (stillThisProject()) useWorkspace.getState().showSpec(task.spec_id!);
+            },
+      assign: launchable ? () => launchCard(task.id, "card") : null,
+      openReview:
+        task.status === "in_review"
+          ? () => {
+              if (stillThisProject()) useWorkspace.getState().setSurface("review");
+            }
+          : null,
+      openTerminal:
+        task.worktree === null
+          ? null
+          : () => void useWorkspace.getState().openTaskTab({ title: task.title, worktree: task.worktree! }),
+      movable: ended === null,
       kebab: menuFor(entry),
       kebabReason: task.status === "in_review"
         ? "A verdict is pending. Answer it in the Review verdict bar before archiving this Task."
@@ -816,56 +779,21 @@ export function useBoard(): BoardView {
     };
   };
 
-  const columns: BoardColumnView[] = COLUMNS.map((column) => {
-    const held = cards.filter((entry) => columnFor(entry.task.status)?.id === column.id);
+  const columns: BoardColumnView[] = DRAWN_COLUMNS.map((column) => {
+    const held = cards.filter((entry) => column.statuses.includes(entry.task.status));
     return {
       id: column.id,
       title: column.title,
       count: String(held.length),
       cards: held.map((entry) => view(entry, column.id)),
-      add: {
-        ...COLUMN_FEET[column.id],
-        ...(column.id === "review" ? { onPress: () => {
-          if (stillThisProject()) useWorkspace.getState().setSurface("review");
-        } } : {}),
-      },
+      drop: column.drop,
     };
   });
 
-  // Cards in no column at all, which is `columnFor` answering null: the two terminal
-  // statuses. Said rather than silently dropped, because a board that draws four of six
-  // cards and says nothing is quietly incomplete about somebody's own work.
-  const offBoardCount = cards.filter((entry) => columnFor(entry.task.status) === null).length;
-
-  const working = Object.values(threads).filter(
-    (thread) => deckGroup(thread.state) === "working",
-  ).length;
-  const blocked = cards.filter((entry) => entry.task.status === "blocked").length;
-  const approved = specs.filter((row) => row.approved_at !== null).length;
-
-  const stats: BoardStat[] = [
-    // Threads this window holds, not cards in progress. The label says "agents", and an
-    // agent is a thing that is running somewhere this window can see.
-    { tone: "cyan", value: String(working), label: "Agents active", glyph: "agents", live: working > 0 },
-    ...(specProblem === null
-      ? [{ tone: "green" as const, value: String(approved), label: "Specs approved", glyph: "specs" as const }]
-      : []),
-    // No `live`. A blocked card is stopped, and a glow on a count of stopped things is
-    // exactly the ambient glow on something idle that the instant rejects name.
-    { tone: "amber", value: String(blocked), label: "Blocked", glyph: "blocked" },
-  ];
-
-  const absences: BoardAbsence[] = [
-    ...FIXED_ABSENCES,
-    ...(specProblem === null
-      ? []
-      : [
-          {
-            what: "Specs approved",
-            because: `The Specs in this project could not be listed, so the chip would be a count of nothing rather than a count of none: ${specProblem}`,
-          },
-        ]),
-  ];
+  // A status no column holds is one from a host newer than this build. Counted and named
+  // rather than dropped: a board that draws four of six cards and says nothing is quietly
+  // incomplete about somebody's own work.
+  const strays = cards.filter((entry) => drawnColumnFor(entry.task.status) === null);
 
   /**
    * The card the confirmation is about, derived from the cards on screen now.
@@ -891,27 +819,20 @@ export function useBoard(): BoardView {
       const punctuation = /[.!?]$/.test(reason) ? "" : ".";
       const available = target.availableColumns.length === 0
         ? "No destination column is available right now."
-        : `You can drop this card into: ${target.availableColumns.map((column) => column.title).join(", ")}.`;
+        : `You can drop this card into: ${target.availableColumns.map(titleOf).join(", ")}.`;
       pushNotice(
-        `Cannot drop into ${target.column.title}: ${reason}${punctuation} ` +
+        `Cannot drop into ${titleOf(target.column)}: ${reason}${punctuation} ` +
         available,
       );
     },
-    kicker: "board",
-    title: "Board",
-    line: "Every Task in this project, in the column its status puts it in.",
     loaded,
     problem,
-    stats,
     columns,
     offBoard:
-      offBoardCount === 0
+      strays.length === 0
         ? null
-        : offBoardCount === 1
-          ? "One card is done or cancelled and is drawn in no column: a finished card leaves the board when its branch merges."
-          : `${offBoardCount} cards are done or cancelled and are drawn in no column: a finished card leaves the board when its branch merges.`,
+        : `${strays.length === 1 ? "One card has" : `${strays.length} cards have`} a status this board does not know (${[...new Set(strays.map((entry) => entry.task.status))].join(", ")}) and ${strays.length === 1 ? "is" : "are"} drawn in no column.`,
     empty: loaded && problem === null && cards.length === 0,
-    absences,
     reload: () => {
       void read();
     },
@@ -930,7 +851,7 @@ export function useBoard(): BoardView {
         if (!sameProject()) return;
         // Moving columns remounts the card, so the modal's old element cannot receive
         // focus. Resolve the surviving card after the host's refreshed status renders.
-        const column = columnFor(task.status)?.id;
+        const column = drawnColumnFor(task.status)?.id;
         setFocus(column ? { kind: "card", id: task.id, column } : { kind: "heading" });
       });
     },

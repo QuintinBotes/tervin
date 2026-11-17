@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * The mark, rendered: the logo's tile and its two upright bars, the blend the bars are
- * filled with, and the glow whose opacity is the chrome's answer rather than the component's.
+ * The mark, rendered: the logo's tile and its two upright bars, and the blend the bars are
+ * filled with. Since phase 7 it has no glow: the redesign allows one on something running.
  *
  * **Why this exists beside the two source scans rather than instead of them.**
  * `design/design-doc.test.ts` reads the geometry out of `Mark.tsx` as text and compares it
@@ -13,9 +13,9 @@
  * the three chromes write three different answers to whether it shows. A regex cannot see
  * a `<use>` resolve and cannot see `applyChrome` run.
  *
- * **What it cannot say.** jsdom lays nothing out and paints nothing, so the blur, the
- * blend and the composited result are unobserved here as everywhere else in this
- * repository. What is checked is structure and the values the chrome writes.
+ * **What it cannot say.** jsdom lays nothing out and paints nothing, so the blend and the
+ * composited result are unobserved here as everywhere else in this repository. What is
+ * checked is structure and the tokens each paint names.
  */
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -24,7 +24,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { Mark } from "./Mark";
-import { CHROMES, applyChrome } from "../design/themes";
 
 /**
  * The brand asset the mark is drawn from.
@@ -48,26 +47,16 @@ function asset(): string {
 
 afterEach(cleanup);
 
-/** The chrome by id, so a failure names the chrome rather than an index. */
-function chrome(id: string) {
-  const found = CHROMES.find((c) => c.id === id);
-  expect(found, `no chrome is called ${id}`).toBeTruthy();
-  return found!;
-}
-
 describe("the mark", () => {
-  it("draws_the_asset_two_bars_once_and_uses_them_twice", () => {
+  it("draws_the_asset_two_bars_once_with_the_one_blend", () => {
     const { container } = render(<Mark />);
     const svg = container.querySelector("svg")!;
     expect(svg.getAttribute("viewBox")).toBe("0 0 512 512");
 
-    // Two bars, not four. The blurred copy and the crisp one are the same geometry by
-    // construction, which is the whole reason the bars are a `<defs>` group: four
-    // rectangles holding two sets of identical numbers is a drift waiting for the day
-    // somebody edits one pair.
-    const bars = [...container.querySelectorAll("#tervin-mark-bars rect")];
+    // Two bars, drawn once: with no glow there is no second copy to keep in step.
+    const bars = [...container.querySelectorAll('[data-slot="mark-bars"] rect')];
     expect(bars).toHaveLength(2);
-    expect(container.querySelectorAll("use")).toHaveLength(2);
+    expect(container.querySelectorAll("use")).toHaveLength(0);
     for (const bar of bars) expect(bar.getAttribute("fill")).toBe("url(#tervin-mark-fill)");
   });
 
@@ -76,7 +65,7 @@ describe("the mark", () => {
     // before it was the same two bars rotated, the crossbar by -7 degrees and the stem by
     // 19, and crossing where they met.
     const { container } = render(<Mark />);
-    const [crossbar, stem] = [...container.querySelectorAll("#tervin-mark-bars rect")];
+    const [crossbar, stem] = [...container.querySelectorAll('[data-slot="mark-bars"] rect')];
     const n = (rect: Element, name: string) => Number(rect.getAttribute(name));
 
     for (const bar of [crossbar!, stem!]) expect(bar.getAttribute("transform")).toBeNull();
@@ -89,18 +78,17 @@ describe("the mark", () => {
     expect(n(crossbar!, "x") + n(crossbar!, "width") / 2).toBe(n(stem!, "x") + n(stem!, "width") / 2);
   });
 
-  it("sets_the_bars_on_the_logos_own_tile_under_every_chrome", () => {
-    // The tile is the logo's ground and not the chrome's: the design's light lockup draws
-    // the same near-black tile on a white page. So it is a literal where everything else
-    // in the mark is a token, and `design/accent.test.ts` holds that it is the only one.
+  it("sets_the_bars_on_a_tile_that_follows_the_terminals_tokens", () => {
+    // The tile is the terminal's ground, so it is near-black under the dark theme and
+    // there is no colour literal anywhere in the mark.
     const { container } = render(<Mark />);
-    const tile = container.querySelector("rect.tervin-mark-tile")!;
+    const tile = container.querySelector('[data-slot="mark-tile"]')!;
     expect(tile, "the mark is drawn without its tile").toBeTruthy();
-    expect(tile.getAttribute("fill")).toBe("#060911");
-    expect(tile.getAttribute("stroke")).toBe("#1c2740");
+    expect(tile.getAttribute("fill")).toBe("var(--terminal)");
+    expect(tile.getAttribute("stroke")).toBe("var(--terminal-border)");
     // Under the bars rather than over them, which in SVG is before them.
     const order = [...container.querySelector("svg")!.children].map((child) => child.tagName);
-    expect(order).toEqual(["defs", "rect", "g", "use"]);
+    expect(order).toEqual(["defs", "rect", "g"]);
   });
 
   it("names_the_product_once_in_the_lockup_and_not_twice", () => {
@@ -123,59 +111,21 @@ describe("the mark", () => {
     expect(svg.getAttribute("viewBox")).toBe("0 0 512 512");
   });
 
-  it("blends_between_the_running_colour_and_whichever_accent_the_chrome_has", () => {
+  it("blends_between_the_primary_colour_and_the_terminals_ink", () => {
     const { container } = render(<Mark />);
     const stops = [...container.querySelectorAll("stop")];
     expect(stops.map((s) => s.getAttribute("offset"))).toEqual(["0", "1"]);
     expect(stops.map((s) => s.getAttribute("stop-color"))).toEqual([
-      "var(--tervin-role-coder)",
-      "var(--tervin-accent)",
+      "var(--primary)",
+      "var(--terminal-foreground)",
     ]);
-
-    // And the two ends resolve to different colours under every chrome, which is what
-    // makes the fill a blend rather than a flat field somewhere. Under Glow the accent is
-    // the design's violet; under the flat chromes it is theirs, and cyan is the same value
-    // under all three because a role's colour is the role's.
-    for (const c of CHROMES) {
-      expect(c.tokens.roleCoder).toBe("#22D3EE");
-      expect(c.tokens.acc.toLowerCase(), `${c.id}'s mark is one flat colour`).not.toBe(
-        c.tokens.roleCoder.toLowerCase(),
-      );
-    }
   });
 
-  it("glows_at_nine_tenths_under_glow_and_not_at_all_under_a_flat_chrome", () => {
-    // The rule that reads these is in `base.css` and jsdom applies no stylesheet here, so
-    // what is asserted is the other half: that `applyChrome` writes the pair, and writes
-    // the design's own two figures under the chrome the design was drawn in and zero under
-    // the two that do not glow. `design/accent.test.ts` holds the rule that reads them.
-    const root = document.createElement("div");
-
-    applyChrome(chrome("glow"), root);
-    expect(root.style.getPropertyValue("--tervin-mark-glow")).toBe("0.9");
-    expect(root.style.getPropertyValue("--tervin-mark-glow-hover")).toBe("1");
-
-    for (const flat of ["graphite", "paper"]) {
-      applyChrome(chrome(flat), root);
-      expect(
-        [
-          root.style.getPropertyValue("--tervin-mark-glow"),
-          root.style.getPropertyValue("--tervin-mark-glow-hover"),
-        ],
-        `${flat} lights the mark. A flat chrome never glows, and it does not start ` +
-          `glowing because a pointer arrived.`,
-      ).toEqual(["0", "0"]);
-    }
-  });
-
-  it("carries_the_glow_on_a_group_of_its_own_so_the_sheet_can_reach_it", () => {
+  it("draws_no_glow_because_a_mark_is_not_running", () => {
     const { container } = render(<Mark />);
-    const glow = container.querySelector(".tervin-mark-glow")!;
-    expect(glow, "the blurred copy is not the class base.css draws").toBeTruthy();
-    expect(glow.getAttribute("filter")).toBe("url(#tervin-mark-bloom)");
-    // The hover rule is a descendant selector off the svg, so the class the rule starts
-    // from has to be on the svg rather than on the group.
-    expect(container.querySelector("svg")!.classList.contains("tervin-mark")).toBe(true);
+    expect(container.querySelector("filter")).toBeNull();
+    expect(container.querySelector("[filter]")).toBeNull();
+    expect(container.querySelector("svg")!.getAttribute("data-slot")).toBe("mark");
   });
 });
 
@@ -234,7 +184,7 @@ describe("the mark against the asset it is drawn from", () => {
     for (const bar of bars) expect(bar.transform, "the asset's T is tilted").toBeUndefined();
 
     expect(
-      drawn("#tervin-mark-bars rect"),
+      drawn('[data-slot="mark-bars"] rect'),
       `The mark and docs/superpowers/specs/assets/tervin-mark.svg have parted. The asset ` +
         `is the authority: it is the logo, what docs/DESIGN.md's geometry table was written ` +
         `from, and what the app icon and the menu bar's template image are drawn from. A ` +
@@ -248,14 +198,13 @@ describe("the mark against the asset it is drawn from", () => {
     // once with both paints, which covers the same pixels, so that is the one compared.
     const edge = rectsIn(asset()).filter((rect) => rect.stroke !== undefined);
     expect(edge.length, "the brand asset no longer draws one tile edge").toBe(1);
-    expect(drawn("rect.tervin-mark-tile")).toEqual(edge.map(geometry));
+    expect(drawn('[data-slot="mark-tile"]')).toEqual(edge.map(geometry));
 
     const { container } = render(<Mark />);
-    const tile = container.querySelector("rect.tervin-mark-tile")!;
-    expect(tile.getAttribute("stroke")).toBe(edge[0]!.stroke);
+    const tile = container.querySelector('[data-slot="mark-tile"]')!;
     expect(tile.getAttribute("stroke-width")).toBe(edge[0]!["stroke-width"]);
-    const fill = rectsIn(asset()).find((rect) => rect.fill?.startsWith("#"));
-    expect(tile.getAttribute("fill")).toBe(fill?.fill);
+    // The asset's fill is a literal near-black and the component's is a token, so only the
+    // geometry and the hairline's weight are compared with the file.
   });
 
   it("runs_the_blend_along_the_asset_own_line_between_its_first_stop_and_its_last", () => {
@@ -280,18 +229,5 @@ describe("the mark against the asset it is drawn from", () => {
       offsets[0],
       offsets[offsets.length - 1],
     ]);
-  });
-
-  it("blurs_the_glow_by_the_asset_own_radius_and_holds_it_at_the_asset_own_strength", () => {
-    // The chrome's token decides whether the glow shows at all; this is what it shows
-    // when it does. The asset's figures are the ceiling the token scales.
-    const blur = /<feGaussianBlur stdDeviation="([\d.]+)"/.exec(asset())![1];
-    const strength = /<g filter="[^"]*" opacity="([\d.]+)"/.exec(asset())![1];
-
-    const { container } = render(<Mark />);
-    expect(container.querySelector("feGaussianBlur")!.getAttribute("stdDeviation")).toBe(blur);
-    expect(container.querySelector(".tervin-mark-glow use")!.getAttribute("opacity")).toBe(
-      strength,
-    );
   });
 });

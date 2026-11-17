@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Accept a visual baseline the last run reported a difference in:
- * `pnpm e2e:baseline -- paper--key-reference@1440`.
+ * `pnpm e2e:baseline -- light--key-reference@1440`.
  *
  * `docs/v1/specs/23-e2e-verification.md` §23.7 asks for "a documented way to regenerate
  * baselines that requires the diff to be looked at, because a one-command blind
@@ -62,7 +62,7 @@ const RECORD = ".json";
  * Wrapped here rather than left to the terminal, because every paragraph below sits next
  * to a two-column listing of paths, and a soft wrap at whatever width the window happens
  * to be folds those into the prose. 88 because the longest line printed unwrapped is
- * `  frames     artifacts/e2e/visual/graphite--key-reference@1440.baseline.png` at 75
+ * `  frames     artifacts/e2e/visual/light--key-reference@1440.baseline.png` at 72
  * columns — the one line nobody should have to reassemble by eye — and a wrap under that
  * would fold it.
  */
@@ -71,7 +71,7 @@ const WRAP = 88;
 const usage = [
   "usage: pnpm e2e:baseline [-- <surface> ...]",
   "",
-  "  <surface>      a token exactly as this command prints it, e.g. paper--top-bar@1440",
+  "  <surface>      a token exactly as this command prints it, e.g. light--sidebar@1440",
   "  --artefacts D  read pending differences from D instead of artifacts/e2e/visual",
   "  --baselines D  write accepted pictures into D instead of tests/e2e/baselines",
   "",
@@ -254,21 +254,21 @@ function readPending(artefactRoot, baselineRoot) {
 /**
  * Where the picture this frame would replace lives, and what is recorded beside it.
  *
- * The token is `<chrome>--<name>@<width>` and the committed picture is
- * `<chrome>/<name>@<width>.png`, so the chrome is taken from the first `--` rather than
- * from a list of chrome names restated here. A token naming a chrome that has no directory
+ * The token is `<theme>--<name>@<width>` and the committed picture is
+ * `<theme>/<name>@<width>.png`, so the theme is taken from the first `--` rather than
+ * from a list of theme names restated here. A token naming a theme that has no directory
  * simply finds no committed picture, and is refused for that.
  */
 function committedFiles(token, baselineRoot) {
   const cut = token.indexOf("--");
-  const chrome = cut < 0 ? "" : token.slice(0, cut);
+  const theme = cut < 0 ? "" : token.slice(0, cut);
   const rest = cut < 0 ? token : token.slice(cut + 2);
   const root = path.resolve(baselineRoot);
-  const png = path.resolve(root, chrome, `${rest}.png`);
-  const json = path.resolve(root, chrome, `${rest}.json`);
+  const png = path.resolve(root, theme, `${rest}.png`);
+  const json = path.resolve(root, theme, `${rest}.json`);
   // The destination is built from a filename found on disk, and this command's whole job
   // is to copy a file onto it. A directory entry cannot hold a separator, but it can be
-  // `..--top-bar@1440.actual.png`, which lands the write one directory above the pictures.
+  // `..--sidebar@1440.actual.png`, which lands the write one directory above the pictures.
   // Refused rather than sanitised: a token that has to be repaired to be safe is not a
   // token this command should act on at all.
   const inside = png.startsWith(root + path.sep);
@@ -284,7 +284,7 @@ function readRecord(file) {
     return null;
   }
   const conditions = parsed?.conditions;
-  if (typeof conditions?.chrome !== "string" || typeof conditions?.scaleFactor !== "number") {
+  if (typeof conditions?.theme !== "string" || typeof conditions?.scaleFactor !== "number") {
     return null;
   }
   return parsed;
@@ -400,12 +400,12 @@ function describe(entry) {
   return `${lines.join("\n")}\n`;
 }
 
-/** `, paper chrome, 1440x900 CSS at scale 2, macOS 26.6.1`, or nothing known. */
+/** `, light theme, 1440x900 CSS at scale 2, macOS 26.6.1`, or nothing known. */
 function conditionsOf(entry) {
   if (entry.record === null) return ", under conditions nobody recorded";
   const c = entry.record.conditions;
   return (
-    `, ${c.chrome} chrome, ${c.cssWidth}x${c.cssHeight} CSS at scale ${c.scaleFactor}, ` +
+    `, ${c.theme} theme, ${c.cssWidth}x${c.cssHeight} CSS at scale ${c.scaleFactor}, ` +
     `macOS ${c.macos}`
   );
 }
@@ -425,7 +425,7 @@ function conditionsOf(entry) {
  * macOS is compared by major version only, matching `macosMajor` there and a judgement
  * rather than a measurement for the reason written there.
  */
-const CONDITIONS_THAT_MUST_AGREE = ["chrome", "cssWidth", "cssHeight", "scaleFactor"];
+const CONDITIONS_THAT_MUST_AGREE = ["theme", "cssWidth", "cssHeight", "scaleFactor"];
 
 function whyNotAcceptable(entry) {
   if (entry.record === null) {

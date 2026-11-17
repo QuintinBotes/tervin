@@ -94,13 +94,15 @@ const KEYBINDINGS_KEY = "keybindings";
 /**
  * The action moved before the restart, and the chord it is moved to.
  *
- * ⌘⇧K is bound to nothing in `DEFAULT_BINDINGS`, and the palette's own ⌘K resolves to
- * `terminal.clear` while a pane has the keyboard — so on a build where the stored
- * override never reached the new process, this chord has no route to the palette at
- * all and the scenario fails rather than passing on the default binding.
+ * ⌘⇧J is bound to nothing in `DEFAULT_BINDINGS`, so on a build where the stored override
+ * never reached the new process this chord has no route to the palette at all and the
+ * scenario fails rather than passing on the default binding. It was ⌘⇧K until spec 048
+ * phase 2 gave that chord to `terminal.clear` in a pane, so ⌘K could open the palette
+ * everywhere: pressed in a pane, ⌘⇧K cleared the terminal and the scenario went red for a
+ * chord taken rather than an override lost.
  */
 const REBOUND_ACTION = "palette.open";
-const REBOUND_CHORD = "mod+shift+k";
+const REBOUND_CHORD = "mod+shift+j";
 
 interface SavedPane {
   id: string;
@@ -312,13 +314,13 @@ describe("A restart", () => {
     await openTerminalSurface();
     await focusedPane();
 
-    await browser.keys([Key.Command, Key.Shift, "k"]);
+    await browser.keys([Key.Command, Key.Shift, "j"]);
 
     const input = $('[data-testid="palette-input"]');
     await input.waitForDisplayed({
       timeout: 20_000,
       timeoutMsg:
-        `⌘⇧K did not open the palette, so the stored ${REBOUND_ACTION} override was ` +
+        `⌘⇧J did not open the palette, so the stored ${REBOUND_ACTION} override was ` +
         `not in force in the process that started after the restart`,
     });
 
@@ -479,7 +481,12 @@ describe("A restart with the panes in a daemon", () => {
   }
 
   /**
-   * Open a pane with ⌘T and answer with its id.
+   * Open a pane with ⌘D and answer with its id.
+   *
+   * A split, so both panes are in the tab on screen when the window comes back. ⌘T opened a
+   * pane here until spec 051 made it New tab (Q1), and with each pane in a tab of its own the
+   * restored finished pane was in a tab nobody brought forward, and its replay never reached
+   * the session the scenarios below read back.
    *
    * By id, and everything below types by id, rather than through `newPane()` and
    * `runInPane()`. Those name the pane holding the keyboard through xterm's own `focus`
@@ -491,14 +498,14 @@ describe("A restart with the panes in a daemon", () => {
    */
   async function openPane(): Promise<string> {
     const before = new Set(await paneIds());
-    await browser.keys([Key.Command, "t"]);
+    await browser.keys([Key.Command, "d"]);
     let opened = "";
     await browser.waitUntil(
       async () => {
         opened = (await paneIds()).find((id) => !before.has(id)) ?? "";
         return opened !== "";
       },
-      { timeout: 20_000, timeoutMsg: "⌘T opened no pane" },
+      { timeout: 20_000, timeoutMsg: "⌘D opened no pane" },
     );
     await $(`[data-pane="${opened}"] .xterm-helper-textarea`).waitForExist({
       timeout: 20_000,

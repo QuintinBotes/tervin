@@ -10,31 +10,34 @@
 import { create } from "zustand";
 import * as api from "./api";
 import {
-  DEFAULT_CHROME_ID,
   DEFAULT_PALETTE_ID,
-  GLOW_CHROME_ID,
-  GRAPHITE_CHROME_ID,
-  PAPER_CHROME_ID,
   RENAMED_PALETTES,
-  findChrome,
   findPalette,
   paletteExists,
   registerCustomPalettes,
   resolvePalette,
-  wellIsDark,
 } from "../design/themes";
 import type { TerminalPalette } from "../design/themes";
 import {
+  arrange,
   closePane as closePaneNode,
   detachPane as detachPaneNode,
+  evenSizes,
   leaf,
   listPanes,
+  movePane,
+  neighbour,
   nextPane as nextPaneOf,
+  paneRects,
   prevPane as prevPaneOf,
   resizeSplit,
+  resizeToward,
   setDividerPosition,
   splitPane,
   swapPanes,
+  type ArrangePreset,
+  type DropEdge,
+  type PaneDirection,
   type PaneNode,
   type SplitDirection,
 } from "./panes";
@@ -70,6 +73,9 @@ import {
   type LaunchConfiguration,
   type SavedLayouts,
 } from "./layouts";
+// Broadcast leaves a full-screen pane out, and that is xterm's fact, published there by
+// `TerminalPane`; the set lives in a library module so the store imports no component.
+import { isOnAltScreen } from "./altscreen";
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
 import { deckGroup, threadStatus } from "./threadstate";
@@ -102,32 +108,47 @@ import {
 import { createToastSlice, type ToastSlice } from "./toasts";
 
 /**
- * The surfaces the shell switches between, in the order the rail shows them.
+ * The surfaces the shell switches between, in the order the sidebar shows them.
  *
- * Twelve, in the v3 build's rail order, and `App.tsx`'s `SURFACES` is the one list that
- * carries their labels, their order and which six the rail draws outside More. Four of them are
- * not written yet and say so on their own faces rather than being absent from the
- * switcher: a surface missing from it is the defect CLAUDE.md records History causing.
+ * Nine, and `App.tsx`'s `SURFACES` is the one list that carries their labels, their order
+ * and which four the sidebar draws above More. Spec 048 took the list from twelve to eight:
+ * Specs is a view of Board ({@link BoardView}), Runs and the Ledger are views of History
+ * ({@link HistoryView}), Overview is removed, Insights is `usage` and Debug is
+ * `diagnostics`. Spec 010 added `graph`, under More, whose view is {@link GraphSurfaceView},
+ * and spec 011 built `usage`, which was hidden until then.
  *
- * `"plan"` and `"tasks"` left this union in phase 2b. Plan's component renders under
- * `specs` until phase 3 folds it into the Specs surface; Tasks is retired, its background
- * work already being drawn by the Deck. Nothing keys on a surface's position: the actions
- * are `surface.<id>` and `keymap.ts` binds ids, which is what lets a user who has already
- * rebound one keep their chord while the default moves.
+ * Nothing keys on a surface's position: the actions are `surface.<id>` and `keymap.ts`
+ * binds ids, which is what lets a user who has already rebound one keep their chord while
+ * the default moves.
  */
 export type Surface =
-  | "overview"
   | "terminal"
   | "board"
   | "agents"
-  | "specs"
-  | "runs"
-  | "insights"
   | "review"
-  | "ledger"
   | "history"
-  | "debug"
+  | "graph"
+  | "usage"
+  | "diagnostics"
   | "settings";
+
+/** What Board is showing: its columns of tasks, or the specs the Specs surface drew. */
+export type BoardView = "tasks" | "specs";
+
+/**
+ * What History is showing: what ran, what was launched, and what was decided. Prompt
+ * search is the fourth, with no tab: the design draws three, and the palette opens it.
+ */
+export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
+
+/** What the Graph surface is showing: this window's agents, or the project's code (spec 053). */
+export type GraphSurfaceView = "agents" | "code";
+
+/**
+ * Which picture the Agents view draws. `graph-layout.ts`'s `GraphView` is the same three, and
+ * is not imported here because `lib` does not reach into `design`.
+ */
+export type FleetView = "trace" | "threads" | "roles";
 
 /**
  * A layout mode: a surface, and what zone 4 does on it.
@@ -200,12 +221,12 @@ export const LAYOUT_MODES: LayoutMode[] = [
   {
     id: "debug-bench",
     label: "Debug Bench",
-    surface: "debug",
+    surface: "diagnostics",
     inspector: true,
     // The inspector is not decoration here: selecting a diagnostic moves zone 4's
     // subject to the Thread whose Block produced it, which is how spec 21.3 meets the
     // "selected Thread context" requirement without a sixth zone.
-    hint: "Debug, inspector open",
+    hint: "Diagnostics, inspector open",
   },
 ];
 
@@ -501,6 +522,14 @@ export interface Tab {
    * `%window-renamed` can find it and a `%window-close` can end it.
    */
   tmuxCc?: { connectionId: string; window: string };
+  /**
+   * Set on a Task's tab (spec 051, US8): the worktree it was opened in, which is how the
+   * control on the Board card and on the Agents row finds it again. The worktree rather
+   * than the Task id because the Agents row is a Thread and holds the worktree Tervin
+   * placed it in, not the Task. Not saved: after a relaunch it comes back as an ordinary
+   * pinned tab in the same directory, which is true.
+   */
+  worktree?: string;
 }
 
 /**
@@ -554,9 +583,10 @@ export function shortTabTitle(title: string): string {
  * unshortened form, for the tooltip.
  */
 export function tabDisplayTitle(tab: Tab, panes: Record<string, Pane>): string {
-  const full = tabFullTitle(tab, panes);
-  if (tab.titlePinned) return full;
-  return shortTabTitle(full);
+  if (tab.titlePinned) return tab.title;
+  return tabPaneTitles(tab, panes)
+    .map((t) => t.short)
+    .join(", ");
 }
 
 /**
@@ -567,18 +597,54 @@ export function tabDisplayTitle(tab: Tab, panes: Record<string, Pane>): string {
  */
 export function tabFullTitle(tab: Tab, panes: Record<string, Pane>): string {
   if (tab.titlePinned) return tab.title;
-  const active = tab.activePaneId ? panes[tab.activePaneId] : undefined;
-  return active?.oscTitle ?? tab.title;
+  return tabPaneTitles(tab, panes)
+    .map((t) => t.full)
+    .join(", ");
+}
+
+/**
+ * What each pane in a tab is called, once per distinct name, in tree order.
+ *
+ * A pane is called what its program last titled it, else the directory it is in, else the
+ * tab's own name: the design names a tab by its project (`shop-api`) and a split by both
+ * (`shop-api, shop-web`), where a fixed "Shell" said nothing and a `·2` said only how many.
+ * Joining every pane rather than following focus also keeps a split from flickering
+ * between two shells that retitle themselves independently.
+ */
+function tabPaneTitles(
+  tab: Tab,
+  panes: Record<string, Pane>,
+): { full: string; short: string }[] {
+  const ids = tab.root ? listPanes(tab.root) : tab.activePaneId ? [tab.activePaneId] : [];
+  const seen = new Set<string>();
+  const out: { full: string; short: string }[] = [];
+  for (const id of ids) {
+    const pane = panes[id];
+    // `.` is `makePane`'s placeholder for "no directory known yet", not a name.
+    const dir = pane?.cwd && pane.cwd !== "." ? pane.cwd : null;
+    const full = pane?.oscTitle ?? dir ?? tab.title;
+    const short = shortTabTitle(full);
+    if (seen.has(short)) continue;
+    seen.add(short);
+    out.push({ full, short });
+  }
+  return out.length > 0 ? out : [{ full: tab.title, short: tab.title }];
 }
 
 /**
  * The panes one keystroke goes to while broadcast is on.
  *
- * The membership is fixed at the moment it is switched on and only ever shrinks. A pane
- * that closes leaves the set; a pane opened afterwards does **not** join it, because a
+ * The membership is fixed at the moment it is switched on and never grows by itself. A
+ * pane that closes leaves the set; a pane opened afterwards does **not** join it, because a
  * pane joining a broadcast nobody re-confirmed is exactly the surprise this mode has to
  * avoid — you split a shell to watch a log and it starts receiving what you type at a
- * production prompt.
+ * production prompt. It grows only by `addToBroadcast`, the palette's "Add this pane to the
+ * broadcast" row, one pane of this tab at a time (spec 051, US9).
+ *
+ * Switching it on leaves out a pane bound to a Thread and a pane on the alternate screen:
+ * a broadcast `y` and Return answers an agent's own prompt in every member showing one,
+ * and a full-screen program reads keys as commands. A member that starts an agent
+ * afterwards stays a member (Q5's default).
  *
  * Scoped to one tab, which is also what makes the indicator possible: the members are on
  * screen together, so each of them can carry its own mark. A set spanning tabs would be
@@ -597,6 +663,11 @@ export interface Broadcast {
   tabId: string;
   /** Every member, including the pane focus happens to be in. */
   paneIds: string[];
+  /**
+   * The second sentence switching it on said, about the panes it left out or the one a
+   * row added since, kept so it is taken back with {@link BROADCAST_NOTICE} by text.
+   */
+  leftOut?: string;
 }
 
 /**
@@ -675,11 +746,57 @@ export const BROADCAST_SECURE_INPUT_NOTICE =
   "prompt is answered.";
 
 /**
+ * What switching broadcast on says about the panes it left out, or null when it left none.
+ *
+ * Each pane is named, under why: an agent's pane and a full-screen program's are left out
+ * for different reasons, and the person deciding whether to add one back needs to know
+ * which it is. A pane that is both is counted once, as an agent's. A literal at its call
+ * site, as {@link BROADCAST_NOTICE} is.
+ */
+function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]): string | null {
+  const named = (ids: string[]) =>
+    ids
+      .map((id) => panes.find((p) => p.id === id))
+      .map((p) => `“${p?.name ?? p?.oscTitle ?? p?.title ?? "a shell"}”`)
+      .join(", ");
+  const parts: string[] = [];
+  if (agents.length > 0) {
+    parts.push(
+      agents.length === 1
+        ? `1 pane running an agent was left out: ${named(agents)}.`
+        : `${agents.length} panes running an agent were left out: ${named(agents)}.`,
+    );
+  }
+  if (fullScreen.length > 0) {
+    parts.push(
+      fullScreen.length === 1
+        ? `1 pane on the alternate screen was left out: ${named(fullScreen)}.`
+        : `${fullScreen.length} panes on the alternate screen were left out: ${named(fullScreen)}.`,
+    );
+  }
+  return parts.length > 0 ? parts.join(" ") : null;
+}
+
+/**
+ * Take back what switching broadcast on said, once `before`, the broadcast that said it,
+ * has ended. Every route that can end one calls this after its `set`.
+ */
+function withdrawBroadcastNotices(
+  state: { broadcast: Broadcast | null; clearNotice: (message: string) => void },
+  before: Broadcast | null,
+): void {
+  if (state.broadcast) return;
+  state.clearNotice(BROADCAST_NOTICE);
+  if (before?.leftOut) state.clearNotice(before.leftOut);
+}
+
+/**
  * The broadcast that survives a change to the pane tree.
  *
- * Only shrinks, never grows: this is what a pane closing does to the set, and the panes
- * it names are filtered against the tree rather than the pane records, so a pane detached
- * into a tab of its own leaves too.
+ * Only shrinks, never grows by itself: this is what a pane closing does to the set, and
+ * the panes it names are filtered against the tree rather than the pane records, so a
+ * pane detached into a tab of its own leaves too. An explicit `addToBroadcast` is the one
+ * way in after it is switched on.
  *
  * Null when one member is left, because a broadcast to one pane is ordinary typing with a
  * mark over it, and a mark that means nothing is worse than no mark.
@@ -866,6 +983,11 @@ export interface PendingClose {
   running: string[];
   /** Once per distinct reason a pane here cannot be observed, in that pane's own words. */
   unobserved: string[];
+  /**
+   * Set when the question is "Replace this tab" (spec 051, US7 AS4): the layout that opens
+   * once the tab has gone, and every shell in the tab by name, since all of them end.
+   */
+  replaceWith?: { config: LaunchConfiguration; shells: string[] };
 }
 
 /**
@@ -897,8 +1019,8 @@ export interface Appearance {
    *
    * Still called `themeId` because it is a persisted row and the ids in it are the ones
    * it always held — the field names a `TerminalPalette` now, and no stored workspace
-   * has to be migrated for that to be true. Nothing here decides the chrome; that is
-   * `chromeId`, and the two never move together.
+   * has to be migrated for that to be true. Nothing here decides the window's light or
+   * dark; that is `theme`, and the two never move together.
    */
   themeId: string;
   fontFamily: string;
@@ -1027,21 +1149,6 @@ export interface Appearance {
    */
   keyHints: boolean;
   /**
-   * Draw only the chrome that states a pending need, a fault or a control.
-   *
-   * On by default, which is the opposite of the row above for the same reason: the
-   * product's point is the terminal, and a token sparkline, a healthy daemon dot, two
-   * tool versions, a model name, a cost, a disclosure level and two machine gauges are
-   * eleven facts nobody acts on between glances.
-   *
-   * **What it may hide is a closed list and each member is a readout.** Nothing that
-   * waits on the user, nothing amber or red, no live region and no control goes with it:
-   * a quiet bar that swallowed a lost daemon would be the lost-supervisor invariant broken
-   * by a preference. `quiet_chrome_hides_only_readouts_that_state_no_pending_need` in
-   * `shell/quietchrome.dom.test.tsx` holds the list from both sides.
-   */
-  quietChrome: boolean;
-  /**
    * Reopen the last session's tabs, panes, directories and recent output.
    *
    * On by default. Losing the arrangement you built — four panes, each in the right
@@ -1066,32 +1173,94 @@ export interface Appearance {
    */
   inactivePaneDim: number;
   /**
-   * Follow the operating system's light/dark setting, switching between the pair below.
+   * The window's theme: the operating system's, or one of the two the design draws.
    *
-   * Off by default, and this one is not timidity either: a terminal is a thing people
-   * pick a theme for deliberately, and a workspace that repainted itself at sunset
-   * because macOS is on Auto would be overriding a choice that was already made. It is
-   * on for whoever asks for it.
-   *
-   * Nothing here upgrades on configuration. Sync only does anything once Tervin has
-   * actually *observed* the system setting — see [`SystemAppearance`] — because a
-   * theme switched on the strength of a setting that could not be read is a guess
-   * wearing the clothes of an observation.
+   * Spec 048 replaced the three chromes with this. A record written before it holds
+   * `chromeId` and `themeSync` instead, which `themeFromStored` reads once and nothing
+   * writes back.
    */
-  themeSync: boolean;
+  theme: Theme;
   /**
-   * The chrome in force when sync is off, or when the system could not be read.
-   *
-   * There is no light/dark *pair* any more, and its absence is the point of spec 20.4
-   * rather than a simplification on the way past. The pair existed because a theme
-   * carried the terminal's sixteen colours as well as the chrome, so following the
-   * system meant repainting the prompt: a user whose room got dark watched powerlevel10k
-   * change colour. Chrome and palette are separate now, and sync moves the chrome alone.
-   * There is one light chrome and two dark ones, so following the system is not a
-   * bijection: dark resolves to the default, and the other dark chrome is reached by
-   * choosing it.
+   * The terminal on the theme's own terminal tokens, or on the dark ones whatever the
+   * window is. "Always dark" is for somebody whose prompt was written for a dark
+   * background and who still wants a light window around it.
    */
-  chromeId: string;
+  terminalColours: "follow" | "dark";
+  /**
+   * The four readouts the design hides until asked for, each with its own switch.
+   *
+   * They replace Quiet chrome, which hid all of them at once. Nothing that waits on the
+   * person, no fault and no control is one of them: those are always drawn, which is why
+   * these four can be off by default.
+   */
+  readouts: ReadoutSwitches;
+}
+
+/** The three answers to Settings' Theme row. */
+export type Theme = "system" | "dark" | "light";
+
+/** Which readouts are drawn: token use, cost, machine load and tool versions. */
+export interface ReadoutSwitches {
+  tokens: boolean;
+  cost: boolean;
+  load: boolean;
+  versions: boolean;
+}
+
+/** Whether any readout is switched on, so a pane header draws the row at all. */
+export function anyReadout(on: ReadoutSwitches): boolean {
+  return on.tokens || on.cost || on.load || on.versions;
+}
+
+const READOUTS_OFF: ReadoutSwitches = { tokens: false, cost: false, load: false, versions: false };
+const READOUTS_ON: ReadoutSwitches = { tokens: true, cost: true, load: true, versions: true };
+
+const THEMES: readonly Theme[] = ["system", "dark", "light"];
+
+/**
+ * The theme a stored record asks for, and the chrome id it could not place.
+ *
+ * A record from before spec 048 has a `chromeId` and no `theme`. Paper was the light
+ * chrome and Glow and Graphite the two dark ones, so each becomes the theme of the same
+ * appearance; `themeSync` on means the person was already following the system. An id
+ * this build never shipped becomes Dark, and is handed back so the caller can say so
+ * rather than repaint somebody's window with nothing said.
+ */
+export function themeFromStored(stored: Record<string, unknown>): {
+  theme: Theme;
+  unknownChrome: string | null;
+} {
+  if (typeof stored.theme === "string" && (THEMES as readonly string[]).includes(stored.theme)) {
+    return { theme: stored.theme as Theme, unknownChrome: null };
+  }
+  if (stored.themeSync === true) return { theme: "system", unknownChrome: null };
+  const chrome = stored.chromeId;
+  if (chrome === "paper") return { theme: "light", unknownChrome: null };
+  if (chrome === undefined || chrome === "glow" || chrome === "graphite") {
+    return { theme: "dark", unknownChrome: null };
+  }
+  return { theme: "dark", unknownChrome: String(chrome) };
+}
+
+/**
+ * The readout switches a stored record asks for.
+ *
+ * Quiet chrome off meant every readout was drawn, so a person who had switched it off
+ * starts with all four on; on, or never set, starts with all four off, which is the
+ * design's calm default.
+ */
+function readoutsFromStored(stored: Record<string, unknown>): ReadoutSwitches {
+  const r = stored.readouts;
+  if (typeof r === "object" && r !== null) {
+    const o = r as Record<string, unknown>;
+    return {
+      tokens: o.tokens === true,
+      cost: o.cost === true,
+      load: o.load === true,
+      versions: o.versions === true,
+    };
+  }
+  return stored.quietChrome === false ? READOUTS_ON : READOUTS_OFF;
 }
 
 /**
@@ -1107,46 +1276,49 @@ export interface Appearance {
 export type SystemAppearance = "light" | "dark" | "unreadable";
 
 /**
- * The chrome actually in force: the user's, or the one the system chose for them.
+ * Whether the window is dark.
  *
- * A function of the record rather than a field on it, because `chromeId` has to survive
- * sync being switched on and off. Storing the resolved id would overwrite the user's
- * choice the first time the OS was observed, and turning sync back off would restore
- * whatever the system happened to be set to that morning.
- *
- * An unobserved system — not asked yet, or unreadable — resolves to the manual choice.
- * That is what makes the toggle inert rather than wrong on a host that cannot answer.
- *
- * **Dark resolves to Glow and not to Graphite**, which is the one thing that moved when
- * the third chrome arrived. There are two dark chromes now and sync has to name one of
- * them, and the one it names is the product's own answer for a dark room. Nothing here
- * migrates a stored `chromeId`: a user who chose Graphite still opens in Graphite,
- * because choosing a chrome by hand is what switches this function off.
+ * System follows what was observed, and a system not yet read or unreadable is dark: the
+ * dark theme is the design's default, and guessing light on no evidence would be a flash
+ * of the wrong window at every launch on a machine that cannot answer.
  */
-export function activeChromeId(
+export function themeIsDark(theme: Theme, system: SystemAppearance | null): boolean {
+  if (theme === "system") return system !== "light";
+  return theme === "dark";
+}
+
+/** Whether the terminal is on its dark surface: a dark window, or "Always dark". */
+export function terminalIsDark(appearance: Appearance, system: SystemAppearance | null): boolean {
+  return appearance.terminalColours === "dark" || themeIsDark(appearance.theme, system);
+}
+
+/**
+ * Put the theme on the root: `dark` and `terminal-dark` (for "Always dark"), which
+ * `theme.css` answers with its tokens, and the appearance for the WebView's own controls
+ * and scrollbars. Two classes and two attributes on the root; no component is touched.
+ */
+export function applyTheme(
   appearance: Appearance,
   system: SystemAppearance | null,
-): string {
-  if (!appearance.themeSync) return appearance.chromeId;
-  if (system === "light") return PAPER_CHROME_ID;
-  // Glow rather than Graphite, because sync's job is to pick the product's answer for a
-  // dark room and the product's answer is its default chrome. Graphite stays reachable by
-  // choosing it, which switches sync off in the same act: a chrome picked by hand is not
-  // a chrome the system gets to overwrite, which is what `chromeId` surviving sync means.
-  if (system === "dark") return GLOW_CHROME_ID;
-  return appearance.chromeId;
+  root: HTMLElement = document.documentElement,
+): void {
+  const dark = themeIsDark(appearance.theme, system);
+  root.dataset.appearance = dark ? "dark" : "light";
+  root.style.colorScheme = dark ? "dark" : "light";
+  root.classList.toggle("dark", dark);
+  root.classList.toggle("terminal-dark", appearance.terminalColours === "dark");
 }
 
 /**
  * How one pane is drawn: the workspace's appearance, with a profile's overrides on top.
  *
  * A function over both records rather than fields copied onto the pane at launch, so a
- * pane with no overrides follows every workspace change — including the chrome moving
+ * pane with no overrides follows every workspace change — including the theme moving
  * under "follow the system" — while a pane that overrode the palette keeps its own.
  *
- * **The chrome is not overridable and that is deliberate.** A terminal profile can name
+ * **The theme is not overridable and that is deliberate.** A terminal profile can name
  * a palette, because the sixteen colours are the profile's whole subject; it cannot name
- * a chrome, because the chrome is the furniture around every pane at once and a single
+ * a theme, because the theme is the furniture around every pane at once and a single
  * pane cannot repaint the window it is in.
  *
  * The unknown-palette rule is the honest half. A profile can name a palette that is not
@@ -1161,14 +1333,14 @@ export function paneAppearance(
   appearance: Appearance,
   system: SystemAppearance | null,
   pane: Pick<Pane, "themeId" | "fontFamily" | "fontSize"> | undefined,
-): { paletteId: string; chromeId: string; fontFamily: string; fontSize: number } {
+): { paletteId: string; dark: boolean; fontFamily: string; fontSize: number } {
   return {
     // The pane field is still called `themeId`: it is a stored row, on a pane and on a
     // terminal profile's `theme_id` column, and the ids in it did not change. Renaming
     // the column would be a migration in Rust for a word.
     paletteId:
       pane?.themeId && paletteExists(pane.themeId) ? pane.themeId : appearance.themeId,
-    chromeId: activeChromeId(appearance, system),
+    dark: themeIsDark(appearance.theme, system),
     fontFamily: pane?.fontFamily || appearance.fontFamily,
     fontSize: pane?.fontSize ?? appearance.fontSize,
   };
@@ -1202,12 +1374,19 @@ export function clampPaneDim(value: number): number {
   return Math.min(Math.max(value, 0), MAX_INACTIVE_PANE_DIM);
 }
 
+const DEFAULT_TERMINAL_FONT =
+  '"JetBrains Mono", "JetBrainsMono Nerd Font", "MesloLGS NF", "Berkeley Mono", "Iosevka", ui-monospace, Menlo, monospace';
+
+/** The default before spec 048 bundled JetBrains Mono. A record holding it chose nothing. */
+const PREVIOUS_DEFAULT_TERMINAL_FONT =
+  '"MesloLGS NF", "JetBrainsMono Nerd Font", "Berkeley Mono", "JetBrains Mono", "Iosevka", ui-monospace, Menlo, monospace';
+
 export const DEFAULT_APPEARANCE: Appearance = {
   themeId: DEFAULT_PALETTE_ID,
-  // A Nerd Font first: powerlevel10k and starship prompts draw glyphs that only
-  // exist in patched fonts, and falling back silently makes a prompt look broken.
-  fontFamily:
-    '"MesloLGS NF", "JetBrainsMono Nerd Font", "Berkeley Mono", "JetBrains Mono", "Iosevka", ui-monospace, Menlo, monospace',
+  // JetBrains Mono is bundled (`design/fonts.css`), so it is the face on every machine. The
+  // Nerd Fonts behind it still draw what it lacks: powerlevel10k and starship glyphs are
+  // private-use codepoints, and the WebView falls back per character.
+  fontFamily: DEFAULT_TERMINAL_FONT,
   fontSize: 13,
   lineHeight: 1.4,
   ligatures: false,
@@ -1231,11 +1410,11 @@ export const DEFAULT_APPEARANCE: Appearance = {
   explorerShowIgnored: false,
   newButtonAction: "tab",
   keyHints: false,
-  quietChrome: true,
   restoreSession: true,
   inactivePaneDim: 0,
-  themeSync: false,
-  chromeId: DEFAULT_CHROME_ID,
+  theme: "dark",
+  terminalColours: "follow",
+  readouts: READOUTS_OFF,
 };
 
 /**
@@ -1248,26 +1427,21 @@ export const DEFAULT_APPEARANCE: Appearance = {
  * would re-persist two keys nothing reads and leave the next reader wondering which of
  * three fields decides the theme.
  *
- * The chrome is carried forward rather than defaulted. Before the split, the workspace's
- * light or dark came from whichever fused theme was in force, and `TerminalPalette`'s
- * `drawnFor` is that same flag under a name that is true of a palette — so a user who
- * was on Tervin Light opens in Paper and one who was on Nocturne opens in Graphite,
- * which is what they had. Defaulting instead would put every light-theme user into a
- * dark workspace on upgrade with nothing said.
+ * The theme is carried forward rather than defaulted. A stored `theme` wins; a record
+ * from before spec 048 has `themeSync` and `chromeId` instead, which `themeFromStored`
+ * reads, and the three keys that went with the chromes (those two and `quietChrome`,
+ * which `readoutsFromStored` reads) are dropped so they are never written back.
  *
- * **`RENAMED_PALETTES` is consulted here and nowhere else on this path, because without
- * it that sentence was false for one of the four light themes.** Spec 20.4 renamed
- * `paper` to `parchment`, so a stored `paper` does not resolve, so `findPalette` handed
- * back the default — `tervin-dark` — and its `drawnFor` sent every Paper user into
- * Graphite on upgrade: exactly the failure the paragraph above says this code exists to
- * prevent, and the palette notice says nothing about the chrome. Reconstructing the
- * brightness is not the same act as resolving the palette, and only the second is a
- * choice the user made: the palette still reports `matched: false` and still says so.
- *
- * An id that names nothing and is not a known rename is left to the default chrome,
- * because there is genuinely no evidence about it — a custom palette deleted on another
- * machine could have been either. That user is told their stored palette is gone, which
- * is the fact they can act on.
+ * A record from before spec 20.4 has no `chromeId` either. Then the workspace's light or
+ * dark came from whichever fused theme was in force, and `TerminalPalette`'s `drawnFor`
+ * is that same flag, so a user who was on Tervin Light opens light and one who was on
+ * Nocturne opens dark, which is what they had. **`RENAMED_PALETTES` is consulted here
+ * and nowhere else on this path**: spec 20.4 renamed `paper` to `parchment`, so a stored
+ * `paper` resolves to the default `tervin-dark`, whose `drawnFor` would send every Paper
+ * user dark. Reconstructing the brightness is not the same act as resolving the palette,
+ * and only the second is a choice the user made: the palette still reports
+ * `matched: false` and still says so. An id that names nothing and is not a known rename
+ * opens dark, because there is no evidence about it.
  */
 export function appearanceFromStored(stored: unknown): Appearance {
   if (typeof stored !== "object" || stored === null) return DEFAULT_APPEARANCE;
@@ -1280,17 +1454,26 @@ export function appearanceFromStored(stored: unknown): Appearance {
   // nothing reads, which is what the two deletes above exist to prevent.
   // `drops_the_well_form_a_record_written_before_the_prototype_was_deleted_holds` holds it.
   delete rest.wellForm;
+  if (rest.fontFamily === PREVIOUS_DEFAULT_TERMINAL_FONT) delete rest.fontFamily;
 
-  const appearance = {
+  const readouts = readoutsFromStored(rest);
+  let chromeId = rest.chromeId;
+  if (typeof chromeId !== "string") {
+    const themeId = typeof rest.themeId === "string" ? rest.themeId : DEFAULT_APPEARANCE.themeId;
+    const drawnFor = RENAMED_PALETTES[themeId] ?? themeId;
+    chromeId = findPalette(drawnFor).drawnFor === "light" ? "paper" : "graphite";
+  }
+  const theme = themeFromStored({ ...rest, chromeId }).theme;
+  delete rest.chromeId;
+  delete rest.themeSync;
+  delete rest.quietChrome;
+
+  return {
     ...DEFAULT_APPEARANCE,
     ...(rest as Partial<Appearance>),
-  };
-  if (typeof rest.chromeId === "string") return appearance;
-  const drawnFor = RENAMED_PALETTES[appearance.themeId] ?? appearance.themeId;
-  return {
-    ...appearance,
-    chromeId:
-      findPalette(drawnFor).drawnFor === "light" ? PAPER_CHROME_ID : GRAPHITE_CHROME_ID,
+    terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
+    readouts,
+    theme,
   };
 }
 
@@ -1394,7 +1577,7 @@ function surfaceMove(
     // seen, and now they can. Cleared on arrival rather than on scroll — a count of
     // errors you have not read to the bottom of would need a record of where you
     // read to, and there is no such record and no honest way to guess one.
-    unseenLogErrors: surface === "debug" ? 0 : state.unseenLogErrors,
+    unseenLogErrors: surface === "diagnostics" ? 0 : state.unseenLogErrors,
   };
 }
 
@@ -1589,6 +1772,52 @@ export function deferralTarget(
 }
 
 /**
+ * The pending requests a Thread is holding, in the order they were asked.
+ *
+ * A request belongs to a pane only through its Thread: `ApprovalRequest` carries no pane
+ * id, and a command Tervin classified in a pane has `thread_id: null`, so such a request
+ * is never drawn in a guessed pane.
+ */
+export function approvalsForThread(
+  pending: readonly api.ApprovalRequest[],
+  threadId: string | null,
+): api.ApprovalRequest[] {
+  return threadId ? pending.filter((r) => r.thread_id === threadId) : [];
+}
+
+/** The pane whose Thread asked, or null when no open pane is running that Thread. */
+function paneForRequest(state: WorkspaceState, request: api.ApprovalRequest): string | null {
+  if (!request.thread_id) return null;
+  for (const [id, pane] of Object.entries(state.panes)) {
+    if (pane.threadId === request.thread_id) return id;
+  }
+  return null;
+}
+
+/**
+ * Whether this pane is drawing an approval, which is when it refuses typing.
+ *
+ * The card takes no focus, so the keyboard stays wherever it was; what stops plain Return
+ * from answering the agent's own prompt, or running a line in the shell, is the pane
+ * declining the keystroke. One predicate, so the card and the refusal cannot disagree
+ * about which panes those are.
+ */
+export function paneHoldsApproval(state: WorkspaceState, paneId: string): boolean {
+  return approvalsForThread(state.pendingApprovals, state.panes[paneId]?.threadId ?? null).length > 0;
+}
+
+/**
+ * The request the modal sheet is about: the first one no pane is drawing.
+ *
+ * A request whose Thread runs in a pane is answered in that pane (`ApprovalCard`), and the
+ * waiting slot goes to it. Everything else (a command a rule held in a pane with no Thread,
+ * a Thread with no pane) is still the sheet's.
+ */
+export function sheetRequest(state: WorkspaceState): api.ApprovalRequest | null {
+  return state.pendingApprovals.find((r) => paneForRequest(state, r) === null) ?? null;
+}
+
+/**
  * Whether the modal approval sheet is on screen.
  *
  * A pending request puts it there, unless the user moved that exact request somewhere
@@ -1605,7 +1834,7 @@ export function deferralTarget(
  * gets the sheet again.
  */
 export function approvalSheetOpen(state: WorkspaceState): boolean {
-  const request = state.pendingApprovals[0];
+  const request = sheetRequest(state);
   if (!request) return false;
   if (state.deferredApprovalId !== request.id) return true;
   // The queue lists every pending request, so it is holding this one by construction.
@@ -1750,14 +1979,6 @@ interface WorkspaceState {
   /** Width of the list column in a two-column surface, in pixels. Persisted. */
   listColumnWidth: number;
   /**
-   * Whether Review draws diffs side by side rather than unified. Persisted.
-   *
-   * Held here rather than in the Review surface because that surface unmounts every time
-   * the user leaves it, and a choice that survives leaving the surface but not
-   * restarting the app is a worse promise than one that never persisted at all.
-   */
-  diffSideBySide: boolean;
-  /**
    * Whether zone 4, the context inspector, is on screen. Persisted.
    *
    * Not the same question as whether it is *drawn*: `inspectorVisible` is, and the
@@ -1766,25 +1987,80 @@ interface WorkspaceState {
    */
   inspectorOpen: boolean;
   /**
-   * Whether the surface rail draws its labels. Persisted.
+   * Whether the sidebar draws its labels in a window wide enough to hold them. Persisted.
    *
-   * Two widths and no third: 64 with the icons alone, 220 with the labels and the badges.
-   * The preference is its own settings row rather than a field on `Appearance`, which is
-   * the pattern `listColumnWidth` and `inspectorOpen` already follow: `Appearance` is the
-   * blob a terminal profile can overwrite, and how wide the workspace's navigation is drawn
-   * is not something a profile has any business changing.
+   * Two widths and no third: 256 with the labels, 64 with the icons alone. Below 1000px of
+   * window the sidebar is the rail whatever this says, and this is not written then, so a
+   * window dragged narrow and back wide returns to what was chosen. The preference is its
+   * own settings row rather than a field on `Appearance`, which is the pattern
+   * `listColumnWidth` and `inspectorOpen` already follow: `Appearance` is the blob a
+   * terminal profile can overwrite, and how wide the navigation is drawn is not something
+   * a profile has any business changing.
    *
-   * Collapsed on a fresh workspace, because the icon rail is what the design opens on and
-   * because the labels are the part somebody asks for rather than the part they start with.
+   * Expanded on a fresh workspace, which is what spec 048's design opens on. The old rail
+   * started collapsed; a stored `false` is still honoured, because it was only ever
+   * written by somebody pressing the control.
    */
   railExpanded: boolean;
   /**
-   * Whether the rail's More disclosure is open, showing the six surfaces it folds.
+   * Whether the Terminal surface draws its Threads column and its agent graph dock.
    *
-   * Its own settings row for the reason `railExpanded` is. Closed on a fresh workspace:
-   * the six behind it are the ones gone to deliberately, and two of them are not built.
+   * In the store since spec 048 so the palette can open either: the design draws neither,
+   * and a column only its own chevron could reopen would be lost the day the chevron is.
+   * `useTerminalSurface` reads the stored choice into these and writes it back.
    */
-  railMoreOpen: boolean;
+  threadsColumnOpen: boolean;
+  graphDockOpen: boolean;
+  /**
+   * Whether Review draws the repository (`GitPanel`) beside its change sets.
+   *
+   * Closed by default since the fidelity pass: the design puts the change-set list
+   * directly beside the sidebar. The palette's "Show the repository beside Review" opens
+   * it, the way it opens the Terminal surface's undrawn columns. Not persisted.
+   */
+  repositoryColumnOpen: boolean;
+  /**
+   * Whether the Terminal surface draws the pinned Agents panel at its right
+   * (`design/screens/Wide.png`). Off by default, as the design calls it optional; the
+   * palette's "Show the pinned Agents panel" opens it and its own close mark shuts it.
+   */
+  agentsPanelOpen: boolean;
+  /** What Board is showing. Not persisted: a launch opens on the tasks. */
+  boardView: BoardView;
+  /**
+   * The Spec a Board card asked the Specs view to open, until that view has selected it.
+   *
+   * In the store because the card and the view are not mounted together: the press shows
+   * the Specs view, which then reads this once its list has answered and clears it.
+   */
+  wantedSpec: string | null;
+  /** What History is showing. Not persisted: a launch opens on the commands. */
+  historyView: HistoryView;
+  /** What the Graph surface is showing. Not persisted: a launch opens on the agents. */
+  graphView: GraphSurfaceView;
+  /**
+   * The code maps read this session, one per source, and which one is drawn (spec 053 T009).
+   *
+   * In the store because the Graph surface is unmounted when it is left, and a map read
+   * there is not read again on return: the cargo source runs a process. Not persisted (D8).
+   * One drawn at a time and never merged (D10): two sources do not say their nodes are one.
+   */
+  codeMaps: Partial<Record<api.CodeMapSource, api.CodeMap>>;
+  codeMapShown: api.CodeMapSource | null;
+  /**
+   * Raised, and `codeMaps` dropped, whenever `environment.project_root` changes (spec 053
+   * FR-016). A press captures it with the root, and its answer is kept only while both are
+   * still what it captured: a root string alone is defeated by A, then B, then A again.
+   */
+  codeMapGeneration: number;
+  /**
+   * The Agents view's own view, and the node its inspector is open on (spec 010 T022, T023).
+   * In the store rather than the view because the toast that follows an Open brings the reader
+   * back to one from another surface, and the view is unmounted while they are away. Not
+   * persisted: a launch opens on Trace with nothing chosen.
+   */
+  fleetView: FleetView;
+  fleetSelection: string | null;
   /**
    * Whether the window is too narrow to hold zone 4 beside the well. Not persisted.
    *
@@ -2078,7 +2354,7 @@ interface WorkspaceState {
    * What the operating system last said it was set to, or `null` if never asked.
    *
    * An observation and nothing more: it records what Tervin saw, not what Tervin did
-   * about it. Whether the theme follows is `appearance.themeSync`'s decision, which is
+   * about it. Whether the theme follows is `appearance.theme`'s decision, which is
    * what keeps a machine that cannot answer from being indistinguishable from one that
    * answered "dark".
    */
@@ -2668,6 +2944,8 @@ export interface ThreadView {
    * instead of merely unlabelled.
    */
   role?: { id: string; name: string } | null;
+  /** The runtime's product name (`Claude Code`) where the host sent one with the Thread. */
+  displayName?: string;
   /**
    * The pane this Thread is being observed in, for a session the user started
    * themselves rather than one Tervin launched.
@@ -2710,6 +2988,17 @@ export interface ThreadView {
    * most of which are never looked at.
    */
   storedOnly?: boolean;
+  /**
+   * Set where the stored events read back reached {@link STORED_THREAD_EVENTS} (spec 010
+   * T046, spec 011). `thread_events` returns the first that many in insertion order, so
+   * the beginning is here and later events may not be: a reader drawing this Thread's end,
+   * or a figure taken from its newest report, has to say so.
+   *
+   * shortcut: the host drops a stored row whose payload does not decode, so a read that
+   * reached the cap with one dropped comes back one short and is not marked; exact needs
+   * `thread_events` to return the rows it read, which the handoff's reader already counts.
+   */
+  eventsCut?: boolean;
   /**
    * Whether this Thread ever proposed a plan, as the event store answered.
    *
@@ -2841,14 +3130,50 @@ export const NEW_THREAD_DRAFT = "";
 interface WorkspaceActions {
   setSurface: (surface: Surface) => void;
   setListColumnWidth: (width: number) => void;
-  /** Choose the side-by-side diff rendering, or unified with false. Persisted. */
-  setDiffSideBySide: (side: boolean) => void;
   /** Show or hide zone 4, the context inspector. Persisted. */
   setInspectorOpen: (open: boolean) => void;
-  /** Draw the surface rail at 220 with its labels, or at 64 with its icons. Persisted. */
+  /** Draw the sidebar at 256 with its labels, or at 64 with its icons. Persisted. */
   setRailExpanded: (expanded: boolean) => void;
-  /** Open or close the rail's More disclosure. Persisted. */
-  setRailMoreOpen: (open: boolean) => void;
+  /** Open or close the Terminal surface's Threads column, or its graph dock. */
+  setTerminalColumn: (column: "threads" | "dock", open: boolean) => void;
+  setRepositoryColumn: (open: boolean) => void;
+  setAgentsPanel: (open: boolean) => void;
+  /**
+   * Go to something that is waiting on you, without answering it: the pane its Thread
+   * sits in, the plan review for a plan, and otherwise Agents, where it is answered.
+   * One route, so the sidebar's slot and the palette's rows cannot go to different places.
+   */
+  showWaiting: (item: WaitingItem) => void;
+  /**
+   * Show Board on its tasks or on its specs.
+   *
+   * In the store rather than in `useBoard`, because three routes outside Board open the
+   * specs: a waiting plan in the sidebar, the Agents surface's plan link and the palette.
+   */
+  showBoard: (view: BoardView) => void;
+  /** Show the Specs view on one Spec: the link on a Board card. */
+  showSpec: (specId: string) => void;
+  /** Said by the Specs view once it has selected the Spec a card asked for. */
+  specShown: () => void;
+  /** Show History on one of its three views, for the routes that used to name a surface. */
+  showHistory: (view: HistoryView) => void;
+  /**
+   * Show the Graph surface on one of its views: the Terminal's preview opens it on the
+   * agents rather than wherever it was left.
+   */
+  showGraph: (view: GraphSurfaceView) => void;
+  /**
+   * Keep a code map, if it answers the press that asked for it: the generation the press
+   * captured is still the store's and the map names the root the press captured. Otherwise
+   * nothing is kept and nothing is said, because nobody is waiting for it any more.
+   */
+  keepCodeMap: (map: api.CodeMap, asked: { root: string; generation: number }) => void;
+  /** Draw a map already held. */
+  showCodeMap: (source: api.CodeMapSource) => void;
+  /** Change the Agents view's view, which shuts its inspector. */
+  setFleetView: (view: FleetView) => void;
+  /** Open the inspector on a node, or shut it with null. */
+  setFleetSelection: (id: string | null) => void;
   /**
    * Tell the store the window is, or is no longer, too narrow to draw zone 4.
    *
@@ -3047,6 +3372,42 @@ interface WorkspaceActions {
    */
   moveFocusedDivider: (splitId: string, dividerIndex: number, position: number) => void;
   focusAdjacentPane: (forward: boolean) => void;
+  /**
+   * Move the keyboard to the pane beside the focused one, by the tab's geometry rather
+   * than by focus order. Nothing moves at the edge of the tab.
+   */
+  focusPaneToward: (dir: PaneDirection) => void;
+  /** Move the divider nearest the focused pane one step the way `dir` points. */
+  resizeFocusedToward: (dir: PaneDirection) => void;
+  /** Give every split in the active tab equal shares. */
+  equalizeTab: () => void;
+  /**
+   * Put the active tab's panes in a preset's shape, keeping every shell. Says so rather
+   * than doing nothing when the tab has one pane.
+   */
+  arrangeTab: (preset: ArrangePreset) => void;
+  /**
+   * Swap the focused pane with its neighbour in a direction; the keyboard goes with it.
+   * Nothing moves at the edge of the tab.
+   */
+  movePaneToward: (dir: PaneDirection) => void;
+  /**
+   * A pane carried onto another pane of its tab: beside it on `edge`, or into its place on
+   * `centre`. The pane carried takes the keyboard. Nothing moves onto itself.
+   */
+  dropPane: (paneId: string, targetId: string, edge: DropEdge) => void;
+  /**
+   * A pane carried into another tab, split right of that tab's focused pane, and that tab
+   * brought forward. The tab it left goes when it held nothing else; the pane's record does
+   * not, because its shell has only moved.
+   */
+  movePaneToTab: (paneId: string, tabId: string) => void;
+  /**
+   * The tab of a Task's worktree (spec 051, US8): brought forward when it is open, or a
+   * new one, pinned under the Task's title, holding one login shell there and bound to no
+   * Thread. Says so and opens nothing when the worktree is not on disk any more.
+   */
+  openTaskTab: (task: { title: string; worktree: string }) => Promise<void>;
   swapFocusedPane: () => void;
   /**
    * Move a pane out of its split and into a tab of its own.
@@ -3064,16 +3425,23 @@ interface WorkspaceActions {
   /**
    * Switch broadcast on over the active tab's panes, or off.
    *
-   * Switching on takes the tab's panes as they are now; see {@link Broadcast} for why the
-   * set never grows afterwards. Declined when there is only one pane, because a broadcast
-   * to one pane is typing — and it says why on the rail rather than doing nothing, since
-   * the chord and the palette row both promise something happens.
+   * Switching on takes the tab's panes as they are now, less any bound to a Thread or on
+   * the alternate screen, each named on the rail with why; see {@link Broadcast} for why
+   * the set never grows by itself afterwards. Declined when fewer than two are left in,
+   * because a broadcast to one pane is typing — and it says why on the rail rather than
+   * doing nothing, since the chord and the palette row both promise something happens.
    *
    * Both routes to it — the chord and the palette — call this rather than repeating the
-   * sentence, so a mode with this much consequence cannot end up disclosed on one path
-   * and silent on the other.
+   * sentence or the exclusions, so a mode with this much consequence cannot end up
+   * disclosed, or scoped, differently on one path than on the other.
    */
   toggleBroadcast: () => void;
+  /**
+   * Add one pane to the broadcast in force: only while one is on, only a pane in the
+   * broadcast's own tab as it is now, and nothing for a pane already a member. The
+   * palette's "Add this pane to the broadcast" row is its one caller.
+   */
+  addToBroadcast: (paneId: string) => void;
   markPaneExited: (paneId: string, exitCode: number | null) => void;
   /**
    * A spawn for this pane is in flight, or is not any more.
@@ -3629,8 +3997,11 @@ interface WorkspaceActions {
    * `commands` is keyed by *current* pane id — the ids the form displayed — and holds
    * the optional command line to type into each pane when the configuration is opened.
    * Resolves to whether it was written; a refusal is already in the notice rail.
+   *
+   * Saved under the window's project root (spec 051, US7), and of one tab only when
+   * `tabId` names it ("Save this tab as a layout").
    */
-  saveLayout: (name: string, commands: Record<string, string>) => Promise<boolean>;
+  saveLayout: (name: string, commands: Record<string, string>, tabId?: string) => Promise<boolean>;
   forgetLayout: (id: string) => Promise<void>;
   /**
    * Open a saved arrangement: its tabs are added beside the ones already open.
@@ -3790,6 +4161,12 @@ interface WorkspaceActions {
    * has seen.
    */
   openStoredThread: (threadId: string) => Promise<void>;
+  /**
+   * Read a stored row's events into it without making it the active Thread (spec 010 T046):
+   * what the Graph surface's track draws a relaunched window's Threads from. A row that already
+   * has events is left alone, and it stays a record (`storedOnly`).
+   */
+  loadThreadEvents: (threadId: string) => Promise<void>;
   /**
    * Re-read one Thread's live facts, and release a held prompt if the turn has ended.
    *
@@ -4045,15 +4422,6 @@ function customBindingFromStored(row: unknown): CustomBinding[] {
 }
 
 /**
- * Settings key holding which of the two diff renderings Review draws.
- *
- * Written as the strings `"true"` and `"false"` rather than as JSON, because the value
- * is one bit and the loader has to be able to tell a value it wrote from a row someone
- * edited by hand. See `loadAppearance` for what an unrecognised value does.
- */
-const DIFF_SIDE_BY_SIDE_KEY = "diffSideBySide";
-
-/**
  * Settings key holding whether zone 4, the context inspector, is on screen.
  *
  * Written as `"true"`/`"false"` for the reason the diff rendering above is, and read
@@ -4070,9 +4438,6 @@ const INSPECTOR_OPEN_KEY = "inspectorOpen";
  * 156 pixels the user never asked for.
  */
 const RAIL_EXPANDED_KEY = "railExpanded";
-
-/** Settings key holding whether the rail's More disclosure is open, as `"true"`/`"false"`. */
-const RAIL_MORE_OPEN_KEY = "railMoreOpen";
 
 /**
  * Settings key holding how each `.tervin/` sequence last went when Tervin ran it.
@@ -4205,17 +4570,14 @@ async function writeSystemClipboard(text: string): Promise<boolean> {
  * Tell the backend whether a program drawing in the well should assume a dark
  * background, so a pane can be answered and, if it asked, told when that changes.
  *
- * Measured off the *well* rather than read off the chrome's declared appearance, which
- * is the split doing real work: under Paper the chrome is light and the well is still
- * `#141514`, and a TUI told "light" would draw dark text into a black rectangle. This is
- * a question about the terminal, and the terminal is the well.
+ * A question about the terminal rather than the window: under "Always dark" the window
+ * is light and the terminal is not, and a TUI told "light" would draw dark text into a
+ * dark rectangle.
  *
  * Best-effort. A program that never asked is unaffected, and one that did will ask again.
  */
-function reportColorScheme(chromeId: string): void {
-  // `findChrome` falls back to the default rather than returning nothing, so an unknown
-  // id still produces an honest answer instead of silence.
-  void api.colorSchemeSet(wellIsDark(findChrome(chromeId))).catch(() => {});
+function reportColorScheme(appearance: Appearance, system: SystemAppearance | null): void {
+  void api.colorSchemeSet(terminalIsDark(appearance, system)).catch(() => {});
 }
 
 /**
@@ -4271,6 +4633,7 @@ function paneFromSaved(
   return {
     id: crypto.randomUUID(),
     title: saved.title,
+    ...(saved.name ? { name: saved.name } : {}),
     cwd: saved.cwd || fallbackCwd,
     threadId: null,
     exited: false,
@@ -4321,9 +4684,7 @@ function connectionPane(
  * What a new pane takes from the default terminal profile, when one is set.
  *
  * Everything except the id and the running state, so `makePane` can spread it and keep
- * deciding the directory itself — the caller's directory wins, because "+ Pane" from a
- * pane in `~/src` means there and the profile's own directory is only the answer for
- * when nobody said.
+ * deciding the directory itself, through {@link newPaneCwd}.
  *
  * Empty when no default is set, which is the same shape a pane had before profiles
  * existed: no program, so `pty_spawn` opens the login shell.
@@ -4343,6 +4704,28 @@ export function defaultPaneFields(
     profileId: profile.id,
     ...paneOverrides(profile),
   };
+}
+
+/**
+ * Where a new pane's shell starts when its caller named no directory (spec 051, US1).
+ *
+ * The one rule for every route that opens a terminal beside or instead of the focused one.
+ * The default profile's directory first, because the person chose it for every new
+ * terminal. Then the focused pane's, which OSC 7 keeps current, so splitting a pane in
+ * `~/src/checkout` means there and not the repository it is in. Not a remote pane's, whose
+ * path is on another machine, and not `.`, the placeholder a pane made before the
+ * environment answered carries. Then the project root.
+ */
+export function newPaneCwd(
+  state: Pick<
+    WorkspaceState,
+    "terminalProfiles" | "defaultTerminalLaunch" | "tabs" | "activeTabId" | "panes" | "environment"
+  >,
+): string {
+  const focusedId = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId;
+  const focused = focusedId ? state.panes[focusedId] : undefined;
+  const here = focused && !focused.remote && focused.cwd !== "." ? focused.cwd : undefined;
+  return defaultPaneFields(state).cwd ?? (here || state.environment?.project_root) ?? ".";
 }
 
 /**
@@ -4512,6 +4895,16 @@ function putHeld(
 const COST_SERIES_POINTS = 60;
 
 /**
+ * How many of a stored Thread's events are read back, the oldest first.
+ *
+ * Five thousand because it is the host's own ceiling: `thread_events` clamps any larger
+ * request to it (`crates/tervin-app/src/commands.rs`), so asking for more would read no
+ * more. A Thread that reaches it carries `eventsCut`, because its later events may not be
+ * in memory.
+ */
+export const STORED_THREAD_EVENTS = 5000;
+
+/**
  * Every token field a `cost.updated` snapshot carried, added up, or null where it carried
  * none.
  *
@@ -4646,21 +5039,11 @@ function reportHeld(
 /**
  * The line a proposed plan writes into the notice rail.
  *
- * Built here rather than written out where it is pushed, because it names a chord and
- * a chord in a string literal is a claim nothing checks. This one was wrong: it said
- * `⌘2`, which opens Agents, for the whole of the surface's life. `keysFor` reads the
- * binding in force, so a rebound `surface.specs` moves the notice with it and an unbound
- * one drops the parenthesis rather than naming a key that does nothing.
- *
- * The surface it names is Specs, which is where the plan is drawn from phase 2b on. The
- * sentence names the surface a reader will find on the rail rather than the component
- * still rendering there.
+ * It names no chord: Specs is a view of Board since spec 048 and has none. The plan is
+ * also a row in the sidebar's waiting slot, which is where a click reaches it.
  */
-export function planReadyNotice(state: WorkspaceState): string {
-  const chord = keymapFor(state.keybindings, state.customKeybindings).keysFor("surface.specs");
-  return chord === null
-    ? "A plan is ready for your decision. Open the Specs surface."
-    : `A plan is ready for your decision. Open the Specs surface (${chord}).`;
+export function planReadyNotice(): string {
+  return t("app.notice.planReady");
 }
 
 export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>((set, get) => ({
@@ -4685,16 +5068,29 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // stored value falls back to: it is the rendering that fits a narrow column, so a
   // profile whose setting cannot be read is not left with a two-column diff on a
   // laptop.
-  diffSideBySide: false,
   // Closed on a fresh workspace, which is Paper Chrome's "Terminal First" mode: the
   // first thing anyone sees is the terminal at full width, and the inspector is asked
   // for. A column that arrives before there is a Thread to put in it would be 330px of
   // empty state beside the only thing on screen that does anything.
   inspectorOpen: false,
-  // Collapsed on a fresh workspace: the icon rail is what the design opens on, and the
-  // labels are what somebody asks for rather than what they start with.
-  railExpanded: false,
-  railMoreOpen: false,
+  railExpanded: true,
+  // Both closed by default since spec 048's phase 3 (T054): the terminal is the main
+  // thing, and with both open at the default window the well holds 60 columns
+  // (`columns.test.ts`). Each is one palette row or one chevron away, and a choice to open
+  // one is remembered.
+  threadsColumnOpen: false,
+  graphDockOpen: false,
+  repositoryColumnOpen: false,
+  agentsPanelOpen: false,
+  boardView: "tasks",
+  wantedSpec: null,
+  historyView: "commands",
+  graphView: "agents",
+  codeMaps: {},
+  codeMapShown: null,
+  codeMapGeneration: 0,
+  fleetView: "trace",
+  fleetSelection: null,
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
   // startup already knows whether the column fits.
@@ -4815,22 +5211,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     void api.settingsSet("listColumnWidth", String(clamped)).catch(() => {});
   },
 
-  setDiffSideBySide: (diffSideBySide) => {
-    set({ diffSideBySide });
-    // Persisted for the reason the column width is: neither rendering is more correct
-    // than the other, so a choice that resets is one the reader has to make again on
-    // every restart. A failed write is swallowed rather than announced — the diff on
-    // screen already changed, and the only thing lost is the memory of it.
-    void api
-      .settingsSet(DIFF_SIDE_BY_SIDE_KEY, diffSideBySide ? "true" : "false")
-      .catch(() => {});
-  },
-
   setInspectorOpen: (inspectorOpen) => {
     set({ inspectorOpen });
-    // Persisted for the reason the diff rendering is, and a failed write is swallowed
-    // for the same one: the column on screen already moved, and only the memory of it
-    // is lost.
+    // Persisted, and a failed write is swallowed: the column on screen already moved,
+    // and only the memory of it is lost.
     void api
       .settingsSet(INSPECTOR_OPEN_KEY, inspectorOpen ? "true" : "false")
       .catch(() => {});
@@ -4843,11 +5227,57 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     void api.settingsSet(RAIL_EXPANDED_KEY, railExpanded ? "true" : "false").catch(() => {});
   },
 
-  setRailMoreOpen: (railMoreOpen) => {
-    set({ railMoreOpen });
-    // Swallowed for the reason the rail's width is.
-    void api.settingsSet(RAIL_MORE_OPEN_KEY, railMoreOpen ? "true" : "false").catch(() => {});
+  setRepositoryColumn: (repositoryColumnOpen) => set({ repositoryColumnOpen }),
+  setAgentsPanel: (agentsPanelOpen) => set({ agentsPanelOpen }),
+
+  setTerminalColumn: (column, open) =>
+    set(column === "threads" ? { threadsColumnOpen: open } : { graphDockOpen: open }),
+
+  showWaiting: (item) => {
+    const state = get();
+    if (item.paneId !== null && state.panes[item.paneId]) {
+      // The route ⌥⌘U takes: the pane, then the surface it is drawn on.
+      state.setActivePane(item.paneId);
+      state.setSurface("terminal");
+    } else if (item.kind === "plan") {
+      state.showBoard("specs");
+    } else {
+      state.setSurface("agents");
+    }
   },
+
+  showBoard: (boardView) => {
+    get().setSurface("board");
+    set({ boardView });
+  },
+
+  showSpec: (specId) => {
+    get().showBoard("specs");
+    set({ wantedSpec: specId });
+  },
+
+  specShown: () => set({ wantedSpec: null }),
+
+  showHistory: (historyView) => {
+    get().setSurface("history");
+    set({ historyView });
+  },
+
+  showGraph: (graphView) => {
+    get().setSurface("graph");
+    set({ graphView });
+  },
+
+  keepCodeMap: (map, asked) =>
+    set((s) =>
+      s.codeMapGeneration === asked.generation && map.root === asked.root
+        ? { codeMaps: { ...s.codeMaps, [map.source]: map }, codeMapShown: map.source }
+        : {},
+    ),
+  showCodeMap: (codeMapShown) => set({ codeMapShown }),
+
+  setFleetView: (fleetView) => set({ fleetView, fleetSelection: null }),
+  setFleetSelection: (fleetSelection) => set({ fleetSelection }),
 
   toggleInspector: () => {
     const state = get();
@@ -5254,7 +5684,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       titlePinned: tab.titlePinned,
       root: tab.root,
       activePaneId: tab.activePaneId,
-      zoomedPaneId: null,
+      // A zoom is part of the arrangement, so it comes back (spec 051, Q8's default).
+      zoomedPaneId: tab.zoomedPaneId,
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
@@ -5329,6 +5760,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   removePane: (paneId) => {
+    const before = get().broadcast;
     // Removing one side of a two-way split collapses it, and the pane that survives ends
     // up one level higher in the tree than it was — a new component, and a dead shell
     // without this. The pane being removed is marked too and is unaffected: its record
@@ -5393,14 +5825,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     });
     // The mode can end here — one pane left is not a broadcast — and the sentence on the
     // rail describes a thing that is now off.
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), before);
   },
 
   setActivePane: (paneId) => {
     set((s) => ({
       tabs: s.tabs.map((tab) =>
         tab.root && listPanes(tab.root).includes(paneId)
-          ? { ...tab, activePaneId: paneId }
+          ? {
+              ...tab,
+              activePaneId: paneId,
+              // The keyboard is never in a pane a zoom hides: moving it to one ends the
+              // zoom, so the pane typed into is the pane on screen. Every route that moves
+              // focus comes through here: a chord, ⌥⌘U, a click, a banner click.
+              zoomedPaneId: tab.zoomedPaneId === paneId ? paneId : null,
+            }
           : tab,
       ),
       activeTabId:
@@ -5435,6 +5874,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   closeTab: (tabId) => {
+    const before = get().broadcast;
     set((s) => {
       const tab = s.tabs.find((t) => t.id === tabId);
       if (!tab) return {};
@@ -5467,7 +5907,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           : (tabs[0]?.id ?? null),
       };
     });
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), before);
   },
 
   moveTab: (tabId, toIndex) =>
@@ -5558,18 +5998,204 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       ),
     })),
 
-  focusAdjacentPane: (forward) =>
-    set((s) => {
-      const tab = s.tabs.find((t) => t.id === s.activeTabId);
-      if (!tab?.root || !tab.activePaneId) return {};
-      const next = forward
-        ? nextPaneOf(tab.root, tab.activePaneId)
-        : prevPaneOf(tab.root, tab.activePaneId);
-      if (!next) return {};
-      return {
-        tabs: s.tabs.map((t) => (t.id === tab.id ? { ...t, activePaneId: next } : t)),
-      };
-    }),
+  focusAdjacentPane: (forward) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    const next = forward
+      ? nextPaneOf(tab.root, tab.activePaneId)
+      : prevPaneOf(tab.root, tab.activePaneId);
+    // Through `setActivePane`, so a zoom ends here as it does on every other route.
+    if (next) s.setActivePane(next);
+  },
+
+  focusPaneToward: (dir) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    // From the fractions, so a pane behind a zoom has a place, and through
+    // `setActivePane`, so arriving there ends the zoom.
+    const next = neighbour(paneRects(tab.root), tab.activePaneId, dir);
+    if (next) s.setActivePane(next);
+  },
+
+  // Sizes only: every node keeps its id, so no pane is rebuilt and nothing needs marking.
+  resizeFocusedToward: (dir) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) =>
+        tab.id === s.activeTabId && tab.root && tab.activePaneId
+          ? { ...tab, root: resizeToward(tab.root, tab.activePaneId, dir) }
+          : tab,
+      ),
+    })),
+
+  equalizeTab: () =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) =>
+        tab.id === s.activeTabId && tab.root ? { ...tab, root: evenSizes(tab.root) } : tab,
+      ),
+    })),
+
+  arrangeTab: (preset) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root) return;
+    if (listPanes(tab.root).length < 2) {
+      s.pushNotice(t("app.notice.nothingToArrange"));
+      return;
+    }
+    // Every pane changes place in the element tree, so every one is marked before the
+    // state change that remounts it, or its teardown would close the shell.
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? {
+              ...x,
+              root: arrange(x.root, preset, x.activePaneId ?? ""),
+              // An arrangement is asked for to be seen; a zoom would hide it.
+              zoomedPaneId: null,
+            }
+          : x,
+      ),
+    }));
+  },
+
+  movePaneToward: (dir) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    const target = neighbour(paneRects(tab.root), tab.activePaneId, dir);
+    if (!target) return;
+    // A swap rebuilds both components, as `swapFocusedPane` below says.
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? { ...x, root: movePane(x.root, tab.activePaneId!, target, "centre") }
+          : x,
+      ),
+    }));
+  },
+
+  dropPane: (paneId, targetId, edge) => {
+    const tab = get().tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    if (!tab?.root || paneId === targetId || !listPanes(tab.root).includes(targetId)) return;
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? {
+              ...x,
+              root: movePane(x.root, paneId, targetId, edge),
+              activePaneId: paneId,
+              // The drop is asked for to be seen; a zoom would hide where it landed.
+              zoomedPaneId: null,
+            }
+          : x,
+      ),
+    }));
+  },
+
+  movePaneToTab: (paneId, tabId) => {
+    const s = get();
+    const from = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    const to = s.tabs.find((t) => t.id === tabId);
+    if (!from?.root || !to?.root || from.id === to.id) return;
+    const moved = detachPaneNode(from.root, paneId);
+    if (!moved) return;
+    // Both trees reshape: the split the pane leaves collapses behind it, and the pane it
+    // lands beside becomes one half of a split.
+    markReshape(from.root);
+    markReshape(to.root);
+    const remaining = moved.remaining ? listPanes(moved.remaining) : [];
+    const tabs = s.tabs.flatMap((t): Tab[] => {
+      if (t.id === from.id) {
+        // `closeTab` is not reused: it deletes the records of the panes it held.
+        if (!moved.remaining) return [];
+        return [
+          {
+            ...t,
+            root: moved.remaining,
+            activePaneId: t.activePaneId === paneId ? (remaining[0] ?? null) : t.activePaneId,
+            zoomedPaneId: t.zoomedPaneId === paneId ? null : t.zoomedPaneId,
+          },
+        ];
+      }
+      if (t.id === to.id && t.root) {
+        const beside = t.activePaneId ?? listPanes(t.root)[0]!;
+        return [
+          {
+            ...t,
+            root: splitPane(t.root, beside, "row", paneId),
+            activePaneId: paneId,
+            zoomedPaneId: null,
+          },
+        ];
+      }
+      return [t];
+    });
+    // The pane leaves the broadcast of the tab it left and joins none in the tab it went
+    // to, whose membership was fixed when it was switched on.
+    set({ tabs, activeTabId: to.id, broadcast: survivingBroadcast(s.broadcast, tabs) });
+    withdrawBroadcastNotices(get(), s.broadcast);
+    // As `detachPane` does: a tab nothing has drawn yet mounts only on the Terminal surface.
+    get().setSurface("terminal");
+  },
+
+  openTaskTab: async ({ title, worktree }) => {
+    const open = get().tabs.find((t) => t.worktree === worktree);
+    if (open) {
+      get().setActiveTab(open.id);
+      get().setSurface("terminal");
+      return;
+    }
+    // Asked first, because a spawn into a directory that has gone succeeds and starts the
+    // shell in $HOME with nothing said (T007), under a header claiming the worktree. Only
+    // `no_such_path` is evidence of absence: a worktree this process did not cut is refused
+    // as outside the project, which says it exists.
+    try {
+      await api.fsListDir(worktree);
+    } catch (e) {
+      if (errorCode(e) === "no_such_path") {
+        get().pushNotice(
+          `${title}'s worktree, ${worktree}, is not on disk any more, so no terminal was ` +
+            `opened there. ${describeError(e)}`,
+        );
+        return;
+      }
+    }
+    // A login shell and not the default profile: a profile can name a program, and an
+    // ssh session would not be this worktree. No Thread: a bound pane's Blocks are counted
+    // as the agent's (`builder.set_thread`), and these are the person's.
+    const pane: Pane = {
+      id: crypto.randomUUID(),
+      title: "Shell",
+      cwd: worktree,
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+    };
+    const id = nextTabId();
+    set((s) => ({
+      tabs: [
+        ...s.tabs,
+        {
+          id,
+          title,
+          titlePinned: true,
+          root: leaf(pane.id),
+          activePaneId: pane.id,
+          zoomedPaneId: null,
+          worktree,
+        },
+      ],
+      panes: { ...s.panes, [pane.id]: pane },
+      activeTabId: id,
+    }));
+    get().setSurface("terminal");
+  },
 
   swapFocusedPane: () => {
     // A swap exchanges two leaves' pane ids, so each of the two components keeps its
@@ -5658,7 +6284,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       activeTabId: tabs[index + 1]!.id,
       broadcast: survivingBroadcast(s.broadcast, tabs),
     });
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), s.broadcast);
     // Through the action rather than by setting the field, so the markers a hidden
     // pane collected are answered the same way they are on every other route back
     // to the panes.
@@ -5673,13 +6299,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // The sentence on the rail was about a mode that is now off, and a warning about
       // something that has stopped being true is the kind of stale copy that teaches
       // people to ignore the rail.
-      get().clearNotice(BROADCAST_NOTICE);
+      withdrawBroadcastNotices(get(), s.broadcast);
       return;
     }
 
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
-    const paneIds = tab?.root ? listPanes(tab.root) : [];
-    if (!tab || paneIds.length < 2) {
+    const inTab = tab?.root ? listPanes(tab.root) : [];
+    if (!tab || inTab.length < 2) {
       s.pushNotice(
         "Broadcast needs a second pane in this tab: it covers the panes that are open " +
           "when you switch it on, and panes opened afterwards do not join.",
@@ -5687,8 +6313,52 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
-    set({ broadcast: { tabId: tab.id, paneIds } });
+    // Decided here, the one action the chord and the palette row both call with nothing
+    // to pass, so neither entry point can let in what the other leaves out (spec 051
+    // review round 1, run B).
+    const agents = inTab.filter((id) => s.panes[id]?.threadId);
+    const fullScreen = inTab.filter((id) => !agents.includes(id) && isOnAltScreen(id));
+    const paneIds = inTab.filter((id) => !agents.includes(id) && !fullScreen.includes(id));
+    const named = inTab.flatMap((id) => (s.panes[id] ? [s.panes[id]] : []));
+    const leftOut = leftOutSentence(named, agents, fullScreen);
+    if (paneIds.length < 2) {
+      // A broadcast of one member is ordinary typing with a mark over it, and of none a
+      // mark over nothing. Whether the members it would have can be reached is a separate
+      // fact, which each member's mark discloses (`describeBroadcast`).
+      s.pushNotice(
+        "Broadcast was not switched on: it needs at least two panes it does not leave " +
+          `out, and this tab has ${paneIds.length}. ${leftOut}`,
+      );
+      return;
+    }
+
+    // `broadcastTargets` fans out only from a member, so a focused pane left out is the
+    // one place typing does not go where the marks suggest.
+    const focusedOut = tab.activePaneId !== null && !paneIds.includes(tab.activePaneId);
+    const second =
+      leftOut === null
+        ? undefined
+        : `${leftOut}${focusedOut ? " What you type in this pane reaches only it." : ""} ` +
+          `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`;
+    set({ broadcast: { tabId: tab.id, paneIds, leftOut: second } });
     s.pushNotice(BROADCAST_NOTICE);
+    if (second) s.pushNotice(second);
+  },
+
+  addToBroadcast: (paneId) => {
+    const s = get();
+    const before = s.broadcast;
+    // Only while one is on, only a pane of its own tab as that tab is now, and only once.
+    if (!before || before.paneIds.includes(paneId)) return;
+    const tab = s.tabs.find((t) => t.id === before.tabId);
+    if (!tab?.root || !listPanes(tab.root).includes(paneId)) return;
+    const pane = s.panes[paneId];
+    const name = pane?.name ?? pane?.oscTitle ?? pane?.title ?? "This pane";
+    // Replaces the left-out sentence rather than sitting beside it: that sentence named
+    // this pane as out, and a rail saying both would be saying something no longer true.
+    const sentence = `“${name}” was added to the broadcast: what you type in any member reaches it too.`;
+    set({ broadcast: { ...before, paneIds: [...before.paneIds, paneId], leftOut: sentence } });
+    s.replaceNotice(before.leftOut ?? null, sentence);
   },
 
   toggleZoom: () =>
@@ -5978,24 +6648,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Persisted best-effort: a settings write must never block the UI, and a
     // failure to save a font size is not worth an error dialog.
     void api.settingsSet(APPEARANCE_KEY, JSON.stringify(appearance)).catch(() => {});
-    // The chrome in force, which is not always `chromeId`: turning sync on changes what
-    // is on screen without touching the manual choice. Reporting `chromeId` here would
-    // answer a program's DEC 2031 query with the chrome the user would go back to
-    // rather than the one they can see.
-    reportColorScheme(activeChromeId(appearance, get().systemAppearance));
+    // The theme in force, which under "system" is the observed one rather than a stored
+    // choice: a program's DEC 2031 query is answered with what the person can see.
+    reportColorScheme(appearance, get().systemAppearance);
   },
 
   observeSystemAppearance: (system) => {
     const { appearance, systemAppearance } = get();
-    const before = activeChromeId(appearance, systemAppearance);
+    const before = themeIsDark(appearance.theme, systemAppearance);
     set({ systemAppearance: system });
 
-    const after = activeChromeId(appearance, system);
-    // Nothing is persisted and nothing is reported when the chrome did not move. The OS
+    const after = themeIsDark(appearance.theme, system);
+    // Nothing is persisted and nothing is reported when the theme did not move. The OS
     // is observed at startup and on every appearance notification, and most of those
     // say what the last one said; a report per observation would be a settings write
     // and a redraw in every subscribed program for no change at all.
-    if (after !== before) reportColorScheme(after);
+    if (after !== before) reportColorScheme(appearance, system);
   },
 
   saveCustomPalette: (palette) => {
@@ -6196,7 +6864,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         // Told at startup as well as on change: a program that asks before the first
         // chrome change would otherwise be answered with the default rather than the
         // well it is actually drawing on.
-        reportColorScheme(activeChromeId(appearance, get().systemAppearance));
+        reportColorScheme(appearance, get().systemAppearance);
+        const { unknownChrome } = themeFromStored(JSON.parse(raw) as Record<string, unknown>);
+        if (unknownChrome !== null) {
+          get().pushNotice(
+            `The stored window theme ${JSON.stringify(unknownChrome)} is not one this build ` +
+              `has, so the window is dark. Choose a theme in Settings → Appearance.`,
+          );
+        }
 
         // A stored palette id that resolves to nothing, said out loud. `findPalette`
         // paints the default, which is the right thing for a workspace that still has
@@ -6229,19 +6904,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         set({ listColumnWidth: Math.max(220, Math.min(parsedWidth, 640)) });
       }
 
-      // Matched against the two values this ever writes rather than coerced. `Boolean`
-      // on a stored string reads every value except `""` as true, so a row edited by
-      // hand — or written by a build that stored something else under this key — would
-      // turn into a preference the user never expressed. Anything unrecognised leaves
-      // the default alone and says nothing: the user is not on the Review surface at
-      // startup, and a notice about a settings row they cannot see is one they cannot
-      // act on either.
-      const sideBySide = await api.settingsGet(DIFF_SIDE_BY_SIDE_KEY);
-      if (sideBySide === "true" || sideBySide === "false") {
-        set({ diffSideBySide: sideBySide === "true" });
-      }
-
-      // Matched against the two values it writes, for the reason above it. The pin is
+      // Matched against the two values it writes rather than coerced: `Boolean` on a
+      // stored string reads every value except `""` as true, so a row edited by hand would
+      // turn into a preference nobody expressed. The pin is
       // not read back: it names a Thread from a previous run, and restoring a frozen
       // subject that no longer exists would open the inspector onto nothing.
       const inspector = await api.settingsGet(INSPECTOR_OPEN_KEY);
@@ -6253,11 +6918,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       const rail = await api.settingsGet(RAIL_EXPANDED_KEY);
       if (rail === "true" || rail === "false") {
         set({ railExpanded: rail === "true" });
-      }
-
-      const more = await api.settingsGet(RAIL_MORE_OPEN_KEY);
-      if (more === "true" || more === "false") {
-        set({ railMoreOpen: more === "true" });
       }
 
       const hosts = await api.settingsGet(CLIPBOARD_HOSTS_KEY);
@@ -6328,6 +6988,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // alias list is reloaded, or a project is opened. See `dismissedNotices`.
       set((s) => ({
         environment,
+        ...codeMapsAt(s, environment.project_root),
         notices: [
           ...s.notices,
           ...environment.notices.filter(
@@ -6435,7 +7096,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // and will bring the host's own root, which is already this one — because the
     // alternative is inventing a shell, a supervisor and an integration list to hang the
     // path off, which is the honesty rule's exact failure.
-    set((s) => (s.environment ? { environment: { ...s.environment, project_root: root } } : {}));
+    set((s) =>
+      s.environment
+        ? { environment: { ...s.environment, project_root: root }, ...codeMapsAt(s, root) }
+        : {},
+    );
     // The index is rebuilt on the Rust side; git and Blocks are scoped to the
     // project and would otherwise still describe the previous one.
     await get().refreshGit();
@@ -6873,7 +7538,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({ layouts: { configurations, unreadable } });
   },
 
-  saveLayout: async (name, commands) => {
+  saveLayout: async (name, commands, tabId) => {
     const trimmed = name.trim();
     if (!trimmed) {
       get().pushNotice("A launch configuration needs a name.");
@@ -6885,6 +7550,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       name: trimmed,
       savedAt: new Date().toISOString(),
       commands,
+      projectRoot: get().environment?.project_root ?? null,
+      tabId,
     });
     // `buildSnapshot` keeps only the panes a fresh shell can be started in, so a
     // workspace of nothing but agent panes produces an empty document. Saving it would
@@ -6934,11 +7601,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const known = get().terminalProfiles?.profiles.map((p) => p.id) ?? null;
     const fallbackCwd = get().environment?.project_root ?? ".";
     const created: Pane[] = [];
-    const plan = toTabs(config, known, (saved) => {
-      const pane = paneFromSaved(saved, get().terminalProfiles, fallbackCwd);
-      created.push(pane);
-      return pane.id;
-    });
+    // Against the project the window is in now, so a layout saved in one clone opens in
+    // this one's directories (spec 051, US7).
+    const plan = toTabs(
+      config,
+      known,
+      (saved) => {
+        const pane = paneFromSaved(saved, get().terminalProfiles, fallbackCwd);
+        created.push(pane);
+        return pane.id;
+      },
+      get().environment?.project_root ?? null,
+    );
 
     if (plan.tabs.length === 0) {
       get().pushNotice(
@@ -7239,6 +7913,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             id: thread.id,
             profileId: existing?.profileId ?? "",
             runtimeId: thread.agent.runtime_id,
+            displayName: thread.agent.display_name || existing?.displayName,
             // The same fallback the history path already had, and this path did not.
             // `task_title` is a `String` on the wire rather than an `Option`, so a
             // Thread with no title reaches here as `""` — which is not null and so
@@ -7297,7 +7972,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Once, as `pushNotice` does: the rail keys its rows by their text and clears
       // them by it, so the same sentence twice is two rows React cannot tell apart and
       // one dismissal that takes both.
-      const planNotice = event.payload.type === "plan.proposed" ? planReadyNotice(s) : null;
+      const planNotice = event.payload.type === "plan.proposed" ? planReadyNotice() : null;
       const notices =
         planNotice !== null && !s.notices.includes(planNotice)
           ? [...s.notices, planNotice]
@@ -7492,6 +8167,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }));
   },
 
+  loadThreadEvents: async (threadId) => {
+    const events = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
+    set((s) => {
+      const was = s.threads[threadId];
+      // Gone, or loaded by somebody else while this read was out: theirs stands.
+      if (!was || was.events.length > 0) return {};
+      return {
+        threads: {
+          ...s.threads,
+          [threadId]: { ...was, events, eventsCut: events.length >= STORED_THREAD_EVENTS },
+        },
+      };
+    });
+  },
+
   openStoredThread: async (threadId) => {
     const existing = get().threads[threadId];
     if (existing && existing.events.length > 0) {
@@ -7499,7 +8189,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
-    const events = await api.threadEvents(threadId, 5000);
+    const events = await api.threadEvents(threadId, STORED_THREAD_EVENTS);
     // The title comes from the first thing recorded, which is what the Thread was for.
     // The payload type is `Record<string, unknown>`, so every consumer narrows by hand.
     // Cast rather than assert: a stored event from an older version may not have the
@@ -7527,6 +8217,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           title: existing?.title ?? title,
           state: lastThreadState(events) ?? "completed",
           events,
+          eventsCut: events.length >= STORED_THREAD_EVENTS,
           capabilities: existing?.capabilities ?? null,
           permissions: existing?.permissions ?? null,
           info: existing?.info ?? null,
@@ -7874,10 +8565,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       logLines: appendLogLine(s.logLines, line),
       logAppended: s.logAppended + 1,
       // Counted only while the reader is somewhere else. An error that arrives with
-      // Debug already on screen has been shown, and putting a badge on the surface you
-      // are looking at is the interface telling you about something you can see.
+      // Diagnostics already on screen has been shown, and a problem row about something
+      // you are looking at is the interface telling you about something you can see.
       unseenLogErrors:
-        line.severity === "error" && s.surface !== "debug"
+        line.severity === "error" && s.surface !== "diagnostics"
           ? s.unseenLogErrors + 1
           : s.unseenLogErrors,
     })),
@@ -8097,6 +8788,18 @@ function rootMovedNotice(root: string, running: ThreadView[]): string | null {
   return `The project root is now ${root}; ${kept}, and the move applies to the next Thread started.`;
 }
 
+/**
+ * The code-map fields for a store whose root is about to be `root` (spec 053 FR-016): the
+ * maps dropped and the generation raised when the root moves, nothing otherwise. A map of
+ * the last project under this one's name is a false picture, and a press still in flight
+ * for it is answered into a generation nobody is drawing any more.
+ */
+function codeMapsAt(s: WorkspaceState, root: string): Partial<WorkspaceState> {
+  return s.environment?.project_root === root
+    ? {}
+    : { codeMaps: {}, codeMapShown: null, codeMapGeneration: s.codeMapGeneration + 1 };
+}
+
 export function describeError(error: unknown): string {
   if (typeof error === "string") return error;
   if (error && typeof error === "object" && "message" in error) {
@@ -8121,18 +8824,6 @@ export function errorCode(error: unknown): string | null {
 }
 
 /**
- * Threads that are actively working, which is what the top bar and the rail count.
- *
- * The membership test is `deckGroup`, not a list written here. This function used to
- * carry its own copy of the eight working states, so the rail could say "2 running"
- * beside a Deck whose Working group held three rows — two renderings of one fact,
- * disagreeing, with nothing on either screen to say which was right.
- */
-export function activeThreadCount(state: WorkspaceState): number {
-  return Object.values(state.threads).filter((t) => deckGroup(t.state) === "working").length;
-}
-
-/**
  * Threads that have proposed a plan and are waiting on a decision.
  *
  * A plan is the one moment where changing what an agent is about to do is still
@@ -8140,7 +8831,7 @@ export function activeThreadCount(state: WorkspaceState): number {
  * badge, so an agent could finish planning, stop, and wait indefinitely while the
  * only sign was a tab that looked exactly like it had all session.
  */
-export function threadsAwaitingPlan(state: WorkspaceState): ThreadView[] {
+function threadsAwaitingPlan(state: WorkspaceState): ThreadView[] {
   return Object.values(state.threads).filter((t) => {
     if (t.state !== "waiting_for_permission") return false;
     return t.events.some((e) => e.payload.type === "plan.proposed");
@@ -8210,6 +8901,23 @@ export function paneWantsYou(state: WorkspaceState, paneId: string): boolean {
   if (state.panes[paneId]?.bell) return true;
   if (state.panes[paneId]?.programStatus?.state === "blocked") return true;
   return threadsNeedingUser(state).some((t) => t.windowPaneId === paneId);
+}
+
+/**
+ * What a zoom on this pane hides: how many other panes, and how many of those want you.
+ *
+ * Null for a pane that is not zoomed, and for a zoom that hides nothing (a tab of one
+ * pane), which has nothing to say. One derivation for the header's badge, the pane's
+ * spoken name and the tab's word, so the three cannot disagree about a count.
+ */
+export function zoomHides(
+  state: WorkspaceState,
+  paneId: string,
+): { hidden: number; waiting: number } | null {
+  const tab = state.tabs.find((t) => t.zoomedPaneId === paneId);
+  const hidden = tab?.root ? listPanes(tab.root).filter((id) => id !== paneId) : [];
+  if (hidden.length === 0) return null;
+  return { hidden: hidden.length, waiting: hidden.filter((id) => paneWantsYou(state, id)).length };
 }
 
 /**
@@ -8300,47 +9008,6 @@ export function answerStillReaches(request: api.ApprovalRequest, now: number): b
 }
 
 /**
- * One line in the bell's list: what happened, and where to go about it.
- *
- * `tone` is the state's colour and never the only statement of it, since every row says the
- * same thing in words, and `surface` is where the row goes, which is always somewhere the
- * evidence actually is rather than a surface that merely mentions it.
- */
-export interface BellItem {
-  id: string;
-  /** What happened, in one line. */
-  text: string;
-  /** The second line: which deadline this is under, or where it happened. */
-  detail: string;
-  tone: "amber" | "red" | "green";
-  surface: Surface;
-}
-
-/**
- * Which deadline a waiting decision is under, in the words of the thing that is waiting.
- *
- * The two are a fact about the runtime and not a preference: an ACP agent and the
- * `can_use_tool` bridge block on the answer for as long as it takes, and Claude Code's
- * `PreToolUse` hook does not: Tervin holds the call for as long as the hook's timeout
- * allows, about a minute on a runtime that blocks a failed hook and a few seconds on an
- * older one, and then the call is **denied**, with the request left waiting. `holds_until`
- * is present on exactly the second kind, which is why it is what this reads: the request
- * carries no runtime name, and the deadline is the distinction.
- *
- * **Never a countdown and never an average.** The length is the hold the request was given;
- * a number counting down would be Tervin narrating a race it has already lost in most
- * cases, and an average across the two kinds would describe neither.
- */
-function deadlineSentence(request: api.ApprovalRequest, now: number): string {
-  if (!request.holds_until) {
-    return "The agent waits for as long as you take.";
-  }
-  return answerStillReaches(request, now)
-    ? t("threads.deadline.hook.why", { n: holdSeconds(request) })
-    : t("inbox.tooLate");
-}
-
-/**
  * How long a held request was held for, as a person reads it: whole seconds, or a half
  * where the hold is short enough for the half to matter. Read off the request rather than
  * a constant, because the hold depends on the runtime that asked.
@@ -8357,82 +9024,130 @@ export function holdSeconds(request: api.ApprovalRequest): string {
 }
 
 /**
- * What the bell has to show, newest concern first.
+ * One row of the sidebar's waiting slot: who is waiting, for what, and where to go.
  *
- * **Derived on every read and stored nowhere.** A notification list kept in the store is a
- * second copy of facts the store already holds, and the copy is what goes stale: a decision
- * answered in the approval sheet would leave a row in a list nothing told about it.
- *
- * The four sources are the ones the shell already announces out loud, gathered into a place
- * a sighted reader can find them: the top bar has one live region for agents waiting on
- * you and one for commands that finished out of sight, and neither has ever had a visible
- * form.
- *
- * - **Every decision waiting**, with the deadline it is under. These are questions rather
- *   than agents, which is the distinction {@link pendingDecisions} draws.
- * - **Every agent waiting on you that has asked no question.** A Thread holding a request
- *   is already a row above, so counting it again would report one wait twice; a Thread
- *   `awaiting_input` or `review_required` has no request at all and would otherwise be
- *   reported nowhere.
- * - **Errors logged since Debug was last looked at.** One row and not one per error: the
- *   count is the fact, and `unseenLogErrors` is cleared by opening the surface, which is
- *   what makes "since you last looked" true of it. A Thread that failed is what puts most
- *   of them there.
- * - **Commands that finished in panes you are not looking at**, which is the second live
- *   region, one row each.
- *
- * `now` is passed rather than read for {@link answerStillReaches}'s reason: the claim is
- * testable without waiting.
+ * Derived on every read and stored nowhere, for the reason the bell's list was: a stored
+ * list is a second copy of facts the store already holds, and a decision answered
+ * somewhere else would leave a row nothing told about it.
  */
-export function bellItems(state: WorkspaceState, now: number): BellItem[] {
-  const items: BellItem[] = [];
+export interface WaitingItem {
+  id: string;
+  /** The Thread's title, or null for a command no agent is behind. */
+  agent: string | null;
+  kind: "approval" | "question" | "plan" | "review" | "waiting";
+  /** What it needs, in one line: the command, or the state in words. */
+  needs: string;
+  /** The pane the Thread sits in. Null sends a click to the place the answer is. */
+  paneId: string | null;
+}
 
+/**
+ * Everything waiting on you, agents first.
+ *
+ * **One row per agent, from {@link threadsNeedingUser}**, so the slot, the Dock badge, the
+ * Agents surface's heading and the live region count the same Threads. A Thread holding
+ * three requests is one row naming the oldest, because the slot answers "who" and the
+ * Agents surface answers "how many questions".
+ *
+ * **Then one row per request no waiting Thread is behind**: a command you typed that a
+ * rule held, or a trigger's. It is not an agent and is not counted as one, and it is
+ * listed because "Nothing is waiting on you" beside a held command would be false.
+ */
+export function waitingItems(state: WorkspaceState): WaitingItem[] {
+  const waiting = threadsNeedingUser(state);
+  const planned = new Set(threadsAwaitingPlan(state).map((thread) => thread.id));
+  const items: WaitingItem[] = waiting.map((thread) => {
+    const request = state.pendingApprovals.find((r) => r.thread_id === thread.id);
+    const base = { id: `thread:${thread.id}`, agent: thread.title, paneId: thread.windowPaneId ?? null };
+    // A request first: a Thread that proposed a plan an hour ago and now holds a command
+    // is waiting on the command, and its row has to name it.
+    if (request) return { ...base, kind: "approval", needs: request.action };
+    const needs = threadStatus(thread, state.pendingApprovals).label;
+    if (planned.has(thread.id)) return { ...base, kind: "plan", needs };
+    return {
+      ...base,
+      kind:
+        thread.state === "awaiting_input"
+          ? "question"
+          : thread.state === "review_required"
+            ? "review"
+            : "waiting",
+      needs,
+    };
+  });
+
+  const behind = new Set(waiting.map((thread) => thread.id));
   for (const request of state.pendingApprovals) {
+    if (request.thread_id !== null && behind.has(request.thread_id)) continue;
     items.push({
       id: `approval:${request.id}`,
-      text: request.action,
-      detail: deadlineSentence(request, now),
-      tone: "amber",
-      surface: "agents",
+      agent: null,
+      kind: "approval",
+      needs: request.action,
+      paneId: null,
     });
   }
-
-  const asked = new Set(state.pendingApprovals.map((request) => request.thread_id));
-  for (const thread of threadsNeedingUser(state)) {
-    if (asked.has(thread.id)) continue;
-    items.push({
-      id: `thread:${thread.id}`,
-      text: thread.title,
-      detail: threadStatus(thread, state.pendingApprovals).label,
-      tone: "amber",
-      surface: "agents",
-    });
-  }
-
-  if (state.unseenLogErrors > 0) {
-    const n = state.unseenLogErrors;
-    items.push({
-      id: "log",
-      text: `${n} error${n === 1 ? "" : "s"} logged since you last opened Debug`,
-      detail: "A Thread that failed, or a pane whose supervisor went away.",
-      tone: "red",
-      surface: "debug",
-    });
-  }
-
-  for (const [paneId, finished] of Object.entries(state.finishedBlocks)) {
-    items.push({
-      id: `block:${paneId}`,
-      text: `${finished.command} finished (${finished.status})`,
-      detail: "In a pane you are not looking at.",
-      // Green is the tone of something that is over. `status` is the command's own word
-      // for how it ended and is in the text, so the colour is not carrying the outcome.
-      tone: "green",
-      surface: "terminal",
-    });
-  }
-
   return items;
+}
+
+/** One thing that is wrong, in a sentence, and where a click on it goes. */
+export interface Problem {
+  id: string;
+  sentence: string;
+  goTo: { surface: Surface } | { paneId: string };
+}
+
+/**
+ * What the sidebar's problem row has to say, and nothing when nothing is wrong.
+ *
+ * Three sources in phase 2 of spec 048: a daemon this window can no longer reach, errors
+ * logged since Diagnostics was last looked at, and a remote session that has ended. The
+ * two Block faults the status bar draws join when the status bar goes.
+ *
+ * **A lost daemon is never worded as an exit.** The window knows it cannot reach those
+ * panes and does not know whether their processes are running, so the sentence is about
+ * the connection and names no process.
+ */
+export function problems(state: WorkspaceState): Problem[] {
+  const out: Problem[] = [];
+  const lost = state.environment?.supervisor?.lost;
+  if (lost) {
+    out.push({
+      id: "daemon",
+      sentence: t("problem.daemonLost", { reason: lost }),
+      goTo: { surface: "diagnostics" },
+    });
+  }
+  if (state.unseenLogErrors > 0) {
+    out.push({
+      id: "log",
+      sentence: t("problem.logErrors", { n: state.unseenLogErrors }),
+      goTo: { surface: "diagnostics" },
+    });
+  }
+  for (const pane of Object.values(state.panes)) {
+    if (pane.remote && pane.exited && !pane.connecting) {
+      out.push({
+        id: `remote:${pane.id}`,
+        sentence: t("problem.remoteEnded", { host: pane.title }),
+        goTo: { paneId: pane.id },
+      });
+    }
+    // The two Block faults the status bar drew (spec 048 phase 3 removed the bar). Each is
+    // the pane's own sentence, so this row and the pane cannot word one observation twice;
+    // the second only where the first is not, because a pane recording nothing has nothing
+    // to say about where it cannot draw them.
+    if (pane.noBlocksReason) {
+      out.push({ id: `blocks:${pane.id}`, sentence: pane.noBlocksReason, goTo: { paneId: pane.id } });
+    } else if (pane.unplacedBlocksReason) {
+      out.push({
+        id: `unplaced:${pane.id}`,
+        sentence: pane.unplacedBlocksReason,
+        goTo: { paneId: pane.id },
+      });
+    }
+  }
+  return out;
 }
 
 /**

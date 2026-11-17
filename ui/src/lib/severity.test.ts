@@ -102,7 +102,7 @@ describe("what a Thread's timeline shouts about", () => {
     expect(refusal).toBe("refusal");
     expect(informational).toBeNull();
     expect(refusal).not.toBe(informational);
-    expect(SEVERITY_TONE[refusal!]).toBe("var(--tervin-red)");
+    expect(SEVERITY_TONE[refusal!]).toBe("var(--destructive)");
   });
 
   it("reads a diagnostic's own level rather than its name", () => {
@@ -134,7 +134,7 @@ describe("what a Thread's timeline shouts about", () => {
     // Paper Chrome forbids colour as decoration and allows severity. Inventing a fourth
     // hex here is how a palette grows, so each level names a token that already carries
     // this meaning elsewhere.
-    const allowed = new Set(["var(--tervin-red)", "var(--tervin-amber)"]);
+    const allowed = new Set(["var(--destructive)", "var(--foreground)"]);
     for (const [level, tone] of Object.entries(SEVERITY_TONE)) {
       expect(allowed, `${level} reaches for a colour outside the severity pair`).toContain(tone);
     }

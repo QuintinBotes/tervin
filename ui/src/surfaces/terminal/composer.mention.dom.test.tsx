@@ -95,9 +95,9 @@ function type(view: RenderResult, text: string) {
 function rows(view: RenderResult): { handle: string; detail: string; roles: number }[] {
   return [...view.container.querySelectorAll<HTMLElement>('[data-testid="composer-mention"]')].map(
     (row) => ({
-      handle: row.querySelector(".composer-mention-handle")!.textContent ?? "",
-      detail: row.querySelector(".composer-mention-detail")!.textContent ?? "",
-      roles: row.querySelectorAll(".glow-role-tile").length,
+      handle: row.querySelector('[data-slot="composer-mention-handle"]')!.textContent ?? "",
+      detail: row.querySelector('[data-slot="composer-mention-detail"]')!.textContent ?? "",
+      roles: row.querySelectorAll("[data-role]").length,
     }),
   );
 }
@@ -143,7 +143,7 @@ describe("the list that addresses a live Thread", () => {
     // agent-only and always has been — so a Thread list there would be the one list this
     // route must not get. R2's standing half.
     const terminal = [
-      ...view.container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] [role="tab"]'),
+      ...view.container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] button'),
     ].find((option) => option.textContent === "Terminal")!;
     fireEvent.click(terminal);
     type(view, "@");

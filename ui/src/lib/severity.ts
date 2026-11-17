@@ -38,15 +38,19 @@ import type { TervinEvent } from "./api";
  */
 export type EventSeverity = "refusal" | "error" | "warning";
 
-/** The token each level is drawn in. Existing tones; no palette is invented here. */
+/**
+ * The token each level is drawn in. Existing tones; no palette is invented here.
+ *
+ * The redesign's (spec 048): the destructive ink for what did not happen, and the
+ * foreground ink for a warning, because the old amber became ink rather than a colour
+ * and the attention colour is the waiting components' alone.
+ */
 export const SEVERITY_TONE: Record<EventSeverity, string> = {
-  // Blocked, and by something that made a decision. Red is the product's "this did not
-  // happen" and a refusal is the clearest case of it.
-  refusal: "var(--tervin-red)",
-  error: "var(--tervin-red)",
-  // Amber is the tone the product already spends on "a person may need to look at
-  // this": the Partly chips, the bell's badge, and a warning is that and not more.
-  warning: "var(--tervin-amber)",
+  // Blocked, and by something that made a decision. A refusal is the clearest case of
+  // "this did not happen".
+  refusal: "var(--destructive)",
+  error: "var(--destructive)",
+  warning: "var(--foreground)",
 };
 
 /**

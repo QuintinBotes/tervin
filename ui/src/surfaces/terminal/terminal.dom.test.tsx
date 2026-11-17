@@ -3,9 +3,9 @@
  *
  * Terminal is three columns, and the middle one is the well.
  *
- * The claims here are about the arrangement rather than about anything inside it: that
- * Threads and the dock stand either side of the panes, that the composer is between the
- * well and the status bar rather than on another surface, that each side column closes and
+ * The claims here are about the arrangement rather than about anything inside it: that the
+ * terminal opens on the well alone, that Threads and the dock stand either side of the panes
+ * once opened, that the composer is under the well rather than on another surface, that each side column closes and
  * that closing it is remembered, and that the control which closes one is still on screen
  * once it has.
  *
@@ -18,6 +18,7 @@ import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../../app.harness";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
+import { toggleTerminalColumn } from "./useTerminalSurface";
 
 beforeAll(() => {
   installBrowserGaps();
@@ -42,8 +43,30 @@ function columns(container: HTMLElement): string[] {
 }
 
 describe("the surface's three columns", () => {
-  it("stands_threads_and_the_dock_either_side_of_the_well", async () => {
+  it("the_terminal_opens_with_the_well_alone_and_both_columns_are_one_palette_row_away", async () => {
+    // Spec 048 (T054): the design's terminal is the well alone, and with both columns open
+    // at the default window the well holds 60 columns (`columns.test.ts`). Each column is a
+    // row in the palette, and the band at rest is the tabs alone: no chevron until a column
+    // is open to be closed.
+    const { container, getByTestId, queryByTestId } = await mountApp();
+    expect(columns(container)).toEqual(["terminal-stack"]);
+    expect(queryByTestId("terminal-threads-toggle")).toBeNull();
+    expect(queryByTestId("terminal-dock-toggle")).toBeNull();
+    act(() => useWorkspace.getState().setPalette(true));
+    const input = await waitFor(() => getByTestId("palette-input"));
+    fireEvent.change(input, { target: { value: "Show the" } });
+    const rows = await waitFor(() => {
+      const text = document.body.textContent ?? "";
+      if (!text.includes("Show the Threads column")) throw new Error("the palette has no Threads row");
+      return text;
+    });
+    expect(rows).toContain("Show the agent graph dock");
+  });
+
+  it("stands_threads_and_the_dock_either_side_of_the_well_once_opened", async () => {
     const { container } = await mountApp();
+    act(() => toggleTerminalColumn("threads"));
+    act(() => toggleTerminalColumn("dock"));
     expect(columns(container)).toEqual([
       "terminal-threads",
       "terminal-stack",
@@ -51,40 +74,43 @@ describe("the surface's three columns", () => {
     ]);
   });
 
-  it("puts_the_composer_between_the_well_and_the_status_bar", async () => {
+  it("puts_the_composer_under_the_well_and_nothing_under_the_composer", async () => {
     const { container } = await mountApp();
-    const order = [
-      ...container.querySelectorAll<HTMLElement>(
-        '[data-testid="terminal-stack"], [data-testid="composer"], [data-testid="statusbar"]',
-      ),
-    ].map((el) => el.getAttribute("data-testid"));
+    const composer = container.querySelector<HTMLElement>('[data-testid="composer"]')!;
+    const stack = container.querySelector<HTMLElement>('[data-testid="terminal-stack"]')!;
     // The composer belongs to the centre column rather than to the window: it sends to the
-    // pane above it, and the bar under it describes that pane.
-    expect(order).toEqual(["terminal-stack", "composer", "statusbar"]);
+    // pane above it. The status bar that stood under it went in spec 048's phase 3, each
+    // field to the pane header it described, so the composer is the column's last child.
+    expect(composer.parentElement).toBe(stack.parentElement);
+    expect(stack.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(composer.parentElement!.lastElementChild).toBe(composer);
+    expect(container.querySelector('[data-testid="statusbar"]')).toBeNull();
   });
 
-  it("closes_a_side_column_and_leaves_the_control_that_reopens_it_on_screen", async () => {
-    const { container, getByTestId } = await mountApp();
+  it("closes_a_side_column_from_its_chevron_and_the_palette_route_brings_it_back", async () => {
+    const { container, getByTestId, queryByTestId } = await mountApp();
+    act(() => toggleTerminalColumn("threads"));
     expect(container.querySelector('[data-testid="terminal-threads"]')).not.toBeNull();
+    // Open, the column has a chevron in the band that closes it, outside the column.
+    expect(getByTestId("terminal-threads-toggle").getAttribute("aria-label")).toBe("Hide Threads");
 
     fireEvent.click(getByTestId("terminal-threads-toggle"));
-
-    // A control that vanishes with what it hides is a control nothing can bring back, so
-    // the toggle sits on the edge rather than inside the column.
     expect(container.querySelector('[data-testid="terminal-threads"]')).toBeNull();
-    expect(getByTestId("terminal-threads-toggle").getAttribute("aria-label")).toBe(
-      "Show Threads",
-    );
+    expect(queryByTestId("terminal-threads-toggle")).toBeNull();
 
-    fireEvent.click(getByTestId("terminal-threads-toggle"));
+    // The route back is the palette row, which runs the same toggle.
+    act(() => toggleTerminalColumn("threads"));
     expect(container.querySelector('[data-testid="terminal-threads"]')).not.toBeNull();
   });
 
-  it("writes_a_closed_column_down_so_a_restart_opens_the_layout_that_was_left", async () => {
+  it("writes_a_column_s_state_down_so_a_restart_opens_the_layout_that_was_left", async () => {
     const { getByTestId } = await mountApp();
 
+    act(() => toggleTerminalColumn("dock"));
+    await waitFor(() =>
+      expect(api.settingsSet).toHaveBeenCalledWith("terminalDockOpen", "true"),
+    );
     fireEvent.click(getByTestId("terminal-dock-toggle"));
-
     await waitFor(() =>
       expect(api.settingsSet).toHaveBeenCalledWith("terminalDockOpen", "false"),
     );
@@ -98,7 +124,8 @@ describe("the surface's three columns", () => {
     );
     const { container } = await mountApp();
     await act(async () => {});
-    expect(container.querySelector('[data-testid="terminal-threads"]')).not.toBeNull();
+    // The default stands, which is closed since spec 048 (T054).
+    expect(container.querySelector('[data-testid="terminal-threads"]')).toBeNull();
   });
 
   it("keeps_the_panes_mounted_while_another_surface_is_in_front", async () => {
@@ -106,7 +133,7 @@ describe("the surface's three columns", () => {
     // closes its PTY, so a tab rendered only while selected loses its shell the moment you
     // look at something else.
     const { container } = await mountApp();
-    act(() => useWorkspace.getState().setSurface("ledger"));
+    act(() => useWorkspace.getState().setSurface("history"));
     expect(container.querySelector('[data-testid="terminal-stack"]')).not.toBeNull();
   });
 

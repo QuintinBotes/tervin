@@ -68,8 +68,8 @@ const PATH_KINDS = new Set(["file", "stack-frame"]);
 
 function colour(): string | null {
   const root = document.documentElement;
-  const inline = root.style.getPropertyValue("--tervin-well-path").trim();
-  const value = inline || getComputedStyle(root).getPropertyValue("--tervin-well-path").trim();
+  const inline = root.style.getPropertyValue("--path").trim();
+  const value = inline || getComputedStyle(root).getPropertyValue("--path").trim();
   return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : null;
 }
 

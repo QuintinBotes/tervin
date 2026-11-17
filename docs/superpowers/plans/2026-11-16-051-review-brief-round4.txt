@@ -1,0 +1,85 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no file.
+Tervin is a terminal workspace for the owner's own machine. Spec 051 adds pane layouts that can be
+saved per project, including layout files committed to a repository's `.tervin/layouts/`. Such a
+file arrives with `git clone` from whoever wrote it, so it must never choose what runs on the
+owner's machine, and opening one goes through the existing consent for that directory. This is a
+design and correctness review written by the project's owner, round 4, of one task: T041, the
+window's reading of a committed layout and the review screen that opens one. Read CLAUDE.md first.
+
+Rounds 1 to 3 are recorded unedited in specs/051-pane-layouts/review-round1.md, review-round1b.md,
+review-round2.md and review-round3.md. Round 3 reviewed T041 alone and said NO-GO on three P2s and
+some P3 assertions and wording:
+- no one presentation rule covered every text the review shows (a refused command, a host
+  sentence naming a destination that holds U+202E, U+2028, invisible characters), and the claim
+  about visual order was wider than the refusals establish;
+- the shared opening path could rebase a reviewed directory: `openLayout` hands `toTabs` the
+  window's project root at the time it runs, and `rebase` moves directories under the
+  configuration's `projectRoot` there;
+- the bounds' counting (depth origin, node occurrences, pane identity, duplicate definitions of
+  one pane id) admitted more than one implementation.
+
+Since then, documents and skipped tests only; T041 is NOT built:
+- review-gate.md's claims (a′)2, (b)2, (b)3, (b)4, (b)6, (b)7 and (b)8 are amended, and each round
+  3 finding is answered in review-gate.md's "Round 3 findings and answers".
+- plan.md's "Committed layout (US10)" items 4 to 6, spec.md's US10 (AS4, AS6, AS7, AS8) and FR-009,
+  tasks.md's T041 entry, and one sentence of SECURITY.md's `.tervin/` section are amended to match.
+- T040's tests in the describe.skip block of ui/src/lib/layouts.test.ts are strengthened and
+  extended; they reach `fromCommitted`, `visibleRuns` and `codePoints` through a cast. The one
+  share test outside that block runs today and was renamed.
+
+Decisions already taken, by the session that holds architecture decisions, which this review
+checks for soundness and does not reopen:
+- The spawn-location race is not closed here. The promise is "resolved and contained at the last
+  check before the shell starts", that check being the window asking the host again when Open is
+  pressed. Closing it is a separate, reviewed spec.
+- Committed commands holding Cc, Bidi_Control, U+2028, U+2029 or a lone surrogate are refused at
+  the review. Other invisible or format characters are not refused: they are drawn as visible
+  escapes and typed as written.
+- Open allows an unchanged, reviewed root fallback, and tells a route failure, a whole-file
+  refusal, a refused command and an accepted directory fallback apart.
+- A duplicate pane id refuses the committed file whole; a local snapshot keeps today's behaviour.
+
+Out of scope, fixed on its own branch: GitHub issue #190, `writeToPane` refusing C0, DEL and C1 at
+the picker write boundary. T041 does not merge before it.
+
+How findings are graded: a new P1 or P2 blocks GO only when it comes with a concrete input (a
+layout file's bytes, a sequence of changes to the repository or the window's project, a pair of
+route answers) that shows the claim failing. Everything else, wording included, is P3 and does
+not block GO.
+
+Answer in plain text:
+
+1. For each row of "Round 3 findings and answers": does the amended design close it? CLOSED or
+   OPEN, and for OPEN a concrete input that shows it.
+
+2. For each of review-gate.md's claims (b)1 to (b)8 and (e), as now amended: HOLDS, with the line
+   or the design text that shows it, or DOES NOT HOLD, with a concrete input. HOLDS means the
+   design holds against the code it will sit in (ui/src/lib/layouts.ts, session.ts, panes.ts,
+   store.ts, ui/src/lib/api.ts, the two built routes in crates/tervin-app/src/commands.rs); it does
+   not claim an implementation exists.
+
+3. Specific questions.
+   a. The presentation rule ((b)7, plan.md item 6). Is the escape set (Cc, Cf, Zl, Zp, Zs other
+      than U+0020, Cs, Cn, Default_Ignorable_Code_Point) right for drawing text from the file and
+      the host on this review? Is anything that is drawn invisibly, or as a line end, left out,
+      or anything included that should be drawn as itself? Is `ReviewText`, the window's words
+      kept apart from `{ untrusted }` parts, enough to isolate every interpolated text, and is
+      drawing a host sentence as one isolate an honest limit?
+   b. The order claim ((b)3, (b)7). Is "a command drawn without the outside-ASCII mark is printable
+      ASCII, drawn left to right in the order it is typed" true for text in a `<bdi dir="ltr">`?
+      Does the code-point list give a faithful logical view of every marked command?
+   c. Project binding ((b)8). With no `projectRoot` and only absolute directories in the
+      configuration, can anything in `toTabs`, `planRestore` or `paneFromSaved` still move a
+      reviewed directory? Does recording the window's root, cancelling on any change while the
+      replies are pending, and a last synchronous check bind the open to the reviewed project?
+   d. The bounds ((b)4). Do the stated rules determine one admission algorithm: the order of the
+      checks, what a node is, depth from 0, panes counted by definition, and a duplicate id?
+      Does each tab contributing at least its root bound the number of tabs?
+   e. The T040 tests in the describe.skip block: does each assert the claim its name makes once
+      T041 is built? The DOM tests T041 names in tasks.md are not written: are they the right
+      ones for the amendments?
+
+4. Anything the amended T041 design still misses, ranked P1 to P3, each with file:line and a
+   concrete example.
+
+5. GO or NO-GO for T041, and for a NO-GO exactly what must change.

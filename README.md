@@ -59,19 +59,22 @@ When Tervin can see an action but not stop it, the interface says "observed", no
 
 Anything that speaks ACP or the OpenAI dialect can be added from Settings. The two gates differ: under ACP a refusal blocks the action; under Claude Code's hook the gate fails open if Tervin becomes unreachable, and the hook prints `This tool call was NOT checked against Tervin Rules` when that happens. Tervin never answers `allow` through a hook, only `deny` or `defer`. [AGENTS.md](docs/AGENTS.md) has the rest.
 
-## Twelve surfaces
+## Nine surfaces
 
-Terminal ⌘1, Board ⌘2, Agents ⌘3, Specs ⌘4 and Settings ⌘5 are the first five digits. Overview ⌘6, Runs ⌘7, Insights ⌘8, Review ⌘9 and Ledger ⌘0 are the rest of the digits; History ⇧⌘8 and Debug ⇧⌘9 are the two you go to deliberately. The rail down the left side is the one navigation, at 64px or 220px on its own chevron: it draws Terminal, Board, Agents, Specs, Review and Settings, and folds the other six under a More control that opens in place. Nothing is removed by the fold, since the palette and every chord reach all twelve, and a launch opens on the Terminal.
+Terminal ⌘1, Board ⌘2, Agents ⌘3 and Review ⌘4 are the four places a working session moves between, and each is a row in the sidebar. History, Graph, Usage, Diagnostics and Settings are under More at the sidebar's foot: Settings is also ⌘, and the other four have an action with no default chord, which Settings can bind. The sidebar down the left side is the one navigation and there is no top bar. It is 256px wide, and a 64px icon rail below 1000px of window width or where you chose it. Above the four places it says what is waiting on you: "Nothing is waiting on you", or a count and one row per agent, and a row goes to that agent's pane and answers nothing. A problem row is drawn at its foot only while there is a problem: a daemon Tervin can no longer reach, errors logged since you last opened Diagnostics, a remote session that ended. A launch opens on the Terminal.
 
-- **Agents** is where something is waiting on you. Its badge counts decisions, not running agents.
-- **Ledger** is every command and every refusal in order, each row sealed against the one before it. Tamper-evident, not signed.
-- **Runs** lists the ledger and opens a trace: the Run, its named Block if present, and a bounded read of its Thread's events. It loads when opened, and one trace can be copied as Markdown.
-- **Settings** is a surface rather than a dialog over one: a place with a five-page sub-nav, not an interruption.
-- **Board** is the work in flight. Three columns over the Task transition table, a stats strip, and a list at its foot of what the design draws there that this tree does not, including the drag, so a card stays in the column its status puts it in.
-- **Overview** is the fleet at a glance, drawn from what the window already reads: this window's Threads waiting on you and running, the open gates, Tasks per board column, the newest runs, the repository and the path index. It loads when opened, and it names on its own face what it does not draw yet, Recent verdicts.
-- **Insights is the one surface not built in this tree yet; eleven are built.** It is on the rail, reachable by its chord, and says on its own face that it is not written and which phase of the v3 build writes it. Nothing on it claims a capability.
+- **Agents** is where something is waiting on you, and the block at the top of the sidebar is the same list from anywhere else.
+- **Board** is the work in flight. Four columns, To do, In progress, In review and Done, over the Task transition table; a card names its task, its repository and the agent on it with that agent's state, and moves by dragging, with Done taking no drop. Specs was a surface of its own and is a view of Board now.
+- **Review** is the working tree's changes, read hunk by hunk. Its row in the sidebar counts the files changed.
+- **History** is what ran, what was launched and what was answered, in three views. Commands is the Blocks. Runs lists the ledger and opens a trace: the Run, its named Block if present, and a bounded read of its Thread's events, which can be copied as Markdown. Decisions is the Ledger, every command and every refusal in order, each row sealed against the one before it: tamper-evident, not signed. Runs and the Ledger were surfaces of their own, and each loads when its view is opened.
+- **Graph** is this window's agents as a picture at full width: one circle per Thread, in a Threads view and a Roles view, over a timeline of when each started and ended that can be scrubbed and replayed. It draws no line between two agents, because no runtime reports a handoff yet, and says so. The Terminal's right-hand column is its preview, opened from the palette, and its one button opens this surface. Its Code view is the project's structure, read from a source that already knows it and only when you press that source's row: opening the view lists the project's root and reads nothing else. The Cargo row runs `cargo metadata --no-deps --offline` with the cargo your environment selects, from your home directory; the package.json row reads `package.json`, `pnpm-workspace.yaml` and `tsconfig.json` as data and runs nothing; the graphify row reads `graphify-out/graph.json` as data and does not run graphify. One source is drawn at a time, each says what it cannot tell, and Tervin parses no source code.
+- **Diagnostics** is the log and the parsed diagnostics, and was called Debug.
+- **Settings** is a surface rather than a dialog over one: one scrolling page of sections, not an interruption.
+- **Usage** is what was recorded about this window's agents, this machine's ledger and this project's board: how many usage reports each agent sent, with the tokens and the money in the newest report that carried each and that report's own time; how many of the newest runs a gate allowed, refused or only observed; and, over the last 30 local days, the board's verdict outcomes and how long its review gates waited. It draws no rate and no estimate, and it says on its face what it cannot show: cost and tokens per day, because a stored report does not say whether it is a running total or one turn's, and how long agents' requests for permission waited, because their answers carry no request id. It was called Insights.
 
-The rail, the command palette and the layout modes read one list, so a surface cannot be in the navigation and missing from a search.
+Overview was the twelfth surface and is removed. The sidebar, the More menu, the command palette and the keymap's dispatch read one list, so a surface cannot be in the navigation and missing from a search.
+
+The interface is shadcn/ui on Base UI with Tailwind v4, in a light theme and a dark one; Settings follows the system or picks one. The terminal has its own colours and is the darkest thing in the dark window. One colour, a neon magenta, means an agent is waiting on you and is used for nothing else, and only something running glows. Token use, cost, machine load and tool versions are hidden until you turn them on under Settings, Readouts. [DESIGN.md](docs/DESIGN.md) has every token and the rules the interface keeps.
 
 ## Keys
 
@@ -81,7 +84,12 @@ The rail, the command palette and the layout modes read one list, so a surface c
 | ⇧⌘F | Search Blocks, prompts, files, commits and live panes at once |
 | ⌘J | Jump to a directory |
 | ⌘B | Toggle the context inspector |
+| ⌘T | New tab, its shell in the focused pane's directory |
+| ⇧⌘[ ⇧⌘] | Previous and next tab |
 | ⌘D | Split right |
+| ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ | Focus the pane in that direction |
+| ⌃⌘← ⌃⌘→ ⌃⌘↑ ⌃⌘↓ | Move the divider that way; ⌃⌘= evens the panes out |
+| ⌥⇧⌘← ⌥⇧⌘→ ⌥⇧⌘↑ ⌥⇧⌘↓ | Move the pane that way, trading places with its neighbour |
 | ⌘/ | Every binding, with the reason where a key answers nothing |
 
 Every binding is editable in Settings.
@@ -94,7 +102,7 @@ Several Threads can run at once, each in its own git worktree on a `tervin/` bra
 
 ## Triggers watch a pane's output
 
-A trigger is a regular expression over every line a pane produces, plus an action. Matching happens after Tervin's own markers are stripped and never inside the alternate screen. **notify** puts a line in the rail. **capture** annotates the Block. **run** dispatches a command through Tervin Rules with the trigger as the actor. **start a Thread** attaches the finished Block's output and starts an agent in its own worktree. `highlight` is accepted, stored, and performed nowhere, and is marked *(not performed)* wherever it is shown.
+A trigger is a regular expression over every line a pane produces, plus an action. Matching happens after Tervin's own markers are stripped and never inside the alternate screen. **notify** puts a line in the toast stack at the foot of the window. **capture** annotates the Block. **run** dispatches a command through Tervin Rules with the trigger as the actor. **start a Thread** attaches the finished Block's output and starts an agent in its own worktree. `highlight` is accepted, stored, and performed nowhere, and is marked *(not performed)* wherever it is shown.
 
 ## A project's own `.tervin/`
 
@@ -129,8 +137,8 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 ## Documentation
 
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md): the crate graph and the decisions behind it.
-- [DESIGN.md](docs/DESIGN.md): tokens, geometry, and what the interface may not do.
-- [COMPONENTS.md](docs/COMPONENTS.md): every component and its pinned geometry.
+- [DESIGN.md](docs/DESIGN.md): the two themes, every token, and what the interface may not do.
+- [COMPONENTS.md](docs/COMPONENTS.md): the stock components, the edits made to them, and Tervin's own.
 - [INDICATION.md](docs/INDICATION.md): what may be said about work in progress.
 - [AGENTS.md](docs/AGENTS.md): runtimes, accounts, permission status, MCP, handoff.
 - [ACCESSIBILITY.md](docs/ACCESSIBILITY.md): what a screen reader and a keyboard can reach.

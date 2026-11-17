@@ -35,6 +35,11 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { Check, CircleDashed, LoaderCircle, Square, X, type LucideIcon } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import * as api from "../lib/api";
 import {
   describeError,
@@ -63,7 +68,7 @@ const ELAPSED_TICK_MS = 1000;
  *
  * A gutter costs a row, a button and a text node per line, against one text node for
  * the whole output without it — so a build log of a hundred thousand lines would spend
- * a visible pause building rows nobody scrolls to. Two thousand covers every output
+ * a noticeable pause building rows nobody scrolls to. Two thousand covers every output
  * anybody picks a range out of by eye, and it is also the widest the gutter can be
  * asked to draw: four digits, which is what `GUTTER_WIDTH` is sized for. Past it the
  * output renders as plain text and says so, with any annotations listed under it rather
@@ -74,7 +79,7 @@ const ANNOTATABLE_LINES = 2000;
 /**
  * Width of the line-number gutter, in pixels.
  *
- * Four digits of the mono face at `--text-meta`, right-aligned, which is exactly as far
+ * Four digits of the mono face at 12px, right-aligned, which is exactly as far
  * as `ANNOTATABLE_LINES` can count. One constant rather than two literals: the note
  * drawn under an annotated region is indented by the same number so it lines up with
  * the text it is about, and the two drifting apart is a misalignment nothing would
@@ -88,7 +93,7 @@ const GUTTER_WIDTH = 40;
  * Two of the names in it are Tervin's own — `local`, which the builder records when OSC 7
  * never said otherwise, and `unknown`, which `hostLabel` draws for a Block whose host was
  * never reported — and `unknown` is the wider at 48.3px of the bundled mono at
- * `--text-meta`. Everything else is a machine name somebody else's network chose, which no
+ * 12px. Everything else is a machine name somebody else's network chose, which no
  * width can bound, so 72 leaves three characters of headroom past the longer of the two and
  * holds the ten-character names people actually give machines (`staging-02`); anything
  * longer truncates with the whole name in its `title`, which is the same answer the Deck's
@@ -201,7 +206,7 @@ function hostLabel(host: string): string {
  * — `kubectl apply --context prod` on the laptop, an unrelated script on the host — and
  * the row would carry a confident sentence about a command that never ran there. The
  * completion strip that normally consumes this parse draws `expansion` beside it, so the
- * substitution is at least visible; one line under a Block has nowhere to put that. The
+ * substitution is at least shown; one line under a Block has nowhere to put that. The
  * honest answer for a Block from somewhere else is no sentence at all.
  */
 function useGuidedExplanation(command: string, cwd: string, host: string): string | null {
@@ -491,13 +496,13 @@ export function BlocksPanel({
   ));
 
   return (
-    <div className="col" style={{ minHeight: 0, height: "100%" }}>
-      <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+    <div className="tv flex h-full min-h-0 min-w-0 flex-col">
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         {running.length > 0 && (
           <>
-            <div className="panel-header">
-              <span className="label">Running</span>
-              <span className="meta">
+            <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
+              <span className="text-xs font-medium text-muted-foreground">Running</span>
+              <span className="text-xs text-muted-foreground">
                 {running.length === 1 ? "1 command" : `${running.length} commands`}
               </span>
             </div>
@@ -525,14 +530,14 @@ export function BlocksPanel({
             // nothing. Naming a control that is not on the screen is the defect this
             // sentence exists to avoid, and a list that has to be kept in step with a
             // row of chips in another file is the way it comes back.
-            <div className="empty">
+            <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
               No Blocks match this filter. Clear the search box above, or turn off the
               chips beside it; any one of them can be holding this list empty.
             </div>
           ) : (
-            <div className="empty">
+            <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
               No Blocks yet.{" "}
-              <Shortcut action="pane.new" otherwise="New pane in the command palette" />{" "}
+              <Shortcut action="tab.new" otherwise="New tab in the command palette" />{" "}
               opens a shell, and each command you run in it becomes a Block. That needs
               shell integration: Settings → Shell integration shows the one line it adds.
             </div>
@@ -542,6 +547,43 @@ export function BlocksPanel({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * The line every row is drawn on. The inset is 12px so the status glyph lands on the same
+ * left edge as the Running header's label, and the 2px border the row wears sits outside it.
+ */
+const LINE = "flex min-h-8 min-w-0 items-center gap-2 py-1 pr-4 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/** The timings at the end of a line: mono, quiet, and never wrapped. */
+const TIMING = "flex-none font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums";
+
+/**
+ * How a Block ended, as a glyph whose shape differs per status and a name for a screen
+ * reader. Colour is a second statement of it and never the only one. Only the running
+ * glyph turns, and it is under `data-live` so nothing idle can pick the loop up.
+ */
+const STATUS_MARKS: Record<api.BlockStatus, { icon: LucideIcon; ink: string }> = {
+  succeeded: { icon: Check, ink: "text-success" },
+  failed: { icon: X, ink: "text-destructive" },
+  interrupted: { icon: Square, ink: "text-muted-foreground" },
+  running: { icon: LoaderCircle, ink: "text-primary" },
+  unknown: { icon: CircleDashed, ink: "text-muted-foreground" },
+};
+
+function StatusMark({ status }: { status: api.BlockStatus }) {
+  const { icon: Icon, ink } = STATUS_MARKS[status];
+  return (
+    // `role="img"` with the word: a `<span>` with no role is not in the accessibility tree,
+    // so its tooltip is never read.
+    <span role="img" aria-label={status} title={status} className="inline-flex flex-none">
+      <Icon
+        aria-hidden
+        data-live={status === "running" ? "" : undefined}
+        className={cn("size-3.5", ink, "data-[live]:animate-spin")}
+      />
+    </span>
   );
 }
 
@@ -564,23 +606,12 @@ function RunningRow({ running }: { running: RunningBlock }) {
   }, []);
 
   return (
-    <div className="block-row">
-      <div className="row block-line">
-        <span
-          className="dot dot-teal"
-          // `title` alone was the whole of what this said to anything but an eye: a
-          // `<span>` with no role is not in the accessibility tree, so its tooltip is
-          // never read and the state was carried by the colour. `role="img"` with the
-          // same word is the smallest thing that puts it there.
-          role="img"
-          aria-label="running"
-          title="running"
-          style={{ transform: "translateY(-1px)" }}
-        />
+    <div data-slot="block-row" className="border-l-2 border-transparent">
+      <div data-slot="block-line" className={LINE}>
+        <StatusMark status="running" />
         <code
-          className="mono truncate grow"
+          className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-[13px]"
           title={running.command || undefined}
-          style={{ fontSize: "var(--text-control)" }}
         >
           {running.command || t("block.noCommand")}
         </code>
@@ -589,28 +620,19 @@ function RunningRow({ running }: { running: RunningBlock }) {
             distinguishes nothing — the directory is what tells two `npm test` rows
             apart today. */}
         {pane && (
-          <span className="chip truncate" title={pane.cwd} style={{ maxWidth: 180 }}>
+          <Badge variant="outline" className="max-w-[180px] min-w-0 text-ellipsis" title={pane.cwd}>
             {pane.cwd.split("/").filter(Boolean).pop() ?? pane.cwd}
-          </span>
+          </Badge>
         )}
         {/* The program's own progress, when the pane's program has stated one. It is
             the pane's rather than this Block's — OSC 9;4 names no command — but a
             pane runs one command at a time and this row is that command. */}
         {pane?.progress && (
-          <span
-            className="mono dim tabular"
-            title={progressTitle(pane.progress)}
-            style={{ whiteSpace: "nowrap", flex: "0 0 auto", fontSize: "var(--text-meta)" }}
-          >
+          <span className={TIMING} title={progressTitle(pane.progress)}>
             {progressLabel(pane.progress)}
           </span>
         )}
-        <span
-          className="mono dim tabular"
-          style={{ whiteSpace: "nowrap", flex: "0 0 auto", fontSize: "var(--text-meta)" }}
-        >
-          {formatElapsed(now - running.startedAt)}
-        </span>
+        <span className={TIMING}>{formatElapsed(now - running.startedAt)}</span>
       </div>
     </div>
   );
@@ -641,22 +663,25 @@ function BlockRow({
   onToggle: () => void;
 }) {
   const s = useWorkspace();
-  const tone = toneForStatus(block.status);
   const explanation = useGuidedExplanation(block.command, block.cwd, block.host);
 
   return (
     <div
-      className={`block-row${expanded ? " block-row-open" : ""}${
-        selected ? " block-row-selected" : ""
-      }`}
+      data-slot="block-row"
+      data-open={expanded ? "" : undefined}
+      data-selected={selected ? "" : undefined}
+      // A Block is not a card: no border, no background at rest, and the hover state is
+      // the only affordance. The 2px left border is transparent until the row is the
+      // current one, so selecting does not move the text.
+      className={cn(
+        "group/row border-l-2 border-transparent hover:bg-muted data-[open]:bg-muted",
+        "data-[selected]:border-primary data-[selected]:bg-accent",
+      )}
     >
       <div
         ref={register}
-        className="row block-line"
-        // A Block is not a card: no border, no background at rest — the hover state is
-        // the only affordance. The inset is `.block-line` in `base.css`, which is also
-        // what puts the dot below on the same left edge as the panel header's label.
-        style={{ cursor: "pointer" }}
+        data-slot="block-line"
+        className={cn(LINE, "cursor-pointer")}
         onClick={onToggle}
         role="button"
         // `aria-current` and not `aria-selected`, which is the attribute this state is
@@ -681,42 +706,37 @@ function BlockRow({
           }
         }}
       >
-        <span
-          className={`dot dot-${tone}`}
-          // The row's one statement of how the command ended, and until this it was a
-          // colour. Nothing else on the line says it: `exit 3` appears only for a
-          // non-zero code, so a Block that succeeded and a Block still running read
-          // identically to a listener — command, duration, time. Named for the reason
-          // above the running dot.
-          role="img"
-          aria-label={block.status}
-          title={block.status}
-          style={{ transform: "translateY(-1px)" }}
-        />
+        {/* The row's one statement of how the command ended: a glyph whose shape differs
+            per status, named by the status word. Nothing else on the line says it:
+            `exit 3` appears only for a non-zero code, so a Block that succeeded and a
+            Block still running would otherwise read identically to a listener. */}
+        <StatusMark status={block.status} />
         {/* One truncated line, never wrapped. `wordBreak: break-word` with a flex
             `min-width: 0` lets this shrink to almost nothing when the siblings claim
             their width, and in a narrow pane the result is monospace text wrapping
             one character per line. The full command is in the tooltip and in the
             expanded body below, so nothing is lost by clipping here. */}
         <code
-          className="mono truncate grow"
+          className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-[13px]"
           title={block.command || undefined}
-          style={{ fontSize: "var(--text-control)" }}
         >
           {block.command || t("block.noCommand")}
         </code>
 
         {block.tests && (
-          <span className={`chip tabular tone-${block.tests.failed > 0 ? "red" : "green"}`}>
+          <Badge
+            variant="outline"
+            className={cn("tabular-nums", block.tests.failed > 0 ? "text-destructive" : "text-success")}
+          >
             {block.tests.failed > 0
               ? `${block.tests.failed} failing`
               : `${block.tests.passed} passed`}
-          </span>
+          </Badge>
         )}
         {block.error_count > 0 && (
-          <span className="chip tone-red tabular" data-testid="block-errors">
+          <Badge variant="outline" className="tabular-nums text-destructive" data-testid="block-errors">
             {countOf(block.error_count, "error")}
-          </span>
+          </Badge>
         )}
         {/* The other half of the same parse. It crossed the IPC boundary into `api.ts`
             and was drawn nowhere until `docs/INDICATION.md`'s re-run found it, so a build
@@ -725,26 +745,25 @@ function BlockRow({
 
             Its own chip rather than folded into the errors one: they are different news
             and a row that said "12 problems" would be Tervin summarising a severity the
-            compiler was explicit about. Amber and never red, per the state palette —
-            warnings are not a failure and the exit code beside this already says which
-            it was. Drawn only above zero, for the errors chip's reason: "0 warnings" on
+            compiler was explicit about. In the foreground ink and never red — warnings
+            are not a failure and the exit code beside this already says which it was. Drawn only above zero, for the errors chip's reason: "0 warnings" on
             every row is a column rather than an answer. */}
         {block.warning_count > 0 && (
-          <span className="chip tone-amber tabular" data-testid="block-warnings">
+          <Badge variant="outline" className="tabular-nums" data-testid="block-warnings">
             {countOf(block.warning_count, "warning")}
-          </span>
+          </Badge>
         )}
         {/* Who ran it. In a mixed list this is the difference between "I did that" and
             "an agent did that", which changes how a failure is read. */}
         {block.thread_id !== null && (
-          <span className="chip" title="Run by an agent, not typed in a pane">
+          <Badge variant="outline" title="Run by an agent, not typed in a pane">
             agent
-          </span>
+          </Badge>
         )}
         {block.ports.length > 0 && (
-          <span className="chip tabular" title="Ports mentioned in output">
+          <Badge variant="outline" className="tabular-nums" title="Ports mentioned in output">
             :{block.ports[0]}
-          </span>
+          </Badge>
         )}
         {/* Where it ran, as a column rather than the chip this was.
 
@@ -760,7 +779,7 @@ function BlockRow({
             as a machine somebody actually called that. */}
         {hostColumn && (
           <span
-            className={`mono meta truncate${block.host === "" ? " dim" : ""}`}
+            className={`font-mono text-xs overflow-hidden text-ellipsis whitespace-nowrap ${block.host === "" ? "text-muted-foreground" : "text-foreground"}`}
             data-testid="block-host"
             style={{ width: HOST_COLUMN, flex: "none" }}
             title={
@@ -772,10 +791,7 @@ function BlockRow({
             {hostLabel(block.host)}
           </span>
         )}
-        <span
-          className="mono dim tabular"
-          style={{ whiteSpace: "nowrap", flex: "0 0 auto", fontSize: "var(--text-meta)" }}
-        >
+        <span className={TIMING}>
           {[
             block.exit_code !== null && block.exit_code !== 0
               ? `exit ${block.exit_code}`
@@ -787,8 +803,13 @@ function BlockRow({
             .join(" · ")}
         </span>
         {/* Actions appear on hover, never as a permanent toolbar. */}
-        <button
-          className="btn btn-xs btn-ghost block-action"
+        <Button
+          variant="ghost"
+          size="xs"
+          className={cn(
+            "flex-none opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-data-[open]/row:opacity-100",
+            block.bookmarked && "text-primary opacity-100",
+          )}
           title={block.bookmarked ? "Remove bookmark" : "Bookmark"}
           onClick={(e) => {
             e.stopPropagation();
@@ -796,33 +817,24 @@ function BlockRow({
               .blockSetBookmark(block.id, !block.bookmarked)
               .then(() => s.refreshBlocks());
           }}
-          style={{
-            color: block.bookmarked ? "var(--tervin-accent)" : undefined,
-            opacity: block.bookmarked ? 1 : undefined,
-          }}
         >
           {block.bookmarked ? "Bookmarked" : "Bookmark"}
-        </button>
+        </Button>
       </div>
 
-      {/* Guided mode's one sentence, drawn per `DESIGN.md`'s Block entry: a muted line
-          behind a 2px `--tervin-line` border. `.block-explain` is that rule, and it
-          existed here in `base.css` the whole time while this call site drew a fifth
-          bespoke geometry beside it — so the class the comment referred to was one
-          nothing rendered. Its border sits in the gutter and its text lands on the
-          command's own left edge, which the old hand-carried 18/26 pair missed by six
-          pixels; the note below shares that edge, so a row carrying both reads as one
-          column rather than two.
-
-          `--text-secondary` is the 12px rung the design names, and it is the right rung
-          rather than merely the right number: this is prose about a command, not mono
-          metadata beside one, so it takes the secondary-body step and not `--text-meta`.
+      {/* Guided mode's one sentence: a muted line behind a 2px border. The border sits in
+          the gutter and the text lands on the command's own left edge (36px from the
+          row's outer edge: 2 border, 12 padding, 14 glyph, 8 gap); the note below shares
+          that edge, so a row carrying both reads as one column rather than two.
 
           Nothing is drawn while the classifier answers, and nothing is drawn when it has
           nothing to say — those are the same absence on purpose, and most rows are the
           second one. `docs/INDICATION.md` section 8 records why. */}
       {explanation !== null && (
-        <div data-testid="block-explanation" className="block-explain">
+        <div
+          data-testid="block-explanation"
+          className="mb-1 ml-6 border-l-2 py-0.5 pr-4 pl-2 text-xs text-muted-foreground"
+        >
           {explanation}
         </div>
       )}
@@ -833,14 +845,10 @@ function BlockRow({
           the row is open only because the field below then holds the same words. */}
       {!expanded && block.note !== null && block.note !== "" && (
         <div
-          className="block-detail truncate tone-ink2"
-          title={block.note}
-          // Aligned under the command rather than under the status dot: the note is
+          // Aligned under the command rather than under the status glyph: the note is
           // about the command, and a second column edge would read as a new group.
-          // `.block-detail` derives that edge from the row's inset, the dot and the gap
-          // instead of restating the sum, which is what put this six pixels left of the
-          // command it claims to sit under.
-          style={{ fontSize: "var(--text-control)" }}
+          className="overflow-hidden pr-4 pb-1 pl-[34px] text-ellipsis whitespace-nowrap text-sm text-muted-foreground"
+          title={block.note}
         >
           {block.note}
         </div>
@@ -848,16 +856,14 @@ function BlockRow({
 
       {expanded && (
         // The row's own inset, not a narrower one. This is the rest of the same row
-        // rather than a nested panel, so its left edge is the row's — it was 8px while
-        // the row was at 17, which read as the body of an open Block being indented
-        // *outwards* from the command it belongs to.
-        <div style={{ padding: "0 var(--sp-6) var(--sp-4)" }}>
-          <div className="row meta" style={{ gap: "var(--sp-3)", flexWrap: "wrap" }}>
-            <span className="tabular">{new Date(block.started_at).toLocaleString()}</span>
-            <span className="truncate" title={block.cwd}>{block.cwd}</span>
+        // rather than a nested panel, so its left edge is the row's.
+        <div className="px-4 pb-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span className="tabular-nums">{new Date(block.started_at).toLocaleString()}</span>
+            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" title={block.cwd}>{block.cwd}</span>
             {block.git_branch && <span>{block.git_branch}</span>}
             {block.exit_code !== null ? (
-              <span className="tabular">exit {block.exit_code}</span>
+              <span className="tabular-nums">exit {block.exit_code}</span>
             ) : (
               block.thread_id !== null &&
               block.status !== "running" && (
@@ -867,9 +873,9 @@ function BlockRow({
                 <span title={t("block.noExitStatus.why")}>{t("block.noExitStatus")}</span>
               )
             )}
-            <span className="tabular">{formatBytes(block.output_total)}</span>
+            <span className="tabular-nums">{formatBytes(block.output_total)}</span>
             {block.output_truncated && (
-              <span className="tone-amber">{truncationReason(block)}</span>
+              <span className="text-foreground">{truncationReason(block)}</span>
             )}
           </div>
 
@@ -885,21 +891,23 @@ function BlockRow({
             unreadable={outputError ?? null}
           />
 
-          <div className="row" style={{ marginTop: "var(--sp-2)", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
             {/* Both record before the write, the way every copy out of a pane does:
                 these are copies made inside Tervin, which is what the paste-history
                 picker offers to give back. */}
-            <button
-              className="btn"
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => {
                 noteClipboardText(block.command);
                 void navigator.clipboard.writeText(block.command);
               }}
             >
               Copy command
-            </button>
-            <button
-              className="btn"
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => {
                 const text = output ?? block.preview;
                 noteClipboardText(text);
@@ -907,9 +915,10 @@ function BlockRow({
               }}
             >
               Copy output
-            </button>
-            <button
-              className="btn"
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               title="Type this command at the focused pane's prompt, with no Return"
               onClick={() => {
                 const tab = s.tabs.find((t) => t.id === s.activeTabId);
@@ -938,7 +947,7 @@ function BlockRow({
               }}
             >
               Re-run
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -987,8 +996,8 @@ function NoteField({ block }: { block: api.BlockSummary }) {
   }
 
   return (
-    <div style={{ marginTop: "var(--sp-2)" }}>
-      <input
+    <div className="mt-2">
+      <Input
         value={draft}
         aria-label="Note"
         // Says where the words end up. A note is indexed with the command and the output,
@@ -996,7 +1005,6 @@ function NoteField({ block }: { block: api.BlockSummary }) {
         // never printed.
         placeholder="Add a note. Searchable in History."
         spellCheck={false}
-        style={{ width: "100%" }}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={(e) => void commit(e.target.value)}
         onKeyDown={(e) => {
@@ -1070,15 +1078,16 @@ export function truncationReason(block: api.BlockSummary): string {
  * costing five different paddings across two files.
  */
 export const OUTPUT_BOX: CSSProperties = {
-  padding: "var(--sp-4)",
-  background: "var(--tervin-bg)",
-  border: "1px solid var(--tervin-line)",
-  borderRadius: "var(--radius-button)",
-  color: "var(--tervin-ink-2)",
+  padding: 12,
+  background: "var(--terminal)",
+  border: "1px solid var(--terminal-border)",
+  borderRadius: "var(--radius)",
+  color: "var(--terminal-foreground)",
   maxHeight: 320,
   overflow: "auto",
-  fontSize: "var(--font-mono-size)",
-  lineHeight: "var(--font-mono-line-height)",
+  fontFamily: "var(--font-mono)",
+  fontSize: 12.5,
+  lineHeight: 1.5,
 };
 
 /**
@@ -1201,9 +1210,9 @@ function OutputRegion({
   }
 
   return (
-    <div style={{ margin: "var(--sp-2) 0 0 16px" }}>
+    <div className="mt-2 ml-4">
       {gutter ? (
-        <div className="mono" style={OUTPUT_BOX}>
+        <div style={OUTPUT_BOX}>
           {lines.map((line, index) => {
             const n = index + 1;
             const marked = covered.has(n);
@@ -1214,47 +1223,30 @@ function OutputRegion({
                   // The row's identity: which line of the stored output it is. This is
                   // the number an annotation written here will carry.
                   data-line={n}
-                  style={{
-                    display: "flex",
-                    gap: "var(--sp-3)",
-                    alignItems: "baseline",
-                    // A 2px hairline in the accent, the same mark a Block wears when it
-                    // is open. Transparent rather than absent when there is nothing to
-                    // mark, so a line does not shift sideways as annotations arrive.
-                    borderLeft: `2px solid ${marked ? "var(--tervin-accent)" : "transparent"}`,
-                    background: selected ? "var(--tervin-block-hover)" : undefined,
-                  }}
+                  // A 2px hairline in the primary colour marks an annotated line.
+                  // Transparent rather than absent when there is nothing to mark, so a
+                  // line does not shift sideways as annotations arrive.
+                  className={cn(
+                    "flex items-baseline gap-3 border-l-2",
+                    marked ? "border-primary" : "border-transparent",
+                    selected && "bg-terminal-border",
+                  )}
                 >
                   {/* A bare number, not a control with a box round it: the gutter is
-                      read far more often than it is clicked. The reset in base.css
-                      already strips a button back to its text. */}
+                      read far more often than it is clicked. */}
                   <button
                     type="button"
-                    className="mono tabular dim"
+                    className="flex-none cursor-pointer border-0 bg-transparent p-0 text-right font-mono text-xs tabular-nums text-terminal-muted select-none"
                     aria-label={`Line ${n}`}
                     aria-pressed={selected}
                     onClick={(e) => selectLine(n, e.shiftKey)}
-                    style={{
-                      flex: "0 0 auto",
-                      width: GUTTER_WIDTH,
-                      textAlign: "right",
-                      fontSize: "var(--text-meta)",
-                      userSelect: "none",
-                    }}
+                    style={{ width: GUTTER_WIDTH }}
                   >
                     {n}
                   </button>
                   {/* A space for an empty line, so the row keeps its height and the
                       numbers beside it stay in step with the output. */}
-                  <span
-                    className="selectable"
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      whiteSpace: "pre-wrap",
-                      wordBreak: "break-word",
-                    }}
-                  >
+                  <span data-slot="output-text" className="min-w-0 flex-1 break-words whitespace-pre-wrap select-text">
                     {line || " "}
                   </span>
                 </div>
@@ -1272,8 +1264,8 @@ function OutputRegion({
         </div>
       ) : (
         <pre
-          className="mono selectable"
-          style={{ ...OUTPUT_BOX, whiteSpace: "pre-wrap", wordBreak: "break-word", margin: 0 }}
+          className="m-0 break-words whitespace-pre-wrap select-text"
+          style={OUTPUT_BOX}
         >
           {text}
         </pre>
@@ -1281,20 +1273,17 @@ function OutputRegion({
 
       {gutter &&
         (range === null ? (
-          <div className="meta" style={{ marginTop: "var(--sp-2)" }}>
+          <div className="mt-2 text-xs text-muted-foreground">
             Click a line number to annotate it. Shift-click a second to cover a range.
           </div>
         ) : (
           <>
-            <div
-              className="row"
-              style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}
-            >
-              <span className="label" style={{ flex: "0 0 auto" }}>
+            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+              <span className="flex-none text-xs font-medium text-muted-foreground">
                 Annotate {describeRange(range.first, range.last)}
               </span>
-              <input
-                className="grow"
+              <Input
+                className="min-w-0 flex-1"
                 aria-label="Annotation"
                 placeholder="What this shows"
                 spellCheck={false}
@@ -1311,14 +1300,14 @@ function OutputRegion({
                   }
                 }}
               />
-              <button className="btn btn-primary" onClick={() => void write()}>
+              <Button size="sm" onClick={() => void write()}>
                 Save
-              </button>
-              <button className="btn" onClick={clearSelection}>
+              </Button>
+              <Button variant="outline" size="sm" onClick={clearSelection}>
                 Cancel
-              </button>
+              </Button>
             </div>
-            <div className="meta" style={{ marginTop: "var(--sp-1)", textWrap: "pretty" }}>
+            <div className="mt-1 text-xs text-pretty text-muted-foreground">
               Kept against these lines of this Block's stored output, so it is still here
               after a relaunch, and searchable from History by what it says.
             </div>
@@ -1326,7 +1315,7 @@ function OutputRegion({
         ))}
 
       {!numbered && unreadable !== null && (
-        <div className="meta tone-amber" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
+        <div className="mt-2 text-xs text-pretty text-foreground">
           The full output could not be read: {unreadable}. Line numbers are counted over
           it, so what is above is the stored preview and there is nothing here to
           annotate.
@@ -1334,18 +1323,18 @@ function OutputRegion({
       )}
 
       {numbered && tooLong && (
-        <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
+        <div className="mt-2 text-xs text-pretty text-muted-foreground">
           This output is {lines.length} lines. The line gutter is drawn up to{" "}
           {ANNOTATABLE_LINES}, so annotating a region of it is not offered here.
         </div>
       )}
 
       {unplaced.length > 0 && (
-        <div style={{ marginTop: "var(--sp-2)" }}>
+        <div className="mt-2">
           {/* Listed rather than drawn in place, and never silently absent: an
               annotation whose lines are not on screen is still an annotation, and the
               only way to remove it is to be able to see it. */}
-          <div className="meta" style={{ marginBottom: "var(--sp-1)" }}>
+          <div className="mb-1 text-xs text-muted-foreground">
             {gutter
               ? "Annotations pointing past the end of this output"
               : "Annotations on this Block"}
@@ -1393,55 +1382,34 @@ function AnnotationLine({
   const captured = api.capturedMatch(annotation.text);
   return (
     <div
-      className="row"
-      style={{
-        gap: "var(--sp-3)",
-        alignItems: "baseline",
-        // Indented to the text column when it is drawn under its lines, so it reads as
-        // being about them rather than as a new group starting at the gutter.
-        marginLeft: indent ? GUTTER_WIDTH : 0,
-        // `--sp-0` above and below, where it was 2 above and 3 below. The asymmetry
-        // carried no argument and this line sits on a baseline, so the extra pixel was
-        // doing nothing a reader could name.
-        padding: "var(--sp-0) 0 var(--sp-0) var(--sp-3)",
-        borderLeft: "2px solid var(--tervin-accent)",
-        fontSize: "var(--text-secondary)",
-        color: "var(--tervin-ink-2)",
-      }}
+      className="flex min-w-0 items-baseline gap-3 border-l-2 border-primary py-0.5 pl-3 text-xs text-muted-foreground"
+      // Indented to the text column when it is drawn under its lines, so it reads as
+      // being about them rather than as a new group starting at the gutter.
+      style={{ marginLeft: indent ? GUTTER_WIDTH : 0 }}
     >
       {captured ? (
         <>
-          {/* The fixed word is machine vocabulary and wears `.tag`; the name beside it
-              is the user's own phrase and keeps its case, one step brighter because it
-              is the part that identifies which trigger claimed this line. */}
-          <span className="tag dim" style={{ flex: "0 0 auto" }}>
+          {/* The fixed word is machine vocabulary and is a badge; the name beside it is
+              the user's own phrase and keeps its case, one step brighter because it is
+              the part that identifies which trigger claimed this line. */}
+          <Badge variant="outline" className="flex-none">
             Trigger
-          </span>
-          <span style={{ flex: "0 0 auto", color: "var(--tervin-ink)" }}>
-            {captured.trigger}
-          </span>
-          <span className="grow" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-            {captured.text}
-          </span>
+          </Badge>
+          <span className="flex-none text-foreground">{captured.trigger}</span>
+          <span data-slot="annotation-text" className="min-w-0 flex-1 break-words whitespace-pre-wrap">{captured.text}</span>
         </>
       ) : (
-        <span className="grow" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-          {annotation.text}
-        </span>
+        <span data-slot="annotation-text" className="min-w-0 flex-1 break-words whitespace-pre-wrap">{annotation.text}</span>
       )}
-      <span
-        className="mono dim tabular"
-        style={{ flex: "0 0 auto", fontSize: "var(--text-meta)" }}
-      >
-        {where}
-      </span>
-      <button
-        className="btn btn-xs btn-ghost"
+      <span className={TIMING}>{where}</span>
+      <Button
+        variant="ghost"
+        size="xs"
         aria-label={`Remove the annotation on ${where}`}
         onClick={onRemove}
       >
         Remove
-      </button>
+      </Button>
     </div>
   );
 }

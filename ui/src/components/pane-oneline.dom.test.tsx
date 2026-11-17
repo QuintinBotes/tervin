@@ -845,7 +845,7 @@ describe("one rule for what a pane takes", () => {
     await act(async () => {
       container = render(<LedgerSurface />).container;
     });
-    const offered = [...container.querySelectorAll<HTMLElement>(".glow-row")].map((row) =>
+    const offered = [...container.querySelectorAll<HTMLElement>("tbody tr")].map((row) =>
       row.hasAttribute("tabindex"),
     );
     // In the order the host sent them; only the first is a control.

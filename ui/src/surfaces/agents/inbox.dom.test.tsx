@@ -108,7 +108,9 @@ describe("The queue of decisions waiting on you", () => {
     // nothing, and the sentence under it already says it in words.
     expect(container.querySelector('[data-testid="approval-inbox-count"]')).toBeNull();
     expect(container.textContent).toContain("Nothing is waiting on you.");
-    expect(container.textContent).toContain("Your answers are in the Ledger");
+    // "History" since spec 048: the Ledger is its Decisions view and no longer a surface.
+    expect(container.textContent).toContain("Your answers are recorded in History.");
+    expect(container.textContent).toContain("holds them under Decisions.");
     // And the route out of it is a sentence rather than a control: nothing anybody presses
     // puts a request here, so the way out names where the answers already given are kept.
     expect(
@@ -173,13 +175,13 @@ describe("The queue of decisions waiting on you", () => {
     ]);
     const row = container.querySelector('[data-testid="approval-inbox-row"]');
     expect(row?.textContent ?? "").toContain(api.REACH_LABEL.inside_project);
-    // And it is marked, not merely printed: a reader scanning a queue sees the tone.
+    // And it is marked, not merely printed: a glyph and a weight, never a colour alone.
     //
     // Asked of the reach span rather than of the row, and its twin below is the reason:
     // the risk chip is drawn in the level's own tone, which is amber for `high` — so an
     // unscoped query is answered by the chip and neither claim would be about the reach
     // any more.
-    expect(row?.querySelector('[data-testid="approval-inbox-reach"].tone-amber')).not.toBeNull();
+    expect(row?.querySelector('[data-testid="approval-inbox-reach"][data-leaves] svg')).not.toBeNull();
   });
 
   it("a_command_that_stayed_inside_the_worktree_is_not_marked", () => {
@@ -204,7 +206,7 @@ describe("The queue of decisions waiting on you", () => {
     // from the row would pass for the wrong reason the moment a row draws anything else
     // in amber — and since the risk chip does, it would now fail for one too.
     expect(row?.querySelector('[data-testid="approval-inbox-reach"]')).not.toBeNull();
-    expect(row?.querySelector('[data-testid="approval-inbox-reach"].tone-amber')).toBeNull();
+    expect(row?.querySelector('[data-testid="approval-inbox-reach"][data-leaves]')).toBeNull();
   });
 
   it("says_when_an_answer_will_no_longer_reach_the_agent_and_keeps_the_buttons", () => {
@@ -360,9 +362,9 @@ describe("The queue of decisions waiting on you", () => {
   it("offers_the_sheet_only_for_the_request_the_sheet_can_show_and_says_why_not", () => {
     // `approvalSheetOpen` derives its visibility from `pendingApprovals[0]` and from
     // nothing else, so Detail is a route for that one request and a dead end for every
-    // other. A dead end is drawn as one, with the reason, rather than as a button that
-    // opens nothing — and rather than hidden, which teaches the reader the route does not
-    // exist at all.
+    // other. Since the fidelity pass the dead end is not drawn, because the design draws no
+    // Detail at all; the reason is still in the row for a screen reader, so the route is
+    // not taught as missing, and the row it does work on still offers it.
     // A reach of its own, so the pair is ranked rather than tied: an unclassified request
     // sorts above every classified one, which would otherwise put `first` on top for a
     // reason this claim is not about.
@@ -404,8 +406,9 @@ describe("The queue of decisions waiting on you", () => {
     const detail = (row: Element) =>
       row.querySelector<HTMLButtonElement>('[data-testid="approval-inbox-detail"]')!;
     expect(rows[0]?.textContent).toContain("/usr/local/lib");
-    expect(detail(rows[0]!).disabled).toBe(true);
-    expect(detail(rows[0]!).title).toContain("asked first");
+    const row0 = rows[0]!;
+    expect(row0.querySelector('[data-testid="approval-inbox-detail"]')).toBeNull();
+    expect(row0.querySelector('[data-testid="approval-inbox-detail-elsewhere"]')?.textContent).toContain("asked first");
     expect(detail(rows[1]!).disabled).toBe(false);
   });
 

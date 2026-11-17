@@ -223,9 +223,9 @@ describe("the menu bar extra (spec 050)", () => {
     await mountApp();
     await twoPanes();
 
-    await menu(api.MENU_ACTION_EVENT, { action: "surface.debug" });
+    await menu(api.MENU_ACTION_EVENT, { action: "surface.diagnostics" });
 
-    expect(useWorkspace.getState().surface).toBe("debug");
+    expect(useWorkspace.getState().surface).toBe("diagnostics");
   });
 
   it("mark_read_clears_every_bell_and_leaves_the_keyboard_where_it_was", async () => {
@@ -333,9 +333,15 @@ describe("a Thread waiting on you in a pane", () => {
 
     await threadWaitingIn(second);
 
+    // The pause glyph rather than `[?]` since spec 048 drew the waiting tab from
+    // `design/screens/Approval.html`; the sentence is unchanged, and the tab's own label
+    // says "waiting" in a word beside it.
     expect(tabMarks(container)).toEqual([
-      { glyph: "[?]", says: "A Thread in this tab is waiting on you" },
+      { glyph: "", says: "A Thread in this tab is waiting on you" },
     ]);
+    const marker = container.querySelector('[role="tab"] [data-tab-activity]')!;
+    expect(marker.querySelector(".tv-tab-waiting svg")).not.toBeNull();
+    expect(container.querySelector('[role="tab"]')!.textContent).toContain(" · waiting");
   });
 
   it("names_both_when_the_tab_also_holds_a_notification", async () => {

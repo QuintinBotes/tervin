@@ -1,0 +1,334 @@
+/**
+ * The Board's columns and cards (`design/screens/Board.html`).
+ *
+ * **Presentational.** Every word on a card and every action comes from `useBoard()` in
+ * `surfaces/board`; this lives here because Tailwind reads this folder and not that one.
+ *
+ * Four columns, To do, In progress, In review and Done, in a grid that fits as many as the
+ * window has room for. A card says its task, its repository, and who is on it: the agent's
+ * state as a glyph and a word, the attention badge while it waits on you, or "No agent"
+ * with Assign agent. A Spec is a link on its card.
+ *
+ * **The drag is pointer events, never HTML5 drag and drop.** `lib/boarddrag.ts` says why:
+ * `dragDropEnabled` keeps HTML5 `dragover` from ever reaching this window. A column is a
+ * drop target only where it names a Rust column (`data-column-id`), so Done takes none.
+ * The refusal a column draws during a drag is positioned over the column and takes no
+ * room, so its arrival cannot push a card out from under the pointer.
+ */
+
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { FileText } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { RowMenu } from "./RowMenu";
+import { beginBoardDrag, type BoardDragTarget } from "@/lib/boarddrag";
+import type {
+  BoardCardView,
+  BoardColumnView,
+  BoardView,
+} from "@/surfaces/board/useBoard";
+import { AttentionBadge, StateGlyph } from "./StateGlyph";
+
+function AgentLine({ card }: { card: BoardCardView }) {
+  const { agent } = card;
+  if (card.ended) {
+    return <StateGlyph state={card.ended} className="text-xs text-muted-foreground" />;
+  }
+  if (agent.kind === "none") {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="flex-1 text-xs text-muted-foreground">No agent</span>
+        {card.assign && (
+          <Button variant="outline" size="sm" onClick={card.assign} data-testid="board-assign">
+            Assign agent
+          </Button>
+        )}
+      </div>
+    );
+  }
+  if (agent.kind === "unseen") {
+    return (
+      <span className="text-xs text-muted-foreground">
+        An agent is on this Task in a Thread this window does not hold.
+      </span>
+    );
+  }
+  if (agent.glyph === "waitingApproval" || agent.glyph === "waitingAnswer") {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <AttentionBadge state={agent.glyph} onPress={agent.go} />
+        <span className="text-xs text-muted-foreground">{agent.name}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" data-testid="board-agent">
+      <span>{agent.name}</span>
+      {agent.glyph && (
+        <>
+          <span aria-hidden className="text-muted-foreground">
+            ·
+          </span>
+          <StateGlyph state={agent.glyph} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function BoardCard({
+  card,
+  menuDismissal,
+  onLaunch,
+}: {
+  card: BoardCardView;
+  menuDismissal: number;
+  onLaunch: () => void;
+}) {
+  return (
+    <div
+      data-testid={`board-card-${card.id}`}
+      data-task-id={card.id}
+      data-task-status={card.status}
+      className={
+        card.movable
+          ? "cursor-grab touch-none data-[dragging=true]:opacity-45 data-[dragging=true]:select-none"
+          : undefined
+      }
+    >
+      <article
+        data-card-body=""
+        tabIndex={0}
+        aria-label={card.title}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+          // The card owns this chord; a button or a menu inside it does not.
+          if (event.target !== event.currentTarget) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onLaunch();
+        }}
+        className="group/card relative flex flex-col gap-2 rounded-xl border bg-card p-3 text-card-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="font-medium [overflow-wrap:anywhere]">{card.title}</span>
+        {/* The design draws no menu on a card. It is laid over the corner and shown under the
+            pointer, the keyboard, or while open, so it takes no width from the title at rest. */}
+        <span className="absolute top-2 right-2 rounded-md bg-card opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 has-[[aria-expanded=true]]:opacity-100">
+          <RowMenu
+            dismissRequest={menuDismissal}
+            items={card.kebab}
+            disabledReason={card.kebabReason}
+            triggerLabel="Task actions"
+          />
+        </span>
+        <div className="flex items-center gap-3">
+          <span className="min-w-0 flex-1 font-mono text-xs text-muted-foreground">
+            {card.repo}
+            {/* The key is the delete dialog's name for the Task; the design draws the repo alone. */}
+            <span className="sr-only"> · {card.key}</span>
+          </span>
+          {card.openSpec && (
+            <button
+              type="button"
+              onClick={card.openSpec}
+              data-testid="board-spec"
+              className="inline-flex items-center gap-1 text-xs text-muted-foreground underline"
+            >
+              <FileText aria-hidden className="size-3.5" />
+              Spec
+            </button>
+          )}
+        </div>
+        {card.statusWord && (
+          <Badge variant="outline" data-testid="board-card-status">
+            {card.statusWord}
+          </Badge>
+        )}
+        {(card.criteria || card.meta.length > 0) && (
+          <span className="text-xs text-muted-foreground" data-testid="board-card-facts">
+            {[card.criteria, ...card.meta].filter(Boolean).join(" · ")}
+          </span>
+        )}
+        <AgentLine card={card} />
+        {(card.openReview || card.openTerminal) && (
+          <div className="flex flex-wrap gap-2">
+            {card.openReview && (
+              <Button variant="outline" size="sm" onClick={card.openReview}>
+                Open review
+              </Button>
+            )}
+            {/* A shell of the person's own in the worktree the launch cut (spec 051, US8). */}
+            {card.openTerminal && (
+              <Button variant="outline" size="sm" onClick={card.openTerminal} data-testid="board-terminal">
+                Open terminal
+              </Button>
+            )}
+          </div>
+        )}
+      </article>
+    </div>
+  );
+}
+
+function BoardColumn({
+  column,
+  reason,
+  menuDismissal,
+  launchCard,
+}: {
+  column: BoardColumnView;
+  reason: string | null;
+  menuDismissal: number;
+  launchCard: BoardView["launchCard"];
+}) {
+  return (
+    <section
+      aria-label={column.title}
+      data-testid={`board-column-${column.id}`}
+      data-board-column={column.id}
+      data-column-id={column.drop?.id}
+      className="relative flex min-w-0 flex-col gap-2 rounded-xl transition-[background-color,box-shadow] duration-150 data-[drop-hot=true]:bg-accent data-[drop-hot=true]:ring-2 data-[drop-hot=true]:ring-primary"
+    >
+      <h2 className="m-0 flex gap-2 text-sm font-semibold">
+        <span data-testid="board-column-title">{column.title}</span>
+        <span className="text-xs font-normal text-muted-foreground" data-testid="board-column-count">
+          {column.count}
+        </span>
+      </h2>
+      {reason !== null && (
+        <p
+          data-drop-refusal
+          className="absolute inset-x-0 top-7 z-10 rounded-md border bg-popover p-2 text-xs text-muted-foreground"
+        >
+          {reason}
+        </p>
+      )}
+      {column.cards.map((card) => (
+        <BoardCard
+          key={card.id}
+          card={card}
+          menuDismissal={menuDismissal}
+          onLaunch={() => launchCard(card.id, "card")}
+        />
+      ))}
+    </section>
+  );
+}
+
+export function BoardColumns({ board }: { board: BoardView }) {
+  const root = useRef<HTMLDivElement>(null);
+  const cancel = useRef<(() => void) | null>(null);
+  const [targets, setTargets] = useState<readonly BoardDragTarget[]>([]);
+  const [menuDismissal, setMenuDismissal] = useState(0);
+  // A removal or a status refresh invalidates a held card as surely as unmount does. The
+  // signature is stable during visual updates, which must not cancel their own drag.
+  const cards = JSON.stringify(
+    board.columns.flatMap((column) => column.cards.map((card) => [card.id, card.status])),
+  );
+  useLayoutEffect(() => () => cancel.current?.(), [cards]);
+
+  return (
+    <div
+      ref={root}
+      data-testid="board-columns"
+      className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] items-start gap-4"
+      onPointerDown={(event) => {
+        if (event.button !== 0 || !event.isPrimary || cancel.current) return;
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        // A control inside a card is pressed, not picked up. A kebab's glyph is also an
+        // event target, so excluding only the button itself would still pick up cards.
+        if (target.closest("button, a, input, textarea, select, [role=menu], [contenteditable=true]")) return;
+        const handle = target.closest<HTMLElement>("[data-task-id]");
+        const container = root.current;
+        if (!handle || !container?.contains(handle)) return;
+        const card = board.columns
+          .flatMap((column) => column.cards)
+          .find((entry) => entry.id === handle.dataset.taskId);
+        if (!card?.movable) return;
+        let hot: Element | null = null;
+        const clear = () => {
+          handle.removeAttribute("data-dragging");
+          hot?.removeAttribute("data-drop-hot");
+          hot = null;
+          cancel.current = null;
+          setTargets([]);
+        };
+        cancel.current = beginBoardDrag({
+          origin: event.nativeEvent,
+          handle,
+          container,
+          status: card.status,
+          refuseColumn: (column) => board.refuseColumn(column, card.status),
+          onStart: (answers) => {
+            handle.dataset.dragging = "true";
+            setTargets(answers);
+            // Dismissed through RowMenu, so it can keep focus that is outside it and return
+            // focus from a closing menu to its own trigger.
+            setMenuDismissal((version) => version + 1);
+          },
+          onOver: (answer) => {
+            // Pointer-frequency paint stays out of React. Only an accepted column is marked;
+            // a refusal stays a sentence over its column.
+            hot?.removeAttribute("data-drop-hot");
+            hot =
+              answer?.reason === null
+                ? container.querySelector(`[data-column-id="${answer.column.id}"]`)
+                : null;
+            hot?.setAttribute("data-drop-hot", "true");
+          },
+          onDrop: (column) => {
+            clear();
+            board.dropCard(card.id, column);
+          },
+          onRefuse: (answer) => {
+            clear();
+            board.refuseCard(answer);
+          },
+          onCancel: clear,
+        });
+      }}
+    >
+      {board.columns.map((column) => (
+        <BoardColumn
+          key={column.id}
+          column={column}
+          reason={
+            column.drop === null
+              ? null
+              : (targets.find((target) => target.column.id === column.drop!.id)?.reason ?? null)
+          }
+          menuDismissal={menuDismissal}
+          launchCard={board.launchCard}
+        />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The Board's frame: the header, then whichever view is showing, scrolling under it.
+ *
+ * `testId` names the scrolling region, which the Board's tests mount against.
+ */
+export function SurfaceFrame({
+  header,
+  testId,
+  children,
+}: {
+  header: ReactNode;
+  testId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="tv flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
+      {header}
+      <div
+        data-testid={testId}
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-auto px-5 py-4"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}

@@ -432,8 +432,8 @@ describe("a tab whose shell Tervin has no hook for", () => {
 
 describe("the ✕ in the tab strip", () => {
   it("appears_on_the_tab_under_the_pointer_rather_than_on_all_of_them", async () => {
-    // Twenty tabs each wearing a cross is a row of crosses. The selected tab keeps
-    // its own, because that is where the pointer is already heading.
+    // Twenty tabs each wearing a cross is a row of crosses. The selected tab has none at
+    // rest either, as the design draws it (spec 048); the pointer or the keyboard shows one.
     backend();
     const { container } = await mountApp();
     await panesReady(1);
@@ -447,7 +447,7 @@ describe("the ✕ in the tab strip", () => {
     const cross = background.querySelector<HTMLElement>("[data-tab-close]")!;
     expect(cross.style.visibility).toBe("hidden");
     expect(tabs[0]!.querySelector<HTMLElement>("[data-tab-close]")!.style.visibility).toBe(
-      "visible",
+      "hidden",
     );
 
     await act(async () => {

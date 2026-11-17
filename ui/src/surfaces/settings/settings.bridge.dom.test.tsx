@@ -220,9 +220,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /**
- * The control that opens the connection a `.list-row` describes.
+ * The control that opens the connection a `connection-row` describes.
  *
- * Not the row element. `.list-row` is a container and the row's actions are siblings —
+ * Not the row element. `connection-row` is a container and the row's actions are siblings —
  * `rename`, `forget`, `check`, `name` — because a button may not contain a button and a
  * button's descendants are folded into its accessible name. The control that opens the
  * connection is the first of them, and it is the one carrying the title and the preview.
@@ -234,34 +234,12 @@ function openControl(row: Element): HTMLButtonElement {
 }
 
 /**
- * Which page each section this file reaches is filed under.
- *
- * Only the sections named here, because a full copy of the arrangement belongs in one
- * place and that place is `settings.nav.dom.test.tsx`. What this needs is the route.
- */
-/**
- * Which of the design's nine sections files each of these under.
- *
- * All three are under Advanced: the shell-integration hook, the bridge and the hosts are
- * none of the design's eight, and the ninth section is where what does not fit under
- * those eight keeps its home.
- */
-const SECTION_OF: Record<string, string> = {
-  agents: "advanced",
-  shell: "advanced",
-  bridge: "advanced",
-  hosts: "advanced",
-};
-
-/**
  * Settings, opened on one section, with the reads that section fires on mount flushed.
  *
- * Two presses: the section in the sub-nav, then the row inside it that opens the group.
+ * One press since Settings became one page: the row that opens the group.
  */
 async function section(id: string) {
   const view = render(<SettingsSurface />);
-  const page = SECTION_OF[id];
-  if (page) fireEvent.click(view.getByTestId(`settings-nav-${page}`));
   fireEvent.click(view.getByTestId(`settings-nav-${id}`));
   await act(async () => {});
   return view;
@@ -274,7 +252,6 @@ describe("Settings' sections", () => {
     // What this claim was always worth is unchanged: no section came off the rail when it
     // was rearranged. Neither the bridge nor a host is one of the design's eight, so both
     // are filed under Advanced, and each opens from a row there under its own name.
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     expect(view.getByTestId("settings-group-bridge").textContent).toContain("Bridge");
     expect(view.getByTestId("settings-group-hosts").textContent).toContain("Hosts");
 
@@ -298,7 +275,6 @@ describe("a capability degradation, stated once", () => {
 
     // Two presses: Shell integration is filed under Advanced, which is where every
     // section that is none of the design's eight keeps its home.
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
     await act(async () => {});
     const shellText = view.getByTestId("settings-surface").textContent ?? "";
@@ -734,7 +710,7 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
 
     // Named through the shipped form, not by writing to the store: the claim is about
     // the list both surfaces read, and a state poke would prove nothing about it.
-    const row = [...settings.container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...settings.container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes("prod"),
     )!;
     fireEvent.click([...row.querySelectorAll("button")].find((b) => b.textContent === "name")!);
@@ -782,7 +758,7 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
 
     const view = await section("hosts");
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
-    const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...view.container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes("/bin/zsh"),
     )!;
 
@@ -801,7 +777,7 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
 
     const view = render(<ConnectionsPanel />);
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
-    const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...view.container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes("/bin/zsh"),
     )!;
 
@@ -824,7 +800,7 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
 
     const view = await section("hosts");
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
-    const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...view.container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes("/bin/zsh"),
     )!;
 

@@ -38,26 +38,26 @@
  *
  * **The column is a measurement, not an estimate.** jsdom does not lay out text, so no
  * test can ask this screen how wide "Terminal profiles" is. The widths in `MEASURED`
- * were taken from the font the app actually ships —
- * `@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2`, the file
- * `design/fonts.css` names — by summing each character's `hmtx` advance at
- * `--text-meta`'s 11.5px, with kerning ignored, which makes every number an upper
- * bound. The test enforces that the palette's category vocabulary is exactly the set
- * that was measured, so a category added later fails here rather than quietly painting
- * across the label beside it. The other half of that is asserted in
- * `design/token-values.test.ts`, which reads the stylesheet, because vitest stubs a CSS
- * import to an empty string and this file cannot: that `--text-meta` is still 11.5px,
- * and that `.meta` still declares no `font-family`. Either one moving makes every
- * number here a description of a screen that no longer exists — the size obviously, and
- * the face because `.meta` sits one rung from the section label, which spec 20.6 did
- * put on the mono face. That spec moved no rung this column depends on, and the guard
- * is what makes that a fact rather than a thing that happened to be true this time.
+ * were taken from the font the palette is actually drawn in, by summing each character's
+ * `hmtx` advance, with kerning ignored, which makes every number an upper bound. The test
+ * enforces that the palette's category vocabulary is exactly the set that was measured,
+ * so a category added later fails here rather than quietly painting across the label
+ * beside it.
  *
- * `design/columns.test.ts` measures three more columns the same way and takes its
- * advances out of the `woff2` at run time rather than by hand. It asserts "Terminal
- * profiles" at the 91.25px recorded below as its own soundness check, so the two
- * methods hold each other up: a hand measurement nobody can reproduce and a parser
- * that could be returning anything are each other's missing half.
+ * **The face and the size moved in spec 048, and every number moved with them.** The
+ * table used to be Geist Sans at `--text-meta`'s 11.5px, the old `.meta` role, guarded by
+ * `design/token-values.test.ts`. The palette is a redrawn region now: its dialog carries
+ * `.tv`, so the face is `--font-sans`, which `design/theme.css` sets to Inter, and the
+ * category span sets its own `fontSize: 12` inline. So the numbers below are
+ * `@fontsource/inter/files/inter-latin-400-normal.woff`, the same face as the `woff2`
+ * `design/fonts.css` names, at 12px. The size is asserted on the drawn row in the last
+ * test, since no stylesheet holds it any more. The face is not asserted here: vitest
+ * stubs a CSS import to an empty string, so this file cannot read `.tv` or `--font-sans`.
+ *
+ * The method was checked against the number it replaced: the same sum over
+ * `geist-sans-latin-400-normal.woff` at 11.5px gives "Terminal profiles" 91.25px, which
+ * is what this table recorded and what `design/columns.test.ts` still asserts as its own
+ * soundness check for the old face.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,31 +82,34 @@ import { paneObservability } from "./TerminalPane";
 /**
  * The measured width of every category label the palette can draw, in pixels.
  *
- * Taken from `ibm-plex-sans-latin-400-normal.woff2` at 11.5px by the method the header
- * describes. Kerning is ignored, so each number is an upper bound on what the browser
- * will draw. "Terminal profiles" is the one that set `CATEGORY_COLUMN`.
+ * Taken from `inter-latin-400-normal.woff` at 12px by the method the header describes.
+ * Kerning is ignored, so each number is an upper bound on what the browser will draw.
+ * "Terminal profiles" is the widest, and is the one `CATEGORY_COLUMN` has to clear.
  */
 const MEASURED: Record<string, number> = {
-  Agents: 35.93,
-  Alias: 25.12,
-  Arrangement: 67.79,
-  Branch: 36.72,
-  Commit: 40.57,
-  Connection: 58.63,
-  File: 18.74,
-  Folder: 33.2,
-  Help: 24.78,
-  History: 38.86,
-  Keyboard: 51.7,
-  Layout: 37.35,
-  Notebook: 53.29,
-  "SSH host": 49.93,
-  Surface: 42.6,
-  Tab: 20.16,
-  Task: 26.17,
-  "Terminal profiles": 91.25,
-  Workflow: 52.31,
-  Workspace: 60.87,
+  Agents: 39.98,
+  Alias: 27.16,
+  Arrangement: 74.02,
+  Branch: 40.15,
+  Commit: 43.82,
+  Connection: 65.11,
+  File: 19.89,
+  Folder: 36.05,
+  Help: 26.17,
+  History: 40.54,
+  Keyboard: 54.95,
+  Layout: 38.48,
+  Notebook: 55.48,
+  Panes: 34.82,
+  "SSH host": 52.24,
+  Show: 31.81,
+  Surface: 44.34,
+  Tab: 21.83,
+  Task: 27.4,
+  "Terminal profiles": 95.43,
+  Waiting: 42.75,
+  Workflow: 54.49,
+  Workspace: 64.39,
 };
 
 /* ------------------------------------------------------------------ the ranker */
@@ -279,6 +282,13 @@ function search(view: RenderResult, query: string): void {
  * Both, because the sources they come from arrive on promises: an order read before the
  * branches landed would be an order over one row, and it would agree with whichever
  * expectation was written first.
+ *
+ * **The rows asked about have to share a group, and this checks that they do.** Since
+ * spec 048 the list is drawn in four groups. Within one, rows are in ranking order;
+ * across two, the group whose best row ranks higher is drawn first, so the order of two
+ * rows from different groups says which group led and nothing about the two rows. A
+ * pair that drifted into different groups would turn every claim made through this
+ * helper into a claim about something else, so it is refused here.
  */
 async function orderOf(view: RenderResult, labels: string[]): Promise<string[]> {
   let rows: ReturnType<typeof paletteRows> = [];
@@ -292,6 +302,13 @@ async function orderOf(view: RenderResult, labels: string[]): Promise<string[]> 
       );
     }
   });
+  const groups = new Set(
+    view
+      .getAllByTestId("palette-result")
+      .filter((row) => labels.includes(row.querySelectorAll("span")[1]?.textContent ?? ""))
+      .map((row) => row.closest('[role="group"]')?.getAttribute("aria-label")),
+  );
+  expect([...groups], `${labels.join(" and ")} are not in one group`).toHaveLength(1);
   return rows.filter((row) => labels.includes(row.label)).map((row) => row.label);
 }
 
@@ -553,8 +570,12 @@ describe("the category column", () => {
     // measurement fails this rather than appearing on screen unmeasured. Both spellings
     // are covered: the literal on its own line, and the `is_dir ? "Folder" : "File"`
     // pair the file rows use.
+    //
+    // Up to the next comma, where this used to take the rest of the line: spec 048
+    // wrote some entries on one line, and the rest of such a line holds the hint and
+    // the argument of `run`, which are not categories. No category has a comma in it.
     const emitted = new Set<string>();
-    for (const [, tail] of PALETTE_SOURCE.matchAll(/\bcategory:([^\n]*)/g)) {
+    for (const [, tail] of PALETTE_SOURCE.matchAll(/\bcategory:([^,\n]*)/g)) {
       for (const [, literal] of tail!.matchAll(/"([^"]+)"/g)) emitted.add(literal!);
     }
 
@@ -584,5 +605,8 @@ describe("the category column", () => {
     // "Terminal profiles" arrived beside it.
     const column = view.getAllByTestId("palette-result")[0]!.querySelector("span")!;
     expect(column.style.width).toBe(`${CATEGORY_COLUMN}px`);
+    // The size every number in `MEASURED` was taken at. It is the span's own since spec
+    // 048, so this is the only place it can be held.
+    expect(column.style.fontSize).toBe("12px");
   });
 });

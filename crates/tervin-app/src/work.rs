@@ -49,6 +49,9 @@
 //! directory, and starts the selected runtime. Neither takes a filesystem path
 //! from the webview; both scope the Task through [`task_row`].
 //!
+//! [`insights_series`] takes one RFC 3339 instant, never a path, and reads counts from the
+//! board's `verdicts` and `gate_requests`, scoped to the open project's key as the `task_*`
+//! commands are; it returns no text read from a row.
 //! [`isolation_probe`] asks docker what it has (spec 008): `Read` starts no container,
 //! and `CheckImage` names a profile by id, which must be one of the loaded profiles, and
 //! starts the short version read and observation containers, each bounded and removed.
@@ -285,9 +288,9 @@ use std::sync::Arc;
 use tauri::State;
 use tervin_core::{ThreadId, Timestamp, Verdict};
 use tervin_work::{
-    Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, Isolation, MoveActor,
-    NewCard, Role, RoleGlyph, RoleId, Spec, SpecId, SpecQuestion, SpecStatus, Store as Board, Task,
-    TaskEdit, TaskFilter, TaskId, TaskStatus,
+    Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
+    MoveActor, NewCard, Role, RoleGlyph, RoleId, Spec, SpecId, SpecQuestion, SpecStatus,
+    Store as Board, Task, TaskEdit, TaskFilter, TaskId, TaskStatus, VerdictCounts,
 };
 
 /// The directory a Spec's file lives in, under the project's `.tervin/`.
@@ -1307,6 +1310,94 @@ pub async fn role_delete(
     let project = project_key(&state.project_root());
     let id = RoleId::from_external(role_id);
     blocking(move || delete_role(&board, &project, &id)).await
+}
+
+// ============================================================ insights (spec 011)
+
+/// The longest window [`read_insights`] answers for, in hours: 31 days.
+///
+/// Usage asks for the last 30 local days, today included so far. Where a zone moves by one
+/// hour that is at most 721 hours: 29 whole days, up to 24 hours of today, and the one hour an
+/// autumn change adds, which 30 days hold at most once. 744 leaves a day to spare for a zone
+/// whose rules move by more, and refuses a span no surface here asks for.
+const MAX_SPAN_HOURS: i64 = 744;
+
+/// Everything a refused window is told. The request's text is not in it: a sentence that
+/// echoed it would hand the window text it did not write as the host's own.
+pub const REFUSED_WINDOW: &str = "The start of the window must be an RFC 3339 instant before \
+     now and no more than 31 days before it.";
+pub const VERDICTS_UNREAD: &str = "The board's verdicts could not be read.";
+pub const GATES_UNREAD: &str = "The board's gates could not be read.";
+
+/// One figure of [`InsightsSeries`], or the fixed sentence for why it is missing.
+///
+/// A `&'static str` and not the error, because `WorkError::Unreadable` formats a stored value
+/// into its message and that value must not reach the window (review round 1, finding 8). The
+/// error is not logged either: a log is a file that gets attached to an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Member<T> {
+    Ok(T),
+    Failed(&'static str),
+}
+
+/// Verdict outcomes and how long board gates waited, for the open project over one window.
+///
+/// Two members read by two statements, each answered or failed in place: a board write landing
+/// between them can be in one and not the other, which is acceptable because neither figure is
+/// derived from the other. Built from counts alone; no text read from a row is in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InsightsSeries {
+    pub verdicts: Member<VerdictCounts>,
+    pub gate_waits: Member<GateWaits>,
+}
+
+/// Verdict outcomes and how long board gates waited, for this project from `since` to now.
+///
+/// The project and `now` are taken here, once, and both reads use them. Window-only: `ctl`,
+/// the MCP server and the disclosure path each list what they serve, and this is on none.
+#[tauri::command]
+pub async fn insights_series(
+    state: State<'_, Arc<AppState>>,
+    since: String,
+) -> Result<InsightsSeries> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    let now = tervin_core::now();
+    blocking(move || read_insights(&board, &project, &since, now))
+        .await
+        // A join error formats the panic's own message, and nothing from here may carry text
+        // this module did not write (review round 2).
+        .map_err(|error| match error.code.as_str() {
+            "panic" => CommandError::new("panic", "The board's figures could not be read."),
+            _ => error,
+        })
+}
+
+/// The body of `insights_series`, with `now` handed in so a test can stand on a boundary.
+///
+/// `since` is parsed and converted to UTC, so two spellings of one instant are one request,
+/// and refused whole, in one fixed sentence, unless it is before `now` and at most
+/// [`MAX_SPAN_HOURS`] before it. Both reads take the same `project` and `now`.
+pub fn read_insights(
+    board: &Board,
+    project: &str,
+    since: &str,
+    now: Timestamp,
+) -> Result<InsightsSeries> {
+    let since = chrono::DateTime::parse_from_rfc3339(since)
+        .ok()
+        .map(|since| since.with_timezone(&chrono::Utc))
+        .filter(|since| *since < now && now - *since <= chrono::Duration::hours(MAX_SPAN_HOURS))
+        .ok_or_else(|| CommandError::new("invalid_request", REFUSED_WINDOW))?;
+    Ok(InsightsSeries {
+        verdicts: board
+            .verdict_counts(project, since, now)
+            .map_or(Member::Failed(VERDICTS_UNREAD), Member::Ok),
+        gate_waits: board
+            .gate_waits(project, since, now)
+            .map_or(Member::Failed(GATES_UNREAD), Member::Ok),
+    })
 }
 
 /// The Review surface's pending Pr requests, including cards predating gate creation.
@@ -5406,11 +5497,11 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            27,
+            28,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              seven board Task commands, the plan gate, two launch commands, two isolation \
-             commands, three verdict commands, three Role commands and three Run read \
-             commands"
+             commands, three verdict commands, three Role commands, three Run read commands \
+             and insights_series"
         );
 
         let missing: Vec<&String> = commands

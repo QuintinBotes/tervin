@@ -35,9 +35,10 @@ it("waits_150ms_before_fetching_and_names_the_host_commit_prompt_and_absences", 
   expect(screen.getByRole("dialog").textContent).toContain("Prices are not available until phase 4.");
   expect(screen.getByRole("dialog").textContent).toContain(preview().prompt);
   // The segment's face cannot hold a sentence; the preview's own reason is said once beside it.
-  expect(screen.getByRole("tab",{name:/Container/}).textContent).toContain("Unavailable");
+  expect(screen.getByRole("button",{name:/Container/}).textContent).toContain("Unavailable");
   expect(screen.getByRole("dialog").textContent).toContain("Container: Container isolation is phase 4.");
-  expect(screen.getByRole("button",{name:"Launch agent"}).className).toContain("is-primary");
+  // The primary marks the requested action: the stock Button's default variant.
+  expect(screen.getByRole("button",{name:"Launch agent"}).className).toContain("bg-primary");
 });
 
 it("an_edited_branch_invalidates_launch_immediately_and_an_older_preview_cannot_land",async()=>{
@@ -184,9 +185,10 @@ it("each_selector_retires_the_approved_preview_until_its_own_answer_arrives", as
 
 it("an_unanswered_path_probe_keeps_the_hosts_uncertainty",async()=>{
   vi.spyOn(api,"launchPreview").mockResolvedValue(preview({profiles:[{...preview().profiles[0]!,located:{kind:"unproven",value:{reason:"Login shell did not answer."}},note:"Tervin could not check the login shell's PATH."}]}));
-  const view=mount(); await flush();
-  expect(view.container.querySelector('[data-located="unproven"]')?.textContent).toContain("could not check");
-  expect(view.container.textContent).not.toContain("not installed");
+  // The dialog portals to the body, so it is read from the document rather than the mount.
+  mount(); await flush();
+  expect(document.querySelector('[data-located="unproven"]')?.textContent).toContain("could not check");
+  expect(document.body.textContent).not.toContain("not installed");
 });
 
 it("two_presses_start_one_attempt_and_success_returns_the_host_task",async()=>{
@@ -300,9 +302,9 @@ it("a_runtime_that_publishes_no_model_list_says_so_rather_than_opening_an_empty_
   const silent = { ...preview().profiles[0]!, id: "silent", name: "Silent", models: [], default_model: null,
     note: "PROFILE NOTE", models_absent: sentence };
   vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ profile_id: "silent", model: null, profiles: [silent] }));
-  const view = mount(); await flush();
+  mount(); await flush();
   expect(screen.queryByRole("button", { name: "Model" })).toBeNull();
-  const row = [...view.container.querySelectorAll("label.launch-choice")].find((label) => label.textContent?.startsWith("Model"));
+  const row = [...document.querySelectorAll("[data-slot=launch-choice]")].find((label) => label.textContent?.startsWith("Model"));
   expect(row?.textContent).toContain(sentence);
   expect(row?.textContent).not.toContain("PROFILE NOTE");
 });

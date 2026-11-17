@@ -561,7 +561,7 @@ describe("the file explorer's route into the viewer", () => {
     await screen.findByText("README.md");
 
     for (const name of ["README.md", "Cargo.toml"]) {
-      fireEvent.contextMenu(screen.getByText(name).closest(".tree-row")!);
+      fireEvent.contextMenu(screen.getByText(name).closest('[role="treeitem"]')!);
       expect(screen.getByTestId("explorer-menu").getAttribute("aria-label")).toBe(
         `Actions for ${name}`,
       );
@@ -573,7 +573,7 @@ describe("the file explorer's route into the viewer", () => {
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    fireEvent.contextMenu(screen.getByText("README.md").closest(".tree-row")!);
+    fireEvent.contextMenu(screen.getByText("README.md").closest('[role="treeitem"]')!);
     fireEvent.click(screen.getByTestId("explorer-menu-copy"));
     // The clipboard, not a pane. Copying and inserting at a prompt are two rows on the
     // menu now, and this is the one that reaches no shell at all.
@@ -591,7 +591,7 @@ describe("the file explorer's route into the viewer", () => {
     // Shift-F10 on the row is one key away from Return on the same row, which opens the
     // file. The opener stops the event for exactly that reason, and this is the assertion
     // that the two did not collapse: summoning the menu must leave the file shut.
-    fireEvent.keyDown(screen.getByText("README.md").closest(".tree-row")!, {
+    fireEvent.keyDown(screen.getByText("README.md").closest('[role="treeitem"]')!, {
       key: "F10",
       shiftKey: true,
     });

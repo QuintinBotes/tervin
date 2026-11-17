@@ -132,6 +132,19 @@ export function resetWorkspace(): void {
     // default would move a hundred tests the day the default moved, as it did when a
     // launch opened on Board.
     surface: "terminal",
+    // The views inside Board and History, and the sidebar's width: each is store state a
+    // test can move, and the next test would otherwise open where the last one left it.
+    boardView: "tasks",
+    historyView: "commands",
+    // The Graph surface's view and the code maps read on it (spec 053 T009): a map left by
+    // one test would be drawn in the next, under a root that test never read.
+    graphView: "agents",
+    codeMaps: {},
+    codeMapShown: null,
+    railExpanded: true,
+    // The Terminal's two side columns, closed as the product opens them (spec 048, T054).
+    threadsColumnOpen: false,
+    graphDockOpen: false,
     handoffWindow: null,
     tabs: [],
     panes: {},
