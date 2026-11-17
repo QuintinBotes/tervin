@@ -29,8 +29,9 @@ Read first:
                                                        sets_shell_state (its value rule included),
                                                        is_shell_word and the fixture it reads;
                                                        spells_an_assigning_expansion,
-                                                       parameter_assigns, operator_assigns, balanced
-                                                       and EXPANSION_REASON; off_table_findings
+                                                       assigns_inside_an_opener (one pass, each
+                                                       byte read once) and EXPANSION_REASON;
+                                                       off_table_findings
   crates/rules-engine/src/explain.rs                   from_matched_rule
   crates/rules-engine/tests/fixtures/shells/           the captured builtins and reserved words
   crates/rules-engine/tests/fixtures/054/changed.tsv   the changed-level list the owner approved
@@ -75,7 +76,10 @@ The decisions, as the coordinating session made them:
      `ls ${a[commands[git]=1]}`, `ls ${x: commands[git]=1}`, `ls ${(l:commands[git]=1:)x}` and
      `ls $a[commands[git]=1]` each set zsh 5.9's command hash. The stated costs: `echo ${X:=default}`,
      `echo $((n++))`, a single-quoted `'${x:=1}'` (which does not expand), `${x#*=}`, `${x/=/-}`,
-     `${x:-a=b}`, `${1#--}` and zsh's `${=x}` ask; `echo ${X:-default}` and `echo $((1+2))` stay Low.
+     `${x:-a=b}`, `${1#--}` and zsh's `${=x}` ask, and so does `==` anywhere inside a `${...}`,
+     because `${x==v}` assigns `=v`; `echo ${X:-default}` and `echo $((1+2))` stay Low. The scan
+     reads the line once: its first version was quadratic and ran for two hours on a test line of
+     10^6 `(`, and `the_expansion_scan_returns_on_a_million_openers` now bounds it.
   6. An assignment whose value names a state parameter asks, on every line. Arithmetic evaluates a
      name's value as an expression, so after `n='commands[git]=1'`, `echo $((n))`, `echo ${a[n]}`,
      `let n` and `[[ n -eq 1 ]]` each set the hash with no assignment on their line. The rule closes
