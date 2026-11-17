@@ -239,13 +239,21 @@ Amended on 2026-11-17; each round 1 finding and where it is met is listed after 
 | 7. "No file contents or environment" means no additional read | P3 | edge item 1 |
 | 7. A relay could approve as well as deny | P3 | edge item 3 |
 
-### B. The board schema, the launch path and the IPC surface (US2: T017 to T024). Briefs: `docs/superpowers/plans/2026-11-17-030-review-brief-routines.txt` (round 1), `…-routines-round2.txt` (round 2)
+### B. The board schema, the launch path and the IPC surface (US2: T017 to T024). Briefs: `docs/superpowers/plans/2026-11-17-030-review-brief-routines.txt` (round 1), `…-routines-round2.txt` (round 2), `…-routines-round3.txt` (round 3, the last)
 
 Round 1 (`reviews/routines-review-round1.md`): NO-GO until the plan specifies preservation of
 existing board rows, a durable pre-launch fire claim, and shared preparation with runtime
 attachment. Amended on 2026-11-17, after 012's D7 (claims item 9) and by narrowing: event routines,
 fire-now, delete and the unattended deadline sentence are out (Deferred D3 to D6). Each round 1
 finding and where it is met is listed after the items.
+
+Round 2 (`reviews/routines-review-round2.md`): NO-GO on two P2s, fire-time admission not bound to
+the prepared runtime and a committed claim that a system crash can erase under the board's
+`synchronous=NORMAL`, with three P3s. Amended on 2026-11-17 for round 3 by the coordinating
+session's decisions: admission runs on the `PreparedLaunch` that is launched (item 5), and the
+claim's commit is synchronised (item 2.2). Round 3 is the last round under the three-round cap; a
+P2 still open after it defers routines out of 030 with that finding as the reason. The round 2
+findings and where each is met are listed after the round 1 table.
 
 1. **The schema step: three new tables, nothing altered.** One board step, its number fixed when
    the first of 012, 030 and 031 lands (5 today, `tervin-work/src/store.rs:53`; never a shared
@@ -289,6 +297,14 @@ finding and where it is met is listed after the items.
    opening it, and compares them row for row, then `PRAGMA integrity_check` and
    `PRAGMA foreign_key_check`.
 
+   **A fresh board gets them too** (round 2, P3). A fresh file runs no step:
+   `version_to_upgrade_from` reads an unstamped file as already at `SCHEMA_VERSION`
+   (`store.rs:655`), so the step never runs on it and the current-schema batch creates every
+   table. The three tables and the index are therefore written twice, as the step and as `CREATE
+   TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` in the batch, which is the rule the
+   migration's own comment states for a table a step adds (`store.rs`, "a step may not depend on
+   a table the batch creates"). Test: `a_fresh_board_holds_the_routine_tables`.
+
 2. **The fire claim, durable and before any launch** (round 1, P2 1):
    1. The tick (every `ROUTINE_TICK`, 30 s, research R7) reads enabled routines and computes the
       pure `due(now_local, routine) -> Option<fire_key>`: due on a listed day from `at` until
@@ -300,10 +316,52 @@ finding and where it is met is listed after the items.
       board file, or a `missed` row has it: the caller writes nothing more and launches nothing.
       SQLite's write lock serialises two windows; the `UNIQUE` constraint is the guarantee, and
       nothing in memory takes part.
-   3. Only after the claim commits does the fire revalidate (item 5) and read the
-      `ready_for_agent` Tasks, newest first, at most `ROUTINE_LAUNCHES_PER_FIRE`. A
-      revalidation that fails writes `outcome 'refused'` with the sentence on the claim row and
-      launches nothing.
+
+      **The claim's commit is synchronised** (round 2, P2). The board runs WAL with
+      `synchronous=NORMAL` (`store.rs:668`), under which SQLite's own documentation says a
+      committed transaction "might roll back following a power loss or system crash"
+      (sqlite.org/pragma.html#pragma_synchronous); round 2's sequence is a claim committed, an
+      agent launched, the claim lost to a crash, and a second launch in the grace after reboot.
+      So `claim_fire` commits under `synchronous=FULL` and `fullfsync=ON`, scoped to that one
+      transaction: both are per-connection settings, and SQLite refuses to change the safety
+      level inside a transaction ("Safety level may not be changed inside a transaction", read
+      on 2026-11-17 against two connections to one WAL file), so `claim_fire`, holding the
+      board's one connection lock (`Store.conn`, `store.rs:540`) for the whole sequence, sets
+      both, runs `BEGIN IMMEDIATE`, the insert and `COMMIT`, and sets both back to `NORMAL`
+      and off, on success and on failure alike, before it releases the lock. No other
+      statement on that connection can commit under FULL, and the claim cannot commit under
+      NORMAL. FULL in WAL mode adds a sync of the WAL file after the commit, which SQLite
+      documents as making the transaction durable across a power loss; `fullfsync` makes that
+      sync `F_FULLFSYNC`, because on macOS a plain `fsync` hands the data to the drive and
+      leaves it in the drive's cache. Another process's connection to the board file (a
+      `tervin mcp`, a second window) keeps its own NORMAL; syncing the WAL flushes every frame
+      before the claim's, theirs included, which only adds. Cost: one `F_FULLFSYNC` per
+      claim, which is at most one per routine per local date; nothing else on the board
+      changes speed. Missed rows (item 2.7) stay under NORMAL: a missed row a crash erases is
+      written again by the next tick, and no launch depends on it.
+
+      **What an OS crash or a power loss still leaves**, said rather than closed: (a) storage
+      that acknowledges a flush it did not perform defeats every SQLite guarantee, this one
+      included; (b) everything after the claim commits under NORMAL, so a crash can keep the
+      claim and lose the `routine_fire_tasks` rows and the claim's `ended_at`: the fire then
+      reads as interrupted ("Started at 02:00 and recorded no end.") whatever it launched,
+      and is not repeated, because the key is taken; (c) the launched Task's own claim
+      (`attempt_launch`'s Task claim, under the board's NORMAL) can be lost too, leaving a
+      Task whose agent ran back in `ready_for_agent`: the same date does not fire again, but
+      the next listed date's fire, or a person's press, can launch it a second time. (c) is a
+      property of every launch, a press included, and 030 does not change it. A crash before
+      the claim commits launches nothing, so the next tick inside `DUE_GRACE` fires once.
+      Test: `the_claim_leaves_the_board_connection_at_normal_after_it_commits_and_after_it_fails`
+      (reads `PRAGMA synchronous` and `PRAGMA fullfsync` back on the board's connection after a
+      claim and after a claim on a taken key), plus a source assertion that `claim_fire` sets
+      both before `BEGIN IMMEDIATE`. No test crashes the machine: the durability is SQLite's
+      documented guarantee for FULL in WAL mode, not something observed here.
+   3. Only after the claim commits does the fire read the `ready_for_agent` Tasks, newest
+      first, at most `ROUTINE_LAUNCHES_PER_FIRE`, prepare each and admit each prepared launch
+      (item 5). An admission that fails writes `outcome 'refused'` with the sentence on the
+      claim row and the fire launches nothing further: the facts admission reads (the
+      profile, its adapter, its binary) are the routine's and not the Task's, so the next Task
+      would meet the same answer.
    4. Each Task's result is a `routine_fire_tasks` row, written as its launch returns. Then the
       claim row gets `ended_at` and `outcome 'fired'`.
    5. **An empty fire** (no `ready_for_agent` Task at 02:00) still leaves the claim row, so the
@@ -316,8 +374,11 @@ finding and where it is met is listed after the items.
       from one still running; the Settings sub reads it as "Started at 02:00 and recorded no
       end."
    7. **Missed**: on each tick, the first included, each enabled routine gets one `outcome
-      'missed'` row (reason "the window was closed or the Mac was asleep") per scheduled local
-      date whose fire window has ended with no row for it, after the later of the routine's
+      'missed'` row per scheduled local date whose fire window has ended with no row for it,
+      its reason saying only what was observed, "No fire was recorded between 02:00 and
+      02:02." (round 2, P3: a clock set forward past the window is a miss with the window
+      open and the Mac awake, so "the window was closed or the Mac was asleep" claimed a cause
+      nothing observed), after the later of the routine's
       `created_at` and its newest fire row, at most the seven most recent, through the same
       `ON CONFLICT DO NOTHING` insert, so a missed row and a fire cannot both hold a key. Seven,
       because a week holds every day a schedule can list exactly once.
@@ -329,19 +390,28 @@ finding and where it is met is listed after the items.
 
 3. **Shared preparation, with the runtime attached** (round 1, P2 2). Two functions are moved
    out of the two existing commands, each with its body unchanged:
-   - `pub(crate) fn prepare_launch(state: &Arc<AppState>, draft: &LaunchDraft) ->
+   - `pub(crate) fn prepare_launch(state: &Arc<AppState>, root: &Path, draft: &LaunchDraft) ->
      Result<PreparedLaunch>`: what `launch_preview` runs inside `blocking` today
-     (`work.rs:4737-4764`): the profiles, the runtimes map, `launch_options`,
+     (`work.rs:4818-4849`): the profiles, the runtimes map, `launch_options`,
      `launch_isolation`, `preview_launch`, and the attachment `prepared.runtime = …`.
-     `launch_preview` becomes `prepare_launch` then `state.launches.remember`.
+     `launch_preview` becomes `prepare_launch` then `state.launches.remember`. `root` is a
+     parameter so the snapshot point does not move (round 2, P3): `launch_preview` reads
+     `state.project_root()` before `blocking` today, and still does, and passes it in; read
+     inside the helper, a preview queued behind a project switch would see the new project.
    - `pub(crate) async fn launch_prepared(state, app, prepared) -> Result<Task>`: `task_launch`'s
      body after `state.launches.take` (`work.rs:5054-5120`): the built-in refusal, the runtime
      check, `attempt_launch`, the container hand-off and `register_launched_thread`, which
      registers the Thread and drains its events. `task_launch` becomes `take` then
      `launch_prepared`.
 
-   A fire runs `prepare_launch(&draft)?.by_routine(name)` and then `launch_prepared`. It never
-   calls `preview_launch` or `attempt_launch` itself and never touches `state.launches`, the
+   A fire captures the window's root once, at the tick that claims (the routines it reads are
+   that project's), and for each Task runs `prepare_launch(&state, &root, &draft)?`, then
+   `admit(&routine, &prepared)` (item 5), then `prepared.by_routine(name)`, then
+   `launch_prepared` on that same value. Before each `launch_prepared` it compares
+   `project_key(&state.project_root())` with the Task's `project_root`, the comparison
+   `Launches::take` makes for a press (`work.rs:4006`), and on a change ends the fire as
+   `fired` with the Tasks it had not reached left for the next fire. It never calls
+   `preview_launch` or `attempt_launch` itself and never touches `state.launches`, the
    window's ticket cache, so a routine's ticket cannot be taken by a press nor a press's by a
    fire. `PreparedLaunch` (`work.rs:3871`) gains one private field, `actor`: `Actor::Human` from
    `preview_launch` (`:3945`), `Actor::Trigger { name }` from `by_routine(name)`, written by
@@ -353,7 +423,9 @@ finding and where it is met is listed after the items.
    `launch_prepared`, and `tests/routines.rs` passes `attempt_launch` as `task_launch.rs` does,
    because no test builds a Tauri app; `a_routine_reaches_a_launch_only_through_launch_prepared`
    is a source scan of `routines.rs` for `attempt_launch`, `preview_launch`, `launches.`,
-   `resolve_request`, `RulesEngine::resolve`, `gate_answer` and `task_verdict`.
+   `resolve_request`, `RulesEngine::resolve`, `gate_answer` and `task_verdict`, and, for item
+   5's binding, `profiles.read` and `agents.read`: a routine reads a profile or an adapter only
+   as the `PreparedLaunch` carries it.
 
 4. **IPC**: `routine_save {routine} -> Routine` and `routine_list {} -> Vec<RoutineRow>`, each
    with an `invoke()` caller in `ui/src/lib/api.ts` (`ipc.registered.test.ts`), landing with the
@@ -364,15 +436,51 @@ finding and where it is met is listed after the items.
    else in the IPC surface changes.
 
 5. **Which hosts** (owner answer 2; round 1, finding 4). Only a runtime declaring
-   `native_permission_bridge: Supported` at the adapter level, which is ACP today, checked at
-   save and again at each fire before any side effect (finding 5): the profile exists, its
-   runtime declares it, and its binary resolves through `tervin_core::binaries` (`NotInstalled`
-   and `Unproven` each refuse with `Located`'s own sentence). The refusal names the host and
-   quotes its own capability sentence; no table keyed on runtime ids, and no spec named as the
-   one that lifts it, since 029 and 027 have landed and the owner excluded Claude Code. This is
-   an admission rule and not a claim about the host: ACP's `Supported` says a request it asks is
-   answered bindingly, not that every action raises one, and no capability is raised to admit a
-   host.
+   `native_permission_bridge: Supported` at the adapter level, which is ACP today. The
+   refusal names the host and quotes its own capability sentence; no table keyed on runtime
+   ids, and no spec named as the one that lifts it, since 029 and 027 have landed and the owner
+   excluded Claude Code. This is an admission rule and not a claim about the host: ACP's
+   `Supported` says a request it asks is answered bindingly, not that every action raises one,
+   and no capability is raised to admit a host.
+
+   **At save**, from the current snapshot (`state.profiles`, `state.agents`,
+   `tervin_core::binaries`): the profile exists, its runtime declares it, its binary resolves
+   (`NotInstalled` and `Unproven` refuse in `Located`'s own sentence). That refusal is for the
+   person saving; it binds nothing at 02:00.
+
+   **At the fire, admission is bound to the prepared runtime** (round 2, P2). Round 2's
+   sequence was a profile `p` checked once per fire, then replaced under the same id by a
+   Claude Code profile before preparation, which read the profiles again and launched Claude.
+   So there is no fire-wide check of a profile id: `routines::admit(routine, prepared:
+   &PreparedLaunch) -> Result<(), String>` reads nothing but its two arguments, and runs on
+   each `PreparedLaunch` between `prepare_launch` and `launch_prepared`, on the value that is
+   then moved into `launch_prepared`:
+   - **the profile admitted is the one prepared**: `prepared.profile.id` equals the routine's
+     `profile_id`. A routine's draft always names its profile, so preparation has no reason to
+     choose another; `preview_launch` does fall back to the first profile for a draft that
+     names none (`work.rs:4093-4105`), and if preparation ever re-resolves the profile, by that
+     route or a later one, the ids differ and the fire is refused rather than launching the
+     other profile;
+   - **the adapter admitted is the one launched**: `prepared.runtime` is present, its
+     `identity().runtime_id` equals `prepared.profile.runtime_id`, and its `capabilities()`
+     declares `native_permission_bridge: Supported`. That `Arc<dyn AgentRuntime>` is the one
+     `launch_prepared` calls `launch` on (`task_launch`'s body: `prepared.runtime.clone()`,
+     `work.rs:5136`);
+   - **the binary admitted is the one spawned**: the `Located` that preparation recorded for
+     that profile in `prepared.view.profiles`, which is the path `attempt_launch` writes into
+     `config.binary` (`work.rs:4661-4668`); `NotInstalled`, `Unproven`, or no location (an
+     endpoint profile) refuse in `Located`'s own sentence.
+
+   Between `admit` and the spawn nothing reads the profiles or the adapters again:
+   `launch_prepared` uses `prepared.profile`, `prepared.runtime` and that runtime's
+   `launch_options()`, and `launch_isolation`'s read of the profile list only collects the
+   configuration directories a container mounts, of which a worktree launch, the only kind a
+   routine makes, has none. A profile saved after `prepare_launch` returns changes nothing
+   about this launch, because the prepared value holds its own copy. Tests: `admit`'s
+   signature is the binding (a function of the routine and the prepared launch can consult
+   nothing else), the source scan in item 3, and
+   `a_profile_replaced_by_a_claude_code_profile_after_save_is_refused_at_the_fire`, round 2's
+   sequence with the replacement made before the tick.
 
 6. **No gate answered** (round 1, finding 3, qualified). Nothing in the routine path reaches
    `RulesEngine::resolve`, `resolve_request`, `gate_answer` or `task_verdict` (the scan in item
@@ -400,6 +508,16 @@ finding and where it is met is listed after the items.
 | 7. Saving is standing authorization; fetch before the claim | P3 | edge item 6 |
 | 7. The event body never reaches the prompt | P3 | removed, Deferred D3 |
 | 7. `.tervin/` cannot create a routine | (sound) | kept: no reader of `.tervin/` names a routine |
+
+**Round 2's findings, and where each is met:**
+
+| Round 2 | Rank | Met by |
+|---|---|---|
+| 6. Fire-time admission is not bound to the prepared runtime | P2 | item 5: `admit` on each `PreparedLaunch`, the value `launch_prepared` takes; a re-resolved profile refuses; item 3's scan |
+| 3. A system crash can erase a committed claim under `synchronous=NORMAL` | P2 | item 2.2: the claim commits under `synchronous=FULL` and `fullfsync=ON`, scoped to its transaction; what an OS crash still leaves is stated |
+| 2. Fresh boards skip the step | P3 | item 1: the tables are in the current-schema batch as well |
+| 3. The missed reason overstates its evidence | P3 | item 2.7: "No fire was recorded between 02:00 and 02:02." |
+| 4. The preview's captured project root | P3 | item 3: `prepare_launch` takes `root`; a fire captures it once and compares it before each launch as `take` does |
 
 ### C. The Ledger seal (FR-010, T044). No brief
 
@@ -584,9 +702,9 @@ storage is a table of 030's own in `tervin-work`'s board file, beside 012's `boa
 | US1 Muse steer | Built on this branch, against 003's peer | Muse is registered by 003 T002 |
 | US1 Codex app-server steer | Built on this branch, beside 027's | none; Q6 keeps `send_input` steering |
 | US3 relay probe and reason (T041, T042) | Built on this branch, `e7834b1f` | GO in round 1 |
-| US3 socket verbs, deny-only, sheet row | Not built | brief A round 2; the coordinating session runs it |
+| US3 socket verbs, deny-only, sheet row | Built on this branch (T033 to T040) | GO in approvals round 2 |
 | US3 `decided_via` (FR-010) | Not built | 016 decision 3, then one seal review with it |
-| US2 schedule routines | Not built | brief B round 2; the schema step's number (the first of 012, 030 and 031 to land); 016 E4's panel for the rows and the two commands |
+| US2 schedule routines | Not built | brief B round 3, the last (round 2 NO-GO on two P2s, amended); the schema step's number (the first of 012, 030 and 031 to land); 016 E4's panel for the rows and the two commands |
 | US2 event routines | Deferred (D3) | finding 7; 015's poll |
 | US4 | Not built | 011 FR-001 and FR-005 (wave 2, not in this base); US2 |
 

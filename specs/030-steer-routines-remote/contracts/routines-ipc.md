@@ -19,8 +19,10 @@ reader outside `api.ts` (`exports.reachable.test.ts`).
   sentence;
 - the profile's binary is `NotInstalled` or `Unproven` (`Located`'s own sentence).
 
-The same checks run again at every fire before any side effect; a failure there is a `refused`
-fire row with the sentence.
+At every fire the checks are not repeated against the current snapshot: they run on each
+`PreparedLaunch` that `launch_prepared` then takes (plan part B item 5), so the profile, adapter
+and binary admitted are the ones launched, and a profile that preparation re-resolved refuses. A
+failure there is a `refused` fire row with the sentence.
 
 `RoutineRow`: `{ id, name, config, owner_name, owner_email, enabled, sub, unreadable: string |
 null }`, where `unreadable` is the parse sentence for a row whose config does not parse.
@@ -28,6 +30,7 @@ null }`, where `unreadable` is the parse sentence for a row whose config does no
 ## Settings row sub (composed at read)
 
 "Owner: <owner_name>. Last fired <HH:MM>: <n> launched, <m> refused: <first refusal sentence>."
-plus " <k> left for the next fire." when the fire's `left_over` is above zero. A missed fire: "Missed <HH:MM>: the window was closed or the Mac was asleep." An
+plus " <k> left for the next fire." when the fire's `left_over` is above zero. A missed fire: "Missed <HH:MM>: no fire was recorded between <HH:MM> and <HH:MM>.", which
+says what was observed and no cause (a clock set forward misses with the window open). An
 interrupted one: "Started at <HH:MM> and recorded no end." A refused one: "Not fired at <HH:MM>:
 <sentence>."

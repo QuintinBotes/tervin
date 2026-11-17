@@ -64,10 +64,21 @@ or `last_fire_sub`: the Settings sub is composed at read from the newest fire.
 - `action`: exactly `launch_ready_for_agent` (no merge action exists, US2).
 - `isolation`: `worktree` only (`attempt_launch` refuses anything else).
 
-Validation at save and again at every fire, before any side effect:
+Validation at save, from the current snapshot:
 - the config parses;
 - the profile exists, its runtime declares `native_permission_bridge: Supported` (owner answer 2:
   ACP today), and its binary resolves (`NotInstalled` and `Unproven` refuse in `Located`'s words);
+
+Admission at every fire, after the claim and on each `PreparedLaunch` before `launch_prepared`
+takes it (plan part B item 5, after routines round 2's P2), reading nothing but the routine and
+that prepared value:
+- `prepared.profile.id` is the routine's `profile_id` (a re-resolved profile refuses);
+- `prepared.runtime`, the adapter `launch_prepared` launches, is present, is the profile's
+  runtime, and declares `native_permission_bridge: Supported`;
+- the `Located` preparation recorded for that profile, the path the spawn uses, resolves.
+A failure is a `refused` fire row with the sentence, and the fire launches nothing further.
+
+Both:
 - a `.tervin/` file never creates or changes a routine (Constitution III): nothing that reads
   `.tervin/` names a routine.
 
@@ -82,13 +93,21 @@ Validation at save and again at every fire, before any side effect:
 | `claimed_at` | TEXT NOT NULL | RFC 3339 UTC |
 | `ended_at` | TEXT | NULL while the fire runs, and forever for a fire that was interrupted |
 | `outcome` | TEXT NOT NULL | CHECK in `claimed`, `fired`, `refused`, `missed` |
-| `reason` | TEXT | the sentence for `refused` (revalidation failed) and `missed` |
+| `reason` | TEXT | the sentence for `refused` (admission failed) and `missed` ("No fire was recorded between 02:00 and 02:02.": what was observed, and no cause) |
 | `left_over` | INTEGER | `ready_for_agent` Tasks beyond `ROUTINE_LAUNCHES_PER_FIRE` when the fire read them; the sub's "<k> left for the next fire" |
 
 - The claim is this row, inserted with `ON CONFLICT (routine_id, fire_key) DO NOTHING` in an
   immediate transaction before any Task is read or launched; a caller whose insert changed no row
   writes nothing more. An empty fire is a claim with no Task rows. A fire is at most once per
   routine per local date and is never resumed.
+- The claim's transaction alone commits under `synchronous=FULL` and `fullfsync=ON`, set on the
+  board's one connection before `BEGIN IMMEDIATE` and set back to `NORMAL` and off after it,
+  under the connection lock (plan part B item 2.2, after routines round 2's P2), so a committed
+  claim survives a system crash or a power loss as SQLite documents for FULL in WAL mode. What
+  commits after it (Task rows, `ended_at`) stays under the board's NORMAL; plan item 2.2 says
+  what a crash can still leave.
+- The three tables and the index are in the step and in the current-schema batch, because a
+  fresh board runs no step.
 
 ## RoutineFireTask (`routine_fire_tasks`, same schema step)
 
