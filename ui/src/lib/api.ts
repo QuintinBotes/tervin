@@ -5335,10 +5335,16 @@ export interface CriterionDraft {
   met?: boolean;
 }
 
-/** One Task a plan proposed. A role and criteria are set after the card exists. */
+/** One Task a plan proposed, with the Role chosen on its row. Criteria are set after the card exists. */
 export interface ProposedTask {
   title: string;
   body?: string;
+  /**
+   * The Role chosen on this row, filed on the card (spec 012, IPC B1). The host refuses a
+   * Role this project cannot see, naming the row, and files nothing; a replay (`replayed`)
+   * applies no Role, so the Specs view says the Roles chosen were not applied.
+   */
+  roleId?: string;
 }
 
 /** What approving a plan filed. */

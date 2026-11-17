@@ -391,6 +391,16 @@ pub enum WorkError {
     /// Input the caller could fix, as opposed to something that went wrong.
     #[error("{0}")]
     Invalid(String),
+    /// A card in a new filing names a Role this project cannot see (spec 012, IPC B1).
+    ///
+    /// The row, counted from one, and nothing about where the Role went: deleted and bound
+    /// to another project read the same from here, and naming the other project would be
+    /// a fact about somebody else's board.
+    #[error(
+        "Row {row} names a Role that is not in this project: it was deleted, or it belongs \
+         to another. Nothing was filed."
+    )]
+    RoleNotInProject { row: usize },
     /// A stored value this build cannot read.
     ///
     /// Reported rather than defaulted. A status word or a timestamp written by a later
@@ -1507,6 +1517,10 @@ impl Store {
                 });
             }
         }
+
+        // After the replay and never before it: a replay files nothing and applies no Role,
+        // so a second press whose Role was deleted since is still answered (IPC B1.2).
+        check_roles_of(&tx, filing)?;
 
         // The Spec, read here and nowhere earlier. Both columns: the status decides where
         // the cards land and the mode is what a card with no mode of its own inherits.
@@ -3318,6 +3332,31 @@ fn fire_board_rules(conn: &Connection, id: &TaskId, into: TaskStatus, at: Timest
                 Ok(false) | Err(WorkError::Invalid(_) | WorkError::IllegalTransition { .. }) => {}
                 Err(other) => return Err(other),
             }
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a new filing whose card names a Role this project cannot see, naming the row.
+///
+/// Inside the filing's immediate transaction, so a Role deleted or bound to another project
+/// between the drawing and the press is refused rather than filed (spec 012, IPC B1.1). A
+/// Role at the empty root may be named, as [`Store::role`] answers it, and naming it binds
+/// nothing. The stamp is read first, as every Role read takes it (plan.md A1, item 4).
+fn check_roles_of(tx: &Connection, filing: &Filing<'_>) -> Result<()> {
+    if filing.cards.iter().all(|card| card.role_id.is_none()) {
+        return Ok(());
+    }
+    refuse_a_later_stamp(tx)?;
+    for (row, card) in (1..).zip(filing.cards) {
+        let Some(role) = &card.role_id else { continue };
+        let seen: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM roles WHERE id = ?1 AND project_root IN (?2, ''))",
+            params![role.as_str(), filing.project_root],
+            |row| row.get(0),
+        )?;
+        if !seen {
+            return Err(WorkError::RoleNotInProject { row });
         }
     }
     Ok(())

@@ -641,10 +641,12 @@ fn a_task_under_a_supervised_spec_does_not_launch_while_its_plan_gate_is_open() 
             tervin_app::work::ProposedTask {
                 title: "Mirror the transition table".into(),
                 body: String::new(),
+                role_id: None,
             },
             tervin_app::work::ProposedTask {
                 title: "Write the drag".into(),
                 body: String::new(),
+                role_id: None,
             },
         ],
     )

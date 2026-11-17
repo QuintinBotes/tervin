@@ -757,10 +757,9 @@ pub struct RoleDraft {
 
 /// One Task a plan proposed.
 ///
-/// Two fields and no more. A role and a set of criteria are named in section 7's
-/// description of the plan gate and are carried by no event in this tree, so a field for
-/// either would be one nothing fills: [`task_update`] assigns a Role and
-/// [`task_criteria_set`] writes criteria, and both are reachable the moment the card
+/// A title, a body and the Role the person chose for the row. Criteria are named in section
+/// 7's description of the plan gate and are carried by no event in this tree, so a field for
+/// them would be one nothing fills: [`task_criteria_set`] writes criteria once the card
 /// exists.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -768,6 +767,11 @@ pub struct ProposedTask {
     pub title: String,
     #[serde(default)]
     pub body: String,
+    /// The Role chosen on this row in the Specs view (spec 012, IPC B1), or none. Checked
+    /// inside the filing's transaction, and applied only by a new filing: a replay hands
+    /// back the cards as they stand and applies no Role.
+    #[serde(default)]
+    pub role_id: Option<String>,
 }
 
 /// What approving a plan filed.
@@ -2842,6 +2846,10 @@ fn filing_failed(e: tervin_work::WorkError) -> CommandError {
             format!("There is no Spec {id} in this project's board."),
         ),
         tervin_work::WorkError::Invalid(message) => CommandError::new("plan_conflict", message),
+        // A Role to change on the row rather than a write that failed; the sentence names it.
+        e @ tervin_work::WorkError::RoleNotInProject { .. } => {
+            CommandError::new("role_not_in_project", e)
+        }
         other => CommandError::new("board_unwritable", other),
     }
 }
@@ -3408,7 +3416,11 @@ pub fn approve_plan_gate(
     let cards = tasks
         .iter()
         .map(|proposed| {
-            checked_title(&proposed.title).map(|title| new_card(title, &proposed.body, &blank))
+            checked_title(&proposed.title).map(|title| NewCard {
+                // Checked by the store inside the filing, and applied only by a new one.
+                role_id: proposed.role_id.clone().map(RoleId::from_external),
+                ..new_card(title, &proposed.body, &blank)
+            })
         })
         .collect::<Result<Vec<_>>>()?;
 

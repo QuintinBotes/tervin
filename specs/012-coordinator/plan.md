@@ -240,8 +240,11 @@ a second launch; `TriggerAction::StartThread`; `SHELL_TOOLS` and the arbiter's `
 - **Built on this branch, 2026-11-17**: `crates/tervin-work/src/coordinator.rs` (`ad3326a4`, T003 and
   T004), with `ToolKind` in `tervin-core`; the refusal of a launch under a supervised Spec while its
   Plan gate is open, in the preview and inside the claim's transaction (`9b06f82f`, T007 and T008);
-  board rules' table, cascade and guard in `tervin-work` (`406345ef`, T031 and T032).
-- Not built: no `roleId` on a proposed row, no `Role.tools`, no pattern or tool line on the preview,
+  board rules' table, cascade and guard in `tervin-work` (`406345ef`, T031 and T032); *(after
+  round 3)* `roles.tools` with the stamp read in every Role read and write (`f6337fb6`, T015),
+  `RoleDraft.tools` and the Roles editor's switches, said to be not enforced yet (`78c5f958`,
+  T016), and a Role on a proposed row, checked inside the filing (T005, T006).
+- Not built: no Role check at the arbiter (D17), no pattern or tool line on the preview,
   no handoff proposal, no dispatch action, no board rule commands or Settings rows (T033), no
   overlap box. Nothing calls the coordinator yet, and nothing outside `tervin-work`'s tests saves a
   board rule.
