@@ -2404,6 +2404,11 @@ export interface ApprovalResolved {
   result: string | null;
   command: string | null;
   notice: string | null;
+  /**
+   * The tool a refusal over the control socket names itself as (spec 030), and null from
+   * every other producer: the banner, the menu bar and the sheet are all this window.
+   */
+  via: string | null;
 }
 
 export const APPROVAL_RESOLVED_EVENT = "rules://resolved";

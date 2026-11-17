@@ -323,4 +323,25 @@ describe("what the sheet says before a decision is taken", () => {
     expect(label?.textContent).toBe("the line that will run");
     expect(container.textContent).toContain("as it will run");
   });
+
+  it("the_sheet_names_every_route_that_can_answer_it", async () => {
+    // Read from the switch itself, `CtlStatus.enabled`, and said only once it is read: a
+    // route claimed before the host answered would be a guess about who can refuse this.
+    const status = vi
+      .spyOn(api, "ctlStatus")
+      .mockResolvedValue({ enabled: false, listening: false, socket: null });
+    const off = render(<ApprovalSheet />);
+    await waitFor(() => expect(status).toHaveBeenCalled());
+    await act(async () => {});
+    expect(fact(off.container, "Answerable from")).toBe("this window");
+    cleanup();
+
+    status.mockResolvedValue({ enabled: true, listening: true, socket: "/tmp/ctl.sock" });
+    const on = render(<ApprovalSheet />);
+    await waitFor(() =>
+      expect(fact(on.container, "Answerable from")).toBe(
+        "this window, and tervin ctl answer, which can only refuse it (external control is on)",
+      ),
+    );
+  });
 });

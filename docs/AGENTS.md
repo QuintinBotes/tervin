@@ -1163,16 +1163,18 @@ told apart by the Thread id, which joins to `list-threads`. Nothing is read to b
 but the action is the request's own text: a command line is kept verbatim and a tool's
 input is summarised, so whatever the agent put in it is in it.
 
-`tervin ctl answer <request-id> deny` refuses one, through the same decision the sheet's
-Deny button takes. **`deny` is the only outcome taken over the socket**: a grant from
+`tervin ctl answer <request-id> deny` refuses one, through the same decision a refusal on
+the approval sheet takes. **`deny` is the only outcome taken over the socket**: a grant from
 outside waits on a confirmation an agent cannot give, which is not built, and any other
 word is refused before the request is read. The audit row records the refusal as
 `external tool “tervin ctl”`, or the name a bridge speaking the socket gives itself, with
 the reason "Refused by external tool “…” over Tervin's control socket." — never as you.
 What the agent reads depends on its host: Claude Code is handed that sentence as written
-by its permission prompt, and after "Denied by Tervin Rules:" by its hook; an ACP agent reads it on a refused `terminal/create` or file
-write, and an ACP permission reply carries only the option chosen, so the agent learns it
-was refused and not by whom.
+by its permission prompt, and after "Denied by Tervin Rules:" by its hook; an ACP agent
+reads it on a refused `terminal/create` or file write, and an ACP permission reply carries
+only the option chosen, so the agent learns it was refused and not by whom. The approval sheet's "Answerable from" row names
+`tervin ctl answer` while external control is on, and a refusal taken over the socket is
+announced in the window as "Refused via <tool>.", with Audit to open the audit log.
 
 Two things this does not do, said rather than left to be found. Any process the socket
 admits can refuse any Thread's held request: refusing stops work and never starts any, and
