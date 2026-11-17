@@ -210,7 +210,7 @@ Amended on 2026-11-17; each round 1 finding and where it is met is listed after 
    reason is drawn on each adapter's row in Settings › Bridge › Adapters, which is where a
    runtime's own account of itself is drawn; nothing is drawn in the launch modal until T043
    gives it a switch. Nothing passes `--channels` (T043) or `--remote-control` (never). **Built
-   on this branch next** (T041, T042): no protected surface, the same argument as `Capabilities.steer`
+   on this branch** (T041, T042, `e7834b1f`): no protected surface, the same argument as `Capabilities.steer`
    (a field of a type existing replies already carry; no command added or changed).
 6. Not protected, and waiting on items 2 and 3: the sheet's "Answerable from" row
    (`ApprovalSheet.tsx`, from `api.ctlStatus`, `api.ts:5299`) and the toast "Refused via <tool>."
@@ -580,7 +580,7 @@ storage is a table of 030's own in `tervin-work`'s board file, beside 012's `boa
 | US1 core, Claude, ACP, codex exec, local, composer | Built on this branch | none; T011 is not run (owner, Q8) |
 | US1 Muse steer | Built on this branch, against 003's peer | Muse is registered by 003 T002 |
 | US1 Codex app-server steer | Built on this branch, beside 027's | none; Q6 keeps `send_input` steering |
-| US3 relay probe and reason (T041, T042) | Built on this branch next | GO in round 1 |
+| US3 relay probe and reason (T041, T042) | Built on this branch, `e7834b1f` | GO in round 1 |
 | US3 socket verbs, deny-only, sheet row | Not built | brief A round 2; the coordinating session runs it |
 | US3 `decided_via` (FR-010) | Not built | 016 decision 3, then one seal review with it |
 | US2 schedule routines | Not built | brief B round 2; the schema step's number (the first of 012, 030 and 031 to land); 016 E4's panel for the rows and the two commands |
