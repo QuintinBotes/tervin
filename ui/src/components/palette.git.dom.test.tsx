@@ -13,11 +13,11 @@
  * process per character. So they are read once when the palette opens and ranked
  * locally, and the first test types five characters and counts the reads.
  *
- * **A row fills the pane and does not run it.** `CLAUDE.md` is the rule for the
+ * **A row types its command and sends no Return.** `CLAUDE.md` is the rule for the
  * three pickers and `tests/e2e/pickers.e2e.ts` asserts it there by pressing Return in
  * the terminal afterwards. Here it is asserted on the bytes: what `writeToPane` sent
- * carries the command and no newline, so `git switch` and `git show` are offered rather
- * than performed and nothing in the palette checks anything out.
+ * carries `git switch` or `git show` and no newline, which is the whole of the claim, and
+ * nothing in the palette calls git to check anything out.
  *
  * **A commit Tervin did not make is not presented as the user's own.** `external` is
  * the whole reason the host reads the log rather than the UI, and a row that dropped it
@@ -349,7 +349,7 @@ describe("the palette sources that come from behind the IPC boundary", () => {
     expect(limit).toBeLessThanOrEqual(500);
   });
 
-  it("a_branch_row_fills_the_pane_with_git_switch_and_does_not_run_it", async () => {
+  it("a_branch_row_types_git_switch_and_sends_no_return", async () => {
     const view = await openWorkspace();
 
     search(view, "17-search");
@@ -360,8 +360,8 @@ describe("the palette sources that come from behind the IPC boundary", () => {
     });
     fireEvent.click(view.getAllByTestId("palette-result")[0]!);
 
-    // The line is on the prompt and it is only the line: no newline, no carriage
-    // return. That is the whole claim — `git switch` was offered, not performed.
+    // What was written is the line and only the line: no newline, no carriage return.
+    // That is the whole claim — what Tervin sent, and nothing about what ran.
     expect(written()).toEqual(["git switch feature/17-search"]);
     expect(written()[0]).not.toMatch(/[\r\n]/);
     expect(useWorkspace.getState().paletteOpen).toBe(false);
@@ -407,7 +407,7 @@ describe("the palette sources that come from behind the IPC boundary", () => {
     expect(own.hint).toBe("4d5e6f7 · committed through Tervin");
     expect(own.hint).not.toContain("Dana Okafor");
 
-    // And a commit row fills the pane like every other row here: `git show`, unrun.
+    // And a commit row types like every other row here: `git show`, with no Return.
     search(view, "Rewrite the retry");
     fireEvent.click(view.getAllByTestId("palette-result")[0]!);
     expect(written()).toEqual(["git show 9f2c1ab"]);

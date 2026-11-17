@@ -495,7 +495,7 @@ describe("what context is allowed to do to the order", () => {
 });
 
 describe("the empty state", () => {
-  it("an_empty_result_offers_the_typed_text_to_the_pane_and_does_not_run_it", async () => {
+  it("an_empty_result_types_the_query_at_the_pane_and_sends_no_return", async () => {
     const view = await openWorkspace();
 
     search(view, UNMATCHABLE);
@@ -516,9 +516,9 @@ describe("the empty state", () => {
     expect(written()).toEqual([UNMATCHABLE]);
     expect(written()[0]).not.toMatch(/[\r\n]/);
 
-    // And nothing ran. The workspace's own record of commands in flight is empty and so
-    // is its list of finished ones — a shell asked to run this would have produced a
-    // Block, which is what `tests/e2e/pickers.e2e.ts` proves against a real one.
+    // And no Block opened. The workspace's own record of commands in flight is empty and
+    // so is its list of finished ones. No shell sits behind this lane, so this says
+    // nothing about one; `tests/e2e/pickers.e2e.ts` is where a real one is driven.
     expect(useWorkspace.getState().runningBlocks).toEqual({});
     expect(useWorkspace.getState().blocks).toEqual([]);
 

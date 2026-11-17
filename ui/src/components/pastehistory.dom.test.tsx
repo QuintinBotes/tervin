@@ -277,7 +277,7 @@ describe("what the picker holds", () => {
 });
 
 describe("what the picker does with an entry", () => {
-  it("types_the_entry_into_the_pane_and_does_not_run_it", async () => {
+  it("types_the_entry_into_the_pane_and_sends_no_return", async () => {
     const { container } = await openWorkspace();
 
     paste(paneInput(container), PASTED);
@@ -289,9 +289,9 @@ describe("what the picker does with an entry", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     await waitFor(() => expect(api.ptyWrite).toHaveBeenCalledTimes(1));
-    // Exactly the text, and nothing after it. A trailing `\r` here would be Tervin
-    // running a command somebody asked to look at first — the rule the three other
-    // pickers state in their own footers.
+    // Exactly the text, and nothing after it. A trailing `\r` here would be a Return
+    // Tervin sent for a command somebody asked to look at first — the rule the three
+    // other pickers state in their own footers.
     expect(sentToShell()).toBe(PASTED);
     expect(sentToShell().endsWith("\r")).toBe(false);
     expect(useWorkspace.getState().pasteHistoryOpen).toBe(false);
