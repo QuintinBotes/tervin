@@ -2,20 +2,20 @@
 //!
 //! Drives the production halves a test can reach without a window: `add_acp_agent`, which is
 //! `agents_add_acp`'s body; `AppState::new`, which is what a restart is; `resolve_launch`,
-//! which `thread_start` and a handoff resolve a profile with; and `thread_launch_config`,
-//! which `launch_thread` assembles a launch with. The agent is a small Python ACP agent over
-//! real pipes that records the argv it was started with. What is not driven is
-//! `launch_thread` itself, which places a worktree and needs an `AppHandle`.
+//! which `thread_start` and a handoff resolve a profile with; and `start_thread_agent`, which
+//! is all of `launch_thread` from the resolved profile to the adapter's launch. The agent is a
+//! small Python ACP agent over real pipes that records the argv it was started with. What is
+//! not driven is registration, `launch_thread`'s one step after the launch, which needs an
+//! `AppHandle`.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tervin_app::commands::{
-    add_acp_agent, resolve_launch, thread_launch_config, CommandError, ThreadStartRequest,
+    add_acp_agent, resolve_launch, start_thread_agent, CommandError, ThreadStartRequest,
 };
 use tervin_app::state::AppState;
-use tervin_core::ThreadId;
 
 /// `AppState::new` and the profile save in Add read `HOME`, which is one value per process:
 /// tests take turns at whatever reads it.
@@ -180,10 +180,9 @@ impl World {
     /// Thread uses, and read back the arguments it was started with.
     async fn launch(&self, profile_id: &str) -> Result<Vec<String>, CommandError> {
         let resolved = resolve_launch(&self.state, Some(profile_id))?;
-        let cwd = self.project.display().to_string();
-        let request = ThreadStartRequest {
+        let mut request = ThreadStartRequest {
             profile_id: Some(profile_id.to_string()),
-            cwd: Some(cwd.clone()),
+            cwd: Some(self.project.display().to_string()),
             prompt: String::new(),
             attachments: Vec::new(),
             model: None,
@@ -194,20 +193,20 @@ impl World {
             share_worktree: false,
         };
         // No prompt, as a handoff starts one: the fixture answers nothing past the handshake.
-        let config = thread_launch_config(
-            &resolved.profile,
-            &request,
-            ThreadId::new(),
-            cwd.clone(),
-            &cwd,
-            None,
-            Vec::new(),
-        );
-        let launched = tokio::time::timeout(LAUNCH, resolved.runtime.launch(config))
-            .await
-            .expect("the launch timed out")
-            .expect("the launch failed");
-        launched.session.shutdown().await.unwrap();
+        let started = tokio::time::timeout(
+            LAUNCH,
+            start_thread_agent(
+                &self.state,
+                &resolved.profile,
+                resolved.runtime.as_ref(),
+                &mut request,
+                None,
+            ),
+        )
+        .await
+        .expect("the launch timed out")
+        .expect("the launch failed");
+        started.launched.session.shutdown().await.unwrap();
         Ok(
             serde_json::from_slice(&std::fs::read(self.project.join("argv.json")).unwrap())
                 .unwrap(),
@@ -249,7 +248,9 @@ async fn an_added_acp_agent_launches_with_its_arguments_once() {
     // the spec's, so an agent added and launched in one app session ran with every argument
     // twice. Code review round 1 found the first version of this test built the spec itself
     // and copied the launch lines, so duplication restored in Add or in the Thread's assembly
-    // passed it. It now adds through Add's body and launches through the Thread's assembly.
+    // passed it. It now adds through Add's body. Code review round 2 found a copy restored in
+    // `launch_thread` between the assembly and the launch still passed it, so the launch now
+    // goes through `start_thread_agent`, which holds both and is all `launch_thread` calls.
     let Some(world) = World::start(CLAUDE_ONLY) else {
         return;
     };

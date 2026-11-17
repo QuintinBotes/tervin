@@ -4964,6 +4964,52 @@ pub(crate) async fn launch_thread(
     announce: bool,
 ) -> Result<ThreadStartResponse> {
     let ResolvedLaunch { profile, runtime } = resolved;
+    let started = start_thread_agent(
+        state,
+        &profile,
+        runtime.as_ref(),
+        &mut request,
+        prompt.clone(),
+    )
+    .await?;
+    // After the launch only because registration needs the window's `AppHandle`.
+    let mut response = register_launched_thread(
+        state,
+        app,
+        profile,
+        runtime.identity(),
+        started.thread_id,
+        request
+            .task_title
+            .unwrap_or_else(|| first_line(prompt.as_deref().unwrap_or_default())),
+        started.placement,
+        started.launched,
+        announce,
+    )
+    .await?;
+    response.attachment_notices = started.attachment_notices;
+    Ok(response)
+}
+
+/// A Thread's agent, started and not yet registered.
+pub struct StartedThread {
+    pub thread_id: ThreadId,
+    pub placement: ThreadPlacement,
+    pub launched: agent_runtime::runtime::LaunchedSession,
+    pub attachment_notices: Vec<String>,
+}
+
+/// [`launch_thread`] up to registration: placement, the launch assembled from the profile and
+/// the request, the adapter's launch or resume, and a failed launch's worktree retired. Apart
+/// from it because registration needs a window, so a test starts a real agent through exactly
+/// the code a Thread starts one with.
+pub async fn start_thread_agent(
+    state: &AppState,
+    profile: &AgentProfile,
+    runtime: &dyn agent_runtime::runtime::AgentRuntime,
+    request: &mut ThreadStartRequest,
+    prompt: Option<String>,
+) -> Result<StartedThread> {
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
@@ -4997,15 +5043,14 @@ pub(crate) async fn launch_thread(
     );
 
     let config = thread_launch_config(
-        &profile,
-        &request,
+        profile,
+        request,
         thread_id.clone(),
-        cwd.clone(),
+        cwd,
         &requested_cwd,
-        prompt.clone(),
+        prompt,
         attachments,
     );
-
     let launched = match match &request.resume_id {
         Some(id) => runtime.resume(id, config).await,
         None => runtime.launch(config).await,
@@ -5023,29 +5068,16 @@ pub(crate) async fn launch_thread(
             return Err(CommandError::new("launch", e));
         }
     };
-
-    let mut response = register_launched_thread(
-        state,
-        app,
-        profile,
-        runtime.identity(),
+    Ok(StartedThread {
         thread_id,
-        request
-            .task_title
-            .unwrap_or_else(|| first_line(prompt.as_deref().unwrap_or_default())),
         placement,
         launched,
-        announce,
-    )
-    .await?;
-    response.attachment_notices = attachment_notices;
-    Ok(response)
+        attachment_notices,
+    })
 }
 
-/// What a Thread is launched with, from its profile and its request. Apart from
-/// [`launch_thread`], which a test cannot reach without a window, so a test can start a
-/// real agent from exactly what a Thread would start it with.
-pub fn thread_launch_config(
+/// What a Thread is launched with, from its profile and its request.
+fn thread_launch_config(
     profile: &AgentProfile,
     request: &ThreadStartRequest,
     thread_id: ThreadId,
