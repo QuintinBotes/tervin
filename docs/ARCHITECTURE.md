@@ -219,6 +219,22 @@ to say. `ToolKind` is in `tervin-core` rather than beside it, because each adapt
 `agent-runtime` keeps the table of its own tool names per kind, and `agent-runtime` cannot
 see this crate.
 
+`board_rules.rs` is spec 012's board rules, and the rows are 012's own `board_rules` table:
+when a Task moves into one status, move it to another. A rule has one effect, a move, and only
+between `backlog`, `ready`, `ready_for_agent` and `blocked` (a rule may also wait on `cancelled`):
+it never enters In progress, which a launch enters, or In review, whose entry opens a verdict
+gate, and never ends a Task. The module holds only the pure parts, which pair a rule may hold,
+the order rules act in and the sentence a tripped rule carries. The cascade is in `store.rs`,
+inside the transaction of the change that fired it: a person's move, a verdict and the retained
+Send back each drain a queue of the statuses the Task moved into, and a rule's move goes
+through the same transaction-scoped move a person's does, with every refusal it meets. A launch
+and a creation fire nothing. The guard is ten moves per rule per change, counted in that
+transaction: a second window's change is a second transaction with its own count, so no count
+held anywhere else could be the bound, and `two_rules_moving_one_card_between_ready_and_ready_for_agent_stop_at_the_first_rules_eleventh_move`
+is the loop it exists for. The table is in the batch with no step yet: the board's next schema
+number is fixed when the first of specs 012, 030 and 031 lands, so until then a file stamped 5
+by an earlier build holds no `board_rules`, and the store reads that as a board with no rules.
+
 `TaskStatus` is SCF's eight verbatim, which is what spec section 8.4 asks for, and
 `TASK_STATUS_TRANSITIONS` is **not** SCF's table verbatim, which is what the same sentence
 asks for and cannot have. Verbatim refuses three moves the specification's own flows require.

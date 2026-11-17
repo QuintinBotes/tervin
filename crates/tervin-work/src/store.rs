@@ -18,6 +18,9 @@
 //! `identity` and `integrations` belong to phase 8. A table with no reader looks like a
 //! feature that exists.
 
+use crate::board_rules::{
+    check_pair, in_acting_order, trip_sentence, BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE,
+};
 use crate::model::{
     mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role,
     RoleGlyph, Spec, SpecQuestion, Task, TaskTransition, VerdictCounts, VerdictRecord,
@@ -995,6 +998,30 @@ impl Store {
             -- The inbox asks for the open ones, which is a query on answered_at.
             CREATE INDEX IF NOT EXISTS gate_requests_open ON gate_requests(answered_at);
             CREATE INDEX IF NOT EXISTS gate_requests_task ON gate_requests(task_id);
+
+            -- Spec 012's board rules: when a Task moves into `when_status`, move it to
+            -- `move_to`. 012's own table and not shared with spec 030's routines, which
+            -- launch: nothing that launches reads this one (plan.md D7). The status
+            -- words are checked in Rust, as `roles.glyph` is, with no CHECK.
+            --
+            -- In the batch with no step and no new number yet: the number is fixed when
+            -- the first of specs 012, 030 and 031 lands, and until then a file an
+            -- earlier build stamped 5 has no such table, which `holds_board_rules` reads
+            -- as a board with no rules.
+            CREATE TABLE IF NOT EXISTS board_rules (
+                id           TEXT PRIMARY KEY,
+                project_root TEXT NOT NULL,
+                when_status  TEXT NOT NULL,
+                move_to      TEXT NOT NULL,
+                enabled      INTEGER NOT NULL,
+                -- When the guard turned the rule off, kept until a person turns it on
+                -- again from a row that showed this moment.
+                tripped_at   TEXT,
+                sub          TEXT NOT NULL DEFAULT '',
+                created_at   TEXT NOT NULL,
+                updated_at   TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS board_rules_project ON board_rules(project_root);
             "#,
         )?;
         // The stamp is inside the transaction with the schema it describes, so the two
@@ -2023,64 +2050,15 @@ impl Store {
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current: Option<Task> = tx
-            .query_row(
-                "SELECT * FROM tasks WHERE id = ?1",
-                params![id.as_str()],
-                |row| Ok(task_from_row(row)),
-            )
-            .optional()?
-            .transpose()?;
-        let Some(current) = current else {
-            return Err(WorkError::TaskNotFound(id.clone()));
-        };
-
-        if current.status == to {
+        let current = task_row(&tx, id)?;
+        if !move_in(&tx, &current, to, actor, note, at)? {
             return Ok(current);
         }
-        if to == TaskStatus::InReview && current.archived_at.is_some() {
-            return Err(WorkError::Invalid(
-                "An archived Task cannot enter Review. A verdict requires an unarchived Task."
-                    .into(),
-            ));
-        }
-        refuse_pending_verdict_departure(&tx, &current, to)?;
-        if !can_transition(current.status, to) {
-            return Err(WorkError::IllegalTransition {
-                from: current.status,
-                to,
-            });
-        }
-
-        tx.execute(
-            "UPDATE tasks SET status = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id.as_str(), to.as_str(), rfc3339(&at)],
-        )?;
-        insert_transition(&tx, id, Some(current.status), to, actor, note, at)?;
-        if to == TaskStatus::InReview {
-            insert_gate(
-                &tx,
-                &GateRequest {
-                    id: mint_id("gate"),
-                    kind: GateKind::Pr,
-                    task_id: Some(current.id.clone()),
-                    spec_id: current.spec_id.clone(),
-                    thread_id: current.thread_id.clone(),
-                    summary: format!("Review {}: {}", current.key, current.title),
-                    deadline_kind: DeadlineKind::NothingWaiting,
-                    requested_at: at,
-                    answered_at: None,
-                    answer: None,
-                },
-            )?;
-        }
+        fire_board_rules(&tx, id, to, at)?;
+        // The card as the cascade left it, which is what the board should draw.
+        let moved = task_row(&tx, id)?;
         tx.commit()?;
-
-        Ok(Task {
-            status: to,
-            updated_at: at,
-            ..current
-        })
+        Ok(moved)
     }
 
     /// Take a Task off the board without deleting anything it recorded.
@@ -2352,6 +2330,101 @@ impl Store {
         Ok(usage)
     }
 
+    // ----------------------------------------------------------- board rules
+
+    /// Save a rule from a person's draft, or refuse it.
+    ///
+    /// The host owns everything the draft does not say: the project, the times, and the
+    /// trip. An ordinary save keeps a tripped rule off; turning it on again needs the
+    /// draft to carry the trip the editor showed, so an editor opened before a trip
+    /// cannot undo one it never saw, and turning it on clears the trip.
+    pub fn save_board_rule(
+        &self,
+        project_root: &str,
+        draft: &BoardRuleDraft,
+        at: Timestamp,
+    ) -> Result<BoardRule> {
+        check_pair(draft.when_status, draft.move_to).map_err(WorkError::Invalid)?;
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let rule = match &draft.id {
+            None => BoardRule {
+                id: mint_id("rule"),
+                project_root: project_root.to_string(),
+                when_status: draft.when_status,
+                move_to: draft.move_to,
+                enabled: draft.enabled,
+                tripped_at: None,
+                sub: String::new(),
+                created_at: at,
+                updated_at: at,
+            },
+            Some(id) => {
+                let stored = tx
+                    .query_row(
+                        "SELECT * FROM board_rules WHERE id = ?1 AND project_root = ?2",
+                        params![id, project_root],
+                        |row| Ok(board_rule_from_row(row)),
+                    )
+                    .optional()?
+                    .transpose()?
+                    .ok_or_else(|| WorkError::NotFound {
+                        kind: "board rule",
+                        id: id.clone(),
+                    })?;
+                let (enabled, tripped_at, sub) = match stored.tripped_at {
+                    Some(tripped) if draft.enabled => {
+                        if draft.seen_tripped_at != Some(tripped) {
+                            return Err(WorkError::Invalid(format!(
+                                "This rule turned itself off at {} after this editor opened. Read its row, then turn it on again.",
+                                tripped.with_timezone(&chrono::Local).format("%H:%M")
+                            )));
+                        }
+                        (true, None, String::new())
+                    }
+                    tripped => (draft.enabled && tripped.is_none(), tripped, stored.sub),
+                };
+                BoardRule {
+                    when_status: draft.when_status,
+                    move_to: draft.move_to,
+                    enabled,
+                    tripped_at,
+                    sub,
+                    updated_at: at,
+                    ..stored
+                }
+            }
+        };
+        tx.execute(
+            "INSERT INTO board_rules
+                (id, project_root, when_status, move_to, enabled, tripped_at, sub, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(id) DO UPDATE SET
+                when_status = excluded.when_status, move_to = excluded.move_to,
+                enabled = excluded.enabled, tripped_at = excluded.tripped_at,
+                sub = excluded.sub, updated_at = excluded.updated_at",
+            params![
+                rule.id,
+                rule.project_root,
+                rule.when_status.as_str(),
+                rule.move_to.as_str(),
+                rule.enabled,
+                rule.tripped_at.as_ref().map(rfc3339),
+                rule.sub,
+                rfc3339(&rule.created_at),
+                rfc3339(&rule.updated_at),
+            ],
+        )?;
+        tx.commit()?;
+        Ok(rule)
+    }
+
+    /// One project's rules, in the order they act.
+    pub fn board_rules(&self, project_root: &str) -> Result<Vec<BoardRule>> {
+        let conn = self.conn.lock();
+        rules_of(&conn, project_root, false)
+    }
+
     // -------------------------------------------------------------- verdicts
 
     /// Decide the reviewed snapshot, answer its Pr gate and record its transition
@@ -2496,16 +2569,15 @@ impl Store {
             note,
             at,
         )?;
+        // Every SQL write before the external step, the rules' moves included, so a
+        // refused merge rolls them back with the verdict.
+        fire_board_rules(&tx, &current.id, to, at)?;
+        let decided = task_row(&tx, &current.id)?;
         before_commit(&current)?;
         tx.commit().map_err(|error| WorkError::Invalid(format!(
             "The verdict's external step completed, but its database commit failed: {error}. Check the repository before retrying."
         )))?;
-        Ok(Task {
-            status: to,
-            updated_at: at,
-            thread_id: next_thread,
-            ..current
-        })
+        Ok(decided)
     }
 
     /// Finish the existing Send back after its session ended during delivery.
@@ -2566,13 +2638,10 @@ impl Store {
             Some(&note),
             at,
         )?;
+        fire_board_rules(&tx, &current.id, TaskStatus::ReadyForAgent, at)?;
+        let recovered = task_row(&tx, &current.id)?;
         tx.commit()?;
-        Ok(Task {
-            status: TaskStatus::ReadyForAgent,
-            thread_id: None,
-            updated_at: at,
-            ..current
-        })
+        Ok(recovered)
     }
 
     /// Record a person's verdict, without claiming a command ran. Ruling AF keeps
@@ -3102,6 +3171,156 @@ fn insert_transition(
     Ok(())
 }
 
+/// One Task, read inside the caller's transaction.
+fn task_row(conn: &Connection, id: &TaskId) -> Result<Task> {
+    conn.query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+        Ok(task_from_row(row))
+    })
+    .optional()?
+    .transpose()?
+    .ok_or_else(|| WorkError::TaskNotFound(id.clone()))
+}
+
+/// One move inside the caller's transaction: the refusals a move meets, then its row,
+/// its transition and, into Review, its gate. `Ok(false)` is a move to the status the
+/// Task is already in, which writes nothing.
+///
+/// A person's move and a rule's are this one function, so a rule's move can never skip
+/// a refusal a person's would meet.
+fn move_in(
+    conn: &Connection,
+    current: &Task,
+    to: TaskStatus,
+    actor: &MoveActor,
+    note: Option<&str>,
+    at: Timestamp,
+) -> Result<bool> {
+    if current.status == to {
+        return Ok(false);
+    }
+    if to == TaskStatus::InReview && current.archived_at.is_some() {
+        return Err(WorkError::Invalid(
+            "An archived Task cannot enter Review. A verdict requires an unarchived Task.".into(),
+        ));
+    }
+    refuse_pending_verdict_departure(conn, current, to)?;
+    if !can_transition(current.status, to) {
+        return Err(WorkError::IllegalTransition {
+            from: current.status,
+            to,
+        });
+    }
+    conn.execute(
+        "UPDATE tasks SET status = ?2, updated_at = ?3 WHERE id = ?1",
+        params![current.id.as_str(), to.as_str(), rfc3339(&at)],
+    )?;
+    insert_transition(conn, &current.id, Some(current.status), to, actor, note, at)?;
+    if to == TaskStatus::InReview {
+        insert_gate(
+            conn,
+            &GateRequest {
+                id: mint_id("gate"),
+                kind: GateKind::Pr,
+                task_id: Some(current.id.clone()),
+                spec_id: current.spec_id.clone(),
+                thread_id: current.thread_id.clone(),
+                summary: format!("Review {}: {}", current.key, current.title),
+                deadline_kind: DeadlineKind::NothingWaiting,
+                requested_at: at,
+                answered_at: None,
+                answer: None,
+            },
+        )?;
+    }
+    Ok(true)
+}
+
+/// Act on the board rules a Task's move into `into` fired, inside the transaction that
+/// made the move (plan.md, part A2, items 3 to 5).
+///
+/// A queue of the statuses the Task moved into, oldest first. For each, the project's
+/// enabled rules waiting on that status act in order until one moves the card: once it
+/// has left that status the condition the rest wait on no longer holds. A rule's move is
+/// [`move_in`], with every refusal a person's move meets; a refused move is not made and
+/// counts nothing. The count is per rule and per call, which is one change's cascade, so
+/// it lives here and nowhere else: a second window's change is its own transaction and
+/// its own count. A rule's move beyond [`RULE_MOVES_PER_CHANGE`] is not made, and the
+/// rule is turned off in this same transaction. Every rule moves only this Task, and
+/// each successful move is bounded, so with R rules the cascade ends within 10R moves.
+fn fire_board_rules(conn: &Connection, id: &TaskId, into: TaskStatus, at: Timestamp) -> Result<()> {
+    let project = task_row(conn, id)?.project_root;
+    let mut rules = rules_of(conn, &project, true)?;
+    if rules.is_empty() {
+        return Ok(());
+    }
+    let mut moves = vec![0u32; rules.len()];
+    let mut queue = std::collections::VecDeque::from([into]);
+    while let Some(into) = queue.pop_front() {
+        for (n, rule) in rules.iter_mut().enumerate() {
+            if !rule.enabled || rule.when_status != into {
+                continue;
+            }
+            let task = task_row(conn, id)?;
+            if task.status != into {
+                break;
+            }
+            if moves[n] == RULE_MOVES_PER_CHANGE {
+                rule.enabled = false;
+                conn.execute(
+                    "UPDATE board_rules SET enabled = 0, tripped_at = ?2, sub = ?3, updated_at = ?2
+                      WHERE id = ?1",
+                    params![rule.id, rfc3339(&at), trip_sentence(&task.key, at)],
+                )?;
+                continue;
+            }
+            let actor = MoveActor::Automation {
+                rule_id: rule.id.clone(),
+            };
+            match move_in(conn, &task, rule.move_to, &actor, None, at) {
+                Ok(true) => {
+                    moves[n] += 1;
+                    queue.push_back(rule.move_to);
+                }
+                Ok(false) | Err(WorkError::Invalid(_) | WorkError::IllegalTransition { .. }) => {}
+                Err(other) => return Err(other),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether this file holds the `board_rules` table.
+///
+/// shortcut: a file an earlier build stamped 5 never runs the batch while this branch
+/// keeps the stamp at 5, so it has no table and therefore no rules; remove this once the
+/// step number is fixed and `SCHEMA_VERSION` rises, which creates the table on every
+/// such file.
+fn holds_board_rules(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'board_rules')",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+/// A project's rules, every one or only the enabled ones, in the order they act.
+fn rules_of(conn: &Connection, project_root: &str, enabled_only: bool) -> Result<Vec<BoardRule>> {
+    if !holds_board_rules(conn)? {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn
+        .prepare("SELECT * FROM board_rules WHERE project_root = ?1 AND (enabled = 1 OR ?2 = 0)")?;
+    let rows = stmt.query_map(params![project_root, enabled_only], |row| {
+        Ok(board_rule_from_row(row))
+    })?;
+    let mut rules = rows
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?;
+    in_acting_order(&mut rules);
+    Ok(rules)
+}
+
 /// The word serde gives a closed enum, which is the word the column stores.
 ///
 /// One conversion rather than a `match` per enum in this file. Every enum reaching it is
@@ -3429,6 +3648,49 @@ fn role_from_row(row: &Row<'_>) -> Result<Role> {
             &row.get::<_, String>("updated_at")?,
         )?,
         id: RoleId::from_external(id),
+    })
+}
+
+/// A stored rule, or a report naming the row. A pair no rule may hold is reported too:
+/// no build writes one, and acting on it could move a card into a status a rule must
+/// never enter.
+fn board_rule_from_row(row: &Row<'_>) -> Result<BoardRule> {
+    let id: String = row.get("id")?;
+    let status = |column: &'static str| -> Result<TaskStatus> {
+        let word: String = row.get(column)?;
+        TaskStatus::from_wire(&word).ok_or_else(|| WorkError::Unreadable {
+            table: "board_rules",
+            column,
+            id: id.clone(),
+            value: word,
+        })
+    };
+    let (when_status, move_to) = (status("when_status")?, status("move_to")?);
+    check_pair(when_status, move_to).map_err(|why| {
+        WorkError::Invalid(format!(
+            "Board rule {id} holds a move no rule may make. {why}"
+        ))
+    })?;
+    Ok(BoardRule {
+        project_root: row.get("project_root")?,
+        when_status,
+        move_to,
+        enabled: row.get("enabled")?,
+        tripped_at: parse_ts_opt("board_rules", "tripped_at", &id, row.get("tripped_at")?)?,
+        sub: row.get("sub")?,
+        created_at: parse_ts(
+            "board_rules",
+            "created_at",
+            &id,
+            &row.get::<_, String>("created_at")?,
+        )?,
+        updated_at: parse_ts(
+            "board_rules",
+            "updated_at",
+            &id,
+            &row.get::<_, String>("updated_at")?,
+        )?,
+        id,
     })
 }
 

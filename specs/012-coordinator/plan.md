@@ -278,7 +278,15 @@ because the table is no longer shared:
    INTEGER NOT NULL, tripped_at TEXT, sub TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
    updated_at TEXT NOT NULL)` and an index on `project_root`. `SCHEMA_VERSION` becomes M with no
    `Upgrade` entry: the batch creates a new table whole, and a file stamped below M reaches the
-   batch. No `kind` column, and no row of another kind: 030's routines, which launch, are not in
+   batch. *(Built, T032)* **M is fixed when the first of specs 012, 030 and 031 lands**, as 031's
+   `data-model.md` sets out for its own tables. Until then this branch keeps the development
+   stamp, 5: a fresh file runs the batch and gets the table stamped 5, and a file an earlier
+   build stamped 5 returns before the batch and has no `board_rules`, which the store reads as a
+   board with no rules (`holds_board_rules`, a `shortcut:` to remove when M is fixed;
+   `a_board_file_stamped_before_board_rules_still_moves_its_cards`). The landing commit raises
+   the stamp to the number free then, with CLAUDE.md's "is at schema N" in the same commit; a
+   shaped repair is needed only if a kept file was given an earlier shape of this table by a
+   development build. No `kind` column, and no row of another kind: 030's routines, which launch, are not in
    this table, so no runner has a kind to filter and nothing that launches reads it. `automations`
    is 030's alone and its shape is 030's to argue. 030's `plan.md:155` and `spec.md:142` call it
    "012's `automations`" and say 030 waits on 012, which no longer holds; the 030 session is told,
@@ -307,6 +315,9 @@ because the table is no longer shared:
    its own item. Once an item's Task has left that status, the item's remaining rules do not act,
    because their condition no longer holds. A refused move is not made and counts nothing. The
    public `move_task` is never re-entered (it takes the connection lock, `store.rs:2024-2025`).
+   *(Round 2's P3, built)* Each of the three returns the Task as the cascade left it, read in
+   the transaction after draining, not the initiating target; `decide_verdict` drains before
+   `before_commit`, so every SQL write still precedes the external step.
 5. *The guard bounds one cascade* (B.1, narrowed under rule 5; D8). `RULE_MOVES_PER_CHANGE = 10`,
    D:1449's number. Within one initiating change's cascade, a rule's eleventh attempted move is not
    made, and in the same transaction the rule is written `enabled = 0`, `tripped_at` and `sub`
@@ -339,7 +350,18 @@ move and all twenty commit together); `a_tripped_rule_is_off_and_its_sub_names_t
 `two_changes_from_two_handles_on_one_file_each_count_their_own_cascade`;
 `a_rule_move_is_recorded_with_the_rule_as_its_actor_and_never_as_a_person`;
 `a_launch_and_a_creation_fire_no_rule_and_a_same_status_move_fires_none`;
-`a_rule_naming_in_progress_or_in_review_or_ending_a_task_is_refused`.
+`a_rule_naming_in_progress_or_in_review_or_ending_a_task_is_refused`. *(Built, T031 and T032)*
+They are in `crates/tervin-work/tests/board_rule_cascade.rs`, the two-handle test with its
+second handle in a second process (the test binary run again), beside
+`a_cascade_writes_only_moves_and_the_rules_own_row`,
+`the_rules_and_their_cascade_name_no_gate_verdict_or_launch_function` (IPC B5's supplementary
+scan), `each_status_writer_returns_the_task_as_its_cascade_left_it` (round 2's P3),
+`the_first_rule_to_move_a_card_ends_the_turn_of_the_rules_after_it`,
+`a_board_file_stamped_before_board_rules_still_moves_its_cards` and
+`a_tripped_rule_turns_on_again_only_from_a_draft_that_saw_its_trip` (the store half of IPC B5's
+re-arm, in the transaction that reads the trip); `board_rules.rs` holds
+`only_a_move_between_two_statuses_nothing_else_decides_may_be_a_rule` and
+`rules_saved_in_one_instant_act_in_id_order`.
 
 ### B. The IPC command surface (round 2: `2026-11-17-012-review-brief-ipc-round2.txt`)
 

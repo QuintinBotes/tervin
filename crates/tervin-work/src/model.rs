@@ -216,6 +216,9 @@ pub enum MoveActor {
     Verdict { verdict: Verdict },
     /// A named agent runtime. The name is the runtime's id, never a vendor's brand.
     Agent { runtime_id: String },
+    /// A board rule moving a card after the change that fired it (spec 012, US6). Never
+    /// a person, so a rule's move never reads as a drag somebody made.
+    Automation { rule_id: String },
     /// A kind this build has never heard of, kept as it was found.
     ///
     /// A row written by a later build names an actor this one cannot classify. Reading
@@ -240,6 +243,7 @@ impl MoveActor {
             Self::SpecApproval { .. } => "spec_approval",
             Self::Verdict { .. } => "verdict",
             Self::Agent { .. } => "agent",
+            Self::Automation { .. } => "automation",
             Self::Unknown { stored_kind, .. } => stored_kind,
         }
     }
@@ -259,6 +263,7 @@ impl MoveActor {
                 Verdict::Reject => "reject",
             },
             Self::Agent { runtime_id } => runtime_id,
+            Self::Automation { rule_id } => rule_id,
             Self::Unknown { stored_name, .. } => stored_name,
         }
     }
@@ -289,6 +294,9 @@ impl MoveActor {
             },
             "agent" => Self::Agent {
                 runtime_id: name.to_string(),
+            },
+            "automation" => Self::Automation {
+                rule_id: name.to_string(),
             },
             other => Self::Unknown {
                 stored_kind: other.to_string(),
@@ -601,6 +609,9 @@ mod tests {
             },
             MoveActor::Agent {
                 runtime_id: "claude-code".to_string(),
+            },
+            MoveActor::Automation {
+                rule_id: "rule_abc".to_string(),
             },
         ] {
             let restored = MoveActor::from_columns(actor.kind(), actor.name());
