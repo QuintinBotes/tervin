@@ -191,25 +191,25 @@ describe("a chord bound to bytes", () => {
     // `findBy`, because Settings is fetched when it is opened: the frame straight after
     // the switch is the `Suspense` boundary's empty fallback.
     // The suite's 30-second deadline also allows that first fetch to finish under load.
-    await view.findByTestId("settings-nav-advanced", {}, { timeout: 30_000 });
+    await view.findByTestId("settings-surface", {}, { timeout: 30_000 });
     // Two presses: the keybinding editor is none of the design's eight sections, so it is
     // a group under Advanced, which is where what does not fit under those eight lives.
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
-    // The picker is Glow's `Select` since phase 2c, so the action is chosen the way a
-    // reader chooses it: the field opens a listbox and a row is pressed. The name is
-    // looked up in the table the composer builds its list from.
+    // The picker is the stock `Select` since spec 048's phase 7, so the action is chosen
+    // the way a reader chooses it: the field opens a listbox and a row is pressed. The
+    // name is looked up in the table the composer builds its list from.
     fireEvent.click(
-      within(view.getByTestId("keybinding-custom-action")).getByRole("button", {
+      within(view.getByTestId("keybinding-custom-action")).getByRole("combobox", {
         expanded: false,
       }),
     );
-    fireEvent.click(
-      view.getByRole("option", {
-        name: PARAMETERIZED_ACTIONS.find((a) => a.id === "terminal.sendText")!.name,
-      }),
-    );
+    const row = await view.findByRole("option", {
+      name: PARAMETERIZED_ACTIONS.find((a) => a.id === "terminal.sendText")!.name,
+    });
+    // Base UI commits a row on a click that follows a pointer press on the same row.
+    fireEvent.pointerDown(row);
+    fireEvent.click(row);
     fireEvent.change(view.getByTestId("keybinding-custom-arg"), {
       target: { value: "date\\r" },
     });

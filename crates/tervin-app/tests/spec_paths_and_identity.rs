@@ -75,7 +75,9 @@ fn a_save_never_writes_through_a_temporary_name_a_repository_could_have_guessed(
     // contain anything, including a symlink sitting at the name the save is about to
     // use, and the name used to be derived from the slug, so it was guessable. This is
     // the claim that it no longer is; the claim that a planted path would be refused
-    // even if it *were* guessed is the exclusive create's, and it has its own test below
+    // even if it *were* guessed is the exclusive create's, and it has its own test,
+    // `a_temporary_file_that_is_already_a_planted_link_is_refused_rather_than_written_through`
+    // in `src/commands.rs`, which plants the link at the exact name the save creates,
     // because a test aimed at a name the save never touches passes whether or not the
     // second defence is there.
     let project = Project::new();
@@ -111,40 +113,6 @@ fn a_save_never_writes_through_a_temporary_name_a_repository_could_have_guessed(
     assert_ne!(
         first, second,
         "two saves of one Spec shared a temporary name"
-    );
-}
-
-#[test]
-fn a_temporary_file_that_is_already_a_planted_link_is_refused_rather_than_written_through() {
-    // **The second of the two defences, and the one that is the guarantee.** The name
-    // above is a property of a name and holds only while the name stays unguessable;
-    // `create_new` is `O_CREAT | O_EXCL` and refuses a path that already exists whatever
-    // chose it. So this hands the write the exact path an attacker would have planted,
-    // which is the only way to exercise the check at all: with the path minted inside
-    // the write, `create_new` could be deleted and nothing in this crate failed.
-    let project = Project::new();
-    let elsewhere = tempfile::tempdir().expect("somewhere else");
-    let victim = elsewhere.path().join("victim.txt");
-    std::fs::write(&victim, "the user's own file").expect("write the victim");
-
-    let temp = project.specs().join("planted.tervin-tmp");
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&victim, &temp).expect("plant the link");
-    let destination = project.specs().join("demo.md");
-
-    let refused = work::replace_file(&temp, &destination, "SPEC TEXT WRITTEN BY TERVIN");
-    assert!(
-        refused.is_err(),
-        "a temporary path that was already a planted link was opened and written through"
-    );
-    assert_eq!(
-        std::fs::read_to_string(&victim).expect("read the victim back"),
-        "the user's own file",
-        "the write followed a link at the temporary path it was handed"
-    );
-    assert!(
-        !destination.exists(),
-        "the refused write still produced a spec file"
     );
 }
 

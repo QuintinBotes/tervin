@@ -90,15 +90,16 @@ describe("the terminal profiles section", () => {
     fireEvent.change(view.getByTestId("terminal-profile-env"), {
       target: { value: "PAGER=less -R\nEDITOR=nvim" },
     });
-    // The palette picker is Glow's `Select` rather than a native one, so the claim is
+    // The palette picker is the stock `Select` rather than a native one, so the claim is
     // made the way a reader makes it: open the list, press the row. The id under it is
     // unchanged and is what the assertion below still reads.
     fireEvent.click(
-      within(view.getByTestId("terminal-profile-theme")).getByRole("button", {
-        expanded: false,
-      }),
+      within(view.getByTestId("terminal-profile-theme")).getByRole("combobox"),
     );
-    fireEvent.click(view.getByRole("option", { name: "Parchment" }));
+    // Base UI commits a row on a click that follows a pointer press on the same row.
+    const parchment = await view.findByRole("option", { name: /^Parchment/ });
+    fireEvent.pointerDown(parchment);
+    fireEvent.click(parchment);
     fireEvent.change(view.getByTestId("terminal-profile-size"), {
       target: { value: "15" },
     });

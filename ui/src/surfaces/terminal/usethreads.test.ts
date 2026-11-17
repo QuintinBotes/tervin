@@ -319,6 +319,16 @@ describe("the role a card may name, and the four in five it may not", () => {
   });
 });
 
+describe("what a card says about stopping it", () => {
+  it("says_nothing_about_stopping_a_thread_that_has_finished", () => {
+    // "can be stopped" under a completed Thread read as a claim about finished work.
+    useWorkspace.setState({ threads: { thr_one: thread({ state: "completed" }) } });
+    expect(only().card.gate.word).toBeNull();
+    useWorkspace.setState({ threads: { thr_one: thread({ state: "editing" }) } });
+    expect(only().card.gate.word).not.toBeNull();
+  });
+});
+
 describe("which deadline a waiting card is under", () => {
   it("names_an_open_wait_where_the_request_carries_no_deadline_at_all", () => {
     useWorkspace.setState({
@@ -329,6 +339,7 @@ describe("which deadline a waiting card is under", () => {
     expect(card.deadline).toEqual({
       word: "waits for your answer",
       why: "The agent waits for as long as you take.",
+      open: true,
     });
   });
 

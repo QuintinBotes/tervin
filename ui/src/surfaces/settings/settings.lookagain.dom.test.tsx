@@ -186,10 +186,9 @@ describe("looking for agents again", () => {
   });
 });
 
-/** Settings, Advanced, Agents: the Discovered runtimes list, which keeps the agents. */
+/** Settings, Agent tools, Agents: the Discovered runtimes list, which keeps the agents. */
 async function openAgents() {
   render(<SettingsSurface />);
-  fireEvent.click(await screen.findByTestId("settings-nav-advanced"));
   fireEvent.click(await screen.findByTestId("settings-nav-agents"));
   await waitFor(() => expect(document.getElementById("settings-group-body-agents")).toBeTruthy());
 }
@@ -198,10 +197,10 @@ function seed(...rows: api.Discovery[]) {
   useWorkspace.setState({ agentsDiscovery: { discovered: rows, import_candidates: [] } });
 }
 
-/** The dot drawn on the row named `id`. */
+/** The mark drawn on the row named `id` (`bodyparts.tsx`'s `Mark`, the redesign's dot). */
 function dotFor(id: string): HTMLElement {
   const name = screen.getAllByTitle(id).find((el) => el.textContent === id)!;
-  return name.parentElement!.querySelector(".dot") as HTMLElement;
+  return name.parentElement!.querySelector("[role=img]") as HTMLElement;
 }
 
 describe("what each discovered row says it found, and when", () => {
@@ -242,12 +241,13 @@ describe("what each discovered row says it found, and when", () => {
     );
     await openAgents();
     expect(dotFor("ready").getAttribute("aria-label")).toBe("Found");
-    expect(dotFor("ready").className).toContain("dot-green");
+    // The mark is on, in the success ink, only for both halves of the pair.
+    expect(dotFor("ready").className).toContain("text-success");
     expect(dotFor("loaded-nothing").getAttribute("aria-label")).toBe("Found, not ready");
     expect(dotFor("absent").getAttribute("aria-label")).toBe("Not found");
     expect(dotFor("unchecked").getAttribute("aria-label")).toBe("Could not be checked");
     for (const id of ["loaded-nothing", "absent", "unchecked"]) {
-      expect(dotFor(id).className, id).toContain("dot-muted");
+      expect(dotFor(id).className, id).toContain("text-muted-foreground");
     }
   });
 });

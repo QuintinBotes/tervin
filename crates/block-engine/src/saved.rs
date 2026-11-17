@@ -76,7 +76,7 @@ pub fn parameters(template: &str) -> Vec<Parameter> {
 ///
 /// A missing value is deliberately *not* substituted with an empty string: an empty
 /// argument silently changes what a command does — `rm -rf {{path}}` with `path` unset
-/// would become `rm -rf`, and a visible `{{path}}` is a command that fails loudly instead.
+/// would become `rm -rf`, and a visible `{{path}}` is sent as written instead.
 pub fn render(template: &str, values: &[(String, String)]) -> String {
     let lookup = |name: &str| -> Option<&str> {
         values
@@ -301,7 +301,7 @@ mod tests {
     fn a_value_is_not_shell_quoted_here() {
         // Deliberate: the rendered command is typed into the pane for the user to read and
         // send, so quoting it would mangle a value that is meant to be several arguments —
-        // `{{flags}}` as `-v --color=always`. The user sees the line before it runs.
+        // `{{flags}}` as `-v --color=always`. The user sees the line before any Return is sent.
         assert_eq!(
             render(
                 "ls {{flags}}",

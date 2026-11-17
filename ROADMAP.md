@@ -693,8 +693,8 @@ rather than keeping a number that had stopped being the interesting fact.
 **Two mappings were wrong and the suite caught both.** The redesign's `--raised` is a
 lifted surface; Paper Chrome's `panel2` is the opposite — it sits *between* the page and a
 panel, and the status rail is painted from it. Mapped to `--raised` it made the floor the
-brightest surface in the room, which
-`never_makes_the_floor_the_brightest_surface_any_chrome_paints` refused. It belongs on
+brightest surface in the room, which the zones test's floor claim refused (that claim went
+with the status bar in spec 048). It belongs on
 the redesign's `--sunk`. And the scrim was Paper's old well, which under an `#08080A`
 application background would have *lightened* what it covered — a scrim that brightens the
 terminal it is pushing back is not a scrim.

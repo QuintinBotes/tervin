@@ -46,6 +46,19 @@ function formatWholeSeconds(seconds: number): string {
 }
 
 /**
+ * How long somebody or something has been waiting, in the coarse words a glance needs:
+ * `40 s`, `2 min`, `1 h 05 min`. A ticking row redraws every few seconds, so seconds past
+ * the first minute would change faster than anyone reads them.
+ */
+export function formatWaited(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / MS_PER_SECOND));
+  if (seconds < SECONDS_PER_MINUTE) return `${seconds} s`;
+  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
+  if (minutes < MINUTES_PER_HOUR) return `${minutes} min`;
+  return `${Math.floor(minutes / MINUTES_PER_HOUR)} h ${String(minutes % MINUTES_PER_HOUR).padStart(REMAINDER_DIGITS, "0")} min`;
+}
+
+/**
  * History's rows and session ranges use the same local, 24-hour clock on every date.
  * The separate day label supplies the date so an older session still shows its time range.
  */

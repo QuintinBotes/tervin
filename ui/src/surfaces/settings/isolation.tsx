@@ -5,10 +5,10 @@
  * JSX only: every sentence is `useSettings.ts`'s and every level is the host's. Opening the
  * section sends `read`, which starts no container; only the Check button sends `check_image`.
  *
- * Drawn with the setting row this branch has, and only what choosing the tier needs. The
+ * Drawn with Settings' own rows (`controls.tsx`), and only what choosing the tier needs. The
  * design's four rows (D:1432-1437), the mounts row, extra mounts, Dockerfile consent and the
- * Build image line arrive with the redesign; a saved row's extra mounts and consent are kept
- * as they are by a save from here.
+ * Build image line are not drawn; a saved row's extra mounts and consent are kept as they are
+ * by a save from here.
  *
  * Every field belongs to the project it was read for. A project switch empties the section and
  * reads again, a reply that arrives for an earlier project is dropped, and a save names the
@@ -18,14 +18,11 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
-import { Button } from "../../design/glow/Button";
-import { Field } from "../../design/glow/Field";
-import { Segmented } from "../../design/glow/Segmented";
-import { Select } from "../../design/glow/Select";
-import { SettingRow } from "./controls";
+import { GroupedSelect, NOTE } from "./bodyparts";
+import { ChoiceRow, SettingRow, SettingsButton as Button, TextField } from "./controls";
 import { dockerLines, imageLine, observationLine, savedLine } from "./useSettings";
 
-const TIERS = [
+const TIERS: { id: api.Isolation; label: string }[] = [
   { id: "worktree", label: "Worktree" },
   { id: "container", label: "Container" },
   { id: "gvisor", label: "gVisor" },
@@ -116,9 +113,9 @@ export function IsolationSection() {
     });
 
   return (
-    <div className="col" data-testid="isolation-section" style={{ gap: "var(--sp-2)" }}>
+    <div className="flex min-w-0 flex-col gap-2" data-testid="isolation-section">
       {problem && (
-        <p className="glow-reason" role="alert">
+        <p className="text-xs text-foreground" role="alert">
           {problem}
         </p>
       )}
@@ -133,15 +130,10 @@ export function IsolationSection() {
             testId="isolation-docker"
           />
           <SettingRow label="Default tier" why={savedLine(status.defaults)} testId="isolation-tier">
-            <Segmented
-              value={tier}
-              options={TIERS}
-              onChange={(next) => setTier(next as api.Isolation)}
-            />
+            <ChoiceRow label="Default tier" value={tier} options={TIERS} onChange={setTier} />
           </SettingRow>
           <SettingRow label="Container image" why={imageLine(status.defaults)} testId="isolation-image">
-            <Field
-              kind="text"
+            <TextField
               label="Image tag"
               value={image}
               onChange={setImage}
@@ -174,21 +166,11 @@ export function IsolationSection() {
             why="Runs the chosen profile's agent with --version, then one observation container, each under a launch's own flags. Nothing is pulled."
             testId="isolation-check"
           >
-            <Select
+            <GroupedSelect
               label="Profile to check"
               placeholder="Select a profile"
               value={profileId}
-              groups={[
-                {
-                  label: "Profiles",
-                  rows: profiles.map((p) => ({
-                    id: p.id,
-                    label: p.name,
-                    initial: p.name.slice(0, 1),
-                    colour: "var(--tervin-muted)",
-                  })),
-                },
-              ]}
+              groups={[{ label: "Profiles", rows: profiles.map((p) => ({ id: p.id, label: p.name })) }]}
               onChange={setProfileId}
             />
             {busy || !profileId ? (
@@ -207,12 +189,12 @@ export function IsolationSection() {
             )}
           </SettingRow>
           {status.observed.map((o) => (
-            <p className="meta" key={`${o.tier}${o.agent}${o.image_id}${o.destination.daemon_id}`}>
+            <p className={NOTE} key={`${o.tier}${o.agent}${o.image_id}${o.destination.daemon_id}`}>
               {observationLine(o)}
             </p>
           ))}
           {status.unconfirmed.map((u) => (
-            <p className="glow-reason" key={u.record}>
+            <p className="text-xs text-foreground" key={u.record}>
               {u.said}
             </p>
           ))}

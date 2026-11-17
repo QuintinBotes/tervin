@@ -1040,11 +1040,11 @@ with exit 1, and no socket at all is exit 3 with a sentence saying how to turn i
 `open-tab` is held to the same containment rule as a `tervin://` link: inside the open
 project or your home, nothing else.
 
-`send-text` fills the prompt and does not run it — the rule every picker in the window
-follows, held one layer down: a text carrying its own return is refused whole, never
+`send-text` types the text at the prompt and sends no Return of its own — the rule every
+picker in the window follows, held one layer down: a text carrying its own return is refused whole, never
 trimmed, and so is one carrying any other control character, because a return is not
 the only byte that runs a line — `0x0F` is accept-line in both bash and zsh.
-`--submit` is the one way outside text runs. The allowed command is written after a
+`--submit` is the one way outside text is sent with a Return. The allowed command is written after a
 kill-line, so what the shell runs is the line the rules read rather than that line
 appended to whatever was sitting at the prompt; and it goes through Tervin Rules
 as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the

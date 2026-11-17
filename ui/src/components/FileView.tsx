@@ -103,7 +103,7 @@ export function FileView({ text }: { text: string }) {
 
   return (
     <div
-      className="mono selectable"
+      className="tv font-mono select-text"
       data-testid="file-view"
       style={{
         // The user's own monospace size and leading, both of them, which is what
@@ -121,20 +121,14 @@ export function FileView({ text }: { text: string }) {
       {lines.map((line, i) => (
         <div
           key={i}
-          className="row"
-          style={{
-            gap: 0,
-            // The number sits on the first row of a wrapped line rather than floating in
-            // the middle of it, which is what `.row`'s own centring would do.
-            alignItems: "baseline",
-          }}
+          // The number sits on the first row of a wrapped line rather than floating in
+          // the middle of it, which centring would do.
+          className="flex min-w-0 items-baseline"
         >
           <span
-            className="meta tabular"
+            className="flex-none text-right text-xs text-muted-foreground tabular-nums"
             style={{
               width: gutter,
-              flex: "none",
-              textAlign: "right",
               paddingRight: GUTTER_GAP,
               // The ruler does not come with the text. Selecting a file in a viewer means
               // wanting the file, and a copy that interleaved line numbers with the code
@@ -179,7 +173,7 @@ export function FileView({ text }: { text: string }) {
         // shorter and — the reason that decided it — the phrasing a reader has already
         // met on the diff two panels over.
         <div
-          className="meta"
+          className="text-xs text-muted-foreground"
           data-testid="file-view-no-newline"
           style={{ paddingLeft: `calc(${gutter} + ${GUTTER_GAP}px)`, fontStyle: "italic" }}
         >

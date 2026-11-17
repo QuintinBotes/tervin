@@ -69,7 +69,7 @@ describe("window opacity and background blur", () => {
     // the distinction the three assertions above are the evidence for: a reader who
     // stops at the first line has still been told which of the two this is.
     const column = row.lastElementChild as HTMLElement;
-    expect(column.style.width).toBe("200px");
+    expect((column.firstElementChild as HTMLElement).className).toContain("max-w-[200px]");
     expect(column.textContent).toContain("Refused, not missing");
     expect(column.textContent).toContain("compile-time switch this build lacks");
 

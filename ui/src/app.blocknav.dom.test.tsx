@@ -231,19 +231,25 @@ describe("moving between commands in a pane that records them", () => {
     await run("cargo test");
 
     // At the bottom of a long log, the header names the command that produced it. That
-    // is the starting point, and it also proves both markers were registered.
+    // is the starting point, and it also proves the marker was registered.
     expect(header(container)).toBe("cargo test");
 
     const { reachedTarget } = pressKey(paneInput(container), "ArrowUp", { meta: true });
     await settle();
 
-    // The viewport now starts at `cargo test`'s own recorded line, so the command above
-    // it is the one whose output covers the rows that scrolled off. Ten lines up would
-    // still be inside `cargo test`'s sixty lines of output and would still say
-    // "cargo test" — which is the whole difference between this and what it replaced.
-    expect(header(container)).toBe("cargo build");
+    // The viewport now starts at `cargo test`'s own recorded line. Since spec 049 the
+    // command above it is a card rather than rows above it in the grid, so nothing is above
+    // the viewport to name. Ten lines up would still be inside `cargo test`'s sixty lines
+    // of output and would still say "cargo test", which is the whole difference between
+    // this and what it replaced.
+    expect(header(container)).toBeNull();
     // Handled, so the key does not also reach the program in the pane as a cursor key.
     expect(reachedTarget).toBe(false);
+
+    // One more command back is `cargo build`, and it is the newest card.
+    pressKey(paneInput(container), "ArrowUp", { meta: true });
+    await settle();
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^cargo build/);
   });
 
   it("walks_back_one_command_at_a_time_instead_of_stalling_on_the_one_it_reached", async () => {
@@ -272,20 +278,23 @@ describe("moving between commands in a pane that records them", () => {
     await run("cargo test");
 
     pressKey(paneInput(container), "ArrowUp", { meta: true });
+    await settle();
     pressKey(paneInput(container), "ArrowUp", { meta: true });
     await settle();
-    pressKey(paneInput(container), "ArrowDown", { meta: true });
+    // On the `cargo build` card, the newest; forward from it is the grid again.
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^cargo build/);
+    pressKey(document.activeElement!, "ArrowDown", { meta: true });
     await settle();
     await clearNotices();
 
-    expect(header(container)).toBe("cargo build");
+    expect(document.activeElement).toBe(paneInput(container));
 
     // Past the last command there is nowhere to go. It does not wrap to the top, and it
     // does not fall back to scrolling to the bottom of the buffer.
     pressKey(paneInput(container), "ArrowDown", { meta: true });
     await settle();
 
-    expect(header(container)).toBe("cargo build");
+    expect(document.activeElement).toBe(paneInput(container));
     // And it says nothing: the last command is on screen and the user can see it.
     expect(useWorkspace.getState().notices).toEqual([]);
   });

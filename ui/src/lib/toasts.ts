@@ -29,7 +29,7 @@
  */
 
 import { dwellFor } from "./dwell";
-import { TOAST_EXIT_MS } from "../design/glow/exit-timing";
+import { TOAST_EXIT_MS } from "../design/tervin/exit-timing";
 
 /**
  * What a toast is about, which decides its dot and its edge.

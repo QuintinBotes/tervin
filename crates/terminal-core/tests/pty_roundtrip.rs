@@ -33,7 +33,7 @@
 
 mod harness;
 
-use harness::{only_in_output, plain, run, InProcess};
+use harness::{only_in_output, plain, run, InProcess, Pane};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -265,6 +265,328 @@ fn a_line_ending_in_ctrl_o_runs_in_a_real_zsh_without_a_return() {
         "a line ending in Ctrl-O did not run:\n{}",
         collected.plain()
     );
+}
+
+#[test]
+fn a_recalled_paste_ending_in_a_carriage_return_runs_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // The evidence behind Paste History's refusal, held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_recalled_paste_holding_a_carriage_return_types_nothing_says_why_and_stays_open` on
+    // this same text, the one pane-writes review round 1 recalled. A paste's own gate
+    // counts U+000A and nothing else, so this was one line to it, and with bracketed paste
+    // off it reached the PTY whole. U+000D is what the Return key sends.
+    let recalled = "printf 'RAN%s' -FROM-HISTORY-\r";
+    assert!(!recalled.contains('\n'), "the entry carries a line feed");
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &["bindkey -e\n", recalled],
+        |text| plain(text).contains("RAN-FROM-HISTORY-"),
+    );
+    assert!(
+        collected.plain().contains("RAN-FROM-HISTORY-"),
+        "a recalled line ending in a carriage return did not run:\n{}",
+        collected.plain()
+    );
+}
+
+/// The bytes the completion menu wrote before pane-writes review round 1 for one line and
+/// one candidate, written to a real zsh after `prefix`, and Return; what the shell printed.
+///
+/// `en_US.UTF-8` so ZLE counts characters rather than bytes. `None` when this machine's
+/// zsh would not take that locale, because the claim below is about a UTF-8 line editor
+/// and under `C` the same DELs take bytes of the emoji instead, a different wrong answer.
+fn line_after_erases(typed: &str, erases: &str, done: &str) -> Option<String> {
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &[
+            "bindkey -e\n",
+            "export LC_ALL=en_US.UTF-8\n",
+            // One character, counted by the shell: the precondition, said in the output.
+            "print -r -- WIDTH-${#${:-\u{1F600}}}\n",
+            typed,
+            erases,
+            "\r",
+        ],
+        |text| plain(text).contains(done),
+    );
+    let text = collected.plain();
+    if !text.contains("WIDTH-1") {
+        eprintln!("this zsh did not count an emoji as one character under en_US.UTF-8; not exercised:\n{text}");
+        return None;
+    }
+    Some(text)
+}
+
+#[test]
+fn two_erases_for_one_emoji_reach_the_space_before_it_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // One of the three reasons the completion menu writes no DEL at all (the round 2 one is
+    // `a_completion_suffix_lands_after_the_typed_word_in_a_real_zsh`'s binding), held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_replacing_a_word_after_an_emoji_types_nothing_and_says_why` on the
+    // review's line, `echo 😀` completed to `X`. The menu counted the word in UTF-16 units,
+    // two for one emoji, and wrote U+007F U+007F U+0058. A line editor erases a character
+    // per DEL, so the second one took the space: `echo 😀` became `echoX`. The same here,
+    // with `print` so the result can be read: the two halves joined.
+    let Some(text) = line_after_erases("print -r -- ER''ASED \u{1F600}", "\x7f\x7fX", "ERASEDX")
+    else {
+        return;
+    };
+    assert!(
+        text.contains("ERASEDX"),
+        "two DELs after an emoji did not reach the space before it:\n{text}"
+    );
+}
+
+#[test]
+fn two_erases_for_a_control_character_drawn_in_two_cells_reach_the_space_before_it_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // Why printable ASCII read off the screen is not the line, and a second reason the
+    // completion menu writes no DEL at all: Ctrl-V Ctrl-A puts one U+0001 in ZLE's buffer and draws it as `^A`, two cells. A count
+    // taken from the screen is two, and the second DEL takes the space before it. Held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_replacing_a_word_drawn_for_a_control_character_types_nothing_and_says_why`.
+    let Some(text) = line_after_erases("print -r -- KE''PT \x16\x01", "\x7f\x7fX", "KEPTX") else {
+        return;
+    };
+    assert!(
+        text.contains("^A"),
+        "the control character was not drawn as ^A:\n{text}"
+    );
+    assert!(
+        text.contains("KEPTX"),
+        "two DELs for the two cells of ^A did not reach the space before it:\n{text}"
+    );
+}
+
+#[test]
+fn a_completion_suffix_lands_after_the_typed_word_in_a_real_zsh() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // What the completion menu writes since pane-writes review round 2: the rest of a
+    // candidate that extends the typed word, and no DEL, so the line is the typed word with
+    // the rest after it. Held in `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_that_extends_the_word_types_only_the_rest_of_it`, on `git chec` and
+    // `checkout`. With the review's binding in place, `bindkey '^?' backward-kill-word`,
+    // under which the three DELs the menu used to write for `abc` took `echo` too: what is
+    // written now does not depend on what DEL is bound to.
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &[
+            "bindkey -e\n",
+            "bindkey '^?' backward-kill-word\n",
+            "print -r -- LAND''ED-chec",
+            "kout",
+            "\r",
+        ],
+        |text| plain(text).contains("LANDED-checkout"),
+    );
+    // The echo of the typed line reads `LAND''ED-checkout`; only running it joins the
+    // halves, so this is the line the shell ran and not the one it drew.
+    assert!(
+        collected.plain().contains("LANDED-checkout"),
+        "the rest of the word did not land after what was typed:\n{}",
+        collected.plain()
+    );
+}
+
+/// `typed`, then `fill` exactly as `writeToPane` sends it, the text and nothing else, written
+/// to a real zsh under the person's own `binding`, then `after`; and whether zsh had turned
+/// bracketed paste on, which is what xterm would have been reporting when the fill was sent.
+fn line_after_a_typed_fill(
+    binding: &str,
+    typed: &str,
+    fill: &str,
+    after: &str,
+    done: &str,
+) -> (bool, String) {
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &["bindkey -e\n", binding, typed, fill, after],
+        |text| plain(text).contains(done),
+    );
+    (
+        collected.saw_mode(PrivateMode::BracketedPaste, true),
+        collected.plain(),
+    )
+}
+
+#[test]
+fn a_fill_typed_under_the_persons_own_backward_kill_word_binding_erases_as_that_binding_says_in_a_real_zsh(
+) {
+    if !shell_present("zsh") {
+        return;
+    }
+    // An observation of the person's configuration, not a claim that Tervin prevents it.
+    // Pane-and-file-writes review round 3, finding 1, first input: `echo abc` completed to
+    // `abckkX`, whose suffix `kkX` is what the completion menu sends, held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_suffix_sends_exactly_the_validated_text_and_no_esc_whatever_xterms_paste_mode_reports`.
+    // Typed under the person's own `bindkey k backward-kill-word`, each `k` erases a word, as
+    // it would had they typed it: `abc`, then `ASED`, and `X` lands after `ER''`. No
+    // lowercase `k` is typed after the binding but the fill's. The Return is the test reading
+    // the line, standing in for the person's.
+    let (mode_on, text) = line_after_a_typed_fill(
+        "bindkey k backward-kill-word\n",
+        "print -r -- ER''ASED abc",
+        "kkX",
+        "\r",
+        "ERX",
+    );
+    // zsh's default, `zle_bracketed_paste`: xterm was reporting the mode on, and the fill
+    // was still the bare text.
+    assert!(mode_on, "zsh did not turn bracketed paste on:\n{text}");
+    assert!(
+        text.contains("ERX"),
+        "the typed suffix was not read through the person's binding:\n{text}"
+    );
+}
+
+#[test]
+fn a_fill_typed_under_the_persons_own_accept_line_binding_runs_the_line_as_that_binding_says_in_a_real_zsh(
+) {
+    if !shell_present("zsh") {
+        return;
+    }
+    // The same finding's second input, and the same kind of observation: `echo abc`
+    // completed to `abck`, whose suffix `k` is what the menu sends. Under the person's own
+    // `bindkey k accept-line` that `k` runs the line, exactly as their own `k` would; no
+    // Return is written here at all. Tervin sent the text and nothing that submits it; what
+    // the person bound `k` to is theirs.
+    let (mode_on, text) = line_after_a_typed_fill(
+        "bindkey k accept-line\n",
+        "print -r -- RAN''-abc",
+        "k",
+        "",
+        "RAN-abc",
+    );
+    assert!(mode_on, "zsh did not turn bracketed paste on:\n{text}");
+    assert!(
+        text.contains("RAN-abc") && !text.contains("RAN-abck"),
+        "the typed `k` was not read through the person's binding:\n{text}"
+    );
+}
+
+#[test]
+fn a_fill_after_a_killed_nested_zsh_arrives_as_typed_text_in_bash_3_2_vi_mode() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // Pane-and-file-writes review round 4, finding 1, on its own transition. A nested
+    // `zsh -f -i` turns bracketed paste on and is killed with SIGKILL, so nothing turns it
+    // off; bash 3.2 gets its prompt back with no bracketed paste of its own, and xterm still
+    // reads the mode as on. A fill framed on that reading reached vi-mode Readline as
+    // U+001B, which left insert mode, and the `dd` inside the frame deleted the line. What
+    // `writeToPane` sends is the text and nothing else, held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_fill_sends_exactly_the_validated_text_and_no_esc_whatever_xterms_paste_mode_reports`;
+    // here those bytes arrive as `dd` typed in insert mode. No Return is written: running the
+    // line is the person's.
+    let mut pane = Pane::open(&InProcess, "/bin/bash", &["--norc", "--noprofile", "-i"]);
+    pane.send(b"PS1='B32> '; set -o vi; echo V''ER-${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}\n");
+    assert!(
+        pane.wait_for_text("VER-"),
+        "bash never answered:\n{}",
+        pane.plain()
+    );
+    // The claim is about a bash with no bracketed paste of its own; a later one turns the
+    // mode on at its own prompt and there is no stale reading to test.
+    if !pane.plain().contains("VER-3.2") {
+        eprintln!("/bin/bash is not 3.2 here; the stale-mode transition was not exercised");
+        return;
+    }
+    assert!(
+        !pane.saw_mode(PrivateMode::BracketedPaste, true),
+        "bash 3.2 turned bracketed paste on itself:\n{}",
+        pane.plain()
+    );
+
+    pane.send(b"zsh -f -i\n");
+    assert!(
+        pane.wait_for(|p| p.saw_mode(PrivateMode::BracketedPaste, true)),
+        "the nested zsh did not turn bracketed paste on:\n{}",
+        pane.plain()
+    );
+    // Typed only once ZLE is up, since it flushes input queued before it starts. Running it
+    // turns the mode off and the next prompt turns it on again.
+    pane.send(b"print -r -- Z''PID-$$\n");
+    assert!(
+        pane.wait_for(|p| zsh_pid(&p.plain()).is_some() && bracketed_paste_reading(p) == Some(true)),
+        "the nested zsh did not say its pid and come back to a prompt:\n{}",
+        pane.plain()
+    );
+    let pid = zsh_pid(&pane.plain()).unwrap();
+    // From outside, as from another pane: a command run inside zsh would turn the mode off first.
+    let killed = std::process::Command::new("/bin/kill")
+        .args(["-KILL", &pid])
+        .status()
+        .expect("kill could not be run");
+    assert!(killed.success(), "kill -KILL {pid} failed");
+
+    let before = pane.plain().len();
+    assert!(
+        pane.wait_for(|p| after(p, before).contains("B32> ")),
+        "bash did not come back to its prompt:\n{}",
+        pane.plain()
+    );
+    // The stale reading round 4 found: the last word on the mode is the dead zsh's `h`.
+    assert_eq!(
+        bracketed_paste_reading(&pane),
+        Some(true),
+        "something turned bracketed paste off, so xterm would not be reporting it on:\n{}",
+        pane.plain()
+    );
+
+    let prompt = pane.plain().len();
+    pane.send(b"echo abc");
+    assert!(
+        pane.wait_for(|p| after(p, prompt).contains("echo abc")),
+        "bash did not draw the typed line:\n{}",
+        pane.plain()
+    );
+    pane.send(b"dd");
+    assert!(
+        pane.wait_for(|p| after(p, prompt).contains("echo abcdd")),
+        "the fill did not arrive as `dd` typed at the end of the line:\n{}",
+        pane.plain()
+    );
+}
+
+/// The last word any program in `pane` said on bracketed paste, which is what xterm reports.
+fn bracketed_paste_reading(pane: &Pane) -> Option<bool> {
+    pane.modes
+        .iter()
+        .rev()
+        .find(|(mode, _)| *mode == PrivateMode::BracketedPaste)
+        .map(|&(_, on)| on)
+}
+
+/// What `pane` has drawn since its plain text was `from` bytes long.
+fn after(pane: &Pane, from: usize) -> String {
+    pane.plain().get(from..).unwrap_or_default().to_string()
+}
+
+/// The nested zsh's pid from its `ZPID-` line, read off the output rather than the echo.
+fn zsh_pid(text: &str) -> Option<String> {
+    let rest = &text[text.find("ZPID-")? + "ZPID-".len()..];
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    (!digits.is_empty()).then_some(digits)
 }
 
 #[test]

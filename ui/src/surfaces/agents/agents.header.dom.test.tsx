@@ -68,12 +68,12 @@ beforeEach(() => {
   });
 });
 
-describe("the surface header's New Thread button", () => {
+describe("the surface header's Start agent button", () => {
   it("clears_the_composer_and_lands_on_the_surface_that_holds_it", () => {
     useWorkspace.setState({ activeThreadId: "thr_deck", threads: { thr_deck: thread() } });
     const { getByRole } = render(<AgentsSurface />);
 
-    getByRole("button", { name: "New Thread" }).click();
+    getByRole("button", { name: "Start agent" }).click();
 
     // Deselected, which is what makes the composer start a Thread instead of
     // continuing one. It is useless from the terminal surface, where it is not drawn.
@@ -87,7 +87,7 @@ describe("the surface header's New Thread button", () => {
     // the state of a fresh install, untested.
     const { getByRole } = render(<AgentsSurface />);
 
-    getByRole("button", { name: "New Thread" }).click();
+    getByRole("button", { name: "Start agent" }).click();
 
     expect(useWorkspace.getState().surface).toBe("agents");
   });
@@ -103,10 +103,10 @@ describe("the Agents surface header", () => {
         thr_b: thread({ id: "thr_b", state: "executing" }),
       },
     });
-    // The surface title itself rather than "a heading": the inbox draws a heading of its
-    // own for the count of decisions, so a role query would match more than one thing.
+    // The line under the header, which says what the design's one-word title cannot: the
+    // title is "Agents" since spec 048, and this sentence is the count it used to carry.
     expect(
-      render(<AgentsSurface />).container.querySelector(".surface-title")?.textContent,
+      render(<AgentsSurface />).container.querySelector('[data-testid="agents-summary"]')?.textContent,
       // "needs", singular, because the subject of the sentence is the one that is
       // waiting rather than the two that exist. The reference build never inflects this,
       // because it was counting held requests there rather than agents.
@@ -119,7 +119,7 @@ describe("the Agents surface header", () => {
     // has not come back is no evidence about what is stored.
     useWorkspace.setState({ threads: {}, threadsLoaded: "failed" });
     expect(
-      render(<AgentsSurface />).container.querySelector(".surface-title")?.textContent,
+      render(<AgentsSurface />).container.querySelector('[data-testid="agents-summary"]')?.textContent,
     ).toBe("What this project has run could not be read");
   });
 
@@ -129,7 +129,7 @@ describe("the Agents surface header", () => {
     // been read says so rather than naming a number nothing counted.
     useWorkspace.setState({ threads: {}, threadsLoaded: "loaded" });
     expect(
-      render(<AgentsSurface />).container.querySelector(".surface-title")?.textContent,
+      render(<AgentsSurface />).container.querySelector('[data-testid="agents-summary"]')?.textContent,
     ).toBe("No agents yet");
   });
 });

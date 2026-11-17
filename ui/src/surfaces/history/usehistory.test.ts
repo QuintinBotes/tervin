@@ -181,7 +181,8 @@ describe("History rules through the real store and IPC client", () => {
     rows = [block("unknown", { duration_ms: null }), block("fast", { duration_ms: 50 }), block("slow", { duration_ms: 1200, output_truncated: true, status: "interrupted" })];
     const hook = await mount();
     expect(hook.result.current.slowest.map((row) => [row.id, row.duration])).toEqual([["slow", "1.2s"], ["fast", "0.1s"]]);
-    expect(hook.result.current.slowest[0]).toMatchObject({ status: "interrupted", state: "paused" });
+    // The status as recorded; the surface draws its glyph and word (spec 048 dropped the pill state).
+    expect(hook.result.current.slowest[0]).toMatchObject({ status: "interrupted" });
     expect(hook.result.current.facts.find((fact) => fact.label === "Truncated")?.value).toBe("1");
     expect(hook.result.current.facts.find((fact) => fact.label === "Output stored")?.value).toBe("192 B");
   });

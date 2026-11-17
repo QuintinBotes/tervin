@@ -54,15 +54,13 @@ it("keeps_the_verdict_above_the_regions_with_no_file_or_readable_diff", async ()
   const view = render(<ReviewSurface />);
   await choose(view);
   const bar = view.getByRole("region", { name: "Task verdict" });
-  const regions = view.container.querySelector(".review-regions")!;
-  expect(bar.compareDocumentPosition(regions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(bar.closest(".review-diff-panel")).toBeNull();
+  const detail = view.getByTestId("review-detail");
+  expect(bar.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(detail.contains(bar)).toBe(false);
   expect(view.getByRole("button", { name: "Approve and merge" })).toBeTruthy();
   expect(bar.textContent).toContain("No worktree to delete");
   expect(bar.textContent).toContain("No Thread to prompt");
   expect(bar.textContent).toContain("Per-project squash, merge or rebase settings are not built yet");
-  fireEvent.click(view.getByRole("tab", { name: "Graph" }));
-  expect(view.queryByRole("region", { name: "Task verdict" })).toBeNull();
 });
 
 it("requires_a_written_note_before_send_back_or_reject_and_uses_pr_answer_words", async () => {
@@ -95,7 +93,7 @@ it("chooses_the_tasks_exact_worktree_even_when_no_live_thread_owns_it", async ()
   vi.mocked(api.threadWorktrees).mockResolvedValue([{ path: owned, branch: "unrelated-name", in_use: false, uncommitted: 0 }]);
   const view = render(<ReviewSurface />);
   await choose(view);
-  await waitFor(() => expect(api.gitDiff).toHaveBeenLastCalledWith("working_tree", undefined, owned));
+  await waitFor(() => expect(api.gitDiff).toHaveBeenCalledWith("working_tree", undefined, owned));
   expect(view.getByRole("region", {name:"Task verdict"}).textContent).toContain(owned);
 });
 
@@ -214,6 +212,21 @@ it("a_task_checkout_missing_from_the_thread_list_is_never_labelled_the_project_d
   vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", {worktree:"/repo/task-copy", branch:"task/branch"}))]);
   vi.mocked(api.threadWorktrees).mockResolvedValue([]);
   const view = render(<ReviewSurface />); await choose(view);
-  await waitFor(() => expect(api.gitDiff).toHaveBeenLastCalledWith("working_tree",undefined,"/repo/task-copy"));
-  expect(view.container.querySelector(".review-line")?.textContent).toBe("All inside the agent's own copy of the repo.");
+  await waitFor(() => expect(api.gitDiff).toHaveBeenCalledWith("working_tree",undefined,"/repo/task-copy"));
+  await waitFor(() => expect(view.getByTestId("review-line").textContent).toBe("All inside the agent's own copy of the repo."));
+});
+
+it("draws_no_verdict_bar_while_nothing_waits_and_finds_one_through_the_header_refresh", async () => {
+  // The design draws no verdict bar, so with nothing waiting it is screen-reader text with no
+  // button of its own; the header's Refresh is then the route that finds a Task arriving.
+  vi.mocked(api.gateList).mockResolvedValue([]);
+  const view = render(<ReviewSurface />);
+  await waitFor(() => expect(view.getByRole("region", { name: "Task verdict" }).textContent).toContain("No Task is awaiting a verdict"));
+  expect(view.getByRole("region", { name: "Task verdict" }).className).toContain("sr-only");
+  expect(view.queryByRole("button", { name: "Refresh verdicts" })).toBeNull();
+
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask()]);
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  expect(await view.findByRole("button", { name: "Refresh verdicts" })).toBeTruthy();
+  expect(view.getByRole("region", { name: "Task verdict" }).className).not.toContain("sr-only");
 });

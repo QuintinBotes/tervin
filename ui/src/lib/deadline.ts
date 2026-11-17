@@ -30,6 +30,8 @@ import { t } from "./strings";
 export interface Deadline {
   word: string;
   why: string;
+  /** The agent waits for the answer for as long as it takes, which is the ordinary case. */
+  open: boolean;
 }
 
 /**
@@ -40,14 +42,15 @@ export interface Deadline {
  */
 export function deadlineKind(request: ApprovalRequest, now: number): Deadline {
   if (!request.holds_until) {
-    return { word: t("threads.deadline.open"), why: t("threads.deadline.open.why") };
+    return { word: t("threads.deadline.open"), why: t("threads.deadline.open.why"), open: true };
   }
   return answerStillReaches(request, now)
     ? {
         word: t("threads.deadline.hook", { n: holdSeconds(request) }),
         why: t("threads.deadline.hook.why", { n: holdSeconds(request) }),
+        open: false,
       }
-    : { word: t("threads.deadline.passed"), why: t("inbox.tooLate") };
+    : { word: t("threads.deadline.passed"), why: t("inbox.tooLate"), open: false };
 }
 
 /**

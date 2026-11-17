@@ -404,15 +404,17 @@ that can connect to the socket can open the workspace's SQLite file itself.
 control character is refused, not only `\r` and `\n`, with nothing sent and nothing trimmed:
 `0x0F` runs the line at a zsh prompt, observed on a real pty, with `bind -q operate-and-get-next`
 saying the same of bash (`a_control_character_that_would_run_the_line_is_refused_like_a_return`).
-`submit: true` is the one way a command runs from here, classified, gated and audited exactly as a
-trigger's command is, as an external tool rather than as you. A `RequireApproval` verdict is
+A fill sends the text and nothing else; what your line editor then does with typed text, your key
+bindings included, is your configuration, as it would be had you typed it.
+`submit: true` is the one way Tervin sends a Return from here, classified, gated and audited
+exactly as a trigger's command is, as an external tool rather than as you. A `RequireApproval` verdict is
 refused on the spot and said in full, because the caller is a script that will not be there when
 somebody answers a sheet. What reaches the pty for an allowed command is a kill-line byte, then
 the command, then the return Tervin appends after the rules have answered, so what runs is the
 line that was judged (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`).
 
-**Both forms are refused at a pane whose pty has stopped echoing.** A fill is safe because the text
-lands where you can read it, and at a password prompt the bytes are invisible while the process
+**Both forms are refused at a pane whose pty has stopped echoing.** A fill is typed where you can
+read it, and at a password prompt the bytes are invisible while the process
 waiting on them decides with the answer. So the fill is refused there as much as the submit, and
 the submit is refused *before* the rules are consulted, since the trailing return an allowed
 command earns is itself the answer at a `read`.
@@ -509,10 +511,15 @@ also written by whoever wrote the repository, and every file in it is a command 
 `block-engine/src/workspace_dir.rs` takes a path, reads bytes and returns values: it starts no
 process, opens no pipe and alters no file, and `no_route_here_writes_or_runs_anything` checks that
 on every build, scanning the shipped half of `workspace_dir.rs`, `workflow.rs` and `notebook.rs`
-for a write route or a process route. Nothing writes *to* `.tervin/` on its own either: a product
+for a write route or a process route. That scan is a tripwire, not a capability boundary: it
+matches spellings, and a writing call spelled a way it does not list would pass it. So since spec
+051 it has a positive half as well: every file `workspace_dir.rs` opens goes through one function
+whose flags are fixed read-only and non-blocking, and the test fails if an opening call or a flag
+set appears anywhere else in the shipped file. What neither half can see is a reviewer's to
+catch. Nothing writes *to* `.tervin/` on its own either: a product
 that edited a committed file behind you would turn a reviewable artefact into one with two authors.
-The one write is a notebook you save, described under [the files Tervin writes for
-you](#the-files-tervin-writes-for-you).
+The two writes are a notebook you save and a Spec you save, both described under [the files
+Tervin writes for you](#the-files-tervin-writes-for-you).
 
 **Consent is recorded over a digest of the bytes you were shown, not as a flag on the
 directory.** `Workspace::digest` is a SHA-256 over each member's name and its own content, or for
@@ -529,7 +536,21 @@ over-cap without being read, and four levels of nesting. Hitting one sets `trunc
 presenting a partial listing as a complete one. Directory symlinks are not followed, since a
 cloned repository can link to `/`; a link to a *file* is followed and then confined to `.tervin/`
 itself, which is the change described under [what the final sweep
-found](#what-the-final-sweep-found) below.
+found](#what-the-final-sweep-found) below. A layout is stricter (spec 051): its text is the one
+member text a route hands back to the window to open panes with, so it is reached from `.tervin/`
+one component at a time with no link followed at any of them, read through a handle that is
+`fstat`ed and refused unless it is a regular file, and bounded while reading, so a file that grew
+after it was measured is refused rather than read to its end. Every member gets the handle, the
+regular-file check and the bound; only a layout loses the link admission. The directories a layout
+names are answered by a second route, `workspace_layout_dirs`, against the repository on disk: a
+directory is accepted only when it resolves inside the repository, and that is a statement about
+**the last check before the shell starts**, which is the window asking that route again when Open
+is pressed and not a check the spawn makes, and no more. A directory refused there is replaced by
+the repository root, which is a path too. The shell is then started by path, so a
+directory replaced by a link after that check is followed, and one removed after it starts the
+shell in your home directory without saying so. Closing that needs the spawn itself to take the
+checked directory, through the daemon too, and is a separate piece of work; the committed-layout
+review (spec 051, T041) says the same thing on its own screen, beside every directory it shows.
 
 **A hostile one is a fixture rather than a thought experiment.**
 `crates/block-engine/tests/fixtures/hostile-project/` commits every shape at once: a workflow
@@ -550,56 +571,60 @@ gaps below.
 
 ### The files Tervin writes for you
 
-Three commands replace a file somebody is editing: a project file from the file panel, an agent's
-plan file, and a notebook under `.tervin/notebooks/`. Each resolves the destination before
-deciding, writes a new file beside it and renames that into place, and does both relative to a
-directory it holds open and has asked the kernel the location of, in `replace_beside` in
-`crates/tervin-app/src/commands.rs`. A plan is read and saved only inside the place its recorded
-path names, which is the open project, that Thread's own worktree or the plans directory of the
-agent that wrote it, so one agent's record cannot reach into another's plans directory: the one
-directory the path names is the one it must resolve inside, and no broader one is tried instead.
-A plan is read the way it is written, through its directory held open and asked where it is, and
-a file that has become a link is not followed. A notebook's missing directories, `.tervin`
-itself included, are made one name at a time below the held project directory, never by path.
-Each one is recorded with its device and inode as soon as it is made, and is opened to go on
-only while it still has them; one whose device and inode cannot be read is not opened, and the
-walk is refused there. If the walk is refused at any point, the notebook's own name being a link
-included, or any directory it holds, not only the last, is found outside the project's `.tervin/`
-when its location is sampled at the end, the save is refused and the directories that walk made
-are removed, deepest first, by name while empty and only where the name still has the recorded
-identity.
+Four commands replace a file somebody is editing: a project file from the file panel, an agent's
+plan file, a notebook under `.tervin/notebooks/`, and a Spec under `.tervin/specs/`. Each resolves
+the destination before deciding, writes a new file beside it and renames that into place, and does
+both relative to a directory it holds open and has asked the kernel the location of, in
+`replace_beside` in `crates/tervin-app/src/commands.rs`. These are the saves of text somebody edited
+in Tervin, and not every write of project text: an agent's file write over ACP does not go through
+this. A plan is read and saved only inside the place its recorded path names, which is the open
+project, that Thread's own worktree or the plans directory of the agent that wrote it, so one
+agent's record cannot reach into another's plans directory: the one directory the path names is the
+one it must resolve inside, and no broader one is tried instead. A plan is read the way it is
+written, through its directory held open and asked where it is, and a file that has become a link is
+not followed. A Spec is written only into this project's own `.tervin/specs`, and may be written
+where no file is, which restores a Spec whose file was deleted; its approval is taken off before the
+write, and a write refused after that leaves the Spec unapproved rather than restoring the approval.
+A notebook's or a Spec's missing directories, `.tervin` itself included, are made one name at a time
+below the held project directory, never by path, by the same walk. Each one is recorded with its
+device and inode as soon as it is made, and is opened to go on only while it still has them; one
+whose device and inode cannot be read is not opened, and the walk is refused there. If the walk is
+refused at any point, the file's own name being a link included, or any directory it holds, not only
+the last, is found outside the project's `.tervin/` when its location is sampled at the end, the
+save is refused and the directories that walk made are removed, deepest first, by name while empty
+and only where the name still has the recorded identity.
 
-**A refused notebook save can still leave a directory behind, and says so.** One that cannot be
-removed, one whose identity could not be read, and one renamed away so that its name holds
+**A refused notebook or Spec save can still leave a directory behind, and says so.** One that cannot
+be removed, one whose identity could not be read, and one renamed away so that its name holds
 something else are each left in place and named in the refusal, at the name it was checked under,
 with the reason; a directory renamed away is not searched for. The identity check and the removal
 are two calls, because no call removes a directory by inode, so a process that swaps another empty
 directory in between them gets that one removed instead, and a swap between making a directory and
-recording its identity has the same effect. Only an empty directory can be removed that way, one
-for each removal attempted, and the directory Tervin made then survives wherever it was moved. So
-a removal is reported as the empty directory removed at a name, with the warning that the
-directory Tervin made there may still exist elsewhere, and never as proof that it is gone. A save
-whose directories were made inside `.tervin/` and whose file then fails to write keeps those
-directories, empty and inside `.tervin/`.
+recording its identity has the same effect. Only an empty directory can be removed that way, one for
+each removal attempted, and the directory Tervin made then survives wherever it was moved. So a
+removal is reported as the empty directory removed at a name, with the warning that the directory
+Tervin made there may still exist elsewhere, and never as proof that it is gone. A save whose
+directories were made inside `.tervin/` and whose file then fails to write keeps those directories,
+empty and inside `.tervin/`.
 
 **The boundary holds against what a repository can contain**: a symbolic link, a `..`, a link
 swapped in for a directory between the check and the write. It does not hold against a process
-running as you that renames the held directory itself out of the project while a save is in
-flight. Tervin samples the directory's location once more after the rename, and a directory moved
-out and back between the two samples is not detected: that save reports success. If the second
-sample finds it outside, Tervin attempts to unlink the destination name there and refuses, saying
-so, reporting any error from the unlink, and saying whether a file already had the name, since by
-then the rename has replaced it. The unlink is by name, so a process that renamed the new file
-first keeps it. That is detection after the fact, and such a process could already write to both
-places. The notebook walk's check before that write has a gap of its own: the locations of the
-directories it holds are sampled separately, one after another, so an ancestor such as `.tervin`
-can be moved out of the project for good after its final sample, with no move back, while a
-directory below it is moved into a replacement before its own sample. Every sample then passes and
-the save reports success. So a successful notebook save does not establish that every directory it
-held was inside `.tervin/` at the same moment, and a directory the walk made, `.tervin` included,
-can be left outside the project by a save that reports success and names nothing it left. The
-confined write is built for macOS and Linux; on any other platform the save is refused rather than
-made by path, and Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
+running as you that renames the held directory itself out of the project while a save is in flight.
+Tervin samples the directory's location once more after the rename, and a directory moved out and
+back between the two samples is not detected: that save reports success. If the second sample finds
+it outside, Tervin attempts to unlink the destination name there and refuses, saying so, reporting
+any error from the unlink, and saying whether a file already had the name, since by then the rename
+has replaced it. The unlink is by name, so a process that renamed the new file first keeps it. That
+is detection after the fact, and such a process could already write to both places. The walk's check
+before a notebook's or a Spec's write has a gap of its own: the locations of the directories it
+holds are sampled separately, one after another, so an ancestor such as `.tervin` can be moved out
+of the project for good after its final sample, with no move back, while a directory below it is
+moved into a replacement before its own sample. Every sample then passes and the save reports
+success. So a successful notebook or Spec save does not establish that every directory it held was
+inside `.tervin/` at the same moment, and a directory the walk made, `.tervin` included, can be left
+outside the project by a save that reports success and names nothing it left. The confined write is
+built for macOS and Linux; on any other platform the save is refused rather than made by path, and
+Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
 
 ### Triggers, which act with nobody at the keyboard
 

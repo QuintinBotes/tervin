@@ -43,7 +43,8 @@ import { describeError, useWorkspace } from "../../lib/store";
 import { deckGroup, threadStatus } from "../../lib/threadstate";
 import { beginReorderDrag } from "../../lib/reorder";
 import { Shortcut } from "../../components/Shortcut";
-import { RunRow, SurfaceHeader } from "./Surface";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { SpecFiles } from "./SpecFiles";
 import { proposedPlan, specsHeader, useSpecs } from "./useSpecs";
 import { applyStepsToMarkdown, stepsFromMarkdown } from "../../lib/plansteps";
@@ -81,31 +82,15 @@ const STEP_COLUMN = 24;
  * The shortest a plan's editable box is allowed to get, in pixels.
  *
  * Wherever the box cannot simply fill its region it stands at this instead, and the number
- * is a line count rather than a taste: `RAW_PLAN` sets `--text-body`, which is 13px, and
- * the body's leading of 1.45 makes a line 18.85px — so 240 is a hair under thirteen lines.
- * Thirteen is what it takes to hold a plan's opening paragraph and the first two or three
+ * is a line count rather than a taste: `RAW_PLAN` sets `text-sm`, whose line is 20px,
+ * so 240 is twelve lines.
+ * Twelve is what it takes to hold a plan's opening paragraph and the first two or three
  * of its numbered items at once, which is the unit a reader is actually reading: less than
  * that and deciding whether to approve means scrolling a box inside a region that also
  * scrolls, which is the shape the "make the edit screen full height please" report was
  * about one size down.
  */
 const DOCUMENT_FLOOR = 240;
-
-/**
- * How far in a line that sits *beside* the step rows has to start to line up with them.
- *
- * `.run-row` is a flex row of a 2px seam and `.run-body`, and the body carries the
- * `--sp-7` inset — so the text of a step begins 18px from the row's leading edge and not
- * 16. The three lines this surface draws outside a row — the region label, the sentence
- * under it, and the drag hint — were written at `var(--sp-7)` and stood two pixels to the
- * left of every step title above them, which at 12.5px reads as a column that did not
- * quite land rather than as a deliberate outdent.
- *
- * A `calc` over the two rungs rather than an 18px literal, because the 2 is the seam's
- * width and the 16 is the row's inset: if either moves in `base.css` this follows it, and
- * a number written down here would not.
- */
-const ROW_TEXT_INSET = "calc(var(--sp-7) + 2px)";
 
 /**
  * The plan exactly as the agent wrote it, at the one treatment this surface gives it.
@@ -122,7 +107,8 @@ const ROW_TEXT_INSET = "calc(var(--sp-7) + 2px)";
  * product without `.mono` on it, and the one string in this surface drawn in a face
  * nobody chose.
  *
- * `--text-body` and not `--font-mono-size`. The detail block read the latter, which is
+
+ * `text-sm` and not the terminal's own size. The detail block read that one, which is
  * the terminal's own size — `⌘=` moves it between 9 and 32 — so zooming a terminal pane
  * resized an agent's prose in a chrome panel. That coupling is right for captured output
  * (`BlocksPanel`) and for a command echoed back to you (`TerminalPane`); a plan is
@@ -132,16 +118,8 @@ const ROW_TEXT_INSET = "calc(var(--sp-7) + 2px)";
  * column it is a reference beside the step, and a rule cannot carry a value that changes
  * with the role.
  */
-const RAW_PLAN: React.CSSProperties = {
-  margin: 0,
-  padding: "var(--sp-4)",
-  background: "var(--tervin-bg)",
-  border: "1px solid var(--tervin-line)",
-  borderRadius: "var(--radius-chip)",
-  fontSize: "var(--text-body)",
-  whiteSpace: "pre-wrap",
-  wordBreak: "break-word",
-};
+const RAW_PLAN =
+  "m-0 w-full rounded-md border bg-background p-3 font-mono text-sm break-words whitespace-pre-wrap select-text outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * One action this Thread asked for and did not get, as the event stream recorded it.
@@ -241,12 +219,7 @@ export function forgetPlanRevisions(): void {
  * to its first two lines, which is the defect "make the edit screen full height please"
  * was reported against.
  */
-const SURFACE: React.CSSProperties = {
-  gap: "var(--sp-4)",
-  padding: "var(--sp-4)",
-  minWidth: 0,
-  minHeight: 0,
-};
+const SURFACE = "tv flex min-h-0 min-w-0 flex-1 flex-col gap-4 p-4";
 
 export function SpecsSurface() {
   const s = useWorkspace();
@@ -687,7 +660,17 @@ export function SpecsSurface() {
   const header = specsHeader(thread ?? null, proposedBy);
   const head = (
     <>
-      <SurfaceHeader kicker="specs" title={header.title} line={header.line} />
+      <header className="flex flex-none flex-col gap-1">
+        <span className="text-xs font-medium text-muted-foreground">specs</span>
+        <h2 className="text-[15px] font-semibold">{header.title}</h2>
+        <p
+          data-surface-line=""
+          data-testid="specs-line"
+          className="max-w-[76ch] text-sm text-muted-foreground [text-wrap:pretty]"
+        >
+          {header.line}
+        </p>
+      </header>
       <SpecFiles
         specs={specs}
         // The Thread and the moment of the proposal, which is what identifies this plan
@@ -796,17 +779,17 @@ export function SpecsSurface() {
 
   if (!thread) {
     return (
-      <div className="col grow" style={SURFACE}>
+      <div className={SURFACE}>
         {head}
-        <section className="col grow" data-testid="specs-plan-gate" style={{ minWidth: 0, minHeight: 0 }}>
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="specs-plan-gate">
       {/* Centred as a block, because this is the whole of the plan gate rather than a
-          panel's missing rows. `.empty-surface` carries the argument. */}
-      <div className="empty-surface">
+          panel's missing rows. */}
+      <div className="flex flex-1 items-center justify-center">
         {/* What is absent and the way out, and nothing after it. The clause that used to
             follow — every step and the files it expects to touch, before anything is
             written — describes the surface a reader is already standing on and cannot
             act on until they have taken the route it interrupts. */}
-        <div className="empty">
+        <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
           No Thread selected.{" "}
           <Shortcut action="surface.agents" otherwise="The surface switcher above" /> opens
           Agents, where a Thread starts and its plan appears here.
@@ -819,11 +802,11 @@ export function SpecsSurface() {
 
   if (!proposed) {
     return (
-      <div className="col grow" style={SURFACE}>
+      <div className={SURFACE}>
         {head}
-        <section className="col grow" data-testid="specs-plan-gate" style={{ minWidth: 0, minHeight: 0 }}>
-      <div className="empty-surface">
-        <div className="empty">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="specs-plan-gate">
+      <div className="flex flex-1 items-center justify-center">
+        <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
         {/* Not "<title> has not proposed a plan": a title is derived from the first
             prompt, so it is arbitrary user text and reads as gibberish mid-sentence.
             The Thread is already named in the header above this panel. */}
@@ -907,8 +890,9 @@ export function SpecsSurface() {
    * agent's record without being asked.
    */
   const saveToFile = proposed?.path ? (
-    <button
-      className="btn btn-xs"
+    <Button
+      variant="outline"
+      size="sm"
       data-testid="plan-save-file"
       disabled={savingPlan || planText === baseText}
       title={
@@ -934,7 +918,7 @@ export function SpecsSurface() {
       }}
     >
       {savingPlan ? t("plan.save.busy") : t("plan.save")}
-    </button>
+    </Button>
   ) : null;
 
   /**
@@ -947,7 +931,7 @@ export function SpecsSurface() {
    * One definition rendered in both, which is the rule `saveToFile` is already written to.
    */
   const saveState = proposed?.path ? (
-    <span className="meta truncate">
+    <span className="min-w-0 text-xs text-muted-foreground">
       {planText === baseText ? t("plan.save.matches") : t("plan.save.notYet")}
     </span>
   ) : null;
@@ -1113,19 +1097,17 @@ export function SpecsSurface() {
    * was written in only one of them. One row rendered once cannot come apart that way.
    */
   const planControls = (
-    <div
-      className="row"
-      style={{ flex: "none", gap: "var(--sp-2)", flexWrap: "wrap", minWidth: 0 }}
-    >
+    <div className="flex min-w-0 flex-none flex-wrap items-center gap-2">
       {proposed.path && (
-        <button
-          className="btn btn-xs"
+        <Button
+          variant="outline"
+          size="sm"
           data-testid="plan-open-rendered"
           onClick={() => s.setMarkdownFile(proposed.path!)}
           title={t("plan.rendered.why")}
         >
           {t("plan.rendered")}
-        </button>
+        </Button>
       )}
       {/* The crossing to where the work is actually happening.
 
@@ -1142,14 +1124,15 @@ export function SpecsSurface() {
           has no destination, and a control that went nowhere would be worse than its
           absence. */}
       {paneReachable && (
-        <button
-          className="btn btn-xs"
+        <Button
+          variant="outline"
+          size="sm"
           data-testid="plan-open-pane"
           onClick={() => s.revealThreadPane(thread.id)}
           title={t("plan.pane.why")}
         >
           {t("plan.pane")}
-        </button>
+        </Button>
       )}
       {/* Taking the steps out, offered only where the plan numbered its work. This is the
           reader's structure and the label says so — the agent wrote prose, and
@@ -1157,8 +1140,9 @@ export function SpecsSurface() {
           order nobody stated. Where a plan numbered nothing, no control appears, which is
           the honest answer. */}
       {documentPlan && availableSteps.length > 0 && (
-        <button
-          className="btn btn-xs"
+        <Button
+          variant="outline"
+          size="sm"
           data-testid="plan-take-steps"
           title={t("plan.takeSteps.why", { n: availableSteps.length })}
           onClick={() => {
@@ -1174,7 +1158,7 @@ export function SpecsSurface() {
           }}
         >
           {t("plan.takeSteps", { n: availableSteps.length })}
-        </button>
+        </Button>
       )}
       {/* Writing the revision back to the agent's own file.
           The surface's copy and the file were two documents the moment the first edit
@@ -1192,8 +1176,9 @@ export function SpecsSurface() {
           than lossy: every reorder has already been written into the draft by the effect
           above, so the document this returns to is the one the steps describe. */}
       {tookSteps && (
-        <button
-          className="btn btn-xs"
+        <Button
+          variant="outline"
+          size="sm"
           data-testid="plan-back-to-document"
           title={t("plan.backToDocument.why")}
           onClick={() => {
@@ -1202,7 +1187,7 @@ export function SpecsSurface() {
           }}
         >
           {t("plan.backToDocument")}
-        </button>
+        </Button>
       )}
       {saveState}
       {/* Provenance, which a narrow window used to drop.
@@ -1212,559 +1197,378 @@ export function SpecsSurface() {
           worth keeping in view rather than losing with the branch: an absolute path is the
           longest string in the row and the least of what the row is about, so it is the
           first thing a genuinely tight row should give up. Nothing is that tight any more,
-          and `truncate` is what holds it if something ever is. */}
+          and the ellipsis is what holds it if something ever is. */}
       {proposed.path && (
-        <span className="meta truncate selectable" title={proposed.path}>
-          {t("plan.onDisk")} <span className="mono">{proposed.path}</span>
+        <span
+          className="min-w-0 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground select-text"
+          title={proposed.path}
+        >
+          {t("plan.onDisk")} <span className="font-mono">{proposed.path}</span>
         </span>
       )}
     </div>
   );
 
   return (
-    // `grow` and the two `min-*: 0`, which is the shape every surface in this product is a
+    // `flex-1` and the two `min-*: 0`, which is the shape every surface in this product is a
     // flex child of `<main>` with: without them the column sizes to its content and the
     // scroller below has nothing to clip against.
-    <div className="col grow" style={SURFACE}>
+    <div className={SURFACE}>
       {head}
       {/* The plan gate, which is the half of this surface phase 3 migrated. Its own
           region rather than more rows under the files, because a reader scrolling the
           project's Specs must not move the decision out from under themselves. */}
       <section
-        className="col grow"
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-4"
         data-testid="specs-plan-gate"
-        style={{ gap: "var(--sp-4)", minWidth: 0, minHeight: 0 }}
       >
-      {/* The control row, which is the surface's own state before it is its controls: what
-          the agent is doing, and when the plan on screen was proposed. Both are drawn
-          beside the buttons rather than above them because they are the two facts that
-          decide whether any of those buttons is worth pressing. */}
-      <div
-        className="row"
-        style={{ flex: "none", gap: "var(--sp-4)", flexWrap: "wrap", minWidth: 0 }}
-      >
-        {/* Amber or teal, as this chip has always mapped it, and `base.css` defines no
-            `chip-muted` — an idle Thread would otherwise lose its outline entirely.
-            Preserved rather than revisited: narrowing five tones to two is a design
-            decision, not a consequence of restructuring the surface around it. */}
-        <span
-          className={`chip chip-${status.tone === "amber" ? "amber" : "teal"}`}
-          data-testid="plan-thread-state"
-          title={status.note ?? undefined}
+        {/* The control row, which is the surface's own state before it is its controls: what
+            the agent is doing, and when the plan on screen was proposed. Both are drawn
+            beside the buttons rather than above them because they are the two facts that
+            decide whether any of those buttons is worth pressing. */}
+        <div className="flex min-w-0 flex-none flex-wrap items-center gap-4">
+          <Badge variant="outline" data-testid="plan-thread-state" title={status.note ?? undefined}>
+            {status.label}
+            {!status.enforceable && t("plan.state.observedSuffix")}
+          </Badge>
+          <span className="text-xs text-muted-foreground tabular-nums">{revision}</span>
+          {planControls}
+        </div>
+
+        {/*
+          Two modes, and which one is on is decided by whether anything sits under the box.
+
+          A document plan with nothing after it *is* this surface: one editable box, and the
+          box scrolls rather than the page. So the region becomes a flex column with its
+          overflow hidden, which is what gives the box a definite height to fill. Left as a
+          scroller it had none, and the textarea collapsed to its first two lines.
+
+          A refusal under it changes the answer rather than being squeezed by it: the
+          region scrolls instead and the box stands at `DOCUMENT_FLOOR`, because the record
+          must not push the plan off a screen whose job is the decision about the plan.
+        */}
+        <div
+          className={`flex min-h-0 min-w-0 flex-1 flex-col gap-4 ${
+            documentPlan && refusals.length === 0 ? "overflow-hidden" : "overflow-auto"
+          }`}
         >
-          {status.label}
-          {!status.enforceable && t("plan.state.observedSuffix")}
-        </span>
-        <span className="meta tabular">{revision}</span>
-        {planControls}
-      </div>
+          {/* The agent wrote a plan; the parser only recognises bullets and numbered lines.
+              Showing the text as written is strictly better than showing that the parse
+              failed. */}
+          {documentPlan && (
+            <div
+              className={`flex min-h-0 min-w-0 flex-col gap-2 ${
+                refusals.length === 0 ? "flex-1" : "flex-none"
+              }`}
+            >
+              {/* One sentence for the two facts a reader needs: why the step controls are
+                  absent, and that the text below is the agent's own. */}
+              <span className="flex-none text-xs text-muted-foreground">
+                {t("plan.document.note")}
+              </span>
+              {/* The document, editable. It was a `<pre>`, which is the right shape for
+                  something you may only read and the wrong one for a plan you are about to
+                  send back. Editing does not touch the file: this is the text that will be
+                  sent, and the file stays the agent's own record until somebody changes it. */}
+              <textarea
+                data-testid="plan-document"
+                value={planText}
+                onChange={(e) => setDraft(e.target.value)}
+                spellCheck={false}
+                // `resize-none` because the box is either the size of its region or standing
+                // at a floor, and a drag handle only makes it smaller than the space it has.
+                className={`${RAW_PLAN} resize-none ${
+                  refusals.length === 0 ? "min-h-0 flex-1" : "flex-none"
+                }`}
+                style={refusals.length === 0 ? undefined : { minHeight: DOCUMENT_FLOOR }}
+              />
+            </div>
+          )}
 
-      {/*
-        Two modes, and which one is on is decided by whether anything sits under the box.
-
-        A document plan with nothing after it *is* this surface: one editable box, and the
-        box scrolls rather than the page. So the region becomes a flex column with its
-        overflow hidden, which is what gives the box a definite height to fill. Left as a
-        scroller it had none — a `flex: 1` child inside `overflow: auto` resolves against
-        content, so the textarea collapsed to its first two lines with the rest of the
-        surface empty under it, which is what "make the edit screen full height please"
-        was reported against.
-
-        A refusal under it changes the answer rather than being squeezed by it. In the
-        filling mode the box takes every pixel the block below does not, so a Thread with
-        several refusals would shrink the editor towards nothing to keep them all on
-        screen — the record pushing the plan off the surface, which is the wrong way round
-        for a screen whose whole job is the decision about the plan. So the region scrolls
-        instead and the box stands at `DOCUMENT_FLOOR`.
-      */}
-      <div
-        className="col grow"
-        style={
-          documentPlan && refusals.length === 0
-            ? { overflow: "hidden", minHeight: 0, gap: "var(--sp-4)" }
-            : { overflow: "auto", minHeight: 0, gap: "var(--sp-4)" }
-        }
-      >
-        {/* The agent wrote a plan; the parser only recognises bullets and numbered lines.
-            When it recognises none, this used to render nothing at all — an empty column
-            under a heading saying a plan had been proposed. Showing the text as written is
-            strictly better than showing that the parse failed. */}
-        {documentPlan && (
-          <div
-            className={refusals.length === 0 ? "col grow" : "col"}
-            style={{ gap: "var(--sp-2)", minHeight: 0, flex: refusals.length === 0 ? 1 : "none" }}
-          >
-            {/* One sentence for the two facts a reader needs: why the step controls are
-                absent, and that the text below is the agent's own. Why it is unrendered —
-                the source is what was written — is the argument behind *Read it rendered*
-                one row up rather than a second sentence here. */}
-            <span className="meta" style={{ flex: "none" }}>
-              {t("plan.document.note")}
-            </span>
-            {/* The document, editable. It was a `<pre>`, which is the right shape for
-                something you may only read and the wrong one for a plan you are about to
-                send back — reported as "I also cannot edit the plan from here". Editing
-                does not touch the file: this is the text that will be sent, and the file
-                stays the agent's own record until somebody changes it there. */}
-            <textarea
-              className="mono selectable"
-              data-testid="plan-document"
-              value={planText}
-              onChange={(e) => setDraft(e.target.value)}
-              spellCheck={false}
-              // `resize: none` because the box is either the size of its region or standing
-              // at a floor, and a drag handle in both cases only makes it smaller than the
-              // space it has. `minHeight: 0` is what lets it shrink to fill rather than
-              // pushing the controls off the bottom; the floor is for the mode where the
-              // region scrolls and "fill" has no meaning — see the note on the region.
-              style={{
-                ...RAW_PLAN,
-                width: "100%",
-                flex: refusals.length === 0 ? 1 : "none",
-                minHeight: refusals.length === 0 ? 0 : DOCUMENT_FLOOR,
-                resize: "none",
-              }}
-            />
-          </div>
-        )}
-
-        {/* `role="list"` rather than the `listbox` this carried while a supporting column
-            was reading a selection off it. There is no selection now, and a listbox whose
-            options are never selected announces a control that answers nothing. The label
-            is the one `TwoColumn` used to supply. */}
-        {steps.length > 0 && (
-          <div
-            ref={stepsRef}
-            role="list"
-            aria-label={t("plan.steps.label")}
-            style={{ flex: "none", minWidth: 0 }}
-          >
-            {steps.map((step, i) => (
-              <div
-                key={`${step.index}-${i}`}
-                role="listitem"
-                // Named so the pointer gesture can find which row it is over. The
-                // index as written, which is what `reorder` takes.
-                data-step={i}
-                // Pointer events rather than the HTML5 drag model. `dragDropEnabled` is
-                // now true so that a file dragged from Finder arrives with a real path,
-                // and with it on nothing in this window receives a `dragover` at all —
-                // the row would be `draggable`, the handler would run, and no drag would
-                // ever begin. That is the same symptom this block was once fixed for, in
-                // a different cause, and it is invisible to every test here for the same
-                // reason it was then: jsdom dispatches what it is told and has no drag
-                // model at all. `lib/reorder.ts` carries the argument.
-                onPointerDown={(e) => {
-                  if (e.button !== 0 || e.ctrlKey) return;
-                  cancelDrag.current?.();
-                  cancelDrag.current = beginReorderDrag({
-                    origin: { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId },
-                    handle: e.currentTarget,
-                    container: stepsRef.current ?? e.currentTarget,
-                    attribute: "data-step",
-                    // A plan is a column, so the halves run top and bottom.
-                    vertical: true,
-                    onStart: () => setDragging(i),
-                    // Nothing is drawn while the pointer moves: the dragged row already
-                    // dims, and a second mark on a list this short reads as two claims
-                    // about one gesture.
-                    onOver: () => {},
-                    onDrop: (point) => {
-                      const to = Number.parseInt(point.id, 10);
-                      // `i` rather than `dragging`, because this closure was made by the
-                      // row that was pressed and is right even after a remount cleared
-                      // the state.
-                      if (Number.isInteger(to) && to !== i) reorder(i, to);
-                      setDragging(null);
-                    },
-                    onCancel: () => setDragging(null),
-                  });
-                }}
-                className="run-row"
-                style={{
-                  cursor: "grab",
-                  // A hairline under each row, which is the redesign's separator for a
-                  // list of things read down rather than chosen between. Inline because
-                  // `.run-row` is drawn in three places in this product and only this one
-                  // is a numbered list — see `needsOther`: a `.step-row` in `base.css`
-                  // owning the hairline is the right home for it.
-                  borderBottom: "1px solid var(--tervin-hairline)",
-                  opacity: step.skipped ? 0.5 : dragging === i ? 0.4 : 1,
-                }}
-              >
-                {/* Hairline, always, and never coloured by the step's state. The accent in
-                    this design means "this needs you", and a plan's steps are a list a
-                    reader is composing rather than a queue of requests — so the seam is
-                    structure and the state beside it is a word. */}
-                <span className="run-seam" aria-hidden="true" />
-                {/* 14 above and 14 below, where `.run-body` gives 7 and 14.
-                    The asymmetry in the class is right for the row it was written for: a
-                    `RunRow` carries `.run-sub` under the command, so the extra space at
-                    the bottom is the gap after a *pair* of lines. A plan step draws no
-                    sub-line — no runtime tells Tervin which step it is on, so there is no
-                    provenance row to hang — and 7/14 under one line reads as a list whose
-                    every row has slipped upwards. The redesign draws this row at 14 both
-                    ways and `--dc-5` is that number. */}
+          {/* `role="list"` and not a listbox: there is no selection, and a listbox whose
+              options are never selected announces a control that answers nothing. */}
+          {steps.length > 0 && (
+            <div
+              ref={stepsRef}
+              role="list"
+              aria-label={t("plan.steps.label")}
+              className="flex min-w-0 flex-none flex-col rounded-xl border bg-card"
+            >
+              {steps.map((step, i) => (
                 <div
-                  className="run-body"
-                  style={{ padding: "var(--dc-5) var(--sp-7)" }}
+                  key={`${step.index}-${i}`}
+                  role="listitem"
+                  // Named so the pointer gesture can find which row it is over. The
+                  // index as written, which is what `reorder` takes.
+                  data-step={i}
+                  // Pointer events rather than the HTML5 drag model: `dragDropEnabled` keeps
+                  // `dragover` from ever reaching this window. `lib/reorder.ts` carries the
+                  // argument.
+                  onPointerDown={(e) => {
+                    if (e.button !== 0 || e.ctrlKey) return;
+                    cancelDrag.current?.();
+                    cancelDrag.current = beginReorderDrag({
+                      origin: { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId },
+                      handle: e.currentTarget,
+                      container: stepsRef.current ?? e.currentTarget,
+                      attribute: "data-step",
+                      // A plan is a column, so the halves run top and bottom.
+                      vertical: true,
+                      onStart: () => setDragging(i),
+                      // Nothing is drawn while the pointer moves: the dragged row already
+                      // dims, and a second mark reads as two claims about one gesture.
+                      onOver: () => {},
+                      onDrop: (point) => {
+                        const to = Number.parseInt(point.id, 10);
+                        // `i` rather than `dragging`, because this closure was made by the
+                        // row that was pressed and is right even after a remount cleared
+                        // the state.
+                        if (Number.isInteger(to) && to !== i) reorder(i, to);
+                        setDragging(null);
+                      },
+                      onCancel: () => setDragging(null),
+                    });
+                  }}
+                  className="flex min-w-0 cursor-grab touch-none items-start gap-3 border-b px-3 py-3 last:border-b-0"
+                  style={{ opacity: step.skipped ? 0.5 : dragging === i ? 0.4 : 1 }}
                 >
-                  {/* The ordinal takes the glyph's column, which is what `.run-body`'s
-                      first track is for: sized `auto`, so it measures whatever is put in
-                      it rather than holding a number in a face Tervin does not choose.
-                      Two digits, per the redesign — `01`, not `1` — so a list of ten does
-                      not step a character to the right at its tenth row. */}
+                  {/* The ordinal: a floor rather than a fixed width, and in the interface
+                      face. Two digits, so a list of ten does not step a character to the
+                      right at its tenth row. */}
                   <span
-                    className="meta dim tabular"
-                    style={{ minWidth: STEP_COLUMN, flex: "none", textAlign: "right" }}
+                    data-testid="plan-step-ordinal"
+                    className="flex-none text-right text-xs text-muted-foreground tabular-nums"
+                    style={{ minWidth: STEP_COLUMN }}
                   >
                     {String(i + 1).padStart(2, "0")}
                   </span>
-                  <div className="run-head">
-                    {/* `--text-subsection` and not `--text-control`, which is a rung up
-                        from the command in a `RunRow` and is meant to be: the redesign
-                        draws a step's title at 14.5px against the 12.5px it gives a
-                        command, because a step is a sentence a reader is deciding about
-                        and a command is a string they are checking. 14 rather than 14.5
-                        for `.run-meta`'s reason one component over — there is no 14.5
-                        rung on this scale and a sixth size half a pixel from an existing
-                        one is drift with a token name on it. */}
-                    <span
-                      style={{
-                        flex: "1 1 190px",
-                        minWidth: 0,
-                        fontSize: "var(--text-subsection)",
-                        textDecoration: step.skipped ? "line-through" : undefined,
-                        textWrap: "pretty",
-                      }}
-                    >
-                      {step.description}
-                    </span>
-                    <span className="run-state">
-                      {/* The word the line-through used to be told by alone. It is the
-                          reader's own decision about this step and the only per-step state
-                          anything reports: `plan.proposed` carries a description and the
-                          files a step expects to touch, and no runtime tells Tervin which
-                          step it is on — so a `running` or a `done` here would be a state
-                          this surface invented. */}
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex min-w-0 flex-wrap items-start gap-2">
                       <span
-                        className={step.skipped ? "run-word tone-ink2" : "run-word tone-muted"}
+                        className={`min-w-0 flex-[1_1_190px] text-sm [text-wrap:pretty] ${
+                          step.skipped ? "line-through" : ""
+                        }`}
                       >
-                        {step.skipped ? t("plan.step.skipped") : t("plan.step.included")}
+                        {step.description}
                       </span>
-                      <button
-                        className="btn btn-xs btn-ghost"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSteps((current) =>
-                            current.map((other, j) =>
-                              j === i ? { ...other, skipped: !other.skipped } : other,
-                            ),
-                          );
-                        }}
-                      >
-                        {step.skipped ? t("plan.step.include") : t("plan.step.skip")}
-                      </button>
-                    </span>
-                  </div>
-                  {/* The files the agent said this step expects to touch, as text.
-                      They were `.chip`s — outlined slabs at a control's corner — and a
-                      chip is the shape this product gives a thing you press or a state
-                      that is set. Neither is true here: the redesign draws these as bare
-                      mono paths spaced apart, and that is the honest shape as well as the
-                      one in the mockup.
-
-                      Deliberately not a route into Review, which is what the reference
-                      build makes them. Review lists what a diff *contains*, and this is a
-                      file an agent said it *expects* to touch before it has written
-                      anything — so a link here would resolve for some of them and silently
-                      select nothing for the rest, which is the failure the diagnostics
-                      dock spends three route words avoiding. `selectable` is what is
-                      offered instead: the path can be copied, which is what a reader does
-                      with it.
-
-                      `--dc-5` between them is the redesign's 14px, which is wide enough
-                      that two paths read as two things without a box around each. */}
-                  {step.touches.length > 0 && (
-                    <div className="run-detail">
-                      <span
-                        className="row"
-                        style={{
-                          gap: "var(--dc-5)",
-                          flexWrap: "wrap",
-                          marginTop: "var(--dc-1)",
-                        }}
-                      >
+                      <span className="flex items-center gap-2">
+                        {/* The word the line-through used to be told by alone. It is the
+                            reader's own decision about this step and the only per-step state
+                            anything reports: no runtime tells Tervin which step it is on, so
+                            a `running` or a `done` here would be a state this surface
+                            invented. */}
+                        <span data-testid="plan-step-state" className="text-xs text-muted-foreground">
+                          {step.skipped ? t("plan.step.skipped") : t("plan.step.included")}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSteps((current) =>
+                              current.map((other, j) =>
+                                j === i ? { ...other, skipped: !other.skipped } : other,
+                              ),
+                            );
+                          }}
+                        >
+                          {step.skipped ? t("plan.step.include") : t("plan.step.skip")}
+                        </Button>
+                      </span>
+                    </div>
+                    {/* The files the agent said this step expects to touch, as text.
+                        Deliberately not a route into Review: Review lists what a diff
+                        *contains*, and this is a file an agent said it *expects* to touch,
+                        so a link here would resolve for some and silently select nothing
+                        for the rest. The path can be selected and copied instead. */}
+                    {step.touches.length > 0 && (
+                      <span className="flex flex-wrap gap-x-3.5 gap-y-1">
                         {step.touches.map((path) => (
                           <span
                             key={path}
-                            className="mono selectable"
-                            style={{
-                              fontSize: "var(--text-meta)",
-                              color: "var(--tervin-ink-2)",
-                              minWidth: 0,
-                              overflowWrap: "anywhere",
-                            }}
+                            className="min-w-0 font-mono text-xs text-muted-foreground select-text [overflow-wrap:anywhere]"
                           >
                             {path}
                           </span>
                         ))}
                       </span>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
+              ))}
+            </div>
+          )}
+
+          {/* Only where there is something to drag. Drawn unconditionally it sat under a
+              plan that had already said there were no steps to reorder: two sentences
+              contradicting each other with the plan between them. */}
+          {steps.length > 1 && (
+            <div className="flex-none px-3 text-xs text-muted-foreground">{t("plan.dragHint")}</div>
+          )}
+
+          {/* The document, under the steps taken out of it. This is the only view of it once
+              they are out, and it is editable: a read-only one meant the plan could not be
+              edited from the moment a reader started working on it. `planText` and not
+              `proposed.rawText`, so every edit and reorder is shown here. Editing is safe
+              against the rewrite effect above, which runs when the *steps* move. */}
+          {tookSteps && planText && (
+            <div className="flex min-w-0 flex-none flex-col gap-2">
+              <div className="text-xs font-medium text-muted-foreground">
+                {planText === baseText ? t("plan.document.asWritten") : t("plan.document.asStands")}
               </div>
-            ))}
-          </div>
-        )}
-
-        {/* Only where there is something to drag.
-            Drawn unconditionally, it sat *under* a plan that had already said "this plan
-            is not written as a list, so there are no steps to reorder" *above* it — two
-            sentences contradicting each other with the plan between them, so which one you
-            believed depended on how far you had scrolled. Reported that way: "I see
-            instructions to redrag but what should I redrag?". A plan written as a document
-            has no steps at all, and one step cannot be reordered against nothing. */}
-        {steps.length > 1 && (
-          <div className="meta" style={{ flex: "none", padding: `0 ${ROW_TEXT_INSET}` }}>
-            {t("plan.dragHint")}
-          </div>
-        )}
-
-        {/* The document, under the steps taken out of it.
-            This is the only view of it once they are out — the editable box above is
-            inside `documentPlan`, which is `!tookSteps` — so a read-only one here meant
-            the plan could not be edited at all from the moment a reader started working
-            on it. Reported in the same breath as the missing way back: "the middle pane is
-            also not allowing edits". It was in a supporting column and that column is
-            gone; it is under the list now, which is also where it is read.
-
-            `planText`, not `proposed.rawText`. Rendering the agent's original here meant
-            every edit and every reorder was invisible from the moment the reader started
-            making them — reported as adding a sixth task, watching the button offer six
-            steps, and then seeing the document come back with the original five. The label
-            moves with it rather than staying "As the agent wrote it", which would then be
-            a caption stating the one thing about this text that is no longer true.
-
-            Editing here is safe against the rewrite effect above, which runs when the
-            *steps* move rather than when this changes: prose edits survive, and the
-            numbered list is re-derived from the steps if the steps are reordered
-            afterwards, which is the whole point of the two being kept in agreement. */}
-        {tookSteps && planText && (
-          <div className="col" style={{ flex: "none", gap: "var(--sp-2)", minWidth: 0 }}>
-            <div className="label">
-              {planText === baseText ? t("plan.document.asWritten") : t("plan.document.asStands")}
-            </div>
-            <textarea
-              className="mono selectable"
-              data-testid="plan-step-document"
-              value={planText}
-              onChange={(e) => setDraft(e.target.value)}
-              spellCheck={false}
-              style={{
-                ...RAW_PLAN,
-                color: "var(--tervin-ink-2)",
-                width: "100%",
+              <textarea
+                data-testid="plan-step-document"
+                value={planText}
+                onChange={(e) => setDraft(e.target.value)}
+                spellCheck={false}
                 // A floor rather than a fill: this sits in a scrolling column under a list
-                // whose length Tervin does not choose, and a `flex: 1` box there would be
-                // as tall as its own content and no taller.
-                minHeight: DOCUMENT_FLOOR,
-                resize: "none",
-              }}
-            />
-          </div>
-        )}
-
-        {/* The refusals, last, and kept.
-            An action this agent asked for and did not get is the fact a reader deciding
-            about the next one most needs, and it is the fact a record of what *ran* cannot
-            hold. Drawn from `permission.denied` on the Thread's own append-only stream, so
-            there is no version of this surface where a refusal is quietly not shown.
-
-            Nothing is drawn where there are none. An absence of refusals is not a fact
-            about this plan worth a paragraph — the Thread having been refused nothing is
-            the ordinary case, and a heading over an empty region would read as a section
-            that had failed to load. */}
-        {refusals.length > 0 && (
-          <div className="col" style={{ flex: "none", gap: "var(--sp-2)", minWidth: 0 }}>
-            {/* The region's name, and the qualification beside it rather than inside it.
-                The reference build writes one string — "refused · and it stays on the
-                record" — and at 10.5px tracked and uppercased that measures 257px, which
-                `design/columns.test.ts` fails against the 194px a panel header has at the
-                narrowest this product lets a list column go. Its instruction is the split
-                below: a label names a region and a sentence qualifies it, and a heading
-                that has become a sentence is one the narrowest window cuts in half. */}
-            <div
-              className="row"
-              style={{ gap: "var(--sp-2)", alignItems: "baseline", padding: `0 ${ROW_TEXT_INSET}` }}
-            >
-              {/* Muted, where the reference build draws this kicker in the accent.
-                  Not an oversight and not a disagreement: teal as text is a closed list
-                  of four call sites, enumerated in `design/components.test.ts` with the
-                  note that a fifth is the point at which the gate word becomes a
-                  component owning both arms rather than the list growing. This heading
-                  would be that fifth, and it is a decision for whoever takes that step —
-                  the block is already marked by being the last thing on the surface,
-                  under its own rule, with the state word on every row inside it. */}
-              <span className="label">refused</span>
-              <span className="meta dim">{t("plan.refused.staysOnRecord")}</span>
+                // whose length Tervin does not choose.
+                className={`${RAW_PLAN} resize-none text-muted-foreground`}
+                style={{ minHeight: DOCUMENT_FLOOR }}
+              />
             </div>
-            {/* What follows from a refusal, said once for the group rather than once per
-                row: it is the same two facts about every one of them, and repeated under
-                each it reads as a disclaimer rather than as something to know.
+          )}
 
-                Both are shown to be true rather than intended. A `permission.denied` is
-                the answer having reached the runtime, which is what "the agent was told"
-                means here; and `agent_runtime::handoff` puts every one of these under a
-                "Refused actions" heading in the briefing, which is the sentence's second
-                half describing code.
+          {/* The refusals, last, and kept. An action this agent asked for and did not get is
+              the fact a reader deciding about the next one most needs, and the fact a record
+              of what *ran* cannot hold. Drawn from `permission.denied` on the Thread's own
+              append-only stream, so there is no version of this surface where a refusal is
+              quietly not shown. Nothing is drawn where there are none. */}
+          {refusals.length > 0 && (
+            <div className="flex min-w-0 flex-none flex-col gap-2">
+              {/* The region's name, and the qualification beside it rather than inside it:
+                  a label names a region and a sentence qualifies it. */}
+              <div className="flex items-baseline gap-2 px-3">
+                <span className="text-xs font-medium text-muted-foreground">refused</span>
+                <span className="text-xs text-muted-foreground">{t("plan.refused.staysOnRecord")}</span>
+              </div>
+              {/* What follows from a refusal, said once for the group. Both halves are
+                  shown to be true rather than intended: a `permission.denied` is the answer
+                  having reached the runtime, and `agent_runtime::handoff` puts every one of
+                  these under "Refused actions" in the briefing. The Ledger is deliberately
+                  not claimed: a refusal a person answered at the approval sheet writes an
+                  audit row and no ledger run. */}
+              <span className="max-w-[76ch] px-3 text-xs text-muted-foreground [text-wrap:pretty]">
+                The agent was told, and a refusal travels in the briefing if this work
+                moves to another runtime.
+              </span>
+              {refusals.map((refusal) => (
+                <div
+                  key={refusal.id}
+                  data-testid="plan-refusal"
+                  className="flex min-w-0 flex-col gap-1 rounded-xl border bg-card px-3 py-2.5"
+                >
+                  <div className="flex min-w-0 flex-wrap items-start gap-2">
+                    <span
+                      className="min-w-0 flex-[1_1_190px] font-mono text-sm [overflow-wrap:anywhere]"
+                      title={refusal.action}
+                    >
+                      {refusal.action}
+                    </span>
+                    <span className="flex items-center gap-2 text-xs tabular-nums">
+                      {/* Green is what this design reserves for "enforceably gated", and
+                          that is exactly and only the two arms where Tervin Rules answered a
+                          runtime that was blocked waiting for it. A runtime that refused
+                          itself gets the word and no colour: the tint would be Tervin taking
+                          credit for a gate it did not hold. */}
+                      <span
+                        data-testid="plan-refusal-state"
+                        className={
+                          refusal.authority === "tervin" || refusal.authority === "tervin_policy"
+                            ? "text-success"
+                            : "text-muted-foreground"
+                        }
+                      >
+                        stopped
+                      </span>
+                      <span className="text-muted-foreground">
+                        {new Date(refusal.at).toLocaleTimeString([], { hour12: false })}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                    <span>{refusal.asked}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{gateWords(refusal.authority)}</span>
+                  </div>
+                  {/* The runtime's own words, where it gave any, rather than a sentence
+                      Tervin wrote about them. Absent where the event carried none. */}
+                  {refusal.reason ? (
+                    <span className="max-w-[64ch] text-xs text-muted-foreground select-text [text-wrap:pretty]">
+                      {refusal.reason}
+                    </span>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
-                The Ledger is deliberately not claimed. A refusal a *rule* took is written
-                to it by `record_refusal`; one a person answered at the approval sheet
-                writes an audit row and no ledger run, so "this is in the Ledger" would be
-                false about the commonest case. The gap is the host's — see `needsOther` —
-                and a sentence here cannot close it. */}
-            <span
-              className="meta dim"
-              style={{ padding: `0 ${ROW_TEXT_INSET}`, textWrap: "pretty", maxWidth: "76ch" }}
-            >
-              The agent was told, and a refusal travels in the briefing if this work
-              moves to another runtime.
-            </span>
-            {refusals.map((refusal) => (
-              <RunRow
-                key={refusal.id}
-                command={refusal.action}
-                actor={refusal.asked}
-                gate={gateWords(refusal.authority)}
-                state="stopped"
-                // Green is what this design reserves for "enforceably gated", and that is
-                // exactly and only the two arms where Tervin Rules answered a runtime that
-                // was blocked waiting for it. A runtime that refused itself gets the word
-                // and no colour: the tint would be Tervin taking credit for a gate it did
-                // not hold, which is the honesty rule's own example.
-                stateTone={
-                  refusal.authority === "tervin" || refusal.authority === "tervin_policy"
-                    ? "green"
-                    : "muted"
+        <div className="flex flex-none flex-wrap items-center gap-2 border-t pt-4">
+          {/* The plan is a decision point, so the decisions are the controls.
+
+              Approve and Send are for a Thread that is still there to answer. On one that
+              has ended they can never act, and a dim control that will never come alive is
+              furniture with a tooltip; what is left is the control that works, which is
+              running the plan in a new Thread. */}
+          {thread.info?.running && (
+            <>
+              <Button
+                disabled={busy || !awaitingDecision}
+                onClick={() => void approve()}
+                title={
+                  awaitingDecision
+                    ? t("plan.approve.why")
+                    : t("plan.approve.notWaiting")
                 }
-                meta={new Date(refusal.at).toLocaleTimeString([], { hour12: false })}
               >
-                {/* The runtime's own words, where it gave any, rather than a sentence
-                    Tervin wrote about them. Absent where the event carried none, which is
-                    a real shape rather than a missing string: a hook that blocks with no
-                    stderr says nothing, and the row is then the action, the state and who
-                    stopped it, which is all anybody knows. */}
-                {refusal.reason ? (
-                  <span
-                    className="meta selectable"
-                    style={{ textWrap: "pretty", maxWidth: "64ch" }}
-                  >
-                    {refusal.reason}
-                  </span>
-                ) : null}
-              </RunRow>
-            ))}
-          </div>
-        )}
-      </div>
+                {busy ? t("plan.sending") : t("plan.approve")}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={busy || !edited}
+                onClick={() => void sendRevision()}
+                title={
+                  edited
+                    ? t("plan.sendRevision.why")
+                    : t("plan.sendRevision.nothingEdited")
+                }
+              >
+                {busy ? t("plan.sending") : t("plan.sendRevision")}
+              </Button>
+            </>
+          )}
+          {/* Running a plan later, which is the case every other control here refuses. The
+              Thread that wrote it has ended, but the plan is a document and a new Thread
+              can be given it.
 
-      <div
-        className="row"
-        style={{
-          flex: "none",
-          padding: "var(--sp-4) var(--sp-7) 0",
-          borderTop: "1px solid var(--tervin-line)",
-          gap: "var(--sp-2)",
-          flexWrap: "wrap",
-        }}
-      >
-        {/* The plan is a decision point, so the decisions are the controls. Previously the
-            only button sent a *revision* and was disabled until something had been edited
-            — so a plan you simply agreed with offered nothing to press, and the surface
-            gave no clue what happened next. */}
-        {/* Approve and Send are for a Thread that is still there to answer. On one that has
-            ended they can never act — its process died with its window — and a dim control
-            that will never come alive is furniture with a tooltip. Asked directly: "Send
-            and approved buttons are still disabled in the plan screen why?". They are not
-            drawn there; what is left is the control that works, which is running the plan
-            in a new Thread. */}
-        {thread.info?.running && (
-          <>
-            <button
-              className="btn btn-primary"
-              disabled={busy || !awaitingDecision}
-              onClick={() => void approve()}
-              title={
-                awaitingDecision
-                  ? t("plan.approve.why")
-                  : t("plan.approve.notWaiting")
-              }
-            >
-              {busy ? t("plan.sending") : t("plan.approve")}
-            </button>
-            <button
-              className="btn"
-              disabled={busy || !edited}
-              onClick={() => void sendRevision()}
-              title={
-                edited
-                  ? t("plan.sendRevision.why")
-                  : t("plan.sendRevision.nothingEdited")
-              }
-            >
-              {busy ? t("plan.sending") : t("plan.sendRevision")}
-            </button>
-          </>
-        )}
-        {/* Running a plan later, which is the case every other control here refuses. The
-            Thread that wrote it has ended — its process was a child of a window that is
-            gone — so nothing can be sent *to it*. That is not a reason the plan cannot be
-            acted on: it is a document, and a new Thread can be given it.
-
-            Through the composer rather than straight onto the wire, which is the handoff
-            route and carries its guarantee: the text lands in the box, the composer
-            switches to starting a new Thread, and nothing leaves until Send is pressed. So
-            this is offered whatever the old Thread's state, including the ended one where
-            it is the only thing on this surface that can act. */}
-        <button
-          className="btn"
-          data-testid="plan-to-new-thread"
-          disabled={busy || !planForNewThread.trim()}
-          title={t("plan.newThread.why")}
-          onClick={() => {
-            s.prepareHandoff(planForNewThread);
-            s.setSurface("agents");
-            // The safety property and where the text went. The three steps it used to
-            // walk through — read it, pick an agent, then send — are the composer the
-            // reader is now looking at.
-            s.pushNotice(t("plan.newThread.done"));
-          }}
-        >
-          {t("plan.newThread")}
-        </button>
-        {/* The reason the two controls above can or cannot act, and it has to be readable
-            without a hover.
-
-            It shared the buttons' row under `.truncate`, so at any ordinary width it
-            elided — "The agent has stopped and nothing here is gated. Revisi…" — and the
-            half that was cut is the half that says what to do instead. The full sentence
-            was in the `title`, which is the same mistake the inspector toggle made: a
-            hover is asked of a reader who is trying to find out why a button is dead, not
-            of one who has already decided to press it.
-
-            `flexBasis: 100%` rather than dropping `grow`: the row wraps, so this takes its
-            own line under the buttons and wraps there instead of breaking a column narrow
-            enough to put one word per line — which is what the wording before it did, and
-            is its own way of saying nothing. */}
-        <span
-          className="meta selectable"
-          data-testid="plan-guidance"
-          style={{ flexBasis: "100%", textWrap: "pretty" }}
-        >
-          {guidance}
-        </span>
-      </div>
+              Through the composer rather than straight onto the wire, which is the handoff
+              route and carries its guarantee: the text lands in the box, the composer
+              switches to starting a new Thread, and nothing leaves until Send is pressed. */}
+          <Button
+            variant="outline"
+            data-testid="plan-to-new-thread"
+            disabled={busy || !planForNewThread.trim()}
+            title={t("plan.newThread.why")}
+            onClick={() => {
+              s.prepareHandoff(planForNewThread);
+              s.setSurface("agents");
+              // The safety property and where the text went.
+              s.pushNotice(t("plan.newThread.done"));
+            }}
+          >
+            {t("plan.newThread")}
+          </Button>
+          {/* The reason the controls above can or cannot act, readable without a hover and
+              on its own line so it wraps there instead of breaking a narrow column into one
+              word per line. */}
+          <span
+            className="basis-full text-xs text-muted-foreground select-text [text-wrap:pretty]"
+            data-testid="plan-guidance"
+          >
+            {guidance}
+          </span>
+        </div>
       </section>
     </div>
   );

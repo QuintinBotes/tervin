@@ -81,8 +81,7 @@ async function keyboardSection(): Promise<RenderResult> {
   });
   // Settings is fetched when it is opened, so the first frame is the empty fallback.
   // The suite's 30-second deadline also allows that first fetch to finish under load.
-  await view.findByTestId("settings-nav-advanced", {}, { timeout: 30_000 });
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
+  await view.findByTestId("settings-surface", {}, { timeout: 30_000 });
   fireEvent.click(view.getByTestId("settings-nav-keys"));
   return view;
 }
@@ -90,21 +89,20 @@ async function keyboardSection(): Promise<RenderResult> {
 /**
  * Choose an action in the composer, the way a reader chooses one.
  *
- * The picker is Glow's `Select` rather than a native one since phase 2c, so a `change`
+ * The picker is the stock `Select` rather than a native one since phase 2c, so a `change`
  * event on it names nothing: the field opens a listbox and a row is pressed. The row is
  * found by the name it announces, which is the name it draws, and that name is looked up
  * in the same two tables the component builds the list from rather than written here.
  */
-function chooseAction(view: RenderResult, id: string): void {
+async function chooseAction(view: RenderResult, id: string): Promise<void> {
   const name =
     PARAMETERIZED_ACTIONS.find((a) => a.id === id)?.name ??
     DEFAULT_BINDINGS.find((b) => b.id === id)!.label;
-  fireEvent.click(
-    within(view.getByTestId("keybinding-custom-action")).getByRole("button", {
-      expanded: false,
-    }),
-  );
-  fireEvent.click(view.getByRole("option", { name }));
+  fireEvent.click(within(view.getByTestId("keybinding-custom-action")).getByRole("combobox"));
+  // Base UI commits a row on a click that follows a pointer press on the same row.
+  const row = await view.findByRole("option", { name });
+  fireEvent.pointerDown(row);
+  fireEvent.click(row);
 }
 
 /**
@@ -162,7 +160,7 @@ describe("recording a chord in Settings", () => {
     // The control, and the reason it is pressed from Settings: this is the exact
     // situation the recording has to survive. The editor is on screen and the window
     // handler answers the chord from the global bindings anyway. ⌘T takes the workspace
-    // to the Terminal surface as well as opening a pane, which is what a live chord
+    // to the Terminal surface as well as opening a tab, which is what a live chord
     // doing its whole job looks like, and is why the editor has to be reopened before
     // the half this test is about.
     const before = Object.keys(useWorkspace.getState().panes).length;
@@ -171,22 +169,21 @@ describe("recording a chord in Settings", () => {
     expect(useWorkspace.getState().surface).toBe("terminal");
 
     act(() => useWorkspace.getState().setSurface("settings"));
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
     const opened = Object.keys(useWorkspace.getState().panes).length;
-    record(view, "pane.new");
+    record(view, "tab.new");
     pressKey(document.body, "t", { meta: true });
 
     expect(Object.keys(useWorkspace.getState().panes).length).toBe(opened);
-    // The whole action, not just its pane: a handler that ran `pane.new` and swallowed
+    // The whole action, not just its pane: a handler that ran `tab.new` and swallowed
     // only the count would have moved the workspace off Settings, which is where the
     // editor being read is.
     expect(useWorkspace.getState().surface).toBe("settings");
     // And it was read as a name rather than merely swallowed, which is the other half:
     // a handler that dropped every key while recording would pass the count above.
-    expect(overrides()["pane.new"]).toBe("mod+t");
-    expect(view.getByTestId("keybinding-record-pane.new").textContent).toBe("Record");
+    expect(overrides()["tab.new"]).toBe("mod+t");
+    expect(view.getByTestId("keybinding-record-tab.new").textContent).toBe("Record");
   });
 
   it("a_chord_already_taken_names_the_action_that_has_it", async () => {
@@ -422,7 +419,6 @@ describe("resetting a binding", () => {
     act(() => {
       useWorkspace.getState().setSurface("settings");
     });
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-about"));
 
     // The group's own body, which is what `aria-controls` names. About is a group under
@@ -471,7 +467,7 @@ describe("bindings the user authors whole", () => {
     // nothing seeded — the sequence exists only because it was recorded here.
     const view = await keyboardSection();
 
-    chooseAction(view, "palette.open");
+    await chooseAction(view, "palette.open");
     askForASequence(view);
     fireEvent.click(view.getByTestId("keybinding-custom-record"));
     pressKey(document.body, "y", { meta: true });
@@ -565,7 +561,7 @@ describe("bindings the user authors whole", () => {
     // than stored and guessed at on every press for years.
     const view = await keyboardSection();
 
-    chooseAction(view, "terminal.sendText");
+    await chooseAction(view, "terminal.sendText");
     fireEvent.change(view.getByTestId("keybinding-custom-arg"), {
       target: { value: "echo \\q" },
     });
@@ -581,7 +577,7 @@ describe("bindings the user authors whole", () => {
   it("keys_another_binding_holds_are_refused_and_the_rival_is_named", async () => {
     const view = await keyboardSection();
 
-    chooseAction(view, "explorer.toggle");
+    await chooseAction(view, "explorer.toggle");
     fireEvent.click(view.getByTestId("keybinding-custom-record"));
     // ⌘P, which `palette.open.previous` holds globally. It has been ⌘K and it is not
     // again: ⌘K is `palette.open` globally *and* `terminal.clear` in a pane, and a
@@ -599,21 +595,20 @@ describe("bindings the user authors whole", () => {
   });
 
   it("a_sequence_whose_prefix_a_lone_chord_shadows_is_refused_with_the_reason", async () => {
-    // ⌘K is Clear terminal in a pane, so a sequence starting with it could never begin
+    // ⇧⌘K is Clear terminal in a pane, so a sequence starting with it could never begin
     // there: the lone chord answers first. Storing it anyway would be a binding that
     // silently never fires, decided by resolution order.
     //
-    // The named rival is Clear terminal rather than Command palette, and that is the more
-    // interesting case rather than a weaker one: the shadowing chord is scoped to a pane
-    // and the sequence is global, so this asserts the check reaches across scopes rather
-    // than only within one. ⌘K is bound in both, and the pane's is the one that answers
-    // first.
+    // The named rival is Clear terminal, and that is the interesting case: the shadowing
+    // chord is scoped to a pane and the sequence is global, so this asserts the check
+    // reaches across scopes rather than only within one. It was ⌘K until spec 048 gave ⌘K
+    // to the palette everywhere and moved Clear to ⇧⌘K; the claim moved with the chord.
     const view = await keyboardSection();
 
-    chooseAction(view, "explorer.toggle");
+    await chooseAction(view, "explorer.toggle");
     askForASequence(view);
     fireEvent.click(view.getByTestId("keybinding-custom-record"));
-    pressKey(document.body, "k", { meta: true });
+    pressKey(document.body, "k", { meta: true, shift: true });
     pressKey(document.body, "b");
     fireEvent.click(view.getByTestId("keybinding-custom-add"));
 
@@ -653,7 +648,7 @@ describe("bindings the user authors whole", () => {
 
     // The palette always opens; a fall-through flag on it would be a control that
     // changes nothing, so there is no control.
-    chooseAction(view, "palette.open");
+    await chooseAction(view, "palette.open");
     expect(view.queryByTestId("keybinding-custom-performable")).toBeNull();
   });
 

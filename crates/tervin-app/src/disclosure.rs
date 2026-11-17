@@ -686,14 +686,19 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
         EventPayload::RuntimeUnclassified { source_type } => json!({ "source_type": source_type }),
 
         // Ids, a flag and a time: nothing of the packet's text, which its prompt row governs.
+        // The source is a relation between two Threads; after the source is deleted its id may
+        // appear in no row a reader is served, and the relation is still all that is disclosed
+        // (spec 010, `review-gate.md` A.4 and its round-1 qualification).
         EventPayload::HandoffReceived {
             prompt_event_id,
             edited,
             snapshot_built_at,
+            from_thread,
         } => json!({
             "prompt_event_id": prompt_event_id,
             "edited": edited,
             "snapshot_built_at": snapshot_built_at,
+            "from_thread": from_thread,
         }),
 
         // A question is the agent's words and its answer a choice among them, so both are

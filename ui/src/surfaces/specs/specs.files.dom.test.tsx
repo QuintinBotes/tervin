@@ -26,7 +26,7 @@ import * as api from "../../lib/api";
 import { SpecsSurface, forgetPlanRevisions } from "./SpecsSurface";
 import { useWorkspace, type ThreadView } from "../../lib/store";
 
-/** What a disabled Glow `Button` says, which is an element on screen and not a tooltip. */
+/** What a disabled button says beside itself, which is an element on screen and not a tooltip. */
 function reasonFor(container: HTMLElement, control: HTMLButtonElement): string {
   const id = control.getAttribute("aria-describedby");
   expect(id, "a disabled control with no reason pointed at").not.toBeNull();

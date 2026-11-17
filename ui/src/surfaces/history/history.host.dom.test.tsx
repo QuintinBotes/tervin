@@ -135,14 +135,26 @@ async function mount() {
   return view;
 }
 
+/**
+ * Opens the host Select and picks an option.
+ *
+ * Base UI ignores a click on an option that lands in the same instant the list opened,
+ * which is how it tells a press-and-release from a click, so the list is opened and then
+ * moved with the keyboard, which is the other way a person reaches an option.
+ */
+function chooseHost(select: HTMLElement, name: string): void {
+  fireEvent.click(select);
+  fireEvent.keyDown(select, { key: "ArrowDown" });
+  fireEvent.click(screen.getByRole("option", { name }));
+}
+
 describe("the History host filter", () => {
   it("sends the chosen host to blocks_query", async () => {
     hosts = ["build-server-07", "local"];
     await mount();
 
     const select = await screen.findByLabelText("Host");
-    fireEvent.click(select);
-    fireEvent.click(screen.getByRole("option", { name: "build-server-07" }));
+    chooseHost(select, "build-server-07");
 
     await waitFor(() => expect(lastFilter()?.host).toBe("build-server-07"));
     // The rest of the filter is still built: a host is a narrowing, not a reset.
@@ -154,12 +166,10 @@ describe("the History host filter", () => {
     await mount();
 
     const select = await screen.findByLabelText("Host");
-    fireEvent.click(select);
-    fireEvent.click(screen.getByRole("option", { name: "build-server-07" }));
+    chooseHost(select, "build-server-07");
     await waitFor(() => expect(lastFilter()?.host).toBe("build-server-07"));
 
-    fireEvent.click(select);
-    fireEvent.click(screen.getByRole("option", { name: "All hosts" }));
+    chooseHost(select, "All hosts");
 
     // Null and not the empty string: `BlockFilter.host` is an `Option<String>` on the
     // Rust side, and `""` there would be a host nothing has ever been recorded on.
@@ -174,7 +184,7 @@ describe("the History host filter", () => {
 
     const select = await screen.findByLabelText("Host");
     fireEvent.click(select);
-    expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"))).toEqual([
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
       "All hosts",
       "staging-02",
       "build-server-07",
@@ -219,8 +229,9 @@ describe("the host column on a History row", () => {
     // that returns nothing.
     const select = await screen.findByLabelText("Host");
     fireEvent.click(select);
-    expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"))).toContain("beta");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toContain("beta");
 
+    fireEvent.keyDown(select, { key: "ArrowDown" });
     fireEvent.click(screen.getByRole("option", { name: "beta" }));
     await waitFor(() => expect(lastFilter()?.host).toBe("beta"));
   });
@@ -237,7 +248,7 @@ describe("the host column on a History row", () => {
 
     const select = await screen.findByLabelText("Host");
     fireEvent.click(select);
-    expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"))).toEqual(["All hosts", "beta", "local"]);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["All hosts", "beta", "local"]);
     expect(screen.getAllByRole("option").map((o) => o.textContent)).not.toContain("unknown");
 
     // The word is a label and the row says so rather than leaving a reader to decide

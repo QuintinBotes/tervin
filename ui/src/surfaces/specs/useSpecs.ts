@@ -297,6 +297,15 @@ export function useSpecs(): SpecsView {
       });
   }, [currentProject]);
 
+  // A Board card's Spec link. Selected once the list has answered, so a link to a Spec the
+  // list does not hold selects nothing rather than a document that is not there.
+  const wanted = useWorkspace((s) => s.wantedSpec);
+  useEffect(() => {
+    if (wanted === null || !loaded) return;
+    if (specs.some((row) => row.id === wanted)) select(wanted);
+    useWorkspace.getState().specShown();
+  }, [wanted, loaded, specs, select]);
+
   /**
    * Take an answer from the host, and land it only if it is still the answer wanted.
    *

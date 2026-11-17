@@ -36,10 +36,12 @@
  * than by driving a renderer.
  */
 
+import type { DirectoryAnswer } from "./api";
 import {
   buildSnapshot,
   parseSnapshot,
   planRestore,
+  SESSION_VERSION,
   type RestorePlan,
   type SavedPane,
   type SessionSnapshot,
@@ -77,6 +79,13 @@ export function newLayoutId(): string {
 export interface LaunchConfiguration extends SessionSnapshot {
   id: string;
   name: string;
+  /**
+   * The project root the window had when this was saved (spec 051, US7), or absent for a
+   * configuration saved before layouts had a project. A field of the JSON the `workspaces`
+   * table already stores, so it needs no column and does not move `SESSION_VERSION`, for
+   * the reason `name` and `backendId` did not.
+   */
+  projectRoot?: string;
 }
 
 /** Every stored configuration, and every row that could not be read as one. */
@@ -115,13 +124,26 @@ export interface LaunchPlan extends RestorePlan {
  */
 export function fromWorkspace(
   source: SnapshotSource,
-  meta: { id: string; name: string; savedAt: string; commands?: Record<string, string> },
+  meta: {
+    id: string;
+    name: string;
+    savedAt: string;
+    commands?: Record<string, string>;
+    /** The project it belongs to; listed first while the window is in that project. */
+    projectRoot?: string | null;
+    /** One tab rather than the whole workspace: "Save this tab as a layout". */
+    tabId?: string;
+  },
 ): LaunchConfiguration {
-  const snapshot = buildSnapshot(source, meta.savedAt);
+  const scoped = meta.tabId
+    ? { ...source, tabs: source.tabs.filter((t) => t.id === meta.tabId), activeTabId: meta.tabId }
+    : source;
+  const snapshot = buildSnapshot(scoped, meta.savedAt);
   return {
     ...snapshot,
     id: meta.id,
     name: meta.name,
+    ...(meta.projectRoot ? { projectRoot: meta.projectRoot } : {}),
     panes: snapshot.panes.map((pane) => {
       const command = meta.commands?.[pane.id]?.trim();
       return command ? { ...pane, command } : pane;
@@ -144,7 +166,45 @@ export function parseLayout(
 ): LaunchConfiguration | null {
   const snapshot = parseSnapshot(json);
   if (!snapshot) return null;
-  return { ...snapshot, id, name: name.trim() || id };
+  // `parseSnapshot` read the JSON and knows nothing of projects, so the one field it does
+  // not carry is read here, and only as a non-empty string.
+  const { projectRoot } = JSON.parse(json!) as { projectRoot?: unknown };
+  return {
+    ...snapshot,
+    id,
+    name: name.trim() || id,
+    ...(typeof projectRoot === "string" && projectRoot ? { projectRoot } : {}),
+  };
+}
+
+/**
+ * A directory saved under one project root, at the same place under another.
+ *
+ * What makes a layout saved in one clone open in a second clone's own directories. A path
+ * outside the old root is left as it was: it was never the project's (US7 AS3). Lexical
+ * only, so `/projector` is not inside `/proj`.
+ */
+function rebase(cwd: string, from: string | undefined, to: string | null | undefined): string {
+  if (!from || !to || from === to) return cwd;
+  if (cwd === from) return to;
+  return cwd.startsWith(`${from}/`) ? `${to}${cwd.slice(from.length)}` : cwd;
+}
+
+/**
+ * The configurations in the order they are offered: the current project's first, then
+ * every other, each keeping the order it had (US7 AS2).
+ */
+export function currentProjectFirst(
+  configs: LaunchConfiguration[],
+  projectRoot: string | null,
+): LaunchConfiguration[] {
+  const ours = (c: LaunchConfiguration) => Boolean(projectRoot) && c.projectRoot === projectRoot;
+  return [...configs.filter(ours), ...configs.filter((c) => !ours(c))];
+}
+
+/** A project's name as a row says it: the root's last segment, or nothing for none. */
+export function projectName(projectRoot: string | undefined): string | null {
+  return projectRoot ? (projectRoot.split("/").filter(Boolean).at(-1) ?? projectRoot) : null;
 }
 
 /**
@@ -199,9 +259,15 @@ export function toTabs(
   config: LaunchConfiguration,
   knownProfileIds: string[] | null,
   freshId: (saved: SavedPane) => string,
+  /** The window's project root now: a pane under the saved root opens under this one. */
+  projectRoot: string | null = null,
 ): LaunchPlan {
+  const panes = config.panes.map((pane) => ({
+    ...pane,
+    cwd: rebase(pane.cwd, config.projectRoot, projectRoot),
+  }));
   return {
-    ...planRestore(config, freshId),
+    ...planRestore({ ...config, panes }, freshId),
     missingProfiles: unavailableProfiles(config, knownProfileIds),
   };
 }
@@ -211,4 +277,488 @@ function listSentence(names: string[]): string {
   const quoted = names.map((name) => `“${name}”`);
   if (quoted.length <= 1) return quoted[0] ?? "";
   return `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
+}
+
+// ---------------------------------------------------------------- committed layouts (US10)
+
+/**
+ * A sentence the review of a committed layout draws (spec 051, T041).
+ *
+ * The window's own words are strings; every piece of text the file or the host supplied is an
+ * `{ untrusted }` part, never concatenated into those words, so the review can draw each part
+ * through {@link visibleRuns} in an isolate of its own (review round 3, (b)7). `ltr` marks a
+ * directory, the root or a host's sentence, which are drawn in a left-to-right isolate; a label
+ * (a title, a name, an id) is drawn in one whose direction is its own.
+ */
+export type ReviewText = (string | { untrusted: string; ltr?: true })[];
+
+/** One pane of a committed layout as the review draws it. */
+export interface CommittedPaneReview {
+  id: string;
+  title: string;
+  name?: string;
+  /** The directory as the file wrote it, empty for none. */
+  cwd: string;
+  /** Where its shell starts, or null while the host has not answered for its directory. */
+  opensAt: string | null;
+  /** Why that is not where the file said, or null when it is. */
+  fallback: ReviewText | null;
+  /** The command as the file wrote it, shown whether or not it will be typed. */
+  command: string | null;
+  /** Why it will not be typed, or null when it will. */
+  commandRefused: ReviewText | null;
+  /** Why the pane opens named Shell rather than as the file named it, or null. */
+  renamed: ReviewText | null;
+  /** Every forbidden field the raw pane carried, whatever its value. */
+  dropped: string[];
+}
+
+/** What {@link fromCommitted} answers: the review, and the snapshot Open would open. */
+export interface CommittedReview {
+  /** Reasons the file opens nothing at all; empty when it can. */
+  refused: ReviewText[];
+  /** Sentences about its structure: a pane two tabs named, a share that was not a fraction. */
+  notes: ReviewText[];
+  /** Relative directories of the panes that open that the host has not answered for yet. */
+  unresolved: string[];
+  /** The panes that open, in the order they open. */
+  panes: CommittedPaneReview[];
+  /**
+   * Null while the file is refused whole or a relative directory is unanswered. A refused
+   * command or a directory fallback leaves it set: each opens as the review says. It carries
+   * no `projectRoot` and only absolute directories, so `toTabs` moves none of them to whatever
+   * project the window is in when it opens (review round 3, (b)8).
+   */
+  config: LaunchConfiguration | null;
+}
+
+/**
+ * How a committed pane's every field is read, typed over `SavedPane`'s keys so a field added
+ * there does not compile until it is classified here (review round 1, finding 10).
+ *
+ * `kept` is copied; `directory` is decided by {@link fromCommitted} and the host; `dropped`
+ * names what would choose what runs or what it runs with, which a file arriving with
+ * `git clone` may not (constitution principle III), and is named on the review whatever its
+ * value.
+ */
+export const COMMITTED_PANE_FIELDS = {
+  id: "kept",
+  title: "kept",
+  name: "kept",
+  command: "kept",
+  cwd: "directory",
+  program: "dropped",
+  args: "dropped",
+  env: "dropped",
+  profileId: "dropped",
+  remote: "dropped",
+  backendId: "dropped",
+} as const satisfies Record<keyof SavedPane, "kept" | "dropped" | "directory">;
+
+const DROPPED_FIELDS = Object.keys(COMMITTED_PANE_FIELDS).filter(
+  (field) => COMMITTED_PANE_FIELDS[field as keyof SavedPane] === "dropped",
+);
+
+/**
+ * At most this many pane definitions: the review lists every pane's directory and command,
+ * and consent to a list nobody reads is not consent (`MAX_FILE_TRIGGERS`' argument).
+ */
+const MAX_COMMITTED_PANES = 32;
+/**
+ * At most this many tree nodes across the file. A normalised tree of 32 panes has 31 splits;
+ * the rest is room for the single-child and same-direction splits a hand-edited file carries
+ * and `normalise` removes.
+ */
+const MAX_COMMITTED_NODES = 128;
+/**
+ * At most this deep, a root at 0. At even shares each level halves one axis, so 16 levels is
+ * 1/256 of the tab each way, about 15 pixels of a 3840-pixel display: no terminal. An
+ * illustration of scale, not a proof (review round 2). Checked before anything recurses,
+ * which is what stops a file nesting 3,000 levels from overflowing `fromShape`.
+ */
+const MAX_COMMITTED_DEPTH = 16;
+
+/**
+ * The code points the review draws as a visible `U+XXXX` rather than as themselves: controls,
+ * format characters, separators, every space but U+0020, surrogates, unassigned and
+ * default-ignorable code points (review round 3), and two that draw blank in the fonts this
+ * window uses, U+2800 and U+FFFC (rounds 4 and 5). Over the engine's own Unicode data, so it
+ * is one expression and not a list somebody keeps.
+ */
+const ESCAPED =
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Cn}\p{Default_Ignorable_Code_Point}\u2800\uFFFC]|[^\P{Zs}\x20]/u;
+
+/**
+ * What refuses a committed command, each class with the reason the review gives. Refused at
+ * the review only: the first is also refused at delivery by `writeToPane` (#190); the other
+ * three are not terminal controls, and change what is drawn or what is typed.
+ */
+const COMMITTED_REFUSED: [RegExp, string][] = [
+  [/\p{Cc}/u, "a control character, which a line editor reads as a key"],
+  [
+    /\p{Bidi_Control}/u,
+    "a bidirectional formatting character, which changes the order the command is drawn in",
+  ],
+  [/[\u2028\u2029]/u, "a line or paragraph separator, which a view can draw as a line end"],
+  [/\p{Cs}/u, "a lone surrogate, half of a character, which would be typed as U+FFFD"],
+];
+
+/** `U+XXXX`, at least four hex digits. */
+function hex(codePoint: number): string {
+  return `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
+/** One stretch of drawn text: as itself, or one code point drawn as its `U+XXXX` escape. */
+export type Run = string | { escape: string };
+
+/**
+ * Text from a committed layout or the host as the review draws it: the stretches drawn as
+ * themselves, and one escape per code point of {@link ESCAPED}. Nothing is removed or
+ * replaced, so what is typed is what the file wrote.
+ */
+export function visibleRuns(text: string): Run[] {
+  const runs: Run[] = [];
+  let plain = "";
+  for (const ch of text) {
+    if (!ESCAPED.test(ch)) {
+      plain += ch;
+      continue;
+    }
+    if (plain) runs.push(plain);
+    plain = "";
+    runs.push({ escape: hex(ch.codePointAt(0)!) });
+  }
+  if (plain) runs.push(plain);
+  return runs;
+}
+
+/**
+ * A command's or a directory's code points in the order they are typed or used, or null when
+ * it is printable ASCII only. The logical view of text whose drawn order can differ from its
+ * typed one, and the name of every character no font is trusted to draw (review rounds 3, 5).
+ * One entry per code point: an astral character is one, not two halves.
+ */
+export function codePoints(text: string): string[] | null {
+  return /^[\x20-\x7e]*$/.test(text) ? null : [...text].map((ch) => hex(ch.codePointAt(0)!));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Whether `..` takes a relative directory above where it starts, read lexically. */
+function climbsOut(dir: string): boolean {
+  let depth = 0;
+  for (const segment of dir.split("/")) {
+    if (segment === "..") depth -= 1;
+    else if (segment && segment !== ".") depth += 1;
+    if (depth < 0) return true;
+  }
+  return false;
+}
+
+/** Why a committed command will not be typed, naming every refused code point, or null. */
+function commandRefusal(command: string): ReviewText | null {
+  const named = new Map<string, string>();
+  for (const ch of command) {
+    const refused = COMMITTED_REFUSED.find(([class_]) => class_.test(ch));
+    const code = hex(ch.codePointAt(0)!);
+    if (refused && !named.has(code)) named.set(code, `${code}, ${refused[1]}`);
+  }
+  if (named.size === 0) return null;
+  return [`Not typed: it holds ${[...named.values()].join("; and ")}. The pane opens with nothing typed.`];
+}
+
+/** A label the file wrote, quoted in a sentence. */
+function label(text: string): ReviewText {
+  return ["“", { untrusted: text }, "”"];
+}
+
+/** "Tab 2, “two”," as a sentence starts one. */
+function tabAt(index: number, title: string): ReviewText {
+  return [`Tab ${index + 1}, `, ...label(title), ","];
+}
+
+/**
+ * Read a committed `.tervin/layouts/*.json` (spec 051, US10): the review it is shown as, and the
+ * configuration Open would open. Pure, and the only reader of a committed layout's panes.
+ *
+ * `root` is the canonical repository root the read route answered with, and `answers` the
+ * directory route's answers for the relative directories this asked about (`unresolved`).
+ *
+ * In order: the file's shape and its bounds, before anything recurses (review-gate.md (b)4),
+ * the first failure refusing it whole; then each pane from its raw object by
+ * {@link COMMITTED_PANE_FIELDS}; its command against {@link COMMITTED_REFUSED}; its directory,
+ * at the root unless the host resolved it; and the notes, about the structure `planRestore`
+ * will collapse. A label holding a code point of the escape set opens as Shell (round 4).
+ */
+export function fromCommitted(
+  text: string,
+  root: string,
+  answers: DirectoryAnswer[] = [],
+): CommittedReview {
+  const whole = (why: ReviewText): CommittedReview => ({
+    refused: [why],
+    notes: [],
+    unresolved: [],
+    panes: [],
+    config: null,
+  });
+
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return whole(["This layout is not valid JSON, so nothing in it opens."]);
+  }
+  if (!isRecord(raw) || typeof raw.version !== "number" || raw.version > SESSION_VERSION) {
+    return whole(["This layout does not name a layout version this build reads, so nothing in it opens."]);
+  }
+  if (!Array.isArray(raw.panes)) return whole(["This layout has no list of panes, so nothing in it opens."]);
+  if (raw.panes.length > MAX_COMMITTED_PANES) {
+    return whole([
+      `This layout defines more than ${MAX_COMMITTED_PANES} panes (${raw.panes.length}), so nothing in it ` +
+        `opens: the review lists every pane, and a list that long is not one anybody reads.`,
+    ]);
+  }
+  const defined = new Map<string, Record<string, unknown>>();
+  for (const [index, entry] of raw.panes.entries()) {
+    if (!isRecord(entry) || typeof entry.id !== "string" || !entry.id) {
+      return whole([`Pane ${index + 1} of this layout has no id, so nothing in it opens.`]);
+    }
+    // `planRestore` keys panes by id and the last definition wins, so a review drawn from the
+    // list would show a command that is not the one typed (review round 3, (e)).
+    if (defined.has(entry.id)) {
+      return whole([
+        "This layout defines the pane ",
+        ...label(entry.id),
+        " more than once, so nothing in it opens: the review could not say which definition would.",
+      ]);
+    }
+    defined.set(entry.id, entry);
+  }
+  if (!Array.isArray(raw.tabs)) return whole(["This layout has no list of tabs, so nothing in it opens."]);
+  const tabs: { raw: Record<string, unknown>; tree: string; shape: unknown }[] = [];
+  for (const [index, entry] of raw.tabs.entries()) {
+    let shape: unknown;
+    try {
+      if (!isRecord(entry) || typeof entry.tree !== "string") throw new Error("no tree");
+      shape = JSON.parse(entry.tree);
+    } catch {
+      return whole([`Tab ${index + 1} of this layout has no tree that parses, so nothing in it opens.`]);
+    }
+    tabs.push({ raw: entry as Record<string, unknown>, tree: entry.tree as string, shape });
+  }
+
+  // Every value `fromShape`'s `rebuild` would be called on, walked with a stack in file order
+  // and counted before anything is pruned, across every tab. Nodes are checked before depth,
+  // so a node past both is refused for the count (review round 4, E).
+  const leaves: string[][] = tabs.map(() => []);
+  let nodes = 0;
+  for (const [index, tab] of tabs.entries()) {
+    const stack: [unknown, number][] = [[tab.shape, 0]];
+    while (stack.length > 0) {
+      const [node, depth] = stack.pop()!;
+      if (++nodes > MAX_COMMITTED_NODES) {
+        return whole([`This layout's trees hold more than ${MAX_COMMITTED_NODES} nodes, so nothing in it opens.`]);
+      }
+      if (depth > MAX_COMMITTED_DEPTH) {
+        return whole([
+          `Tab ${index + 1}'s tree is nested more than ${MAX_COMMITTED_DEPTH} levels deep, so nothing in this layout opens.`,
+        ]);
+      }
+      if (!isRecord(node)) continue;
+      if (node.type === "leaf" && typeof node.paneId === "string") leaves[index]!.push(node.paneId);
+      else if (node.type === "split" && Array.isArray(node.children)) {
+        for (let child = node.children.length - 1; child >= 0; child--) {
+          stack.push([node.children[child], depth + 1]);
+        }
+      }
+    }
+  }
+
+  // Bounded now, so the trees can be read as `planRestore` will: a pane belongs to the first
+  // tab whose tree names it.
+  const titleOf = (tab: Record<string, unknown>) =>
+    typeof tab.title === "string" && tab.title ? tab.title : "Shell";
+  const owner = new Map<string, number>();
+  const opening: string[] = [];
+  for (const [index, ids] of leaves.entries()) {
+    for (const id of ids) {
+      if (defined.has(id) && !owner.has(id)) {
+        owner.set(id, index);
+        opening.push(id);
+      }
+    }
+  }
+
+  const notes: ReviewText[] = [];
+  for (const [index, tab] of tabs.entries()) {
+    const title = titleOf(tab.raw);
+    const ids = leaves[index]!;
+    const holds = ids.some((id) => owner.get(id) === index);
+    let empty = !holds;
+    const notOpened = () => {
+      const said = empty ? " This tab holds no other pane, so it is not opened." : "";
+      empty = false;
+      return said;
+    };
+    const lost = [...new Set(ids.filter((id) => defined.has(id) && owner.get(id)! < index))];
+    if (lost.length > 0) {
+      notes.push([
+        ...tabAt(index, title),
+        " names ",
+        ...lost.flatMap((id, i) => [
+          ...(i > 0 ? ["; and "] : []),
+          ...label(id),
+          ", which ",
+          ...tabAt(owner.get(id)!, titleOf(tabs[owner.get(id)!]!.raw)).slice(0, -1),
+          " holds",
+        ]),
+        `. A pane opens in one tab only, so it opens there.${notOpened()}`,
+      ]);
+    }
+    const missing = [...new Set(ids.filter((id) => !defined.has(id)))];
+    if (missing.length > 0) {
+      notes.push([
+        ...tabAt(index, title),
+        " names ",
+        ...missing.flatMap((id, i) => [...(i > 0 ? [", "] : []), ...label(id)]),
+        `, which this layout does not define, so that part of its tree is left out.${notOpened()}`,
+      ]);
+    }
+    if (ids.length === 0) notes.push([...tabAt(index, title), " holds no pane, so it is not opened."]);
+    if (holds) {
+      for (let i = 0; i < unevenSplits(tab.shape, index, owner); i++) {
+        notes.push([
+          ...tabAt(index, title),
+          " has a split whose written shares are not one positive number for each part it holds, so that split is laid out in equal shares.",
+        ]);
+      }
+      if (visibleRuns(title).some((run) => typeof run !== "string")) {
+        notes.push([...tabAt(index, title), " has a title holding a code point drawn as an escape here, so it opens titled Shell."]);
+      }
+    }
+  }
+  for (const id of defined.keys()) {
+    if (!leaves.some((ids) => ids.includes(id))) {
+      notes.push(["The pane ", ...label(id), " is defined and no tab names it, so it does not open."]);
+    }
+  }
+
+  const unresolved: string[] = [];
+  const panes = opening.map((id): CommittedPaneReview => {
+    const pane = defined.get(id)!;
+    const title = typeof pane.title === "string" && pane.title ? pane.title : "Shell";
+    const name = typeof pane.name === "string" && pane.name.trim() ? pane.name : undefined;
+    const command = typeof pane.command === "string" && pane.command ? pane.command : null;
+    const commandRefused = command === null ? null : commandRefusal(command);
+    const typedThere = command !== null && commandRefused === null;
+    const tail = typedThere ? ", and its command is typed there." : ".";
+    const cwd = typeof pane.cwd === "string" ? pane.cwd : "";
+    const atRoot = (why: ReviewText): ReviewText => [...why, { untrusted: root, ltr: true }, tail];
+
+    let opensAt: string | null = root;
+    let fallback: ReviewText | null = null;
+    if (cwd.startsWith("/")) {
+      fallback = atRoot([{ untrusted: cwd, ltr: true }, " is absolute, so this pane opens at the repository root, "]);
+    } else if (climbsOut(cwd)) {
+      fallback = atRoot([
+        { untrusted: cwd, ltr: true },
+        " climbs out of the repository, so this pane opens at the repository root, ",
+      ]);
+    } else if (cwd) {
+      const answer = answers.find((a) => a.written === cwd);
+      if (!answer) {
+        opensAt = null;
+        if (!unresolved.includes(cwd)) unresolved.push(cwd);
+      } else if ("resolved" in answer) {
+        opensAt = answer.resolved;
+      } else {
+        fallback = atRoot([{ untrusted: answer.sentence, ltr: true }, " This pane opens at the repository root, "]);
+      }
+    }
+
+    const escaped = (text: string | undefined) =>
+      text !== undefined && visibleRuns(text).some((run) => typeof run !== "string");
+    const renamed: ReviewText | null =
+      escaped(title) || escaped(name)
+        ? [
+            "Its name or title holds a code point drawn as an escape here, so it opens named Shell, " +
+              "rather than carry that into its header and the tab strip.",
+          ]
+        : null;
+
+    return {
+      id,
+      title,
+      ...(name !== undefined ? { name } : {}),
+      cwd,
+      opensAt,
+      fallback,
+      command,
+      commandRefused,
+      renamed,
+      dropped: DROPPED_FIELDS.filter((field) => field in pane),
+    };
+  });
+
+  const refused: ReviewText[] =
+    panes.length === 0 ? [["No tab in this layout holds a pane that can open, so nothing opens."]] : [];
+  const config: LaunchConfiguration | null =
+    refused.length > 0 || unresolved.length > 0
+      ? null
+      : {
+          version: SESSION_VERSION,
+          savedAt: typeof raw.savedAt === "string" ? raw.savedAt : "",
+          id: typeof raw.id === "string" && raw.id ? raw.id : "layout:committed",
+          name: typeof raw.name === "string" && raw.name ? raw.name : "Committed layout",
+          activeTabIndex:
+            typeof raw.activeTabIndex === "number" && raw.activeTabIndex >= 0 ? raw.activeTabIndex : 0,
+          tabs: tabs.map(({ raw: tab, tree }) => {
+            const title = titleOf(tab);
+            return {
+              title: visibleRuns(title).some((run) => typeof run !== "string") ? "Shell" : title,
+              tree,
+              activePaneId: typeof tab.activePaneId === "string" ? tab.activePaneId : null,
+            };
+          }),
+          panes: panes.map((pane) => ({
+            id: pane.id,
+            title: pane.renamed ? "Shell" : pane.title,
+            ...(pane.name !== undefined && !pane.renamed ? { name: pane.name } : {}),
+            cwd: pane.opensAt!,
+            ...(pane.command !== null && pane.commandRefused === null ? { command: pane.command } : {}),
+          })),
+        };
+
+  return { refused, notes, unresolved, panes, config };
+}
+
+/**
+ * How many splits of a tree that opens are laid out equally because a share written for a
+ * part that survives is not one finite positive number. Computed on the surviving split, as
+ * `fromShape` builds it, so a bad share belonging to a part that is left out is not said to
+ * have changed anything (review round 4, D). Recursive, and called only on a tree the bounds
+ * above have already held to 16 levels.
+ */
+function unevenSplits(shape: unknown, tab: number, owner: Map<string, number>): number {
+  const seen = new Set<string>();
+  let uneven = 0;
+  const survives = (node: unknown): boolean => {
+    if (!isRecord(node)) return false;
+    if (node.type === "leaf" && typeof node.paneId === "string") {
+      if (owner.get(node.paneId) !== tab || seen.has(node.paneId)) return false;
+      seen.add(node.paneId);
+      return true;
+    }
+    if (node.type !== "split" || !Array.isArray(node.children)) return false;
+    const sizes: unknown[] = Array.isArray(node.sizes) ? node.sizes : [];
+    const kept = node.children.map(survives).flatMap((ok, i) => (ok ? [sizes[i]] : []));
+    const fine = (s: unknown) => typeof s === "number" && Number.isFinite(s) && s > 0;
+    if (kept.length > 1 && !kept.every(fine)) uneven += 1;
+    return kept.length > 0;
+  };
+  survives(shape);
+  return uneven;
 }

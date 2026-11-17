@@ -9,8 +9,8 @@ the clauses below that can be asserted.
 
 **Where the box is moved in phase 2c, and one clause moved with it.** The composer was
 `ThreadPanel.tsx`'s and stood at the foot of the Agents surface; it is now under the
-terminal well, between the panes and the status bar, which is the v3 design's Terminal
-surface. Every clause below is the one it was except the last sentence of the Terminal
+terminal, under the panes, which is the v3 design's Terminal surface (the status bar that
+stood under it went in spec 048 phase 3). Every clause below is the one it was except the last sentence of the Terminal
 route: there is no surface to switch to any more, because the pane a fill lands in is
 directly above the box it was typed in. `ThreadPanel.tsx` keeps its own copy of the
 composer until phase 2c retires it, so both are drawn until the Agents surface is
@@ -49,12 +49,13 @@ rate, so the accuracy argument never gets started.
 
 One composer, two routes, and the user holds the switch.
 
-- **The route is a visible control on the composer**: Agent | Terminal, drawn as a Glow
-  `Segmented` beside the other composer controls, and the placeholder, the send button's
-  own label and the line beside it all restate the route in force. No send happens whose
-  destination was not on screen. It was a pressed pair of buttons, so the state a screen
-  reader hears is `aria-selected` on a tab rather than `aria-pressed`; the control is one
-  choice with two options either way.
+- **The route is a visible control on the composer**: Agent | Terminal, drawn as the
+  vendored `ToggleGroup` inside a group named for the route, beside the other composer
+  controls, and the placeholder, the send button's own label and the line beside it all
+  restate the route in force. No send happens whose destination was not on screen. The
+  state a screen reader hears is `aria-pressed` on the chosen button, which is Base UI's
+  toggle; it was `aria-selected` on a tab while the control was the old system's segmented
+  control, and the control is one choice with two options either way.
 - **⌘I flips the route, read by the composer itself** the way ⌘⏎ already is, so the
   keystroke works exactly where the control is visible and nowhere else. The binding is
   keymap data (`composer.route`, scoped `composer`) and `ACTION_STATUS` says
@@ -84,9 +85,8 @@ One composer, two routes, and the user holds the switch.
   the Agents surface until the retirement task, still switches to Terminal, because from
   there the pane is on another surface and the reason for the switch still holds. Nothing
   goes to any agent; staged attachments stay staged.
-- **Several lines are refused whole, never trimmed to fit.** A newline written to a
-  pane runs the line before it, so a multi-line fill would be a run, which is the exact
-  thing this route promises not to do. The refusal says so; `tervin ctl send-text` refuses
+- **Several lines are refused whole, never trimmed to fit.** A newline is a
+  Return, and this route sends none, so a multi-line fill would send one. The refusal says so; `tervin ctl send-text` refuses
   the same bytes for the same reason.
 - **A pane the window cannot reach is a stated refusal**, not a fill that silently went
   nowhere.

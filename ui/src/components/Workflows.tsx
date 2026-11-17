@@ -31,7 +31,7 @@
  * Warp's format gives an argument a name, a description and a default and says nothing
  * about what it is. Tervin does not invent one: a value is substituted as written and
  * never shell-quoted, which is why the line is read before it runs. A hole left empty
- * stays visible in the command — `rm -rf {{path}}` must not become `rm -rf` — and the
+ * stays shown in the command — `rm -rf {{path}}` must not become `rm -rf` — and the
  * review screen names the ones still standing.
  *
  * ## Export is a file, and the copy says so
@@ -46,6 +46,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { save as chooseDestination } from "@tauri-apps/plugin-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { CommandDialog } from "@/components/ui/command";
 import * as api from "../lib/api";
 import { describeError, errorCode, useWorkspace } from "../lib/store";
 import {
@@ -244,14 +248,14 @@ export function Workflows() {
 
   return (
     <Overlay onClose={close} label="Workflows">
-      <div className="panel-header">
-        <span className="label">Workflows</span>
-        <span className="meta truncate grow" title={list?.project_root}>
+      <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
+        <span className="text-xs font-medium text-muted-foreground">Workflows</span>
+        <span className="text-xs text-muted-foreground min-w-0 overflow-hidden text-ellipsis whitespace-nowrap min-h-0 flex-1" title={list?.project_root}>
           {list ? `.tervin/workflows/ in ${list.project_root}` : "Reading .tervin/…"}
         </span>
-        <button className="btn btn-xs btn-ghost" data-testid="workflows-close" onClick={close}>
+        <Button variant="ghost" size="sm" data-testid="workflows-close" onClick={close}>
           Close
-        </button>
+        </Button>
       </div>
 
       {run ? (
@@ -326,7 +330,7 @@ function ListView({
   onExport: (workflow: api.WorkflowView) => void;
   onOpenDirectory: () => void;
 }) {
-  if (!list) return <div className="empty">Reading this project's workflows…</div>;
+  if (!list) return <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]">Reading this project's workflows…</div>;
 
   // Written once and drawn on both paths below. The empty state is exactly where one of
   // these sentences belongs — a workflow the palette offered and this listing no longer
@@ -334,9 +338,8 @@ function ListView({
   // screen except that one would leave the panel looking like the row did nothing.
   const said = refusal && (
     <div
-      className="meta tone-amber"
+      className="text-xs text-foreground py-1.5 px-2.5"
       data-testid="workflows-refusal"
-      style={{ padding: "var(--sp-2) var(--sp-4)" }}
     >
       {refusal}
     </div>
@@ -350,7 +353,7 @@ function ListView({
             one: Tervin reads `.tervin/` and never writes it, so there is no button here
             that would create a workflow. What a reader can act on is the path, which is
             what the sentence names. */}
-        <div className="empty" data-testid="workflows-empty">
+        <div data-slot="empty" className="p-6 text-sm text-muted-foreground max-w-[62ch]" data-testid="workflows-empty">
           This project has no workflows. One is a YAML file you commit to{" "}
           <code>.tervin/workflows/</code>. Tervin reads that directory and never writes
           it.
@@ -361,30 +364,25 @@ function ListView({
 
   return (
     <>
-      <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         {!enabled && (
           <div
-            className="col"
+            className="flex min-w-0 flex-col gap-1.5 py-2 px-2.5 border-b"
             data-testid="workflows-not-enabled"
-            style={{
-              gap: "var(--sp-2)",
-              padding: "var(--sp-3) var(--sp-4)",
-              borderBottom: "1px solid var(--tervin-line)",
-            }}
           >
-            <span className="meta">
+            <span className="text-xs text-muted-foreground">
               {list.consent.state === "stale"
                 ? "This project's .tervin/ has changed since it was enabled, so nothing in it can be started until it has been read again."
                 : "This project's .tervin/ is not enabled, so nothing in it can be started until the command lines have been read."}
             </span>
-            <div className="row" style={{ gap: "var(--sp-2)" }}>
-              <button
-                className="btn btn-xs"
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Button
+                variant="outline" size="sm"
                 data-testid="workflows-open-directory"
                 onClick={onOpenDirectory}
               >
                 Open Project directory
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -393,9 +391,8 @@ function ListView({
           // The path, in full and selectable: it is the whole answer to "where did it
           // go", and there is no second place to look it up.
           <div
-            className="meta selectable"
+            className="text-xs text-muted-foreground select-text py-1.5 px-2.5 text-pretty"
             data-testid="workflows-export-result"
-            style={{ padding: "var(--sp-2) var(--sp-4)", textWrap: "pretty" }}
           >
             {exported}
           </div>
@@ -405,9 +402,8 @@ function ListView({
           // told no. The sentence is `describeStepRun`'s, so it is the same one the rail
           // is carrying about that sequence.
           <div
-            className="meta"
+            className="text-xs text-muted-foreground py-1.5 px-2.5"
             data-testid="workflows-in-flight"
-            style={{ padding: "var(--sp-2) var(--sp-4)" }}
           >
             {describeStepRun(inFlight)}
           </div>
@@ -427,20 +423,19 @@ function ListView({
           <div
             key={problem.path}
             data-testid="workflows-problem"
-            className="col"
-            style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-4)" }}
+            className="flex min-w-0 flex-col gap-0.5 py-1.5 px-2.5"
           >
-            <span className="truncate">{problem.path}</span>
+            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{problem.path}</span>
             {/* The parser's own message, line and column included. Whoever committed the
                 file is the reader of this, and "invalid workflow" tells them nothing. */}
-            <span className="meta selectable" style={{ textWrap: "pretty" }}>
+            <span className="text-xs text-muted-foreground select-text text-pretty">
               {problem.sentence}
             </span>
           </div>
         ))}
 
         {list.truncated && (
-          <div className="meta" style={{ padding: "var(--sp-2) var(--sp-4)" }}>
+          <div className="text-xs text-muted-foreground py-1.5 px-2.5">
             Discovery stopped at its cap, so this is part of what is in there rather than
             all of it.
           </div>
@@ -448,7 +443,7 @@ function ListView({
       </div>
 
       <Footer>
-        <span className="meta grow" style={{ textWrap: "pretty" }}>
+        <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1 text-pretty">
           A workflow runs in the focused pane, one step at a time. Each step goes through
           Tervin Rules first, and the run stops at the first one that does not succeed.
           Export writes the file where you point it on this machine.
@@ -474,7 +469,7 @@ function Row({
   return (
     <div
       data-testid="workflow-row"
-      className="block-row col"
+      className={`flex min-w-0 flex-col gap-0.5 px-2.5 py-1.5 outline-none ${enabled ? "cursor-pointer hover:bg-accent focus-visible:bg-accent" : ""}`}
       role={enabled ? "button" : undefined}
       tabIndex={enabled ? 0 : undefined}
       onClick={enabled ? () => onChoose(workflow) : undefined}
@@ -488,38 +483,33 @@ function Row({
             }
           : undefined
       }
-      style={{
-        gap: "var(--sp-0)",
-        padding: "var(--sp-2) var(--sp-4)",
-        cursor: enabled ? "pointer" : "default",
-      }}
     >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span className="truncate" style={{ minWidth: "12rem" }} title={workflow.name}>
+      <div className="flex min-w-0 gap-1.5 items-baseline">
+        <span className="overflow-hidden text-ellipsis whitespace-nowrap min-w-[12rem]"  title={workflow.name}>
           {workflow.name}
         </span>
-        <span className="meta truncate grow" style={{ minWidth: 0 }}>
+        <span className="text-xs text-muted-foreground min-w-0 overflow-hidden text-ellipsis whitespace-nowrap min-h-0 flex-1">
           {workflow.path}
           {workflow.tags.length > 0 && ` · ${workflow.tags.join(", ")}`}
         </span>
         {/* What the file actually is. A Warp file is one command however many lines it
             spans; only a `steps:` file has a step that a later one waits on. */}
-        <span className="chip">
+        <Badge variant="outline">
           {workflow.format === "warp"
             ? "Warp format · one command"
             : `${steps} step${steps === 1 ? "" : "s"}`}
-        </span>
+        </Badge>
         {workflow.parameters.length > 0 && (
-          <span className="chip" title={workflow.parameters.map((p) => p.name).join(", ")}>
+          <Badge variant="outline" title={workflow.parameters.map((p) => p.name).join(", ")}>
             {workflow.parameters.length} to fill
-          </span>
+          </Badge>
         )}
         {/* Stops on both click and keydown, for `FileExplorer`'s reason: Return on this
             button would otherwise export the file *and* open the fill screen behind it.
             Offered whether or not `.tervin/` is enabled — writing a copy of a file the
             user can already read is not the thing consent is about. */}
-        <button
-          className="btn btn-xs btn-ghost"
+        <Button
+          variant="ghost" size="sm"
           data-testid="workflow-export"
           onClick={(e) => {
             e.stopPropagation();
@@ -528,11 +518,11 @@ function Row({
           onKeyDown={(e) => e.stopPropagation()}
         >
           Export to a file
-        </button>
+        </Button>
       </div>
-      {workflow.description && <div className="meta">{workflow.description}</div>}
+      {workflow.description && <div className="text-xs text-muted-foreground">{workflow.description}</div>}
       {!enabled && (
-        <div className="meta">
+        <div className="text-xs text-muted-foreground">
           Found · not enabled. Its command lines cannot be prepared until this project's
           .tervin/ is enabled.
         </div>
@@ -540,13 +530,13 @@ function Row({
       {workflow.unused_arguments.length > 0 && (
         // The author's typo, and nothing else in the product would ever tell them: an
         // argument with a carefully written default that no command interpolates.
-        <div className="meta tone-amber">
+        <div className="text-xs text-foreground">
           {workflow.unused_arguments.join(", ")} declared under arguments: and used by no
           command.
         </div>
       )}
       {workflow.unrecognised.length > 0 && (
-        <div className="meta">
+        <div className="text-xs text-muted-foreground">
           Keys this build does not act on: {workflow.unrecognised.join(", ")}
         </div>
       )}
@@ -578,17 +568,17 @@ function FillForm({
 
   return (
     <>
-      <div className="col grow" style={{ padding: "var(--sp-3)", gap: "var(--sp-3)", overflow: "auto" }}>
-        <div className="col" style={{ gap: "var(--sp-0)" }}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col p-2 gap-2 overflow-auto">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <span>{workflow.name}</span>
-          {workflow.description && <span className="meta">{workflow.description}</span>}
+          {workflow.description && <span className="text-xs text-muted-foreground">{workflow.description}</span>}
         </div>
 
         {workflow.parameters.map((p, i) => (
-          <label key={p.name} className="col" style={{ gap: 4 }}>
-            <span className="meta">{p.name}</span>
-            {p.description && <span className="meta">{p.description}</span>}
-            <input
+          <label key={p.name} className="flex min-w-0 flex-col gap-1">
+            <span className="text-xs text-muted-foreground">{p.name}</span>
+            {p.description && <span className="text-xs text-muted-foreground">{p.description}</span>}
+            <Input
               ref={i === 0 ? firstRef : undefined}
               data-testid={`workflow-value-${p.name}`}
               value={values[p.name] ?? ""}
@@ -610,29 +600,29 @@ function FillForm({
 
         {/* Said rather than implied. Warp's format has no types, and a value that looks
             like a number is a string on a command line either way. */}
-        <span className="meta">
+        <span className="text-xs text-muted-foreground">
           Values are substituted as written and are not quoted for the shell. The next
           screen is the commands themselves, before any of them is submitted.
         </span>
         {refusal && (
-          <span className="meta tone-amber" data-testid="workflow-fill-refusal">
+          <span className="text-xs text-foreground" data-testid="workflow-fill-refusal">
             {refusal}
           </span>
         )}
       </div>
 
       <Footer>
-        <div className="grow" />
-        <button className="btn btn-xs" data-testid="workflow-back" onClick={onBack}>
+        <div className="min-h-0 min-w-0 flex-1" />
+        <Button variant="outline" size="sm" data-testid="workflow-back" onClick={onBack}>
           Back
-        </button>
-        <button
-          className="btn btn-xs"
+        </Button>
+        <Button
+          variant="outline" size="sm"
           data-testid="workflow-review"
           onClick={() => onReview(entries)}
         >
           Show the commands
-        </button>
+        </Button>
       </Footer>
     </>
   );
@@ -661,42 +651,31 @@ function PlanView({
 
   return (
     <>
-      <div className="col grow" style={{ padding: "var(--sp-3)", gap: "var(--sp-3)", overflow: "auto" }}>
-        <div className="col" style={{ gap: "var(--sp-0)" }}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col p-2 gap-2 overflow-auto">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <span>{plan.name}</span>
-          <span className="meta">
+          <span className="text-xs text-muted-foreground">
             {plan.format === "warp"
               ? "Warp format: one command, which either succeeds or does not."
               : `${plan.steps.length} steps, in this order. The run stops at the first one that does not succeed.`}
           </span>
         </div>
 
-        <div className="col" style={{ gap: "var(--sp-2)" }}>
+        <div className="flex min-w-0 flex-col gap-1.5">
           {plan.steps.map((step, i) => (
             <div
               key={`${i}-${step.command}`}
               data-testid="workflow-plan-step"
-              className="col"
-              style={{ gap: "var(--sp-0)" }}
+              className="flex min-w-0 flex-col gap-0.5"
             >
-              <span className="meta">
+              <span className="text-xs text-muted-foreground">
                 {i + 1}
                 {step.name ? ` · ${step.name}` : ""}
               </span>
               {/* Its own element, never assembled from parts: this is the string that
                   goes to the prompt, and it is what a reader will select and copy. */}
               <pre
-                className="mono selectable"
-                style={{
-                  margin: 0,
-                  padding: "var(--sp-2)",
-                  background: "var(--tervin-bg)",
-                  border: "1px solid var(--tervin-line)",
-                  borderRadius: "var(--radius-chip)",
-                  whiteSpace: "pre-wrap",
-                  wordBreak: "break-all",
-                  fontSize: "var(--text-meta)",
-                }}
+                className="font-mono select-text m-0 p-1.5 whitespace-pre-wrap break-all rounded-md border bg-muted text-xs"
               >
                 {step.command}
               </pre>
@@ -705,20 +684,20 @@ function PlanView({
         </div>
 
         {plan.unfilled.length > 0 && (
-          <span className="meta tone-amber" data-testid="workflow-plan-unfilled">
+          <span className="text-xs text-foreground" data-testid="workflow-plan-unfilled">
             {plan.unfilled.join(", ")} not filled in. They stay in the commands, so a step
             fails at the prompt instead of running with an argument missing.
           </span>
         )}
 
         {inFlight ? (
-          <span className="meta tone-amber" data-testid="workflow-busy">
+          <span className="text-xs text-foreground" data-testid="workflow-busy">
             “{inFlight.name}” has not finished. Tervin follows one sequence at a time, so
             this one cannot be started until that one is over.
           </span>
         ) : (
           readiness.kind !== "observed" && (
-            <span className="meta tone-amber" data-testid="workflow-pane-refusal">
+            <span className="text-xs text-foreground" data-testid="workflow-pane-refusal">
               {readiness.kind === "no-shell"
                 ? "The focused pane has no shell running, so there is nothing to submit a sequence to."
                 : readiness.reason}
@@ -728,18 +707,18 @@ function PlanView({
       </div>
 
       <Footer>
-        <span className="meta grow">
+        <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1">
           {ready
             ? "Each step is put to Tervin Rules, typed at the focused pane's prompt, and sent. The run stops at the first step that does not succeed."
             : inFlight
               ? "Nothing will be submitted while another sequence is still going."
               : "This pane cannot report what a step did, so nothing will be submitted to it."}
         </span>
-        <button className="btn btn-xs" data-testid="workflow-back" onClick={onBack}>
+        <Button variant="outline" size="sm" data-testid="workflow-back" onClick={onBack}>
           Back
-        </button>
-        <button
-          className="btn btn-xs btn-primary"
+        </Button>
+        <Button
+          variant="default" size="sm"
           data-testid="workflow-run"
           onClick={onRun}
           disabled={!ready}
@@ -752,7 +731,7 @@ function PlanView({
           }
         >
           Run
-        </button>
+        </Button>
       </Footer>
     </>
   );
@@ -771,25 +750,25 @@ function RunView({
   const over = run.outcome !== null;
   return (
     <>
-      <div className="col grow" style={{ padding: "var(--sp-3)", gap: "var(--sp-3)", overflow: "auto" }}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col p-2 gap-2 overflow-auto">
         {/* One sentence, written by `describeStepRun` so the rail and this cannot
             disagree about what happened. */}
-        <span data-testid="workflow-run-status" style={{ textWrap: "pretty" }}>
+        <span className="text-pretty" data-testid="workflow-run-status">
           {describeStepRun(run)}
         </span>
 
-        <div className="col" style={{ gap: "var(--sp-2)" }}>
+        <div className="flex min-w-0 flex-col gap-1.5">
           {run.steps.map((step, i) => {
             const record = run.done.find((d) => d.index === i);
             const current = !over && i === run.at;
             return (
-              <div key={`${i}-${step.command}`} data-testid="workflow-run-step" className="col" style={{ gap: "var(--sp-0)" }}>
-                <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-                  <span className="meta">
+              <div key={`${i}-${step.command}`} data-testid="workflow-run-step" className="flex min-w-0 flex-col gap-0.5">
+                <div className="flex min-w-0 gap-1.5 items-baseline">
+                  <span className="text-xs text-muted-foreground">
                     {i + 1}
                     {step.name ? ` · ${step.name}` : ""}
                   </span>
-                  <span className="meta grow">
+                  <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1">
                     {record
                       ? record.exitCode === null
                         ? record.status
@@ -806,7 +785,7 @@ function RunView({
                           : "waiting its turn"}
                   </span>
                 </div>
-                <span className="mono selectable" style={{ wordBreak: "break-all" }}>
+                <span className="font-mono select-text break-all">
                   {step.command}
                 </span>
               </div>
@@ -816,19 +795,19 @@ function RunView({
       </div>
 
       <Footer>
-        <span className="meta grow">
+        <span className="text-xs text-muted-foreground min-h-0 min-w-0 flex-1">
           {over
             ? "Every step that ran left a Block in this pane, with its output and exit code."
             : "Cancelling stops the next step being submitted. A step already running in the pane is not killed."}
         </span>
         {over ? (
-          <button className="btn btn-xs" data-testid="workflow-run-back" onClick={onBack}>
+          <Button variant="outline" size="sm" data-testid="workflow-run-back" onClick={onBack}>
             Back to workflows
-          </button>
+          </Button>
         ) : (
-          <button className="btn btn-xs" data-testid="workflow-cancel" onClick={onCancel}>
+          <Button variant="outline" size="sm" data-testid="workflow-cancel" onClick={onCancel}>
             Cancel
-          </button>
+          </Button>
         )}
       </Footer>
     </>
@@ -839,21 +818,14 @@ function RunView({
 function Footer({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className="row"
-      style={{
-        flex: "none",
-        padding: "var(--sp-2) var(--sp-3)",
-        borderTop: "1px solid var(--tervin-line)",
-        gap: "var(--sp-2)",
-        alignItems: "center",
-      }}
+      className="flex min-w-0 flex-none py-1.5 px-2 border-t gap-1.5 items-center"
     >
       {children}
     </div>
   );
 }
 
-/** The panel shell, matching the other overlays that take the keyboard. */
+/** The panel shell: the palette's dialog, wider, closed through the same `close`. */
 function Overlay({
   children,
   onClose,
@@ -864,21 +836,8 @@ function Overlay({
   label: string;
 }) {
   return (
-    <div
-      className="overlay-scrim"
-      role="dialog"
-      aria-modal="true"
-      aria-label={label}
-      onClick={onClose}
-      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="overlay-surface col"
-        style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
-      >
-        {children}
-      </div>
-    </div>
+    <CommandDialog label={label} onClose={onClose} className="max-h-[72vh] w-[760px]">
+      {children}
+    </CommandDialog>
   );
 }

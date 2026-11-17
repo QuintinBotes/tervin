@@ -956,6 +956,52 @@ become one exported pure function that answers the refusal a text would get; `wr
 `useLedger.ts`'s `typeable` (`:307`) both call it, so a Ledger row offers "fill" exactly when the
 write would accept the text, and no caller keeps a copy. **Also asked.** `baa2418` and `359965c`
 changed the callers with no review on record; the brief has the reviewer read both.
+**Round 2 (2026-11-17), and the coordinating session's decisions on it.** D stayed open: printable
+ASCII does not establish what DEL does in the receiving editor, since a person's own binding can
+make it erase more. So completion never erases: the menu writes no DEL, types only the rest of a
+candidate that begins with the typed word and refuses any other with a notice (`254d4e8`). A
+Paste History recall into a pane whose supervisor is lost is a failed delivery, answered with
+`writeToPane`'s `noShell` and said with the picker left open (`d90a6e3`). Round 3 asks both.
+**Round 3 (2026-11-17), and the coordinating session's decisions on it.** Finding 2 closed; D
+stayed open: a printable character is read through the person's own bindings as well, so under
+`bindkey k accept-line` a suffix `k` ran the line and under `bindkey k backward-kill-word` a suffix
+`kkX` erased the command. So at the shared picker boundary, `writeToPane` frames every fill in
+`ESC[200~ … ESC[201~` while the pane's program has turned bracketed paste on (xterm's reading of
+DECSET 2004), which zsh, bash 5.1 and later and fish insert literally without reading bindings; the
+guard already refuses ESC and every other control character, so a fill cannot close the frame
+early, and a test holds that. With the mode off, as in bash 3.2, the fill is typed as text, and
+fills are not refused there, because that would take every picker away from bash 3.2. The reason,
+in the picker rule's terms: the text is typed as if the person typed it, with no Return and no
+control character, and the person's own key bindings apply to it. A person's key bindings are
+their configuration, which Tervin neither reads nor overrides. Round 4 asks D again.
+**Round 4 (2026-11-17), and the coordinating session's decision on it, replacing round 3's.** D
+stayed open (P2): xterm's bracketed-paste mode is the last program's request and can describe one
+that has gone. A nested zsh killed with SIGKILL never sends `CSI ? 2004 l`, so the mode stays on for
+the bash 3.2 that gets its prompt back, and bash 3.2's vi-mode Readline read the frame's ESC as a
+key and a fill of `dd` as deleting the line. A P3 besides: the pickers' unconditional "nothing
+runs" promises, which the typed text already falsified under a person's own `bindkey k
+accept-line`. The decision: **a fill sends only the validated printable text, with no frame, no
+ESC, no Return and no control character, ever.** No terminal-side signal reliably says which
+editor will read the bytes, and any byte Tervin adds beyond the text can act as a key in some
+editor; the text itself is what the person chose to fill. What the person's own line editor does
+with typed text, their key bindings included, is their configuration, exactly as if they had typed
+it, which round 4 accepted as the reading of the person's bindings. The completion menu still never
+erases: no DEL, a suffix only, or nothing. `writeToPane` loses the frame; `paneFramesPaste` stays,
+because `lib/steprunner.ts`'s consented multi-line submit reads it. Every picker footer and comment
+that promised that nothing runs is to state the limited contract instead: the text is typed at the
+prompt, no Return is sent with it, and the shell's key bindings apply. `CLAUDE.md`'s "Enter
+fills the pane and does not run" stays as written, since it is about the bytes Tervin sends. Round
+5 asks D and the P3.
+**Round 5 (2026-11-17).** D CLOSED. The P3 stayed open as finding 2: round 4's sweep was not
+complete. Saved Commands' parameter form still said "It will be typed into the pane, not run.", and
+comments in the pickers and their tests, five test names, the External control hint, `ctl.rs`'s `send-text`
+documentation and audit row, and the `--submit` sentences in `docs/AGENTS.md` and `SECURITY.md`
+still promised an outcome.
+Each now says what Tervin sends, and `ui/src/design/wording.test.ts` refuses "not run", "unrun" and
+round 5's other phrases in drawn text and holds the parameter form's footer as a row of its own.
+Finding 1, a P2, is in `lib/steprunner.ts` rather than on this path: a stale paste mode changes a
+consented multi-line submission. It is tracked in #223 and does not hold this branch. Round 6 asks
+only whether finding 2 is closed.
 
 ### 7. file-writes: the fourth save goes through the held directory (FR-002; T034)
 
@@ -965,6 +1011,19 @@ through the notebook walk (`commands.rs:9908-9961`, made general over the direct
 (`commands.rs:7190-7233`), with `inside` true only for that directory. `work::replace_file`
 (`work.rs:2380-2406`) goes. `SECURITY.md` names four saves. **Why it is reviewed.** It changes
 confinement code rounds 1 to 7 reviewed, and it is the one save they did not cover (finding 18).
+**The code review (2026-11-17), and the coordinating session's decisions on it.** NO-GO on item 2:
+the directory was compared by spelling, so a case-insensitive volume refused `.tervin/Specs`. It is
+compared by identity now, device and inode against the directory reached from the resolved root
+through `.tervin` and `specs` with a link refused at each (`8e64744`). Item 4, the read-back
+following an ancestor link after the write, is a separate task: GitHub issue #216. Round 3 asks
+item 2 again.
+**Round 3 (2026-11-17), and the coordinating session's decision on it.** Item 2 stayed open: the
+held side of the comparison was `symlink_metadata` of the kernel's name for the held directory,
+and a name is reusable, so a link put at one of its ancestors after the second sample made the
+decoy moved in at `.tervin/specs` match itself while the text stayed in the held directory
+outside. The held side is the `fstat` of the descriptor the writes go through, handed to the
+predicate beside the name; the anchored walk, its link refusals and both location samples stay.
+Round 4 asks item 2 again.
 
 ## Deferred (2026-11-16, after review rounds 1 and 2)
 

@@ -163,7 +163,7 @@ describe("Where the sheet says a command is pointed", () => {
       widenings: [],
     });
     expect(
-      inside.querySelector('[data-testid="approval-blast-paths"] .tone-amber'),
+      inside.querySelector('[data-testid="approval-blast-paths"] [data-reach="outside"]'),
       "a path inside the worktree was drawn as a warning",
     ).toBeNull();
     cleanup();
@@ -180,7 +180,7 @@ describe("Where the sheet says a command is pointed", () => {
       widenings: [],
     });
     expect(
-      outside.querySelector('[data-testid="approval-blast-paths"] .tone-amber'),
+      outside.querySelector('[data-testid="approval-blast-paths"] [data-reach="outside"]'),
       "a path in a system directory was drawn as though it were ordinary",
     ).not.toBeNull();
   });

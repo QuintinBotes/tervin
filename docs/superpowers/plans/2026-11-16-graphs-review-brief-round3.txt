@@ -1,0 +1,60 @@
+You are reviewing, read-only, two amended tasks of a design in the repository in the current directory.
+Change no file. Tervin is a terminal workspace for the owner's own machine. Spec 053 draws a map of how a
+project's code fits together, read from sources that already know its structure, with an overlay of which
+files this window's agents read or changed. Nothing may leave the machine, nothing may run when a view
+opens, and a file in the repository is data that never chooses what runs. This is round 3 of a design and
+correctness review written by the project's owner. Read CLAUDE.md first.
+
+Rounds 1 and 2 are recorded in docs/superpowers/plans/2026-11-16-graphs-review-round1.md and
+docs/superpowers/plans/2026-11-16-graphs-review-round2.md. Round 2 returned GO for T007, T008, T010, T013
+to T016, T023 and T024, which are now being built and are not under review here, and two findings: T012's
+root derivation treated placement directories as interchangeable project roots, and T026's bootstrap
+warmed the cache it asserts is cold. Spec 010 is not under review.
+
+Read specs/053-code-map/review-gate.md, in particular "Round 2 findings and answers", then the rewritten
+T012 and T026 in specs/053-code-map/tasks.md (and the exemption paragraph at the top of that file), the
+amended FR-011 in spec.md and the paragraph on `useCodeMap.ts` under "The window" in plan.md. The code
+they rest on: ui/src/surfaces/graph/codemap.ts (`placePath`, `overlayFor`), `ThreadPlacement` and
+`ThreadWorktree` in ui/src/lib/api.ts and crates/tervin-app/src/state.rs, `place_thread` in
+crates/tervin-app/src/commands.rs (where `shared.path` and `worktree.cwd` are written), and
+crates/tervin-core/src/binaries.rs (`locate`, `resolve_in`, `login_search_path`,
+`login_path_is_resolved`). The branch is spec-053-graphs.
+
+1. T012, the overlay's placement. Check that:
+   a. A shared placement can no longer move a path's place: with map root /repo and a Thread launched
+      shared in /repo/crates/rules-engine, a read of /repo/crates/rules-engine/src/policy.rs lands on
+      the rules-engine node.
+   b. A Thread of another project kept in the window places nothing on this project's map, whether it
+      was shared or isolated.
+   c. An isolated Thread's worktree paths are placed by their position in the repository the worktree
+      was cut from, including when the project was opened below that repository's root (map root
+      /repo/crates, worktree cwd <worktree>/crates/...), and a worktree path whose translation lands
+      above the map root is outside the map.
+   d. The alias is admitted only from a recorded `isolated` placement, and nothing on the path calls git
+      or any IPC to derive it.
+   e. The stated limit (paths compared as recorded, without resolving symlinks) can only leave a path
+      outside the map, never place it on the wrong node. Is there an input where it misplaces one?
+   f. The four named tests would each fail against the round-2 design (deepest of the project root and
+      every placement path) and pass against the amended one.
+
+2. T026, the execution test. Check that:
+   a. Nothing in its process can start the login-shell probe or fill `binaries`' cache before the
+      readers run: cargo from the `CARGO` variable `cargo test` sets, git from `resolve_in` over the
+      inherited PATH, and no call to `locate`, `which`, `spawn_name` or `search_dirs`. Is any other call
+      the test or its fixture makes reachable to `login_search_path`?
+   b. The git fixture, built with that git under `GIT_CONFIG_NOSYSTEM=1` and a temporary `HOME`, with
+      `core.fsmonitor` and the clean filter configured only after the commit, cannot write a mark or
+      warm the cache before the interval begins, and a setup that did would fail as a precondition
+      rather than be blamed on the path.
+   c. Asserting an empty marks directory and a cold cache immediately before the readers, and both again
+      after, is a coherent proof of "no git and no login shell started by the readers" within one
+      process, and is not weakened by anything else running in that test binary.
+   d. The negative control (a deliberate variant calling `binaries::locate` and git-service's status
+      read) would fail on both assertions, so neither can pass vacuously.
+   e. Locating cargo through `CARGO` rather than as production does (`locate_cached` over the inherited
+      PATH) still exercises the production lookup, given that the test sets PATH to the marking git's
+      directory followed by that cargo's directory.
+
+For each item: HOLDS (with the line that shows it) or DOES NOT HOLD (with a concrete input). Then any new
+findings, ranked P1 to P3 with file:line and an example; then GO or NO-GO for T012 and for T026, and for
+each NO-GO exactly what must change.

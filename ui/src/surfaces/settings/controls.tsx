@@ -1,9 +1,9 @@
 /**
  * The rows and the fixed columns every Settings section is built out of.
  *
- * The controls themselves come from `design/glow`: a switch is `Toggle`, a choice among
- * fixed labels is `Segmented`, a pressable word is `Button`. What lives here is the
- * *arrangement* those controls sit in, which Glow has no component for: a settings row is
+ * The controls themselves are stock components: a switch is `Switch`, a choice among
+ * fixed labels is a `ToggleGroup`, a pressable word is `Button`. What lives here is the
+ * *arrangement* those controls sit in, which no stock component draws: a settings row is
  * a label, one clause saying why, and one control on the trailing edge, and a group is a
  * heading with a stack of anything under it.
  *
@@ -16,21 +16,14 @@
  * a `title`.
  */
 
-import type { ReactNode } from "react";
-import { Button, type ButtonProps } from "../../design/glow/Button";
-import { Segmented } from "../../design/glow/Segmented";
-import { Toggle } from "../../design/glow/Toggle";
-
-/**
- * The section sub-nav.
- *
- * A ceiling check rather than a derivation: 186 is the width the design pins for this
- * rail, and the label's box inside it is 160, the rail less its own `--sp-2` inset on each
- * side, the item's `--sp-2` on each side, and the 2px selection edge. The longest section
- * name is well inside that, which is deliberate slack: a rail sized to its longest string
- * moves the whole content column every time a section is renamed.
- */
-export const NAV_COLUMN = 186;
+import { useId, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SettingsRow } from "@/design/tervin/Settings";
+import { t } from "@/lib/strings";
+import { cn } from "@/lib/utils";
 
 /**
  * Where a settings row's control sits, at the row's trailing edge.
@@ -41,7 +34,7 @@ export const NAV_COLUMN = 186;
  *
  * Wide enough for the two longest things that go in it: the refusal sentences, which wrap
  * to three lines here and would wrap to five in half the width, and a button whose label
- * is a state word. "Can be stopped" is 88.4px at `--text-control` plus the button's 11px
+ * is a state word. "Can be stopped" is 88.4px at the control type size plus the button's
  * inset on each side.
  */
 export const SETTING_CONTROL_COLUMN = 200;
@@ -89,24 +82,23 @@ export const RULE_COLUMN = 170;
  * 140 holds both forms Tervin can measure, and the column truncates for the locales it
  * cannot.
  *
- * The actor is a runtime id, and `claude-code-acp`, an id this product ships, is 87.55px
- * in an 80px column. It is also whatever id a user gave an ACP agent they registered, so
+ * The actor is a runtime id, and `claude-code-acp`, an id this product ships, is 98.31px
+ * in Inter at 12px, the size the row is drawn at. It is also whatever id a user gave an ACP agent they registered, so
  * the width is a floor under the shipped vocabulary and the ellipsis is what handles the
  * rest.
  */
 export const AUDIT_TIME_COLUMN = 140;
-export const AUDIT_ACTOR_COLUMN = 94;
+export const AUDIT_ACTOR_COLUMN = 99;
 export const AUDIT_PHASE_COLUMN = 68;
 export const AUDIT_DECISION_COLUMN = 62;
 
 /**
  * One settings row: a label, one clause saying why, and one control on the trailing edge.
  *
- * The design's row shape. `Group` below is the same row unfolded, label, explanation, and
- * the control under both, and it stays, because most of what Settings holds cannot sit in
- * a 200px column: the palette grid, the keybinding recorder, a list of hosts, an audit
- * log. What comes here is the row whose whole answer is one word, one button, or a
- * sentence saying there will not be one.
+ * It is the page's own `SettingsRow` (label 500, a 12px description, the control at the
+ * right). `Group` below is the same row unfolded, label, explanation, and the control under
+ * both, and it stays, because most of what Settings holds cannot sit beside a label: the
+ * palette grid, the keybinding recorder, a list of hosts, an audit log.
  *
  * **Refused is a state, and it is a sentence rather than a greyed control.** Three rows in
  * Settings are decisions rather than gaps (window opacity, `bypassPermissions`, and the
@@ -114,11 +106,6 @@ export const AUDIT_DECISION_COLUMN = 62;
  * control says Tervin could not; these say Tervin will not, which is a different fact and
  * the one the honesty rule is about. The row is the whole statement, so `refused` and a
  * control are mutually exclusive and the type says so.
- *
- * **The label is the body rung and carries no weight of its own**, which is what the
- * design draws: 13.5/400 against a 12.5px clause under it. It is not `.title`, the 16/600
- * that a `Group` label wears, because a group heading names everything stacked under it
- * and a row label names one control sitting beside it.
  */
 export function SettingRow({
   label,
@@ -136,53 +123,30 @@ export function SettingRow({
   | { refused?: never; children?: ReactNode }
 )) {
   return (
-    <div
-      className="row setting-row"
-      data-testid={testId}
-      style={{
-        gap: "var(--sp-7)",
-        alignItems: "flex-start",
-        padding: "var(--sp-6) 0",
-      }}
-    >
-      <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
-        {/* No class and no weight: the body rung is the element's own, and the ink is
-            `--tervin-ink` by inheritance. See the header. */}
-        <span style={{ fontSize: "var(--text-body)" }}>{label}</span>
-        {why && (
-          <span className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+    <SettingsRow
+      label={label}
+      description={
+        why && (
+          // The clause holds to a measure: a settings row says one sentence, not a column.
+          <span className="block text-pretty" style={{ maxWidth: "68ch" }}>
             {why}
           </span>
-        )}
-      </div>
-      <div
-        className="row"
-        style={{
-          width: SETTING_CONTROL_COLUMN,
-          flex: "none",
-          justifyContent: "flex-end",
-          gap: "var(--sp-2)",
-        }}
-      >
-        {refused ? (
-          <span className="meta" style={{ textAlign: "right", textWrap: "pretty" }}>
-            {refused}
-          </span>
-        ) : (
-          children
-        )}
-      </div>
-    </div>
+        )
+      }
+      testId={testId}
+    >
+      {refused ? (
+        <span className="max-w-[200px] text-right text-xs text-pretty text-muted-foreground">
+          {refused}
+        </span>
+      ) : (
+        children
+      )}
+    </SettingsRow>
   );
 }
 
-/**
- * A labelled group: a heading, an optional line under it, and anything at all beneath.
- *
- * The unfolded row. It was called `Field` while Settings had a primitive of that name;
- * the name moved to Glow's single-line input, which is a different thing entirely, so
- * this one took the name that says what it is.
- */
+/** A labelled group: a heading, an optional line under it, and anything at all beneath. */
 export function Group({
   label,
   hint,
@@ -193,27 +157,27 @@ export function Group({
   children: ReactNode;
 }) {
   return (
-    <div className="col" style={{ gap: "var(--sp-2)" }}>
-      <div>
-        <div className="title">{label}</div>
-        {hint && (
-          <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-0)" }}>
-            {hint}
-          </div>
-        )}
+    <div className="flex min-w-0 flex-col gap-2 border-t py-3">
+      <div className="flex flex-col gap-0.5">
+        <div className="font-medium">{label}</div>
+        {hint && <div className="max-w-[68ch] text-xs text-muted-foreground">{hint}</div>}
       </div>
       {children}
     </div>
   );
 }
 
+/** A disabled control's reason, as text beside it: a `title` is invisible without a hover. */
+function Reason({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <span id={id} data-slot="disabled-reason" className="text-xs text-muted-foreground">
+      {children}
+    </span>
+  );
+}
+
 /**
- * A switch with its name beside it, and its explanation beside that.
- *
- * Glow's `Toggle` is the switch and draws no text at all: 40 by 22, a 16px thumb, and an
- * `aria-label` because the track has nothing in it. What a settings row needs around that
- * is the visible name and, for most of them, a sentence. Both are drawn here so the
- * boundary Glow's component states stays where it is.
+ * A switch with its name beside it, its state said in a word, and its explanation after.
  *
  * **The hint is a sibling of the name, not part of it.** A control's accessible name is
  * what a rotor lists and what a voice-control user has to say, so "Jump to the bottom when
@@ -233,45 +197,32 @@ export function SwitchRow({
   onChange: (value: boolean) => void;
   label: string;
   hint?: string;
-  /**
-   * A `data-testid` on the row, for a switch a test has to find among several.
-   *
-   * On the row rather than on the control, because the control is Glow's and Glow's
-   * `Toggle` deliberately takes no test id: a switch is found by the name it announces.
-   * This is the address of the *row*, so a test reads the name, the switch and the
-   * sentence together, which is what the row is.
-   */
+  /** On the row rather than the control, so a test reads the name, switch and sentence together. */
   testId?: string;
 } & ({ disabled?: false; disabledReason?: never } | { disabled: true; disabledReason: string })) {
-  // Derived from the label rather than taken from `useId`, which is this codebase's idiom
-  // for an `aria-describedby` target: React numbers `useId` off a counter that walks the
-  // whole render, so the same switch drawn twice in one document gets two different ids
-  // and `components.dom.test.tsx`'s chrome comparison reads that as a component branching
-  // on the theme. A label is what a person reads to tell two switches apart.
+  // Derived from the label rather than taken from `useId`: React numbers `useId` off a
+  // counter that walks the whole render, so the same switch drawn twice in one document gets
+  // two different ids. A label is what a person reads to tell two switches apart.
   const hintId = `toggle-hint-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  const reasonId = useId();
   return (
-    <div className="row" data-testid={testId} style={{ gap: "var(--sp-2)" }}>
-      {disabled ? (
-        <Toggle
-          on={on}
-          onChange={onChange}
-          label={label}
-          disabled
-          disabledReason={disabledReason}
+    <div data-testid={testId} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="inline-flex items-center gap-2">
+        <Switch
+          checked={on}
+          onCheckedChange={(next) => onChange(next)}
+          aria-label={label}
+          aria-describedby={disabled ? reasonId : hint ? hintId : undefined}
+          disabled={disabled}
         />
-      ) : (
-        <Toggle
-          on={on}
-          onChange={onChange}
-          label={label}
-          describedBy={hint ? hintId : undefined}
-        />
-      )}
+        <span className="w-6 text-xs text-muted-foreground" aria-hidden>
+          {on ? t("settings.on") : t("settings.off")}
+        </span>
+      </span>
       <span>{label}</span>
-      {/* The hint stands as its own sentence. The `--sp-2` gap on the wrapper is what
-          separates it from the name, so nothing has to be punctuated in front of it. */}
+      {disabled && <Reason id={reasonId}>{disabledReason}</Reason>}
       {hint && (
-        <span className="meta" id={hintId} style={{ textWrap: "pretty" }}>
+        <span id={hintId} className="text-xs text-muted-foreground">
           {hint}
         </span>
       )}
@@ -279,34 +230,87 @@ export function SwitchRow({
   );
 }
 
+/** What the old button took, kept so the Settings call sites do not change shape. */
+export type SettingsButtonProps = {
+  variant: "primary" | "ghost" | "danger";
+  size?: "band" | "inline" | "form" | "modal";
+  onClick: () => void;
+  children: ReactNode;
+  /** The accessible name, for a button whose child is a glyph rather than a word. */
+  label?: string;
+  title?: string;
+  /** `aria-pressed`, for a toggle. */
+  pressed?: boolean;
+  describedBy?: string;
+  /** May give way when the row runs out of room: a name that ellipsizes. */
+  shrink?: boolean;
+  testId?: string;
+} & ({ disabled?: false; disabledReason?: never } | { disabled: true; disabledReason: string }) &
+  ({ expanded?: never; controls?: never } | { expanded: boolean; controls: string });
+
+const VARIANTS = { primary: "default", ghost: "outline", danger: "destructive" } as const;
+const SIZES = { band: "sm", inline: "sm", form: "default", modal: "lg" } as const;
+
+/**
+ * A stock `Button` that keeps the rule the old one enforced: **a disabled control is never
+ * silent.** The type demands the reason, and it is drawn as text beside the control and
+ * joined to it with `aria-describedby`.
+ */
+export function SettingsButton({
+  variant,
+  size = "form",
+  disabled,
+  disabledReason,
+  label,
+  title,
+  pressed,
+  expanded,
+  controls,
+  describedBy,
+  shrink,
+  testId,
+  onClick,
+  children,
+}: SettingsButtonProps) {
+  const reasonId = useId();
+  return (
+    <>
+      <Button
+        variant={VARIANTS[variant]}
+        size={SIZES[size]}
+        className={cn(shrink && "min-w-0 overflow-hidden text-ellipsis")}
+        disabled={disabled}
+        aria-label={label}
+        aria-pressed={pressed}
+        aria-expanded={expanded}
+        aria-controls={expanded === undefined ? undefined : controls}
+        aria-describedby={disabled ? reasonId : describedBy}
+        title={title}
+        data-testid={testId}
+        onClick={onClick}
+      >
+        {children}
+      </Button>
+      {disabled && <Reason id={reasonId}>{disabledReason}</Reason>}
+    </>
+  );
+}
+
 /**
  * `Omit` that keeps a union a union.
  *
- * `ButtonProps` is two unions intersected, `disabled`/`disabledReason` and
- * `expanded`/`controls`, and a bare `Omit` over it collapses both into one object of
- * optional fields: the members stop being tied together, and a spread of the result then
- * satisfies neither arm of either. `BusyButton` below spreads exactly that, so without this
- * the file does not compile the moment a second pair is added, which is what happened when
- * the disclosure pair became a union.
- *
- * `T extends unknown` is the distribution: it maps over each member of the union rather
- * than over the union, so what comes back is `Omit<A, K> | Omit<B, K>` and every pair the
- * caller did not omit stays inseparable.
+ * `SettingsButtonProps` is two unions intersected, and a bare `Omit` over it collapses both
+ * into one object of optional fields. `T extends unknown` distributes over each member, so
+ * every pair the caller did not omit stays inseparable.
  */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 /**
- * A Glow `Button` that is disabled while something it started is running.
+ * A button that is disabled while something it started is running.
  *
  * Six controls in Settings have this shape: press it, a subprocess or a round trip
- * begins, and the control cannot be pressed again until it ends. Glow's `Button` takes
- * `disabled` and `disabledReason` as a union, so a caller writing `disabled={busy}` does
- * not compile, which is the type doing its job: a disabled control that says nothing is
- * the instant reject and the union is what makes it unwritable.
- *
- * What the union costs at a call site is the same eight-line ternary six times, so it is
- * written once here. This adds no treatment and no state of its own: it chooses which of
- * the two spellings of `Button` to render and nothing else.
+ * begins, and the control cannot be pressed again until it ends. This adds no treatment and
+ * no state of its own: it chooses which of the two spellings of the button to render.
  */
 export function BusyButton({
   busy,
@@ -316,27 +320,24 @@ export function BusyButton({
   busy: boolean;
   /** What is happening, in the words the reader sees: "the walk is running". */
   busyReason: string;
-} & DistributiveOmit<ButtonProps, "disabled" | "disabledReason">) {
+} & DistributiveOmit<SettingsButtonProps, "disabled" | "disabledReason">) {
   return busy ? (
-    <Button {...rest} disabled={true} disabledReason={busyReason} />
+    <SettingsButton {...rest} disabled={true} disabledReason={busyReason} />
   ) : (
-    <Button {...rest} />
+    <SettingsButton {...rest} />
   );
 }
 
 /**
- * One choice out of a short closed set, drawn as Glow's `Segmented`.
+ * One choice out of a short closed set, drawn as a `ToggleGroup`.
  *
  * Seven rows in Settings choose between two and four fixed labels: the disclosure level,
  * tab position, what `+` does, which side the explorer takes, the composer's bindings, the
- * renderer, and how a program's clipboard write is answered. Every one of them is the
- * control Glow draws for exactly this, so the wrapper here adds only the two things a
- * settings row needs and the component deliberately does not carry.
+ * renderer, and how a program's clipboard write is answered.
  *
  * **The chosen option's sentence is drawn under the control rather than in a `title`.**
- * Each of these rows had a per-option tooltip, which is not readable by touch, by
- * keyboard, or by anyone who does not hover. One line under the row, saying what the
- * option in force means, is the same information where it can be read.
+ * One line under the row, saying what the option in force means, is readable by touch and
+ * by keyboard where a tooltip is not.
  */
 export function ChoiceRow<T extends string>({
   options,
@@ -345,31 +346,90 @@ export function ChoiceRow<T extends string>({
   disabled,
   disabledReason,
   why,
+  label,
 }: {
   options: Array<{ id: T; label: string }>;
   value: T;
   onChange: (id: T) => void;
   /** The sentence for the option in force. Absent where the labels are the whole fact. */
   why?: string;
+  /** The group's accessible name, where the surrounding text does not name it. */
+  label?: string;
 } & ({ disabled?: false; disabledReason?: never } | { disabled: true; disabledReason: string })) {
+  const reasonId = useId();
   return (
-    <>
-      {disabled ? (
-        <Segmented
-          options={options}
-          value={value}
-          onChange={(id) => onChange(id as T)}
-          disabled
-          disabledReason={disabledReason}
-        />
-      ) : (
-        <Segmented options={options} value={value} onChange={(id) => onChange(id as T)} />
+    <div className="flex min-w-0 flex-col items-start gap-1.5">
+      <ToggleGroup
+        aria-label={label}
+        aria-describedby={disabled ? reasonId : undefined}
+        value={[value]}
+        onValueChange={(next) => {
+          // A press on the chosen one would empty the group; a choice of one stays chosen.
+          const picked = next[0] as T | undefined;
+          if (picked !== undefined && picked !== value) onChange(picked);
+        }}
+        disabled={disabled}
+        spacing={0}
+        className="rounded-lg border bg-muted p-0.5"
+      >
+        {options.map((o) => (
+          <ToggleGroupItem
+            key={o.id}
+            value={o.id}
+            size="sm"
+            className="rounded-md px-3 text-xs data-[pressed]:bg-background data-[pressed]:text-foreground"
+          >
+            {o.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      {disabled && <Reason id={reasonId}>{disabledReason}</Reason>}
+      {why && <div className="text-xs text-pretty text-muted-foreground">{why}</div>}
+    </div>
+  );
+}
+
+/**
+ * A labelled text input with an optional note under it.
+ *
+ * The label is a real `<label>` around the input, so the control is announced with its name;
+ * the note is its description.
+ */
+export function TextField({
+  label,
+  value,
+  onChange,
+  testId,
+  placeholder,
+  spellCheck,
+  note,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  testId?: string;
+  placeholder?: string;
+  spellCheck?: boolean;
+  note?: string;
+}) {
+  const noteId = useId();
+  return (
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      <Input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        spellCheck={spellCheck}
+        data-testid={testId}
+        aria-describedby={note ? noteId : undefined}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {note && (
+        <span id={noteId} className="text-xs text-muted-foreground">
+          {note}
+        </span>
       )}
-      {why && (
-        <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
-          {why}
-        </div>
-      )}
-    </>
+    </label>
   );
 }

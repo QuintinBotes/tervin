@@ -30,6 +30,8 @@ struct PendingTool {
     command: Option<String>,
     /// For file tools, the path.
     path: Option<String>,
+    /// For `Read`, the line limit the request asked for, said on the result's `file.read`.
+    lines: Option<u32>,
     /// The markdown of a plan, for a `Write` into the runtime's plans directory.
     ///
     /// Carried from the request to the result rather than re-derived, because the
@@ -1157,6 +1159,7 @@ impl Normalizer {
                 summary: summary.clone(),
                 command: command.clone(),
                 path: path.clone(),
+                lines: input.get("limit").and_then(Value::as_u64).map(|n| n as u32),
                 plan,
                 started_at: tervin_core::now(),
             },
@@ -1215,24 +1218,9 @@ impl Normalizer {
                 }
             }
 
-            "Read" | "NotebookRead" => {
-                self.transition(ThreadState::Reading, out);
-                if let Some(p) = path {
-                    out.push(self.event_with_links(
-                        format!("Read {}", short_path(&p, &self.cwd)),
-                        EventPayload::FileRead {
-                            path: p.clone(),
-                            lines: input.get("limit").and_then(Value::as_u64).map(|n| n as u32),
-                        },
-                        vec![Link::File {
-                            path: p,
-                            line: None,
-                        }],
-                    ));
-                }
-            }
-
-            "Glob" | "Grep" | "WebSearch" | "WebFetch" => {
+            // `file.read` waits for the result, as `patch.applied` does: a request can be
+            // refused or find no file, and the code map draws this event as "read".
+            "Glob" | "Grep" | "WebSearch" | "WebFetch" | "Read" | "NotebookRead" => {
                 self.transition(ThreadState::Reading, out);
             }
 
@@ -1361,16 +1349,25 @@ impl Normalizer {
             let content = tool_result_text(&block);
 
             let pending = self.pending_tools.remove(&id);
-            let (name, summary, command, path, plan, started_at) = match pending {
+            let (name, summary, command, path, lines, plan, started_at) = match pending {
                 Some(p) => (
                     p.name,
                     p.summary,
                     p.command,
                     p.path,
+                    p.lines,
                     p.plan,
                     Some(p.started_at),
                 ),
-                None => ("tool".to_string(), String::new(), None, None, None, None),
+                None => (
+                    "tool".to_string(),
+                    String::new(),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ),
             };
             let duration_ms =
                 started_at.map(|t| (tervin_core::now() - t).num_milliseconds().max(0) as u64);
@@ -1547,6 +1544,22 @@ impl Normalizer {
                                 source: d.source,
                             },
                             links,
+                        ));
+                    }
+                }
+
+                "Read" | "NotebookRead" if !is_error => {
+                    if let Some(p) = path {
+                        out.push(self.event_with_links(
+                            format!("Read {}", short_path(&p, &self.cwd)),
+                            EventPayload::FileRead {
+                                path: p.clone(),
+                                lines,
+                            },
+                            vec![Link::File {
+                                path: p,
+                                line: None,
+                            }],
                         ));
                     }
                 }
@@ -2369,6 +2382,81 @@ mod tests {
             _ => unreachable!(),
         }
         assert!(matches!(applied.links.first(), Some(Link::File { .. })));
+    }
+
+    fn read_request(id: &str) -> Value {
+        serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use", "id": id, "name": "Read",
+                "input": {"file_path": "/Users/dev/proj/src/private.rs", "limit": 40}
+            }]}
+        })
+    }
+
+    #[test]
+    fn a_read_is_recorded_only_once_its_result_says_it_succeeded() {
+        // The request is the agent asking. Until the result arrives nothing has been read,
+        // and the code map draws `file.read` as "read" (spec 053, review round 1 finding 3).
+        let mut n = normalizer();
+        let requested = n.ingest(&read_request("r1"));
+        assert!(
+            !requested.iter().any(|e| e.kind() == "file.read"),
+            "a read was recorded from the request: {:?}",
+            kinds(&requested)
+        );
+        assert_eq!(n.state(), ThreadState::Reading);
+
+        let events = n.ingest(&serde_json::json!({
+            "type": "user",
+            "message": {"content": [{
+                "type": "tool_result", "tool_use_id": "r1", "is_error": false,
+                "content": "     1\tpub fn private() {}\n"
+            }]}
+        }));
+        let read = events
+            .iter()
+            .find(|e| e.kind() == "file.read")
+            .expect("a successful read recorded no file.read");
+        match &read.payload {
+            EventPayload::FileRead { path, lines } => {
+                assert_eq!(path, "/Users/dev/proj/src/private.rs");
+                // The request's limit, carried to the result rather than lost on the way.
+                assert_eq!(*lines, Some(40));
+            }
+            other => unreachable!("{other:?}"),
+        }
+        assert!(matches!(read.links.first(), Some(Link::File { .. })));
+    }
+
+    #[test]
+    fn a_read_that_was_refused_or_found_nothing_records_no_read() {
+        for (id, content) in [
+            (
+                "r1",
+                "Read of /Users/dev/proj/src/private.rs was blocked: permission denied by hook",
+            ),
+            (
+                "r2",
+                "<tool_use_error>File does not exist.</tool_use_error>",
+            ),
+        ] {
+            let mut n = normalizer();
+            let mut events = n.ingest(&read_request(id));
+            events.extend(n.ingest(&serde_json::json!({
+                "type": "user",
+                "message": {"content": [{
+                    "type": "tool_result", "tool_use_id": id, "is_error": true, "content": content
+                }]}
+            })));
+            assert!(
+                !events.iter().any(|e| e.kind() == "file.read"),
+                "{content}: a failed read was recorded as a read: {:?}",
+                kinds(&events)
+            );
+            // What did happen is still said: the call failed.
+            assert!(events.iter().any(|e| e.kind() == "tool.completed"));
+        }
     }
 
     #[test]

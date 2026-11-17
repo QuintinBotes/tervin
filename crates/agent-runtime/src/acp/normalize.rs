@@ -163,9 +163,18 @@ impl Normalizer {
                 id,
                 title,
                 kind,
+                status,
                 raw_input,
-                ..
             } => {
+                // A call can arrive already finished, as Tervin's own `fs/read_text_file`
+                // answer does (`acp/mod.rs`'s `handle_read`), and then no update follows.
+                let finished = matches!(status.as_str(), "completed" | "failed").then(|| {
+                    SessionUpdate::ToolCallUpdate {
+                        id: id.clone(),
+                        status: Some(status),
+                        content: None,
+                    }
+                });
                 // A tool call ends the current message: flush it first so the
                 // timeline reads in the order things happened.
                 out.extend(self.flush_buffers());
@@ -222,24 +231,9 @@ impl Normalizer {
                         }
                         self.transition(ThreadState::Executing, &mut out);
                     }
-                    "read" => {
-                        if let Some(path) = &path {
-                            out.push(
-                                self.event(
-                                    format!("Read {}", short_path(path)),
-                                    EventPayload::FileRead {
-                                        path: path.clone(),
-                                        lines: None,
-                                    },
-                                )
-                                .with_links(vec![Link::File {
-                                    path: path.clone(),
-                                    line: None,
-                                }]),
-                            );
-                        }
-                        self.transition(ThreadState::Reading, &mut out);
-                    }
+                    // `file.read` waits for a completed status, as `patch.applied` does:
+                    // `kind` is the call's intent, and the code map draws this as "read".
+                    "read" => self.transition(ThreadState::Reading, &mut out),
                     "edit" | "delete" | "move" => {
                         if let Some(path) = &path {
                             out.push(
@@ -270,6 +264,9 @@ impl Normalizer {
                     "think" => self.transition(ThreadState::Understanding, &mut out),
                     "search" | "fetch" => self.transition(ThreadState::Reading, &mut out),
                     _ => self.transition(ThreadState::WaitingForExternalTool, &mut out),
+                }
+                if let Some(update) = finished {
+                    out.extend(self.ingest(update));
                 }
             }
 
@@ -353,6 +350,21 @@ impl Normalizer {
                             block_id: None,
                         },
                     ));
+                }
+
+                if pending.kind == "read" && !is_error {
+                    if let Some(path) = pending.path.clone() {
+                        out.push(
+                            self.event(
+                                format!("Read {}", short_path(&path)),
+                                EventPayload::FileRead {
+                                    path: path.clone(),
+                                    lines: None,
+                                },
+                            )
+                            .with_links(vec![Link::File { path, line: None }]),
+                        );
+                    }
                 }
 
                 if matches!(pending.kind.as_str(), "edit" | "delete" | "move") && !is_error {
@@ -940,6 +952,76 @@ mod tests {
             _ => unreachable!(),
         }
         assert!(matches!(applied.links.first(), Some(Link::File { .. })));
+    }
+
+    #[test]
+    fn a_read_is_recorded_only_once_the_agent_reports_it_completed() {
+        // `kind: "read"` names the tool's intent, not an outcome. The code map draws
+        // `file.read` as "read" (spec 053, review round 1 finding 3), so it waits for one.
+        let mut n = normalizer();
+        let requested = feed(
+            &mut n,
+            json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"r1","title":"Read lib.rs","kind":"read","status":"pending","rawInput":{"path":"/p/src/lib.rs"}}}),
+        );
+        assert!(
+            !kinds(&requested).contains(&"file.read"),
+            "a read was recorded from the intent: {:?}",
+            kinds(&requested)
+        );
+        assert_eq!(n.state(), ThreadState::Reading);
+
+        let events = feed(
+            &mut n,
+            json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"r1","status":"completed"}}),
+        );
+        let read = events
+            .iter()
+            .find(|e| matches!(e.payload, EventPayload::FileRead { .. }))
+            .expect("a completed read recorded no file.read");
+        match &read.payload {
+            EventPayload::FileRead { path, .. } => assert_eq!(path, "/p/src/lib.rs"),
+            _ => unreachable!(),
+        }
+        assert!(matches!(read.links.first(), Some(Link::File { .. })));
+    }
+
+    #[test]
+    fn a_read_tervin_answered_itself_is_recorded_as_read() {
+        // `handle_read` in `acp/mod.rs` reports Tervin's own `fs/read_text_file` answer as a
+        // tool call that arrives already completed, and no update follows it. Waiting for
+        // one would lose the read that has the best evidence of all.
+        let mut n = normalizer();
+        let events = n.ingest(SessionUpdate::ToolCall {
+            id: "tervin-fs-read-7".into(),
+            title: "Read /p/src/lib.rs".into(),
+            kind: "read".into(),
+            status: "completed".into(),
+            raw_input: json!({ "path": "/p/src/lib.rs" }),
+        });
+        let seen = kinds(&events);
+        assert!(seen.contains(&"file.read"), "{seen:?}");
+        assert!(seen.contains(&"tool.completed"), "{seen:?}");
+        // Closed, so a later update for the same id is not a second completion.
+        assert!(n.tools.is_empty(), "a finished call was left open");
+    }
+
+    #[test]
+    fn a_read_the_agent_reports_failed_records_no_read() {
+        let mut n = normalizer();
+        let mut events = feed(
+            &mut n,
+            json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"r1","title":"Read lib.rs","kind":"read","status":"pending","rawInput":{"path":"/p/src/lib.rs"}}}),
+        );
+        events.extend(feed(
+            &mut n,
+            json!({"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"r1","status":"failed","content":{"type":"text","text":"No such file"}}}),
+        ));
+        assert!(
+            !kinds(&events).contains(&"file.read"),
+            "{:?}",
+            kinds(&events)
+        );
+        assert!(kinds(&events).contains(&"tool.completed"));
     }
 
     #[test]

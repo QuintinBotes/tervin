@@ -6,16 +6,19 @@
  * decides nothing about what a row may test. A row with nothing to test draws no button,
  * rather than a disabled one, because its sentence already says why.
  *
- * Drawn with the setting row this branch has (`controls.tsx`'s geometry). The design's own
- * section box, row and pill geometry (D:281-298) arrive with the redesign.
+ * Drawn with Settings' own rows and button (`controls.tsx`), filed under Agent tools. The
+ * pill is an outlined Badge whose word is the statement; its colour only repeats it.
  */
 
 import type { ReactNode } from "react";
 import type * as api from "../../lib/api";
-import { Button } from "../../design/glow/Button";
-import { Pill } from "../../design/glow/Pill";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import { t } from "../../lib/strings";
+import { NOTE } from "./bodyparts";
+import { SettingsButton as Button } from "./controls";
 import {
+  type ProviderPillState,
   actionOf,
   buttonLabelFor,
   localCheckedFor,
@@ -30,6 +33,14 @@ import {
 } from "./useProviders";
 import { AddLocalModel } from "./agents";
 import { LookAgain } from "./terminal";
+
+/** The pill's ink per state. None glows and none animates: a row is a record of an answer. */
+const PILL_TONE: Record<ProviderPillState, string> = {
+  done: "text-success",
+  clarifying: "text-foreground",
+  failed: "text-destructive",
+  draft: "text-muted-foreground",
+};
 
 export interface ProvidersPanelProps {
   status: api.ProvidersStatus;
@@ -73,24 +84,19 @@ function ProviderRowView({
   const stamp = isLocal ? discoveredAt : result?.checked_at;
   return (
     <div
-      className="row setting-row"
+      className="flex min-w-0 items-start gap-4 border-t py-3"
       data-testid={`provider-row-${row.provider}`}
-      style={{
-        gap: "var(--sp-7)",
-        alignItems: "flex-start",
-        padding: "var(--sp-6) 0",
-      }}
     >
-      <div className="col grow" style={{ gap: "var(--sp-2)", minWidth: 0 }}>
-        <span style={{ fontSize: "var(--text-body)" }}>{row.name}</span>
-        <span className="meta selectable" data-testid="provider-sub" title={stamp ?? undefined}>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="font-medium">{row.name}</span>
+        <span className={cn(NOTE, "select-text")} data-testid="provider-sub" title={stamp ?? undefined}>
           {sub}
         </span>
-        <span className="meta" data-testid="provider-runtimes">
+        <span className={NOTE} data-testid="provider-runtimes">
           {runtimesLine(row)}
         </span>
         {onTest && row.tests.length > 0 && (
-          <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          <div className="flex flex-wrap items-center gap-2">
             {row.tests.map((plan) =>
               pending ? (
                 <Button
@@ -119,13 +125,15 @@ function ProviderRowView({
           </div>
         )}
         {refusal && (
-          <span className="meta selectable" data-testid="provider-refusal">
+          <span className={cn(NOTE, "select-text")} data-testid="provider-refusal">
             {t("providers.refused", { error: refusal })}
           </span>
         )}
         {children}
       </div>
-      <Pill state={pill.state} label={pill.label} register="machine" />
+      <Badge variant="outline" data-testid="provider-pill" className={cn("font-mono", PILL_TONE[pill.state])}>
+        {pill.label}
+      </Badge>
     </div>
   );
 }
@@ -141,7 +149,7 @@ export function ProvidersPanel({
 }: ProvidersPanelProps) {
   const own = ownConfigurationLine(status.own_configuration);
   return (
-    <div className="col" data-testid="providers-panel">
+    <div className="flex min-w-0 flex-col" data-testid="providers-panel">
       {status.rows.map((row) => (
         <ProviderRowView
           key={row.provider}
@@ -156,7 +164,7 @@ export function ProvidersPanel({
         </ProviderRowView>
       ))}
       {own && (
-        <p className="meta" data-testid="providers-own-configuration">
+        <p className={cn(NOTE, "mt-2")} data-testid="providers-own-configuration">
           {own}
         </p>
       )}
@@ -169,14 +177,14 @@ export function ProvidersSection() {
   const { status, error, results, pending, refusals, test } = useProviders();
   if (error) {
     return (
-      <p className="meta selectable" data-testid="providers-error">
+      <p className={cn(NOTE, "select-text")} data-testid="providers-error">
         {t("providers.error", { error })}
       </p>
     );
   }
   if (!status) {
     return (
-      <p className="meta" data-testid="providers-reading">
+      <p className={NOTE} data-testid="providers-reading">
         {t("providers.reading")}
       </p>
     );

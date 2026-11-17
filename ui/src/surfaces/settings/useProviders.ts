@@ -20,7 +20,9 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { formatClock } from "../../lib/time";
-import type { PillState } from "../../design/glow/Pill";
+
+/** The four inks a provider pill is drawn in. None of them is a live state. */
+export type ProviderPillState = "done" | "clarifying" | "failed" | "draft";
 
 /**
  * The seven words a provider pill may carry, and the colour each is drawn in.
@@ -36,13 +38,13 @@ export const PROVIDER_PILLS = {
   "No key": "failed",
   "Not tested": "draft",
   "Nothing answering": "draft",
-} as const satisfies Record<string, PillState>;
+} as const satisfies Record<string, ProviderPillState>;
 
 export type ProviderPillLabel = keyof typeof PROVIDER_PILLS;
 
 export interface ProviderPill {
   label: ProviderPillLabel;
-  state: PillState;
+  state: ProviderPillState;
 }
 
 function pill(label: ProviderPillLabel): ProviderPill {

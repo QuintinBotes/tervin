@@ -46,13 +46,12 @@ afterEach(cleanup);
  */
 function policy() {
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-policy"));
   return view;
 }
 
 /** One of the three options, found by the word a reader sees on it. */
 function level(view: ReturnType<typeof render>, name: string): HTMLElement {
-  return view.getByRole("tab", { name });
+  return view.getByRole("button", { name });
 }
 
 describe("the disclosure control", () => {
@@ -60,17 +59,17 @@ describe("the disclosure control", () => {
     const settings = policy();
 
     // All three offered, and the one in force says so rather than only being coloured.
-    // Glow's `Segmented` writes it to `aria-selected`, which is a fact available to
+    // The toggle group writes it to `aria-pressed`, which is a fact available to
     // something that cannot see the fill.
-    expect(level(settings, "Standard").getAttribute("aria-selected")).toBe("true");
-    expect(level(settings, "Guided").getAttribute("aria-selected")).toBe("false");
-    expect(level(settings, "Expert").getAttribute("aria-selected")).toBe("false");
+    expect(level(settings, "Standard").getAttribute("aria-pressed")).toBe("true");
+    expect(level(settings, "Guided").getAttribute("aria-pressed")).toBe("false");
+    expect(level(settings, "Expert").getAttribute("aria-pressed")).toBe("false");
 
     fireEvent.click(level(settings, "Expert"));
 
     expect(useWorkspace.getState().disclosure).toBe("expert");
-    expect(level(settings, "Expert").getAttribute("aria-selected")).toBe("true");
-    expect(level(settings, "Standard").getAttribute("aria-selected")).toBe("false");
+    expect(level(settings, "Expert").getAttribute("aria-pressed")).toBe("true");
+    expect(level(settings, "Standard").getAttribute("aria-pressed")).toBe("false");
     // The bare word under its own key, which is what the next launch reads back.
     expect(saved.filter(([k]) => k === DISCLOSURE_KEY).at(-1)?.[1]).toBe("expert");
   });

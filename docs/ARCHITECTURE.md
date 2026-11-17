@@ -1144,8 +1144,8 @@ its refs.
 
 `git-service/src/identity.rs` runs `git config --get user.name` and `--get user.email` in the
 repository, and the command `git_identity` hands the pair to the window. It exists because agents
-commit: a Thread's work lands under whatever `git commit` would sign it with, and the top bar draws
-that name. Reading `~/.gitconfig` directly would have been Tervin's own opinion of what git would do
+commit: a Thread's work lands under whatever `git commit` would sign it with, and the More menu
+at the sidebar's foot draws that name. Reading `~/.gitconfig` directly would have been Tervin's own opinion of what git would do
 (an `includeIf` on a directory, a `--local` override for a work repository and a global default all
 resolve in the checkout and nowhere else), and the whole reason this crate shells out is that it has
 no opinion.
@@ -1174,7 +1174,7 @@ two arrays read by index, because a `cost.updated` arrives once per *turn* — s
 and a ten-second one each contribute one point, and a picture that spaces them evenly is claiming a
 sampling interval nobody measured. A stamp that would not parse is kept as `NaN` beside the delta it
 belongs to; the reader puts the whole series back on even spacing and says which axis it got. A Claude Code hook reports no usage, and a runtime can
-price the work in dollars without counting tokens. The top bar's sparkline rests entirely on that
+price the work in dollars without counting tokens. The sparkline, which the sidebar's foot draws when Settings, Readouts, turns token use on, rests entirely on that
 distinction: it draws the sum of the running Threads' series and draws nothing at all when there is
 none, because a flat line at zero is a measurement and "nobody reported one" is not.
 
@@ -1414,7 +1414,10 @@ cannot express; `notebook.rs` parses a markdown document in which a fence is a c
 info string carries the token `tervin`, because a repository's markdown is full of fences that are
 examples. None of the three has a write path or a process route, and
 `no_route_here_writes_or_runs_anything` scans the shipped half of all three and fails the build if
-one appears.
+one appears. The scan is a tripwire rather than a capability boundary, because it matches
+spellings; its positive half is the stronger one: every open in `workspace_dir.rs` goes through
+`open_read_only`, whose flags are fixed read-only and non-blocking, and an opening call or a flag
+set anywhere else in the shipped file fails the test (spec 051, T039).
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
@@ -1443,7 +1446,8 @@ because "never asked" and "taken back" have to lead to the same place. An unread
 `stale`.
 
 **The gate is on submission, not on reading.** `workflow_plan` and `notebook_plan`, the routes that turn
-a committed file into the exact lines a run would submit, refuse with `workspace_not_enabled` until
+a committed file into the exact lines a run would submit, and `workspace_layout_read`, the route that
+hands a committed layout to the window, refuse with `workspace_not_enabled` until
 consent is on record for the directory *as it is now*. `notebook_open` and both export commands are
 ungated: consent gates a committed command line reaching a prompt, and reading a document is not
 that.
@@ -1475,6 +1479,32 @@ read the discovery listing rather than search results. And a layout there is JSO
 because a launch configuration *is* a `SessionSnapshot` and re-encoding it would need a second Rust
 implementation of the pane tree; Rust reads only the identifying header, so `block-engine` never
 acquires an opinion about what a pane is.
+
+**A committed layout opens through a review, and only what the review drew** (spec 051, T039 and
+T041). `workspace_layout_read` is gated like `workflow_plan`, matches its path against the listing,
+and returns the bytes discovery hashed into the digest consent was given over, read through one
+handle reached from `.tervin/` with no link followed; it never reads the file a second time.
+`workspace_layout_dirs` answers where each relative directory leads on disk, resolved inside the
+repository or refused as missing, not a directory, outside (naming where a link led), not
+relative or too long. Rust still parses no pane: the window sends strings. `fromCommitted` in
+`ui/src/lib/layouts.ts` is the only reader of a committed file's panes. It refuses the file whole
+past 32 pane definitions, 128 tree nodes or 16 levels, walked with a stack before anything
+recurses, and for one id defined twice; it drops `program`, `args`, `env`, `profileId`, `remote`
+and `backendId` whatever their values and names each, by a table typed over `SavedPane`'s keys so
+a new field does not compile unclassified; it refuses a command holding a control character, a
+bidirectional formatting character, a line or paragraph separator or a lone surrogate; and it
+opens a directory only where the host resolved it, else at the root, said. Its configuration
+carries no project root and only absolute directories, so the window's project at Open cannot
+move one. The review draws every text from the file or the host through `visibleRuns`, with every
+control, format, separator, non-ASCII space, unassigned and default-ignorable code point (and
+U+2800 and U+FFFC, which draw blank) as a visible `U+XXXX`, each in an isolate of its own, every
+space of a command or directory kept, and the code points of any command or directory outside
+printable ASCII listed in order. Open asks both routes again and opens only when nothing it
+compares has changed and the window is still in the project it was drawn in. **What it promises
+about a directory stops at that check**: `pty_spawn` changes directory by path, so a link swapped in
+afterwards is followed and a directory removed afterwards starts the shell in `$HOME`; closing that
+needs the spawn to consume a host-held handle, which is a follow-up spec of its own (SECURITY.md
+says the same).
 
 **A Spec's own file is a fifth thing under `.tervin/`, read by a fifth module under the same
 guard.** `.tervin/specs/<slug>.md` is board vocabulary (phase 3, spec section 8.2), not a
@@ -1514,21 +1544,37 @@ confinement the slug allowlist was there to provide. And the listing declined to
 file, correctly, while the read path parsed the same file in full on selection with no size check
 and no regular-file check at all.
 
-So the checks are by path rather than by command. `specs_dir` walks `.tervin` and then
-`.tervin/specs` and requires each to be a real directory, with `create_dir` rather than
-`create_dir_all` so no level is made without being checked; missing is not a failure, because most
-repositories have no `.tervin/specs`. `read_snapshot` is ruling R19 and is the only reader:
-`symlink_metadata`, a regular-file check, `MAX_MEMBER_BYTES` read from the entry rather than from
-the bytes, and then exactly one read, from which the parsed sections, the editor's text and the
-digest are all derived, because two reads of a file somebody is editing are two documents. The
-temporary file has two defences and they are separate functions so that each can be exercised:
-`temp_path` mints a name carrying a fresh uuid, so a planted link is never the path a save
-touches and two windows never race on one name, and `replace_file` opens it with `create_new`,
-which is `O_CREAT | O_EXCL` and refuses an existing path, a symlink included, whatever chose that
-path. The second is the guarantee; the first is a convenience, because a property of a name holds
-only while the name stays unguessable. They were one function until a review measured what that
-cost: `create_new` could be deleted and the whole crate stayed green, since the only test aimed at
-the hole aims at a name the uuid means the save never touches.
+So the checks are by path rather than by command. On the routes that read, `specs_dir` walks
+`.tervin` and then `.tervin/specs` and requires each to be a real directory; missing is not a
+failure, because most repositories have no `.tervin/specs`, and nothing is made there. The save
+does not look by path and then write by path, which is what it did until spec 037's T034: a
+directory checked by name can be renamed away and a link left in its place before the `mkdir` or
+the rename that follows the check. It reaches `.tervin/specs` through the notebook's walk,
+`tervin_directory_inside_after` in `commands.rs`, one name at a time below the held project
+directory and made there if missing, and writes through `replace_beside`, which holds the
+directory, asks the kernel where it is and accepts only this project's `.tervin/specs`, compared
+by device and inode with the directory reached from the resolved root through `.tervin` and
+`specs`, each opened refusing a link (`is_directory_below`): the kernel names a directory as it is
+spelled on disk, and on a case-insensitive volume `.tervin/specs` opens a committed
+`.tervin/Specs`, which a comparison of names refused. The held side of that comparison is the
+`fstat` of the descriptor the writes go through and not the kernel's name for it, because a name
+can reach another directory by the time it is read: a link put at one of its ancestors after the
+second sample made the decoy at `.tervin/specs` match itself, while the text stayed in the held
+directory outside (the third review round). It is the
+fourth save of project text through that helper, beside the project file, the plan and the
+notebook. `read_snapshot` is ruling R19 and is the only reader: `symlink_metadata`, a regular-file
+check, `MAX_MEMBER_BYTES` read from the entry rather than from the bytes, and then exactly one read,
+from which the parsed sections, the editor's text and the digest are all derived, because two reads
+of a file somebody is editing are two documents. The temporary file has two defences and they are
+separate so that each can be exercised: `temp_path` mints a name carrying a fresh uuid, so a
+planted link is never the path a save touches and two windows never race on one name, and
+`replace_beside` creates it with `O_CREAT | O_EXCL | O_NOFOLLOW` relative to the held directory,
+refusing an existing name, a symlink included, whatever chose it. The second is the guarantee; the
+first is a convenience, because a property of a name holds only while the name stays unguessable.
+They were one function until a review measured what that cost: the exclusive create could be
+deleted and the whole crate stayed green, since the only test aimed at the hole aimed at a name the
+uuid means the save never touches. `replace_beside`'s test seam is handed the temporary name for
+that reason, and the test plants its link there.
 
 **A Spec is identified by its project root and its slug, never by the id in its frontmatter**,
 which is ruling R16. `paths::board_db()` is one file for the whole machine, so a row found by slug
@@ -2068,7 +2114,7 @@ are, and a claim is where this can go wrong quietly.
 and every agent an adapter launches is spawned here, so the descendants of `std::process::id` are
 exactly the processes Tervin started — and this process is not among them, because Tervin did not
 start Tervin. That is also what makes an absent share mean something: a window with no pane open
-has no descendants, so `Reading::Observed` carries `share: None` and the status bar draws no share
+has no descendants, so `Reading::Observed` carries `share: None` and the load readout draws no share
 element. A `0%` there would be a measurement of something that is not there, and a reader has no
 way to tell one from the other.
 
@@ -2093,9 +2139,10 @@ The two figures sit on one denominator each so that "8% of 34%" is a comparison:
 plus compressor-occupied over physical RAM, with the share the attributed processes' resident size
 over the same RAM. Resident size counts a page in every process that maps it, which the interface
 says in those words rather than implying a sum of private footprints. `ps`'s own `%cpu` is a
-decaying average over up to a minute of real time, which is the argument for `MACHINE_POLL_MS` in
-`ui/src/shell/StatusBar.tsx`: a reading costs 27ms of subprocess on a ten-core machine, and one a
-second would be a status bar spending 2.7% of a core to move the number it reports.
+decaying average over up to a minute of real time, which is the argument for `MACHINE_POLL_MS`: a reading costs 27ms of subprocess on a ten-core
+machine, and one a second would be a readout spending 2.7% of a core to move the number it reports.
+The readout is drawn in the focused pane's header, under its switch in Settings, Readouts, since the
+status bar went in spec 048 phase 3.
 
 ## A version has three answers, and two of them are not a number
 
@@ -2107,7 +2154,7 @@ refuses. What changed is that there is a source, not that the rule relaxed.
 
 **The module is `Located` carried one step further.** `tervin_core::binaries::locate` is the one
 PATH implementation and this goes through it, which is not a formality: a second `which` here would
-be the launchd-PATH bug back in a status bar, reporting a `pnpm` as missing on a machine that has
+be the launchd-PATH bug back in a readout, reporting a `pnpm` as missing on a machine that has
 one. `OnPath` and `OnLoginPath` are a program to run, and the second carries `Located::note`'s
 login-shell sentence into the tooltip so the user is told Tervin's own PATH does not reach that
 install. `NotInstalled` is an *observation* — the login shell answered and neither PATH has it — and
@@ -2137,6 +2184,44 @@ this and tell me what it printed". And the answer is about the `node` *Tervin* r
 manager that switches per directory answers for the asking process's directory, which is wherever
 Tervin was launched rather than wherever a pane has `cd`'d to, so the tooltip names the absolute
 path the answer came from and the interface claims nothing about what a pane would run.
+
+## The code map starts cargo and nothing else
+
+`tervin-app/src/code_map.rs` is spec 053's reader: one command, `code_map_read(source)`, that draws how a
+project's code fits together from a source that already knows it, read when the person presses that
+source and never when the view opens. Tervin parses no source code. The command takes no path; the
+project root is the host's, as `role_list` takes it, and the answer names the root it read so the
+window can drop an answer for a project it has left. The design was reviewed before it was built
+(`specs/053-code-map/review-gate.md`, rounds 1 and 2).
+
+**The one process is `cargo metadata`, and how it is started is the whole argument.** `--no-deps`
+keeps cargo out of the resolver, which is what runs `rustc` (and a `.cargo/config.toml`'s
+`rustc-wrapper`) and writes `Cargo.lock`. It is started from the person's home directory with
+`--manifest-path`, because cargo discovers configuration and rustup discovers `rust-toolchain.toml`
+by walking up from the working directory, and from inside the checkout a toolchain file's `path`
+ran the repository's own `cargo`; this is `toolchain.rs`'s argument for asking `node --version` from
+home, applied to a second tool. `RUSTUP_AUTO_INSTALL=0`, `--offline` and `CARGO_NET_OFFLINE=true`
+keep it from fetching. Each was measured with a planted program that writes a mark
+(`research.md` R1), and `tests/code_map.rs` keeps those traps planted.
+
+**That is a trust in the person's environment, not a sandbox.** The environment is inherited,
+because `HOME`, `PATH`, `CARGO_HOME` and `RUSTUP_HOME` are what make the cargo theirs. An inherited
+`RUSTUP_TOOLCHAIN` naming a toolchain inside a checkout, or a home toolchain file that delegates to
+one, makes the rustup proxy run that checkout's cargo even from home; both are personal configuration
+that delegates trust to a repository, which an ordinary clone cannot establish, and the view says it
+runs "the cargo your environment selects", which is the claim and no more.
+
+**Nothing on the path starts git or a login shell.** Cargo is found with
+`binaries::locate_without_probe`, which reads the inherited PATH and then the login PATH only if the
+probe has already answered, and never starts the probe: a cold `binaries::locate` runs an
+interactive login shell whose rc files can reach the network. No answer is `Unproven`, "could not
+check", never "not installed". The window places an agent's paths from what it already holds rather
+than asking git for worktrees, and a graph file's HEAD is the one the window last observed. Its
+output is read through `binaries::run_bounded`, which stops reading one byte past the bound and
+kills the child, because cargo prints a member's `[package.metadata]` whole and a check after
+collecting bounds nothing. `only_the_cargo_arm_starts_a_process_and_nothing_here_writes` holds the
+module's text to one process and no write; it reads one file, so it is a tripwire rather than a proof
+that no helper starts anything.
 
 ## macOS integration is a table of levels, not a panel of switches
 
@@ -2310,7 +2395,7 @@ so the dispatches in `daemon.rs`, `ctl.rs` and `cli.rs` match on the table's own
 purpose, so the verb constants that spell the words are the ones both ends use. The decision that
 produced the module is the gate: Tervin could be driven by agents inside it and by nothing outside
 it, and the deliberate opening is off by default (off means no socket file, not a socket that says
-no), 0600 in the 0700 socket directory, `send-text` filling a prompt without ever running it (a
+no), 0600 in the 0700 socket directory, `send-text` sending a fill with no Return (a
 payload carrying its own return, or any other control character, is refused whole), and `--submit`
 evaluated by the real `RulesEngine` as its own external actor, so the audit table can never
 attribute a script's command to the user or an agent. An allowed command is written after a
@@ -2370,33 +2455,76 @@ open.
 **Panes are a tree, not a list.** The moment someone splits one half of an existing split, the second
 thing anyone does in a terminal, a list cannot express it.
 
-**There are twelve surfaces and exactly one list of them.** Overview, Terminal, Board, Agents,
-Specs, Runs, Insights, Review, Ledger, History, Debug and Settings; `SURFACES` in `App.tsx` is
-exported and the rail, the palette and the surface dispatch read it rather than a
+**There are nine surfaces and exactly one list of them.** Terminal, Board, Agents, Review,
+History, Graph, Usage, Diagnostics and Settings; `SURFACES` in `App.tsx` is
+exported and the sidebar, the More menu, the palette and the surface dispatch read it rather than a
 literal of their own, which is how History came to be the one surface a search could not find.
-Six carry a `primary` flag, which is where on the rail a surface is drawn rather than a second
-list: the rail draws those six and folds the other six under one More disclosure in the same
-column, and it is the only navigation in the frame since the top bar's tab row was removed on
-2026-11-14. One of the twelve, Insights, is not written in
-this tree and says so on its own face; eleven are built, with Board and Runs added in
-phase 3 and Overview on 2026-11-14, drawn from four reads that already existed and naming
-the one section it cannot fill. Plan's component draws Specs until phase 3 folds the
-plan review into it; Tasks was retired in phase 2b, its background work now drawn by the Agents
-surface, which is where `AgentDeck.tsx` drew it before 2c's retirement task deleted that file.
+Four carry a `primary` flag, which is where in the sidebar a surface is drawn rather than a second
+list: Terminal, Board, Agents and Review are rows of their own, History, Graph, Usage, Diagnostics and
+Settings are in the More menu at the sidebar's foot, and the sidebar is the only navigation in the frame.
+The top bar was removed by spec 048 phase 2, and its tab row before it on 2026-11-14. That phase
+also took the list from twelve to eight. Specs is a view of Board, chosen by `boardView` in
+`store.ts`; Runs and the Ledger are views of History, chosen by `historyView`; each mounts the
+component it was as a surface and reads the commands it read. Overview is removed, Debug is
+renamed Diagnostics, and Insights is renamed Usage. Spec 010 added Graph, the agent graph at full
+width, whose preview is the Terminal's right-hand column. All nine are built and reachable. Usage was
+the last: it carried `hidden: true` while it was not built, the owner's decision that an unbuilt
+surface is not offered, and spec 011 built it from what is already recorded (the usage reports
+this window's Threads hold and `ledger_recent`'s gate column), so the flag and `UnbuiltSurface`
+went with it. One command was added for it after review: `work::insights_series`, which counts
+the open project's verdicts and how long its board gates waited over a window the surface
+names, every row it selects in exactly one count and no stored text in the answer
+(`specs/011-overview-insights/review-gate.md`).
+
+**The frame is one sidebar, and what it says first is what is waiting.** `shell/Shell.tsx`
+draws `shell/Sidebar.tsx`, on the vendored shadcn Sidebar, and the surface beside it. It is 256px
+wide, and a 64px icon rail below 1000px of window width or where the person chose it
+(`SIDEBAR_W`, `RAIL_BELOW` and `sidebarIsRail` in `App.tsx`, `railExpanded` in the store). Top to
+bottom: the head, which is the window's drag region, the mark and the word "Tervin"; the waiting
+slot, `design/tervin/WaitingBlock.tsx`; the four places; the problem row; Search, which opens the
+palette and shows the chord bound to it; and More. The waiting slot is derived by `waitingItems`
+in `store.ts`, built on `threadsNeedingUser`: a quiet outlined row reading "Nothing is waiting on
+you", or a solid block in the attention colour with a count and one row per agent. It holds the
+`role="status"` region that announces the count, and a row goes to that agent's pane and answers
+nothing, because an answer is given where the request can be read. The problem row,
+`shell/ProblemRow.tsx`, is drawn only while `problems(state)` in `store.ts` is non-empty: a
+daemon the window can no longer reach, log errors nobody has seen, a remote session that ended.
+A lost daemon is said there as a lost connection and never as an exit. `shell/MoreMenu.tsx`
+holds the five surfaces that are not places, then Keyboard shortcuts, Documentation, Release
+notes, Report an issue, the version and the git identity, read through `useAbout` in
+`shell/Identity.tsx`. The second live region, the sentence for a command that finished in a pane
+nobody is looking at, is `shell/Announcements.tsx`. The glyphs are `shell/nav-icons.ts`, a
+`Record<Surface, LucideIcon>`, so a surface with no glyph fails to compile. The status bar under
+the terminal was removed in spec 048 phase 3, and `surfaces/terminal/Readouts.tsx` says where each
+of its fields went: a pane's own facts to its header, the faults to the problem row, the readouts
+to the focused pane's header under their switches, and background tasks, the way back from a
+reveal and the inspector toggle to the right end of the Terminal's tab band.
+
+**What the frame is built from.** `ui/src/components/ui/` is shadcn/ui on Base UI, vendored, and
+`ui/src/design/tervin/` is Tervin's own components and the presentational half of each surface; a
+surface's hook and state stay in its `ui/src/surfaces/` folder. Tailwind v4 reads only the folders
+and files `ui/src/design/redrawn.ts` lists, because a utility emitted for a word in a file that
+still writes an old class name would restyle that element. The two themes are
+`ui/src/design/theme.css`, the only redrawn file that writes a colour, and `applyTheme` in
+`store.ts` puts `dark` and `terminal-dark` on the root. `ui/src/design/tervin/app.css` styles the
+class names `App.tsx`, `TerminalPane.tsx` and `ui/src/terminal/` still write, in a cascade layer
+between Tailwind's `base` and `components`. `docs/COMPONENTS.md` lists the parts and
+`docs/DESIGN.md` the tokens and the rules.
 
 **A surface is fetched when it is opened, and two are not.** The switch is
 `React.lazy` per surface module under one `Suspense` boundary whose `fallback` is `null`: a
 spinner claims a duration nobody has measured, and a blank surface for a frame is an absence
-stated as one. Two of the twelve are deliberately still in the first chunk, the Terminal and
-the Board, and `app.codesplit.test.ts` holds both there with the reason written beside each,
-along with `UnbuiltSurface`, which is not a surface but is what the one unwritten one is
-drawn with and so would be a fetch to say a place does not exist yet. Board was the surface
+stated as one. Two of the nine are deliberately still in the first chunk, the Terminal and
+the Board, and `app.codesplit.test.ts` holds both there with the reason written beside each.
+`UnbuiltSurface` was held there too until spec 011 built the last surface it drew. Board was the surface
 `store.ts` opened every launch on, which is how it came to be static; a launch opens on the
 Terminal since 2026-11-14 and Board has stayed in the first chunk because the launch has not
 been measured with it split out. It is still *inside* the boundary and still conditional, because what
 the Terminal's second exception buys is a pane that is never unmounted and Board is unmounted
-the moment somebody leaves it. Runs is lazy under that same boundary and leaves Board's
-marker in the entry chunk unchanged. Agents was a third exception
+the moment somebody leaves it. Specs, Runs and the Ledger are lazy one level down: `BoardSurface`
+fetches `SpecsSurface` when its Specs view is opened and `HistorySurface` fetches `RunsSurface`
+and `LedgerSurface` when theirs are, which leaves Board's marker in the entry chunk
+unchanged. Agents was a third exception
 until phase 2c gave it a `ui/src/surfaces/` folder; it is behind an `import()` now. The Terminal
 is never unmounted, so a dynamic import would move its fetch to every launch rather than
 avoid it, and an unconditional child of the boundary suspends the whole switch, which would
@@ -2417,28 +2545,22 @@ event this argument would have to be revisited for. `docs/PERFORMANCE.md`'s "The
 load when opened" has the sizes either side and a last row whose method column says the
 launch reading was not taken.
 
-**Chrome and palette are two types, and the well belongs to the chrome.** A `ChromeTheme` is the
-workspace furniture and there are exactly three, Glow, Graphite and Paper, with Glow the one a new
-workspace starts on; a `TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor,
-and fifteen ship. A palette carries **no background at all**, because the terminal well is
-`ChromeTheme.tokens.well`, and `tokens.wellAlt` replaces it the moment a program claims the
-alternate screen.
+**The theme and the palette are two things, and the terminal's ground belongs to the theme.**
+The theme is light or dark, and it is the workspace furniture: `theme.css` answers the root's
+`dark` class with its second block of tokens, and a component never asks which one is on. A
+`TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor, and fifteen ship. A
+palette carries **no background at all**, because the terminal's ground is the theme's
+`--terminal`, one per theme. In the dark theme it is the darkest colour the theme writes, which
+`the_terminal_is_the_darkest_colour_the_dark_theme_writes` in `design/theme.test.ts` measures,
+compositing a translucent token over the page first. Settings' Terminal colours row can hold the
+terminal dark under a light window, which is the root's `terminal-dark` class and the dark theme's
+five terminal tokens. The old system had three chromes and a second, darker ground for the
+alternate screen; spec 048 replaced both, and phase 8 deleted them on 2026-11-15.
 
-**That second well is the floor, and the ordinary one is not.** `wellAlt` is `#050506` under all
-three chromes and is the darkest colour any of them writes, strictly and with no exceptions, which
-`design/chrome.test.ts` measures against every property `applyChrome` writes, compositing a
-translucent value over its own chrome's page first. The ordinary well is free to sit above the
-chrome around it and does: Glow's `#0D0E14` is lighter than that chrome's own page, and under
-Graphite four of the chrome's colours are darker than the well. A well is identified by being a
-bounded surface with its own edge, corner and interior palette rather than by being the darkest
-thing in the room, and the rule had to move down a surface to say so, because one making the
-ordinary well the floor forbids the second well outright. `docs/DESIGN.md`'s well section carries
-the argument and the table.
-
-The two are chosen independently and "follow the system light/dark setting" moves the chrome alone,
-because a user whose room gets dark must not watch powerlevel10k change colour. A component never
-branches on which chrome is active, only tokens do, and `app.chromeswitch.dom.test.tsx` walks the
-mounted workspace under all three.
+A stored appearance record from before spec 048 names a chrome; `themeFromStored` in `store.ts`
+maps Paper to Light and the two dark chromes to Dark, and an id it does not know to Dark with the
+id handed back so the window can say so. The palette is chosen independently of the theme,
+because a user whose room gets dark must not watch powerlevel10k change colour.
 
 **The palette registry is module state, and its load order is load-bearing.** One function resolves the
 fifteen and any a user registered, and it is called from `TerminalPane` and from the store, neither
@@ -2469,9 +2591,14 @@ A record written by an older build can still name that rung, and `lib/renderer.t
 is where a marker naming it is read as the crash it was rather than as a word this build cannot
 spell.
 
-### The glass well is decorations, and what a decoration cannot do
+### The command card is decorations, and what a decoration cannot do
 
-The v3 design draws each command as a glass card: an accent bar down its side, an 18px header row
+**Since spec 049 this covers the running command only.** A finished command leaves the grid at the
+next prompt and is a DOM card (the next section but one, "Finished Blocks are DOM"). Everything
+below still holds for the Block that is running, and for every Block in a pane that sends no
+OSC 133 marks, where nothing is released.
+
+The v3 design drew each command as a glass card: an accent bar down its side, an 18px header row
 with a role, a command, a duration and a status pill, a tinted body, a collapse, and file paths in
 cyan. **The collapse is the one of those this tree does not draw**, and the second bullet below is
 why. Decision 37 of the specification is *decorations first, measured, with the two-instance
@@ -2493,7 +2620,7 @@ the first mechanism; the card's fill and the cyan paths are the second.
 - **It cannot insert vertical space.** There is no row between two buffer lines, so the header is
   drawn *over* the row the shell wrote its prompt on, which is the row `block://started` marks. The
   prompt text stays in the buffer and is still what copy, search and `serialize` return. What it
-  does not stay is *visible*: `.block-card-header` is opaque `--tervin-well-card` across
+  does not stay is *visible*: `.block-card-header` is opaque `--terminal-card` across
   `width: term.cols` on the top layer, so a selection that covers the command line is painted over
   while it is drawn. The text can still be selected, copied, searched and serialised; it cannot be
   seen while the card is there.
@@ -2513,22 +2640,21 @@ the first mechanism; the card's fill and the cyan paths are the second.
   does with no card there.
 - **It cannot carry an alpha, a gradient or a blur.** `backgroundColor` is documented as `#RRGGBB`
   only, and the renderer masks the alpha byte off regardless. The card's fill is therefore flat, at
-  `--tervin-well-card`.
+  `--terminal-card`.
 - **It has no margin to draw in.** A 3px accent bar at column zero covers the left third of the
   first character on every row of the Block, so the bar sits three pixels to the *left* of column
   zero, in the padding the pane already draws around the grid. xterm 6.0.0 removed the overflow that
   used to clip a decoration outside the terminal, and `.terminal-surface`'s own `overflow: hidden` is
   where the bleed stops.
 
-**The glass is not on the well, and that is a decision rather than an omission.** The obvious move,
-once the card cannot be glass, is to wrap the terminal in a glass panel and put the material there.
-Three things in this tree refuse it. `app.zones.dom.test.tsx` walks the terminal stack's whole
-ancestor chain for `backdrop-filter` by name, because a compositing pass per frame over a streaming
-canvas is a cost nobody has priced; the same file asserts the stack carries no border, because the
-v3 shell decided the well *is* the surface rather than a rectangle placed on a page; and `themes.ts`
-and `glow.css` both state that blur over a flat background is invisible, which is what sits behind
-that stack. A pass per frame that shows nothing is decoration claiming a material. The card's edge
-is its accent bar and its header's hairline, which is as far as a decoration goes.
+**There is no glass anywhere, and the terminal is not on a panel.** The obvious move, once the
+card cannot be glass, was to wrap the terminal in a glass panel and put the material there.
+`app.zones.dom.test.tsx` walks the terminal stack's whole ancestor chain for `backdrop-filter` by
+name, because a compositing pass per frame over a streaming canvas is a cost nobody has priced, and
+asserts the stack carries no border, because the terminal *is* the surface rather than a rectangle
+placed on a page. Spec 048 then took glass out of the product altogether:
+`nothing_of_the_old_system_remains` in `design/tailwind-usage.test.ts` fails on a blur anywhere in
+`ui/src`. The card's edge is its border and its header, which is as far as a decoration goes.
 
 **Everything hangs off xterm's own markers, and the count is per row.** A marker moves with its line
 through scrolling and reflow and disposes itself when the line is trimmed out of scrollback, and
@@ -2561,7 +2687,7 @@ sections are the reason form A is what you are reading about above: a measuremen
 been deleted is worse than no measurement, so the subject is written down.
 
 **What it was.** A finished Block became a read-only `Terminal` of its own, opened at the Block's row
-count above the live shell; the header was an ordinary DOM row on `--h-32` rather than a box drawn
+count above the live shell; the header was an ordinary DOM row 32px tall rather than a box drawn
 over a terminal line, and a collapse unmounted the instance, so the rows really stopped taking
 height. Those two were the whole of what it bought, and they are exactly the two things a decoration
 cannot do — which is why the first is still written as a cost in the decorations subsection above,
@@ -2599,6 +2725,37 @@ row down at one `requestAnimationFrame` per card, and say *began before the scro
 rows are here* in `BlockHeader.tsx`) is what the subsection above describes. The pairing this
 subsection used to run on into is the second. The third is the trim evidence in
 `ui/src/terminal/fronttrim.ts`, which both forms read and which form A still does.
+
+### Finished Blocks are DOM (spec 049)
+
+At each `133;A` on the normal buffer, the rows above the cursor line are read into cards and only
+then is the grid cleared, inside the OSC 133 handler `TerminalPane.tsx` already has
+(`ui/src/terminal/history.ts`). The handler's order is the design: `recordBlockEndRow`, then the
+release, so the end channel has counted the command before the clear disposes its marker. A
+release reads every row it is about to drop, and `no_row_leaves_the_grid_without_a_card_holding_it`
+holds that at each clear over a real zsh session and over a 3,000-row replay. Form C's loss in
+`docs/PERFORMANCE.md` (a reattach going from 10,011 rows to 11) cannot recur through this path.
+
+- **Records join by ordinal.** A card is keyed by the start ordinal the pane's pairing gives its
+  `133;C`, and `drawBlockStart` hands the record over with the same ordinal, so a record that
+  arrives after the release lands on its card. A card whose record never came draws the screen's
+  prompt rows and says it was drawn from the screen.
+- **Large releases hold the parser.** More than 500 rows are read in slices with the OSC handler
+  returning a promise, which xterm waits on; a resize mid-read restarts it.
+- **Rows no Block owns are one card that names its source**: printed before the first prompt, a
+  supervisor's replay (recording is suspended from `ptyAttach` until the replay is parsed), a
+  restored session, or output no captured command owns.
+- **The column lives in the grid's unused rows.** The pane is bottom-anchored, and the empty rows
+  above the prompt are `HistoryColumn`'s; `anchorToBottom` writes its height from xterm's render
+  callbacks. The terminal keeps every row the shell was told, so no card resizes the PTY. A
+  running command that fills the pane, and every full-screen program, take the whole height.
+- **What it costs.** Selection cannot cross from a card into the grid (spec Q7); the two are made
+  exclusive. ⌘F searches the cards' text and then the grid (`historyfind.ts`). ⌘↑ walks from the
+  grid's first command into the cards. Vi-mode scrollback walks the grid only (spec Q3).
+  `serialisePane` writes the cards before the grid, so a relaunch restores them as one card.
+- **Not built yet:** the redraw from stored bytes over a paged raw-output command (spec 049,
+  T011 to T013, under review). Until it lands a card is the screen's rows, and a Block whose head
+  the scrollback had trimmed says so instead of drawing it whole.
 
 ### A Block's position comes from the shell's own marks, and the two channels that meet there
 
@@ -2899,6 +3056,51 @@ the card registry is a second reader of the same markers, keyed by Block id, kep
 change to how a Block is drawn does not take the chord's index with it, which is what let the losing
 prototype be deleted as a directory.
 
+### Pane layouts are tree functions
+
+Spec 051 added directional focus, resize and move, four arrangement presets, a pane carried by
+its header onto another pane or tab, and a zoom that says what it hides. Every one of them is a
+pure function over the pane tree in `ui/src/lib/panes.ts`, and the store applies its answer.
+
+**The geometry is read from the tree's fractions, never measured from the DOM.** `paneRects`
+walks the tree with the unit square, dividing it by each split's shares along its direction, and
+`neighbour` answers which pane lies beyond one in a direction: wholly past its edge within
+`EPSILON` (fractions are sums of floats), overlapping it on the other axis, nearest first, then
+the one crossing its centre line, then the most overlap, then the top-left. One function answers
+focus (⌥⌘ arrows), move (⇧⌥⌘ arrows, a swap with that neighbour) and the keyboard twin of a drop.
+Measuring the DOM was rejected because a pane hidden by a zoom measures zero and jsdom lays out
+nothing, so the answer would depend on what is drawn rather than on the tree, and the tests would
+assert a stub. `resizeToward` moves the nearest split along the axis by `RESIZE_STEP`, the divider's
+own 2%, clamped as a drag is; `evenSizes` is the even-out.
+
+**Arranging and moving rebuild the tree, and the shells survive because the tab is marked
+first.** `arrange` builds side by side, stacked, a grid or main and stack from `listPanes` in
+focus order, `ARRANGE_PRESETS` is the one table the palette and the pane menu read, and `movePane`
+splits a target on an edge or swaps on its centre. Each goes through `normalise`, so no
+single-child split or same-direction nesting survives, and each rebuilds leaves under new node
+ids, which React remounts. The store calls `markReshape` before applying any of them, the same
+marking a split, a swap and a detach already relied on, and that is what keeps the terminal
+object, its scrollback and its backend pane id (`no_arrangement_ends_or_restarts_a_shell`, and in
+the real window `no_arrangement_or_move_ends_a_shell_or_loses_what_it_printed`).
+
+**A drag is the tab strip's gesture, and its position is never React state.** A press on an
+empty stretch of a pane header starts `reorder.ts`' `beginPointerDrag`, the threshold, capture
+and capture-phase Escape the strip already had; the zone is one fixed element written from the
+pointer handler, a quarter-deep band per edge (`DROP_EDGE`) and the centre half for a swap, and
+only the drop changes the store. HTML5 drag and drop does not reach the page while the window
+takes the operating system's drag handler, below.
+
+**A zoom ends whenever focus moves to a pane it hides.** The rule is in `setActivePane`, and
+directional focus, ⌘], ⌥⌘U, a tab marker and a notification click all pass through it, so the
+keyboard is never in a pane that is `display: none`. The zoomed pane's header and its tab say so
+in words, with how many panes are hidden and how many of those want the person.
+
+**A launch configuration is a snapshot with a project.** `planRestore`, through which a restored
+session, a layout saved here and a committed layout all open, gives a pane to the first tab whose
+tree names it, because a pane drawn in two tabs is one terminal mounted twice; every split's
+shares pass through `rebalance`, so none is drawn zero, negative or infinite whatever the file
+wrote. A committed layout's own path is in the `.tervin/` section above.
+
 ### The keyboard on a pane, and what a picker is allowed to send
 
 **Unhandled keys reach the terminal.** `runAction` returns a bool and only a handled action calls
@@ -2921,10 +3123,39 @@ every line the run will submit, rendered by the host, and `steprunner` appends t
 Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and any text
 holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
 Return is not the only key that runs the line: zsh's Ctrl-O does, measured in
-`crates/terminal-core/tests/pty_roundtrip.rs`. The one key it writes is the completion menu's erase,
-a count of DELs it puts ahead of the text rather than bytes carried in it. The two writers that may
-send a carriage return go through `submitToPane`: this one, and a `terminal.sendText` binding whose
-author wrote the carriage return into it.
+`crates/terminal-core/tests/pty_roundtrip.rs`. It writes no key of its own either, DEL included,
+because what a DEL erases is the receiving editor's binding and mode and Tervin cannot see either:
+the completion menu types only the rest of a candidate that begins with the typed word, and refuses
+one that does not with a notice rather than erase the word first. Every count of DELs it tried was
+wrong somewhere in a real zsh: UTF-16 units took the space before an emoji and the screen counted
+`^A` as two cells for one character, both measured in the same file, and under `bindkey '^?'
+backward-kill-word` the DELs for a word of plain ASCII took the command before it, which the
+pane-writes review's second round measured. A printable character is a key too, read through the
+same bindings: under `bindkey k backward-kill-word` the suffix `kkX` erases the word and the
+command before it, and under `bindkey k accept-line` the suffix `k` runs the line, as each would
+typed by hand, observed in real zsh in the same file. A bracketed-paste frame around every fill was
+tried for that and withdrawn. xterm's reading of `CSI ? 2004 h` is the last program's request, not
+the current editor's: a nested zsh killed with SIGKILL leaves it on for a bash 3.2 that has no
+bracketed paste, and that bash's vi-mode Readline read the frame's ESC as leaving insert mode and a
+fill of `dd` as deleting the line (the review's fourth round; the transition is driven in the same
+file). No terminal-side signal says which editor will read the bytes, and any byte Tervin added
+beyond the text could act as a key in one of them. So a fill sends the validated printable text and
+nothing else: no frame, no ESC, no Return, no control character. The text is what the person chose
+to fill, and what their line editor then does with typed text, their key bindings included, is
+their configuration, exactly as if they had typed it, which Tervin neither reads nor overrides. That
+is the whole of what this rule claims, and each surface that types into a shell says it in those
+terms, Saved Commands' parameter form included: the text is typed at the prompt, no Return is sent
+with it, and the shell's key bindings apply. `ui/src/design/wording.test.ts` holds that sentence in
+each surface's drawn text and refuses the outcome phrases there ("not run", "nothing runs", "unrun"
+and the rest). Comments and test names on the path are held to the same contract by review, not by
+that test, because a comment is also where `CLAUDE.md`'s shorthand is quoted. The first sweep, in
+the pane-writes review's fourth round, missed the parameter form and some comments, test names and
+`send-text`'s own sentences, which the fifth round found. The two
+writers that may send a carriage return go through `submitToPane`: this one, and a
+`terminal.sendText` binding whose author wrote the carriage return into it. Paste History recalls
+through the pane's own paste rather than `writeToPane`, framed or not exactly as the platform's
+paste would be, and holds an entry to the same test of the text first (`paneTextRefusal`),
+because a paste's gate counts line feeds and nothing else.
 A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
 with the installer; judge a new surface by the argument above rather than by precedent.
 

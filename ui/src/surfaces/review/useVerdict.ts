@@ -146,14 +146,14 @@ export function useVerdict(chooseRoot: (path: string) => void) {
     "The diff below shows working-tree and index changes; committed branch changes are not compared with the merge target.",
   ] : [];
   return {
-    chosen, busy, loading, problem, facts, clearSelection,
+    rows, chosen, busy, loading, problem, facts, clearSelection,
     note, onNote: (value: string) => { if (!writing.current && sameProject() && selection.current === selected) setNote(value); },
     empty: !loading && !problem && rows.length === 0,
     picker: rows.length > 0 ? {
       label: "Task awaiting verdict", placeholder: "Choose a Task", value: selected,
       groups: [{ label: "Tasks in Review", rows: rows.map((row) => ({
-        id: row.task.id, label: `${row.task.key}: ${row.task.title}`, initial: "T",
-        colour: "var(--tervin-line)", note: row.gate?.summary ?? "No gate was recorded for this Task",
+        id: row.task.id, label: `${row.task.key}: ${row.task.title}`,
+        note: row.gate?.summary ?? "No gate was recorded for this Task",
         ...(busy || loading ? { unavailable: busy ? "Recording the verdict" : "Reading pending verdicts" } : {}),
       })) }], onChange: choose,
     } : null,
@@ -161,6 +161,10 @@ export function useVerdict(chooseRoot: (path: string) => void) {
       verdict, label: verdict === "approve" ? "Approve and merge" : verdict === "send_back" ? "Send back" : "Reject",
       disabled: disabled(verdict), onClick: () => { void answer(verdict); },
     })),
+    /** Read the pending verdicts again, keeping the change set and the Task chosen. */
+    reread: () => {
+      if (sameProject() && !writing.current) void read();
+    },
     refresh: () => {
       if (!sameProject() || writing.current) return;
       clearSelection();

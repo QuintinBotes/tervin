@@ -2,14 +2,14 @@
  * Every module of the shell is reachable from the app.
  *
  * `components/reachable.test.ts` makes this claim about the surfaces and
- * `design/glow/reachable.test.ts` makes a looser one about the primitives; the bug all
+ * `components/ui/reachable.test.ts` a looser one about the stock primitives; the bug all
  * three exist for is worth restating rather than cross-referenced. `BlocksPanel` was
  * complete, correct on inspection, and imported nowhere, so no code path reached it and
  * no test exercised it. The first time it mounted it killed the WebKit content process.
  *
  * **The rule here is the strict one, and that is deliberate.** A component under
- * `design/glow/` may be reached by its own test alone, because the library was built one
- * commit ahead of the surfaces that compose it. Nothing in this directory is ahead of
+ * `components/ui/` may be reached by its own test alone, because it is vendored ahead of
+ * the surfaces that compose it. Nothing in this directory is ahead of
  * anything: the shell is the furniture the window draws around whatever surface is up, so
  * a band that no shipping file mounts is a band nobody will ever see, and a test that
  * mounted it would be proving the geometry of something that is not in the product.

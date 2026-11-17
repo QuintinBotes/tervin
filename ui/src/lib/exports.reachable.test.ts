@@ -107,8 +107,12 @@ function importersOf(modulePath: string): string[] {
     if (file === modulePath) continue;
     for (const m of text.matchAll(SPECIFIER)) {
       const spec = m[1]!;
-      if (!spec.startsWith(".")) continue;
-      if (resolve(dirname(file), spec).replace(/\.tsx?$/, "") === target) {
+      // `@/` is `ui/src`, the alias the shadcn components are written with
+      // (`vite.config.ts`, `tsconfig.json`); a module named through it is still named.
+      const aliased = spec.startsWith("@/");
+      if (!spec.startsWith(".") && !aliased) continue;
+      const named = aliased ? join(UI_SRC, spec.slice(2)) : resolve(dirname(file), spec);
+      if (named.replace(/\.tsx?$/, "") === target) {
         out.push(file);
         break;
       }
