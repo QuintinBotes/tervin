@@ -1133,7 +1133,7 @@ const SITES: Site[] = [
   // Ledger's two.
   {
     file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-empty",
-    says: "Nothing has run yet.", kind: "list", routes: [{ chord: "pane.new" }],
+    says: "No rows in the ledger.", kind: "list", routes: [{ chord: "pane.new" }],
   },
   {
     file: "surfaces/ledger/LedgerSurface.tsx", testId: "ledger-nomatch",
@@ -1501,7 +1501,7 @@ describe("the composed surfaces' Empty sites, mounted", () => {
     await waitFor(() => expect(container.querySelector('[data-testid="ledger-empty"] .empty')).not.toBeNull());
     const site = SITES.find((entry) => entry.testId === "ledger-empty")!;
     const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
-    expect(empty.textContent).toContain("Nothing has run yet.");
+    expect(empty.textContent).toContain("No rows in the ledger.");
     expect(empty.textContent).toContain("opens a shell");
     expect(empty.querySelectorAll("kbd")).toHaveLength(1);
     const route = site.routes![0]!;
