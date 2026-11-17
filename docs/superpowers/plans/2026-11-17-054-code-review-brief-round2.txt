@@ -25,7 +25,7 @@ Read first:
 and the tests these commits add. spec.md's FR-006, FR-009's wrapper note, FR-025, FR-027's note,
 FR-030, FR-035's third list and FR-037's second item carry the class rules. The proposed list of
 corpus lines whose level changes is not in the tree; tasks.md T016 says it was regenerated after the
-fixes and again after decision B below, and is unchanged: 759 lines, 748 raised, 11 lowered.
+fixes and again after decisions B and C below, and is unchanged: 759 lines, 748 raised, 11 lowered.
 
 The class rules, as the coordinating session decided them:
   1. Top-level dispatch and mode-table lookup are separate; no internal name such as stash-list,
@@ -43,8 +43,9 @@ The class rules, as the coordinating session decided them:
      the supported gitdir and commondir resolution.
   8. A dry-run removal is not described as a deletion, abbreviated dry-run options included, or Guided
      gives no sentence.
-Two decisions the coordinating session made after round 1, on items round 1's fixes left open
-(review-gate.md, "The coordinating session's decisions on the two items above"):
+Three decisions the coordinating session made after round 1, on items round 1's fixes left open
+(review-gate.md, "The coordinating session's decisions on the two items above" and "The coordinating
+session's decision on the attached values"):
   A. The precommand modifiers are kept. zsh's noglob, nocorrect and `-` are now looked through as
      `builtin` is (f20e0921), because `noglob git push origin main` was Low; following them can only
      raise a level. The same shape through a program that is not the shell's (`setsid git push
@@ -60,12 +61,17 @@ Two decisions the coordinating session made after round 1, on items round 1's fi
      BASH_CMDS, BASH_ALIASES, BASH_ENV and ENV. A `read` into any other name stays Low, as FR-035's
      third list intends (`read -A arr`, `while read line; do echo "$line"; done < f`). The code is
      570e8977; the T016 list, regenerated there, is unchanged.
-Known and named for you, Low at 570e8977 (review-gate.md, the paragraph after the decisions): an
-attached `-v` value is not a word of its own, so the list does not see it. `print -vdirstack /tmp` set
-zsh's directory stack, and `printf -vBASH_ENV %s /tmp/x` changed an exported BASH_ENV in bash; the
-second has the effect of `BASH_ENV=/tmp/x`, which D37 leaves Low with #166. Into a hash the attached
-form set nothing (`print -voptions ...` failed with "attempt to set slice of associative array").
-Rate them as you find them; they are not hidden from you.
+  C. Reading (j)(4)'s attached-value rule applies to decision B's list. `print -vdirstack /tmp` set
+     zsh's directory stack and `printf -vBASH_ENV %s /tmp/x` changed an exported BASH_ENV in bash
+     (R25); both were Low at 570e8977, because an attached `-v` value is not a word of its own. In a
+     segment of any of the twelve builtins, a word that begins with `-` followed by one or more ASCII
+     letters now also asks when what follows those letters is one of the thirty-eight names, or
+     begins with one before `[`, `=`, `+=` or the end. The reason: an option's attached value names a
+     variable exactly as a separate word does (`-vNAME`), and (j)(4) already reads attached values
+     this way for D40's names. Which letter takes the value is not read, so the name may follow any of
+     the letters. A name matches whole, so `export NODE_ENV=test`, `read -A options_saved` and
+     `let x=1` stay Low; the cost is a cluster whose letters end in a listed name (`printf -vmyENV %s
+     x` asks). The code is 10e41bd3; the T016 list, regenerated there, is unchanged.
 
 Questions:
 1. For each of round 1's eight findings, CLOSED or OPEN against `git diff 8c3bb5c5..HEAD -- crates`:
@@ -85,8 +91,9 @@ Questions:
 4a. Does decision B's list, with `let` among the twelve builtins, still leave a concrete line inside
    revision 9's scope that the classifier rates Low and that sets shell state a later Low git line
    would see? Consider a name the two modules or bash define that the list lacks, a word the list
-   should read and does not (the attached `-v` values above among them), and an assigning builtin
-   or a wrapper that reaches one of these names outside the twelve. Does the list lower any line?
+   should read and does not (an attached value decision C does not reach among them), and an
+   assigning builtin or a wrapper that reaches one of these names outside the twelve. Does the list,
+   or decision C's reading of it, lower any line?
 5. Does repository.rs still start no process and write nothing, read the disk only through its counted
    helpers, and refuse rather than follow a link at every component? Are the remaining races, as
    parent_without_links and research R14 state them, stated accurately?
