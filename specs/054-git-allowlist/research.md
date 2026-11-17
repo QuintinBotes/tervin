@@ -1228,3 +1228,51 @@ brace or a glob character, and `unread_syntax` asks for `$'…'` beside other te
 what reaches a name assembled by the shell at the top of a line or in a text `expand` reads, and
 nothing reaches one assembled inside a text `expand` does not read (`watch`'s), which spec.md
 FR-037 states as outside its claim.
+
+## R25 The parameters a shell keeps its state in (code review round 1's residuals)
+
+Run on 2026-11-17 on macOS with `/bin/zsh` 5.9 (`zsh 5.9 (arm64-apple-darwin26.0)`) and `/bin/bash`
+3.2.57, in a directory under the session's scratchpad, after code review round 1's fixes (`731a65bb`).
+
+**Where the zsh names were read.** `man zshmodules` on this machine
+(`/usr/share/man/man1/zshmodules.1`), the sections "THE ZSH/PARAMETER MODULE" and "THE ZSH/MAPFILE
+MODULE". The first documents thirty-three parameters with an entry each: `options`, `commands`,
+`functions`, `dis_functions`, `functions_source`, `dis_functions_source`, `builtins`, `dis_builtins`,
+`reswords`, `dis_reswords`, `patchars`, `dis_patchars`, `aliases`, `dis_aliases`, `galiases`,
+`dis_galiases`, `saliases`, `dis_saliases`, `parameters`, `modules`, `dirstack`, `history`,
+`historywords`, `jobdirs`, `jobtexts`, `jobstates`, `nameddirs`, `userdirs`, `usergroups`,
+`funcfiletrace`, `funcsourcetrace`, `funcstack` and `functrace`; the second documents `mapfile`,
+whose assignment writes a file and whose unset deletes one. The shell agrees: after `zmodload
+zsh/parameter zsh/mapfile`, `zmodload -Fl` listed exactly those thirty-four as `+p:` features and no
+other. The manual names one more, `raliases`, only inside the `saliases` entry ("Like raliases, but
+for suffix aliases") and with no entry of its own; zsh 5.9 defines no such parameter
+(`${(t)raliases}` is empty and `zmodload -Fl` does not list it). So the coordinating session's list
+already holds every name the manual lists, writable or not, and none was added. The manual says some
+cannot be set (`parameters`, `modules`, `functions_source`); they stay on the list, which only makes a
+line ask.
+
+**What was observed setting state, each with `zsh -f -c` and no `zmodload`** (zsh autoloads
+zsh/parameter when one of its names is used):
+
+| Line | Observed after it |
+|---|---|
+| `echo 'globsubst on' \| read -A options` | `setopt` lists `globsubst`; after `… \| read -A arr` it does not |
+| `echo 'git /tmp/x' \| read -A commands` | `$commands[git]` is `/tmp/x` |
+| `let 'commands[git]=1'` | `$commands[git]` is `1` |
+| `echo 'f true' \| read -A functions` | `whence -w f` says `f: function` |
+| `read -A dirstack` given `pwd`, and `print -vdirstack /tmp` | `$dirstack` is the word given |
+| `commands=(git /tmp/x)`, `options=(globsubst on)`, `typeset options=(globsubst on)` | the entry is set |
+| bash: `export ENV+=/tmp/x`, `declare BASH_ENV+=/tmp/y` | `ENV` and `BASH_ENV` are set: `+=` assigns as `=` does |
+| bash, `BASH_ENV` exported before: `printf -vBASH_ENV %s /tmp/x` | the exported `BASH_ENV` is `/tmp/x` |
+
+**What sets nothing.** A scalar into one of the hashes fails: `options=globsubst`, `print -v options
+'globsubst on'` and `print -voptions 'globsubst on'` each printed "options: attempt to set slice of
+associative array" and changed no option. zsh's `printf -voptions '%s' x` printed its words, reading
+`-voptions` as the format. `unset options` changed no option.
+
+**Today's classifier on the neighbours the list does not reach** (a test probe against this tree,
+not committed): `commands=(git /tmp/x)`, `options=(globsubst on)`, `typeset -A options` and
+`echo 'f true' | read -A functions` ask already, `execution.unread`; `options=globsubst`,
+`print -voptions on` and `unset options` are Low and set nothing, above; `ENV=/tmp/x` and
+`BASH_ENV=/tmp/x` are Low, as D37 leaves them; `print -vdirstack /tmp` and `printf -vBASH_ENV %s /tmp/x`
+are Low and set what they name, because an attached `-v` value is no word of its own.

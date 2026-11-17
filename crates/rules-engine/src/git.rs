@@ -807,13 +807,69 @@ const STATE_BUILTINS: [StateBuiltin; 18] = [
 
 /// The builtins that can assign through a subscript, into an array element or one of zsh's
 /// special arrays: as an operand (`typeset 'options[globsubst]=on'`, `read 'options[…]'`,
-/// R23) or as the value of an option however it is clustered (`print -rv 'options[…]' on`).
-/// In their segments a `[` in any word asks, whatever the options (FR-035; code review round
-/// 1 findings 5 and 6). `every_state_builtin_is_a_builtin_of_zsh_or_bash` holds each name.
-const SUBSCRIPT_BUILTINS: [&str; 11] = [
+/// `let 'commands[git]=1'`, R23) or as the value of an option however it is clustered
+/// (`print -rv 'options[…]' on`). In their segments a `[` in any word asks, whatever the
+/// options (FR-035; code review round 1 findings 5 and 6), and so does a word naming one of
+/// `STATE_PARAMETERS`, which they can assign whole (`read -A options`).
+/// `every_state_builtin_is_a_builtin_of_zsh_or_bash` holds each name.
+const SUBSCRIPT_BUILTINS: [&str; 12] = [
     "typeset", "declare", "local", "export", "readonly", "integer", "float", "print", "printf",
-    "read", "getopts",
+    "read", "getopts", "let",
 ];
+
+/// The parameters a shell keeps its own state in, which a builtin above assigns without a
+/// `[` (`echo 'globsubst on' | read -A options` turned the option on in zsh 5.9). A closed
+/// list, because two modules define the zsh names: every parameter of zsh/parameter and
+/// zsh/mapfile, as `zmodload -Fl` lists them in zsh 5.9 and `man zshmodules` documents them
+/// (research R25); then bash's command hash, its aliases and the two startup files it reads
+/// from a variable. Any other name is a variable's value, which FR-035 keeps at its level.
+const STATE_PARAMETERS: [&str; 38] = [
+    "options",
+    "commands",
+    "functions",
+    "dis_functions",
+    "functions_source",
+    "dis_functions_source",
+    "builtins",
+    "dis_builtins",
+    "reswords",
+    "dis_reswords",
+    "patchars",
+    "dis_patchars",
+    "aliases",
+    "dis_aliases",
+    "galiases",
+    "dis_galiases",
+    "saliases",
+    "dis_saliases",
+    "parameters",
+    "modules",
+    "dirstack",
+    "history",
+    "historywords",
+    "jobdirs",
+    "jobtexts",
+    "jobstates",
+    "nameddirs",
+    "userdirs",
+    "usergroups",
+    "funcfiletrace",
+    "funcsourcetrace",
+    "funcstack",
+    "functrace",
+    "mapfile",
+    "BASH_CMDS",
+    "BASH_ALIASES",
+    "BASH_ENV",
+    "ENV",
+];
+
+/// Whether `word` is one of `STATE_PARAMETERS`, or begins with one before `[` or `=`. A `+`
+/// before the `=` is the same assignment: bash's `export ENV+=/tmp/x` set `ENV`.
+fn names_a_state_parameter(word: &str) -> bool {
+    let name = word.split(['[', '=']).next().unwrap_or(word);
+    STATE_PARAMETERS.contains(&name.strip_suffix('+').unwrap_or(name))
+}
 
 /// FR-035: whether `seg` sets something in the shell that runs later commands, other than a
 /// variable's value: an option, an attribute, a function, an alias or the command hash.
@@ -823,7 +879,11 @@ pub(crate) fn sets_shell_state(seg: &Segment) -> bool {
     }
     let name = seg.name.as_str();
     let args = &seg.args;
-    if SUBSCRIPT_BUILTINS.contains(&name) && args.iter().any(|a| a.contains('[')) {
+    if SUBSCRIPT_BUILTINS.contains(&name)
+        && args
+            .iter()
+            .any(|a| a.contains('[') || names_a_state_parameter(a))
+    {
         return true;
     }
     let Some(builtin) = STATE_BUILTINS.iter().find(|b| b.name == name) else {

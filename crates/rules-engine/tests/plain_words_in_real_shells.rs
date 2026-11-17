@@ -565,6 +565,26 @@ fn the_set_forms_kept_low_change_only_the_options_they_name() {
     }
 }
 
+/// Why a word naming zsh's `options` asks in `read`'s segment with no `[` (FR-035's closed
+/// list, research R25): an array read into it sets the options it names, in a shell that
+/// loaded no module by hand, because zsh autoloads zsh/parameter when the name is used.
+#[test]
+fn reading_an_array_into_zsh_s_options_turns_an_option_on() {
+    if !present(&[&ZSH]) {
+        return;
+    }
+    let bench = Bench::new();
+    let on = |form: &str| {
+        bench
+            .out(&ZSH, &format!("{form}; setopt"))
+            .lines()
+            .any(|line| line == "globsubst")
+    };
+    assert!(on("echo 'globsubst on' | read -A options"));
+    // The case can fail: the same read into any other name leaves the option off.
+    assert!(!on("echo 'globsubst on' | read -A arr"));
+}
+
 /// Why `-x` asks, research R21 as a test: with xtrace on, the shell expands PS4 before
 /// each command, and that expansion runs command substitutions and arithmetic.
 #[test]

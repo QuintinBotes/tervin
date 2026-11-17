@@ -4971,6 +4971,42 @@ mod tests {
     }
 
     #[test]
+    fn a_word_naming_a_parameter_the_shell_keeps_its_state_in_asks_in_an_assigning_builtin() {
+        // After code review round 1, the coordinating session's closed list: zsh 5.9 set
+        // state from each of the first three with no `[` for the rule above to see (`let`
+        // was not one of its builtins). In the twelve builtins' segments a word asks when it
+        // is, or begins before `[` or `=` with, a parameter of zsh/parameter or zsh/mapfile,
+        // or bash's `BASH_CMDS`, `BASH_ALIASES`, `BASH_ENV` or `ENV`.
+        for line in [
+            "echo 'globsubst on' | read -A options",
+            "echo 'git /tmp/x' | read -A commands",
+            "let 'commands[git]=1'",
+            "let 'a[1]=2'",
+            "read -A dirstack",
+            "read -rA -- functions",
+            "typeset options",
+            "local mapfile",
+            "export ENV=/tmp/x",
+            "export BASH_ENV+=/tmp/x",
+            "declare BASH_ALIASES",
+            "noglob read -A options",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::STATE_REASON);
+        }
+        // A plain name keeps today's level, as FR-035 intends, and so does one that only
+        // begins with a listed name: the list is of names, not of prefixes.
+        for line in [
+            "while read line; do echo \"$line\"; done < f",
+            "read -A arr",
+            "read -A options_saved",
+            "export ENVIRONMENT=x",
+            "let x=1",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
     fn zsh_s_precommand_modifiers_are_looked_through() {
         // Found while answering code review round 1: zsh runs the rest of the command after
         // `noglob`, `nocorrect` and `-`, and `expand` did not follow them, so each line on
