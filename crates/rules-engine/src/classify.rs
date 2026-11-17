@@ -940,8 +940,11 @@ const INTERPRETERS: [&str; 12] = [
 pub(crate) const ENV_SPLIT_REASON: &str =
     "Tervin did not read the command `env` splits from a string.";
 
-/// `env` given any option (code review round 2 finding 1): Tervin reads none of them.
-pub(crate) const ENV_OPTION_REASON: &str = "Tervin did not read the options given to `env`.";
+/// `env` given any option (code review round 2 finding 1): Tervin reads none of them. Said of
+/// the word rather than the option, because after an assignment (`env FOO=1 -i git status`)
+/// the word is no option at all but the program `env` runs.
+pub(crate) const ENV_OPTION_REASON: &str =
+    "Tervin did not read what `env` makes of a word that begins with `-`.";
 
 /// Whether `env` is given an option. Its own words end at the first that is neither an
 /// assignment nor a redirection, which is its program or an option, so that word is the one
