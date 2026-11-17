@@ -260,7 +260,7 @@ session. Each part lists what changes and what does not; a task that touches a p
 GO. Round 1's findings and their resolutions are recorded under the part they belong to, here, and
 each part below is the design as amended for round 2.
 
-### A. The board schema (round 2: `2026-11-17-012-review-brief-board-schema-round2.txt`)
+### A. The board schema (round 2: `2026-11-17-012-review-brief-board-schema-round2.txt`; round 3, part A only: `2026-11-17-012-review-brief-board-schema-round3.txt`)
 
 Round 1 (`2026-11-17-012-review-brief-board-schema.txt`; `reviews/board-schema-review-round1.md`)
 said NO-GO on A and B. Its findings, labelled as the round 2 brief asks about them: A.1 (P2) two
@@ -292,6 +292,10 @@ Amended:
    upgrade. The editor's note under the field (`ui/src/surfaces/settings/roles.tsx:467-469`, "read
    by the same phase") is corrected in T016's commit: the text is kept and not enforced, and a
    Role's tools decide. Spec US3.2 and US3.3 are rewritten, and T022's two policy words are gone.
+   *(Round 2's note, kept as it is)* "Verbatim" is the host's half: it stores and returns exactly
+   the text it is sent. The editor trims surrounding whitespace before it sends
+   (`ui/src/surfaces/settings/useSettings.ts:419`), as it does today, and T016 leaves that alone;
+   T015's test drives the host.
 2. *A new tool word is a board schema step* (A.2). The six words are step N's vocabulary. A build
    that adds a word takes the next free step, so an older build meets the word only in a file
    stamped above its own, and refuses that whole file before reading a Role
@@ -300,19 +304,56 @@ Amended:
    read (`unwire`, `store.rs:3246-3255`): never dropped, which would narrow a set silently, and
    never read as another kind, which would widen it. A unit test pins `ToolKind`'s wire words to the
    list the step's comment names, and says on failure that a new word takes a board step. Keeping
-   unknown words opaque across builds is deferred (D5).
+   unknown words opaque across builds is deferred (D5). *(Round 3)* "Refuses that whole file" held
+   only for a handle opened after the later build migrated; item 4 extends it to a handle already
+   open.
 3. *Every Role holds `read`.* `role_save` refuses a set without it (IPC B5). Two hosts read without
    asking Tervin (ACP's `fs/read_text_file`, `acp/mod.rs:2002`, never reaches the arbiter; Codex's
    app-server asks only about commands, `codex/app_server.rs:1120`), and under D2 a call a host does
    not ask about is not checked, so a Role without `read` would claim what two hosts cannot hold
    (D6). The upgrade's default holds `read`, so no existing Role is refused at its next save.
+4. *The stamp is read in the transaction of every Role read and write* (round 2's A.2; round 3
+   decision 8). A window opens the board once and keeps its handle (`tervin_work::Store::open`,
+   `crates/tervin-app/src/state.rs:1166`), and the stamp is checked at that open alone
+   (`store.rs:568-579`). So W1, a build at step N, can hold an open handle while W2, a later
+   build, takes the next step, migrates the file and saves a Role whose `tools` hold a word W1
+   cannot read; W1's next listing then decodes that row and fails as item 2's stray word does,
+   and W1's next save of that Role writes its own set over W2's. Round 2's sequence, and it needs
+   no hand edit. The answer is to make the open-time check a per-transaction one where the
+   vocabulary is read: every statement on `roles` (`save_role`, `role`, `roles` and
+   `delete_role`, `store.rs:2182-2330`, and B1's Role check inside `Store::file`, `:1420`) runs
+   in a transaction whose first statement reads `PRAGMA user_version` and, above this build's
+   `SCHEMA_VERSION`, returns `WorkError::FutureSchema` with `refuse_a_future_schema`'s sentence
+   (`:609-639`) before a row is decoded or written. A read takes a deferred transaction: in WAL
+   mode its first read fixes one snapshot, and the stamp is in the header page that snapshot
+   holds, so the stamp and the rows come from one commit. A write takes an immediate one, so the
+   stamp is read under the write lock and no migration can commit between the check and the
+   write. `migrate` writes the step and the stamp in one immediate transaction (`:692-1032`), so
+   a handle sees the old stamp with the old rows or the new stamp and refuses; there is no third
+   state. W1's listing then ends with "This board database was written by a newer version of
+   Tervin…" and decodes nothing, and W1's save and delete are refused the same way, writing
+   nothing. What it does not cover, said rather than implied: a build shipped before the tools
+   step has no such check and cannot be given one. It reads no `tools`; its `save_role` upsert
+   names no `tools`, so it leaves the column as it found it; and a Role it inserts takes the
+   step's default, all six, which is that build's own meaning of a Role. The board-rule cascade
+   reads the stamp the same way, first in the change's transaction, because it too reads rows by
+   this build's meaning of them (part A2, item 4). Every other table keeps the open-time check
+   alone, as it does today; extending the check to every write is not 012's to decide.
 
 Tests first (T015), against a real file stamped 5:
 `a_board_file_before_the_tools_step_upgrades_and_every_role_keeps_all_six_kinds`,
 `a_role_saved_with_three_kinds_reads_back_with_those_three`,
 `a_tool_word_outside_the_six_is_reported_and_never_dropped_or_read_as_another_kind`,
 `the_tool_words_are_the_vocabulary_of_the_tools_step`,
-`subagent_policy_is_kept_verbatim_through_the_step_and_a_save`.
+`subagent_policy_is_kept_verbatim_through_the_step_and_a_save`; *(round 3)* with two real
+connections to one real file, a `Store` opened at this build's stamp and a second connection
+standing in for the later build, which raises the stamp past this build's and writes a Role row
+whose `tools` hold `"browser"`:
+`an_open_handle_refuses_role_reads_and_writes_once_a_later_build_has_stamped_the_file` (`role`,
+`roles`, `save_role` and `delete_role` each answer `FutureSchema` and the row is as the later
+build left it) and `a_role_save_waits_for_a_migration_holding_the_lock_and_then_refuses` (the
+second connection holds the write lock across the stamp change, the save waits, then refuses and
+writes nothing).
 
 **A2. Board rules** (T031, T032; the commands are IPC B5). Amended, and renamed from `automations`
 because the table is no longer shared:
@@ -361,7 +402,12 @@ because the table is no longer shared:
    public `move_task` is never re-entered (it takes the connection lock, `store.rs:2024-2025`).
    *(Round 2's P3, built)* Each of the three returns the Task as the cascade left it, read in
    the transaction after draining, not the initiating target; `decide_verdict` drains before
-   `before_commit`, so every SQL write still precedes the external step.
+   `before_commit`, so every SQL write still precedes the external step. *(Round 3 decision 8,
+   applied here too)* The cascade's first statement reads the stamp and refuses the change with
+   `FutureSchema` when a later build has migrated the file under an open handle, before a rule
+   row is read by this build's meaning of it; a verdict is refused before its external step
+   (`an_open_handle_refuses_a_move_once_a_later_build_has_stamped_the_file`). A tightening only:
+   on a file at this build's stamp nothing changes.
 5. *The guard bounds one cascade* (B.1, narrowed under rule 5; D8). `RULE_MOVES_PER_CHANGE = 10`,
    D:1449's number. Within one initiating change's cascade, a rule's eleventh attempted move is not
    made, and in the same transaction the rule is written `enabled = 0`, `tripped_at` and `sub`
