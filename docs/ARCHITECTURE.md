@@ -1465,7 +1465,11 @@ directory, asks the kernel where it is and accepts only this project's `.tervin/
 by device and inode with the directory reached from the resolved root through `.tervin` and
 `specs`, each opened refusing a link (`is_directory_below`): the kernel names a directory as it is
 spelled on disk, and on a case-insensitive volume `.tervin/specs` opens a committed
-`.tervin/Specs`, which a comparison of names refused. It is the
+`.tervin/Specs`, which a comparison of names refused. The held side of that comparison is the
+`fstat` of the descriptor the writes go through and not the kernel's name for it, because a name
+can reach another directory by the time it is read: a link put at one of its ancestors after the
+second sample made the decoy at `.tervin/specs` match itself, while the text stayed in the held
+directory outside (the third review round). It is the
 fourth save of project text through that helper, beside the project file, the plan and the
 notebook. `read_snapshot` is ruling R19 and is the only reader: `symlink_metadata`, a regular-file
 check, `MAX_MEMBER_BYTES` read from the entry rather than from the bytes, and then exactly one read,

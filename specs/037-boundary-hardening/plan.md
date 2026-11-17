@@ -433,6 +433,13 @@ compared by identity now, device and inode against the directory reached from th
 through `.tervin` and `specs` with a link refused at each (`8e64744`). Item 4, the read-back
 following an ancestor link after the write, is a separate task: GitHub issue #216. Round 3 asks
 item 2 again.
+**Round 3 (2026-11-17), and the coordinating session's decision on it.** Item 2 stayed open: the
+held side of the comparison was `symlink_metadata` of the kernel's name for the held directory,
+and a name is reusable, so a link put at one of its ancestors after the second sample made the
+decoy moved in at `.tervin/specs` match itself while the text stayed in the held directory
+outside. The held side is the `fstat` of the descriptor the writes go through, handed to the
+predicate beside the name; the anchored walk, its link refusals and both location samples stay.
+Round 4 asks item 2 again.
 
 ## Project Structure
 

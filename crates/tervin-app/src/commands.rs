@@ -4485,7 +4485,7 @@ pub fn save_plan_text(
     }
 
     let (target, root) = authorised_plan(&path, project_root, thread_worktree, plans_directories)?;
-    replace_beside(&target, text, None, &|dir| dir.starts_with(&root))?;
+    replace_beside(&target, text, None, &|dir, _| dir.starts_with(&root))?;
     Ok(path)
 }
 
@@ -7177,7 +7177,7 @@ pub fn write_project_text(
     // this, saving a `755` hook or an `executable.sh` from the panel would silently
     // drop its execute bit and the next run of it would fail as "permission denied"
     // with nothing on screen having said an edit changed that.
-    replace_beside(&target, text, Some(meta.permissions()), &|dir| {
+    replace_beside(&target, text, Some(meta.permissions()), &|dir, _| {
         inside_project(dir, project_root, thread_worktrees)
     })?;
 
@@ -7225,13 +7225,19 @@ pub fn write_project_text(
 /// by then the rename has replaced it. That is detection after the fact, of a process
 /// that could already write to both places.
 ///
+/// `inside` is handed both the kernel's name for the held directory and that directory's
+/// own `fstat`, taken on the descriptor the writes go through. A caller that decides by
+/// location reads the name; one that decides by identity reads the `fstat`, because the
+/// name is reusable and can reach another directory by the time it is read
+/// (pane-and-file-writes review round 3, finding 2).
+///
 /// macOS and Linux only. Anywhere else there is no way to ask where an open directory
 /// is, and the save is refused rather than made by path.
 pub(crate) fn replace_beside(
     target: &Path,
     text: &str,
     permissions: Option<std::fs::Permissions>,
-    inside: &dyn Fn(&Path) -> bool,
+    inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
 ) -> Result<()> {
     replace_beside_after(target, text, permissions, inside, |_| {})
 }
@@ -7248,7 +7254,7 @@ fn replace_beside_after(
     target: &Path,
     text: &str,
     permissions: Option<std::fs::Permissions>,
-    inside: &dyn Fn(&Path) -> bool,
+    inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
     interference: impl FnOnce(&Path),
 ) -> Result<()> {
     use std::io::Write;
@@ -7283,8 +7289,13 @@ fn replace_beside_after(
         )
     };
     let dir = open_directory(None, &parent_c).map_err(|e| moved(e.to_string()))?;
+    // Once: a descriptor's device and inode do not change while it is held.
+    let held = dir
+        .try_clone()
+        .and_then(|dir| std::fs::File::from(dir).metadata())
+        .map_err(|e| moved(e.to_string()))?;
     let real = held_directory_path(&dir).map_err(|e| moved(e.to_string()))?;
-    if !inside(&real) {
+    if !inside(&real, &held) {
         return Err(moved(format!("it is now {}", real.display())));
     }
 
@@ -7351,7 +7362,7 @@ fn replace_beside_after(
     // The second half of the contract on `replace_beside`: the directory was inside
     // when it was asked, and it is asked again now that the file is in it.
     let now = held_directory_path(&dir);
-    if now.as_ref().is_ok_and(|real| inside(real)) {
+    if now.as_ref().is_ok_and(|real| inside(real, &held)) {
         return Ok(());
     }
     // SAFETY: `dir` is open and `name_c` is a NUL-terminated string that outlives the
@@ -7474,7 +7485,7 @@ fn replace_beside_after(
     target: &Path,
     _text: &str,
     _permissions: Option<std::fs::Permissions>,
-    _inside: &dyn Fn(&Path) -> bool,
+    _inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
     _interference: impl FnOnce(&Path),
 ) -> Result<()> {
     Err(confined_writes_unbuilt(target))
@@ -9882,7 +9893,7 @@ fn save_notebook(
     }
 
     let target = tervin_directory_inside(root, &target, path, NOTEBOOK_SAVE)?;
-    replace_beside(&target, &text, None, &|dir| inside_tervin(root, dir)).map_err(|e| {
+    replace_beside(&target, &text, None, &|dir, _| inside_tervin(root, dir)).map_err(|e| {
         CommandError::new(
             "notebook_not_written",
             format!("{} could not be written: {}", target.display(), e.message),
@@ -10313,8 +10324,8 @@ fn inside_tervin(root: &Path, path: &Path) -> bool {
     }
 }
 
-/// Whether `dir`, the kernel's name for a directory a save holds, is the directory `names`
-/// reach below the project root, by device and inode.
+/// Whether `held`, the `fstat` of the directory a save holds, is the directory `names` reach
+/// below the project root, by device and inode.
 ///
 /// By identity and not by spelling, because the kernel names a directory as it is spelled
 /// on disk and a case-insensitive volume, macOS's default, opens a committed
@@ -10322,33 +10333,34 @@ fn inside_tervin(root: &Path, path: &Path) -> bool {
 /// for that directory (T034's code review, item 2). The fixed directory is reached from the
 /// resolved root one name at a time, each opened refusing a link, so the root is still the
 /// one name the repository does not control and a link below it, `.tervin` swapped for one
-/// included, still reaches nothing. `dir` is asked about without following a link; it is a
-/// name the kernel gave a moment before, so this is a sample, as the path comparison was.
+/// included, still reaches nothing. The held side is the descriptor's own `fstat` and not a
+/// name: a name the kernel gave a moment before can reach another directory by the time it
+/// is read, through a link put at one of its ancestors meanwhile, and asked about by name the
+/// decoy matched itself (pane-and-file-writes review round 3, finding 2). Each call walks the
+/// fixed names again, so it answers where the held directory is at that moment: a sample, as
+/// before, of a directory that is now the one written to.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(crate) fn is_directory_below(root: &Path, names: &[&str], dir: &Path) -> bool {
+pub(crate) fn is_directory_below(root: &Path, names: &[&str], held: &std::fs::Metadata) -> bool {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::MetadataExt;
 
     let fixed = (|| {
         let root = root.canonicalize().ok()?;
         let root_c = std::ffi::CString::new(root.as_os_str().as_bytes()).ok()?;
-        let mut held = open_directory(None, &root_c).ok()?;
+        let mut dir = open_directory(None, &root_c).ok()?;
         for name in names {
-            held = open_directory(Some(&held), &std::ffi::CString::new(*name).ok()?).ok()?;
+            dir = open_directory(Some(&dir), &std::ffi::CString::new(*name).ok()?).ok()?;
         }
-        std::fs::File::from(held).metadata().ok()
+        std::fs::File::from(dir).metadata().ok()
     })();
-    match (fixed, std::fs::symlink_metadata(dir)) {
-        (Some(fixed), Ok(held)) => {
-            held.is_dir() && (held.dev(), held.ino()) == (fixed.dev(), fixed.ino())
-        }
-        _ => false,
-    }
+    fixed.is_some_and(|fixed| {
+        held.is_dir() && (held.dev(), held.ino()) == (fixed.dev(), fixed.ino())
+    })
 }
 
 /// Nowhere to hold a directory, so nothing is shown to be the one asked for.
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(crate) fn is_directory_below(_root: &Path, _names: &[&str], _dir: &Path) -> bool {
+pub(crate) fn is_directory_below(_root: &Path, _names: &[&str], _held: &std::fs::Metadata) -> bool {
     false
 }
 
@@ -14473,7 +14485,7 @@ mod tests {
             &target,
             "fn main() { todo!() }\n",
             None,
-            &|dir| inside_project(dir, &project, NO_WORKTREES),
+            &|dir, _| inside_project(dir, &project, NO_WORKTREES),
             |_| {
                 std::fs::rename(&src, project.join("src.old")).unwrap();
                 std::os::unix::fs::symlink(&outside, &src).unwrap();
@@ -14520,7 +14532,7 @@ mod tests {
             &target,
             "fn main() { todo!() }\n",
             None,
-            &|dir| inside_project(dir, &project, NO_WORKTREES),
+            &|dir, _| inside_project(dir, &project, NO_WORKTREES),
             |_| {
                 std::fs::rename(&app, project.join("app.old")).unwrap();
                 std::os::unix::fs::symlink(&outside, &app).unwrap();
@@ -14567,7 +14579,7 @@ mod tests {
             &target,
             "# Setup\n",
             None,
-            &|dir| inside_tervin(&project, dir),
+            &|dir, _| inside_tervin(&project, dir),
             |_| {
                 std::fs::rename(&tervin, project.join(".tervin.old")).unwrap();
                 std::os::unix::fs::symlink(&outside, &tervin).unwrap();
@@ -14605,7 +14617,7 @@ mod tests {
             &destination,
             "SPEC TEXT WRITTEN BY TERVIN",
             None,
-            &|dir| inside_tervin(&project, dir),
+            &|dir, _| inside_tervin(&project, dir),
             |temp| std::os::unix::fs::symlink(&victim, temp).unwrap(),
         );
 
@@ -15317,7 +15329,7 @@ mod tests {
                 &src.join(name),
                 "fn main() { todo!() }\n",
                 None,
-                &|dir| {
+                &|dir, _| {
                     let inside = inside_project(dir, &project, NO_WORKTREES);
                     // Once the answer is in, which is when another process's rename lands.
                     if src.exists() {
@@ -15347,6 +15359,71 @@ mod tests {
             assert!(refused.message.contains(said), "{name}: {refused:?}");
             assert!(!refused.message.contains(unsaid), "{name}: {refused:?}");
         }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_specs_directory_substituted_after_the_second_location_sample_is_not_taken_for_the_held_one(
+    ) {
+        // Pane-and-file-writes review round 3, finding 2, on real directories and its own
+        // schedule. The save holds H, `.tervin/specs`. H is moved out to `x/specs` and the
+        // decoy F moved in at `.tervin/specs`, so the second location sample names H
+        // outside; then, after that sample and before it is read, `x` is renamed to `y` and
+        // a link to `.tervin` left at `x`, so the sampled name reaches F. Asked about by that
+        // name, the predicate found F at both ends and the save reported success, with the
+        // edited text in H outside. The move the review makes after the rename is made here
+        // after the first check: everything between is relative to the held descriptor, so
+        // where H is meanwhile changes nothing it does.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        let specs = tervin.join("specs");
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::create_dir_all(tervin.join("spare")).unwrap();
+        std::fs::create_dir_all(outside.join("x")).unwrap();
+        std::fs::write(specs.join("demo.md"), "Original").unwrap();
+        std::fs::write(tervin.join("spare/demo.md"), "Decoy").unwrap();
+        let calls = std::cell::Cell::new(0);
+        let second_sample = std::cell::RefCell::new(PathBuf::new());
+
+        let refused = replace_beside_after(
+            &specs.join("demo.md"),
+            "Edited",
+            None,
+            &|dir, held| {
+                calls.set(calls.get() + 1);
+                if calls.get() == 2 {
+                    *second_sample.borrow_mut() = dir.to_path_buf();
+                    std::fs::rename(outside.join("x"), outside.join("y")).unwrap();
+                    std::os::unix::fs::symlink(&tervin, outside.join("x")).unwrap();
+                }
+                let answer = is_directory_below(&project, &[".tervin", "specs"], held);
+                if calls.get() == 1 {
+                    std::fs::rename(&specs, outside.join("x/specs")).unwrap();
+                    std::fs::rename(tervin.join("spare"), &specs).unwrap();
+                }
+                answer
+            },
+            |_| {},
+        );
+
+        // The review's schedule, said in the result: the second sample named H outside.
+        assert_eq!(*second_sample.borrow(), outside.join("x/specs"));
+        let refused = refused.expect_err("a save into a substituted directory was reported done");
+        assert!(
+            refused.message.contains("was replaced by the save"),
+            "{refused:?}"
+        );
+        assert!(
+            names_in(&outside.join("y/specs")).is_empty(),
+            "the edited text was left in the held directory outside the project"
+        );
+        assert_eq!(
+            std::fs::read_to_string(specs.join("demo.md")).unwrap(),
+            "Decoy"
+        );
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
