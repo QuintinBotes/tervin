@@ -146,6 +146,10 @@ introduced; each is today's behaviour, said so that no document implies otherwis
 - **A reverted or staged hunk is not bound to the hunk that was shown.** Selection stays positional
   (plan.md D2). Staging a hunk of a CRLF working copy can write LF into the index, and a mode change
   made after the diff was drawn travels with the hunk: issue #209.
+- **"Run edited command" on an agent's held request settles nothing**: the request leaves the
+  pending list with no audit row, the edit is neither run nor sent to the agent, and the hold is
+  never answered, so a hook with a deadline is let go as unanswered when it passes and an agent with
+  none (an ACP permission request, a Claude Code control-bridge request) keeps waiting (plan.md D9).
 - **The `audit` table and the Blocks store are not pruned** (plan.md D3, D4).
 - **A second opener of a database one version behind can fail**, by name and having changed nothing,
   when the first holds the lock past five seconds (plan.md D5).

@@ -234,7 +234,7 @@ is `docs/superpowers/plans/2026-11-16-037-review-brief-<name>.txt`.
 | US2 write paths | owner's review R1 | Same review; round 2 left two P1 open | T027, T028 | Landed; GO in round 7 |
 | US2 / FR-002, the spec save | owner's review R1 | The fourth save, by path today | none, until found on 2026-11-16 | brief `file-writes` (T034) |
 | US3, US9.5, the five callers | none | UI and a workflow parser | none | Landed; the callers are under brief `pane-writes` after the fact, with T101 |
-| US4.2 | 1 | Releases a held approval and writes an audit row; the sheet's copy for the answer | T042 | Rounds 1 and 2 NO-GO; amended for round 3, documents only; brief `edit-and-run-round3` |
+| US4.2 | 1 | Releases a held approval and writes an audit row; the sheet's copy for the answer | T042 | Rounds 1 to 3 NO-GO; deferred (D9) |
 | US5.1 | 1 | `Grant` and `find_grant`; a refused scope in `resolve` | T046 | Round 2 GO (part A); landed (`16ff66f`) |
 | US5.2 | 2, by adjacency | What verification says it cannot detect; no seal code | T050 | Anchor deferred (D1); round 2's three P3 applied as worded (T111); landed (`6cba94a`); the code review covers it |
 | US5.3 | 4 | `git_apply_hunks` takes a new argument shape | T054 | Deferred (D2); the Phase 6 promise removed after round 2; issue #209 |
@@ -437,7 +437,10 @@ deferred. Round 2 NO-GO (`reviews/edit-and-run-review-round2.md`): E1 and E4 clo
 a live hold and live controls; the agent's button still says "Run edited command") and two P3 (the
 Claude Code control bridge missing from the transport account; the sheet's Ledger promise). Amended
 for round 3 below, documents only; the host design round 2 called sound is unchanged. Round 3:
-`2026-11-16-037-review-brief-edit-and-run-round3.txt`.*
+`2026-11-16-037-review-brief-edit-and-run-round3.txt`.* *Round 3 NO-GO
+(`reviews/edit-and-run-review-round3.md`): three new P2 and two P3. Deferred whole after round 3
+(D9). The text below is kept as round 3's subject for whoever takes it up, with those findings as
+its start.*
 
 **What the edit does today, read again after round 1.** The host answers an edit with
 `{ result: "re_evaluate", command }` and nothing else (`commands.rs:3029-3031`). The renderer
@@ -971,8 +974,8 @@ is closed: each is a known gap, and where the finding is a defect in today's cod
 design, T108 carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
 
 The entries are numbered by when they were decided, not by surface: D1 and D2 are approvals, D3 to
-D6 are stores, D7 is the shell hooks, and D8, decided after round 2, is stores again. edit-and-run
-and the MCP server took nothing out.
+D6 are stores, D7 is the shell hooks, D8, decided after round 2, is stores again, and D9, decided
+after edit-and-run's round 3, is edit-and-run. The MCP server took nothing out.
 
 - **D1. The ledger's anchored head** (US5.2 as first written; T050, T051 and owner question Q2,
   T052, T053; Q6). Approvals round 1, part B: P2, an unconditional anchor write after each append
@@ -1059,6 +1062,23 @@ and the MCP server took nothing out.
   fourth. What stays is today's behaviour, written in spec.md's "Not claimed": a recorded Thread
   opens on its oldest 5000 events and derives its state, plan and cost from that prefix. The plan
   lookup that reads the same oldest-first page is issue #211.
+- **D9. "Edit and run" settles the request it replaced** (US4.2; T042 to T045, T110). **The
+  coordinating session's decision, recorded as its own, on 2026-11-17**, after edit-and-run round 3
+  said NO-GO (`reviews/edit-and-run-review-round3.md`). The reason: three design rounds, each
+  finding new state races between an answer, a refresh and the next request, and no design has
+  reached GO. Round 3's: P2, another answer (through a macOS notification or the menu) overwrites
+  the shared `lastApprovalAnswer` while A's refresh is awaited, so A's handler never establishes
+  A's settled state (finding 1); P2, Close exposes a B another window already answered, which then
+  answers `unknown` with no way past it (finding 2); P2, the sheet's footer still promises a Ledger
+  row the held denial does not write (finding 3); P3, "is written" for an audit write whose result
+  is discarded (finding 4); P3, the settled action keeps its future-execution captions (finding 5).
+  Deferring changes nothing today: the `ReEvaluate` arm writes no audit row and releases no hold
+  (`commands.rs:3029-3031`), and the sheet reads `re_evaluate` through `NOT_CONFIRMED`. What that
+  leaves is said in spec.md's "Not claimed". **It unblocks with** a design that holds one
+  invocation's host answer across a refresh (`resolveApproval` returning its own answer, or the
+  answer kept by request id before the refresh is awaited, and never read back from the shared
+  slot), re-planned from round 3's five findings. Part 1 above is kept as round 3 read it, as that
+  re-plan's start. H9 stays open.
 
 ## Project Structure
 
