@@ -271,14 +271,33 @@ Trace view draws the Task, **Then** it holds four agent nodes in one cluster and
 
 None. `pstack:arena` is read, not modified; Cursor's `/best-of-n` is a reference.
 
+## Taken out by the plan after design review round 1 (2026-11-17)
+
+Each is in plan.md, "Deferred", with the review finding that took it out. Nothing below claims them.
+
+- Per-lane criterion states, `observed passing` and `reported` (US3, FR-007), and the
+  `arena_lane_criteria` table of FR-002: D1. Review draws each lane without a criterion state.
+- The judge Thread and its recommendation (US3, FR-006's judge half, SC-002's denied write): D2.
+  The pick is a person's.
+- A second arena on one Task, an arena on a Task launched before, a second pick, and continuing
+  letters (Edge Cases): D3. One arena per Task, on a Task never launched, with one pick.
+- Releasing a lane claim no window holds: D4.
+- Container and gVisor lanes: D5. Every lane is a worktree.
+
 ## Decisions for the owner
 
+The owner answered all four on 2026-11-17: "Accept all four" (plan.md, "Open questions", Q1 to Q4).
+
 1. Loser branches are kept (FR-008): `delete_branch` refuses unmerged commits by design
-   (`lib.rs:722-733`). Force-deleting them on Approve loses the graft material. [NEEDS
-   CLARIFICATION: keep, or delete on Approve?]
+   (`lib.rs:722-733`). Force-deleting them on Approve loses the graft material. **Decided
+   2026-11-17: on Approve, the losing lanes' branches are kept.**
 2. Three design gaps to draw in Claude Design or accept as composed: the Candidates control and
    per-lane Model blocks in the modal, the lane rows on the card, the Arena section in Review.
+   **Decided 2026-11-17: built as the Design authority table composes them, adjusting to the
+   redesign as it lands.**
 3. The card's one pill (D:142) reads the arena's state while lanes run; the alternative, one pill
-   per lane and no card pill, has no design slot.
+   per lane and no card pill, has no design slot. **Decided 2026-11-17: the card's one pill shows
+   the arena's state while lanes run.**
 4. One Role for every lane, because the packet is the contract (SKILL.md:27). Per-lane Roles would
-   make the comparison one of Roles, not of hosts or models; say if that is wanted.
+   make the comparison one of Roles, not of hosts or models; say if that is wanted. **Decided
+   2026-11-17: every lane uses one Role.**

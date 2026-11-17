@@ -5,70 +5,102 @@ Line references are to that tree.
 
 ## R1. How a lane claims the Task without breaking the single-launch claim
 
-- **Decision**: a lane's claim is an `arena_lanes` row written in the store's immediate
-  transaction, with the same snapshot checks `claim_task_launch` makes (Task unchanged, criteria
-  unchanged, Spec approval unchanged, transition to `in_progress` legal, no pending verdict). The
-  shared checks move into one private helper in `store.rs` that both claims call.
-  `claim_task_launch` additionally refuses while any lane of the Task has `ended_at IS NULL`, with
-  "This Task has an arena running. Pick a lane or stop its lanes before launching again." A lane
-  claim refuses while `tasks.thread_id` is set (the existing sentence at `store.rs:1708`) or while
-  an earlier arena of the Task has an open lane.
-- **Rationale**: `claim_task_launch` (`store.rs:1688-1760`) is the only guard against two agents on
-  one card and it keys on `tasks.thread_id`. Lanes must not set that column before the pick (FR-004:
-  `tasks.port` stays null; FR-008: the pick copies the winner's columns), so a parallel claim record
-  is required and both guards must see each other.
-- **Alternatives considered**: setting `tasks.thread_id` to lane A's Thread (wrong Thread for
-  every reader of `Task.thread_id`, e.g. `useBoard.ts`'s `live` and `give_verdict`'s stop);
-  a JSON list of Threads in `tasks` (no FK, no per-lane port).
+*Amended 2026-11-17 after the board-schema review's round 1 (B1, B2, B3, B4).* The first decision
+checked the Task snapshot once per lane; lane A's finish moved the Task to `in_progress`, and lane
+B's check then refused the snapshot the person had consented to (B1, P1).
+
+- **Decision**: one immediate transaction, `reserve_arena`, makes every check `claim_task_launch`
+  makes today (no pending verdict departure; Task, criteria and Spec approval unchanged since the
+  preview; the move to `in_progress` legal), plus two of its own (the Task has no launch record:
+  `thread_id`, `branch`, `worktree` and `port` all NULL; no arena row for the Task), and writes the
+  `arenas` row and one `arena_lanes` row per lane together. The shared checks move into one private
+  helper both claims call. Each later lane step (port, finish, failure) names its lane and is
+  refused unless that lane is `claimed` in a `launching` arena: it presents membership in the
+  reservation and never re-reads the Task. `claim_task_launch` additionally refuses while the Task
+  has an arena that is not `closed` or any lane whose claim is open.
+- **Rationale**: `claim_task_launch` (`store.rs:1741-1813`) is the only guard against two agents on
+  one card and it keys on `tasks.thread_id`. Lanes must not set that column before the pick
+  (FR-004, FR-008), so the arena is a claim record of its own and both guards see each other.
+  Re-reading the Task per lane would either refuse B after A moved it, or, refreshed, accept edits
+  the person never previewed (B1). The arena row gives the lanes an identity and a phase (B2).
+- **Alternatives considered**: setting `tasks.thread_id` to lane A's Thread (wrong Thread for every
+  reader of `Task.thread_id`); a JSON list of Threads in `tasks` (no key, no per-lane port);
+  refreshing each lane's expected Task from the database (B1's rejected repair).
 
 ## R2. Generalising `attempt_launch`
 
-- **Decision**: `attempt_launch` (`work.rs:3806`) takes a private `LaunchSlot` (`Task` or
-  `Lane { lane_id }`) and an optional lane-neutral prompt flag carried on `PreparedLaunch`. The
-  four store calls (`:3860`, `:3916`, `:3958`, `:3997`) dispatch on the slot. The Run's `intent`
-  gains `"arena": {"lane": "<letter>", "of": N}` for lanes. `task_launch` (`:4047`) passes
-  `LaunchSlot::Task`.
+*Amended 2026-11-17 after round 1 (B1, I8, I12).*
+
+- **Decision**: `attempt_launch` (`work.rs:4346`) takes a private `LaunchSlot`: `Task`, or `Lane {
+  arena, lane, base }`. For a lane, the claim step is a membership check, because `reserve_arena`
+  claimed every lane before the first attempt; the port, finish and failure steps are
+  `allocate_arena_lane_port`, `finish_arena_lane` and `fail_arena_lane`; the fetch and base check
+  are skipped because `base` is the `CheckedBase` that `arena_launch`'s one fetch produced; and the
+  prompt is the retained bytes, never recomposed. The Run's `intent` gains `"arena": {"lane":
+  "<letter>", "of": N}` for lanes. `task_launch` (`:5047`) passes `LaunchSlot::Task` and is
+  otherwise unchanged.
 - **Rationale**: the attempt's ordering (claim, worktree, confinement checks, port, start, seal,
   finish, and on failure seal, non-force removal, release) is the part that took review rounds to
-  get right (`docs/superpowers/TODO.md`, the launch modal entry). Copying it for lanes would
-  duplicate those defences.
+  get right. Copying it for lanes would duplicate those defences.
 - **Alternatives considered**: a second `attempt_lane_launch` (duplicates the defences); calling
-  `attempt_launch` unchanged per lane, as the spec's prose says (impossible: the second lane's
-  claim is refused at `store.rs:1707-1709`).
+  `attempt_launch` unchanged per lane (the second lane's claim is refused at `store.rs:1760-1762`);
+  a caller-controlled "skip fetch" flag (I8 prefers a value only the one fetch can make).
 
 ## R3. One base commit for every lane
 
-- **Decision**: `preview_arena` calls `preview_launch` (`work.rs:3503`) once per lane with the same
-  `base_branch` and `branch = task/<key>-<letter>`, then refuses the whole preview with "The base
-  moved while the lanes were composed. Preview again." unless every lane's `base_sha` is equal.
-- **Rationale**: `preview_launch` fetches and resolves the base itself (`:3540` onward); calling it
-  N times reuses every refusal it already makes (archived, claimed, Spec, isolation, lifecycle,
-  located, model, Role, secrets: `:3655-3700`) with no new code. A moving base between calls is
-  rare and the refusal is honest.
+*Corrected 2026-11-17 (I8): the first decision said `preview_launch` fetches; since wave 0 it does
+not (`work.rs:4011`, `a_launch_preview_runs_no_fetch`).*
+
+- **Decision**: `preview_arena` calls `preview_launch` (`work.rs:3945`) once per lane with the same
+  `base_branch` and `branch = task/<key>-<letter>`; each reads the base from what is already on
+  disk and runs no fetch. The preview is refused whole unless every lane names the same `base_sha`,
+  read the same Task, criteria and Spec approval, and rendered the same prompt bytes. `arena_launch`
+  then fetches once, refuses if the base ref no longer resolves to that `base_sha`, and cuts every
+  lane's worktree from it; no lane attempt fetches.
+- **Rationale**: calling `preview_launch` N times reuses every refusal it already makes (archived,
+  claimed, Spec, isolation, lifecycle, located, model, effort, Role, secrets) with no new code. One
+  fetch means a base cannot move between lane A's attempt and lane B's.
 - **Alternatives considered**: compose lane 1 and clone it for lanes 2 to N (needs every
-  per-profile refusal re-run by hand, which is the duplication R2 avoids).
+  per-profile refusal re-run by hand, which is the duplication R2 avoids); a fetch per attempt (a
+  base moving between attempts refuses lane B after lane A started).
 
 ## R4. Lane letters, branches and worktrees
 
-- **Decision**: letters `a` to `z`, continuing from the highest letter the Task has used (the
-  spec's "a second arena after Send back continues the letters"). Branch `task/<key>-<letter>`
-  (key lowercased as `work.rs:3708` does); worktree `<worktrees>/<thread_id>` as today (`:3717`).
-  A preview whose branch already exists refuses whole, naming the lane. Past `z` the preview
-  refuses with "This Task has used every lane letter. File a new Task for another arena."
+*Amended 2026-11-17: letters no longer continue across arenas, because a Task holds one arena
+(plan.md D3).*
+
+- **Decision**: letters `a` to `d` in launch order, one per lane of the one arena. Branch
+  `task/<key>-<letter>` (key lowercased as the existing branch rule does); worktree
+  `<worktrees>/<thread_id>` as today. Both are written on the lane row at reservation. A preview
+  whose lane branch already exists refuses whole, naming the lane.
 - **Rationale**: letters are what every surface names; the existing branch rule appends a Thread
-  id when the name is taken (`:3703-3716`), which would make lane branches unreadable.
+  id when the name is taken, which would make lane branches unreadable.
 
 ## R5. Ports
 
-- **Decision**: a new store method allocates a lane's port in the immediate transaction with
-  `taken` = `tasks.port` union `arena_lanes.port` (FR-004), from `TASK_PORT_RANGE`
-  (`crates/tervin-app/src/ports.rs:20`). The existing `allocate_task_port_for_claim`
-  (`store.rs:1630-1683`) also adds `arena_lanes.port` to its `taken` set so a single launch never
-  receives a lane's number.
-- **Rationale**: FR-004 as written covers only the lane side; without the second half a later
-  single launch on another Task could be given a number a running lane holds.
+*Amended 2026-11-17 after the board-schema review's round 1 (B6, B6a), and again after its round 2
+(BR2-2, BR2-4).*
+
+- **Decision**: `allocate_arena_lane_port` allocates a lane's number in the immediate transaction
+  from `TASK_PORT_RANGE` (`crates/tervin-app/src/ports.rs:20`), with `taken` = `tasks.port` union the
+  `port` of every lane whose claim is open or whose checkout is `present` or `unknown`. The existing
+  `allocate_task_port_for_claim` (`store.rs:1683-1736`) takes the same union, so a single launch
+  never receives a number a lane holds. A lane's `port` is never cleared: a failed attempt keeps its
+  number while git keeps its checkout or the host could not tell, and a lane holds none only once
+  its claim has ended and its checkout is a confirmed `absent`. The pick copies a lane's number only
+  while the lane still holds it (data-model.md, "Ports"). `tasks.port` is NULL while lanes run because an arena
+  is reserved only on a Task with no launch record; the pick writes the winner's.
+- **Rationale**: FR-004 as written covers only the lane side. `ended_at` alone is not evidence that
+  a number is free (B6a): a stopped loser's checkout may still be on disk with its server's
+  configuration in it. A Task that already held a number would need a rule for passing it into an
+  arena, which D3 defers (B6).
 
 ## R6. Per-lane criterion evidence and the judge's report
+
+*Deferred whole on 2026-11-17 (plan.md D1 and D2), after the board-schema review's round 1 found
+the substring join unsound as proof (B9), the cascade from criteria destructive (B8), event-id
+evidence unresolvable after pruning (B10), and the judge's lines unscoped (B11). Kept below as round
+1 read it, for the design that unblocks D1.*
 
 - **Decision**: the Thread event pump (`commands.rs:4726`) calls one new function after
   `agent_blocks::apply`. For a finished Block whose `thread_id` is a candidate lane's Thread,
@@ -101,11 +133,23 @@ Line references are to that tree.
 
 ## R8. The verdict on an arena
 
-- **Decision**: see plan design note 3. Loser removal reuses `stop_before_retirement`
-  (`work.rs:1489`) then `git.remove_worktree(.., false)`; git's refusal text is stored on the lane
-  row's `note`; branches are not touched (Q1 default).
+*Amended 2026-11-17 after round 1 (I1, I2, I3, I4; B3, B4), and again after round 2 (IR2-1, IR2-3,
+IR2-5).*
+
+- **Decision**: plan.md design notes 3 and 10 and contracts/ipc.md, "Verdict on an arena". Under
+  the arena guard: validate the Task, gate, note and reviewed pick, and refuse Approve and Send back
+  while the picked lane's claim is open and this window does not hold its Thread (Reject is allowed
+  and ends no claim, the coordinating session's revised decision 1); arm the arena with a fresh
+  attempt id; stop and end the losers this window holds, confirmed, and on Reject the picked lane
+  too when this window holds it; call `give_verdict` unchanged; read from
+  the arena whether *this attempt* recorded the verdict (`closed` with its `verdict_attempt`); after
+  Approve, remove each loser's `present` checkout with `remove_thread_worktree` (`work.rs:1661`,
+  non-force) and never delete its branch (Q1), storing git's refusal on the lane row; answer each
+  lane's outcome in `VerdictAnswer`. An arena already `closed` takes none of these steps.
+  `decide_verdict` closes the arena in the verdict's transaction.
 - **Rationale**: SC-004 forbids editing `give_verdict`, `squash_for_verdict` and
-  `cleanup_approved`; the pick makes the winner an ordinary Task for them.
+  `cleanup_approved`; the pick makes the winner an ordinary Task for them, and the store, which is
+  not frozen, holds the arena's boundary in the one transaction that records the decision.
 
 ## R9. Trace clusters and trace rows
 
@@ -116,6 +160,8 @@ Line references are to that tree.
   `run_trace` stays a pure read (ruling AK in `docs/superpowers/TODO.md`).
 
 ## R10. Judge launch
+
+*Deferred on 2026-11-17 (plan.md D2), with the judge.*
 
 - **Decision**: `ArenaDraft.judge = true` with exactly one lane entry (the judge's profile and
   model) and a `role_id` whose Role has `tools == {read}`; the host composes the judge prompt from
