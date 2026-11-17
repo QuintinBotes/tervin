@@ -989,7 +989,7 @@ it, which round 4 accepted as the reading of the person's bindings. The completi
 erases: no DEL, a suffix only, or nothing. `writeToPane` loses the frame; `paneFramesPaste` stays,
 because `lib/steprunner.ts`'s consented multi-line submit reads it. Every picker footer and comment
 that promised that nothing runs states the limited contract instead: the text is typed at the
-prompt, nothing is sent with a Return, and the shell's key bindings apply. `CLAUDE.md`'s "Enter
+prompt, no Return is sent with it, and the shell's key bindings apply. `CLAUDE.md`'s "Enter
 fills the pane and does not run" stays as written, since it is about the bytes Tervin sends. Round
 5 asks D and the P3.
 

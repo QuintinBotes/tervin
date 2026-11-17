@@ -2958,7 +2958,7 @@ nothing else: no frame, no ESC, no Return, no control character. The text is wha
 to fill, and what their line editor then does with typed text, their key bindings included, is
 their configuration, exactly as if they had typed it, which Tervin neither reads nor overrides. That
 is the whole of what this rule claims, and the pickers' footers say it in those terms: the text is
-typed at the prompt, nothing is sent with a Return, and the shell's key bindings apply. The two
+typed at the prompt, no Return is sent with it, and the shell's key bindings apply. The two
 writers that may send a carriage return go through `submitToPane`: this one, and a
 `terminal.sendText` binding whose author wrote the carriage return into it. Paste History recalls
 through the pane's own paste rather than `writeToPane`, framed or not exactly as ⌘V would be, and
