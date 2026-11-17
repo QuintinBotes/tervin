@@ -1,0 +1,19 @@
+You are reviewing, read-only, one small correction to a design in the repository in the current
+directory. Change no file. Tervin is a terminal workspace for the owner's own machine; its Usage
+surface draws only what Tervin records and must never claim more or less than it shows. Read
+CLAUDE.md first.
+
+Round 2 (specs/011-overview-insights/review-round2.md) found one blocking point: Usage and the plan
+said nothing from an earlier launch is drawn, which is false. The answer is in
+specs/011-overview-insights/review-gate.md, section "Round 2 findings and answers": the words are
+removed from ui/src/lib/strings.ts, the plan and the tests, with a test that no not-drawn row claims
+an absence of earlier launches; the P3 test cases are added to T016 and T017's text.
+
+1. The P2: CLOSED or OPEN, with a concrete input if open.
+2. Does any other sentence on the Usage surface (ui/src/surfaces/usage/, the usage strings in
+   ui/src/lib/strings.ts) or in plan.md's "On the surface now" and "after T018" lists claim
+   something the surface or the narrowed command does not do? A blocking finding needs the exact
+   sentence and a concrete input that contradicts it.
+
+Report: item 1; item 2; any new P1 or P2 only with a concrete input, everything else P3; then GO
+or NO-GO for T013 (the insights_series command as narrowed in round 1's answers).

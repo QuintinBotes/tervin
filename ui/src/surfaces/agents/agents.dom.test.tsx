@@ -40,16 +40,19 @@
  * spec 22 owns it.
  */
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type * as api from "../../lib/api";
-import { CHROMES, applyChrome } from "../../design/themes";
-import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../../lib/store";
+import * as api from "../../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView, applyTheme, type Theme } from "../../lib/store";
 import { ContextInspector } from "../../components/ContextInspector";
 import { ThreadPanel } from "../../components/ThreadPanel";
 import { AgentsSurface } from "./AgentsSurface";
+import { PAGE_CSS } from "../../design/pagesheets.testkit";
+
+/** The two themes a window is drawn in. System resolves to one of them. */
+const THEMES: Theme[] = ["dark", "light"];
 
 /** A source file, from either working directory vitest may be started in. */
 function source(relative: string): string {
@@ -60,7 +63,6 @@ function source(relative: string): string {
   throw new Error(`${relative} was not found from ${process.cwd()}`);
 }
 
-const BASE_CSS = source("design/base.css");
 
 /**
  * Every mono face the product can end up drawing the terminal in.
@@ -290,7 +292,7 @@ beforeAll(() => {
   Element.prototype.scrollTo = () => {};
 
   const sheet = document.createElement("style");
-  sheet.textContent = BASE_CSS;
+  sheet.textContent = PAGE_CSS;
   document.head.append(sheet);
 });
 
@@ -313,14 +315,14 @@ const SURFACES: Array<[name: string, element: React.ReactNode]> = [
 /**
  * Mount one surface with a chrome and a terminal face applied, exactly as `App` does.
  *
- * `applyChrome` writes the chrome tokens and `--font-mono` is set the way `App`'s
+ * `applyTheme` writes the root's classes and `--font-mono` is set the way `App`'s
  * effect sets it — from `appearance.fontFamily` — so a surface that reads either is
  * reading what it would read in the product.
  */
-function mount(element: React.ReactNode, chromeId: string, fontFamily: string) {
-  applyChrome(CHROMES.find((c) => c.id === chromeId)!);
+function mount(element: React.ReactNode, theme: Theme, fontFamily: string) {
+  applyTheme({ ...DEFAULT_APPEARANCE, theme }, null);
   document.documentElement.style.setProperty("--font-mono", fontFamily);
-  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, chromeId, fontFamily } });
+  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, theme, fontFamily } });
   return render(<>{element}</>);
 }
 
@@ -338,13 +340,14 @@ function descendants(root: HTMLElement): HTMLElement[] {
  * — which is precisely the string this is looking for.
  */
 function inTheTerminalFace(el: HTMLElement): boolean {
-  if (el.classList.contains("mono")) return true;
+  // `font-mono` is the redrawn spelling (spec 048); jsdom has no Tailwind sheet to resolve it.
+  if (el.classList.contains("mono") || el.classList.contains("font-mono")) return true;
   return getComputedStyle(el).fontFamily.includes("--font-mono");
 }
 
 /** Whether an element clips its own overflow, by class or by rule. */
 function clips(el: HTMLElement): boolean {
-  if (el.classList.contains("truncate")) return true;
+  if (el.classList.contains("truncate") || el.classList.contains("overflow-hidden")) return true;
   const style = getComputedStyle(el);
   return style.overflow === "hidden" || style.overflowX === "hidden";
 }
@@ -367,7 +370,7 @@ describe("the mono face the user chooses cannot reach a fixed column", () => {
   it("draws_the_same_markup_under_every_mono_face_the_picker_offers", () => {
     for (const [name, element] of SURFACES) {
       const renderings = MONO_FACES.map((face) => {
-        const { container } = mount(element, "graphite", face);
+        const { container } = mount(element, "dark", face);
         const html = container.innerHTML;
         cleanup();
         return { face, html };
@@ -397,7 +400,7 @@ describe("the mono face the user chooses cannot reach a fixed column", () => {
     let monoElements = 0;
 
     for (const [name, element] of SURFACES) {
-      const { container } = mount(element, "graphite", DEFAULT_APPEARANCE.fontFamily);
+      const { container } = mount(element, "dark", DEFAULT_APPEARANCE.fontFamily);
       for (const el of descendants(container.firstElementChild as HTMLElement)) {
         if (inTheTerminalFace(el)) monoElements++;
       }
@@ -437,7 +440,7 @@ describe("the mono face the user chooses cannot reach a fixed column", () => {
     // The two columns spec 20.10.3 names, asserted directly rather than left to the
     // sweep above — these are the ones the instruction is about, and a sweep that
     // stopped finding them (a renamed testid, an empty timeline) would go green.
-    const { container } = mount(<ThreadPanel />, "graphite", '"Berkeley Mono", ui-monospace, monospace');
+    const { container } = mount(<ThreadPanel />, "dark", '"Berkeley Mono", ui-monospace, monospace');
     const rows = container.querySelectorAll<HTMLElement>('[data-testid="thread-event"]');
     expect(rows.length, "the timeline drew no rows to measure").toBeGreaterThan(0);
 
@@ -463,7 +466,7 @@ describe("the timeline row is one rule at both of the places it is drawn", () =>
   it("reaches_the_same_marker_padding_and_rhythm_in_the_thread_panel_and_the_inspector", () => {
     const rows: Array<[where: string, el: HTMLElement]> = [];
 
-    const panel = mount(<ThreadPanel />, "graphite", DEFAULT_APPEARANCE.fontFamily);
+    const panel = mount(<ThreadPanel />, "dark", DEFAULT_APPEARANCE.fontFamily);
     rows.push(["thread panel", panel.container.querySelector<HTMLElement>('[data-testid="thread-event"]')!]);
     const inspector = render(<ContextInspector />);
     rows.push([
@@ -471,30 +474,19 @@ describe("the timeline row is one rule at both of the places it is drawn", () =>
       inspector.container.querySelector<HTMLElement>('[data-testid="inspector-activity-row"]')!,
     ]);
 
+    // Redrawn (spec 048): the geometry is a set of utility classes, and jsdom has no
+    // Tailwind sheet to read it back through. So the claim is made on the classes: both
+    // rows wear exactly the same ones, and they include the 2px marker.
+    const [panelRow, inspectorRow] = rows.map(([, row]) => row);
+    expect(panelRow?.className, "the two event rows wear different geometries").toBe(
+      inspectorRow?.className,
+    );
     for (const [where, row] of rows) {
       expect(row, `${where} drew no event row`).toBeTruthy();
-      expect(row.classList.contains("event-row"), `${where}'s event row does not wear the rule`)
+      expect(row.classList.contains("border-l-2"), `${where}'s event row does not wear the marker`)
         .toBe(true);
 
-      // Read back through the cascade, so a call site that wears the class and then
-      // beats it with an inline value fails here — which a class-attribute check
-      // cannot see. These were two inline geometries at two different paddings.
-      //
-      // **Only the margin can be read that way, and the reason is jsdom's.** Its
-      // treatment of a declaration containing `var()` differs by property and all three
-      // shapes are in this one rule: `margin-bottom: var(--sp-0)` is a longhand and
-      // survives as the literal string; `padding: var(--sp-1) var(--sp-2)` is a
-      // shorthand it cannot expand and it drops the declaration entirely, reporting
-      // `0` whether the rule reached the element or not; `border-left: 2px solid
-      // var(--tervin-line)` is a shorthand it *does* try to expand and the `var()` in
-      // the colour position invalidates all of it, so the width comes back `16px`.
-      // Spec 20.10.1 met the third on `.overlay-surface`'s edge and asserted that
-      // against the stylesheet instead. Same answer here: the margin is the property
-      // that proves the rule reached this element, and the padding and the marker are
-      // asserted against `base.css` in the claim below, with the absence of an inline
-      // override asserted here so nothing can beat the rule after it arrives.
-      expect(getComputedStyle(row).marginBottom, `${where}'s event row sets its own rhythm`)
-        .toBe("var(--sp-0)");
+      // And nothing inline beats the classes after they arrive.
       for (const property of ["padding", "borderLeftWidth", "borderLeftStyle", "marginBottom"]) {
         expect(
           row.style[property as "padding"],
@@ -507,12 +499,12 @@ describe("the timeline row is one rule at both of the places it is drawn", () =>
   it("leaves_only_the_marker_colour_at_the_call_site_because_it_is_the_events_own", () => {
     // The half a rule cannot carry: the colour is the event's kind, which changes per
     // row. Two kinds, two colours, from the one `borderForKind` both surfaces call.
-    const { container } = mount(<ThreadPanel />, "graphite", DEFAULT_APPEARANCE.fontFamily);
+    const { container } = mount(<ThreadPanel />, "dark", DEFAULT_APPEARANCE.fontFamily);
     const permission = container.querySelector<HTMLElement>('[data-event-kind="permission.requested"]')!;
     const failed = container.querySelector<HTMLElement>('[data-event-kind="thread.failed"]')!;
 
-    expect(permission.style.borderLeftColor).toBe("var(--tervin-amber)");
-    expect(failed.style.borderLeftColor).toBe("var(--tervin-red)");
+    expect(permission.style.borderLeftColor).toBe("var(--foreground)");
+    expect(failed.style.borderLeftColor).toBe("var(--destructive)");
     // And nothing else about the border, which is the rule's.
     for (const row of [permission, failed]) {
       expect(row.style.borderLeftWidth, "a call site writes the marker's width again").toBe("");
@@ -523,15 +515,14 @@ describe("the timeline row is one rule at both of the places it is drawn", () =>
   it("declares_the_row_once_in_the_stylesheet_and_nowhere_in_a_component", () => {
     // The static half. A second `2px solid` marker written inline is how the two
     // geometries diverged the first time, and it is invisible to the DOM assertions
-    // above until somebody renders the surface that has it.
-    const rule = /\.event-row\s*\{([^}]*)\}/.exec(BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, ""));
-    expect(rule, "base.css declares no .event-row").toBeTruthy();
-    expect(rule![1], "the event row's marker is not the 2px state block")
-      .toContain("border-left: 2px solid var(--tervin-line)");
-    expect(rule![1], "the event row's inset is not on the spacing scale")
-      .toContain("padding: var(--sp-1) var(--sp-2)");
-    expect(rule![1], "the event row's rhythm is not the scale's bottom rung")
-      .toContain("margin-bottom: var(--sp-0)");
+    // above until somebody renders the surface that has it. Redrawn (spec 048), the row
+    // is one class string written in each file, so both files must carry the same one.
+    const ROW = "mb-0.5 border-l-2 px-2 py-1";
+    for (const file of ["components/ThreadPanel.tsx", "components/ContextInspector.tsx"]) {
+      expect(source(file), `${file} no longer writes the shared event-row classes`).toContain(
+        `"${ROW}"`,
+      );
+    }
 
     for (const file of ["components/ThreadPanel.tsx", "components/ContextInspector.tsx"]) {
       expect(
@@ -548,15 +539,15 @@ describe("the permission card is a component rather than an inline style object"
     // overlays. This shipped at 5 — a button's corner on a card inside the thread
     // card — and the reason one pixel is worth a test is that the next inner card
     // copies whatever this one did.
-    const { container } = mount(<ContextInspector />, "graphite", DEFAULT_APPEARANCE.fontFamily);
+    const { container } = mount(<ContextInspector />, "dark", DEFAULT_APPEARANCE.fontFamily);
     const card = container.querySelector<HTMLElement>('[data-testid="inspector-permission"]')!;
     expect(card, "the inspector drew no permission card").toBeTruthy();
-    expect(card.classList.contains("permission-card")).toBe(true);
-
-    const style = getComputedStyle(card);
-    expect(style.borderRadius).toBe("var(--radius-chip)");
-    expect(style.borderWidth, "the card's edge width is at the call site again").toBe("1px");
+    // Redrawn (spec 048): the inner card's corner is `rounded-md`, the rung under the
+    // thread card's `rounded-lg`, and its 1px edge is the bare `border`.
+    expect(card.classList.contains("rounded-md")).toBe(true);
+    expect(card.classList.contains("border")).toBe(true);
     expect(card.style.borderRadius, "the call site writes a corner of its own").toBe("");
+    expect(card.style.borderWidth, "the card's edge width is at the call site again").toBe("");
   });
 
   it("colours_its_edge_with_the_risk_level_including_the_level_that_is_low", () => {
@@ -566,13 +557,13 @@ describe("the permission card is a component rather than an inline style object"
     // expression with an unreachable arm is how the four names in
     // `design/tokens.test.ts` stop matching what renders.
     for (const [level, expected] of [
-      ["critical", "var(--tervin-red)"],
-      ["high", "var(--tervin-amber)"],
-      ["low", "var(--tervin-line)"],
+      ["critical", "var(--destructive)"],
+      ["high", "var(--foreground)"],
+      ["low", "var(--border)"],
     ] as const) {
       const pending = request();
       useWorkspace.setState({ pendingApprovals: [{ ...pending, risk: { ...pending.risk, level } }] });
-      const { container } = mount(<ContextInspector />, "graphite", DEFAULT_APPEARANCE.fontFamily);
+      const { container } = mount(<ContextInspector />, "dark", DEFAULT_APPEARANCE.fontFamily);
       const card = container.querySelector<HTMLElement>('[data-testid="inspector-permission"]')!;
       expect(card.style.borderColor, `a ${level}-risk request`).toBe(expected);
       cleanup();
@@ -586,7 +577,7 @@ describe("the permission card is a component rather than an inline style object"
     // what will really run — puts a credential on screen and into every screenshot.
     process.env.DATABASE_URL = "postgres://user:hunter2@db.internal:5432/prod";
     try {
-      const { container } = mount(<ContextInspector />, "graphite", DEFAULT_APPEARANCE.fontFamily);
+      const { container } = mount(<ContextInspector />, "dark", DEFAULT_APPEARANCE.fontFamily);
       const echo = container.querySelector<HTMLElement>('[data-testid="inspector-command"]')!;
       expect(echo.textContent).toBe("sqlx migrate run --database-url $DATABASE_URL");
       expect(container.innerHTML).not.toContain("hunter2");
@@ -596,36 +587,258 @@ describe("the permission card is a component rather than an inline style object"
   });
 });
 
-describe("no agent surface branches on the chrome", () => {
-  it("renders_the_same_markup_under_every_pair_of_chromes", () => {
+describe("no agent surface branches on the theme", () => {
+  it("renders_the_same_markup_under_both_themes", () => {
     // Paper Chrome's one component rule. Every difference between the chromes is a
     // token, so the tree these surfaces build must not know which chrome is on, and a
-    // ternary on `chromeId` is the shape that breaks it, which reads as reasonable at
+    // ternary on the theme is the shape that breaks it, which reads as reasonable at
     // the call site and is invisible in any single-chrome test.
     //
     // **Every chrome `themes.ts` ships, and every pair of them.** This compared Paper with
     // Graphite while those were the two, and went on comparing exactly those two after Glow
     // arrived, so the chrome a new workspace starts on was the one this claim never opened.
-    // `mount` already takes a chrome by id and looks it up in `CHROMES`, so Glow needed
-    // nothing of its own. Rendered once per chrome and compared pairwise, which is three
-    // renders and three comparisons rather than six renders.
+    // Since spec 048 there are two themes, so the pairs are one.
     for (const [name, element] of SURFACES) {
       const markup = new Map<string, string>();
-      for (const chrome of CHROMES) {
-        const view = mount(element, chrome.id, DEFAULT_APPEARANCE.fontFamily);
-        markup.set(chrome.id, view.container.innerHTML);
+      for (const theme of THEMES) {
+        const view = mount(element, theme, DEFAULT_APPEARANCE.fontFamily);
+        markup.set(theme, view.container.innerHTML);
         cleanup();
       }
 
-      for (const [index, chrome] of CHROMES.entries()) {
-        for (const other of CHROMES.slice(index + 1)) {
+      for (const [index, theme] of THEMES.entries()) {
+        for (const other of THEMES.slice(index + 1)) {
           expect(
-            markup.get(other.id),
-            `The ${name} renders different markup under ${chrome.id} than under ` +
-              `${other.id}. A component never branches on the chrome; only tokens do.`,
-          ).toBe(markup.get(chrome.id));
+            markup.get(other),
+            `The ${name} renders different markup under ${theme} than under ` +
+              `${other}. A component never branches on the chrome; only tokens do.`,
+          ).toBe(markup.get(theme));
         }
       }
     }
+  });
+});
+
+/**
+ * The three groups the design draws (spec 048, T062).
+ *
+ * Each claim is about what a person can do from a row: answer, stop, review. A button that
+ * appears where the runtime cannot honour it is the claim this file is most about.
+ */
+describe("Agents grouped as Waiting on you, Running and Finished", () => {
+  function agent(id: string, over: Partial<ThreadView> = {}): ThreadView {
+    return {
+      id,
+      profileId: "p",
+      runtimeId: "claude-code",
+      title: `task of ${id}`,
+      state: "executing",
+      events: [],
+      capabilities: null,
+      permissions: null,
+      paneId: null,
+      info: null,
+      ...over,
+    };
+  }
+
+  function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
+    return {
+      id: "req",
+      action: "git push --force-with-lease",
+      kind: "command",
+      cwd: "/Users/dev/shop-api",
+      host: "local",
+      thread_id: "ask",
+      actor: "claude-code",
+      risk: {
+        level: "high",
+        categories: [],
+        reasons: [],
+        side_effects: [],
+        matched_rule: null,
+        enforceable: true,
+      },
+      reason: "force push can overwrite commits on the remote branch.",
+      interceptable: true,
+      created_at: new Date().toISOString(),
+      available_scopes: [{ scope: "once" }],
+      ...over,
+    };
+  }
+
+  function show(threads: ThreadView[], pending: api.ApprovalRequest[] = []) {
+    useWorkspace.setState({
+      threads: Object.fromEntries(threads.map((t) => [t.id, t])),
+      pendingApprovals: pending,
+      threadsLoaded: "loaded",
+      activeThreadId: null,
+      deferredApprovalId: null,
+      tasks: [],
+      agents: null,
+    });
+    return render(<AgentsSurface />).container;
+  }
+
+  const groupOf = (container: HTMLElement, name: string) =>
+    container.querySelector(`section[aria-label="${name}"]`);
+
+  it("agents_are_grouped_as_waiting_running_and_finished", () => {
+    const view = show(
+      [
+        agent("ask", { state: "waiting_for_permission" }),
+        agent("run", { state: "editing" }),
+        agent("done", { state: "completed" }),
+        agent("broke", { state: "failed" }),
+      ],
+      [request()],
+    );
+    const waiting = view.querySelector('[data-testid="approval-inbox"]')!;
+    expect(waiting.textContent).toContain("git push --force-with-lease");
+    expect(groupOf(view, "Running")!.textContent).toContain("task of run");
+    expect(groupOf(view, "Finished")!.textContent).toContain("task of done");
+    expect(groupOf(view, "Finished")!.textContent).toContain("task of broke");
+    // The waiting agent is its request's card and is not a row as well.
+    expect(view.querySelectorAll('[data-testid="agents-row"]')).toHaveLength(3);
+  });
+
+  it("each_group_says_its_count", () => {
+    const view = show(
+      [agent("a", { state: "editing" }), agent("b", { state: "reading" }), agent("c", { state: "completed" })],
+    );
+    const counts = [...view.querySelectorAll('[data-testid="agents-group-count"]')].map((el) => el.textContent);
+    expect(counts).toEqual(["0", "2", "1"]);
+  });
+
+  it("a_waiting_approval_is_answered_in_place", () => {
+    const decisionPath = useWorkspace.getState().resolveApproval;
+    const resolveApproval = vi.fn().mockResolvedValue(true);
+    useWorkspace.setState({ resolveApproval });
+    const view = show([agent("ask", { state: "waiting_for_permission" })], [request()]);
+    const card = view.querySelector('[data-testid="approval-inbox-row"]')!;
+    expect(card.textContent).toContain("Flagged because force push can overwrite commits on the remote branch.");
+    expect(card.textContent).toContain("Waiting for approval");
+    fireEvent.click(within(card as HTMLElement).getByRole("button", { name: "Allow once" }));
+    expect(resolveApproval).toHaveBeenCalledWith("req", { outcome: "approve", scope: { scope: "once" } });
+    // Buttons, and no key cap: the chords wait for a review (`review-approval.md`).
+    expect(card.querySelector("kbd, [data-slot=kbd]")).toBeNull();
+    useWorkspace.setState({ resolveApproval: decisionPath });
+  });
+
+  it("a_question_is_drawn_as_an_absence_of_answers_with_the_way_to_the_terminal", () => {
+    const view = show([
+      agent("q", {
+        state: "awaiting_input",
+        events: [
+          { id: "e", ts: new Date().toISOString(), summary: "", payload: { type: "agent.message", text: "Which migration runs first?" } } as unknown as api.TervinEvent,
+        ],
+      }),
+    ]);
+    const card = view.querySelector('[data-testid="agents-question"]')!;
+    expect(card.textContent).toContain("Waiting for an answer");
+    expect(card.textContent).toContain("Which migration runs first?");
+    expect(card.textContent).toContain("Tervin receives no question event");
+    expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Answer in terminal"]);
+  });
+
+  it("an_observed_agent_has_no_stop_button_and_says_why", () => {
+    const view = show([
+      agent("seen", {
+        state: "executing",
+        paneId: "backend-pane-1",
+        capabilities: { interrupt: { level: "supported" } } as api.Capabilities,
+      }),
+    ]);
+    const row = view.querySelector('[data-testid="agents-row"]')!;
+    expect(row.textContent).toContain("Observed");
+    expect(row.textContent).toContain("Not started by Tervin");
+    expect(row.textContent).toContain("Tervin can see this agent's commands but cannot pause or stop them.");
+    expect(row.querySelector('[data-testid="agents-stop"]')).toBeNull();
+    expect(row.textContent).not.toContain("approved");
+  });
+
+  it("stop_is_offered_only_where_the_runtime_can_be_interrupted", () => {
+    const interrupt = vi.spyOn(api, "threadInterrupt").mockResolvedValue(undefined);
+    const view = show([
+      agent("can", { state: "editing", capabilities: { interrupt: { level: "supported" } } as api.Capabilities }),
+      agent("partial", { state: "editing", capabilities: { interrupt: { level: "partial", note: "x" } } as api.Capabilities }),
+      agent("silent", { state: "editing" }),
+      agent("over", { state: "completed", capabilities: { interrupt: { level: "supported" } } as api.Capabilities }),
+    ]);
+    const stops = [...view.querySelectorAll('[data-testid="agents-row"]')].filter((row) =>
+      row.querySelector('[data-testid="agents-stop"]'),
+    );
+    expect(stops.map((row) => row.querySelector('[data-testid="agents-title"]')!.textContent)).toEqual(["task of can"]);
+    fireEvent.click(stops[0]!.querySelector('[data-testid="agents-stop"]')!);
+    expect(interrupt).toHaveBeenCalledWith("can");
+  });
+
+  it("a_finished_agent_with_changes_offers_review_changes", () => {
+    // "With changes" is as far as Tervin can say: it gave this agent a worktree of its own,
+    // which Review reads. No count of changed files is claimed.
+    const view = show([
+      agent("placed", {
+        state: "completed",
+        placement: { kind: "isolated", tier: "worktree", worktree: {} as never },
+      }),
+      agent("shared", { state: "completed", placement: { kind: "shared", path: "/repo", reason: "no commits" } }),
+    ]);
+    const rows = [...view.querySelectorAll('[data-testid="agents-row"]')];
+    const offered = rows.filter((row) => row.querySelector('[data-testid="agents-review"]'));
+    expect(offered.map((row) => row.querySelector('[data-testid="agents-title"]')!.textContent)).toEqual(["task of placed"]);
+    fireEvent.click(offered[0]!.querySelector('[data-testid="agents-review"]')!);
+    expect(useWorkspace.getState().surface).toBe("review");
+  });
+
+  it("a_tasks_terminal_opens_in_its_worktree_under_its_title", async () => {
+    // The Agents row's door to the tab the Board card opens (spec 051, US8): offered where
+    // Tervin placed the agent in a worktree of its own, a login shell there under the
+    // Thread's title, which is the task it was given, and not bound to the Thread.
+    vi.spyOn(api, "fsListDir").mockResolvedValue([]);
+    useWorkspace.setState({ tabs: [], panes: {}, activeTabId: null });
+    const view = show([
+      agent("placed", {
+        state: "editing",
+        placement: {
+          kind: "isolated",
+          tier: "worktree",
+          worktree: { path: "/wt/placed", cwd: "/wt/placed", repo: "/repo", branch: "terv-placed" },
+        },
+      }),
+      agent("shared", { state: "editing", placement: { kind: "shared", path: "/repo", reason: "no commits" } }),
+    ]);
+    const rows = [...view.querySelectorAll('[data-testid="agents-row"]')];
+    const offered = rows.filter((row) => row.querySelector('[data-testid="agents-terminal"]'));
+    expect(offered.map((row) => row.querySelector('[data-testid="agents-title"]')!.textContent)).toEqual(["task of placed"]);
+
+    fireEvent.click(offered[0]!.querySelector('[data-testid="agents-terminal"]')!);
+
+    await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
+    const s = useWorkspace.getState();
+    const tab = s.tabs[0]!;
+    expect([tab.title, tab.titlePinned]).toEqual(["task of placed", true]);
+    expect(s.panes[tab.activePaneId!]!.cwd).toBe("/wt/placed");
+    expect(s.panes[tab.activePaneId!]!.threadId).toBeNull();
+    expect(s.surface).toBe("terminal");
+  });
+
+  it("background_tasks_are_a_count_with_no_total", () => {
+    useWorkspace.setState({
+      threads: {},
+      pendingApprovals: [],
+      tasks: [
+        {
+          id: "walk",
+          title: "Index the project",
+          state: "running",
+          started_at: new Date().toISOString(),
+          progress: { done: 1200, unit: "files" },
+        } as unknown as ReturnType<typeof useWorkspace.getState>["tasks"][number],
+      ],
+    });
+    const view = render(<AgentsSurface />).container;
+    expect(view.querySelector('[data-testid="deck-task-progress"]')!.textContent).toBe(`${(1200).toLocaleString()} files`);
+    expect(view.querySelector('[role="progressbar"], progress')).toBeNull();
+    expect(view.querySelector('[data-testid="deck-task"]')!.textContent).not.toMatch(/ of \d/);
   });
 });

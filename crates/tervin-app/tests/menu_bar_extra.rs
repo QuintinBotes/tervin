@@ -313,7 +313,7 @@ mod menu_bar_extra {
             window("pane.focus.waiting"),
             window("search.everywhere"),
             window("surface.agents"),
-            window("surface.debug"),
+            window("surface.diagnostics"),
             menu_bar::KEEP_AWAKE.to_string(),
             menu_bar::OPEN.to_string(),
             window("settings.open"),

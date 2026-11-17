@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * One state change, five surfaces, no copies.
+ * One state change, four surfaces, no copies.
  *
  * Paper Chrome's rule is that a Thread's approval state is one value and any surface
  * showing it derives it. That rule is only worth writing down because of the failure it
@@ -10,13 +10,15 @@
  * about that markup looks wrong on review — it looks wrong on screen, once, minutes
  * later, to a user who now believes an agent is still waiting.
  *
- * So this mounts the five renderings that draw a Thread's state side by side against one
- * real store, drives one update, and asserts all five moved. Five components in one tree
+ * So this mounts the four renderings that draw a Thread's state side by side against one
+ * real store, drives one update, and asserts all four moved. Four components in one tree
  * is not how the workspace lays them out — the Plan and Agents surfaces are alternatives
  * — and that is the point: whatever any one of them cached would survive this update, and
- * none of them does.
+ * none of them does. The fifth rendering, the status bar's, is the pane header's agent
+ * since spec 048's phase 3. It needs a pane and a terminal behind it, so
+ * `app.panefacts.dom.test.tsx` holds it through the real app.
  *
- * **The inspector's thread card is one of the five, and it was the one missing.** Spec
+ * **The inspector's thread card is one of the four, and it was the one missing.** Spec
  * 15.6 names it explicitly and this file mounted the other four; the inspector's own
  * derivation was asserted once, in `inspector.dom.test.tsx`, against a static store that
  * is never updated. A `useState` seeded from `threadStatus` in `ThreadCard` would have
@@ -35,7 +37,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 import * as api from "./lib/api";
 import { useWorkspace, type ThreadView } from "./lib/store";
-import { StatusBar } from "./shell/StatusBar";
 import { ThreadsColumn } from "./surfaces/terminal/ThreadsColumn";
 import { ContextInspector } from "./components/ContextInspector";
 import { SpecsSurface } from "./surfaces/specs/SpecsSurface";
@@ -106,21 +107,20 @@ function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
 }
 
 /**
- * The five renderings that draw a Thread's state, in one tree over one store.
+ * The four renderings that draw a Thread's state, in one tree over one store.
  *
  * The list's rendering is `ThreadsColumn` now rather than `AgentDeck`: the Thread list is
  * the Terminal surface's leading column, and the Deck stays on disk unread until phase 2c
- * retires it. One of the five moved; the agreement between them is the claim, and it is
+ * retires it. One of the four moved; the agreement between them is the claim, and it is
  * the same claim.
  */
-function AllFive() {
+function AllFour() {
   return (
     <>
       <ThreadsColumn />
       <SpecsSurface />
       <ThreadPanel />
       <ContextInspector />
-      <StatusBar />
     </>
   );
 }
@@ -137,7 +137,6 @@ function drawn(container: HTMLElement): Record<string, string> {
     plan: at("plan-thread-state"),
     header: at("thread-header-state"),
     inspector: at("inspector-thread-state"),
-    bar: at("bar-thread-state"),
   };
 }
 
@@ -164,25 +163,21 @@ beforeEach(() => {
     tabs: [],
     panes: {},
     activeTabId: null,
-    // The status bar draws under the Terminal well and nowhere else, so the surface is
-    // part of the fixture rather than a default: on any other surface it renders nothing
-    // and the fifth rendering would be absent rather than wrong.
     surface: "terminal",
   });
 });
 
 describe("a Thread's state, on every surface that draws it", () => {
-  it("moves_on_all_five_renderings_from_one_store_update", () => {
-    const { container } = render(<AllFive />);
+  it("moves_on_all_four_renderings_from_one_store_update", () => {
+    const { container } = render(<AllFour />);
 
     // Every surface agrees before the change, which is what makes the assertion after
-    // it a claim about the update rather than about five different starting points.
+    // it a claim about the update rather than about four different starting points.
     expect(drawn(container)).toEqual({
       deck: "waiting for permission",
       plan: "waiting for permission",
       header: "waiting for permission",
       inspector: "waiting for permission",
-      bar: "waiting for permission",
     });
 
     // The one update. Approving the migration is what produces it in the product; the
@@ -194,16 +189,15 @@ describe("a Thread's state, on every surface that draws it", () => {
       plan: "executing",
       header: "executing",
       inspector: "executing",
-      bar: "executing",
     });
   });
 
-  it("keeps_saying_observed_on_all_five_while_the_request_cannot_be_intercepted", () => {
+  it("keeps_saying_observed_on_all_four_while_the_request_cannot_be_intercepted", () => {
     // The distinction "one value everywhere" must not flatten. A state that read the
-    // same on a gated action and an ungated one would make five surfaces claim a gate
+    // same on a gated action and an ungated one would make four surfaces claim a gate
     // Tervin does not have.
     useWorkspace.setState({ pendingApprovals: [request({ interceptable: false })] });
-    const { container } = render(<AllFive />);
+    const { container } = render(<AllFour />);
 
     for (const text of Object.values(drawn(container))) {
       expect(text).toBe("waiting for permission · observed");
@@ -212,20 +206,20 @@ describe("a Thread's state, on every surface that draws it", () => {
 
   it("says_nothing_about_observation_when_tervin_holds_the_request_it_can_answer", () => {
     useWorkspace.setState({ pendingApprovals: [request({ interceptable: true })] });
-    const { container } = render(<AllFive />);
+    const { container } = render(<AllFour />);
 
     for (const text of Object.values(drawn(container))) {
       expect(text).toBe("waiting for permission");
     }
   });
 
-  it("drops_the_observed_marking_on_all_five_when_the_request_is_answered", () => {
+  it("drops_the_observed_marking_on_all_four_when_the_request_is_answered", () => {
     // The v3 build's actual bug, stated as behaviour: the marking is not a property of
     // the moment a surface first rendered. Answering the request removes it from
     // `pendingApprovals`, and every surface has to follow without being told again.
     useWorkspace.setState({ pendingApprovals: [request({ interceptable: false })] });
-    const { container } = render(<AllFive />);
-    expect(drawn(container).bar).toBe("waiting for permission · observed");
+    const { container } = render(<AllFour />);
+    expect(drawn(container).header).toBe("waiting for permission · observed");
 
     act(() => {
       useWorkspace.setState({ pendingApprovals: [] });
@@ -237,13 +231,12 @@ describe("a Thread's state, on every surface that draws it", () => {
       plan: "executing",
       header: "executing",
       inspector: "executing",
-      bar: "executing",
     });
   });
 
-  it("follows_a_real_approval_on_all_five_rather_than_a_hand_written_state", async () => {
+  it("follows_a_real_approval_on_all_four_rather_than_a_hand_written_state", async () => {
     // Spec 15.6's exit criterion in the words it uses: *a test approves one request and
-    // asserts all five renderings changed*. The test above clears `pendingApprovals` by
+    // asserts all four renderings changed*. The test above clears `pendingApprovals` by
     // hand, which proves the surfaces follow the store but says nothing about whether
     // answering a request reaches the store at all. This drives `resolveApproval`, the
     // one decision path both the sheet and the inspector's permission card call.
@@ -262,7 +255,7 @@ describe("a Thread's state, on every surface that draws it", () => {
     const pendingCall = vi.spyOn(api, "rulesPending").mockResolvedValue([]);
     useWorkspace.setState({ pendingApprovals: [pending] });
 
-    const { container } = render(<AllFive />);
+    const { container } = render(<AllFour />);
     expect(drawn(container).inspector).toBe("waiting for permission · observed");
 
     await act(async () => {
@@ -298,14 +291,13 @@ describe("a Thread's state, on every surface that draws it", () => {
         }),
       },
     });
-    const { container } = render(<AllFive />);
+    const { container } = render(<AllFour />);
 
     for (const testid of [
       "threads-state",
       "plan-thread-state",
       "thread-header-state",
       "inspector-thread-state",
-      "bar-thread-state",
     ]) {
       const node = container.querySelector(`[data-testid="${testid}"]`);
       expect(node?.textContent).toBe("executing · observed");

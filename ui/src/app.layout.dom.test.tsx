@@ -6,14 +6,15 @@
  * This file held two. `NARROW = 860` was the width below which a two-column surface hid
  * its supporting column entirely and offered a button to bring it back: collapse, never
  * squeeze, because a two-column compromise at 700px produces two columns that are both too
- * narrow to use. That argument was right and the threshold is gone: the v3 window config
- * refuses anything under 1280, so `window.innerWidth < 860` is false for the life of every
- * process, and a branch nothing can enter is a rendering nobody sees and every reader has
- * to reason about. The tests either side of it went with it, and what stands in their place
+ * narrow to use. That argument was right and the threshold is gone: the window config
+ * refuses anything under 900 (1280 until spec 048), so `window.innerWidth < 860` is false
+ * for the life of every process, and a branch nothing can enter is a rendering nobody sees
+ * and every reader has to reason about. The tests either side of it went with it, and what stands in their place
  * is one claim that the collapse is not back.
  *
  * What is left is the inspector's, which was never a breakpoint at all: it is arithmetic
- * against the well's eighty columns, and the surface rail is a new term in it. Its number
+ * against the well's eighty columns, and the sidebar is a term in it at either of its two
+ * widths. Its number
  * is a measurement rather than a choice: the comment on `CELL_W_PER_FONT_PX` records the
  * cell width, the engine and the machine, so the argument that made this file worth
  * writing still applies: the one thing a reader cannot tell from a screenshot is whether
@@ -46,25 +47,48 @@ import { LAYOUT_MODES, useWorkspace, type ThreadView } from "./lib/store";
  * One pixel either side of the width the inspector needs, named so a failure says which
  * side it is.
  *
- * 1111 is the measured width at which the well still holds 80 columns with the inspector
- * beside it; 1110 is the width at which it holds 79. It was 1048 before the surface rail,
- * whose collapsed 64px stands between the window edge and every surface, and it was 1112
- * until xterm.js 6.0.0: the fit addon reserves 14px for the scrollbar now where it used to
- * reserve a measured 15, so the well is a pixel wider and the threshold a pixel lower.
+ * 1261 is the width at which the well still holds 80 columns with the inspector beside it
+ * and the sidebar drawn in full, which is how a workspace starts; 1260 is the width at
+ * which it holds 79. It is `inspectorMinWidth`'s own sum at the default appearance: 362 of
+ * fixed chrome, 80 cells of 8.0361px (642.888), and the sidebar's 256, rounded up. It was
+ * 1303 until spec 048 took the surface area's 14px inset and 14px gap away (42px in all).
  *
- * Both are *below* the 1280 the window config permits, and that is deliberate rather than
- * an oversight. `app.harness` sets `window.innerWidth` directly, which is what a test can
- * do and a user cannot; what is being measured is the threshold itself, and measuring it
- * either side is the only way to say a computation still agrees with the number somebody
- * took. The user-visible consequence is the opposite one and `design/columns.test.ts` holds
- * it: at every width the product actually permits, the inspector fits.
+ * Both are *above* the 900 the window config permits, so a person reaches either side by
+ * dragging the window, and at the minimum itself the inspector is closed. That is the
+ * trade spec 048 took when it let the window go narrower than the inspector's column.
  */
-const INSPECTOR_FITS = 1111;
-const INSPECTOR_DOES_NOT_FIT = 1110;
+const INSPECTOR_FITS = 1261;
+const INSPECTOR_DOES_NOT_FIT = 1260;
 
-/** The two ends of the resize the spec's exit criterion names. */
+/**
+ * The same pair beside the 64px rail, which is the sidebar somebody collapsed.
+ *
+ * 1111 was the figure *measured*: the width at which the well held 80 columns beside the
+ * inspector and a 64px rail. It was 1048 before any rail stood between the window edge and
+ * every surface, and 1112 until xterm.js 6.0.0: the fit addon reserves 14px for the
+ * scrollbar now where it used to reserve a measured 15. It is 1069 since spec 048 removed
+ * the surface area's 42px of inset and gap, which is arithmetic on the measurement and not a
+ * second one. The full sidebar's figure above is this
+ * one plus the 192px between the two widths, and is arithmetic on it rather than a second
+ * measurement.
+ */
+const INSPECTOR_FITS_BESIDE_THE_RAIL = 1069;
+const INSPECTOR_DOES_NOT_FIT_BESIDE_THE_RAIL = 1068;
+
+/**
+ * The two ends of the resize: the design's widest frame, and the narrowest window the
+ * config permits, which is 900 since spec 048 and was 1280.
+ */
 const WIDE = 1920;
-const NARROWEST = 1280;
+const NARROWEST = 900;
+
+/**
+ * Comfortably past the bare threshold, for the cases that move one control and watch the
+ * column go. 139px clear of 1261, and under every figure the three controls raise it to:
+ * 1429 with the tabs on the side, 1587 with the explorer, 1607 at a 20px font (each 42px
+ * lower than before spec 048 removed the surface inset).
+ */
+const PAST_THE_THRESHOLD = 1400;
 
 /**
  * A Thread with a request against it, and the request.
@@ -132,8 +156,10 @@ beforeEach(() => {
   // decisions held, the agents, the composer — with a Thread's timeline drawn in the
   // agents' place rather than beside them. Plan and Tasks went the same way. Review's
   // supporting column draws a sentence with nothing behind it, which is what this harness
-  // has, so a column that stopped being drawn is still observable here.
-  useWorkspace.setState({ surface: "review" });
+  // has, so a column that stopped being drawn is still observable here. Opened, because
+  // since the fidelity pass Review draws the repository only when the palette asks: the
+  // design puts the change sets beside the sidebar. The default is the first test below.
+  useWorkspace.setState({ surface: "review", repositoryColumnOpen: true });
 });
 
 afterEach(cleanup);
@@ -142,6 +168,23 @@ afterEach(cleanup);
 function dividers(container: HTMLElement): number {
   return container.querySelectorAll('[role="separator"][aria-label="Resize columns"]').length;
 }
+
+describe("the repository beside Review", () => {
+  it("is not drawn until the palette asks for it, and then is", async () => {
+    setWindowWidth(WIDE);
+    useWorkspace.setState({ repositoryColumnOpen: false });
+    const { container } = await mountApp();
+    await waitFor(() => expect(container.querySelector('[data-testid="review-sets"], [data-testid="review-empty"]')).not.toBeNull());
+    expect(container.textContent).not.toContain(IN_THE_LIST_COLUMN);
+    expect(dividers(container)).toBe(0);
+
+    await act(async () => {
+      useWorkspace.getState().setRepositoryColumn(true);
+    });
+    await waitFor(() => expect(container.textContent).toContain(IN_THE_LIST_COLUMN));
+    expect(dividers(container)).toBe(1);
+  });
+});
 
 describe("the two-column collapse, which is gone with the width that reached it", () => {
   it("keeps both columns at every width the window config permits", async () => {
@@ -282,9 +325,9 @@ describe("the context inspector at width", () => {
     expect(useWorkspace.getState().inspectorOpen).toBe(false);
   });
 
-  it("collapses one column on the way from 1920 to 1280 and squeezes neither", async () => {
+  it("collapses one column on the way from 1920 to 900 and squeezes neither", async () => {
     // **This walked two thresholds and now walks one.** The second was `NARROW`, and the
-    // surface's own columns stayed side by side the whole way down because nothing can
+    // surface's own columns stay side by side the whole way down because nothing can
     // reach it. What the walk still proves is the thing it was written for: the inspector
     // is taken away and given back without the preference behind it moving, and no column
     // is ever drawn at a width it cannot be used at.
@@ -296,18 +339,21 @@ describe("the context inspector at width", () => {
     expect(dividers(container)).toBe(1);
     expect(inspector(container)).not.toBeNull();
 
-    // 1080: past the width the well needs beside the inspector. The inspector is gone; the
-    // list column is not.
-    await resizeTo(1080);
+    // 1250, 11px short of what the well needs beside the inspector and the full sidebar
+    // (1261 since spec 048 removed the surface inset; 1280, the old minimum, fits now). The
+    // inspector is gone; the list column is not.
+    await resizeTo(1250);
     expect(dividers(container)).toBe(1);
     expect(inspector(container)).toBeNull();
 
-    // 1280, the narrowest window the config permits: the inspector is back, because the
-    // whole point of the design's minimum is that the well and the inspector both fit in
-    // it. Two columns throughout.
+    // 900, the narrowest window the config permits. The minimum no longer promises the
+    // inspector: spec 048 lowered it below the column's own arithmetic, so what holds at
+    // the floor is that the inspector stays away and the surface keeps both its columns.
     await resizeTo(NARROWEST);
     expect(dividers(container)).toBe(1);
-    expect(inspector(container)).not.toBeNull();
+    expect(inspector(container)).toBeNull();
+    // Taken away by the layout and not by the person, all the way down.
+    expect(useWorkspace.getState().inspectorOpen).toBe(true);
 
     await resizeTo(WIDE);
     expect(dividers(container)).toBe(1);
@@ -388,8 +434,8 @@ describe("the context inspector at width", () => {
  * That argument was about the font *family*. Font size, the file explorer and a vertical tab
  * strip all take width from the same place the inspector does, and every one of them runs
  * the other way: at a width the constant called wide enough, the inspector stayed open
- * beside a well of 45 to 64 columns and nothing said so. The surface rail is the fourth and
- * it is the one that is always there.
+ * beside a well of 45 to 64 columns and nothing said so. The sidebar is the fourth and it
+ * is the one that is always there, at 256px or at 64.
  *
  * Each is asserted on its own, at a width that is comfortably past the bare threshold, so
  * one that had gone back to being a constant would fail here rather than passing by
@@ -408,10 +454,10 @@ describe("the width the inspector needs, against the controls that change it", (
   }
 
   it("closes the inspector when the terminal font grows past what the window can hold", async () => {
-    // 1200 is 152px clear of the old constant, and ⌘= reaches 20 in seven presses. At 20
-    // a cell is about 12.4px, so 80 columns wants about 1395: the column has to go, and
-    // no `resize` event is ever fired to prompt it.
-    setWindowWidth(1200);
+    // ⌘= reaches 20 in seven presses. At 20 a cell is about 12.4px, so 80 columns wants
+    // about 989 and the threshold is 1607: the column has to go, and no `resize` event is
+    // ever fired to prompt it.
+    setWindowWidth(PAST_THE_THRESHOLD);
     const { container } = await mountApp();
     expect(inspector(container)).not.toBeNull();
 
@@ -425,9 +471,9 @@ describe("the width the inspector needs, against the controls that change it", (
   });
 
   it("closes the inspector when the file explorer takes the width from the well", async () => {
-    // 1200 with a 320px explorer leaves the well about 43 columns, where
+    // 1400 with a 320px explorer leaves the well about 51 columns, where
     // `git log --oneline` wraps every line.
-    setWindowWidth(1200);
+    setWindowWidth(PAST_THE_THRESHOLD);
     const { container } = await mountApp();
     expect(inspector(container)).not.toBeNull();
 
@@ -441,7 +487,7 @@ describe("the width the inspector needs, against the controls that change it", (
   it("closes the inspector when the tab strip moves to the side of the window", async () => {
     // 168px in the same place, and the position is a dropdown rather than a drag: this is
     // the axis a tester watching the window's edge would never see move.
-    setWindowWidth(1200);
+    setWindowWidth(PAST_THE_THRESHOLD);
     const { container } = await mountApp();
     expect(inspector(container)).not.toBeNull();
 
@@ -452,16 +498,40 @@ describe("the width the inspector needs, against the controls that change it", (
     expect(inspector(container)).not.toBeNull();
   });
 
-  it("still answers 1111 at the appearance the measurement was taken at", async () => {
+  it("still answers the measured figure, less the inset spec 048 removed", async () => {
     // The regression that matters in the other direction. The threshold moved from a
     // constant to a computation, and a computation that quietly disagreed with the
-    // measurement would be a number nobody took. 1111 is 1048 plus the collapsed rail the
-    // v3 shell added, less the pixel xterm.js 6.0.0 gave back at the scrollbar.
-    setWindowWidth(INSPECTOR_FITS);
+    // measurement would be a number nobody took. 1111 was 1048 plus the 64px rail, less
+    // the pixel xterm.js 6.0.0 gave back at the scrollbar; 1069 is that less the 42px of
+    // surface inset and gap spec 048 removed. The rail is what the measurement was taken
+    // beside, so the sidebar is collapsed to it here.
+    useWorkspace.setState({ railExpanded: false });
+    setWindowWidth(INSPECTOR_FITS_BESIDE_THE_RAIL);
     const { container } = await mountApp();
     expect(inspector(container)).not.toBeNull();
 
-    await resizeTo(INSPECTOR_DOES_NOT_FIT);
+    await resizeTo(INSPECTOR_DOES_NOT_FIT_BESIDE_THE_RAIL);
     expect(inspector(container)).toBeNull();
+  });
+
+  it("asks for 192px more beside the full sidebar than beside the rail", async () => {
+    // The sidebar's term, moved by the control a person has for it and with no `resize`
+    // fired. At a width the rail leaves room at, expanding the sidebar takes the
+    // inspector away, and collapsing it gives the inspector back.
+    useWorkspace.setState({ railExpanded: false });
+    setWindowWidth(INSPECTOR_DOES_NOT_FIT);
+    const { container } = await mountApp();
+    expect(inspector(container)).not.toBeNull();
+
+    await act(async () => {
+      useWorkspace.getState().setRailExpanded(true);
+    });
+    expect(inspector(container)).toBeNull();
+
+    await act(async () => {
+      useWorkspace.getState().setRailExpanded(false);
+    });
+    expect(inspector(container)).not.toBeNull();
+    expect(useWorkspace.getState().inspectorOpen).toBe(true);
   });
 });

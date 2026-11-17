@@ -14,8 +14,9 @@
  * would be two more things every test fixture has to know about.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
 
 /** The settings rows. Named once, because a key written in two places is a key that drifts. */
 const THREADS_KEY = "terminalThreadsOpen";
@@ -45,19 +46,38 @@ function parse(stored: string | null, fallback: boolean): boolean {
   return fallback;
 }
 
+/**
+ * Open or close one of the two columns, and remember it.
+ *
+ * Exported for the palette, which has no hook to call: the design draws neither column,
+ * so a row there is the route that survives the chevrons.
+ */
+export function toggleTerminalColumn(column: "threads" | "dock"): void {
+  const state = useWorkspace.getState();
+  const open = !(column === "threads" ? state.threadsColumnOpen : state.graphDockOpen);
+  state.setTerminalColumn(column, open);
+  void api
+    .settingsSet(column === "threads" ? THREADS_KEY : DOCK_KEY, open ? "true" : "false")
+    .catch(() => {});
+}
+
 export function useTerminalSurface() {
-  // Both open by default, because the design opens on three columns and a workspace that
-  // started with two would teach that the third does not exist.
-  const [threadsOpen, setThreadsOpen] = useState(true);
-  const [dockOpen, setDockOpen] = useState(true);
+  // Both closed by default (spec 048, T054): the design's terminal is the well alone, and
+  // the chevrons in the band and two palette rows are the routes back to either column.
+  //
+  // Held in the store since spec 048, so the palette's two rows move the same columns
+  // these chevrons do. This hook still owns reading the stored choice and writing it.
+  const threadsOpen = useWorkspace((s) => s.threadsColumnOpen);
+  const dockOpen = useWorkspace((s) => s.graphDockOpen);
+  const setColumn = useWorkspace((s) => s.setTerminalColumn);
 
   useEffect(() => {
     let live = true;
     void Promise.all([api.settingsGet(THREADS_KEY), api.settingsGet(DOCK_KEY)]).then(
       ([threads, dock]) => {
         if (!live) return;
-        setThreadsOpen(parse(threads, true));
-        setDockOpen(parse(dock, true));
+        setColumn("threads", parse(threads, false));
+        setColumn("dock", parse(dock, false));
       },
       // A settings read that fails leaves the defaults standing and says nothing: the
       // reader is looking at a terminal, and a notice about a layout row they did not ask
@@ -67,21 +87,10 @@ export function useTerminalSurface() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [setColumn]);
 
-  const toggleThreads = useCallback(() => {
-    setThreadsOpen((was) => {
-      void api.settingsSet(THREADS_KEY, was ? "false" : "true").catch(() => {});
-      return !was;
-    });
-  }, []);
-
-  const toggleDock = useCallback(() => {
-    setDockOpen((was) => {
-      void api.settingsSet(DOCK_KEY, was ? "false" : "true").catch(() => {});
-      return !was;
-    });
-  }, []);
+  const toggleThreads = useCallback(() => toggleTerminalColumn("threads"), []);
+  const toggleDock = useCallback(() => toggleTerminalColumn("dock"), []);
 
   return {
     threadsOpen,
@@ -94,3 +103,17 @@ export function useTerminalSurface() {
     dockLabel: dockOpen ? "Hide the dock" : "Show the dock",
   };
 }
+
+/**
+ * What `App.tsx` hands the surface, and the one place the prop's name is written.
+ *
+ * `visible` is also the name of a Tailwind utility, and Tailwind emits a utility for every
+ * word it finds in a file it reads. xterm.js styles a `.visible` of its own, so the word may
+ * not appear in `TerminalSurface.tsx`, which is read; this hook module is not.
+ */
+export interface TerminalSurfaceProps {
+  visible: boolean;
+}
+
+/** Whether the Terminal is the surface in front, as `TerminalSurfaceProps` names it. */
+export const isInFront = (props: TerminalSurfaceProps): boolean => props.visible;

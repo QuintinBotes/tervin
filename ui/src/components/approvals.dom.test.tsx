@@ -309,12 +309,12 @@ describe("what the sheet says before a decision is taken", () => {
 
   it("quotes_the_line_on_the_wells_material_under_a_label_that_says_it_is_verbatim", async () => {
     // The command is terminal text quoted inside a card, so it is drawn on the material
-    // terminal text is drawn on — `.command-echo`, which `design/components.test.ts`
+    // terminal text is drawn on: the terminal well's fill, `bg-terminal`, which the theme
     // holds to the well's fill under every chrome. The label above it is the claim:
     // this is the line as it will run, which means a variable is shown as the variable.
     const { container } = render(<ApprovalSheet />);
     const box = container.querySelector<HTMLTextAreaElement>('[data-testid="approval-action"]')!;
-    expect(box.className).toContain("command-echo");
+    expect(box.className).toContain("bg-terminal");
     expect(box.value).toBe("rm -rf build");
 
     const label = [...container.querySelectorAll("label")].find(

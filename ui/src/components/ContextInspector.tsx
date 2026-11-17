@@ -63,7 +63,11 @@
  * dropped the row — the thread card is what is drawn.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
+import { Check, CircleAlert, CircleDashed, Eye, LoaderCircle, X, type LucideIcon } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import * as api from "../lib/api";
 import { markerFor } from "../lib/changekind";
 import {
@@ -77,13 +81,7 @@ import {
 import { t } from "../lib/strings";
 import { formatDuration } from "../lib/time";
 import { borderForKind, threadStatus, tierRung, type ThreadStatus } from "../lib/threadstate";
-import {
-  countOf,
-  formatBytes,
-  OUTPUT_BOX,
-  toneForStatus,
-  truncationReason,
-} from "./BlocksPanel";
+import { countOf, formatBytes, toneForStatus, truncationReason } from "./BlocksPanel";
 import { Shortcut } from "./Shortcut";
 
 /**
@@ -110,8 +108,8 @@ const FOOTER_FILES = 12;
  * A fixed column so the paths beside it start on one edge, which is the whole reason
  * the marker is not simply prefixed to the string. It has no `overflow` rule, so a
  * marker wider than the column paints into the gap after it rather than truncating —
- * and the eight characters `markerFor` can return are drawn in `.meta`, which is the
- * interface sans and not the terminal's face, so the column cannot move when somebody
+ * and the eight characters `markerFor` can return are drawn at 12px in the interface
+ * sans and not the terminal's face, so the column cannot move when somebody
  * changes their font. `design/columns.test.ts` measures the widest of the eight out of
  * the bundled `woff2` against this number, for the reason it measures the other four:
  * a column set by eye against a face the repository did not bundle is a number nobody
@@ -135,27 +133,17 @@ export function ContextInspector() {
     <aside
       data-testid="context-inspector"
       aria-label={t("inspector.label")}
-      className="col"
+      // The container never scrolls. Each card does, which is what stops a long
+      // activity log from pushing the thread card off the top of the panel.
+      className="tv flex min-h-0 flex-col gap-3 overflow-hidden text-foreground"
       style={{
         // Fixed: this column does not compete with the canvas for width. `minWidth` as
         // well as the basis, because a flex item's content can otherwise push past its
-        // basis and take the width from the terminal one long path at a time.
+        // basis and take the width from the terminal one long path at a time. The width
+        // stays the layout's own variable: `App.tsx`'s fit arithmetic reads the same one.
         flex: "0 0 var(--inspector-w)",
         width: "var(--inspector-w)",
         minWidth: "var(--inspector-w)",
-        // The container never scrolls. Each card does, which is what stops a long
-        // activity log from pushing the thread card off the top of the panel.
-        minHeight: 0,
-        overflow: "hidden",
-        // The gutter between the two cards. This was a named constant holding a bare
-        // 12, argued as "Paper Chrome's number, deliberately not on the 4px spacing
-        // scale" and calling itself a seam. Both halves stopped being true: the scale
-        // is 2/4/6/8/10/12/13/16/20/26 and has been since spec 20.7 moved 11 to 12, so
-        // the number is a rung and reads one; and "seam" in Paper Chrome's vocabulary
-        // is the teal line in the mark, which is the last entry in the accent
-        // discipline's list of places teal may appear and has nothing to do with a
-        // gutter. A constant is what a value gets when no token holds it, and one does.
-        gap: "var(--sp-5)",
       }}
     >
       {/* Swapped, never stacked, which is the same argument the thread card makes about
@@ -174,12 +162,38 @@ export function ContextInspector() {
 }
 
 /** The shared card frame: one border, one radius, one fill. */
-const card = {
-  background: "var(--tervin-panel)",
-  border: "1px solid var(--tervin-line)",
-  borderRadius: "var(--radius-panel)",
-  minHeight: 0,
-} as const;
+const CARD = "flex min-h-0 flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground";
+
+/** The section kicker every card opens with. */
+const LABEL = "text-xs font-medium text-muted-foreground";
+
+/**
+ * The slab a command is quoted on: the terminal well's own material, so a command read
+ * here reads the same as it did in the pane it was typed in.
+ */
+const COMMAND =
+  "block rounded-md border border-terminal-border bg-terminal px-2.5 py-2 font-mono text-xs text-terminal-foreground whitespace-pre-wrap [overflow-wrap:anywhere] select-text";
+
+/**
+ * A tone drawn as a shape first and a colour second, so no state here is told by colour
+ * alone. Amber takes no colour: it is the foreground ink and the alert glyph.
+ */
+const TONE_GLYPH: Record<string, { icon: LucideIcon; ink: string }> = {
+  teal: { icon: LoaderCircle, ink: "text-primary" },
+  green: { icon: Check, ink: "text-success" },
+  red: { icon: X, ink: "text-destructive" },
+  amber: { icon: CircleAlert, ink: "" },
+  muted: { icon: CircleDashed, ink: "text-muted-foreground" },
+};
+
+/** Exported for `ThreadPanel`, whose header draws the same `threadStatus` tone. */
+export function ToneGlyph({ tone, ...props }: { tone: string } & ComponentProps<"svg">) {
+  const { icon: Icon, ink } = TONE_GLYPH[tone] ?? TONE_GLYPH.muted!;
+  return <Icon {...props} className={cn("size-3.5 shrink-0", ink)} />;
+}
+
+/** The word's ink for a tone; amber and muted are the foreground's. */
+const TONE_INK: Record<string, string> = { green: "text-success", red: "text-destructive" };
 
 /**
  * How long a Block stays selected before its full output is read, in milliseconds.
@@ -296,89 +310,75 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
 
   return (
     <>
-      <section
-        data-testid="inspector-block"
-        className="col"
-        style={{ ...card, flex: "0 1 auto", overflow: "auto", padding: "var(--sp-3)", gap: "var(--sp-2)" }}
-      >
-        <div className="row" style={{ gap: "var(--sp-2)", alignItems: "center" }}>
-          {/* The row's own marker, in the row's own colour, named for a listener. A
-              status that reaches a screen reader as a colour is the defect `BlockRow`
-              was corrected for; the card copied the correction rather than the bug. */}
-          <span
-            className={`dot dot-${toneForStatus(block.status)}`}
-            role="img"
-            aria-label={block.status}
-            title={block.status}
-          />
-          <span className="label grow" style={{ minWidth: 0 }}>
-            {t("inspector.block.label")}
+      <section data-testid="inspector-block" className={cn(CARD, "flex-[0_1_auto] overflow-auto")}>
+        <div className="flex min-w-0 items-center gap-2">
+          {/* The row's own marker, as a shape, named for a listener. A status that
+              reaches a screen reader as a colour is the defect `BlockRow` was corrected
+              for; the card copied the correction rather than the bug. */}
+          <span role="img" aria-label={block.status} title={block.status} className="inline-flex">
+            <ToneGlyph tone={toneForStatus(block.status)} aria-hidden />
           </span>
-          <button
-            className="btn btn-xs"
+          <span className={cn(LABEL, "min-w-0 flex-1")}>{t("inspector.block.label")}</span>
+          <Button
+            variant="outline"
+            size="xs"
             data-testid="inspector-block-clear"
             title={t("inspector.block.clear.why")}
             onClick={() => s.setHistoryBlock(null)}
           >
             {t("inspector.block.clear")}
-          </button>
+          </Button>
           {/* The same control the thread card carries, for the same reason and with the
               same label: a panel with a subject on it is still closable. */}
-          <button
-            className="btn btn-xs"
+          <Button
+            variant="outline"
+            size="xs"
             data-testid="inspector-close"
             aria-label={t("inspector.close")}
             title={t("inspector.close")}
             onClick={() => s.setInspectorOpen(false)}
           >
             {t("inspector.close.label")}
-          </button>
+          </Button>
         </div>
 
-        {/* The subject, named. `.command-echo` is the product's slab for a command
-            quoted inside chrome — the well's own material, so the command reads the same
-            here as it does in the pane it was typed in. Wrapped rather than truncated,
-            unlike the row: the row has a hundred neighbours and this has none, and a
-            command clipped in the one place that exists to identify it would defeat the
-            panel. */}
-        <code
-          className="command-echo selectable"
-          data-testid="inspector-block-command"
-          style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
-        >
+        {/* The subject, named. Wrapped rather than truncated, unlike the row: the row has
+            a hundred neighbours and this has none, and a command clipped in the one place
+            that exists to identify it would defeat the panel. */}
+        <code className={COMMAND} data-testid="inspector-block-command">
           {block.command || t("block.noCommand")}
         </code>
 
         {/* The outcome, in the order the row draws it so the two readings of one Block
             agree: when it ran, how long it took, how it ended, how much it printed. */}
-        <div className="row meta" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span className="tabular">{new Date(block.started_at).toLocaleString()}</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="tabular-nums">{new Date(block.started_at).toLocaleString()}</span>
           {block.duration_ms !== null && (
-            <span className="tabular">{formatDuration(block.duration_ms)}</span>
+            <span className="tabular-nums">{formatDuration(block.duration_ms)}</span>
           )}
           {block.exit_code !== null ? (
-            <span className="tabular">exit {block.exit_code}</span>
+            <span className="tabular-nums">exit {block.exit_code}</span>
           ) : (
             block.thread_id !== null &&
             block.status !== "running" && (
               <span title={t("block.noExitStatus.why")}>{t("block.noExitStatus")}</span>
             )
           )}
-          <span className="tabular">{formatBytes(block.output_total)}</span>
+          <span className="tabular-nums">{formatBytes(block.output_total)}</span>
         </div>
 
         {/* Where it ran. The directory is truncated with the whole path in its `title`,
             which is `ChangedFiles`' answer to the same problem in the same column: a
             path is not Tervin's to bound. */}
-        <div className="row meta" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span className="mono truncate" style={{ minWidth: 0 }} title={block.cwd}>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 overflow-hidden font-mono text-ellipsis whitespace-nowrap" title={block.cwd}>
             {block.cwd}
           </span>
-          {block.git_branch && <span className="mono">{block.git_branch}</span>}
+          {block.git_branch && <span className="font-mono">{block.git_branch}</span>}
           {/* The unreported case says so rather than being drawn as this machine, which
               is `hostLabel`'s rule and the one sentence it must not lose. */}
           <span
-            className={block.host === "" ? "mono dim" : "mono"}
+            className="font-mono"
             data-testid="inspector-block-host"
             title={
               block.host === "" ? t("block.host.unknown") : t("block.host.recorded", { host: block.host })
@@ -389,24 +389,27 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
         </div>
 
         {(block.tests !== null || block.error_count > 0 || block.warning_count > 0) && (
-          <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {block.tests && (
-              <span className={`chip tabular tone-${block.tests.failed > 0 ? "red" : "green"}`}>
+              <Badge variant="outline" className={cn("tabular-nums", block.tests.failed > 0 ? "text-destructive" : "text-success")}>
+                <ToneGlyph tone={block.tests.failed > 0 ? "red" : "green"} aria-hidden />
                 {block.tests.failed > 0
                   ? `${block.tests.failed} failing`
                   : `${block.tests.passed} passed`}
-              </span>
+              </Badge>
             )}
             {/* `countOf` and not an interpolated plural: the errors chip read "1 errors"
                 for a release because its noun was written into the string, and a second
                 copy of that string here is a second chance to get it wrong. */}
             {block.error_count > 0 && (
-              <span className="chip tone-red tabular">{countOf(block.error_count, "error")}</span>
+              <Badge variant="outline" className="text-destructive tabular-nums">
+                {countOf(block.error_count, "error")}
+              </Badge>
             )}
             {block.warning_count > 0 && (
-              <span className="chip tone-amber tabular">
+              <Badge variant="outline" className="tabular-nums">
                 {countOf(block.warning_count, "warning")}
-              </span>
+              </Badge>
             )}
           </div>
         )}
@@ -416,47 +419,26 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
           // A note is written once and read often, and a text input in a panel that
           // follows a moving selection is an edit waiting to be lost to an arrow key.
           <div>
-            <div className="label">{t("inspector.block.note")}</div>
-            <div className="meta selectable" style={{ textWrap: "pretty" }}>
-              {block.note}
-            </div>
+            <div className={LABEL}>{t("inspector.block.note")}</div>
+            <div className="text-xs text-pretty text-muted-foreground select-text">{block.note}</div>
           </div>
         )}
       </section>
 
-      <section
-        data-testid="inspector-block-output"
-        className="col"
-        style={{ ...card, flex: "1 1 0", overflow: "hidden", padding: "var(--sp-3)", gap: "var(--sp-2)" }}
-      >
-        <div className="label">{t("inspector.block.output")}</div>
+      <section data-testid="inspector-block-output" className={cn(CARD, "flex-[1_1_0] overflow-hidden")}>
+        <div className={LABEL}>{t("inspector.block.output")}</div>
 
         {shown === "" ? (
-          <div className="meta">{t("inspector.block.empty")}</div>
+          <div className="text-xs text-muted-foreground">{t("inspector.block.empty")}</div>
         ) : (
+          // The card is the one that grows, so the box takes it rather than capping at a
+          // height of its own: a second ceiling inside it would leave a band of panel
+          // under a scroller that had already stopped. There is no line gutter and no
+          // annotating here: a line number is counted over the full output, and this box
+          // is showing the preview until the read lands.
           <pre
-            className="mono selectable"
+            className="m-0 min-h-0 flex-auto overflow-auto rounded-md border border-terminal-border bg-terminal p-3 font-mono text-xs text-terminal-foreground whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
             data-testid="inspector-block-text"
-            // The list's own output slab, imported rather than rewritten, with the
-            // height it caps at given back: this card is already inside a column that
-            // scrolls its own sections, so a second 320px ceiling would clip the text
-            // twice. There is no line gutter and no annotating here — a line number is
-            // counted over the full output, and this box is showing the preview until
-            // the read lands. Annotation stays where the whole text is guaranteed.
-            style={{
-              ...OUTPUT_BOX,
-              // The box takes the card instead of capping at 320: this card is the one
-              // that grows, and a second ceiling inside it would leave a band of panel
-              // under a scroller that had already stopped. `minHeight: 0` is what lets
-              // it scroll rather than grow — the same declaration the activity card
-              // needs one section over, for the same reason.
-              maxHeight: "none",
-              flex: "1 1 auto",
-              minHeight: 0,
-              margin: 0,
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-            }}
           >
             {shown}
           </pre>
@@ -466,9 +448,8 @@ function BlockCard({ block }: { block: api.BlockSummary }) {
             than three flavours of one: a bounded head of the output, the whole of it, or
             the bounded head standing in because the whole could not be read. */}
         <div
-          className={`meta${error !== null ? " tone-amber" : ""}`}
+          className={cn("text-xs text-pretty", error === null && "text-muted-foreground")}
           data-testid="inspector-block-provenance"
-          style={{ textWrap: "pretty" }}
         >
           {error !== null
             ? t("inspector.block.unreadable", { reason: error })
@@ -498,44 +479,35 @@ function ThreadCard({
     s.inspectorPin === null && request !== null && request.id === s.deferredApprovalId;
 
   return (
-    <section
-      data-testid="inspector-thread"
-      className="col"
-      style={{
-        ...card,
-        // Sized to its content and allowed to shrink, so a Thread with a long task
-        // sentence does not take the whole column from the activity card — and, when
-        // the panel is short, scrolls inside itself rather than pushing anything out.
-        flex: "0 1 auto",
-        overflow: "auto",
-        padding: "var(--sp-3)",
-        gap: "var(--sp-2)",
-      }}
-    >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "center" }}>
+    // Sized to its content and allowed to shrink, so a Thread with a long task sentence
+    // does not take the whole column from the activity card — and, when the panel is
+    // short, scrolls inside itself rather than pushing anything out.
+    <section data-testid="inspector-thread" className={cn(CARD, "flex-[0_1_auto] overflow-auto")}>
+      <div className="flex min-w-0 items-center gap-2">
         {/* Hidden rather than named, and the row it is on is why the answer is not the
             one `BlockRow` above got: `status.label` is drawn a row further down, on the
-            same `status` this dot is drawn from, so a listener already has the word.
+            same `status` this glyph is drawn from, so a listener already has the word.
             Naming it here would say the state twice on one card. */}
-        {status && <span className={`dot dot-${status.tone}`} aria-hidden="true" />}
+        {status && <ToneGlyph tone={status.tone} aria-hidden />}
         {/*
           The agent, not the task. A Thread's name in this product *is* its task
           sentence — `task_title` is the only name it has — so putting it here as well
           as below would be the same string twice in a 330px column. The identity line
           says who is working; the sentence under it says on what.
         */}
-        <span className="truncate grow" style={{ minWidth: 0 }}>
+        <span className="min-w-0 flex-1 overflow-hidden font-medium text-ellipsis whitespace-nowrap">
           {thread ? agentName(s, thread) : t("inspector.noThread")}
         </span>
         {thread && (
-          <button
-            className="btn btn-xs"
+          <Button
+            variant="outline"
+            size="xs"
             data-testid="inspector-pin"
             aria-pressed={s.inspectorPin === thread.id}
             // A question moved here holds the panel on its Thread without a pin, so
             // releasing the pin would not release the panel. Said in the tooltip rather
             // than left to be discovered: a control whose label changes and whose effect
-            // is invisible is the defect 15.4 names by name.
+            // is unseen is the defect 15.4 names by name.
             title={
               s.inspectorPin === thread.id
                 ? heldByRequest
@@ -550,12 +522,13 @@ function ThreadCard({
             }
           >
             {s.inspectorPin === thread.id ? t("inspector.pin.on") : t("inspector.pin.off")}
-          </button>
+          </Button>
         )}
         {/* A pinned inspector is still closable, which is what "never permanent"
             means operationally. */}
-        <button
-          className="btn btn-xs"
+        <Button
+          variant="outline"
+          size="xs"
           data-testid="inspector-close"
           // Named for a rotor rather than for a glance. Spec 20.12 expected to find a
           // bare `×` here, as the v3 build draws it; what shipped is the word, which is
@@ -563,19 +536,19 @@ function ThreadCard({
           // closes — a screen reader listing the workspace's controls hears "Close" from
           // this button and "Close <tab name>" from every tab in the strip above, so the
           // one that is not about a tab is the one that sounds ambiguous. The label
-          // opens with the visible word, which is WCAG 2.5.3's requirement and also what
+          // opens with the shown word, which is WCAG 2.5.3's requirement and also what
           // lets "click Close" mean the same thing to both kinds of user.
           aria-label={t("inspector.close")}
           title={t("inspector.close")}
           onClick={() => s.setInspectorOpen(false)}
         >
           {t("inspector.close.label")}
-        </button>
+        </Button>
       </div>
 
       {thread && status ? (
         <>
-          <div className="row meta" style={{ gap: "var(--sp-2)" }}>
+          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <span title={thread.id}>
               {/* Unknown rather than assumed: capabilities arrive when the session
                   reports them, and a tier printed before then would be a claim about
@@ -584,11 +557,11 @@ function ThreadCard({
               {" · "}
               {/* Four characters is enough to tell two Threads apart by eye in a panel
                   that shows one at a time; the whole id is the title. */}
-              <span className="mono">{thread.id.slice(-4)}</span>
+              <span className="font-mono">{thread.id.slice(-4)}</span>
             </span>
-            <span className="grow" />
+            <span className="min-h-0 min-w-0 flex-1" />
             <span
-              className={`tone-${status.tone}`}
+              className={TONE_INK[status.tone] ?? "text-foreground"}
               data-testid="inspector-thread-state"
               title={status.note ?? undefined}
             >
@@ -597,22 +570,20 @@ function ThreadCard({
             </span>
           </div>
 
-          <div style={{ fontSize: "var(--text-secondary)", textWrap: "pretty" }}>
-            {thread.title}
-          </div>
+          <div className="text-sm text-pretty">{thread.title}</div>
 
           {/* Swapped, never stacked: whichever of the two is true occupies the space,
               so nothing sits in a slot it cannot use. */}
           {request ? (
             <PermissionCard request={request} />
           ) : (
-            <div className="meta" style={{ textWrap: "pretty" }}>
+            <div className="text-xs text-pretty text-muted-foreground">
               {settledSentence(thread, status)}
             </div>
           )}
         </>
       ) : (
-        <div className="meta" style={{ textWrap: "pretty" }}>
+        <div className="text-xs text-pretty text-muted-foreground">
           The inspector follows the Thread in focus. Start one on the Agents surface, or
           select one there, and it appears here.
         </div>
@@ -632,7 +603,14 @@ function ThreadCard({
 function PermissionCard({ request }: { request: api.ApprovalRequest }) {
   const s = useWorkspace();
   const [busy, setBusy] = useState(false);
-  const tone = request.risk.level === "critical" ? "red" : request.risk.level === "low" ? "muted" : "amber";
+  // Every level names its edge, `low` included: there is no risk-free permission card,
+  // and low is a level rather than the absence of one. Amber takes the foreground ink.
+  const edge =
+    request.risk.level === "critical"
+      ? "var(--destructive)"
+      : request.risk.level === "low"
+        ? "var(--border)"
+        : "var(--foreground)";
 
   async function resolve(outcome: Record<string, unknown>) {
     setBusy(true);
@@ -646,42 +624,31 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
   return (
     <div
       data-testid="inspector-permission"
-      className="permission-card"
-      // The colour of the edge and nothing else about it: `.permission-card` owns the
-      // corner, the inset and the border's width, which is what stops a second one
-      // arriving two pixels thicker. The pixel that moved is the corner — from the
-      // control rung, which is a button's, to the inner-card rung this has always been.
-      //
-      // The `low` arm names `--tervin-line` rather than leaving the colour off, and
-      // that is the difference from the approval sheet, which is an `.overlay-surface`
-      // and lets the stylesheet's own edge stand. There is no risk-free permission
-      // card: low is a level, not an absence of one, so every level is written here.
-      style={{ borderColor: `var(--tervin-${tone === "muted" ? "line" : tone})` }}
+      className="flex flex-col gap-2 rounded-md border bg-background p-2.5"
+      style={{ borderColor: edge }}
     >
-      <div className="row" style={{ gap: "var(--sp-2)" }}>
-        {/* A plain `.chip` is already muted, and `base.css` defines no `chip-muted` —
-            so a low-risk request takes the base chip rather than being given a colour
-            it does not mean. */}
-        <span className={tone === "muted" ? "chip" : `chip chip-${tone}`}>
+      <div className="flex min-w-0 items-center gap-2">
+        <Badge
+          variant="outline"
+          className={request.risk.level === "critical" ? "text-destructive" : undefined}
+        >
+          {request.risk.level !== "low" && <CircleAlert aria-hidden />}
           {t("inspector.risk", { level: request.risk.level })}
-        </span>
+        </Badge>
         {/* The honesty rule at its smallest: an observation is never drawn as a gate,
             and the word is expandable rather than being two syllables nobody can ask
             about. */}
         {!request.interceptable && (
-          <span
-            className="chip"
-            title={t("inspector.observed.why")}
-          >
+          <Badge variant="outline" className="text-muted-foreground" title={t("inspector.observed.why")}>
+            <Eye aria-hidden />
             {t("inspector.observed")}
-          </span>
+          </Badge>
         )}
       </div>
 
       {/*
-        The command echo: spec 20.9's named slab, drawn on the well's material inside
-        chrome so a command quoted here reads the same as the command in the pane, under
-        any chrome.
+        The command, on the well's material so a command quoted here reads the same as
+        the command in the pane.
 
         `{request.action}` and nothing else. The string is the runtime's, unexpanded —
         `sqlx migrate run --database-url $DATABASE_URL` shows the variable and never its
@@ -690,48 +657,43 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
         tempting change is to resolve the variable so the reader sees what will really
         run, and it puts a credential in a screenshot.
       */}
-      <code className="command-echo selectable" data-testid="inspector-command">
+      <code className={COMMAND} data-testid="inspector-command">
         {request.action}
       </code>
-      <div className="meta selectable" style={{ textWrap: "pretty" }}>
-        {request.reason}
-      </div>
+      <div className="text-xs text-pretty text-muted-foreground select-text">{request.reason}</div>
 
-      <div className="row" style={{ gap: "var(--sp-2)" }}>
-        <button
-          className="btn btn-xs btn-danger"
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Button
+          variant="destructive"
+          size="xs"
           data-testid="inspector-deny"
           disabled={busy}
           onClick={() => void resolve({ outcome: "deny", reason: t("inspector.deny.reason") })}
         >
           {t("inspector.deny")}
-        </button>
-        <button
-          className="btn btn-xs btn-primary"
+        </Button>
+        <Button
+          size="xs"
           data-testid="inspector-approve"
           disabled={busy}
           onClick={() => void resolve({ outcome: "approve", scope: { scope: "once" } })}
         >
           {request.interceptable ? t("inspector.approve") : t("inspector.acknowledge")}
-        </button>
+        </Button>
         {/* The same sentence the approval sheet shows for the same window, because it
             is the same decision taking the same round trip. Both controls above go
             dead together while it is in flight, and a card that goes quiet at the
             moment a gate is being answered reads as a card that has stopped working. */}
         {busy && (
-          <span className="meta" data-testid="inspector-deciding">
+          <span className="text-xs text-muted-foreground" data-testid="inspector-deciding">
             {t("inspector.deciding")}
           </span>
         )}
-        <span className="grow" />
-        <button
-          className="btn btn-xs btn-ghost"
+        <span className="min-h-0 min-w-0 flex-1" />
+        <Button
+          variant="ghost"
+          size="xs"
           data-testid="inspector-full-request"
-          // The four things the sheet holds used to be listed here — the risk detail,
-          // the side effects, an editable command, the wider scopes. Two of them are the
-          // reason to press this from a card that offers only deny and approve-once, and
-          // the other two are what any approval sheet has. The tooltip names the two that
-          // are missing from this card and stops.
           // The four things the sheet holds used to be listed here — the risk detail,
           // the side effects, an editable command, the wider scopes. Two of them are the
           // reason to press this from a card that offers only deny and approve-once, and
@@ -741,7 +703,7 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
           onClick={() => s.deferApproval(null)}
         >
           {t("inspector.allDecisions")}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -755,28 +717,18 @@ function ActivityCard({ thread }: { thread: ThreadView | null }) {
   const events = thread ? [...thread.events].slice(-ACTIVITY_ROWS).reverse() : [];
 
   return (
-    <section
-      data-testid="inspector-activity"
-      className="col"
-      style={{
-        ...card,
-        // Takes whatever the thread card leaves, and never less than nothing:
-        // `min-height: 0` is what lets the rows scroll instead of growing the column.
-        flex: "1 1 0",
-        overflow: "hidden",
-        padding: "var(--sp-3)",
-        gap: "var(--sp-2)",
-      }}
-    >
-      <div className="label">{t("inspector.activity")}</div>
+    // Takes whatever the thread card leaves, and never less than nothing: `min-h-0` is
+    // what lets the rows scroll instead of growing the column.
+    <section data-testid="inspector-activity" className={cn(CARD, "flex-[1_1_0] overflow-hidden")}>
+      <div className={LABEL}>{t("inspector.activity")}</div>
 
-      <div style={{ flex: "1 1 auto", overflow: "auto", minHeight: 0 }}>
+      <div className="min-h-0 flex-auto overflow-auto">
         {events.length === 0 ? (
-          // `.empty-row` rather than `.empty`: this is one list inside a 330px column
-          // that has a header above it and the changed files below it, so the
-          // surface-level 26px inset would push both of them out of view to say that
-          // one of the three is empty.
-          <div className="empty-row" data-testid="inspector-activity-empty">
+          // A row's inset rather than a surface's: this is one list inside a 330px
+          // column that has a header above it and the changed files below it, so a
+          // surface-level inset would push both of them out of view to say that one of
+          // the three is empty.
+          <div data-slot="empty-row" className="max-w-[62ch] py-1 text-xs text-pretty text-muted-foreground" data-testid="inspector-activity-empty">
             {thread ? (
               "Nothing has happened on this Thread yet. Every file it reads, command it runs and permission it asks for is drawn here as it happens."
             ) : (
@@ -801,26 +753,21 @@ function ActivityRow({ event }: { event: api.TervinEvent }) {
   return (
     <div
       data-testid="inspector-activity-row"
-      className="event-row"
+      // The Thread timeline's row, in a 330px column: the same classes `ThreadPanel`
+      // writes, so the two are one geometry. Only the marker's colour is this row's,
+      // because it is the event's kind.
+      className="mb-0.5 border-l-2 px-2 py-1"
       data-event-kind={event.payload.type}
-      // The Thread timeline's row, in a 330px column. It used to write its own
-      // geometry two pixels tighter than the timeline's, which was drift rather than
-      // density: nothing anywhere argued for the difference, and the two are one rule
-      // now. Only the marker's colour is this row's, because it is the event's kind.
       style={{ borderLeftColor: borderForKind(event.payload.type) }}
     >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
-        <span className="meta tabular" style={{ flex: "none" }}>
+      <div className="flex min-w-0 items-start gap-2">
+        <span className="flex-none text-xs text-muted-foreground tabular-nums">
           {new Date(event.ts).toLocaleTimeString([], { hour12: false })}
         </span>
         {/* The kind is the colour of the rule and the row's own title. A 330px column
             cannot hold the timestamp, the kind and the summary, and of the three the
             summary is the one that says what happened. */}
-        <span
-          className="grow"
-          style={{ fontSize: "var(--text-meta)", wordBreak: "break-word" }}
-          title={event.payload.type}
-        >
+        <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere]" title={event.payload.type}>
           {event.summary}
         </span>
       </div>
@@ -844,22 +791,15 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
   return (
     <div
       data-testid="inspector-changed-files"
-      className="col"
-      style={{
-        marginTop: "auto",
-        flex: "none",
-        gap: "var(--sp-0)",
-        paddingTop: "var(--sp-2)",
-        borderTop: "1px solid var(--tervin-line)",
-      }}
+      className="mt-auto flex flex-none flex-col gap-0.5 border-t pt-2"
     >
-      <div className="label">{t("inspector.changedFiles")}</div>
+      <div className={LABEL}>{t("inspector.changedFiles")}</div>
       {!gitStatus ? (
         // Two cases Tervin cannot tell apart — not a repository, and a call that
         // failed — so it says what it has rather than picking one.
-        <div className="meta">{t("inspector.noGitStatus")}</div>
+        <div className="text-xs text-muted-foreground">{t("inspector.noGitStatus")}</div>
       ) : files.length === 0 ? (
-        <div className="meta">{t("inspector.noChanges")}</div>
+        <div className="text-xs text-muted-foreground">{t("inspector.noChanges")}</div>
       ) : (
         <>
           {files.slice(0, FOOTER_FILES).map((file) => {
@@ -869,18 +809,13 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
             // corrected for; it crosses to Review with nothing selected instead, and
             // Review lists the files inside it.
             const directory = file.path.endsWith("/");
-            // `.file-link` is the product's one sanctioned use of teal as *text*, and it
-            // is sanctioned here because these rows leave the surface: every other line
-            // in this panel describes the Thread on screen, and one of these crosses to
-            // Review with the file selected. The exception is written down at the rule in
-            // `base.css` and in `docs/COMPONENTS.md`, because an exception nobody can find
-            // is one everybody copies. Zero padding is part of the pin — the 2px between
-            // rows is the column's own `gap`, so a second list of these cannot arrive with
-            // a different rhythm.
+            // These rows leave the surface: every other line in this panel describes the
+            // Thread on screen, and one of these crosses to Review with the file selected.
             return (
             <button
+              type="button"
               key={file.path}
-              className="file-link"
+              className="flex h-6 min-w-0 items-center gap-1 rounded-sm px-1 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
               data-testid="inspector-changed-file"
               title={
                 directory
@@ -892,33 +827,32 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
                 s.setSurface("review");
               }}
             >
-              <span className="meta" style={{ width: MARKER_COLUMN, flex: "none" }}>
+              <span className="flex-none text-xs text-muted-foreground" style={{ width: MARKER_COLUMN }}>
                 {/* Worktree first because this footer describes what is on disk now. */}
                 {markerFor(file.worktree_change ?? file.index_change ?? "modified")}
               </span>
-              {/* Truncated at the end and titled with the whole path.
-                  Review's tree draws the same strings and stopped clipping this way in
-                  spec 20.10.4: its column is 236 and this one is 330, which is argued
-                  at `--inspector-w` as the width a path row needs to tell two files in
-                  the same directory apart — so end-clipping here usually clips nothing,
-                  and at 236 it took the file name off every row. `.path-label` is what
-                  the narrower column wears; the note at `--review-tree-w` has the rest. */}
-              <span className="mono truncate grow" style={{ fontSize: "var(--text-meta)" }}>
+              {/* Truncated at the end and titled with the whole path. Review's tree
+                  draws the same strings and clips them differently: its column is 236
+                  and this one is 330, which is argued at `--inspector-w` as the width a
+                  path row needs to tell two files in the same directory apart, so
+                  end-clipping here usually clips nothing. */}
+              <span className="min-w-0 flex-1 overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap">
                 {file.path}
               </span>
             </button>
             );
           })}
           {files.length > FOOTER_FILES && (
-            <button
-              className="meta"
+            <Button
+              variant="link"
+              size="xs"
+              className="justify-start px-1"
               data-testid="inspector-all-files"
-              style={{ textAlign: "left" }}
               onClick={() => s.setSurface("review")}
               title={t("inspector.allFiles")}
             >
               {t("inspector.moreFiles", { n: files.length - FOOTER_FILES })}
-            </button>
+            </Button>
           )}
         </>
       )}

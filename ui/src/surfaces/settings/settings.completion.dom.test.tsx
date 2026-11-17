@@ -81,7 +81,6 @@ afterEach(cleanup);
 /** Open Settings on the shell section, where completion's own row lives. */
 async function shellSection() {
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-shell"));
   // The section reads the stored setting on mount; without flushing that, every
   // assertion below would be made against the value before the database answered.
@@ -111,7 +110,6 @@ describe("--help parsing in Settings", () => {
     // whose settings cannot be read at all is left in, and it is the one where showing
     // "on" would tell a user their programs are being run when nothing runs them.
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
     expect(toggle(view).checked).toBe(false);
 
@@ -191,7 +189,6 @@ describe("--help parsing in Settings", () => {
     useWorkspace.setState({ environment: environment({ shell: "nushell", reason }) });
 
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-bridge"));
     await act(async () => {});
     const row = view.getByTestId("completion-support");

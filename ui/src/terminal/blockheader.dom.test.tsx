@@ -52,10 +52,10 @@ describe("the Block card's header", () => {
     draw({ status: "succeeded", durationMs: 1_250 });
 
     expect(screen.getByText("pnpm test")).toBeTruthy();
-    // The state reads as a word. A colour on its own is the one thing DESIGN.md refuses
-    // outright for a state, and the dot beside the word is the colour.
-    expect(screen.getByText("done")).toBeTruthy();
-    expect(screen.getByText("1.3s")).toBeTruthy();
+    // The state reads as a glyph and a word, never a colour alone.
+    expect(screen.getByText("exit 0")).toBeTruthy();
+    // After the state, set off by a middle dot: `exit 0 · 1.3 s`, the design's order.
+    expect(document.querySelector(".block-card-duration")?.textContent).toBe("· 1.3 s");
     // No role badge, because nothing said a Thread ran this. An avatar here would be
     // Tervin drawing a fact it does not have.
     expect(screen.queryByText("agent")).toBeNull();
@@ -63,7 +63,7 @@ describe("the Block card's header", () => {
 
   it("draws_no_duration_for_a_command_that_has_not_ended", () => {
     draw({ status: "running", durationMs: null });
-    expect(screen.getByText("running")).toBeTruthy();
+    expect(screen.getByText("Running")).toBeTruthy();
     // Nothing counting up: a Block that has not ended has no duration, and a figure that
     // moved every frame would be a loop beside output somebody is reading.
     expect(document.querySelector(".block-card-duration")).toBeNull();
@@ -73,17 +73,16 @@ describe("the Block card's header", () => {
     // **This test used to be `draws_the_role_pair_only_for_a_block_a_thread_ran` and its
     // claim is overturned by R5.** It required the word `agent` in grey for every Block a
     // Thread ran, which is not a role: it is "an agent, and we cannot say which". A role
-    // is now drawn from a role or not at all, and the colour comes from the role's own
-    // class rather than from anything this row writes.
+    // is now drawn from a role or not at all. Role hues went in phase 7: a role is its
+    // glyph and its word, so neither element carries a per-role class.
     draw({ role: { icon: "tester", label: "Tester" } });
     const label = screen.getByText("Tester");
-    expect(label.className).toContain("glow-role-tester");
+    expect(label.className).toBe("block-card-role");
     // The avatar is a picture beside the word rather than the word itself, which is why
-    // it is hidden from the accessibility tree. It carries the same class, because the
-    // design fills it with the role's colour and it fills in `currentColor`.
+    // it is hidden from the accessibility tree.
     const avatar = document.querySelector(".block-card-avatar");
     expect(avatar?.getAttribute("aria-hidden")).toBe("true");
-    expect(avatar?.className).toContain("glow-role-tester");
+    expect(avatar?.querySelector("svg")).not.toBeNull();
   });
 
   it("draws_no_role_element_at_all_for_a_block_that_has_no_role_behind_it", () => {
@@ -224,9 +223,9 @@ describe("the Block card's header", () => {
     // rather than an empty chip. Asserted over the union's members, because the record is
     // the thing that could go stale.
     for (const [status, word] of [
-      ["running", "running"],
-      ["succeeded", "done"],
-      ["failed", "failed"],
+      ["running", "Running"],
+      ["succeeded", "exit 0"],
+      ["failed", "Failed"],
       ["interrupted", "interrupted"],
       ["unknown", "unknown"],
     ] as const) {
@@ -234,6 +233,50 @@ describe("the Block card's header", () => {
       document.body.innerHTML = "";
       draw({ status });
       expect(screen.getByText(word), `${status} draws no word`).toBeTruthy();
+    }
+  });
+
+  it("a_finished_card_says_its_exit_in_a_glyph_and_a_word_and_its_duration", () => {
+    for (const [status, exitCode, word, glyph] of [
+      ["succeeded", 0, "exit 0", "lucide-check"],
+      ["failed", 1, "exit 1", "lucide-x"],
+      ["failed", 130, "exit 130", "lucide-x"],
+    ] as const) {
+      cleanup();
+      document.body.innerHTML = "";
+      const { host } = draw({ status, exitCode, durationMs: 1_250 });
+      const state = host.querySelector(".block-card-state")!;
+      expect(state.textContent, `${status} ${exitCode}`).toBe(word);
+      expect(state.querySelector("svg")?.getAttribute("class")).toContain(glyph);
+      expect(host.querySelector(".block-card-duration")?.textContent).toBe("· 1.3 s");
+      // The state is read before the duration, as the design writes the pair.
+      expect(host.querySelector(".block-card-state + .block-card-duration")).not.toBeNull();
+      expect(host.querySelector(".block-card-prompt")?.textContent?.trim()).toBe("$");
+    }
+  });
+
+  it("an_interrupted_or_unknown_end_says_so_and_invents_no_number", () => {
+    for (const [status, word] of [
+      ["interrupted", "interrupted"],
+      ["unknown", "unknown"],
+      ["failed", "Failed"],
+    ] as const) {
+      cleanup();
+      document.body.innerHTML = "";
+      // Interrupted carries 130 here on purpose: the word stands and the number is not drawn.
+      const { host } = draw({ status, exitCode: status === "interrupted" ? 130 : null });
+      expect(host.querySelector(".block-card-state")?.textContent).toBe(word);
+      expect(host.textContent).not.toMatch(/exit \d/);
+    }
+  });
+
+  it("only_a_running_card_carries_the_live_border", () => {
+    for (const status of ["running", "succeeded", "failed", "interrupted", "unknown"] as const) {
+      cleanup();
+      document.body.innerHTML = "";
+      const { host } = draw({ status });
+      const live = host.querySelector(".block-card-header")!.hasAttribute("data-live");
+      expect(live, status).toBe(status === "running");
     }
   });
 });

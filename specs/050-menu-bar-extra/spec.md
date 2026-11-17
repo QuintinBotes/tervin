@@ -25,7 +25,7 @@
 | Clear All | **Declined** | The menu keeps no read history, so clearing and marking read would be one act under two names |
 | Show Notifications (⌘I) | **Built (US3)** as "Show Agents" | Tervin has no notification panel; the notice rail is in the window. The Agents surface is where what waits on you is answered. Named for what it opens |
 | Search All Windows (⌥⌘F) | **Built (US3)** as "Search Everywhere…", the window's `search.everywhere` | cmux searches what its windows hold. Tervin's ⇧⌘F searches what was stored across panes, which is the nearer match than the command palette |
-| Task Manager… | **Built (US3)** as "Debug…", the window's `surface.debug` | Debug is the surface that holds the log and diagnostics (Diagnostics in the redesign). Tervin has no per-process CPU or memory view, so it is not called a task manager. Background tasks are in the status bar |
+| Task Manager… | **Built (US3)** as "Diagnostics…", the window's `surface.diagnostics` | Diagnostics, Debug before spec 048 renamed it, is the surface that holds the log and diagnostics. Tervin has no per-process CPU or memory view, so it is not called a task manager. Background tasks are in the status bar |
 | Keep Mac Awake | **Built (US4).** A checkmark, an IOKit `PreventUserIdleSystemSleep` assertion, persisted | The checkmark reads whether the assertion is held, not the setting. The menu says the display can still sleep and closing the lid still sleeps the Mac |
 | Sleepy Mode | **Open question** | Its meaning in cmux is not observed. Not built behind a borrowed name |
 | Start Profiling | **Open question** | Same |
@@ -59,7 +59,7 @@
 
 **Acceptance Scenarios**:
 
-1. **Given** "Search Everywhere…", "Show Agents", "Debug…" or "Settings…", **Then** the window comes forward and runs `search.everywhere`, `surface.agents`, `surface.debug` or `settings.open` through `runAction`, the function a keystroke reaches. No other action id can be sent: the host accepts only its own list. (`the_window_actions_are_the_keymaps_own_ids_and_nothing_else_is_sent`, `ui/src/app.attention.dom.test.tsx` ("the menu bar extra (spec 050)"))
+1. **Given** "Search Everywhere…", "Show Agents", "Diagnostics…" or "Settings…", **Then** the window comes forward and runs `search.everywhere`, `surface.agents`, `surface.diagnostics` or `settings.open` through `runAction`, the function a keystroke reaches. No other action id can be sent: the host accepts only its own list. (`the_window_actions_are_the_keymaps_own_ids_and_nothing_else_is_sent`, `ui/src/app.attention.dom.test.tsx` ("the menu bar extra (spec 050)"))
 2. **Given** Quit, **Then** it is macOS's predefined Quit item. (`the_menu_ends_with_settings_and_quit`)
 
 ### User Story 4 - Keep the Mac awake while agents run (Priority: P2)

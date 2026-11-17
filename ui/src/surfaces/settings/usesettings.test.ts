@@ -29,10 +29,11 @@ import {
   discoveryKey,
   draftOf,
   groupsOf,
+  ruleEffect,
+  rulePattern,
   idFromName,
   isNotification,
   labelFor,
-  nextSection,
   notifyKey,
   profileFromDraft,
   rendererFellBackNote,
@@ -89,85 +90,70 @@ function profile(overrides: Partial<api.TerminalProfile> = {}): api.TerminalProf
 
 describe("the section model", () => {
   it("names_every_section_and_every_group_out_of_the_catalogue", () => {
-    // The convention, asserted rather than trusted: a name or a line written as a literal
-    // in the model is copy that lives outside the one file this product keeps copy in,
-    // and the group lines beside them were already keys. `t` throws on a key that is not
-    // in the catalogue, so a resolved value is proof the key exists.
+    // `t` throws on a key that is not in the catalogue, so a resolved value is proof the
+    // key exists; a literal here would be copy outside the one file that keeps it.
     for (const section of SETTINGS_SECTIONS) {
       expect(section.name.length, `${section.id} has no name`).toBeGreaterThan(0);
       expect(section.line.length, `${section.id} has no line`).toBeGreaterThan(0);
-      expect(section.name, `${section.id}'s name is a key rather than a name`).not.toMatch(
-        /^settings\./,
-      );
-    }
-    for (const id of ["appearance", "policy", "advanced"] as const) {
-      for (const group of groupsOf(id)) {
+      expect(section.name).not.toMatch(/^settings\./);
+      for (const group of groupsOf(section.id)) {
         expect(group.line.length, `${group.id} opens with no line`).toBeGreaterThan(0);
         expect(group.line).not.toMatch(/^settings\./);
       }
     }
   });
 
-  it("says_what_a_phase_will_bring_on_every_section_that_is_not_built", () => {
-    // The line and the absence under it have to agree. A line describing a live section
-    // over an `Empty` saying the section is absent is the interface contradicting itself
-    // on one screen, which is worse than either half alone.
-    for (const section of SETTINGS_SECTIONS) {
-      if (!section.absence) {
-        expect(section.line, `${section.id} promises a phase and is built`).not.toMatch(
-          /^Phase \d/,
-        );
-        continue;
-      }
-      expect(section.line, `${section.id} reads as a live section`).toMatch(/^Phase \d/);
-      const route = section.absence.route;
-      expect(route.kind).toBe("path");
-      if (route.kind !== "path") continue;
-      // The phase in the line and the phase in the route are the same phase.
-      const inLine = /^Phase (\d)/.exec(section.line)![1];
-      expect(route.because, `${section.id}'s line and route name different phases`).toContain(
-        `phase ${inLine}`,
-      );
-    }
-  });
-
-  it("files_a_group_under_exactly_one_of_the_nine_and_none_under_the_four_that_are_absent", () => {
+  it("is_the_designs_order_less_account_and_files_each_group_once", () => {
+    expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual([
+      "appearance",
+      "approvals",
+      "notifications",
+      "readouts",
+      "agentTools",
+      "advanced",
+    ]);
     const filed = SETTINGS_SECTIONS.flatMap((s) => groupsOf(s.id).map((g) => g.id));
     expect(new Set(filed).size, "a group is filed under more than one section").toBe(filed.length);
-    // A section that says it is not built must not also file eight settings under it.
-    for (const section of SETTINGS_SECTIONS) {
-      if (!section.absence) continue;
-      expect(groupsOf(section.id), `${section.id} is absent and files groups`).toEqual([]);
-    }
-  });
-
-  it("walks_the_nine_with_the_arrows_and_clamps_at_both_ends", () => {
-    const ids = SETTINGS_SECTIONS.map((s) => s.id);
-    const first = ids[0]!;
-    const last = ids[ids.length - 1]!;
-
-    expect(nextSection(first, "ArrowDown")).toBe(ids[1]);
-    expect(nextSection(first, "ArrowRight")).toBe(ids[1]);
-    expect(nextSection(ids[1]!, "ArrowUp")).toBe(first);
-    expect(nextSection(ids[1]!, "ArrowLeft")).toBe(first);
-    expect(nextSection(first, "End")).toBe(last);
-    expect(nextSection(last, "Home")).toBe(first);
-
-    // Clamped rather than wrapped, and `null` rather than the id it is already on: the
-    // surface moves the focus only when this answers, so returning the current section
-    // would make every press at an end a focus call that changes nothing.
-    expect(nextSection(last, "ArrowDown")).toBeNull();
-    expect(nextSection(first, "ArrowUp")).toBeNull();
-    expect(nextSection(first, "Home")).toBeNull();
-    expect(nextSection(last, "End")).toBeNull();
-
-    // And a key the nav does not claim is left alone, which is what keeps a keystroke
-    // meant for the section beside it from being eaten by the rail.
-    for (const key of ["a", "Enter", " ", "Tab", "Escape", "PageDown"]) {
-      expect(nextSection(first, key), `${key} was claimed`).toBeNull();
-    }
+    expect(filed.sort()).toEqual(
+      [
+        "about",
+        "agents",
+        "bridge",
+        "hosts",
+        "isolation",
+        "keys",
+        "ledger",
+        "macos",
+        "providers",
+        "roles",
+        "shell",
+        "terminals",
+        "triggers",
+      ].sort(),
+    );
   });
 });
+
+describe("a rule as the table draws it", () => {
+  it("writes_each_arm_of_the_engines_pattern_as_somebody_would_type_it", () => {
+    expect(rulePattern({ match: "exact", command: "npm test" })).toBe("npm test");
+    expect(rulePattern({ match: "prefix", prefix: "git push --force" })).toBe("git push --force*");
+    expect(rulePattern({ match: "program", program: "rm" })).toBe("rm (any use)");
+    expect(rulePattern({ match: "regex", pattern: "^rm -rf /" })).toBe("/^rm -rf //");
+  });
+
+  it("draws_a_pattern_this_build_does_not_know_as_it_arrived_rather_than_dropping_it", () => {
+    expect(rulePattern({ match: "glob", glob: "*.sh" })).toBe('{"match":"glob","glob":"*.sh"}');
+    expect(rulePattern({ match: "prefix" })).toBe('{"match":"prefix"}');
+  });
+
+  it("names_each_effect_in_the_designs_words", () => {
+    expect(ruleEffect("allow")).toBe("Allow");
+    expect(ruleEffect("require_approval")).toBe("Ask every time");
+    expect(ruleEffect("deny")).toBe("Always deny");
+  });
+});
+
 
 describe("what a runtime said about itself", () => {
   it("returns_the_sentence_an_adapter_attached_and_writes_none_of_its_own", () => {

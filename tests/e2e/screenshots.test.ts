@@ -93,7 +93,7 @@ describe("The screenshot directory", () => {
 
     expect(text).toContain("there are twelve in it");
     expect(text).toContain("It was empty until 2026-09-13");
-    expect(text).toContain("1280 and 1440 CSS pixels");
+    expect(text).toContain("900 and 1440 CSS pixels");
     expect(text).toContain("what each picture was taken on");
   });
 
@@ -135,8 +135,10 @@ describe("The screenshot directory", () => {
     // false by the artefacts of the very run that disproved it.
     const text = flowed(tempDir("claims"));
 
-    expect(text).toContain("--radius-modal");
-    expect(text).toContain("the well is a surface of its own and nothing the window paints reaches the floor");
+    expect(text).toContain("draws the corner --radius specifies");
+    expect(text).toContain(
+      "the well is a surface of its own and under the dark theme nothing the window paints is as dark as it",
+    );
     expect(text).toContain("no text outside the terminal renders below 10.5px");
     // And the boundary that keeps them from reading as a baseline suite: they are measured
     // against the design system's tokens, not against a stored picture.

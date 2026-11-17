@@ -106,8 +106,8 @@ describe("the explorer's lazy tree", () => {
     // 78px on nothing. Ten is the smallest step at which two adjacent depths still read
     // as different. `ui/src/design/review.test.ts` holds the same expression against
     // the panel header the rows line up under.
-    expect(row("src").style.paddingLeft).toContain("0 * var(--sp-4)");
-    expect(row("main.rs").style.paddingLeft).toContain("1 * var(--sp-4)");
+    expect(row("src").style.paddingLeft).toBe("14px");
+    expect(row("main.rs").style.paddingLeft).toBe("24px");
   });
 
   it("collapsing_a_directory_takes_its_whole_subtree_off_screen", async () => {
@@ -119,7 +119,7 @@ describe("the explorer's lazy tree", () => {
     fireEvent.click(screen.getByText("agent"));
     const grandchild = await screen.findByText("profile.rs");
     expect(grandchild).toBeTruthy();
-    expect(row("profile.rs").style.paddingLeft).toContain("2 * var(--sp-4)");
+    expect(row("profile.rs").style.paddingLeft).toBe("34px");
 
     // Closing the top directory. A collapse that only stopped drawing one level would
     // leave `profile.rs` on screen under a directory that is no longer open.

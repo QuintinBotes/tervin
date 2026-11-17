@@ -2,16 +2,15 @@
  * Consent to one host-composed launch. Every edit retires its preview immediately; an
  * older fetch must never re-enable Launch against choices it did not describe.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
-import { Button } from "../design/glow/Button";
-import { Field } from "../design/glow/Field";
-import { Modal } from "../design/glow/Modal";
-import { Select, type SelectRow } from "../design/glow/Select";
-import { Segmented } from "../design/glow/Segmented";
-import "./launch.css";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Picker, type PickerRow } from "@/design/tervin/Picker";
 
 // Task 12's 150ms coalesces typing before a preview performs a network fetch.
 const PREVIEW_DELAY_MS = 150;
@@ -39,9 +38,39 @@ interface LaunchModalProps {
   onFailure?: () => void;
 }
 
-const row = (id: string, label: string): SelectRow => ({
-  id, label, initial: label.slice(0, 1), colour: "var(--tervin-muted)",
-});
+const row = (id: string, label: string): PickerRow => ({ id, label });
+
+/** A labelled text field, its label joined to the input by id. */
+function TextField({ label, value, onChange, placeholder }: {
+  label: string; value: string; onChange: (value: string) => void; placeholder?: string;
+}) {
+  const id = useId();
+  return <div className="flex min-w-0 flex-col gap-1.5">
+    <label htmlFor={id} className="text-xs font-medium text-muted-foreground">{label}</label>
+    <Input id={id} value={value} placeholder={placeholder} spellCheck={false}
+      onChange={(event) => onChange(event.target.value)} />
+  </div>;
+}
+
+/** One launch choice: its caption, then the picker or the sentence standing in for one. */
+function Choice({ caption, children }: { caption: string; children: ReactNode }) {
+  return <div data-slot="launch-choice" className="flex min-w-0 flex-col gap-1.5">
+    <span className="text-xs font-medium text-muted-foreground">{caption}</span>
+    {children}
+  </div>;
+}
+
+/** A disabled control is never silent: its reason is drawn beside it and joined by id. */
+function Action({ reason, children, ...props }: {
+  reason: string | null; children: ReactNode; onClick: () => void;
+  variant?: "default" | "ghost"; size?: "default" | "lg";
+}) {
+  const id = useId();
+  return <div className="flex min-w-0 flex-col items-end gap-1">
+    <Button {...props} disabled={reason !== null} aria-describedby={reason !== null ? id : undefined}>{children}</Button>
+    {reason !== null && <span id={id} className="max-w-[40ch] text-right text-xs text-muted-foreground">{reason}</span>}
+  </div>;
+}
 
 /**
  * The efforts a launch may name: the chosen model's own levels when it has any, otherwise the
@@ -189,30 +218,25 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   const unmet = launching ? "The launch attempt is still returning." :
     problem ?? (!current ? "Waiting for the launch preview." : preview?.launch_unmet ?? null);
 
-  return <Modal open={active} title="Start agent run" subtitle={preview ? `${preview.task_key} · ${preview.task_title}` : undefined}
-    onClose={close} returnFocusTo={returnFocusTo}
-    footer={<>
-      <div className="launch-action">{launching
-        ? <Button variant="ghost" onClick={close} disabled={true} disabledReason="The launch attempt is still returning.">Cancel</Button>
-        : <Button variant="ghost" onClick={close}>Cancel</Button>}</div>
-      {/* Launch creates an isolated attempt after this explicit review; it is not the
-          Board's irreversible delete. The primary therefore marks the requested action,
-          as the launch design specifies, while Cancel remains the reversible exit. */}
-      <div className="launch-action">{unmet !== null
-        ? <Button variant="primary" size="modal" onClick={() => { void launch(); }} disabled={true} disabledReason={unmet}>Launch agent</Button>
-        : <Button variant="primary" size="modal" onClick={() => { void launch(); }}>Launch agent</Button>}</div>
-    </>}>
-    <p className="meta">Opening this preview fetches the configured remote before naming the base commit.</p>
-    {problem && <p className="launch-problem" role="alert">{problem}</p>}
-    {problem && !launching && <Button variant="ghost" onClick={() => { setProblem(null); setPreviewKey(null); setRetry((n) => n + 1); }}>Read preview again</Button>}
+  return <Dialog open={active} onOpenChange={(open) => { if (!open) close(); }}>
+    <DialogContent aria-modal="true" finalFocus={returnFocusTo ? () => returnFocusTo : undefined}
+      className="max-h-[85vh] w-[640px] max-w-[92vw] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-[92vw]">
+    <DialogHeader className="border-b px-4 py-3 pr-10">
+      <DialogTitle className="text-[15px] font-semibold">Start agent run</DialogTitle>
+      {preview && <DialogDescription>{`${preview.task_key} · ${preview.task_title}`}</DialogDescription>}
+    </DialogHeader>
+    <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3">
+    <p className="text-xs text-muted-foreground">Opening this preview fetches the configured remote before naming the base commit.</p>
+    {problem && <p className="[overflow-wrap:anywhere] text-destructive" role="alert">{problem}</p>}
+    {problem && !launching && <div><Button variant="outline" onClick={() => { setProblem(null); setPreviewKey(null); setRetry((n) => n + 1); }}>Read preview again</Button></div>}
     {launching ? <p role="status">Starting the reviewed launch attempt…</p> : <>
       {!current && !problem && <p role="status">Reading the launch preview…</p>}
-      {!preview && <div className="launch-choice"><Field kind="text" label="Base branch" value={draft.baseBranch ?? ""}
-        onChange={(baseBranch) => change({ baseBranch })} placeholder="main or another local branch" spellCheck={false} /></div>}
+      {!preview && <TextField label="Base branch" value={draft.baseBranch ?? ""}
+        onChange={(baseBranch) => change({ baseBranch })} placeholder="main or another local branch" />}
       {preview && <>
-        <div className="launch-fields">
-          <label className="launch-choice">Agent profile
-            <Select label="Agent profile" placeholder="Select an agent profile" value={draft.profileId ?? preview.profile_id}
+        <div className="grid grid-cols-2 gap-4">
+          <Choice caption="Agent profile">
+            <Picker label="Agent profile" placeholder="Select an agent profile" value={draft.profileId ?? preview.profile_id}
               groups={[{ label: "Profiles", rows: preview.profiles.map((entry) => ({
                 ...row(entry.id, entry.name),
                 note: entry.note ?? entry.runtime_id,
@@ -221,81 +245,104 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
                     ? { unavailable: entry.note } : {}),
               })) }]}
               onChange={(profileId) => change({ profileId, model: undefined, effort: undefined })} />
-          </label>
-          <label className="launch-choice">Model
+          </Choice>
+          <Choice caption="Model">
             {(profile?.models ?? []).length === 0 ? (
               // An empty picker is a silent disabled control: it opens onto nothing and
-              // says nothing, which is the defect this product rejects by name. Where a
-              // runtime publishes no list, its own sentence goes where the picker would be;
-              // the profile's note is a PATH or lifecycle sentence and stays on its line.
-              <p className="glow-reason">{profile?.models_absent ?? "This runtime publishes no model list. The launch uses the profile's own model, or the runtime's default."}</p>
+              // says nothing. Where a runtime publishes no list, its own sentence goes where
+              // the picker would be; the profile's note is a PATH or lifecycle sentence and
+              // stays on its line.
+              <p className="text-xs text-muted-foreground">{profile?.models_absent ?? "This runtime publishes no model list. The launch uses the profile's own model, or the runtime's default."}</p>
             ) : (
-<Select label="Model" placeholder="Select a model" value={draft.model ?? preview.model} searchable
-              groups={[{ label: profile?.name ?? "Models", rows: (profile?.models ?? []).map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
-              onChange={(next) => change(draft.effort && !effortsFor(profile, next).some((entry) => entry.value === draft.effort)
-                ? { model: next, effort: undefined } : { model: next })} />
-                      )}
-          </label>
+              <Picker label="Model" placeholder="Select a model" value={draft.model ?? preview.model} searchable
+                groups={[{ label: profile?.name ?? "Models", rows: (profile?.models ?? []).map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
+                onChange={(next) => change(draft.effort && !effortsFor(profile, next).some((entry) => entry.value === draft.effort)
+                  ? { model: next, effort: undefined } : { model: next })} />
+            )}
+          </Choice>
           {efforts.length > 0 ? (
-            <label className="launch-choice">{t("thread.effort.label")}
-              <Select label="Effort" placeholder="Select an effort" value={draft.effort ?? preview.effort ?? ""}
+            <Choice caption={t("thread.effort.label")}>
+              <Picker label="Effort" placeholder="Select an effort" value={draft.effort ?? preview.effort ?? ""}
                 groups={[{ label: profile?.name ?? "Efforts", rows: efforts.map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
                 onChange={(effort) => change({ effort })} />
-            </label>
+            </Choice>
           ) : perModelEfforts && !model ? (
-            <label className="launch-choice">{t("thread.effort.label")}
-              <p className="glow-reason">{t("thread.effort.perModel")}</p>
-            </label>
+            <Choice caption={t("thread.effort.label")}>
+              <p className="text-xs text-muted-foreground">{t("thread.effort.perModel")}</p>
+            </Choice>
           ) : null}
-          <label className="launch-choice">Role recorded on the Task
+          <Choice caption="Role recorded on the Task">
             {preview.roles.length === 0 ? (
-              // Same rule as the model picker above: no rows means a sentence, never an
-              // empty panel. The sentence was true of Tervin and is now true of the
-              // project: the preview reads `Store::roles(project_root)`, which is scoped at
-              // schema 5, and Settings → Advanced → Roles is the route that fills it. It
-              // said "nothing in this tree creates one yet" until the `role_*` commands
-              // landed, which is the half that had to move with them — an absence naming a
-              // way out is the rule, and the way out exists now.
-              <p className="glow-reason">No roles are defined in this project, so this launch records none. Settings → Advanced → Roles defines one.</p>
+              // No rows means a sentence naming the way out, never an empty panel. The
+              // preview reads `Store::roles(project_root)`, and Settings → Advanced → Roles
+              // is the route that fills it.
+              <p className="text-xs text-muted-foreground">No roles are defined in this project, so this launch records none. Settings → Advanced → Roles defines one.</p>
             ) : (
-<Select label="Role" placeholder="Select a role" value={draft.roleId ?? preview.role_id}
-              groups={[{ label: "Roles", rows: preview.roles.map((entry) => ({ ...row(entry.id, entry.name), colour: entry.colour })) }]}
-              onChange={(roleId) => change({ roleId })} />
-                      )}
-          </label>
-          <label className="launch-choice">Base branch
-            <Select label="Base branch" placeholder="Select a base branch" value={draft.baseBranch ?? preview.base_branch}
+              <Picker label="Role" placeholder="Select a role" value={draft.roleId ?? preview.role_id}
+                groups={[{ label: "Roles", rows: preview.roles.map((entry) => row(entry.id, entry.name)) }]}
+                onChange={(roleId) => change({ roleId })} />
+            )}
+          </Choice>
+          <Choice caption="Base branch">
+            <Picker label="Base branch" placeholder="Select a base branch" value={draft.baseBranch ?? preview.base_branch}
               groups={[{ label: "Local branches", rows: preview.base_choices.map((name) => row(name, name)) }]}
               onChange={(baseBranch) => change({ baseBranch })} />
-          </label>
+          </Choice>
         </div>
-        <div className="launch-choice"><Field kind="text" label="Branch" value={draft.branch ?? preview.branch} onChange={(branch) => change({ branch })} spellCheck={false} /></div>
-        <div className="launch-choice"><span>Isolation</span><Segmented value={draft.isolation ?? preview.isolation}
-          options={preview.isolation_options.map((entry) => ({ id: entry.value, label: entry.label, ...(entry.unmet ? { unmet: "Unavailable" } : {}) }))}
-          onChange={(isolation) => change({ isolation: isolation as api.Isolation })} />
+        <TextField label="Branch" value={draft.branch ?? preview.branch} onChange={(branch) => change({ branch })} />
+        <Choice caption="Isolation">
+          <ToggleGroup aria-label="Isolation" value={[draft.isolation ?? preview.isolation]} spacing={0}
+            className="rounded-lg border bg-muted p-0.5"
+            onValueChange={(next) => {
+              // A press on the chosen one would empty the group; a choice of one stays chosen.
+              const picked = next[0] as api.Isolation | undefined;
+              if (picked !== undefined && picked !== (draft.isolation ?? preview.isolation)) change({ isolation: picked });
+            }}>
+            {preview.isolation_options.map((entry) => (
+              // A segment cannot hold a sentence, so an unmet one says "Unavailable" on its
+              // face and keeps its own name and its reason for a screen reader.
+              <ToggleGroupItem key={entry.value} value={entry.value} size="sm" disabled={Boolean(entry.unmet)}
+                aria-label={entry.unmet ? `${entry.label}: ${entry.unmet}` : undefined}
+                className="rounded-md px-3 text-xs data-[pressed]:bg-background data-[pressed]:text-foreground">
+                {entry.unmet ? "Unavailable" : entry.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
           {unmetReasons(preview.isolation_options).map((line) => (
-            // A segment cannot hold a sentence, so the probe's own reason is said here,
-            // once per distinct reason, naming the tiers it holds back.
-            <p className="glow-reason" key={line}>{line}</p>
+            // The probe's own reason is said here, once per distinct reason, naming the
+            // tiers it holds back.
+            <p className="text-xs text-muted-foreground" key={line}>{line}</p>
           ))}
-          {preview.isolation_note && <p className="meta">{preview.isolation_note}</p>}</div>
-        {profile?.conversational && <p className="meta">Conversational: this runtime writes no files.</p>}
-        {profile && <p className="meta" data-located={profile.located?.kind}>
+          {preview.isolation_note && <p className="text-xs text-muted-foreground">{preview.isolation_note}</p>}
+        </Choice>
+        {profile?.conversational && <p className="text-xs text-muted-foreground">Conversational: this runtime writes no files.</p>}
+        {profile && <p className="text-xs text-muted-foreground" data-located={profile.located?.kind}>
           {profile.runtime_id}
           {(profile.located?.kind === "on_path" || profile.located?.kind === "on_login_path") && ` · ${profile.located.value}`}
           {profile.note && ` · ${profile.note}`}
         </p>}
-        {current && <div className="launch-preview">
-          <p className="meta">{preview.fetch_note}</p>
-          <dl><dt>Base commit</dt><dd>{preview.base_sha}</dd><dt>Worktree</dt><dd>{preview.worktree}</dd>
+        {current && <div className="flex flex-col gap-2 text-xs">
+          <p className="text-muted-foreground">{preview.fetch_note}</p>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 [&_dd]:whitespace-pre-wrap [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted-foreground">
+            <dt>Base commit</dt><dd>{preview.base_sha}</dd><dt>Worktree</dt><dd>{preview.worktree}</dd>
             <dt>Mounts</dt><dd>{preview.mounts.length ? preview.mounts.join("\n") : "None"}</dd>
             {preview.isolation_detail && detailRows(preview.isolation_detail).map(([term, said]) => (
               <div key={`${term}${said}`} style={{ display: "contents" }}><dt>{term}</dt><dd>{said}</dd></div>
             ))}
             <dt>Cost basis</dt><dd>{preview.cost_basis}</dd><dt>Merge approval</dt><dd>{preview.approval_note}</dd></dl>
-          <details open><summary>Prompt sent to the agent</summary><pre>{preview.prompt}</pre></details>
+          <details open><summary className="cursor-pointer text-muted-foreground">Prompt sent to the agent</summary>
+            <pre className="mt-1 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{preview.prompt}</pre></details>
         </div>}
       </>}
     </>}
-  </Modal>;
+    </div>
+    <div className="flex flex-wrap items-start justify-end gap-2 border-t bg-muted/50 px-4 py-3">
+      <Action variant="ghost" onClick={close} reason={launching ? "The launch attempt is still returning." : null}>Cancel</Action>
+      {/* Launch creates an isolated attempt after this explicit review; it is not the
+          Board's irreversible delete. The primary therefore marks the requested action,
+          while Cancel remains the reversible exit. */}
+      <Action onClick={() => { void launch(); }} reason={unmet}>Launch agent</Action>
+    </div>
+    </DialogContent>
+  </Dialog>;
 }

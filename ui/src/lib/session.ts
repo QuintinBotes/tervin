@@ -178,6 +178,12 @@ export interface SavedTab {
   /** The split tree, as `panes.serialise` writes it. */
   tree: string;
   activePaneId: string | null;
+  /**
+   * The pane filling the tab when it was saved (spec 051, Q8's default: a zoom is part of
+   * an arrangement). Optional and written only when set, under the reading `titlePinned`
+   * was added under: a file from before has no zoom, which is what its absence says.
+   */
+  zoomedPaneId?: string;
 }
 
 export interface SessionSnapshot {
@@ -196,6 +202,7 @@ export interface SnapshotSource {
     titlePinned: boolean;
     root: PaneNode | null;
     activePaneId: string | null;
+    zoomedPaneId?: string | null;
   }>;
   activeTabId: string | null;
   panes: Record<
@@ -257,6 +264,10 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       tree: serialise(pruned),
       activePaneId:
         tab.activePaneId && ids.includes(tab.activePaneId) ? tab.activePaneId : (ids[0] ?? null),
+      // Only a pane the snapshot carries: a zoom on one that is not coming back is no zoom.
+      ...(tab.zoomedPaneId && ids.includes(tab.zoomedPaneId)
+        ? { zoomedPaneId: tab.zoomedPaneId }
+        : {}),
     });
   }
 
@@ -371,6 +382,9 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         ...(t.titlePinned === true ? { titlePinned: true } : {}),
         tree: t.tree,
         activePaneId: typeof t.activePaneId === "string" ? t.activePaneId : null,
+        ...(typeof t.zoomedPaneId === "string" && t.zoomedPaneId
+          ? { zoomedPaneId: t.zoomedPaneId }
+          : {}),
       });
     }
   }
@@ -402,6 +416,8 @@ export interface RestoredTab {
   titlePinned: boolean;
   root: PaneNode;
   activePaneId: string | null;
+  /** The new id of the pane that was zoomed, or null. */
+  zoomedPaneId: string | null;
   paneIds: string[];
 }
 
@@ -433,20 +449,19 @@ export function planRestore(
       // A leaf with no matching pane entry cannot be started, so it is dropped and the
       // tree collapses around it — which `deserialise` already handles.
       if (!saved) return null;
-      // One new pane per saved pane, even if a malformed tree names it twice.
-      let pane = created.get(savedId);
-      if (!pane) {
-        pane = { ...saved, newId: freshId(saved), restoreKey: savedId };
-        created.set(savedId, pane);
-      } else if (idsInTab.includes(pane.newId)) {
-        return null;
-      }
+      // One new pane per saved pane, in the first tab whose tree names it: a later reference,
+      // in this tab or another, collapses as a missing pane's does. A pane drawn in two tabs
+      // is one terminal mounted twice (spec 051 review round 1, finding 26).
+      if (created.has(savedId)) return null;
+      const pane: RestoredPane = { ...saved, newId: freshId(saved), restoreKey: savedId };
+      created.set(savedId, pane);
       idsInTab.push(pane.newId);
       return pane.newId;
     });
     if (!root || idsInTab.length === 0) continue;
 
     const activeSaved = tab.activePaneId ? created.get(tab.activePaneId) : undefined;
+    const zoomedSaved = tab.zoomedPaneId ? created.get(tab.zoomedPaneId) : undefined;
     tabs.push({
       title: tab.title,
       titlePinned: tab.titlePinned === true,
@@ -455,6 +470,8 @@ export function planRestore(
         activeSaved && idsInTab.includes(activeSaved.newId)
           ? activeSaved.newId
           : (idsInTab[0] ?? null),
+      zoomedPaneId:
+        zoomedSaved && idsInTab.includes(zoomedSaved.newId) ? zoomedSaved.newId : null,
       paneIds: idsInTab,
     });
   }

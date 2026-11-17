@@ -24,6 +24,7 @@
 
 pub mod agent_blocks;
 pub mod cli;
+pub mod code_map;
 pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
@@ -1172,6 +1173,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_unstage,
             commands::git_apply_hunks,
             commands::review_attribution,
+            commands::code_map_read,
             // universal search
             commands::search_all,
             // rules
@@ -1257,6 +1259,8 @@ pub fn run() -> anyhow::Result<()> {
             work::role_list,
             work::role_save,
             work::role_delete,
+            // Usage: verdict outcomes and board gate waits over a window (spec 011)
+            work::insights_series,
             // environment and settings
             commands::path_complete,
             commands::shell_complete,
@@ -1302,6 +1306,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::triggers_test,
             commands::workflows,
             commands::workflow_plan,
+            commands::workspace_layout_read,
+            commands::workspace_layout_dirs,
             commands::notebooks,
             commands::notebook_open,
             commands::notebook_save,

@@ -1,0 +1,16 @@
+You are reviewing, read-only, a small correction in the repository in the current directory. Change
+no file. Tervin's Usage surface draws only what Tervin records and must never claim more or less
+than it shows. Read CLAUDE.md first.
+
+Round 3 (specs/011-overview-insights/review-round3.md) found two claims on the built Usage surface:
+the empty-ledger sentence, and a "Last turn" figure derived from two reports. The answer is in
+specs/011-overview-insights/review-gate.md, "Round 3 findings and answers", and in the code under
+ui/src/surfaces/usage/ and the usage strings in ui/src/lib/strings.ts.
+
+1. Each round 3 P2: CLOSED or OPEN, with a concrete input if open.
+2. Read every sentence and figure the Usage surface now draws (the strings and useUsage.ts). Does
+   any claim more or less than the data shows? A blocking finding needs the exact sentence or
+   figure and a concrete input that contradicts it.
+
+Report: items 1 and 2; any new P1 or P2 only with a concrete input, everything else P3; then GO or
+NO-GO for T013 (insights_series as narrowed) and for the Usage surface as built.

@@ -88,7 +88,7 @@ import type {
   Terminal,
 } from "@xterm/xterm";
 import type { BlockStatus } from "../lib/api";
-import type { Role } from "../design/glow/icons";
+import type { Role } from "../design/tervin/roles";
 import { DIFF_SCAN_START, scanDiffRow } from "./difflines";
 import type { DiffKind, DiffScan } from "./difflines";
 import { frontTrimEvidence, frontTrimmed, watchFrontTrims } from "./fronttrim";
@@ -267,6 +267,8 @@ export interface CardView {
   role: BlockRole | null;
   status: BlockStatus;
   durationMs: number | null;
+  /** The shell's exit status, or null while running or when none was reported. */
+  exitCode: number | null;
   /** Rows this Block occupies, its own prompt row included. At least one. */
   rows: number;
   /**
@@ -449,6 +451,7 @@ interface Card {
   beganBeforeScrollback: boolean;
   status: BlockStatus;
   durationMs: number | null;
+  exitCode: number | null;
   rows: number;
   header: Held | null;
   element: HTMLElement | null;
@@ -569,9 +572,8 @@ function pixels(value: string | undefined): number | null {
  * itself from the stylesheet, where a missing property drops the declaration rather than
  * painting the wrong thing.
  *
- * The inline read first, because `applyChrome` writes these as inline properties on the
- * root and reading them back off `style` costs nothing. `getComputedStyle` is the
- * fallback for a root that took them from a sheet instead.
+ * The inline read first, because a property written inline on the root costs nothing to
+ * read back; `theme.css` is where these come from, through `getComputedStyle`.
  */
 function chromeColour(name: string): string | null {
   const root = document.documentElement;
@@ -597,8 +599,8 @@ const DIFF_GROUND_ALPHA = 0.14;
  * One colour laid over another at an alpha, as the `#RRGGBB` xterm insists on.
  *
  * Computed rather than pinned, so that the two tokens it reads stay the authority: the
- * design's literal falls out of it the moment `--tervin-well-green` is the design's green
- * and `--tervin-well-card` is the design's card, and a table of composites here would be
+ * design's literal falls out of it the moment `--success` is the design's green and
+ * `--terminal-card` is the design's card, and a table of composites here would be
  * a second copy of both free to drift from them.
  */
 function over(top: string, alpha: number, bottom: string): string {
@@ -621,7 +623,7 @@ function over(top: string, alpha: number, bottom: string): string {
  */
 function groundFor(kind: DiffKind, card: string): string {
   if (!kind) return card;
-  const state = chromeColour(kind === "add" ? "--tervin-well-green" : "--tervin-well-red");
+  const state = chromeColour(kind === "add" ? "--success" : "--destructive");
   return state ? over(state, DIFF_GROUND_ALPHA, card) : card;
 }
 
@@ -711,7 +713,7 @@ function childFor(element: HTMLElement, className: string): HTMLElement {
 /**
  * The blank columns a row needs at its end before its received-at time is drawn there.
  *
- * `10:42:11` is eight glyphs at `--text-meta`, 11.5px, in a mono face advancing about
+ * `10:42:11` is eight glyphs at 11.5px, in a mono face advancing about
  * 0.6em: 55.2px, and the stylesheet puts the design's 10px gap before it, so 65.2px. A
  * terminal cell is about 0.618 of the font size (8.0361px measured at 13), and the
  * smallest size Settings offers is 9, a cell of 5.56px: 65.2 / 5.56 is 11.7. Twelve is
@@ -1164,6 +1166,7 @@ export function openCard(
     beganBeforeScrollback: false,
     status: "running",
     durationMs: null,
+    exitCode: null,
     rows: 1,
     header: null,
     element: null,
@@ -1336,6 +1339,7 @@ export function closeCard(
   status: BlockStatus,
   durationMs: number | null,
   marker: IMarker | null,
+  exitCode: number | null = null,
 ): void {
   const card = cards.get(blockId);
   if (!card) {
@@ -1355,6 +1359,7 @@ export function closeCard(
   }
   card.status = status;
   card.durationMs = durationMs;
+  card.exitCode = exitCode;
   // Off the grower's list the moment it stops running, so a finished Block costs no frame.
   closeGrower(card);
   paintStatus(card);
@@ -1383,6 +1388,7 @@ export function cardsOn(term: Terminal): CardView[] {
       role: card.meta.role ?? null,
       status: card.status,
       durationMs: card.durationMs,
+      exitCode: card.exitCode,
       rows: card.rows,
       beganBeforeScrollback: card.beganBeforeScrollback,
       // The two ways the ceiling decides a card's fill, read rather than remembered: the
@@ -1522,7 +1528,8 @@ function paintStatus(card: Card): void {
  */
 function refreshTints(card: Card, at: number | null): void {
   if (card.tintsDropped) return;
-  const colour = chromeColour("--tervin-well-card");
+  // The card token `design/theme.css` writes per theme.
+  const colour = chromeColour("--terminal-card");
   if (!colour) return;
   // Before anything is appended, because the row this reads is the one the next row's
   // scan state comes out of.

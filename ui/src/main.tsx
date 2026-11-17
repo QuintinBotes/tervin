@@ -23,17 +23,13 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-// Faces before the rules that name them: base.css's `--font-ui` resolves to "IBM
-// Plex Sans", and a `@font-face` declared after the first element that asks for it
-// is a face the first frame paints without.
+// Three sheets, and their order is the claim. Faces come before the rules that
+// name them, because a `@font-face` declared after the first element that asks for it is
+// a face the first frame paints without. `tailwind.css` goes before `app.css` because it
+// declares where the `app` layer sits.
 import "./design/fonts.css";
-import "./design/base.css";
-// The Glow components after the vocabulary they read: `glow.css` names `--h-32`,
-// `--radius-card` and `--motion-pill` and defines none of them, and it relies on being
-// later in the cascade in one place: a `.glow-card` and `base.css`'s `:focus-visible`
-// have the same specificity, and the card keeps its own corner because this sheet wins
-// the tie.
-import "./design/glow/glow.css";
+import "./design/tailwind.css";
+import "./design/app.css";
 import { clearRendererAttempt } from "./lib/renderer";
 import {
   clearFileDropPreview,
@@ -50,7 +46,10 @@ if (!root) throw new Error("#root is missing from index.html");
  * Render a failure as readable, copyable text.
  *
  * Deliberately plain DOM with inline styles: it has to work when the stylesheet,
- * the theme, or React itself is the thing that failed.
+ * the theme, or React itself is the thing that failed. Every colour is a theme token
+ * with a CSS system colour behind it (`Canvas`, `CanvasText`), so with the theme loaded
+ * the overlay is drawn in it, and with no stylesheet at all it is still legible text
+ * on the platform's own ground.
  */
 function showFatal(title: string, detail: string, hint?: string): void {
   // Log first: the overlay is for the user, the log is what can be pasted into a
@@ -65,8 +64,8 @@ function showFatal(title: string, detail: string, hint?: string): void {
     "position:fixed",
     "inset:0",
     "z-index:99999",
-    "background:#141514",
-    "color:#E5E8E5",
+    "background:var(--background,Canvas)",
+    "color:var(--foreground,CanvasText)",
     "font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace",
     "padding:28px",
     "overflow:auto",
@@ -75,11 +74,12 @@ function showFatal(title: string, detail: string, hint?: string): void {
   ].join(";");
 
   const heading = document.createElement("div");
-  heading.style.cssText = "color:#D77D79;font-weight:600;font-size:15px;margin-bottom:6px";
+  heading.style.cssText =
+    "color:var(--destructive,CanvasText);font-weight:600;font-size:15px;margin-bottom:6px";
   heading.textContent = title;
 
   const lead = document.createElement("div");
-  lead.style.cssText = "color:#909894;margin-bottom:16px;max-width:80ch";
+  lead.style.cssText = "color:var(--muted-foreground,GrayText);margin-bottom:16px;max-width:80ch";
   lead.textContent =
     hint ??
     "Tervin hit an error it could not recover from. The details below are the whole of what it knows.";
@@ -88,12 +88,12 @@ function showFatal(title: string, detail: string, hint?: string): void {
   pre.style.cssText = [
     "margin:0",
     "padding:14px",
-    "background:#1B1D1C",
-    "border:1px solid #323634",
+    "background:var(--card,Canvas)",
+    "border:1px solid var(--border,GrayText)",
     "border-radius:6px",
     "white-space:pre-wrap",
     "word-break:break-word",
-    "color:#AEB5B1",
+    "color:var(--card-foreground,CanvasText)",
     "max-width:120ch",
   ].join(";");
   pre.textContent = detail;
@@ -102,23 +102,22 @@ function showFatal(title: string, detail: string, hint?: string): void {
   actions.style.cssText = "margin-top:16px;display:flex;gap:8px;flex-wrap:wrap";
 
   // The default button rung and the outlined recipe, written out rather than read from
-  // `--h-32`. This overlay exists for the case where the stylesheet is the thing that
-  // failed, and a custom property with no stylesheet behind it resolves to nothing —
-  // the button would collapse to its content at the moment it is the only control on
-  // screen. `design/components.test.ts` compares these two numbers against the rung
-  // rather than exempting the file, which is the same mirror `bell-pulse` uses. The
-  // corner is `--radius-button`'s 8, written out for the same reason and not checked by
-  // anything: a fallback that draws the wrong corner is a smaller failure than one that
-  // draws no button at all.
+  // a height token. This overlay exists for the case where the stylesheet is the thing
+  // that failed, and a custom property with no stylesheet behind it resolves to nothing
+  // — the button would collapse to its content at the moment it is the only control on
+  // screen. These numbers are written out for the same reason, and the
+  // corner is not checked by anything: a fallback
+  // that draws the wrong corner is a smaller failure than one that draws no button.
   const secondary =
-    "height:32px;padding:0 11px;border:1px solid #323634;border-radius:8px;" +
-    "background:transparent;color:#E5E8E5;font:inherit;cursor:pointer";
+    "height:32px;padding:0 11px;border:1px solid var(--border,GrayText);border-radius:8px;" +
+    "background:transparent;color:var(--foreground,ButtonText);font:inherit;cursor:pointer";
 
   const reload = document.createElement("button");
   reload.textContent = "Reload";
   reload.style.cssText =
-    "height:32px;padding:0 11px;border:none;border-radius:8px;background:#68AEA5;" +
-    "color:#141514;font:inherit;font-weight:600;cursor:pointer";
+    "height:32px;padding:0 11px;border:none;border-radius:8px;" +
+    "background:var(--primary,ButtonFace);color:var(--primary-foreground,ButtonText);" +
+    "font:inherit;font-weight:600;cursor:pointer";
   reload.onclick = () => window.location.reload();
 
   const safeMode = document.createElement("button");

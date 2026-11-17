@@ -1747,8 +1747,8 @@ describe("The glass well, form A, measured", () => {
           // says which of the two reasons it was: no colour, or no path on screen.
           const root = document.documentElement;
           const colour =
-            root.style.getPropertyValue("--tervin-well-path").trim() ||
-            getComputedStyle(root).getPropertyValue("--tervin-well-path").trim();
+            root.style.getPropertyValue("--path").trim() ||
+            getComputedStyle(root).getPropertyValue("--path").trim();
           const buffer = term.buffer.active;
           const top = buffer.getLine(buffer.viewportY);
           const topRow = top ? top.translateToString(false) : "";

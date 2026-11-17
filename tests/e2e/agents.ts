@@ -125,10 +125,9 @@ export function profileIdFor(displayName: string): string {
  */
 export async function registerAcpAgent(name: string, commandLine: string): Promise<string> {
   await openSettings();
-  // Two presses since phase 2c: the sub-nav is the design's eight sections and Advanced,
-  // and the agents' profiles are none of the eight, so they open from a row under the
-  // ninth.
-  await $('[data-testid="settings-nav-advanced"]').click();
+  // One press since spec 048: Settings is one scrolling page with no sub-nav, and the
+  // agents' profiles are the Agents group under Agent tools, which opens in place. The
+  // page is rebuilt each time it is opened, so the group starts closed and the press opens it.
   await $('[data-testid="settings-nav-agents"]').click();
 
   await $('[data-testid="add-acp-name"]').setValue(name);

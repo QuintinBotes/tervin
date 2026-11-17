@@ -18,7 +18,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor, type RenderResult } from "@testing-library/react";
+import { cleanup, render, waitFor, type RenderResult } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
 import { ReviewSurface } from "./ReviewSurface";
@@ -64,7 +64,7 @@ beforeEach(() => {
   // Which trees Review can be pointed at. Empty is the project tree alone, which is the
   // frame every claim in this file is made in; the worktree case is its own file.
   vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
-  useWorkspace.setState({ diffSideBySide: false, reviewFile: null, notices: [], dismissedNotices: [] });
+  useWorkspace.setState({ reviewFile: null, notices: [], dismissedNotices: [] });
 });
 
 afterEach(cleanup);
@@ -106,34 +106,10 @@ describe("who changed the file on screen", () => {
     expect(attributionText(view)).toContain(
       "Attribution is file-level: the events name the file that changed, not the lines.",
     );
-    // The same claim in the four words the diff header can hold. Two renderings of one
-    // fact rather than two facts: the header is the glance, and the sentence above is
+    // The same claim in the four words the file's header can hold. Two renderings of one
+    // fact rather than two facts: the header is the glance, and the sentence under it is
     // what that glance does and does not cover.
     expect(view.queryByText("changed by Claude Code")).toBeTruthy();
-    expect(view.container.querySelectorAll(".glow-diff-agent")).toHaveLength(0);
-  });
-
-  it("the_scope_the_reader_chose_is_what_the_sentence_says", async () => {
-    // "Uncommitted" is true of the working tree and loses the distinction in the staged
-    // scope, where the change is uncommitted *and* staged.
-    //
-    // The scope is chosen with a chip now rather than a `<select>`, and the chip's label
-    // is one word, "Staged", because three of them have to sit across a 236px column.
-    // That is why this claim matters more than it did: the chip is the short form and
-    // this sentence is the only place the scope is written out in full.
-    vi.spyOn(api, "gitDiff").mockResolvedValue([fileDiff("src/lib.rs")]);
-    vi.spyOn(api, "reviewAttribution").mockResolvedValue([
-      { path: "src/lib.rs", author: claim("Claude Code", "thr_c0ffee3f2a"), also: [] },
-    ]);
-
-    const view = await reviewPanel();
-    await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Staged" }));
-    });
-
-    await waitFor(() =>
-      expect(attributionText(view)).toContain("Staged. Authored by Claude Code in thread 3f2a."),
-    );
   });
 
   it("two_threads_on_one_file_are_both_named_and_neither_is_merged", async () => {
@@ -160,9 +136,11 @@ describe("who changed the file on screen", () => {
     );
 
     // No control anywhere on the surface would resolve it. A "merge" or "take theirs"
-    // button is the thing §4.1 rules out, and the absence is the feature.
+    // button is the thing §4.1 rules out, and the absence is the feature. "Accept all"
+    // left this list with spec 048: it stages the files of one tree as they stand and
+    // chooses nothing between two Threads' work.
     for (const control of view.container.querySelectorAll("button, select, input")) {
-      expect(control.textContent ?? "").not.toMatch(/merge|resolve|take (theirs|mine)|accept all/i);
+      expect(control.textContent ?? "").not.toMatch(/merge|resolve|take (theirs|mine)/i);
     }
   });
 

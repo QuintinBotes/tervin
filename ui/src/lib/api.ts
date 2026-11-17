@@ -407,7 +407,7 @@ const RISK_TONE: Record<RiskLevel, string> = {
   critical: "red",
 };
 
-/** The `tone-`, `dot-` and `--tervin-` suffix for a risk level. See {@link RISK_TONE}. */
+/** The `tone-` and `dot-` suffix for a risk level. See {@link RISK_TONE}. */
 export function riskTone(level: RiskLevel): string {
   return RISK_TONE[level];
 }
@@ -2255,6 +2255,70 @@ export interface PathAttribution {
 export const reviewAttribution = (root?: string) =>
   invoke<PathAttribution[]>("review_attribution", { root: root ?? null });
 
+// ------------------------------------------------------------------ code map
+
+/** Mirrors `CodeMapSource` in `crates/tervin-app/src/code_map.rs`. */
+export type CodeMapSource = "cargo" | "node" | "graph_file";
+
+/** Mirrors `CodeNode`. `dir` is project-relative; `""` is the root. */
+export interface CodeNode {
+  id: string;
+  name: string;
+  dir: string;
+  kind: "crate" | "package" | "tsproject" | "directory";
+  /** Dependencies on something that is not a member of the map: counted, never drawn. */
+  external_dependencies: number;
+  /** Dev-dependencies on members, listed and not drawn; the node's own name is itself. */
+  dev_dependencies: string[];
+}
+
+/** Mirrors `CodeEdge`. `label` is the edge's words, never "uses". */
+export interface CodeEdge {
+  from: string;
+  to: string;
+  kind: "path_dep" | "build_dep" | "declares" | "references";
+  label: string;
+}
+
+/** Mirrors `FilePair`: graphify's `EXTRACTED` links from one repository file to another. */
+export interface FilePair {
+  from: string;
+  to: string;
+  relations: Record<string, number>;
+}
+
+/** Mirrors `CodeMap`: structure only, and no file's text. */
+export interface CodeMap {
+  source: CodeMapSource;
+  /** The project root the host read under, which is how a late answer is told apart. */
+  root: string;
+  read_at: string;
+  origin: {
+    program: string | null;
+    file: string | null;
+    version: string | null;
+    built_at_commit: string | null;
+    modified_at: string | null;
+  };
+  nodes: CodeNode[];
+  edges: CodeEdge[];
+  /** A graph file's pairs, rolled up by the window; empty for the other sources. */
+  file_pairs: FilePair[];
+  cannot_tell: string;
+  not_drawn: Record<string, number>;
+  truncated: string | null;
+  outside: string[];
+  /** Sentences about the read: a file refused by name, a form not read, a cycle stopped. */
+  notes: string[];
+}
+
+/**
+ * Read one source of the code map (spec 053). Takes no path: the host reads the project it
+ * holds. The cargo source runs `cargo metadata --no-deps --offline` from the home directory,
+ * so this is called on a press and never when a view opens.
+ */
+export const codeMapRead = (source: CodeMapSource) => invoke<CodeMap>("code_map_read", { source });
+
 // ------------------------------------------------------------------ rules
 
 export const rulesList = () => invoke<PolicyRule[]>("rules_list");
@@ -3354,6 +3418,50 @@ export const workspaceDir = () => invoke<WorkspaceDirectory>("workspace_dir");
  */
 export const workspaceDirConsent = (granted: boolean, digest: string) =>
   invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest });
+
+/** A committed layout's text, the root it was read under and the digest consent covered. */
+export interface CommittedLayout {
+  text: string;
+  root: string;
+  digest: string;
+}
+
+/**
+ * The text of a layout in `.tervin/layouts/`, exactly as discovery read and hashed it
+ * (spec 051, T039).
+ *
+ * Refused with `workspace_not_enabled` unless the directory's consent covers it as it is
+ * now; `path` is matched against the listing (`layouts/api.json`), never joined, and a path
+ * not listed answers `no_such_layout`. Opens nothing: the window reviews the text first.
+ */
+export const workspaceLayoutRead = (path: string) =>
+  invoke<CommittedLayout>("workspace_layout_read", { path });
+
+/** Where one directory a committed layout names leads, as the host found it on disk. */
+export type DirectoryAnswer =
+  | { written: string; resolved: string }
+  | {
+      written: string;
+      refused: "not_relative" | "too_long" | "missing" | "not_a_directory" | "outside";
+      sentence: string;
+    };
+
+/** The answers to one directory question, and the canonical root they were made against. */
+export interface DirectoryAnswers {
+  root: string;
+  answers: DirectoryAnswer[];
+}
+
+/**
+ * Where each relative directory a committed layout names leads in the open project.
+ *
+ * Resolved only for a directory inside the repository; anything else is refused with a
+ * sentence naming why, and where a link led. A preflight answer: the shell is started later,
+ * by path, so the promise is "resolved and contained at the last check before the shell
+ * starts". At most 32 directories, one per pane.
+ */
+export const workspaceLayoutDirs = (dirs: string[]) =>
+  invoke<DirectoryAnswers>("workspace_layout_dirs", { dirs });
 
 // ---------------------------------------------------------------- triggers
 
@@ -4960,12 +5068,51 @@ export const gateAnswer = (id: string, outcome: Verdict, note?: string) =>
 export const taskVerdict = (taskId: string, verdict: Verdict, note?: string) =>
   invoke<Task>("task_verdict", { taskId, verdict, note });
 
+// -------------------------------------------------------------- insights (spec 011)
+
+/** `tervin-work`'s `VerdictCounts`: stored decisions on the open project's board in the window. */
+export interface VerdictCounts {
+  approve: number;
+  send_back: number;
+  reject: number;
+  /** This project's rows whose time or verdict word could not be read. */
+  unreadable: number;
+  /** Rows on a Task recording no project, at any time. */
+  unscoped: number;
+}
+
+/** `tervin-work`'s `GateWaits`: gates requested in the window. `requests` is answered + open + negative. */
+export interface GateWaits {
+  requests: number;
+  answered: number;
+  open: number;
+  negative: number;
+  /** Over `answered` only; null with none answered. */
+  median_ms: number | null;
+  unreadable: number;
+  unscoped: number;
+}
+
+/** One figure, or the host's fixed sentence for why it is missing. */
+export type InsightsMember<T> = { ok: T } | { failed: string };
+
+export interface InsightsSeries {
+  verdicts: InsightsMember<VerdictCounts>;
+  gate_waits: InsightsMember<GateWaits>;
+}
+
+/**
+ * Verdict outcomes and board gate waits for the open project, from `since` (an RFC 3339
+ * instant) to the host's now. The host refuses a span over 31 days in one fixed sentence.
+ */
+export const insightsSeries = (since: string) => invoke<InsightsSeries>("insights_series", { since });
+
 // -------------------------------------------------------------- roles
 
 /**
  * Which of the design's five tiles a Role is drawn with.
  *
- * The same five `design/glow/icons.tsx` draws and the same five the host stores, and it is
+ * The same five `design/tervin/roles.tsx` draws and the same five the host stores, and it is
  * a *separate fact from the colour*: the tile's shape is the design's vocabulary and the
  * colour is the user's, which is why one is a closed union and the other a free string.
  *

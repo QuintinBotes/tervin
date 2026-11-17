@@ -12,8 +12,8 @@
  * The claims here are about the wire and about the switch. Routed at the terminal,
  * what crosses `ptyWrite` is exactly the composer's text — through `writeToPane`, the
  * same single door every picker submits through — and never a carriage return or a
- * newline, so nothing can execute until the user presses Return at a prompt they can
- * read. Several lines are refused whole rather than trimmed, because a newline written
+ * newline, so the Return is not one Tervin sends; what the shell does with typed text is
+ * the user's own key bindings'. Several lines are refused whole rather than trimmed, because a newline written
  * to a pane runs the line before it. And the route itself never moves on the strength
  * of what is typed: no heuristic ships, so only a click on the control or ⌘I in the
  * composer moves it.
@@ -111,6 +111,8 @@ async function openComposer(): Promise<RenderResult> {
   const view = await mountApp();
   await waitFor(() => expect(feed).not.toBeNull());
   await waitFor(() => expect(paneObservability(activePaneId())).toEqual({ kind: "observed" }));
+  // At rest the composer is one line; focusing it is what opens the route pair and the band.
+  fireEvent.focus(view.container.querySelector('[data-testid="composer-box"]')!);
   return view;
 }
 
@@ -131,14 +133,13 @@ function sendButton(container: HTMLElement): HTMLButtonElement {
 /**
  * One route option, read the way a screen reader reads it.
  *
- * The pair is a Glow `Segmented` now rather than two pressed buttons, so the state is
- * `aria-selected` on a `role="tab"` and the option is found by its visible name. Scoped to
- * the composer's own group: the dock draws a `Segmented` too.
+ * The pair is a toggle group, so the state is `aria-pressed` on a button and the option is
+ * found by its visible name. Scoped to the composer's own group: the dock draws one too.
  */
 function routeButton(container: HTMLElement, route: "agent" | "terminal"): HTMLElement {
   const label = route === "agent" ? "Agent" : "Terminal";
   const button = [
-    ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] [role="tab"]'),
+    ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] button'),
   ].find((option) => option.textContent === label);
   if (!button) throw new Error(`the composer has no visible ${route} route control`);
   return button;
@@ -146,8 +147,8 @@ function routeButton(container: HTMLElement, route: "agent" | "terminal"): HTMLE
 
 /** Which destination the control claims, which must always be exactly one. */
 function pressedRoute(container: HTMLElement): "agent" | "terminal" {
-  const agent = routeButton(container, "agent").getAttribute("aria-selected") === "true";
-  const terminal = routeButton(container, "terminal").getAttribute("aria-selected") === "true";
+  const agent = routeButton(container, "agent").getAttribute("aria-pressed") === "true";
+  const terminal = routeButton(container, "terminal").getAttribute("aria-pressed") === "true";
   if (agent === terminal) {
     throw new Error(`the route control claims ${agent ? "both destinations" : "neither destination"}`);
   }
@@ -173,8 +174,8 @@ describe("one composer, two explicit routes", () => {
     expect(reachedTarget).toBe(true);
 
     // The whole claim, byte by byte: the pane's own session, the text exactly as
-    // written, and no `\r` or `\n` anywhere — so nothing has executed, and nothing
-    // can until the user presses Return at the prompt the text now sits in.
+    // written, and no `\r` or `\n` anywhere. That is what Tervin sent, and all this
+    // asserts: the Return is the user's to send at the prompt the text was typed into.
     expect(writes()).toEqual([
       { target: BACKEND_PANE, bytes: expect.anything(), text: "echo hello from the composer" },
     ]);
@@ -347,7 +348,7 @@ describe("one composer, two explicit routes", () => {
     const { container } = await openComposer();
 
     const both = () => [
-      ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] [role="tab"]'),
+      ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] button'),
     ].map((option) => option.textContent);
 
     expect(both()).toEqual(["Agent", "Terminal"]);
@@ -390,7 +391,7 @@ describe("one composer, two explicit routes", () => {
     ).toBe("Send to");
   });
 
-  it("several_lines_routed_at_the_terminal_are_refused_whole_and_run_nothing", async () => {
+  it("several_lines_routed_at_the_terminal_are_refused_whole_and_send_nothing", async () => {
     const { container } = await openComposer();
 
     fireEvent.click(routeButton(container, "terminal"));

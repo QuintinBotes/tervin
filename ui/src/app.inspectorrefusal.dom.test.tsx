@@ -62,7 +62,7 @@ describe("pressing the inspector toggle where it cannot act", () => {
   it("says nothing until it is pressed", async () => {
     const { container } = await mountApp();
     await act(async () => {
-      useWorkspace.setState({ surface: "terminal", inspectorForceClosed: true });
+      useWorkspace.setState({ surface: "terminal", inspectorForceClosed: true, inspectorOpen: true });
     });
 
     // A sentence under an ordinary-looking button is furniture. The control is pressable on
@@ -74,7 +74,7 @@ describe("pressing the inspector toggle where it cannot act", () => {
   it("answers at the control, in the words the store would have put in a notice", async () => {
     const { container } = await mountApp();
     await act(async () => {
-      useWorkspace.setState({ surface: "terminal", inspectorForceClosed: true });
+      useWorkspace.setState({ surface: "terminal", inspectorForceClosed: true, inspectorOpen: true });
     });
 
     act(() => {
@@ -90,7 +90,7 @@ describe("pressing the inspector toggle where it cannot act", () => {
   it("is announced as the control's own description rather than as a row elsewhere", async () => {
     const { container } = await mountApp();
     await act(async () => {
-      useWorkspace.setState({ surface: "terminal", inspectorForceClosed: true });
+      useWorkspace.setState({ surface: "terminal", inspectorForceClosed: true, inspectorOpen: true });
     });
     act(() => {
       fireEvent.click(toggle(container));
@@ -104,7 +104,7 @@ describe("pressing the inspector toggle where it cannot act", () => {
   it("takes the sentence back when the reason stops holding", async () => {
     const { container } = await mountApp();
     await act(async () => {
-      useWorkspace.setState({ surface: "terminal", inspectorForceClosed: true });
+      useWorkspace.setState({ surface: "terminal", inspectorForceClosed: true, inspectorOpen: true });
     });
     act(() => {
       fireEvent.click(toggle(container));
@@ -122,7 +122,8 @@ describe("pressing the inspector toggle where it cannot act", () => {
   it("stays silent on a surface where it can actually act", async () => {
     const { container } = await mountApp();
     await act(async () => {
-      useWorkspace.setState({ surface: "terminal", inspectorForceClosed: false });
+      // Open, so the control is drawn: at rest the band carries none (spec 048).
+      useWorkspace.setState({ surface: "terminal", inspectorForceClosed: false, inspectorOpen: true });
     });
 
     act(() => {
@@ -134,11 +135,11 @@ describe("pressing the inspector toggle where it cannot act", () => {
 });
 
 describe("the Agents surface, where there is no control to press at all", () => {
-  it("draws no status bar and therefore no toggle", async () => {
-    // The band is under the terminal well, and the Agents surface has no well. So the
-    // refusal that used to be answered at a control on this surface has no control here,
-    // which is a narrower claim than the one it replaces and a true one: a toggle drawn
-    // over a surface with no inspector *and* no terminal was a button in a place it did not
+  it("draws no inspector toggle off the terminal surface", async () => {
+    // The toggle is in the terminal's tab band (it was the status bar's until spec 048's
+    // phase 3), and the Agents surface has no terminal. So the refusal that used to be
+    // answered at a control on this surface has no control here: a toggle drawn over a
+    // surface with no inspector *and* no terminal was a button in a place it did not
     // belong.
     const { container } = await mountApp();
     await act(async () => {

@@ -13,8 +13,8 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { sealState } from "../../lib/seal";
 import { t } from "../../lib/strings";
-import { Button } from "../../design/glow/Button";
-import { SettingRow } from "./controls";
+import { cn } from "@/lib/utils";
+import { SettingRow, SettingsButton } from "./controls";
 
 /**
  * The Ledger section: three rows, and not one of them is a setting invented to fill a rail.
@@ -79,14 +79,13 @@ export function LedgerSection() {
   const seal = sealState(checked, checking);
 
   return (
-    <div className="col" style={{ gap: "var(--sp-5)" }}>
-
+    <div className="tv flex min-w-0 flex-col">
       <SettingRow
         testId="ledger-retention"
         label={t("settings.label.retentionWindow")}
         why={t("settings.retention.hint")}
       >
-        <div className="col" style={{ gap: "var(--sp-1)", alignItems: "flex-end", minWidth: 0 }}>
+        <div className="flex min-w-0 flex-col items-end gap-1">
           {/* Nothing at all until the host answers, and a sentence rather than a blank if
               it never does. A window drawn at a guess would be this panel reporting a
               setting nobody read, and a row that quietly lost its value would read as a
@@ -94,9 +93,8 @@ export function LedgerSection() {
               what an unread setting is evidence for. */}
           {(unread || retention !== null) && (
             <span
-              className="meta"
+              className="text-right text-xs text-pretty text-muted-foreground"
               data-testid="ledger-retention-window"
-              style={{ textAlign: "right", textWrap: "pretty" }}
             >
               {unread
                 ? t("settings.retention.unread")
@@ -105,7 +103,7 @@ export function LedgerSection() {
                   : t("settings.retention.days", { n: retention!.days })}
             </span>
           )}
-          <Button
+          <SettingsButton
             variant="ghost"
             size="band"
             testId="ledger-open-history"
@@ -115,7 +113,7 @@ export function LedgerSection() {
             }}
           >
             {t("settings.retention.open")}
-          </Button>
+          </SettingsButton>
         </div>
       </SettingRow>
 
@@ -124,17 +122,19 @@ export function LedgerSection() {
         label={t("settings.label.sealCheck")}
         why={t("settings.seal.hint")}
       >
-        <div className="col" style={{ gap: "var(--sp-1)", alignItems: "flex-end", minWidth: 0 }}>
+        <div className="flex min-w-0 flex-col items-end gap-1">
           {/* The reading first and the control under it, which is the order the Ledger
               surface uses. The state and its detail are one line here rather than two,
               because the column is 200px beside a two-line clause rather than the surface's
               own band, and the detail is what makes the state checkable, so it is on
               screen rather than in the `title` the tone-carrying state already has. */}
           <span
-            className={seal.tone ? `meta ${seal.tone}` : "meta"}
+            className={cn(
+              "text-right text-xs text-pretty",
+              seal.tone.endsWith("green") ? "text-success" : "text-muted-foreground",
+            )}
             data-testid="ledger-seal-state"
             title={seal.why}
-            style={{ textAlign: "right", textWrap: "pretty" }}
           >
             {seal.state} · {seal.detail}
           </span>
@@ -142,16 +142,16 @@ export function LedgerSection() {
               one: the state above still says `not checked`, which is what is true, and
               this says why nothing changed. */}
           {checkError && (
-            <span className="meta" data-testid="ledger-seal-unread" style={{ textAlign: "right", textWrap: "pretty" }}>
+            <span className="text-right text-xs text-pretty text-muted-foreground" data-testid="ledger-seal-unread">
               {t("settings.seal.unread", { reason: checkError })}
             </span>
           )}
-          {/* Two spellings of one control, because Glow's `Button` will not let a
+          {/* Two spellings of one control, because the button here will not let a
               disabled one be silent: its type demands the reason, so the branch is the
               rule showing through rather than a duplication. While the walk is running
               the reason is what the reader is waiting for. */}
           {checking ? (
-            <Button
+            <SettingsButton
               variant="ghost"
               size="band"
               testId="ledger-check"
@@ -160,11 +160,11 @@ export function LedgerSection() {
               onClick={check}
             >
               {t("ledger.seal.checking")}
-            </Button>
+            </SettingsButton>
           ) : (
-            <Button variant="ghost" size="band" testId="ledger-check" onClick={check}>
+            <SettingsButton variant="ghost" size="band" testId="ledger-check" onClick={check}>
               {t("ledger.seal.check")}
-            </Button>
+            </SettingsButton>
           )}
         </div>
       </SettingRow>
@@ -192,9 +192,9 @@ export function LedgerSection() {
             The reason is text beside the control rather than a tooltip on it. It was a
             `title` and the row's own clause carried the same fact, which is two places for
             one sentence and neither of them reachable by touch or by keyboard: a browser
-            dispatches no pointer events to a disabled control at all. Glow's `Button` makes
+            dispatches no pointer events to a disabled control at all. `SettingsButton` makes
             that the type's problem rather than the author's. */}
-        <Button
+        <SettingsButton
           variant="ghost"
           size="band"
           testId="ledger-export-refused"
@@ -203,7 +203,7 @@ export function LedgerSection() {
           onClick={() => {}}
         >
           {t("settings.export.control")}
-        </Button>
+        </SettingsButton>
       </SettingRow>
     </div>
   );

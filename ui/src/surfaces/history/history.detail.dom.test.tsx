@@ -79,24 +79,24 @@ function block(over: Partial<BlockSummary> = {}): BlockSummary {
 
 /** Every row's clickable line, top to bottom. */
 function lines(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>(".block-line")];
+  return [...document.querySelectorAll<HTMLElement>("[data-slot=\"block-line\"]")];
 }
 
 /** The commands drawn in the list, top to bottom. */
 function commands(): string[] {
-  return [...document.querySelectorAll(".block-line code")].map((c) => c.textContent ?? "");
+  return [...document.querySelectorAll('[data-slot="block-line"] code')].map((c) => c.textContent ?? "");
 }
 
 /** The command on the row marked as the current one, or null when none is. */
 function markedRow(): string | null {
-  const marked = document.querySelectorAll('.block-line[aria-current="true"]');
+  const marked = document.querySelectorAll('[data-slot="block-line"][aria-current="true"]');
   expect(marked.length, "more than one row is marked as the current one").toBeLessThan(2);
   return marked[0]?.querySelector("code")?.textContent ?? null;
 }
 
 /** Whether any row has drawn its body underneath itself. */
 function openInline(): boolean {
-  return document.querySelector(".block-row-open") !== null;
+  return document.querySelector("[data-slot=\"block-row\"][data-open]") !== null;
 }
 
 /** The command the inspector says it is showing, or null when it is showing a Thread. */
@@ -537,13 +537,13 @@ describe("every other caller keeps the body under the row", () => {
     useWorkspace.setState({ blocks: rows });
     const view = render(<BlocksPanel />);
 
-    fireEvent.click(view.container.querySelectorAll<HTMLElement>(".block-line")[0]!);
+    fireEvent.click(view.container.querySelectorAll<HTMLElement>("[data-slot=\"block-line\"]")[0]!);
     await waitFor(() =>
-      expect(view.container.querySelector(".block-row-open")).not.toBeNull(),
+      expect(view.container.querySelector("[data-slot=\"block-row\"][data-open]")).not.toBeNull(),
     );
     expect(view.container.querySelector('[aria-current="true"]')).toBeNull();
     // Every row in the tab order, which is right for a list of disclosures.
-    for (const line of view.container.querySelectorAll<HTMLElement>(".block-line")) {
+    for (const line of view.container.querySelectorAll<HTMLElement>("[data-slot=\"block-line\"]")) {
       expect(line.tabIndex).toBe(0);
     }
   });

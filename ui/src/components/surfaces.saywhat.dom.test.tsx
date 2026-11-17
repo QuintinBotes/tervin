@@ -59,10 +59,10 @@ describe("an empty plan review, which the Specs surface draws", () => {
     const { container } = render(<SpecsSurface />);
     // Scoped to the plan gate: Specs draws two regions since phase 3, and the spec files
     // beside this one carry an empty state of their own.
-    const empty = container.querySelector('[data-testid="specs-plan-gate"] .empty');
+    const empty = container.querySelector('[data-testid="specs-plan-gate"] [data-slot=empty]');
     expect(empty, "the plan review drew no empty state").not.toBeNull();
     expect(
-      empty!.parentElement?.classList.contains("empty-surface"),
+      empty!.parentElement?.classList.contains("justify-center"),
       "the empty state is not placed as a surface's, so it sits top-left in a blank window",
     ).toBe(true);
   });
@@ -82,8 +82,8 @@ describe("an empty plan review, which the Specs surface draws", () => {
     const { container } = render(<SpecsSurface />);
     // Scoped to the plan gate: Specs draws two regions since phase 3, and the spec files
     // beside this one carry an empty state of their own.
-    const empty = container.querySelector('[data-testid="specs-plan-gate"] .empty');
+    const empty = container.querySelector('[data-testid="specs-plan-gate"] [data-slot=empty]');
     expect(container.textContent).toContain("has not proposed a plan");
-    expect(empty!.parentElement?.classList.contains("empty-surface")).toBe(true);
+    expect(empty!.parentElement?.classList.contains("justify-center")).toBe(true);
   });
 });

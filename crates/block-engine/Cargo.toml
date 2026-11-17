@@ -36,6 +36,11 @@ serde_norway = "0.9.42"
 # let a rewritten workflow inherit consent given to a different one. Already in the
 # lockfile through Tauri's dependencies, so this adds a name and no new code.
 sha2 = "0.11.0"
+# `workspace_dir.rs` reads a committed layout through one handle reached by `openat` from
+# `.tervin/` with no link followed at any component, non-blocking and `fstat`ed (spec 051,
+# T039). rustix's `openat` and `fstat` are safe Rust, so that module gains no `unsafe`, and
+# rustix 1.1.4 is already in the lockfile through `tempfile`: this adds a name and no new code.
+rustix = { version = "1.1.4", features = ["fs"] }
 # Finding the newline in a chunk of terminal output, in `trigger.rs`. Already in the
 # lockfile through `regex`, so this adds a name and no new code, and the benchmark is
 # the reason it is named: the trigger scanner walks every byte of every pane, and a

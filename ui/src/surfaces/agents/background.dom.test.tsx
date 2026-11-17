@@ -366,9 +366,8 @@ describe("the rail's task slot", () => {
     // move with it, which reads as the band being unstable rather than as a count going
     // up. docs/DESIGN.md asks for tabular figures on any number that updates in place.
     //
-    // Declared once for the whole band rather than per field, which is where it moved when
-    // the rail became the status bar: three fields here count upward, and a `.tabular`
-    // class on each was three chances to forget one.
+    // On the field itself since spec 048's phase 3 removed the status bar it was declared
+    // on: the count sits at the right end of the terminal's tab band now, alone.
     await mountApp();
     act(() =>
       useWorkspace.setState({
@@ -376,9 +375,10 @@ describe("the rail's task slot", () => {
       }),
     );
 
-    expect(document.querySelector('[data-testid="bar-tasks"]')).not.toBeNull();
-    const band = document.querySelector<HTMLElement>('[data-testid="statusbar"]')!;
-    expect(band.style.fontVariantNumeric).toBe("tabular-nums");
+    const field = document.querySelector<HTMLElement>('[data-testid="bar-tasks"]')!;
+    expect(field.textContent).toBe("Index /Users/dev/proj · 11 files");
+    // The `tabular-nums` utility since spec 048's phase 7 redrew the field; it was inline.
+    expect(field.className.split(/\s+/)).toContain("tabular-nums");
   });
 });
 

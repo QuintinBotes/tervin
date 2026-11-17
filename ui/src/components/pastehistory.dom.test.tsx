@@ -6,7 +6,7 @@
  * `lib/pasteboard.test.ts` makes the claims about the ring — the cap, the de-duplication,
  * and the one that has to be static, that the module can reach nothing. This file makes
  * the ones that need the application: that a real paste event into a real pane is what
- * fills the list, that Enter types the entry rather than running it, and that the setting
+ * fills the list, that Enter sends the entry with no Return, and that the setting
  * empties it and stops it refilling.
  *
  * `App` is mounted rather than the overlay on its own, because two of those go through
@@ -27,6 +27,7 @@ import { installBrowserGaps, mountApp, pressKey, resetWorkspace, setWindowWidth 
 import * as api from "../lib/api";
 import { clear, entries } from "../lib/pasteboard";
 import { useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { paneObservability, selectAllInPane, serialisePane } from "./TerminalPane";
 
 /** Whatever the pane last handed `ptySpawn` to deliver PTY output through. */
@@ -128,7 +129,7 @@ function openPicker(container: HTMLElement): HTMLInputElement {
     reachedTarget,
     "the chord reached the terminal instead of opening the picker",
   ).toBe(false);
-  const input = container.querySelector<HTMLInputElement>('[data-testid="paste-history-input"]');
+  const input = document.querySelector<HTMLInputElement>('[data-testid="paste-history-input"]');
   if (!input) throw new Error("the paste-history picker did not open");
   return input;
 }
@@ -163,9 +164,9 @@ function pasteDialogButton(container: HTMLElement, label: string): HTMLButtonEle
   return found;
 }
 
-/** Every row the picker is drawing, as text. */
-function rows(container: HTMLElement): string[] {
-  return [...container.querySelectorAll('[data-testid="paste-history-result"]')].map(
+/** Every row the picker is drawing, as text. The picker portals out of the app's container. */
+function rows(_container?: HTMLElement): string[] {
+  return [...document.querySelectorAll('[data-testid="paste-history-result"]')].map(
     (row) => row.textContent ?? "",
   );
 }
@@ -276,7 +277,7 @@ describe("what the picker holds", () => {
 });
 
 describe("what the picker does with an entry", () => {
-  it("types_the_entry_into_the_pane_and_does_not_run_it", async () => {
+  it("types_the_entry_into_the_pane_and_sends_no_return", async () => {
     const { container } = await openWorkspace();
 
     paste(paneInput(container), PASTED);
@@ -288,19 +289,21 @@ describe("what the picker does with an entry", () => {
     fireEvent.keyDown(input, { key: "Enter" });
 
     await waitFor(() => expect(api.ptyWrite).toHaveBeenCalledTimes(1));
-    // Exactly the text, and nothing after it. A trailing `\r` here would be Tervin
-    // running a command somebody asked to look at first — the rule the three other
-    // pickers state in their own footers.
+    // Exactly the text, and nothing after it. A trailing `\r` here would be a Return
+    // Tervin sent for a command somebody asked to look at first — the rule the three
+    // other pickers state in their own footers.
     expect(sentToShell()).toBe(PASTED);
     expect(sentToShell().endsWith("\r")).toBe(false);
     expect(useWorkspace.getState().pasteHistoryOpen).toBe(false);
   });
 
-  it("frames_a_multi_line_entry_the_way_the_pane_asked_for_rather_than_sending_bare_newlines", async () => {
-    // The row says "2 lines" and the footer says Enter does not run it. Handed to the PTY
-    // as bytes — which is what recall used to do — those two lines arrive at a shell with
-    // no `ESC[200~` in front of them, and a shell runs each line as it lands. Recall goes
-    // through the pane's own paste now, so xterm frames it exactly as ⌘V would.
+  it("refuses_a_multi_line_entry_even_where_the_pane_would_frame_it", async () => {
+    // Recall used to hand a multi-line entry to the pane's own paste, which framed it in
+    // `ESC[200~` where the program asked for that. Pane-writes review round 1 held recall
+    // to the picker's rule instead (finding 1): a paste's gate counts `\n` and nothing
+    // else, so text it calls one line could still carry a Return. So the entry meets
+    // `writeToPane`'s test before any paste, framing or not, and a line break is refused
+    // there with the sentence every picker uses.
     const { paneId, container } = await openWorkspace();
     await act(async () => {
       feed!(new TextEncoder().encode("\x1b[?2004hBRACKETED-ON"));
@@ -313,15 +316,15 @@ describe("what the picker does with an entry", () => {
     const input = openPicker(container);
     fireEvent.keyDown(input, { key: "Enter" });
 
-    await waitFor(() => expect(sentToShell()).toContain("echo one"));
-    expect(sentToShell()).toBe("\x1b[200~echo one\recho two\x1b[201~");
-    // The claim, stated as the failure: a bare newline is what a shell submits on.
-    expect(sentToShell()).not.toContain("\n");
+    expect(sentToShell()).toBe("");
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.notOneLine"));
+    expect(useWorkspace.getState().pasteHistoryOpen).toBe(true);
   });
 
-  it("asks_before_recalling_an_entry_a_shell_would_run_line_by_line", async () => {
-    // The other half. No bracketed paste in this pane, so there is no framing to be had
-    // and the only honest answer is the question ⌘V would have asked.
+  it("refuses_a_multi_line_entry_rather_than_asking_to_run_it_line_by_line", async () => {
+    // The other half. With no bracketed paste the pane used to ask the question ⌘V asks,
+    // and a yes ran each line as it landed: a picker submitting after a confirmation,
+    // which is a second exception to "a picker fills the pane" that nothing argued for.
     const { container } = await openWorkspace();
 
     paste(paneInput(container), RISKY);
@@ -331,19 +334,10 @@ describe("what the picker does with an entry", () => {
     const input = openPicker(container);
     fireEvent.keyDown(input, { key: "Enter" });
 
-    // Nothing reached the shell, and the pane is asking. A picker that wrote first and
-    // asked afterwards would be the observation-dressed-as-a-gate the honesty rule names.
     expect(sentToShell()).toBe("");
-    expect(
-      pasteDialog(container),
-      "the entry went to the shell without the question the same paste would have raised",
-    ).not.toBeNull();
-
-    // And answering yes sends it framed by nothing, which is what the dialog said would
-    // happen — the confirmation changes the answer, not the route.
-    fireEvent.click(pasteDialogButton(container, "Paste"));
-    await waitFor(() => expect(sentToShell()).toContain("echo one"));
-    expect(sentToShell()).toBe("echo one\recho two");
+    expect(pasteDialog(container)).toBeNull();
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.notOneLine"));
+    expect(useWorkspace.getState().pasteHistoryOpen).toBe(true);
   });
 
   it("closes_on_escape_rather_than_letting_the_key_reach_the_shell", async () => {
@@ -358,7 +352,7 @@ describe("what the picker does with an entry", () => {
 
     expect(reachedTarget).toBe(false);
     expect(useWorkspace.getState().pasteHistoryOpen).toBe(false);
-    expect(container.querySelector('[data-testid="paste-history-input"]')).toBeNull();
+    expect(document.querySelector('[data-testid="paste-history-input"]')).toBeNull();
   });
 
   it("forgets_everything_when_clear_is_pressed_without_waiting_for_quit", async () => {
@@ -366,7 +360,7 @@ describe("what the picker does with an entry", () => {
 
     paste(paneInput(container), PASTED);
     openPicker(container);
-    fireEvent.click(container.querySelector('[data-testid="paste-history-clear"]')!);
+    fireEvent.click(document.querySelector('[data-testid="paste-history-clear"]')!);
 
     expect(rows(container)).toEqual([]);
     // The ring, not just the drawing of it: an overlay that emptied its own copy would
@@ -374,7 +368,7 @@ describe("what the picker does with an entry", () => {
     expect(entries()).toEqual([]);
     // And the control is gone with the list it acted on, rather than sitting there
     // greyed out beside an empty picker.
-    expect(container.querySelector('[data-testid="paste-history-clear"]')).toBeNull();
+    expect(document.querySelector('[data-testid="paste-history-clear"]')).toBeNull();
   });
 });
 
@@ -394,7 +388,7 @@ describe("the setting", () => {
     expect(rows(container)).toEqual([]);
     // And the picker says which kind of empty it is, rather than drawing a blank list
     // that reads as a broken feature.
-    expect(container.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
+    expect(document.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
       "switched off",
     );
   });
@@ -413,7 +407,7 @@ describe("the setting", () => {
     });
 
     expect(rows(container)).toEqual([]);
-    expect(container.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
+    expect(document.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
       "switched off",
     );
   });
@@ -435,7 +429,7 @@ describe("the setting", () => {
     expect(entries()).toEqual([]);
     openPicker(container);
     expect(rows(container)).toEqual([]);
-    expect(container.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
+    expect(document.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
       "Tervin cannot read the system clipboard",
     );
   });

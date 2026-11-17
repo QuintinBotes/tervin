@@ -14,12 +14,13 @@
  * completion is better than anything Tervin would write for arbitrary commands. This
  * opens on ⌘E and Tab keeps working exactly as it did.
  *
- * ## It types rather than executes
+ * ## It types the completion with no Return
  *
  * Accepting writes the missing characters into the pane and stops. Same route as Saved
  * Commands, the directory picker and the palette — `writeToPane`, which is `pty_write`
- * with no newline — because running a command because someone pressed Return in a picker
- * is a different and more surprising thing than filling one in for them.
+ * of the text and nothing else, no newline and no paste frame — because running a command
+ * because someone pressed Return in a picker is a different and more surprising thing than
+ * filling one in for them.
  *
  * ## Three answers, three sentences
  *
@@ -43,6 +44,8 @@ import * as api from "../lib/api";
 import { describeError, errorCode, useWorkspace, type CompletionSubject } from "../lib/store";
 import { t } from "../lib/strings";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
 
 /**
  * The word the completion replaces: everything after the last space.
@@ -60,24 +63,27 @@ export function wordBeingCompleted(line: string): string {
 }
 
 /**
- * The keystrokes that turn `line` into `line` with `candidate` in place of its last word.
+ * The text to send after `line` that continues its last word into `candidate`, or null
+ * when the candidate does not begin with that word. It is the bytes sent and no more: what
+ * the receiving line then holds is the line editor's, under the person's own key bindings.
  *
- * Usually just the missing tail. Under `zsh -f` it is always the tail, because with no rc
- * files there is no `matcher-list` and compsys matches on prefix alone — but fish and
- * bash both offer candidates that do not extend what was typed (fish matches inside a
- * word, and a bash completion function may return anything at all). Appending a suffix
- * that was never a suffix would produce `git checCheckout`, so the word is deleted first.
+ * The missing tail, when the candidate begins with the word. Under `zsh -f` it always
+ * does, because with no rc files there is no `matcher-list` and compsys matches on prefix
+ * alone — but fish and bash both offer candidates that do not extend what was typed (fish
+ * matches inside a word, and a bash completion function may return anything at all), and
+ * appending a suffix that was never a suffix would produce `git checCheckout`.
  *
- * The deletion is a count rather than bytes, because `writeToPane` refuses text holding a
- * control character and writes the erase itself: as DEL rather than backspace, since
- * `\x7f` is what the terminal sends for the Backspace key and what readline and ZLE both
- * read as "erase the character behind the cursor", where `\b` is cursor-left, which would
- * move over the word and then type on top of it.
+ * Those are refused rather than typed over the word, because replacing it means erasing it
+ * first, and what an erase does is the receiving editor's to decide, not Tervin's. A count
+ * of DELs was tried and was wrong three ways: in UTF-16 units it took the space before an
+ * emoji, off the screen it counted `^A` as two, and for plain ASCII under a person's own
+ * `bindkey '^?' backward-kill-word` it took the whole command before the word, with vi
+ * command mode reading DEL as a cursor move besides (pane-writes reviews, rounds 1 and 2).
+ * None of that is visible from here, so no DEL is written at all.
  */
-export function insertionFor(line: string, candidate: string): { erase: number; text: string } {
+export function insertionFor(line: string, candidate: string): string | null {
   const word = wordBeingCompleted(line);
-  if (candidate.startsWith(word)) return { erase: 0, text: candidate.slice(word.length) };
-  return { erase: word.length, text: candidate };
+  return candidate.startsWith(word) ? candidate.slice(word.length) : null;
 }
 
 /** What the backend has said so far about the line in front of us. */
@@ -150,11 +156,16 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     // `line` cannot be null here — there are no candidates to accept without one — and
     // the check is what tells the compiler so as well.
     if (line === null) return;
-    // A candidate is a name the shell found or a program's `--help` text, and either can
-    // hold a line break or another byte that would act as a key. The menu stays open over
-    // a refusal so it does not look like a completion that landed.
-    const { erase, text } = insertionFor(line, candidate.value);
-    const wrote = writeToPane(subject.paneId, text, erase);
+    // A candidate can be one that does not extend the word, which would need the word
+    // erased, and it is a name the shell found or a program's `--help` text, which can hold
+    // a line break or another byte that would act as a key. The menu stays open over either
+    // refusal so it does not look like a completion that landed.
+    const text = insertionFor(line, candidate.value);
+    if (text === null) {
+      useWorkspace.getState().pushNotice(t("app.notice.completionDoesNotExtend"));
+      return;
+    }
+    const wrote = writeToPane(subject.paneId, text);
     if (wrote !== "written") {
       useWorkspace
         .getState()
@@ -189,21 +200,18 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
       // A transparent layer rather than a scrim. The line being completed is on the
       // terminal directly behind this, and dimming it would hide the question.
       onMouseDown={close}
-      style={{ position: "fixed", inset: 0, zIndex: 160 }}
+      className="fixed inset-0 z-[160]"
     >
       <div
         ref={panelRef}
         // Focusable so the panel can hold the keyboard — the arrows and Return are
-        // answered here, not on the rows, which are drawn rather than focused. It writes
-        // no `outline: none` of its own any more: `base.css`'s `[tabindex="-1"]` rule
-        // owns that decision for every focus holder in the product, so this panel and
-        // the approval sheet's scrim now answer it the same way. The mark for where the
-        // keyboard is inside the panel is the selected row's fill and its accent edge,
-        // which is on the row Return would act on rather than around all of them.
+        // answered here, not on the rows, which are drawn rather than focused. The mark
+        // for where the keyboard is inside the panel is the selected row's fill, which is
+        // on the row Return would act on rather than around all of them.
         tabIndex={-1}
         onKeyDown={onKeyDown}
         onMouseDown={(e) => e.stopPropagation()}
-        className="overlay-surface col"
+        className="tv absolute bottom-[14vh] left-1/2 flex max-h-[56vh] w-[min(680px,94vw)] -translate-x-1/2 flex-col overflow-hidden rounded-xl bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none"
         data-testid="completion-menu"
         // A name on a `div` with no role is dropped: the accessible-name algorithm has
         // nothing to attach it to, so the panel announced as nothing while carrying a
@@ -214,40 +222,17 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
         // else the way `aria-modal` claims.
         role="group"
         aria-label="Shell completions"
-        style={{
-          position: "absolute",
-          left: "50%",
-          transform: "translateX(-50%)",
-          // Above the status rail and the hint bar, near where a prompt usually sits.
-          bottom: "14vh",
-          width: "min(680px, 94vw)",
-          maxHeight: "56vh",
-        }}
       >
         {/* The redesign's overlay header. The glyph is `❯` — the prompt the line beside
             it is sitting at — and it is `aria-hidden` because read aloud it is the name
             of a punctuation character rather than a fact about the menu. */}
-        <div
-          className="row"
-          style={{
-            flex: "none",
-            padding: "var(--sp-3) var(--sp-4)",
-            gap: "var(--sp-4)",
-            borderBottom: "1px solid var(--tervin-hairline)",
-            alignItems: "baseline",
-          }}
-        >
-          <span
-            aria-hidden="true"
-            className="mono"
-            style={{ flex: "none", color: "var(--tervin-accent)", fontSize: "var(--text-body)" }}
-          >
+        <div className="flex flex-none items-baseline gap-3 border-b px-4 py-3">
+          <span aria-hidden="true" className="flex-none font-mono text-sm text-primary">
             ❯
           </span>
           <span
-            className="mono truncate grow"
+            className="min-w-0 flex-1 overflow-hidden font-mono text-[15px] text-ellipsis whitespace-nowrap text-foreground"
             data-testid="completion-line"
-            style={{ fontSize: "var(--text-title)", color: "var(--tervin-ink)" }}
           >
             {line ?? ""}
           </span>
@@ -255,29 +240,33 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
             // Said rather than left blank: the shell takes a fifth of a second at best
             // and two thirds of one for `git checkout `, which is long enough for an
             // empty panel to read as a broken one.
-            <span className="meta">Asking your shell…</span>
+            <span className="text-xs text-muted-foreground">Asking your shell…</span>
           )}
           {candidates.length > 0 && (
-            <span className="meta tabular" data-testid="completion-count">
+            <span className="text-xs text-muted-foreground tabular-nums" data-testid="completion-count">
               {candidates.length}
             </span>
           )}
           {/*
-            What the host said about this shell, as the host said it. The reference build
-            draws the word "Supported" here in green and always; this draws whichever of
-            the four levels came back, and only once an answer has arrived — a badge
-            painted while the question is still out would be a capability claimed on
-            configuration, which is the one thing the honesty rule names outright.
+            What the host said about this shell, as the host said it, and only once an
+            answer has arrived — a badge painted while the question is still out would be
+            a capability claimed on configuration, which is the one thing the honesty rule
+            names outright.
 
-            Green for `supported` alone, because in this design green means *observed
-            working*, and here it has been: these candidates are the observation. The
-            other three are muted, and `partial` and `unsupported` carry the host's own
-            note or reason as the tooltip rather than a sentence written here — the type
-            makes both fields mandatory precisely so there is one to show.
+            Success colour for `supported` alone, because here it has been observed
+            working: these candidates are the observation. The other three are muted, and
+            `partial` and `unsupported` carry the host's own note or reason as the tooltip
+            rather than a sentence written here — the type makes both fields mandatory
+            precisely so there is one to show. The word is the statement; the colour only
+            agrees with it.
           */}
           {answer.kind === "answered" && (
             <span
-              className="label"
+              className={
+                answer.result.support.level === "supported"
+                  ? "flex-none text-xs font-medium text-success"
+                  : "flex-none text-xs font-medium text-muted-foreground"
+              }
               data-testid="completion-support"
               title={
                 answer.result.support.level === "partial"
@@ -286,13 +275,6 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
                     ? answer.result.support.reason
                     : undefined
               }
-              style={{
-                flex: "none",
-                color:
-                  answer.result.support.level === "supported"
-                    ? "var(--tervin-green)"
-                    : "var(--tervin-muted)",
-              }}
             >
               {answer.result.support.level}
             </span>
@@ -303,33 +285,27 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
             place for it, and it moved here from the footer because it is the menu's one
             claim about where these rows came from rather than a hint about the keyboard.
             The sentence itself is unchanged and still branches: see below. */}
-        <div
-          className="row"
-          style={{
-            flex: "none",
-            padding: "var(--sp-3) var(--sp-4)",
-            borderBottom: "1px solid var(--tervin-hairline)",
-          }}
-        >
+        <div className="flex flex-none items-center border-b px-4 py-3">
           {/* Two different claims, and which one is true depends on where the
               candidates came from. Crediting the shell for flags that were read out of
               a program Tervin executed would be the exact substitution `help_program`
-              exists to prevent — and "the command on the prompt was not run" would stop
-              being true of the second case. */}
-          <span className="meta grow" data-testid="completion-source" style={{ textWrap: "pretty" }}>
+              exists to prevent, and the footer would stop naming the one program that
+              ran. Either way the lookup writes nothing to the pane, which is all the
+              last clause claims. */}
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty" data-testid="completion-source">
             {ranHelp ? (
               // "Nothing came back from your shell", not "your shell had nothing": for a
               // shell Tervin has no driver for, the shell was never asked, and the two
               // are not the same fact about the user's setup.
               <>
                 No completions came from your shell, so Tervin ran{" "}
-                <code className="mono">{ranHelp} --help</code> and read its flags. You
-                turned that on in Settings. The command on the prompt was not run.
+                <code className="font-mono">{ranHelp} --help</code> and read its flags. You
+                turned that on in Settings. Asking sent nothing to the prompt.
               </>
             ) : (
               <>
-                Your own shell's completion answered, in this pane's directory; the
-                command on the prompt was not run. Tervin ships no completion specs.
+                Your own shell's completion answered, in this pane's directory; asking
+                sent nothing to the prompt. Tervin ships no completion specs.
               </>
             )}
           </span>
@@ -337,7 +313,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
 
         {askable && line !== null && <CommandInspector line={line} cwd={subject.cwd} />}
 
-        <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+        <div className="min-h-0 flex-1 overflow-auto p-1.5">
           {candidates.length > 0 ? (
             <div role="listbox" aria-label="Shell completions">
               {candidates.map((candidate, i) => (
@@ -355,77 +331,54 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
                     accept(candidate);
                   }}
                   onMouseEnter={() => setSelected(i)}
-                  // `.palette-row`, the redesign's one picker row: the fill alone marks
-                  // the selection, with no rule between rows and no 2px accent edge. The
-                  // argument is at the rule in `base.css` and it is the same control
-                  // here — a block of candidates read down, with exactly one current and
-                  // hover moving it, so the mark is the whole row and a border has
-                  // nothing left to add.
-                  className="palette-row"
-                  style={{ alignItems: "baseline" }}
+                  // The fill alone marks the selection, with no rule between rows and no
+                  // edge: a block of candidates read down, with exactly one current and
+                  // hover moving it, so the mark is the whole row.
+                  className="flex min-h-8 w-full items-baseline gap-2 rounded-md px-2 py-1 text-left text-sm text-muted-foreground aria-selected:bg-accent aria-selected:text-foreground"
                 >
-                  <span
-                    className="mono"
-                    style={{
-                      // The value is what is being read and chosen, so it takes the
-                      // body size rather than the metadata one the description gets.
-                      fontSize: "var(--text-body)",
-                      color: "var(--tervin-ink)",
-                      // Wide enough for a long flag, and fixed so the descriptions line
-                      // up into a column that can be read down.
-                      minWidth: 180,
-                      flex: "none",
-                    }}
-                  >
+                  {/* The value is what is being read and chosen, so it takes the body size
+                      rather than the metadata one the description gets. Wide enough for a
+                      long flag, and fixed so the descriptions line up into a column that
+                      can be read down. */}
+                  <span className="min-w-[180px] flex-none font-mono text-sm text-foreground">
                     {candidate.value}
                   </span>
-                  <span className="meta truncate grow" title={candidate.description ?? ""}>
+                  <span
+                    className="min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground"
+                    title={candidate.description ?? ""}
+                  >
                     {candidate.description ?? ""}
                   </span>
                 </button>
               ))}
             </div>
           ) : (
-            <div className="empty" data-testid="completion-empty">
+            <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground" data-testid="completion-empty">
               <EmptyReason subject={subject} answer={answer} />
             </div>
           )}
         </div>
 
-        <div
-          className="row"
-          style={{
-            flex: "none",
-            padding: "var(--sp-2) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
-            gap: "var(--sp-2)",
-          }}
-        >
+        <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
           {/* What accepting one does, which is the redesign's footer and the picker
               invariant said as an outcome rather than as a rule. The keys stay with it
               because this is the only row left that is about the keyboard, and a menu
-              whose arrows are undocumented is a list somebody scrolls with a mouse. */}
-          <span className="meta grow" style={{ textWrap: "pretty" }}>
-            ↑↓ to move, ↵ to insert. Accepting one types the missing characters and runs
-            nothing.
+              whose arrows are undocumented is a list somebody scrolls with a mouse. The
+              second half is `writeToPane`'s rule: the characters are typed and nothing is
+              sent with them, and what the person's own key bindings then do with typed
+              text is theirs, which Tervin neither reads nor overrides. */}
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty">
+            ↑↓ to move, ↵ to insert. Accepting one types the missing characters at the
+            prompt. No Return is sent with them; your shell&rsquo;s key bindings apply.
           </span>
-          <button className="btn btn-xs" data-testid="completion-close" onClick={close}>
+          <Button variant="outline" size="sm" data-testid="completion-close" onClick={close}>
             Close
-          </button>
+          </Button>
         </div>
       </div>
     </div>
   );
 }
-
-/**
- * The width of the key column in a fact list.
- *
- * The same value `ProjectInstructions` uses, deliberately rather than a number chosen
- * for this strip: `20-design-pass.md` 20.9 has to pin one width across every fact list
- * in the app, and a fourth already-drifted variant makes that a harder job than a third.
- */
-const FACT_KEY_WIDTH = "11rem";
 
 /**
  * What Tervin Rules makes of the line, drawn above the candidates.
@@ -491,24 +444,15 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
   return (
     <div
       data-testid="command-inspector"
-      className="col"
-      style={{
-        flex: "none",
-        gap: "var(--sp-1)",
-        padding: "var(--sp-2) var(--sp-3)",
-        borderBottom: "1px solid var(--tervin-line)",
-        // Four rows and the sentence under them, against the panel's own 56vh. A
-        // pipeline can be a dozen commands long, and a strip that grew with it would
-        // push the candidates — which is what the panel was opened for — off the
-        // bottom of it.
-        maxHeight: "22vh",
-        overflow: "auto",
-      }}
+      // Four rows and the sentence under them, against the panel's own 56vh. A pipeline
+      // can be a dozen commands long, and a strip that grew with it would push the
+      // candidates — which is what the panel was opened for — off the bottom of it.
+      className="flex max-h-[22vh] min-w-0 flex-none flex-col gap-1 overflow-auto border-b px-3 py-2"
     >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span className="label">Tervin Rules</span>
+      <div className="flex min-w-0 items-baseline gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Tervin Rules</span>
         {parse && (
-          <span className="meta tabular grow" data-testid="inspector-count">
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground tabular-nums" data-testid="inspector-count">
             {parse.commands.length === 1 ? "1 command" : `${parse.commands.length} commands`}
           </span>
         )}
@@ -519,16 +463,12 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
           // Drawn only for a compound line — with one command the two are the same
           // assessment, and repeating it would be a second chip saying nothing new.
           <>
-            <span className="meta" data-testid="inspector-line-label">
+            <span className="text-xs text-muted-foreground" data-testid="inspector-line-label">
               whole line
             </span>
-            <span
-              className={`chip tone-${api.riskTone(parse.line.level)}`}
-              data-testid="inspector-line-tier"
-              style={{ flex: "none" }}
-            >
+            <Badge variant={tierVariant(parse.line.level)} data-testid="inspector-line-tier" className="flex-none">
               {parse.line.level}
-            </span>
+            </Badge>
           </>
         )}
       </div>
@@ -536,7 +476,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
       {parse?.cross_command_reasons.map((reason) => (
         // Attributed to the line by the classifier, not by this file deciding which row
         // deserves it. Neither `curl` nor `sh` earned this sentence; the pipe did.
-        <div key={reason} className="meta" data-testid="inspector-line-reason">
+        <div key={reason} className="text-xs text-muted-foreground" data-testid="inspector-line-reason">
           {reason}
         </div>
       ))}
@@ -546,18 +486,19 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
         // not a result — so reaching this means the call itself did not arrive, and a
         // strip that silently disappeared would read as a line with nothing to say
         // about it.
-        <div className="meta">Tervin Rules could not read this line: {failed}</div>
+        <div className="text-xs text-muted-foreground">Tervin Rules could not read this line: {failed}</div>
       )}
 
       {parse?.expansion && (
         // The substitution, before the parse of it. Everything below describes the
         // expanded line, and a user comparing it against what is on their prompt has to
         // be told why the two differ — otherwise the strip looks like it misread them.
-        <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-          <span className="meta" style={{ minWidth: FACT_KEY_WIDTH, flex: "none" }}>
-            Alias expanded
-          </span>
-          <span className="mono truncate grow" data-testid="inspector-expansion">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="min-w-[11rem] flex-none text-xs text-muted-foreground">Alias expanded</span>
+          <span
+            className="min-w-0 flex-1 overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap"
+            data-testid="inspector-expansion"
+          >
             {parse.expansion.expanded}
           </span>
         </div>
@@ -567,8 +508,9 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
         // What the tiers were read without. An alias table Tervin could not read makes
         // every tier here a tier for the line as typed rather than the line that runs,
         // and an empty table is how that failure looks from the inside — identical to a
-        // machine with no aliases. Amber because it is a limit on what is below it.
-        <div key={caveat} className="meta tone-amber" data-testid="inspector-caveat">
+        // machine with no aliases. Drawn in the foreground ink, with its own sentence,
+        // because it is a limit on what is below it.
+        <div key={caveat} className="text-xs text-foreground" data-testid="inspector-caveat">
           {caveat}
         </div>
       ))}
@@ -576,7 +518,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
       {parse?.commands.length === 0 && (
         // `FOO=bar` on its own: the split finds no command in it, which is not the same
         // as finding one and rating it low.
-        <div className="meta">Tervin Rules found no command to classify in this line.</div>
+        <div className="text-xs text-muted-foreground">Tervin Rules found no command to classify in this line.</div>
       )}
 
       {parse?.commands.map((command, i) => (
@@ -585,24 +527,22 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
           // the identity.
           key={`${command.raw}#${i}`}
           data-testid="inspector-command"
-          className="row"
-          style={{ gap: "var(--sp-2)", alignItems: "baseline" }}
+          className="flex min-w-0 items-baseline gap-2"
         >
           <span
-            className="mono truncate"
+            className="min-w-[11rem] flex-none overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap text-foreground"
             data-testid="inspector-program"
-            style={{ minWidth: FACT_KEY_WIDTH, flex: "none", color: "var(--tervin-ink)" }}
           >
             {command.program}
           </span>
 
-          <span className="col grow" style={{ gap: 1, minWidth: 0 }}>
-            <span className="row truncate" style={{ gap: "var(--sp-2)" }}>
+          <span className="flex min-w-0 flex-1 flex-col gap-px">
+            <span className="flex min-w-0 gap-2 overflow-hidden whitespace-nowrap">
               {command.env.map(([name, value]) => (
-                // Shown because it is not visible as intent anywhere else:
+                // Shown because it is not shown as intent anywhere else:
                 // `NODE_ENV=production` is the whole reason a deploy is critical rather
                 // than high, and it is the one token that is not part of the command.
-                <span key={name} className="mono tone-ink2" data-testid="inspector-env">
+                <span key={name} className="font-mono text-xs text-foreground" data-testid="inspector-env">
                   {name}={value}
                 </span>
               ))}
@@ -614,17 +554,15 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
                 // A strip claiming to show the classifier's reading may not invent a
                 // command line to show it in.
                 //
-                // The role only picks the colour. `first` is never labelled
-                // "subcommand": it is one for `git push` and a path for `rm -rf /tmp/x`,
-                // and the classifier does not claim to know which.
+                // The role only picks the ink. `first` is never labelled "subcommand":
+                // it is one for `git push` and a path for `rm -rf /tmp/x`, and the
+                // classifier does not claim to know which.
                 <span
                   key={`${argument.text}#${at}`}
                   className={
                     argument.role === "operand"
-                      ? "mono tone-muted truncate"
-                      : argument.role === "flag"
-                        ? "mono tone-ink2"
-                        : "mono"
+                      ? "min-w-0 overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap text-muted-foreground"
+                      : "font-mono text-xs text-foreground"
                   }
                   data-testid={
                     argument.role === "first"
@@ -640,30 +578,23 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
               // The classifier's own sentence, verbatim. Summarising it here would be
               // this file forming an opinion about a command, which is the one thing it
               // is not allowed to do.
-              <span key={reason} className="meta" data-testid="inspector-reason">
+              <span key={reason} className="text-xs text-muted-foreground" data-testid="inspector-reason">
                 {reason}
               </span>
             ))}
           </span>
 
-          <span
-            // `chip tone-x` rather than `chip-x`, which is how the approval sheet draws
-            // the same tier: the base chip's border is already the muted line, and only
-            // the text needs to carry the level.
-            className={`chip tone-${api.riskTone(command.risk.level)}`}
-            data-testid="inspector-tier"
-            style={{ flex: "none" }}
-          >
+          <Badge variant={tierVariant(command.risk.level)} data-testid="inspector-tier" className="flex-none">
             {command.risk.level}
-          </span>
-          <span className="meta" data-testid="inspector-gate" style={{ flex: "none" }}>
+          </Badge>
+          <span className="flex-none text-xs text-muted-foreground" data-testid="inspector-gate">
             {command.risk.enforceable ? "gated" : "observed"}
           </span>
         </div>
       ))}
 
       {parse && parse.commands.length > 0 && (
-        <div className="meta" data-testid="inspector-disclosure">
+        <div className="text-xs text-muted-foreground" data-testid="inspector-disclosure">
           Tervin Rules gates what an agent asks to run. It does not gate this: pressing
           Return sends the line to your shell. These tiers are what the classifier reads,
           not a decision anyone has made about it.
@@ -671,6 +602,11 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
       )}
     </div>
   );
+}
+
+/** The word carries the tier; the variant only lets a high or critical one read as such. */
+function tierVariant(level: api.RiskLevel): "destructive" | "outline" {
+  return level === "high" || level === "critical" ? "destructive" : "outline";
 }
 
 /**
@@ -687,7 +623,7 @@ function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: 
       <>
         Tervin cannot read this pane's command line, so there is nothing to complete.
         Shell integration is not loaded in it, which is usual for a pane opened on{" "}
-        <code>ssh</code> or on a shell Tervin was told not to inject. A command spanning
+        <code className="font-mono">ssh</code> or on a shell Tervin was told not to inject. A command spanning
         more than one row reads the same way.
       </>
     );

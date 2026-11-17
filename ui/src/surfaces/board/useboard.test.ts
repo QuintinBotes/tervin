@@ -16,7 +16,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
-import { COLUMNS, columnFor, type TaskStatus } from "../../lib/board";
+import { COLUMNS, DRAWN_COLUMNS, TASK_STATUSES, drawnColumnFor, type TaskStatus } from "../../lib/board";
 import { useWorkspace, type ThreadView } from "../../lib/store";
 import { useBoard } from "./useBoard";
 
@@ -146,25 +146,20 @@ describe("where a card is drawn", () => {
     // transition table forbade, because the one test in the area compared a column with
     // itself. So the expectation is built from `lib/board.ts`, the mirror of the Rust,
     // and never from a list written here.
-    const drawn: TaskStatus[] = [
-      "backlog",
-      "ready",
-      "ready_for_agent",
-      "in_progress",
-      "blocked",
-      "in_review",
-    ];
-    const view = await board(drawn.map((status, i) => card(`t${i}`, status)));
+    const view = await board(TASK_STATUSES.map((status, i) => card(`t${i}`, status)));
 
     expect(view.result.current.columns.map((column) => column.id)).toEqual(
-      COLUMNS.map((column) => column.id),
+      DRAWN_COLUMNS.map((column) => column.id),
     );
-    expect(view.result.current.columns.map((column) => column.title)).toEqual(
-      COLUMNS.map((column) => column.title),
-    );
+    expect(view.result.current.columns.map((column) => column.title)).toEqual([
+      "To do",
+      "In progress",
+      "In review",
+      "Done",
+    ]);
 
-    for (const [index, status] of drawn.entries()) {
-      const expected = columnFor(status)!;
+    for (const [index, status] of TASK_STATUSES.entries()) {
+      const expected = drawnColumnFor(status)!;
       const found = view.result.current.columns.find((column) =>
         column.cards.some((c) => c.id === `t${index}`),
       );
@@ -172,20 +167,33 @@ describe("where a card is drawn", () => {
     }
   });
 
-  it("keeps_a_finished_or_cancelled_card_off_the_board_and_says_how_many_rather_than_dropping_them", async () => {
-    // `columnFor` answers `null` for the two terminal statuses, and a board that simply
-    // did not draw them would be quietly incomplete about somebody's own cards. The
-    // sentence is the difference between "these are elsewhere" and "these are gone".
+  it("draws_a_finished_or_cancelled_card_in_done_with_its_own_word", async () => {
+    // Until spec 048 these two were in no column and counted in a sentence. The redesign
+    // draws a Done column, so they are cards again, and a cancelled one says so.
     const view = await board([
       card("a", "backlog"),
       card("b", "done"),
       card("c", "cancelled"),
     ]);
 
-    const drawn = view.result.current.columns.flatMap((column) => column.cards.map((c) => c.id));
-    expect(drawn).toEqual(["a"]);
-    expect(view.result.current.offBoard).toContain("2");
-    expect(view.result.current.offBoard).toContain("merges");
+    const done = view.result.current.columns.find((column) => column.id === "done")!;
+    expect(done.cards.map((c) => [c.id, c.ended])).toEqual([
+      ["b", "done"],
+      ["c", "cancelled"],
+    ]);
+    expect(done.drop, "Done must take no drop: a verdict moves a card there").toBeNull();
+    expect(view.result.current.offBoard).toBeNull();
+  });
+
+  it("counts_and_names_a_status_no_column_holds_rather_than_dropping_the_card", async () => {
+    // A host newer than this build can send a status the table has never heard of.
+    const view = await board([
+      card("a", "backlog"),
+      card("b", "parked" as TaskStatus),
+    ]);
+    expect(view.result.current.columns.flatMap((column) => column.cards.map((c) => c.id))).toEqual(["a"]);
+    expect(view.result.current.offBoard).toContain("One card");
+    expect(view.result.current.offBoard).toContain("parked");
   });
 
   it("says_nothing_about_cards_being_off_the_board_when_none_are", async () => {
@@ -214,110 +222,45 @@ describe("what the board will not claim", () => {
     expect(view.result.current.empty).toBe(true);
   });
 
-  it("names_the_two_chips_it_cannot_compute_rather_than_drawing_a_number_nobody_measured", async () => {
-    // The design's strip is five chips and this tree can compute three. Nothing reports
-    // what a Task cost, and no command reads a Task's transitions, so a cost of $0.00 and
-    // a cycle time of 0h would both be measurements that were never taken.
+  it("hands_the_surface_no_list_of_absences_to_draw", async () => {
+    // The design draws none, so what the board cannot supply is named in gaps.md, which
+    // `board.dom.test.tsx` reads; a list here would be a second copy nothing draws.
     const view = await board([card("a", "backlog")], [spec("s", true)]);
-
-    expect(view.result.current.stats.map((chip) => chip.label)).toEqual([
-      "Agents active",
-      "Specs approved",
-      "Blocked",
-    ]);
-    const absent = view.result.current.absences.map((entry) => entry.what);
-    expect(absent).toContain("Cost this week, where reported");
-    expect(absent).toContain("Average cycle time");
-    expect(absent).not.toContain("Moving a card");
-    for (const entry of view.result.current.absences) {
-      expect(entry.because.trim().length, `${entry.what} has no reason`).toBeGreaterThan(0);
-    }
+    expect("absences" in view.result.current).toBe(false);
   });
 
-  it("drops_the_specs_approved_chip_when_the_spec_read_failed_rather_than_counting_zero", async () => {
-    vi.spyOn(api, "taskList").mockResolvedValue([card("a", "backlog")]);
-    vi.spyOn(api, "specList").mockRejectedValue(new Error("no project is open"));
-    const view = renderHook(() => useBoard());
-    await waitFor(() => expect(view.result.current.loaded).toBe(true));
-
-    expect(view.result.current.stats.map((chip) => chip.label)).not.toContain("Specs approved");
-    expect(view.result.current.absences.map((entry) => entry.what)).toContain("Specs approved");
-  });
-});
-
-describe("the counts the chips carry", () => {
-  it("counts_only_the_threads_this_window_can_see_working_as_agents_active", async () => {
-    // A card in `in_progress` is the board's record and not an observation: the Thread
-    // may be in another window, or over. What is observable here is the Threads this
-    // window holds, so that is what the chip counts and what its label has to mean.
-    useWorkspace.setState({
-      threads: {
-        one: thread("one", "executing"),
-        two: thread("two", "completed"),
-        three: thread("three", "waiting_for_permission"),
-      },
-    });
-    // **Two cards in progress and one Thread working**, and the two numbers have to differ
-    // for this to be testing anything: with one of each, a chip that counted cards would
-    // pass on the number a chip counting Threads produces. That is entry 1 of
-    // `recurring-defects.md` arriving in this file's own fixture, and the assertion under
-    // it is what keeps the fixture able to pose the question.
-    const view = await board([card("a", "in_progress"), card("b", "in_progress")]);
-    expect(
-      view.result.current.columns.find((c) => c.id === "in_progress")!.cards,
-      "the fixture can no longer tell a count of cards from a count of Threads",
-    ).toHaveLength(2);
-
-    const chip = view.result.current.stats.find((entry) => entry.label === "Agents active")!;
-    expect(chip.value).toBe("1");
-    expect(chip.live).toBe(true);
-  });
-
-  it("counts_the_blocked_cards_and_leaves_the_chip_still_because_a_blocked_card_is_not_moving", async () => {
-    // `CLAUDE.md` rejects an ambient glow on anything idle, and a blocked card is stopped
-    // by definition. The count is amber and says the word; nothing about it is happening.
-    const view = await board([card("a", "blocked"), card("b", "blocked"), card("c", "backlog")]);
-
-    const chip = view.result.current.stats.find((entry) => entry.label === "Blocked")!;
-    expect(chip.value).toBe("2");
-    expect(chip.live).toBeFalsy();
-  });
-
-  it("counts_a_spec_as_approved_only_where_an_approval_was_recorded", async () => {
-    // Three Specs and two approvals, and the third row is what gives the test teeth: a
-    // Spec that has been approved and has since started is `executing`, so a count keyed
-    // on the status word answers 1 and a count of recorded approvals answers 2. Without it
-    // both implementations agree and this asserts nothing.
-    const started = spec("three", true);
-    started.status = "executing";
-    const view = await board([], [spec("one", true), spec("two", false), started]);
-    expect(
-      view.result.current.stats.find((entry) => entry.label === "Specs approved")!.value,
-    ).toBe("2");
-    expect(
-      started.status,
-      "the fixture no longer tells an approval apart from the word `approved`",
-    ).not.toBe("approved");
+  it("reads_no_spec_list_because_no_chip_counts_specs_any_more", async () => {
+    const list = vi.spyOn(api, "specList");
+    await board([card("a", "backlog")]);
+    expect(list).not.toHaveBeenCalled();
   });
 });
 
 describe("what one card says", () => {
-  it("lights_a_card_in_progress_only_while_this_window_holds_a_working_thread_for_it", async () => {
+  it("names_the_agent_and_its_state_only_where_this_window_holds_the_thread", async () => {
     useWorkspace.setState({ threads: { thr_live: thread("thr_live", "editing") } });
     const view = await board([
       card("seen", "in_progress", { thread_id: "thr_live" }),
       card("unseen", "in_progress", { thread_id: "thr_gone" }),
+      card("nobody", "in_progress"),
     ]);
 
     const cards = view.result.current.columns.find((c) => c.id === "in_progress")!.cards;
     const seen = cards.find((c) => c.id === "seen")!;
-    const unseen = cards.find((c) => c.id === "unseen")!;
-    expect(seen.pill.state).toBe("running");
-    expect(seen.pill.live).toBe(true);
-    // The same status, the same word, and no glow: this window cannot see the Thread, so
-    // it cannot say anything is happening now.
-    expect(unseen.pill.state).toBe("running");
-    expect(unseen.pill.live).toBe(false);
+    expect(seen.agent.kind === "thread" && seen.agent.glyph).toBe("running");
+    // The same status and no state: this window cannot see the Thread, so it cannot say
+    // anything is happening now, and "No agent" would be false.
+    expect(cards.find((c) => c.id === "unseen")!.agent).toEqual({ kind: "unseen" });
+    expect(cards.find((c) => c.id === "nobody")!.agent).toEqual({ kind: "none" });
+  });
+
+  it("says_observed_where_tervin_sees_the_agent_working_and_cannot_stop_it", async () => {
+    const watched = thread("thr_w", "executing");
+    watched.permissions = { tervin_can_intercept: false, explanation: "x" } as api.PermissionState;
+    useWorkspace.setState({ threads: { thr_w: watched } });
+    const view = await board([card("a", "in_progress", { thread_id: "thr_w" })]);
+    const only = view.result.current.columns.find((c) => c.id === "in_progress")!.cards[0]!;
+    expect(only.agent.kind === "thread" && only.agent.glyph).toBe("observed");
   });
 
   it("drops_a_metadata_item_it_has_no_value_for_rather_than_drawing_it_blank", async () => {
@@ -337,8 +280,8 @@ describe("what one card says", () => {
     const view = await board([withCriteria, card("b", "backlog")]);
 
     const cards = view.result.current.columns.find((c) => c.id === "backlog")!.cards;
-    expect(cards.find((c) => c.id === "a")!.criteria).toEqual({ met: 2, written: 3 });
-    expect(cards.find((c) => c.id === "b")!.criteria).toEqual({ met: 0, written: 0 });
+    expect(cards.find((c) => c.id === "a")!.criteria).toBe("2 of 3 criteria met");
+    expect(cards.find((c) => c.id === "b")!.criteria).toBeNull();
   });
 
   it("offers_actions_and_opens_launch_consent_before_starting_a_run", async () => {
@@ -353,6 +296,20 @@ describe("what one card says", () => {
     for (const row of only.kebab.filter((r) => !r.disabled)) {
       expect(typeof row.onSelect, `${row.label} has nothing to run`).toBe("function");
     }
+  });
+
+  it("offers_assign_agent_only_where_a_launch_is_the_next_step", async () => {
+    const view = await board([
+      card("todo", "ready_for_agent"),
+      card("busy", "in_progress", { thread_id: "thr_x" }),
+      card("review", "in_review"),
+      card("over", "done"),
+    ]);
+    const all = view.result.current.columns.flatMap((c) => c.cards);
+    const offered = all.filter((c) => c.assign !== null).map((c) => c.id);
+    expect(offered).toEqual(["todo"]);
+    act(() => all.find((c) => c.id === "todo")!.assign!());
+    expect(view.result.current.pendingLaunch).toEqual({ id: "todo", source: "card" });
   });
 });
 
@@ -472,16 +429,13 @@ describe("the role a launch puts on its Thread", () => {
   });
 });
 
-describe("the column feet", () => {
-  it("opens_review_from_its_foot_while_the_other_two_explain_why_they_cannot_create", async () => {
-    const view = await board([card("a", "backlog")]);
-    const feet = view.result.current.columns.map((column) => column.add);
-    expect(feet.map((foot) => foot.label)).toEqual(["Add spec", "Add task", "Open verdict bar"]);
-    expect(feet[0]!.because).toContain("writes no Spec");
-    expect(feet[1]!.because).toContain("does not create Tasks");
-    expect(feet[2]!.because).toBeNull();
+describe("the way into Review", () => {
+  it("opens_review_from_a_card_waiting_on_a_verdict_and_from_no_other", async () => {
+    const view = await board([card("a", "backlog"), card("b", "in_review")]);
+    const all = view.result.current.columns.flatMap((column) => column.cards);
+    expect(all.filter((c) => c.openReview !== null).map((c) => c.id)).toEqual(["b"]);
     const open = vi.spyOn(useWorkspace.getState(), "setSurface");
-    act(() => feet[2]!.onPress!());
+    act(() => all.find((c) => c.id === "b")!.openReview!());
     expect(open).toHaveBeenCalledWith("review");
   });
 });
@@ -540,7 +494,7 @@ describe("the project the board is of", () => {
       false,
     );
     expect(
-      view.result.current.stats.find((chip) => chip.label === "Blocked")!.value,
+      String(view.result.current.columns.flatMap((c) => c.cards).filter((c) => c.status === "blocked").length),
       "the previous project's blocked count survived the switch",
     ).toBe("0");
   });
@@ -591,7 +545,7 @@ describe("the project the board is of", () => {
     });
 
     expect(view.result.current.columns.flatMap((c) => c.cards)).toEqual([]);
-    expect(view.result.current.stats.find((chip) => chip.label === "Blocked")!.value).toBe("0");
+    expect(String(view.result.current.columns.flatMap((c) => c.cards).filter((c) => c.status === "blocked").length)).toBe("0");
   });
 
   it("cannot_let_a_slow_read_land_on_top_of_a_newer_one_in_the_same_project", async () => {
@@ -865,7 +819,7 @@ describe("the gap between the host moving and the window learning", () => {
     expect(view.result.current.loaded, "the board claims to be read while it is not")
       .toBe(false);
     expect(
-      view.result.current.stats.find((chip) => chip.label === "Blocked")!.value,
+      String(view.result.current.columns.flatMap((c) => c.cards).filter((c) => c.status === "blocked").length),
     ).toBe("0");
   });
 
@@ -993,7 +947,7 @@ describe("the drop write", () => {
       column: COLUMNS[2]!, reason: "review is unavailable", availableColumns: [],
     }));
     expect(notice).toHaveBeenCalledExactlyOnceWith(
-      "Cannot drop into Review and approval: review is unavailable. No destination column is available right now.",
+      "Cannot drop into In review: review is unavailable. No destination column is available right now.",
     );
   });
 
