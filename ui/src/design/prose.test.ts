@@ -78,8 +78,6 @@ function shippedSources(): string[] {
   return out;
 }
 
-const BASE_CSS = source("design/base.css");
-
 /**
  * A string a call site holds, or the sentence the catalogue holds under it.
  *
@@ -260,19 +258,24 @@ function sentences(line: string): number {
  */
 
 /**
- * The measure a rule in `base.css` sets, in `ch`.
+ * The measure a surface line is drawn in, in `ch`, read off the elements that draw one.
  *
- * Throws when the rule or the property is gone, for the reason `design-doc.test.ts` gives
- * about its own parses: the dangerous failure is not a wrong number but a pattern that
- * stops matching and leaves the assertion comparing two empty lists.
+ * `.surface-line` was a rule in the old sheet until phase 8 deleted it; a surface line is
+ * `data-surface-line` with a `max-w-[Nch]` utility now. Every one that caps a measure has
+ * to cap the same one, and one at least has to, so a pattern that stops matching throws
+ * rather than leaving the budget compared with nothing.
  */
-function measure(selector: string): number {
-  const css = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-  const rule = new RegExp(`(?:^|[},])\\s*${selector}\\s*\\{([^}]*)\\}`, "m").exec(css);
-  if (!rule) throw new Error(`base.css has no ${selector} rule`);
-  const width = /max-width\s*:\s*(\d+)ch/.exec(rule[1]!);
-  if (!width) throw new Error(`${selector} no longer caps a measure in ch`);
-  return Number(width[1]);
+function surfaceLineMeasure(): number {
+  const found = new Set<number>();
+  for (const file of shippedSources()) {
+    for (const m of source(file).matchAll(/data-surface-line=""[^>]*?max-w-\[(\d+)ch\]/g)) {
+      found.add(Number(m[1]));
+    }
+  }
+  if (found.size !== 1) {
+    throw new Error(`surface lines cap ${found.size} measures, not one: ${[...found].join(", ")}`);
+  }
+  return [...found][0]!;
 }
 
 /**
@@ -351,50 +354,15 @@ const CLAUSE_BUDGET = 204;
  * component it draws and not about where its sentence lives.
  */
 const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
-  "surfaces/runs/RunsSurface.tsx": {
-    in: "surfaces/runs/useRuns.ts",
-    from: /line: "[^"]*",/,
-    why: "The hook states the same read boundary in every state of the Runs surface.",
-  },
-  "surfaces/overview/OverviewSurface.tsx": {
-    in: "surfaces/overview/useOverview.ts",
-    from: /\n {4}line: "[^"]*",/,
-    why: "One line, from the hook, drawn in every state of the surface: what Overview is and the rule every figure on it keeps.",
-  },
-  "surfaces/board/BoardSurface.tsx": {
-    in: "surfaces/board/useBoard.ts",
-    from: /\n {4}line: "[^"]*",/,
-    why: "One line, from the hook. It is a literal rather than a catalogue key because nothing else says it, and it is about what the board holds rather than about how many cards are on it.",
-  },
   "surfaces/specs/SpecsSurface.tsx": {
     in: "surfaces/specs/useSpecs.ts",
     from: /const provenance = \[[\s\S]*?\]\.join/,
     why: "The agent's own name for itself, then where its edits land, or, with no Thread selected, what a Spec is and when Tervin writes one. Only this repository's half is measured: a runtime's name for itself is data.",
   },
-  "surfaces/agents/AgentsSurface.tsx": {
-    in: "surfaces/agents/useAgents.ts",
-    from: /\n {4}line: (t\("agents\.line"\)),/,
-    why: "One line, from the hook, through the catalogue. The surface's title changes with what the history read answered and its line does not: the sentence is about what the table holds rather than about how many rows are in it.",
-  },
-  "surfaces/debug/DebugSurface.tsx": {
-    in: "surfaces/debug/useDebug.ts",
+  "surfaces/diagnostics/DebugSurface.tsx": {
+    in: "surfaces/diagnostics/useDebug.ts",
     from: /\n {4}subtitle: `[^`]*`,/,
     why: "A template literal, because the cap is a constant this repository sets and writing it twice is how the sentence and the buffer come apart. The interpolation is a number, so what is measured is the words around it.",
-  },
-  "surfaces/history/HistorySurface.tsx": {
-    in: "surfaces/history/useHistory.ts",
-    from: /\n {4}title: t\("history\.title"\), line: (t\("history\.line"\)),/,
-    why: "One line, from the hook, through the catalogue.",
-  },
-  "surfaces/ledger/LedgerSurface.tsx": {
-    in: "surfaces/ledger/useLedger.ts",
-    from: /\n {4}line: "[^"]*",/,
-    why: "One line, from the hook. It is a literal rather than a catalogue key because nothing else says it.",
-  },
-  "surfaces/review/ReviewSurface.tsx": {
-    in: "surfaces/review/useChanges.ts",
-    from: /function surfaceLine\([\s\S]*?\n\}/,
-    why: "Two sentences, chosen by what the surface is pointed at: an agent's own copy of the repository, or the project directory. Both are measured, because a reader sees one or the other.",
   },
   "surfaces/settings/SettingsSurface.tsx": {
     in: "surfaces/settings/useSettings.ts",
@@ -469,12 +437,12 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
     //
     // `.review-line` is the third shape and is one surface's. Review's heading is a column
     // heading inside the surface rather than the window's own, so it takes a role of its
-    // own in `base.css` at the body rung instead of `.surface-line`'s. It is still the one
+    // of its own at the body rung instead of `.surface-line`'s. It is still the one
     // sentence under the one title a reader arrives at, so it is budgeted with the rest;
     // measuring it against `.surface-line`'s 76ch is an approximation in Review's favour,
     // because `.review-line` caps no measure at all and its column is narrower than that.
-    if (file === "surfaces/specs/Surface.tsx") continue;
-    for (const opening of text.matchAll(/<p className="(?:surface|review)-line">/g)) {
+    // `data-surface-line` is the redrawn shape (Specs, phase 7), which has no class to find.
+    for (const opening of text.matchAll(/<p className="(?:surface|review)-line">|<p\s+data-surface-line=""/g)) {
       fromTable(file, at(file, text, opening.index));
     }
   }
@@ -497,14 +465,17 @@ describe("what a surface may say under its title", () => {
   it("reads a line for every surface header, so a new one cannot arrive unmeasured", () => {
     const lines = surfaceLines();
 
-    // Seven files draw a header and one of them draws eleven, so the floor is well above
-    // the number of files. A scan that read nothing and reported nothing is the failure
-    // mode this whole file is written against.
+    // Spec 048 phase 6 took the two biggest readers away: Settings' nine section lines
+    // (one page now, with a heading and a line per section drawn by `design/tervin`) and
+    // History, Runs and the Ledger (headers drawn by `design/tervin` too). Six lines remain
+    // in the old shapes. The floor stays just under them, so a scan that read nothing still
+    // fails, and the next surface redrawn lowers it in the same change. Phase 7 redrew
+    // Specs' header, which leaves five.
     expect(
       lines.length,
       "The surface-header scan found almost nothing, which means the scan broke rather " +
         "than that the product lost its surfaces.",
-    ).toBeGreaterThan(15);
+    ).toBeGreaterThan(4);
 
     expect(
       [...new Set(lines.map((l) => l.file))].sort(),
@@ -519,20 +490,21 @@ describe("what a surface may say under its title", () => {
       // surface count. Four `components/` names used to be on this list, and they were
       // `AgentDeck.tsx`, `DebugSurface.tsx`, `LedgerSurface.tsx` and `SettingsPanel.tsx`;
       // 2c's retirement task deleted all four, and the surfaces that replaced them are here.
-      "surfaces/agents/AgentsSurface.tsx",
-      // Board, since phase 3's task 8. It draws its own header markup over a line
-      // `useBoard` returns, like the six 2c re-composed.
-      "surfaces/board/BoardSurface.tsx",
-      "surfaces/debug/DebugSurface.tsx",
-      "surfaces/history/HistorySurface.tsx",
-      "surfaces/ledger/LedgerSurface.tsx",
-      // Overview, built on 2026-11-14: its own header markup over a line `useOverview` returns.
-      "surfaces/overview/OverviewSurface.tsx",
-      "surfaces/review/ReviewSurface.tsx",
-      "surfaces/runs/RunsSurface.tsx",
-      "surfaces/settings/SettingsSurface.tsx",
-      // Specs, which still draws the v2 `<SurfaceHeader>`: phase 3 moved that component
-      // into this surface's own folder rather than re-composing it out of Glow.
+      //
+      // Agents and Board left this list in spec 048's phase 4, and Review in phase 5: the
+      // design draws each as a 56px header holding the surface's name and its actions, and
+      // no line under it. Review's sentence about which tree it is reading moved under the
+      // open change set's title.
+      //
+      // History, and the Runs and Ledger views inside it, left in phase 6: History draws the
+      // design's header with its four tabs, and each view's sentence is drawn beside what it
+      // is about (Runs' read boundary over its table, the Ledger's line beside the seal).
+      // Diagnostics stays: its feed keeps the old header as a section of the redrawn page.
+      "surfaces/diagnostics/DebugSurface.tsx",
+      // Overview stood here from 2026-11-14 until spec 048 phase 2 removed the surface, and
+      // Settings until phase 6 drew it as one page whose section lines are catalogue keys.
+      // Specs, which draws its own header with a `data-surface-line` paragraph since
+      // phase 7 took `Surface.tsx` away.
       "surfaces/specs/SpecsSurface.tsx",
     ]);
   });
@@ -579,7 +551,7 @@ describe("what a surface may say under its title", () => {
     expect(
       offenders,
       `A surface line runs past ${SURFACE_LINE_BUDGET} characters, which is two lines of ` +
-        `the ${measure("\\.surface-line")}ch measure .surface-line sets. Three lines under ` +
+        `the ${surfaceLineMeasure()}ch measure a surface line is drawn in. Three lines under ` +
         `a title stops being the caption of a heading and becomes the first section of the ` +
         `surface.`,
     ).toEqual([]);
@@ -589,7 +561,7 @@ describe("what a surface may say under its title", () => {
     // The numbers are literals above so `design-doc.test.ts` can read them back out of
     // this file and compare them with what docs/DESIGN.md publishes. This is the other
     // half: a literal nobody checks is how a document ends up authoritative and wrong.
-    expect(measure("\\.surface-line") * 2).toBe(SURFACE_LINE_BUDGET);
+    expect(surfaceLineMeasure() * 2).toBe(SURFACE_LINE_BUDGET);
     expect(clauseMeasure() * 3).toBe(CLAUSE_BUDGET);
   });
 });
@@ -686,7 +658,7 @@ const LONG_ON_PURPOSE: {
     file: "surfaces/settings/agents.tsx",
     label: "External control",
     category: "safety",
-    why: "The longest string in the product, and it is the sentence somebody reads before ticking a box that opens a local socket. Every clause is a bound on what the socket exposes — the verbs, the read-only properties, that text put at a prompt does not run, that a --submit passes Tervin Rules, and that anything running as your user can reach it. A disclosure is not an explanation and a trim cannot take facts out of one.",
+    why: "The longest string in the product, and it is the sentence somebody reads before ticking a box that opens a local socket. Every clause is a bound on what the socket exposes — the verbs, the read-only properties, that text put at a prompt is typed with no Return, that a --submit passes Tervin Rules, and that anything running as your user can reach it. A disclosure is not an explanation and a trim cannot take facts out of one.",
   },
   {
     file: "surfaces/settings/rules.tsx",
@@ -742,11 +714,14 @@ function rowKey(file: string, label: string): string {
  */
 const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/SettingsSurface.tsx":
-    "The frame: the rail, the section switch and the header. Its rows are the sections' " +
-    "own and each section module carries its own clauses.",
+    "The page: six sections and the rows the design draws, whose sentences are catalogue " +
+    "keys the section table names. The older sections' rows carry their own clauses.",
   "surfaces/settings/controls.tsx":
     "The folder's row primitives. `SettingRow` is where the clause's measure is declared " +
     "and it renders whatever its caller passes; the sentences are the call sites'.",
+  "surfaces/settings/bodyparts.tsx":
+    "The pieces three section files share since spec 048 phase 7 (a framed list, a " +
+    "labelled input, a mark, a picker); they render what their callers pass.",
   "surfaces/settings/providers.tsx":
     "Model providers draws no literal clause: each row's sentence is composed from the " +
     "host's answer by `useProviders.ts`, where `useproviders.test.ts` holds every one, and a " +
@@ -878,7 +853,7 @@ describe("what a settings row may say beside its control", () => {
  * This is the half that makes the exemption list honest rather than convenient. A list
  * that only said "these may be long" would be a licence; this one says "these must still
  * exist", so the next sweep to come through cutting copy fails the build if it takes one.
- * It is the shape `wording.test.ts` uses for the six sentences that say nothing runs, and
+ * It is the shape `wording.test.ts` uses for the sentences that say what a fill sends, and
  * for the same reason: the safety property has to stay stated.
  */
 const NOT_TO_BE_TRIMMED: { file: string; find: RegExp; why: string }[] = [
@@ -939,7 +914,7 @@ const OWNED_ELSEWHERE: { file: string; why: string }[] = [
   },
   {
     file: "design/wording.test.ts",
-    why: "The six sentences saying that a picker types at a prompt and does not run what it typed. That test asserts each is still present, per file, after the label rewording that prompted it.",
+    why: "The sentences saying that a picker types at a prompt and sends no Return with it. That test asserts each is still present, per file, after the label rewording that prompted it, and that none promises what the shell will do with the text.",
   },
 ];
 

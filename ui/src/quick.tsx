@@ -15,13 +15,13 @@
  * the window without a drop handler).
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import "./design/fonts.css";
-import "./design/base.css";
+import "./design/tailwind.css";
+import "./design/app.css";
 import { TerminalPane } from "./components/TerminalPane";
-import { activeChromeId, useWorkspace, type Pane } from "./lib/store";
-import { applyChrome, findChrome } from "./design/themes";
+import { applyTheme, useWorkspace, type Pane } from "./lib/store";
 import * as api from "./lib/api";
 
 /**
@@ -37,8 +37,9 @@ export function QuickTerminal() {
   const [paneId, setPaneId] = useState<string | null>(null);
 
   // The same tokens `App` writes, so the pane is drawn in the chrome the workspace is in.
-  useEffect(() => {
-    applyChrome(findChrome(activeChromeId(appearance, systemAppearance)));
+  // A layout effect for `App`'s reason: the pane reads the `dark` class in its own effects.
+  useLayoutEffect(() => {
+    applyTheme(appearance, systemAppearance);
     const root = document.documentElement;
     root.style.setProperty("--font-mono", appearance.fontFamily);
     root.style.setProperty("--font-mono-size", `${appearance.fontSize}px`);
@@ -77,7 +78,13 @@ export function QuickTerminal() {
 
   if (paneId === null) return null;
   return (
-    <div data-testid="quick-terminal" style={{ position: "fixed", inset: 0, display: "flex" }}>
+    // The terminal's own tokens: the window is nothing but the well, so there is no chrome
+    // for the ground to belong to.
+    <div
+      data-testid="quick-terminal"
+      className="bg-terminal text-terminal-foreground"
+      style={{ position: "fixed", inset: 0, display: "flex" }}
+    >
       <TerminalPane paneId={paneId} active onFocus={() => {}} />
     </div>
   );

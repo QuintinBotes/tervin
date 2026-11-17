@@ -24,6 +24,20 @@ async function openSettings() {
   return dialog;
 }
 
+/**
+ * Open the fold the terminal's font sits in, and leave it open if it already is.
+ *
+ * Settings is one scrolling page since spec 048, and the terminal's look is folded under
+ * one row of Appearance (`Fold` in `ui/src/design/tervin/Settings.tsx`). A `<details>`
+ * keeps its body mounted while closed, so the field exists either way and only an open
+ * fold shows it; a press on an open one would close it, so the state is read first.
+ */
+async function openTerminalLook() {
+  const fold = await $('[data-testid="settings-fold-terminal-look"]');
+  await fold.waitForExist({ timeoutMsg: "Settings drew no fold for the terminal's look" });
+  if (!(await fold.getProperty("open"))) await fold.$("summary").click();
+}
+
 describe("Settings — terminal font", () => {
   before(async () => {
     // The window paints before the shell and the block database are ready, and a
@@ -39,9 +53,7 @@ describe("Settings — terminal font", () => {
   it("applies a typed font to the preview and keeps it after the panel closes", async () => {
     await openSettings();
 
-    // Appearance is the default section, but selecting it explicitly means this
-    // test does not start failing the day that default changes.
-    await $('[data-testid="settings-nav-appearance"]').click();
+    await openTerminalLook();
 
     const input = await $('[data-testid="terminal-font-input"]');
     await input.waitForDisplayed();
@@ -78,6 +90,7 @@ describe("Settings — terminal font", () => {
     });
 
     await openSettings();
+    await openTerminalLook();
     const reopened = await $('[data-testid="terminal-font-input"]');
     await reopened.waitForDisplayed();
     await expect(reopened).toHaveValue(TEST_FONT);

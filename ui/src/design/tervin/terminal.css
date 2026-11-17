@@ -1,0 +1,69 @@
+/*
+ * The terminal's furniture that is still drawn by old markup: the band the tab strip sits
+ * in, and the tabs (`design/screens/Main.html`).
+ *
+ * In `components`, which outranks the `app` layer, so these rules win over `tervin/app.css`.
+ * The tab strip stays Tervin's own component (reorder, rename, close and
+ * `tabBarPosition` are not in shadcn Tabs), so it is restyled by its own class names here
+ * and reads the theme's tokens. `TabStrip` in `App.tsx` writes no inline colour or box for
+ * the horizontal tab, so nothing there outranks these.
+ */
+@layer components {
+  .terminal-band {
+    height: 40px;
+    background: var(--background);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .terminal-band-below {
+    border-bottom: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .terminal-band-strip {
+    align-items: center;
+  }
+
+  .tv-tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 8px;
+  }
+
+  .tv-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font: 500 13px var(--font-sans);
+    position: relative;
+  }
+
+  .tv-tab:hover {
+    color: var(--foreground);
+  }
+
+  .tv-tab[aria-selected="true"] {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+
+  .tv-tab:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  /* A tab holding a pane whose agent is waiting: the pause glyph and the word, never the
+     colour alone. */
+  .tv-tab-waiting {
+    display: inline-flex;
+    color: var(--attention-text);
+  }
+}

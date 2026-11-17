@@ -93,7 +93,7 @@ function lineRows(): HTMLElement[] {
  */
 function markedLines(): number[] {
   return lineRows()
-    .filter((el) => (el.getAttribute("style") ?? "").includes("2px solid var(--tervin-accent)"))
+    .filter((el) => el.classList.contains("border-primary"))
     .map((el) => Number(el.getAttribute("data-line")));
 }
 
@@ -148,13 +148,13 @@ describe("a trigger's capture on a Block", () => {
     // claim: a mark that is a constant offset out points at output nothing matched.
     await waitFor(() => expect(markedLines()).toEqual([2]));
     const row = lineRows().find((el) => el.getAttribute("data-line") === "2");
-    expect(row?.querySelector("span.selectable")?.textContent).toBe("error: nope");
+    expect(row?.querySelector('[data-slot="output-text"]')?.textContent).toBe("error: nope");
 
     // And the note under it says which trigger, in the words the user typed into
     // Settings — that name is what History's text filter finds the run by.
     expect(screen.getByText("Cargo failure")).toBeTruthy();
     expect(screen.getByText("Trigger")).toBeTruthy();
-    expect(screen.getByText("error: nope", { selector: "span.grow" })).toBeTruthy();
+    expect(screen.getByText("error: nope", { selector: '[data-slot="annotation-text"]' })).toBeTruthy();
   });
 
   it("is removable, because a capture is a note like any other", async () => {

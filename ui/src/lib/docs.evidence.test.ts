@@ -76,6 +76,12 @@ const DEFINED: ReadonlySet<string> = new Set(
       basename(path).replace(/\.(e2e\.ts|tsx?|rs)$/, ""),
       ...[...text.matchAll(/\bfn\s+([a-z_][a-z0-9_]*)/g)].map((m) => m[1]!),
       ...[...text.matchAll(/\b(?:it|test)\(\s*["'`]([^"'`]+)["'`]/g)].map((m) => m[1]!.trim()),
+      // A test named by a table's key and run as `it(name, …)` over the table, which is how
+      // `design/tailwind-usage.test.ts` writes its rules. Test files only: a key in a source
+      // file is not a test anybody can run.
+      ...(/\.test\.tsx?$/.test(path)
+        ? [...text.matchAll(/^\s+([a-z][a-z0-9]*(?:_[a-z0-9]+){3,}): \{$/gm)].map((m) => m[1]!)
+        : []),
     ];
   }),
 );

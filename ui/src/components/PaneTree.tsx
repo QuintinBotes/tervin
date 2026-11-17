@@ -25,14 +25,19 @@
  */
 
 import { useCallback, useEffect, useRef } from "react";
+import { Square } from "lucide-react";
+import { cn } from "@/lib/utils";
 import {
   listPanes,
   paneNameId,
+  RESIZE_STEP,
+  type DropEdge,
   type PaneNode,
   type SplitDirection,
 } from "../lib/panes";
 import { beginAxisDrag } from "../lib/drag";
-import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace } from "../lib/store";
+import { beginPointerDrag } from "../lib/reorder";
+import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace, zoomHides } from "../lib/store";
 import { programStatusWords, t } from "../lib/strings";
 import { TerminalPane } from "./TerminalPane";
 
@@ -47,6 +52,13 @@ interface Props {
   /** A pointer drag: where the divider should be, as a fraction of its split. */
   onMoveDivider: (splitId: string, dividerIndex: number, position: number) => void;
 }
+
+/**
+ * The two bars a pane draws outside the well, above it or below it. Furniture standing
+ * against the well rather than surfaces of their own, so both are one fill; `min-h-5`
+ * holds the one-line case and lets a narrow pane wrap a second line instead of clipping.
+ */
+const PANE_BAR = "flex min-h-5 flex-none items-center gap-1.5 border-border bg-card px-2 py-0.5 leading-5";
 
 export function PaneTree({
   node,
@@ -108,7 +120,7 @@ export function PaneTree({
             )}
             <div
               style={{
-                // Basis carries the ratio; grow stays at 0 so content cannot
+                // Basis carries the ratio; flex-grow stays at 0 so content cannot
                 // influence a pane's size. The zoomed branch is the exception: it grows
                 // into the space the hidden ones have given up.
                 flexGrow: holdsZoom ? 1 : 0,
@@ -155,6 +167,8 @@ function PaneLeaf({
   // What the program here says about itself (OSC 7501). Part of the pane's name whether
   // or not it has the keyboard: it is what the pane is, not a call for someone.
   const programStatus = useWorkspace((s) => s.panes[paneId]?.programStatus?.state);
+  // How many panes a zoom on this one hides, said in its name as the header says it.
+  const zoomHidden = useWorkspace((s) => zoomHides(s, paneId)?.hidden ?? 0);
   // Null once the action has been unbound, and the notice then stops at "Process
   // exited." A pane carries no close control of its own, so with the chord gone the
   // only route left is closing the tab — which is a worse sentence to write than none,
@@ -163,13 +177,7 @@ function PaneLeaf({
 
   return (
     <div
-      className="col"
-      style={{
-        flex: 1,
-        minWidth: 0,
-        minHeight: 0,
-        position: "relative",
-      }}
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
       data-pane={paneId}
       // A pane is a place, and until this it was not one a screen reader could find.
       //
@@ -188,12 +196,14 @@ function PaneLeaf({
         paneNameId(paneId),
         programStatus && `${paneNameId(paneId)}-status`,
         wantsYou && `${paneNameId(paneId)}-waiting`,
+        zoomHidden > 0 && `${paneNameId(paneId)}-zoom`,
       ]
         .filter(Boolean)
         .join(" ")}
-      // The focused pane is marked by a hairline, not a glow or a shadow — and what that
-      // hairline is lives in `base.css`'s `[data-pane][data-focused]` rule, which carries
-      // the argument for its weight, its offset and its colour. This is the state only.
+      // The focused pane is marked by a hairline, not a glow or an elevation — and what that
+      // hairline is lives in `tervin/app.css`'s `[data-split] [data-pane][data-focused]` rule (an attribute
+      // selector, so it needs no class from this file), which carries the argument for its
+      // weight, its offset and its colour. This is the state only.
       //
       // It used to be an inline `outline` here, which made this the one component in the
       // product permitted to write one; the exemption was kept honest by an assertion in
@@ -219,30 +229,33 @@ function PaneLeaf({
           {programStatusWords(programStatus)}
         </span>
       )}
+      {zoomHidden > 0 && (
+        <span id={`${paneNameId(paneId)}-zoom`} hidden>
+          {t("pane.zoomed", { n: zoomHidden })}
+        </span>
+      )}
       {remote && (
         <div
-          className="row pane-bar"
-          // Height, inset and fill are `.pane-bar` in `base.css`, shared with the exit
-          // notice below — the two bars framing one pane used to draw two different
-          // greys. The edge stays here, because it is the half that differs: this bar
-          // is above the well and rules along its bottom, that one is below it and
-          // rules along its top.
-          style={{ borderBottom: "1px solid var(--tervin-line)" }}
+          data-slot="pane-bar"
+          // Shared with the exit notice below, so the two bars framing one pane are one
+          // grey. The edge is the half that differs: this bar is above the well and rules
+          // along its bottom, that one is below it and rules along its top.
+          className={cn(PANE_BAR, "border-b")}
         >
           {/* A remote pane is labelled: a destructive command here is not the
               same action as the same command locally. */}
-          <span className="label">remote</span>
+          <span className="text-xs font-medium text-muted-foreground">remote</span>
         </div>
       )}
       <TerminalPane paneId={paneId} active={active} onFocus={() => onFocus(paneId)} />
       {exited && (
         <div
-          className="row pane-bar"
+          data-slot="pane-bar"
+          className={cn(PANE_BAR, "border-t")}
           data-testid="pane-exited"
-          style={{ borderTop: "1px solid var(--tervin-line)" }}
         >
-          <span className="dot dot-muted" aria-hidden="true" />
-          <span className="meta">
+          <Square aria-hidden className="size-3 flex-none text-muted-foreground" />
+          <span className="text-xs text-muted-foreground">
             {closeChord ? `Process exited. ${closeChord} closes this pane.` : "Process exited."}
           </span>
         </div>
@@ -254,21 +267,21 @@ function PaneLeaf({
         frame it paints. A sibling layer composites once and leaves the grid alone.
 
         Mounted for the focused pane too, at zero, because that is what the fade in
-        `base.css` runs on: a layer that only appeared on the pane losing focus would
+        `transition-opacity` below runs on: a layer that only appeared on the pane losing focus would
         arrive already dimmed and there would be no transition to make. Nothing is
         rendered at all while the preference is off, which is the default — the layer is
         the cost of asking for it, not the resting state of every pane.
       */}
       {dim > 0 && (
         <div
-          className="pane-dim"
+          className="transition-opacity duration-150"
           data-testid="pane-dim"
           style={{
             position: "absolute",
             inset: 0,
-            // The terminal's background rather than the chrome's, so a light theme
+            // The terminal's background rather than the page's, so a light theme
             // fades a pane out toward its own paper instead of tinting it.
-            background: "var(--tervin-well)",
+            background: "var(--terminal)",
             opacity: active ? 0 : dim,
             // Load-bearing. Clicking an inactive pane is how it becomes the active one,
             // and a layer that took the click would leave every dimmed pane
@@ -307,6 +320,8 @@ function Divider({
   onNudge: (delta: number) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
+  // A "row" split puts its panes side by side, so its divider is a vertical line.
+  const columns = direction === "row";
   // Ending a drag that is still live when this unmounts. Zooming a pane removes every
   // divider in the tab mid-gesture, and listeners left behind by an element that no
   // longer exists go on resizing a split nobody is touching.
@@ -348,7 +363,15 @@ function Divider({
   return (
     <div
       ref={ref}
-      className={direction === "row" ? "handle-col" : "handle-row"}
+      className={cn(
+        "relative flex-none bg-border transition-colors hover:bg-primary data-[dragging=true]:bg-primary",
+        // A 5px line is the right thing to see and the wrong thing to hit: the pseudo-element
+        // widens the grab area to 15px without thickening the line, and a press on it is
+        // delivered to this element, so the pointer handler needs no change.
+        columns
+          ? "w-[5px] cursor-col-resize after:absolute after:-inset-x-[5px] after:inset-y-0 after:cursor-col-resize after:content-['']"
+          : "h-[5px] cursor-row-resize after:absolute after:inset-x-0 after:-inset-y-[5px] after:cursor-row-resize after:content-['']",
+      )}
       onPointerDown={onPointerDown}
       role="separator"
       aria-orientation={direction === "row" ? "vertical" : "horizontal"}
@@ -356,7 +379,8 @@ function Divider({
       tabIndex={0}
       // Keyboard resizing, so the divider is not mouse-only.
       onKeyDown={(e) => {
-        const step = 0.02;
+        // The resize chords' step, so a focused divider and ⌃⌘arrow move it alike.
+        const step = RESIZE_STEP;
         if (direction === "row") {
           if (e.key === "ArrowLeft") onNudge(-step);
           else if (e.key === "ArrowRight") onNudge(step);
@@ -370,4 +394,156 @@ function Divider({
       }}
     />
   );
+}
+
+/**
+ * How deep a pane's edge zone is, as a fraction of the pane (spec 051, US6).
+ *
+ * A quarter on each side leaves the centre half the pane's area, so a swap is the easy
+ * drop and a split beside it the deliberate one: the band nearest the pointer wins, and a
+ * pointer a quarter or more from every edge is in the centre.
+ */
+export const DROP_EDGE = 0.25;
+
+/** Where a carried pane would land, and the box the zone is drawn over. */
+type PaneDropTarget = { box: DOMRect } & ({ paneId: string; edge: DropEdge } | { tabId: string });
+
+/** Half-open, as `itemUnderPointer` is, so two boxes sharing an edge cannot both claim it. */
+function inside(box: DOMRect, x: number, y: number): boolean {
+  return x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+}
+
+/** Which of a pane's five zones a point is in. */
+function edgeAt(box: DOMRect, x: number, y: number): DropEdge {
+  const fx = (x - box.left) / box.width;
+  const fy = (y - box.top) / box.height;
+  const nearest = (
+    [
+      ["left", fx],
+      ["right", 1 - fx],
+      ["top", fy],
+      ["bottom", 1 - fy],
+    ] as [DropEdge, number][]
+  ).reduce((a, b) => (b[1] < a[1] ? b : a));
+  return nearest[1] < DROP_EDGE ? nearest[0] : "centre";
+}
+
+/**
+ * What is under the pointer: a tab in the strip, or a pane of the carried pane's own tab.
+ *
+ * Boxes rather than `elementFromPoint`, for the reason `lib/reorder.ts` gives. A pane in a
+ * tab nobody is looking at, or behind a zoom, is `display: none` and measures zero, so it
+ * never contains the pointer. The carried pane and its own tab are where it already is.
+ */
+function dropTargetAt(paneId: string, x: number, y: number): PaneDropTarget | null {
+  const home = useWorkspace
+    .getState()
+    .tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+  for (const el of document.querySelectorAll("[data-tab]")) {
+    const box = el.getBoundingClientRect();
+    if (!inside(box, x, y)) continue;
+    const tabId = el.getAttribute("data-tab")!;
+    return tabId === home?.id ? null : { tabId, box };
+  }
+  const panes = home?.root ? listPanes(home.root) : [];
+  for (const el of document.querySelectorAll("[data-pane]")) {
+    const id = el.getAttribute("data-pane")!;
+    if (!panes.includes(id)) continue;
+    const box = el.getBoundingClientRect();
+    if (!inside(box, x, y)) continue;
+    return id === paneId ? null : { paneId: id, edge: edgeAt(box, x, y), box };
+  }
+  return null;
+}
+
+/** The zone's own rectangle: the band on that edge, the centre half, or the tab. */
+function zoneBox({ box: b, ...target }: PaneDropTarget) {
+  const d = DROP_EDGE;
+  if (!("edge" in target)) return { left: b.left, top: b.top, width: b.width, height: b.height };
+  switch (target.edge) {
+    case "left":
+      return { left: b.left, top: b.top, width: b.width * d, height: b.height };
+    case "right":
+      return { left: b.right - b.width * d, top: b.top, width: b.width * d, height: b.height };
+    case "top":
+      return { left: b.left, top: b.top, width: b.width, height: b.height * d };
+    case "bottom":
+      return { left: b.left, top: b.bottom - b.height * d, width: b.width, height: b.height * d };
+    case "centre":
+      return {
+        left: b.left + b.width * d,
+        top: b.top + b.height * d,
+        width: b.width * (1 - 2 * d),
+        height: b.height * (1 - 2 * d),
+      };
+  }
+}
+
+/** The drag in progress, so a second press cannot leave the first one's listeners behind. */
+let liveDrag: (() => void) | null = null;
+
+/**
+ * Carry a pane by its header onto another pane or a tab (spec 051, US6).
+ *
+ * The gesture is the strip's (`beginPointerDrag`: its threshold, its capture, its Escape).
+ * The zone is one element made when the drag begins and removed when it ends, positioned
+ * from the pointer handler and never through React state, as `Divider` writes its drag
+ * (FR-014): the store changes once, on the drop. A 2px `--primary` border over the target,
+ * no glow and no ghost. Fixed to the viewport, so one element can stand over a pane or a
+ * tab in the strip; nothing above the panes has a transform to move it off.
+ */
+export function beginPaneDrag(
+  paneId: string,
+  press: { clientX: number; clientY: number; pointerId: number },
+  handle: Element,
+): void {
+  liveDrag?.();
+  let zone: HTMLDivElement | null = null;
+  const body = document.body;
+  const previousSelect = body.style.userSelect;
+  const end = () => {
+    zone?.remove();
+    zone = null;
+    body.style.userSelect = previousSelect;
+    liveDrag = null;
+  };
+  liveDrag = beginPointerDrag<PaneDropTarget>({
+    origin: press,
+    handle,
+    locate: (x, y) => dropTargetAt(paneId, x, y),
+    same: (a, b) =>
+      "edge" in a && "edge" in b
+        ? a.paneId === b.paneId && a.edge === b.edge
+        : "tabId" in a && "tabId" in b && a.tabId === b.tabId,
+    onStart: () => {
+      // A drag that selects the header text it passes over reads as a page, not a window.
+      body.style.userSelect = "none";
+      zone = document.createElement("div");
+      zone.setAttribute("data-testid", "pane-drop-zone");
+      zone.setAttribute("aria-hidden", "true");
+      zone.className = "pointer-events-none fixed z-50 rounded-md border-2 border-primary";
+      zone.hidden = true;
+      body.append(zone);
+    },
+    onOver: (target) => {
+      if (!zone) return;
+      zone.hidden = target === null;
+      if (!target) return;
+      zone.dataset.zone = "edge" in target ? target.edge : "tab";
+      const { left, top, width, height } = zoneBox(target);
+      Object.assign(zone.style, {
+        left: `${left}px`,
+        top: `${top}px`,
+        width: `${width}px`,
+        height: `${height}px`,
+      });
+    },
+    onDrop: (target) => {
+      end();
+      const store = useWorkspace.getState();
+      if ("edge" in target) store.dropPane(paneId, target.paneId, target.edge);
+      else store.movePaneToTab(paneId, target.tabId);
+    },
+    onCancel: end,
+  });
 }

@@ -25,6 +25,13 @@ import * as api from "../../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../../lib/store";
 import { Composer } from "./Composer";
 
+/** The composer as a user meets it: focused, which opens it from its one resting line. */
+function openComposer(): ReturnType<typeof render> {
+  const view = render(<Composer />);
+  fireEvent.focus(view.getByTestId("composer-box"));
+  return view;
+}
+
 /** ACP's own words, copied from the adapter's `concurrent_turns` capability. */
 const ACP_REFUSAL =
   "ACP runs one turn at a time. A prompt sent while the agent is working is refused " +
@@ -129,7 +136,7 @@ describe("a prompt sent while the agent is working", () => {
     const send = vi.spyOn(api, "threadSend").mockResolvedValue([]);
     useWorkspace.setState({ activeThreadId: "thr_q", threads: { thr_q: workingThread() } });
 
-    const { getByTestId } = render(<Composer />);
+    const { getByTestId } = openComposer();
     const composer = getByTestId("composer-box") as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: "and then run the tests" } });
 
@@ -160,7 +167,7 @@ describe("a prompt sent while the agent is working", () => {
     const send = vi.spyOn(api, "threadSend").mockResolvedValue([]);
     useWorkspace.setState({ activeThreadId: "thr_q", threads: { thr_q: workingThread() } });
 
-    const { getByTestId, queryByTestId } = render(<Composer />);
+    const { getByTestId, queryByTestId } = openComposer();
     fireEvent.change(getByTestId("composer-box"), { target: { value: "now the tests" } });
     fireEvent.click(getByTestId("composer-send"));
     await waitFor(() => expect(getByTestId("composer-queued-prompt")).toBeTruthy());
@@ -184,7 +191,7 @@ describe("a prompt sent while the agent is working", () => {
     useWorkspace.setState({ activeThreadId: "thr_q", threads: { thr_q: workingThread() } });
     useWorkspace.getState().stageAttachment({ kind: "block", block_id: "blk_first" });
 
-    const { getByTestId } = render(<Composer />);
+    const { getByTestId } = openComposer();
     fireEvent.change(getByTestId("composer-box"), { target: { value: "look at @src/tax.rs" } });
     fireEvent.click(getByTestId("composer-send"));
     await waitFor(() => expect(getByTestId("composer-queued-prompt")).toBeTruthy());
@@ -217,7 +224,7 @@ describe("a prompt sent while the agent is working", () => {
     const send = vi.spyOn(api, "threadSend").mockResolvedValue([]);
     useWorkspace.setState({ activeThreadId: "thr_q", threads: { thr_q: workingThread() } });
 
-    const { getByTestId, queryByTestId } = render(<Composer />);
+    const { getByTestId, queryByTestId } = openComposer();
     fireEvent.change(getByTestId("composer-box"), { target: { value: "wrong instruction" } });
     fireEvent.click(getByTestId("composer-send"));
     await waitFor(() => expect(getByTestId("composer-queued-prompt")).toBeTruthy());
@@ -248,7 +255,7 @@ describe("a prompt sent while the agent is working", () => {
       threads: { thr_q: workingThread(false, CLAUDE_STDIN) },
     });
 
-    const { getByTestId, queryByTestId } = render(<Composer />);
+    const { getByTestId, queryByTestId } = openComposer();
     fireEvent.change(getByTestId("composer-box"), { target: { value: "also check the CSV" } });
     expect((getByTestId("composer-send") as HTMLButtonElement).textContent).toBe("Send");
 
@@ -283,7 +290,7 @@ describe("a prompt sent while the agent is working", () => {
     const send = vi.spyOn(api, "threadSend").mockResolvedValue([]);
     useWorkspace.setState({ activeThreadId: "thr_q", threads: { thr_q: workingThread() } });
 
-    const { getByTestId, queryByTestId } = render(<Composer />);
+    const { getByTestId, queryByTestId } = openComposer();
     fireEvent.change(getByTestId("composer-box"), { target: { value: "finish the refactor" } });
     fireEvent.click(getByTestId("composer-send"));
     await waitFor(() => expect(getByTestId("composer-queued-prompt")).toBeTruthy());

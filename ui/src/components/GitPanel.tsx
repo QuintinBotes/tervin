@@ -7,6 +7,9 @@
  */
 
 import { useEffect } from "react";
+import { TriangleAlert } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import * as api from "../lib/api";
 import { markerFor } from "../lib/changekind";
 import { describeError, useWorkspace } from "../lib/store";
@@ -22,7 +25,7 @@ export function GitPanel() {
   }, []);
 
   if (!git) {
-    return <div className="empty">This project is not a git repository.</div>;
+    return <div data-slot="empty" className="tv max-w-[62ch] p-6 text-sm text-muted-foreground">This project is not a git repository.</div>;
   }
 
   const groups: [string, api.FileStatus[]][] = [
@@ -33,37 +36,25 @@ export function GitPanel() {
   ];
 
   return (
-    <div className="col" style={{ minHeight: 0 }}>
+    <div className="tv flex min-h-0 min-w-0 flex-col bg-background text-foreground">
       {/* The panel inset, so the branch, the group headers and the paths under them all
           start on the same edge as the `Repository` label in the header above. */}
-      <div style={{ padding: "var(--sp-4) var(--sp-6)", borderBottom: "1px solid var(--tervin-line)" }}>
-        <div className="row" style={{ gap: "var(--sp-2)" }}>
-          {/* A branch is a name the user chose, drawn in the face names are drawn in.
-              It was a `<strong>`, which is the user agent's `bolder` against a 400 body
-              and computes to 700 — a weight no bundled file provides, so it was being
-              synthesised. 600 is the top of this product's scale. */}
-          <span className="mono truncate" style={{ fontWeight: 600 }}>
+      <div className="border-b px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2">
+          {/* A branch is a name the user chose, drawn in the face names are drawn in. */}
+          <span className="min-w-0 overflow-hidden font-mono font-semibold text-ellipsis whitespace-nowrap">
             {git.detached ? "detached HEAD" : (git.branch ?? "no branch")}
           </span>
-          {git.upstream && <span className="meta">→ {git.upstream}</span>}
-          <div className="grow" />
-          {git.ahead > 0 && <span className="chip tabular">↑{git.ahead}</span>}
-          {git.behind > 0 && <span className="chip tabular">↓{git.behind}</span>}
+          {git.upstream && <span className="text-xs text-muted-foreground">→ {git.upstream}</span>}
+          <div className="min-h-0 min-w-0 flex-1" />
+          {git.ahead > 0 && <Badge variant="outline" className="tabular-nums">↑{git.ahead}</Badge>}
+          {git.behind > 0 && <Badge variant="outline" className="tabular-nums">↓{git.behind}</Badge>}
         </div>
 
         {git.operation_in_progress && (
-          <div
-            className="row"
-            style={{
-              marginTop: "var(--sp-2)",
-              padding: "var(--sp-2)",
-              border: "1px solid var(--tervin-amber)",
-              borderRadius: "var(--radius-button)",
-              gap: "var(--sp-2)",
-            }}
-          >
-            <span className="dot dot-amber" aria-hidden="true" />
-            <span className="meta">
+          <div className="mt-2 flex min-w-0 items-center gap-2 rounded-lg border p-2">
+            <TriangleAlert className="size-4 flex-none" aria-hidden="true" />
+            <span className="text-xs text-muted-foreground">
               {git.operation_in_progress}. Committing now means something different
               from a normal commit.
             </span>
@@ -71,7 +62,7 @@ export function GitPanel() {
         )}
 
         {git.head_sha && (
-          <div className="meta mono" style={{ marginTop: "var(--sp-2)" }}>
+          <div className="mt-2 font-mono text-xs text-muted-foreground">
             {git.head_sha.slice(0, 12)}
           </div>
         )}
@@ -80,22 +71,14 @@ export function GitPanel() {
       {groups.map(([label, files]) =>
         files.length === 0 ? null : (
           <div key={label}>
-            <div
-              className="row meta"
-              style={{
-                padding: "var(--sp-2) var(--sp-6)",
-                background: "var(--tervin-bg)",
-                gap: "var(--sp-2)",
-              }}
-            >
-              <span className="grow">
+            <div className="flex min-w-0 items-center gap-2 bg-muted/40 px-4 py-1 text-xs text-muted-foreground">
+              <span className="min-h-0 min-w-0 flex-1">
                 {label} · {files.length}
               </span>
-              {/* The inline rung: these sit in a band that is one line of text tall,
-                  which is what `.btn-xs` is for and what the default rung would burst. */}
               {label === "Unstaged" && (
-                <button
-                  className="btn btn-xs btn-ghost"
+                <Button
+                  variant="ghost"
+                  size="xs"
                   onClick={() =>
                     void api
                       .gitStage(files.map((f) => f.path))
@@ -104,11 +87,12 @@ export function GitPanel() {
                   }
                 >
                   Stage all
-                </button>
+                </Button>
               )}
               {label === "Staged" && (
-                <button
-                  className="btn btn-xs btn-ghost"
+                <Button
+                  variant="ghost"
+                  size="xs"
                   onClick={() =>
                     void api
                       .gitUnstage(files.map((f) => f.path))
@@ -117,7 +101,7 @@ export function GitPanel() {
                   }
                 >
                   Unstage all
-                </button>
+                </Button>
               )}
             </div>
             {files.map((f) => {
@@ -125,27 +109,23 @@ export function GitPanel() {
               return (
                 <div
                   key={`${label}-${f.path}`}
-                  className="row"
-                  style={{ padding: "var(--sp-1) var(--sp-6)", gap: "var(--sp-2)" }}
+                  className="flex min-w-0 items-center gap-2 px-4 py-0.5"
                   title={f.original_path ? `${f.original_path} → ${f.path}` : f.path}
                 >
                   {/* The change marker, at the width and in the vocabulary the Review
-                      tree and the inspector both use. This column derived its own letter
-                      by uppercasing the first character of the kind, which drew `U` for
-                      both `untracked` and `unmerged` — a file nobody has added and a
-                      file with conflict markers in it, on the same surface. */}
-                  <span className="meta tabular" style={{ width: MARKER_COLUMN, flex: "none" }} title={kind}>
+                      tree and the inspector both use: `markerFor`, never a letter
+                      derived here, which drew `U` for both untracked and unmerged. */}
+                  <span className="flex-none text-xs text-muted-foreground tabular-nums" style={{ width: MARKER_COLUMN }} title={kind}>
                     {markerFor(kind)}
                   </span>
                   {f.original_path ? (
                     // A rename is two paths and one statement, so it is not split: the
-                    // arrow is what carries the meaning and a name kept whole on either
-                    // side of it would be two labels rather than one sentence.
-                    <span className="mono truncate grow" style={{ fontSize: "var(--text-meta)" }}>
+                    // arrow is what carries the meaning.
+                    <span className="min-h-0 min-w-0 flex-1 overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap">
                       {f.original_path} → {f.path}
                     </span>
                   ) : (
-                    <PathLabel path={f.path} className="selectable" />
+                    <PathLabel path={f.path} className="select-text" />
                   )}
                 </div>
               );
@@ -154,7 +134,7 @@ export function GitPanel() {
         ),
       )}
 
-      <div className="meta" style={{ padding: "var(--sp-4) var(--sp-6)" }}>
+      <div className="px-4 py-3 text-xs text-muted-foreground">
         Tervin never commits on your behalf. Use the terminal to commit, and the
         Review tab to inspect exactly what changed first.
       </div>

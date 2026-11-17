@@ -10,8 +10,8 @@
  * ## What this section is careful about
  *
  * **The tile and the accent are two different facts**, which is why there are two controls
- * and not one. The tile is one of the design's five shapes and carries the design's own
- * colour, from `.glow-role-*`; the accent is the user's and is drawn as a swatch beside the
+ * and not one. The tile is one of the design's five shapes, drawn as an icon and a word;
+ * the accent is the user's and is drawn as a swatch beside the
  * name. A Role saved before Tervin recorded a shape has no tile at all, and that is drawn
  * as an absence rather than as `Custom`: `Custom` is the shape somebody picked when none of
  * the other four fitted, and using it for "we could not say" is the one thing the five may
@@ -37,11 +37,10 @@ import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError } from "../../lib/store";
 import { t } from "../../lib/strings";
-import { Button } from "../../design/glow/Button";
-import { Empty } from "../../design/glow/Empty";
-import { Field } from "../../design/glow/Field";
-import { RoleTile } from "../../design/glow/icons";
-import { ChoiceRow, Group, NAME_COLUMN } from "./controls";
+import { CircleAlert } from "lucide-react";
+import { Empty } from "@/design/tervin/Empty";
+import { RoleTile } from "@/design/tervin/roles";
+import { ChoiceRow, Group, NAME_COLUMN, SettingsButton, TextField } from "./controls";
 import {
   EMPTY_ROLE_FORM,
   roleDeleteQuestion,
@@ -80,6 +79,23 @@ const MODES: { id: api.ExecutionMode; label: string }[] = [
   { id: "supervised_multi_agent", label: "Supervised" },
 ];
 
+/** The shape and its word, so a Role's kind is never a glyph alone. */
+function RoleMark({ role }: { role: api.RoleGlyph }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs">
+      <RoleTile role={role} />
+      {role[0]!.toUpperCase() + role.slice(1)}
+    </span>
+  );
+}
+
+/** The example shown in the field: text the reader sees, not a colour this file draws. */
+const EXAMPLE_HEX = `#${"7C5CFF"}`;
+
+/** The input's own look, for the two boxes that hold a paragraph. */
+const TEXTAREA =
+  "w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+
 /** The accent, and the sentence for a Role that has none this build can draw. */
 function Swatch({ colour }: { colour: string }) {
   return (
@@ -90,14 +106,8 @@ function Swatch({ colour }: { colour: string }) {
       // colour is not a token: `design/tokens.test.ts` resolves interpolated `var()` and a
       // user string is not one. The border is the chrome's, so a swatch whose colour is
       // near the panel is still a swatch and not a gap.
-      style={{
-        width: 14,
-        height: 14,
-        borderRadius: "var(--tervin-radius-chip)",
-        background: colour,
-        border: "1px solid var(--tervin-line)",
-        flex: "none",
-      }}
+      className="size-3.5 flex-none rounded-sm border"
+      style={{ background: colour }}
     />
   );
 }
@@ -177,10 +187,10 @@ export function RolesSection() {
   }
 
   return (
-    <div className="col" style={{ gap: "var(--sp-5)" }}>
+    <div className="tv flex min-w-0 flex-col">
       <Group label={t("settings.label.roles")} hint={t("settings.roles.hint")}>
         {unread && (
-          <div className="meta tone-amber" data-testid="roles-unread">
+          <div className="text-xs text-foreground" data-testid="roles-unread">
             Tervin could not read this project's Roles, so none are listed. This says
             nothing about which Roles exist: the board's database has them. {unread}
           </div>
@@ -212,31 +222,36 @@ export function RolesSection() {
         )}
 
         {roles !== null && roles.length > 0 && (
-          <div className="field-list">
+          <div className="overflow-hidden rounded-lg border divide-y">
             {roles.map((view) => (
               <div
                 key={view.role.id}
                 data-testid={`role-${view.role.id}`}
-                style={{ padding: "var(--sp-2)" }}
+                className="p-2"
               >
-                <div className="row" style={{ gap: "var(--sp-2)" }}>
+                <div className="flex min-w-0 items-center gap-2">
                   {view.role.glyph ? (
-                    <RoleTile role={view.role.glyph} />
+                    <RoleMark role={view.role.glyph} />
                   ) : (
                     // Not a `Custom` tile, and not a blank space either. `Custom` is the
                     // shape somebody picked; nothing at all would be an absence a reader
                     // cannot tell from a tile that failed to draw. The words are the
                     // absence, and they are all there is to say about it.
-                    <span className="meta" data-testid={`role-no-tile-${view.role.id}`}>
+                    <span className="text-xs text-muted-foreground" data-testid={`role-no-tile-${view.role.id}`}>
                       no tile
                     </span>
                   )}
                   <Swatch colour={view.role.colour} />
-                  <span style={{ width: NAME_COLUMN }} className="truncate">
+                  <span
+                    style={{ width: NAME_COLUMN }}
+                    className="flex-none overflow-hidden text-ellipsis whitespace-nowrap"
+                  >
                     {view.role.name}
                   </span>
-                  <span className="meta truncate grow">{roleHeldLine(view.usage)}</span>
-                  <Button
+                  <span className="min-h-0 min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground">
+                    {roleHeldLine(view.usage)}
+                  </span>
+                  <SettingsButton
                     variant="ghost"
                     size="band"
                     testId={`role-edit-${view.role.id}`}
@@ -249,8 +264,8 @@ export function RolesSection() {
                     }}
                   >
                     Edit
-                  </Button>
-                  <Button
+                  </SettingsButton>
+                  <SettingsButton
                     variant="ghost"
                     size="band"
                     testId={`role-delete-${view.role.id}`}
@@ -261,11 +276,11 @@ export function RolesSection() {
                     }}
                   >
                     Delete
-                  </Button>
+                  </SettingsButton>
                 </div>
 
                 {view.role.project_root === "" && (
-                  <div className="meta" data-testid={`role-unbound-${view.role.id}`}>
+                  <div className="text-xs text-muted-foreground" data-testid={`role-unbound-${view.role.id}`}>
                     {t("settings.roles.unbound")}
                   </div>
                 )}
@@ -277,23 +292,22 @@ export function RolesSection() {
                     are not on any screen the reader can open. */}
                 {confirming?.id === view.role.id && (
                   <div
-                    className="col"
+                    className="mt-2 flex min-w-0 flex-col gap-2"
                     data-testid={`role-confirm-${view.role.id}`}
-                    style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}
                   >
-                    <span className="meta">{roleDeleteQuestion(confirming.usage)}</span>
-                    <div className="row" style={{ gap: "var(--sp-2)" }}>
-                      <Button
+                    <span className="text-xs text-muted-foreground">{roleDeleteQuestion(confirming.usage)}</span>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <SettingsButton
                         variant="primary"
                         size="band"
                         testId={`role-delete-confirm-${view.role.id}`}
                         onClick={() => void remove(view)}
                       >
                         Delete {view.role.name}
-                      </Button>
-                      <Button variant="ghost" size="band" onClick={() => setConfirming(null)}>
+                      </SettingsButton>
+                      <SettingsButton variant="ghost" size="band" onClick={() => setConfirming(null)}>
                         Cancel
-                      </Button>
+                      </SettingsButton>
                     </div>
                   </div>
                 )}
@@ -303,26 +317,26 @@ export function RolesSection() {
         )}
 
         {roles === null && !unread && (
-          <div className="meta" style={{ padding: "var(--sp-2)" }}>
+          <div className="p-2 text-xs text-muted-foreground">
             Reading this project's Roles…
           </div>
         )}
 
         {outcome && (
-          <div className="meta" data-testid="role-deleted" style={{ marginTop: "var(--sp-2)" }}>
+          <div className="mt-2 text-xs text-muted-foreground" data-testid="role-deleted">
             {outcome}
           </div>
         )}
 
         {refusal && (
-          <div className="row" data-testid="role-refusal" style={{ gap: "var(--sp-2)" }}>
-            <span className="dot dot-amber" aria-hidden="true" />
-            <span className="grow selectable">{refusal}</span>
+          <div className="flex min-w-0 items-center gap-2" data-testid="role-refusal">
+            <CircleAlert aria-hidden className="size-3.5 flex-none text-muted-foreground" />
+            <span className="min-h-0 min-w-0 flex-1 select-text">{refusal}</span>
           </div>
         )}
 
-        <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
-          <Button
+        <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+          <SettingsButton
             variant="ghost"
             size="inline"
             testId="role-new"
@@ -335,8 +349,8 @@ export function RolesSection() {
             }}
           >
             New role
-          </Button>
-          <span className="meta">
+          </SettingsButton>
+          <span className="text-xs text-muted-foreground">
             Kept in the board's database, per project. A Role written before Tervin scoped
             them is offered everywhere until it is saved from one project.
           </span>
@@ -348,11 +362,10 @@ export function RolesSection() {
           label={form.editing ? `Editing ${form.name || "this Role"}` : "New role"}
           hint={t("settings.roleForm.hint")}
         >
-          <div className="col" style={{ gap: "var(--sp-3)", maxWidth: "68ch" }}>
-            <div className="col" style={{ gap: "var(--sp-0)" }}>
-              <Field
+          <div className="flex max-w-[68ch] min-w-0 flex-col gap-3">
+            <div className="flex flex-col">
+              <TextField
                 label="Name"
-                kind="text"
                 testId="role-name"
                 value={form.name}
                 placeholder="Tester"
@@ -360,8 +373,8 @@ export function RolesSection() {
               />
             </div>
 
-            <div className="col" style={{ gap: "var(--sp-0)" }} data-testid="role-glyph">
-              <span className="meta">Tile</span>
+            <div className="flex flex-col gap-1" data-testid="role-glyph">
+              <span className="text-xs font-medium text-muted-foreground">Tile</span>
               <ChoiceRow<TileChoice>
                 options={
                   // The sixth option exists only where it is already true, so a Role cannot
@@ -380,37 +393,36 @@ export function RolesSection() {
                 }
               />
               {form.glyph && (
-                <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
-                  <RoleTile role={form.glyph} />
-                  <span className="meta">What a Block header and a Thread card will draw.</span>
+                <div className="mt-2 flex min-w-0 items-center gap-2">
+                  <RoleMark role={form.glyph} />
+                  <span className="text-xs text-muted-foreground">What a Block header and a Thread card will draw.</span>
                 </div>
               )}
             </div>
 
-            <div className="col" style={{ gap: "var(--sp-0)" }}>
-              <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-end" }}>
-                <div className="grow">
-                  <Field
-                    label="Accent · a hex colour, #7C5CFF"
-                    kind="text"
+            <div className="flex flex-col gap-1">
+              <div className="flex min-w-0 items-end gap-2">
+                <div className="min-h-0 min-w-0 flex-1">
+                  <TextField
+                    label={`Accent · a hex colour, ${EXAMPLE_HEX}`}
                     testId="role-colour"
                     value={form.colour}
-                    placeholder="#7C5CFF"
+                    placeholder={EXAMPLE_HEX}
                     spellCheck={false}
                     onChange={(colour) => setForm({ ...form, colour })}
                   />
                 </div>
                 <Swatch colour={form.colour} />
               </div>
-              <span className="meta">
+              <span className="text-xs text-muted-foreground">
                 Drawn as the swatch beside the name. Hex, because the swatch sets the value
                 directly, and a value it cannot read is a swatch that is simply not there.
                 The host refuses those rather than storing one.
               </span>
             </div>
 
-            <div className="col" style={{ gap: "var(--sp-0)" }} data-testid="role-mode">
-              <span className="meta">Default mode</span>
+            <div className="flex flex-col gap-1" data-testid="role-mode">
+              <span className="text-xs font-medium text-muted-foreground">Default mode</span>
               <ChoiceRow
                 options={MODES}
                 value={form.defaultMode}
@@ -419,9 +431,10 @@ export function RolesSection() {
               />
             </div>
 
-            <label className="col" style={{ gap: "var(--sp-0)" }}>
-              <span className="meta">Instructions</span>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-medium text-muted-foreground">Instructions</span>
               <textarea
+                className={TEXTAREA}
                 value={form.instructions}
                 data-testid="role-instructions"
                 rows={4}
@@ -431,7 +444,7 @@ export function RolesSection() {
               {/* R14, in front of the reader rather than in a report. The whitelist is
                   section 7's: the launch prompt names a role *path* and nothing else, ever,
                   and a Role is a row rather than a file, so there is no path to name. */}
-              <span className="meta" data-testid="role-instructions-note">
+              <span className="text-xs text-muted-foreground" data-testid="role-instructions-note">
                 Saved and restored, and read by nothing yet. A launch prompt names a role
                 file path and nothing else, and a Role is a row in the board's database
                 rather than a file, so the prompt says the path is unavailable. No phase in
@@ -440,50 +453,50 @@ export function RolesSection() {
               </span>
             </label>
 
-            <label className="col" style={{ gap: "var(--sp-0)" }}>
-              <span className="meta">Handoff rules · one per line</span>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-medium text-muted-foreground">Handoff rules · one per line</span>
               <textarea
+                className={TEXTAREA}
                 value={form.handoffRules}
                 data-testid="role-handoff"
                 rows={2}
                 onChange={(e) => setForm({ ...form, handoffRules: e.target.value })}
                 spellCheck={false}
               />
-              <span className="meta" data-testid="role-handoff-note">
+              <span className="text-xs text-muted-foreground" data-testid="role-handoff-note">
                 Kept and not enforced: nothing in this build reads them, so a rule here is a
                 note to yourself. Phase 6's coordinator is what acts on them.
               </span>
             </label>
 
-            <div className="col" style={{ gap: "var(--sp-0)" }}>
-              <Field
+            <div className="flex flex-col gap-1">
+              <TextField
                 label="Subagent policy"
-                kind="text"
                 testId="role-subagent"
                 value={form.subagentPolicy}
                 placeholder="none"
                 onChange={(subagentPolicy) => setForm({ ...form, subagentPolicy })}
               />
-              <span className="meta">
+              <span className="text-xs text-muted-foreground">
                 What this Role's Thread may start beneath it, in your own words. Kept with
                 the handoff rules, and read by the same phase.
               </span>
             </div>
 
             {problem && (
-              <div className="row" data-testid="role-problem" style={{ gap: "var(--sp-2)" }}>
-                <span className="dot dot-amber" aria-hidden="true" />
-                <span className="grow selectable">{problem}</span>
+              <div className="flex min-w-0 items-center gap-2" data-testid="role-problem">
+                <CircleAlert aria-hidden className="size-3.5 flex-none text-muted-foreground" />
+                <span className="min-h-0 min-w-0 flex-1 select-text">{problem}</span>
               </div>
             )}
 
-            <div className="row" style={{ gap: "var(--sp-2)" }}>
-              <Button variant="primary" size="form" testId="role-save" onClick={() => void save()}>
+            <div className="flex min-w-0 items-center gap-2">
+              <SettingsButton variant="primary" size="form" testId="role-save" onClick={() => void save()}>
                 Save role
-              </Button>
-              <Button variant="ghost" size="form" onClick={() => setForm(null)}>
+              </SettingsButton>
+              <SettingsButton variant="ghost" size="form" onClick={() => setForm(null)}>
                 Cancel
-              </Button>
+              </SettingsButton>
             </div>
           </div>
         </Group>

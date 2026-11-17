@@ -17,11 +17,13 @@
  * terminal and a terminal-shaped widget.
  */
 
+import { Pause, Plus } from "lucide-react";
 import {
   Suspense,
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -30,13 +32,14 @@ import {
 import * as api from "./lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  activeChromeId,
+  applyTheme,
   approvalSheetOpen,
   defaultPaneFields,
   describeError,
   describeHost,
   inspectorVisible,
   keyContextFor,
+  newPaneCwd,
   profileAppearance,
   runningInPanes,
   tabDisplayTitle,
@@ -45,20 +48,22 @@ import {
   nextPaneWantingYou,
   useKeymap,
   useWorkspace,
+  zoomHides,
   type Appearance,
   type ClipboardRequest,
   type FinishedBlock,
   type Pane,
   type Surface,
   type PendingClose,
+  type Tab,
   type ThreadView,
 } from "./lib/store";
-import { applyChrome, findChrome } from "./design/themes";
+import type { LaunchConfiguration } from "./lib/layouts";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import { programStatusLabel, t } from "./lib/strings";
 import { lineFromEvent } from "./lib/logfeed";
-import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
+import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
 import {
   ACTION_STATUS,
   formatChord,
@@ -96,9 +101,8 @@ import {
   type TriggerRunPorts,
   type TriggerThreadPorts,
 } from "./lib/triggers";
-// The v3 shell. `ui/src/shell/` is the furniture the design draws around a surface, as
-// against `ui/src/components/`, which is the surfaces themselves. `Shell` is the frame the
-// window is: the bar, the rail, the surface area and the toast host, in one grid.
+// `ui/src/shell/` is the furniture the design draws around a surface. `Shell` is the frame
+// the window is: the sidebar, the surface area beside it and the toast host.
 import { Shell } from "./shell/Shell";
 import { ApprovalSheet } from "./components/ApprovalSheet";
 import { ContextInspector } from "./components/ContextInspector";
@@ -109,10 +113,6 @@ import { KeyReference } from "./components/KeyReference";
 // "failed" looks like, so they read the status through the same function — and the
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
 import { progressLabel, progressTitle, toneForStatus } from "./components/BlocksPanel";
-// Static: it draws the one surface nobody has written, and a chunk of its own would be
-// a fetch to say a place does not exist yet. It was what a launch opened on until phase 3
-// built the Board, which is the import below.
-import { UnbuiltSurface } from "./components/UnbuiltSurface";
 // Board is kept in the first chunk, and the reason it arrived with no longer holds: every
 // launch opened here until `store.ts` moved the default to the Terminal, and a lazy Board
 // then would have put a fetch in front of the first frame. It is static still because
@@ -170,23 +170,17 @@ import { GitPanel } from "./components/GitPanel";
  * dynamic specifier, and the bundler answers it by putting *every* module the pattern could
  * match into the graph, which is the opposite of the thing being asked for here.
  */
-const SpecsSurface = lazy(() =>
-  import("./surfaces/specs/SpecsSurface").then((m) => ({ default: m.SpecsSurface })),
-);
 const ReviewSurface = lazy(() =>
   import("./surfaces/review/ReviewSurface").then((m) => ({ default: m.ReviewSurface })),
-);
-const LedgerSurface = lazy(() =>
-  import("./surfaces/ledger/LedgerSurface").then((m) => ({ default: m.LedgerSurface })),
-);
-const RunsSurface = lazy(() =>
-  import("./surfaces/runs/RunsSurface").then((m) => ({ default: m.RunsSurface })),
 );
 const HistorySurface = lazy(() =>
   import("./surfaces/history/HistorySurface").then((m) => ({ default: m.HistorySurface })),
 );
-const DebugSurface = lazy(() =>
-  import("./surfaces/debug/DebugSurface").then((m) => ({ default: m.DebugSurface })),
+const DiagnosticsSurface = lazy(() =>
+  import("./surfaces/diagnostics/DebugSurface").then((m) => ({ default: m.DebugSurface })),
+);
+const UsageSurface = lazy(() =>
+  import("./surfaces/usage/UsageSurface").then((m) => ({ default: m.UsageSurface })),
 );
 const SettingsSurface = lazy(() =>
   import("./surfaces/settings/SettingsSurface").then((m) => ({ default: m.SettingsSurface })),
@@ -194,8 +188,11 @@ const SettingsSurface = lazy(() =>
 const AgentsView = lazy(() =>
   import("./surfaces/agents/AgentsSurface").then((m) => ({ default: m.AgentsSurface })),
 );
-const OverviewSurface = lazy(() =>
-  import("./surfaces/overview/OverviewSurface").then((m) => ({ default: m.OverviewSurface })),
+const GraphSurface = lazy(() =>
+  import("./surfaces/graph/GraphSurface").then((m) => ({ default: m.GraphSurface })),
+);
+const PinnedAgents = lazy(() =>
+  import("./surfaces/agents/PinnedAgents").then((m) => ({ default: m.PinnedAgents })),
 );
 
 /**
@@ -306,34 +303,26 @@ const triggerFirePorts: TriggerFirePorts = {
 };
 
 /**
- * The surfaces, in the order the switcher shows them, and which six are `primary`.
+ * The surfaces, in the order the sidebar shows them, and which four are `primary`.
  *
  * Exported because the palette lists them too, and it used to list them from a literal
- * of its own: that copy had four members to this one's five, so History — bound to ⌘5,
- * in `ACTION_STATUS`, and in the nav below — was the one surface a search could not
- * find. Two lists cannot disagree if there is one. That is why adding a surface here is
- * the whole of adding it to the palette, the keymap's table and the switcher as well.
+ * of its own: that copy fell a member behind, and History was the one surface a search
+ * could not find. Two lists cannot disagree if there is one. That is why adding a surface
+ * here is the whole of adding it to the sidebar, the palette and the dispatcher as well.
  *
- * **`primary` is where on the rail a member is drawn, not a second list.** The rail draws
- * the six a working session moves between and folds the other six under one More
- * disclosure, so the flag says which side of that control a member sits on. The top bar's
- * tab row read a `tab` flag here until the row was removed: it repeated five of these a
- * few hundred pixels from the rail, and two navigations is one more than a window needs.
- * Folded is not removed. The palette, the chords and the rail's own More reach all
- * twelve, and `marks_the_surface_you_are_on_exactly_once_whether_more_is_open_or_closed`
- * in `shell/shell.dom.test.tsx` walks every surface through the rail both ways.
+ * **`primary` is where in the sidebar a member is drawn, not a second list.** The four a
+ * working session moves between are rows of their own, with ⌘1 to ⌘4; the rest are in the
+ * More menu at the foot. `marks_the_place_you_are_on_exactly_once_with_more_open_or_closed`
+ * in `shell/shell.dom.test.tsx` walks every surface through both.
  *
- * **One of these is not built in this tree yet**, Insights, and it draws an `Empty`
- * naming the specification. Specs is not among them: it draws the plan review it took
- * over from `PlanSurface` in phase 3, and Board left the list when phase 3 built it; Runs
- * followed in Task 14, and Overview when it was drawn from reads the window already had.
- * Insights is in the switcher rather than absent from it, because a surface reachable by a
- * chord and named nowhere is precisely the defect this one-list rule exists to prevent.
+ * **Eight since spec 048, and the four that left are still drawn.** Specs is a view of
+ * Board, Runs and the Ledger are views of History, and each reads the commands it read as
+ * a surface. Overview is removed. Spec 010 made it nine: Graph, under More.
+ *
+ * **All nine are built and reached the same way.** Usage was hidden, offered by no route,
+ * while it was not built; spec 011 built it, and the flag went with its only member.
  */
 export const SURFACES: { id: Surface; label: string; primary: boolean }[] = [
-  // First in the list and folded: Overview is the morning read, and the primary six are
-  // what a working session moves between.
-  { id: "overview", label: "Overview", primary: false },
   // What a launch opens on, which is `store.ts`'s default.
   { id: "terminal", label: "Terminal", primary: true },
   { id: "board", label: "Board", primary: true },
@@ -341,24 +330,15 @@ export const SURFACES: { id: Surface; label: string; primary: boolean }[] = [
   // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits about
   // a minute, or a few seconds on an older release, before the call is denied.
   { id: "agents", label: "Agents", primary: true },
-  // Specs, drawn by `surfaces/specs/SpecsSurface.tsx`, which is `PlanSurface` after
-  // phase 3 moved it. The label is the surface the switcher names, because a row reading
-  // "Plan" would name a component rather than a place.
-  { id: "specs", label: "Specs", primary: true },
-  { id: "runs", label: "Runs", primary: false },
-  { id: "insights", label: "Insights", primary: false },
   { id: "review", label: "Review", primary: true },
-  // The Ledger is what somebody opens to find out what actually happened.
-  { id: "ledger", label: "Ledger", primary: false },
-  // History holds prompt history and its search, which the Ledger does not: the Ledger
-  // is what ran, and this is what was asked. It is the one you go to deliberately, which
-  // is why it is folded and on a shifted chord.
+  // Commands, runs and decisions: what ran, what was launched, and what was answered.
   { id: "history", label: "History", primary: false },
-  { id: "debug", label: "Debug", primary: false },
-  // Last, and a surface rather than the dialog it was until phase 2b: it is a place with
-  // a sub-nav and twelve sections, and a dialog over the workspace was a place pretending
-  // to be an interruption. Primary because ⌘5 and ⌘, both land here.
-  { id: "settings", label: "Settings", primary: true },
+  // The agent graph at full width, which the Terminal's right-hand column previews.
+  { id: "graph", label: "Graph", primary: false },
+  // What was recorded about tokens, money and gates, and what is not drawn yet.
+  { id: "usage", label: "Usage", primary: false },
+  { id: "diagnostics", label: "Diagnostics", primary: false },
+  { id: "settings", label: "Settings", primary: false },
 ];
 
 /**
@@ -395,9 +375,9 @@ const WELL_MIN_COLUMNS = 80;
  * Everything between the window edge and the well that is there whatever the user has
  * configured, in pixels.
  *
- * `--inspector-w` at 330, `--surface-pad` twice for zone 2's padding and once more for
- * its gap (372 in all), then the pane's own `--sp-3` on each side, the two 1px well
- * borders and xterm's 14px scrollbar gutter (32).
+ * `--inspector-w` at 330, then the pane's own 8px on each side, the two 1px well
+ * borders and xterm's 14px scrollbar gutter (32). Zone 2 had 14px of padding and a 14px
+ * gap, 42 more, until spec 048 ran every surface to the window's edges.
  *
  * The gutter was 15 until xterm.js 6.0.0. `FitAddon` used to subtract the `Viewport`'s
  * own `scrollBarWidth`, which fell back to 15 whenever the measurement came out at zero,
@@ -412,7 +392,7 @@ const WELL_MIN_COLUMNS = 80;
  * `design/columns.test.ts` reads the number back out of the built `lib/addon-fit.js` and
  * fails when the dependency moves it, which is the only warning this line will get.
  */
-const INSPECTOR_FIXED_CHROME = 404;
+const INSPECTOR_FIXED_CHROME = 362;
 
 /**
  * A vertical tab strip's width plus nothing else — it draws no border and no fill.
@@ -423,16 +403,26 @@ const INSPECTOR_FIXED_CHROME = 404;
 const TAB_STRIP_W = 168;
 
 /**
- * The surface rail's two widths, which stand between the window edge and every surface.
+ * The sidebar's two widths, which stand between the window edge and every surface.
  *
- * A copy of `glow.css`'s `.glow-rail`, and the copy is what `design/columns.test.ts`
- * exists to hold: the rail is a stylesheet rule and this is arithmetic, and there is no
- * way for TypeScript to read a CSS declaration. It is counted for the same reason the file
- * explorer and a vertical tab strip are counted below: all three take width from the well
- * before the inspector is asked whether it fits, and it is the one of the three that is
- * always there.
+ * Written once, here, and read by `shell/Sidebar.tsx` for the width it draws and by
+ * `inspectorMinWidth` below for the arithmetic, so the two cannot disagree.
  */
-const RAIL_W = { collapsed: 64, expanded: 220 } as const;
+export const SIDEBAR_W = { rail: 64, full: 256 } as const;
+
+/**
+ * The window width below which the sidebar is the 64px rail whatever was chosen.
+ *
+ * 1000 is the design's own figure ("collapsing to a 64px icon rail below about 1000px"):
+ * at 900, the narrowest window, the full sidebar would leave the well 644px, which is
+ * under eighty columns at the default font.
+ */
+export const RAIL_BELOW = 1000;
+
+/** Whether the sidebar is drawn as the rail: the window forces it, or the person chose it. */
+export function sidebarIsRail(windowWidth: number, railExpanded: boolean): boolean {
+  return windowWidth < RAIL_BELOW || !railExpanded;
+}
 
 /**
  * The width below which zone 4, the context inspector, force-closes.
@@ -451,10 +441,9 @@ const RAIL_W = { collapsed: 64, expanded: 220 } as const;
  *  - **The file explorer**, which sits between the window edge and the well when it is
  *    on, at `listColumnWidth` (320 by default) plus its 1px rule and the 5px handle.
  *  - **A vertical tab strip**, 168px on the left or the right, likewise.
- *  - **The surface rail**, which is new in the v3 shell and is the only one of the four
- *    that is always drawn: 64 with its icons, 220 with its labels. It is a preference
- *    rather than a layout, so a reader who expands the rail takes 156px out of the well
- *    and the inspector has to close 156px sooner.
+ *  - **The sidebar**, which is the only one of the four that is always drawn: 256 with its
+ *    labels, 64 as the rail. The full width takes 192px more out of the well, so the
+ *    inspector has to close 192px sooner beside it.
  *
  * The two columns are the Terminal surface's, and they are counted whatever surface is
  * showing on purpose: a threshold that changed as the user walked between surfaces would
@@ -464,7 +453,7 @@ const RAIL_W = { collapsed: 64, expanded: 220 } as const;
 function inspectorMinWidth(
   appearance: Appearance,
   listColumnWidth: number,
-  railExpanded: boolean,
+  rail: boolean,
 ): number {
   const well = WELL_MIN_COLUMNS * appearance.fontSize * CELL_W_PER_FONT_PX;
   const tabs =
@@ -476,26 +465,16 @@ function inspectorMinWidth(
   const explorer = appearance.explorerVisible
     ? Math.max(180, Math.min(listColumnWidth, 520)) + 6
     : 0;
-  const rail = railExpanded ? RAIL_W.expanded : RAIL_W.collapsed;
-  return Math.ceil(INSPECTOR_FIXED_CHROME + well + tabs + explorer + rail);
+  const sidebar = rail ? SIDEBAR_W.rail : SIDEBAR_W.full;
+  return Math.ceil(INSPECTOR_FIXED_CHROME + well + tabs + explorer + sidebar);
 }
 
 /*
- * `NARROW = 860` was here, and it is deleted rather than left as a number nothing can
- * reach.
- *
- * It was the width below which a two-column surface hid its supporting column entirely and
- * offered a button to bring it back: collapse, never squeeze, because a two-column
- * compromise at 700px gives two unusable columns instead of one good one. That argument was
- * right and the threshold is now unreachable, `tauri.conf.json` refuses a window narrower
- * than 1280, so `window.innerWidth < 860` is false for the life of every process, and a
- * branch nothing can enter is worse than no branch: it is a rendering nobody sees, nobody
- * maintains, and every reader has to reason about.
- *
- * The design's own breakpoints are 1280, 1440 and 1920, and none of the three collapses a
- * column: what changes across them is the Board's column width and, above 1920, a cap on
- * the content. The one threshold that survives in this file is `inspectorMinWidth`, which
- * is not a breakpoint at all but arithmetic against the well's eighty columns.
+ * There is one breakpoint in this file, `RAIL_BELOW`, and it moves the sidebar and nothing
+ * else. `NARROW = 860` used to hide a two-column surface's supporting column and was
+ * deleted when the window's minimum made it unreachable; the minimum is 900 since spec
+ * 048 and no surface collapses a column on it. `inspectorMinWidth` is not a breakpoint but
+ * arithmetic against the well's eighty columns.
  */
 
 export default function App() {
@@ -504,16 +483,20 @@ export default function App() {
 
   // Theme as CSS variables: one style recalculation, no reflow, no flash.
   //
-  // The *effective* chrome, which is not always the one in the picker: with sync on it
-  // is Paper or Graphite according to the observed system.
+  // The *effective* theme, which is not always the one in the picker: with sync on it
+  // is light or dark according to the observed system.
   //
   // The custom-palette registry is deliberately *not* an input here any more. Before
   // spec 20.4 it was, because a saved edit could change the colours the workspace itself
   // was drawn in without changing any id; a palette cannot do that. Everything this
   // effect writes comes from one of two module constants, so the only things that can
   // move it are the record and the observed system.
-  useEffect(() => {
-    applyChrome(findChrome(activeChromeId(s.appearance, s.systemAppearance)));
+  //
+  // A layout effect, so it runs before every pane's effects in the same commit: a pane
+  // reads the terminal colours off the `dark` class this sets (`toXtermTheme`), and a
+  // child's ordinary effect runs before its parent's.
+  useLayoutEffect(() => {
+    applyTheme(s.appearance, s.systemAppearance);
     const root = document.documentElement;
     root.style.setProperty("--font-mono", s.appearance.fontFamily);
     root.style.setProperty("--font-mono-size", `${s.appearance.fontSize}px`);
@@ -526,7 +509,11 @@ export default function App() {
 
   // Recomputed on render because the terminal font size, the explorer and the tab strip
   // all move it, and all three are controls the user reaches without touching the window.
-  const inspectorMin = inspectorMinWidth(s.appearance, s.listColumnWidth, s.railExpanded);
+  //
+  // The sidebar's term is the choice and not the window: asking the window whether the
+  // sidebar is the rail, to decide a threshold the window is then compared with, would
+  // make the answer depend on itself. Below `RAIL_BELOW` the inspector is closed either way.
+  const inspectorMin = inspectorMinWidth(s.appearance, s.listColumnWidth, !s.railExpanded);
 
   useEffect(() => {
     const onResize = () => {
@@ -1175,7 +1162,7 @@ export default function App() {
 
   return (
     <>
-      <Shell keymap={keymap} waitingCount={waiting.length}>
+      <Shell keymap={keymap}>
         {/* Hidden, never unmounted. Every other surface is conditional; this one cannot
             be, because unmounting a `TerminalPane` closes its PTY — so looking at
             History used to kill the command you went there to read about. A command
@@ -1216,39 +1203,24 @@ export default function App() {
           `app.codesplit.test.ts` holds the arrangement in this file.
         */}
         <Suspense fallback={null}>
-          {/* Specs draws the plan review until phase 3 folds it into the Specs surface's
-              proposed tasks. The component keeps its name and its empty state's route;
-              what moved is the place, because deleting it here and writing it again there
-              would be the same surface built twice. */}
           {/* The one built surface in this switch that is not lazy. It is inside
               the boundary rather than beside it because it is conditional like the rest:
               what the Terminal's exception is about is a surface that is never unmounted,
               and Board is unmounted the moment somebody leaves it. */}
           {s.surface === "board" && <BoardSurface />}
-          {s.surface === "specs" && <SpecsSurface />}
           {s.surface === "agents" && <AgentsSurface />}
           {s.surface === "review" && <ReviewWithRepository />}
-          {/* `DebugSurface` takes no `narrow`, and it is the only surface here that does
-              not: it is the log stacked over the dock at every width, so there is no
-              supporting column to collapse and a prop that decided nothing would read as
-              a two-column surface that had forgotten to become one. */}
-          {s.surface === "debug" && <DebugSurface />}
-          {s.surface === "ledger" && <LedgerSurface />}
-          {s.surface === "runs" && <RunsSurface />}
+          {s.surface === "diagnostics" && <DiagnosticsSurface />}
+          {/* Commands, runs and decisions. Runs and the Ledger were surfaces of their own
+              until spec 048 and are views of this one, each fetched when its tab opens. */}
           {s.surface === "history" && <HistorySurface />}
-          {/* Settings, drawn as a surface rather than as a dialog over one. The body is
-              the same panel it was; what it lost is the scrim, the fixed 940 by 660 box
-              and the close button, none of which a place has. */}
+          {s.surface === "graph" && <GraphSurface />}
+          {s.surface === "usage" && <UsageSurface />}
           {s.surface === "settings" && <SettingsSurface />}
-          {s.surface === "overview" && <OverviewSurface />}
-          {/* The one the v3 build has not written yet, Insights. It says so and names the
-              specification section that describes it, because a rail item that switched to
-              a blank rectangle is a silent disabled control and one that was simply missing
-              is the defect the one-list rule exists to prevent. It draws nothing on the
-              eleven surfaces above, which is why there is no condition here: the list of
-              which one is the component's, and a copy of it in this switch would be the
-              second list. */}
-          <UnbuiltSurface surface={s.surface} />
+          {/* The pinned Agents panel, at the Terminal's right. Inside the boundary because it
+              is lazy and conditional; on the Terminal surface nothing else in here is drawn,
+              so its first fetch hides nothing. */}
+          {s.surface === "terminal" && s.agentsPanelOpen && <PinnedAgents />}
         </Suspense>
 
         {/*
@@ -1331,7 +1303,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
       aria-modal="true"
       aria-label={t("app.tabClose.label")}
       onClick={dismiss}
-      style={{ display: "grid", placeItems: "center", padding: "var(--sp-9)" }}
+      style={{ display: "grid", placeItems: "center", padding: "26px" }}
     >
       <div
         className="overlay-surface col"
@@ -1341,15 +1313,27 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderBottom: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderBottom: "1px solid var(--border)",
           }}
         >
           <span className="dot dot-amber" aria-hidden="true" />
-          <strong className="title">Close “{pending.title}”?</strong>
+          <strong className="title">
+            {pending.replaceWith
+              ? `Replace “${pending.title}” with “${pending.replaceWith.config.name}”?`
+              : `Close “${pending.title}”?`}
+          </strong>
         </div>
 
-        <div style={{ padding: "var(--sp-7)", overflow: "auto" }}>
+        <div style={{ padding: "16px", overflow: "auto" }}>
+          {/* A replacement ends every shell in the tab, so each is named before anything
+              running in them is (spec 051, US7 AS4). */}
+          {pending.replaceWith && (
+            <p className="meta" style={{ margin: "0 0 12px", textWrap: "pretty" }}>
+              {pending.replaceWith.shells.length === 1 ? "This shell ends: " : "These shells end: "}
+              {pending.replaceWith.shells.join(", ")}.
+            </p>
+          )}
           {pending.running.length > 0 && (
             <>
               <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
@@ -1358,11 +1342,11 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
               <pre
                 className="mono selectable"
                 style={{
-                  margin: "var(--sp-5) 0 0",
-                  padding: "var(--sp-4)",
-                  background: "var(--tervin-bg)",
-                  border: "1px solid var(--tervin-line)",
-                  borderRadius: "var(--radius-button)",
+                  margin: "12px 0 0",
+                  padding: "10px",
+                  background: "var(--background)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "8px",
                   maxHeight: 180,
                   overflow: "auto",
                   fontSize: "var(--font-mono-size)",
@@ -1380,7 +1364,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
               <p
                 className="meta"
                 style={{
-                  margin: pending.running.length > 0 ? "var(--sp-5) 0 0" : 0,
+                  margin: pending.running.length > 0 ? "12px 0 0" : 0,
                   textWrap: "pretty",
                 }}
               >
@@ -1395,7 +1379,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
                 <p
                   key={reason}
                   className="meta dim"
-                  style={{ margin: "var(--sp-3) 0 0", textWrap: "pretty" }}
+                  style={{ margin: "8px 0 0", textWrap: "pretty" }}
                 >
                   {reason}
                 </p>
@@ -1407,8 +1391,8 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderTop: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderTop: "1px solid var(--border)",
           }}
         >
           <span className="meta grow">{t("app.tabClose.ends")}</span>
@@ -1421,13 +1405,14 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           <button
             className="btn btn-danger"
             data-testid="close-confirm"
-            onClick={() =>
-              pending.scope === "pane" && pending.paneId
-                ? s.removePane(pending.paneId)
-                : s.closeTab(pending.tabId)
-            }
+            onClick={() => {
+              if (pending.scope === "pane" && pending.paneId) return s.removePane(pending.paneId);
+              // The layout first, so the window is never left with no tab in between.
+              if (pending.replaceWith) s.openLayout(pending.replaceWith.config);
+              s.closeTab(pending.tabId);
+            }}
           >
-            {pending.scope === "pane" ? "Close pane" : "Close tab"}
+            {pending.scope === "pane" ? "Close pane" : pending.replaceWith ? "Replace tab" : "Close tab"}
           </button>
         </div>
       </div>
@@ -1474,8 +1459,8 @@ export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
           flex: "none",
           minHeight: 0,
           display: "flex",
-          borderRight: onLeft ? "1px solid var(--tervin-line)" : undefined,
-          borderLeft: onLeft ? undefined : "1px solid var(--tervin-line)",
+          borderRight: onLeft ? "1px solid var(--border)" : undefined,
+          borderLeft: onLeft ? undefined : "1px solid var(--border)",
         }}
       >
         <FileExplorer where={where} />
@@ -1486,8 +1471,8 @@ export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
 }
 
 /**
- * The Review surface with the repository beside it: what the repository looks like, then
- * what changed.
+ * The Review surface, with the repository beside it when asked for: what the repository
+ * looks like, then what changed.
  *
  * `GitPanel` reports branch, upstream divergence, and any operation in progress. A rebase
  * or merge changes what a commit means, so it belongs beside the diff rather than behind
@@ -1501,6 +1486,9 @@ export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
  */
 function ReviewWithRepository() {
   const s = useWorkspace();
+  // The design draws the change sets beside the sidebar; the repository is the palette's
+  // "Show the repository beside Review", as the Terminal surface's columns are.
+  if (!s.repositoryColumnOpen) return <ReviewSurface />;
   return (
     <TwoColumn
       leftWidth={s.listColumnWidth}
@@ -1544,7 +1532,7 @@ function ConnectionsOverlay() {
       aria-label="Connections"
       tabIndex={-1}
       onClick={() => s.setConnections(false)}
-      style={{ display: "grid", placeItems: "center", padding: "var(--sp-6)", zIndex: 150 }}
+      style={{ display: "grid", placeItems: "center", padding: "13px", zIndex: 150 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -1558,8 +1546,8 @@ function ConnectionsOverlay() {
           className="row"
           style={{
             flex: "none",
-            padding: "var(--sp-2) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
+            padding: "6px 8px",
+            borderTop: "1px solid var(--border)",
           }}
         >
           <div className="grow" />
@@ -1737,7 +1725,7 @@ function ColumnHandle({
  * a region inserted together with its own first text is announced by no screen reader
  * reliably. So the waiting sentence needs a host that is always there, and an ordinary
  * empty element cannot be it — the top bar is a flex row with a gap, and a zero-width
- * child would open a `--sp-3` hole in the bar for as long as nothing was waiting.
+ * child would open an 8px hole in the bar for as long as nothing was waiting.
  *
  * Taken out of flow and clipped to a pixel, which is the one shape that costs no layout
  * and stays in the tree: `display: none` and `visibility: hidden` both remove it, and
@@ -1767,7 +1755,7 @@ export const OFF_SCREEN: CSSProperties = {
  * count is the product's most consequential single number.
  */
 export function waitingPhrase(count: number): string {
-  return `${count} agent${count === 1 ? "" : "s"} waiting on you`;
+  return t("waiting.agents", { n: count });
 }
 
 /**
@@ -1803,118 +1791,33 @@ export function finishedElsewhere(finished: Record<string, FinishedBlock>): stri
 }
 
 /**
- * The count drawn beside a surface label, and what that count is.
+ * The count drawn beside a place in the sidebar, and what that count is.
  *
- * Four surfaces carry one, and only while it is above zero. A badge that is always
- * present and sometimes says nothing teaches the eye to stop reading it, which is the
- * same argument the bell's badge is absent under rather than reading zero.
+ * One place carries one, Review, and only while it is above zero: a count that is always
+ * present and sometimes says nothing teaches the eye to stop reading it. `reads` is what
+ * the row is named with, so a pointer and a screen reader are told the same thing.
  *
- * `title` is what a pointer asks for and `reads` is what the button is named with, so
- * they are one derivation: a tooltip and an accessible name that disagreed about what
- * a number counts would be two answers to one question.
+ * **Agents, Specs and Debug each carried a badge until spec 048 and none does now.** What
+ * they counted is in the sidebar's two fixed places: an agent or a plan waiting is a row in
+ * the waiting slot, and errors nobody has looked at are the problem row. A second count
+ * beside a label would be two answers to one question.
  *
- * A surface with no count behind it is absent from this table rather than returning
- * zero, and that includes every surface the v3 build has not written yet: a badge over
- * an empty state would be a number about a feature that is not there. `logErrors` is
- * cleared the moment Debug is on screen, so that badge is what arrived while you were
- * not looking rather than a running total of everything that has ever gone wrong.
+ * shortcut: counts changed files in the project, where the design counts change sets;
+ * phase 5 (T076) derives it from the same selector as Review's list.
  */
 export function badgeFor(
   surface: Surface,
-  counts: {
-    awaitingPlan: number;
-    waitingAgents: number;
-    changed: number;
-    logErrors: number;
-  },
-): { count: number; title: string; reads: string } | null {
-  // Specs, because that is where the plan review is drawn from phase 2b on.
-  if (surface === "specs" && counts.awaitingPlan > 0) {
-    return {
-      count: counts.awaitingPlan,
-      title: t("app.badge.plan"),
-      reads: `${counts.awaitingPlan} waiting for your decision`,
-    };
-  }
-  // Agents waiting on you, not agents running, which is the same argument the Debug badge
-  // makes one arm down. A count of what is running is lit for most of a working session,
-  // because an agent running is the ordinary state rather than a call for attention, and a
-  // badge that is usually lit is one people stop reading. An agent that has stopped to ask
-  // is the opposite: it is the one number in the bar with a clock on it, because an ACP
-  // agent waits as long as you take and a Claude Code hook about a minute, or a few seconds
-  // on an older release.
-  //
-  // **Rows and not decisions, and the pair the badge names is what settles it.** The badge
-  // sits on the rail beside the surface's name, so what it counts has to be what that
-  // surface's list holds: the Agents table has one row per agent, and a Thread holding
-  // three requests is one row. The other number is on the surface and says so, in the
-  // inbox's own heading, which counts questions rather than agents. `waitingAgents` is
-  // `threadsNeedingUser`, which is `waitingOnYou` over the whole state, and it is what the
-  // surface's title, the top bar's chip and its live region are all drawn from, so the four
-  // cannot disagree. `waitingPhrase` writes the sentence for the same reason.
-  if (surface === "agents" && counts.waitingAgents > 0) {
-    return {
-      count: counts.waitingAgents,
-      title: "Agents waiting on you",
-      reads: waitingPhrase(counts.waitingAgents),
-    };
-  }
+  counts: { changed: number },
+): { count: number; reads: string } | null {
   if (surface === "review" && counts.changed > 0) {
     return {
       count: counts.changed,
-      title: "Changed files",
       reads: `${counts.changed} changed file${counts.changed === 1 ? "" : "s"}`,
     };
   }
-  // Errors only. A log feed's warning count is a number that is almost never zero — a
-  // denied permission is a warning, and so is every event Tervin recorded and could not
-  // read — so a badge counting those would be lit for the whole life of the window and
-  // would stop meaning anything. An error line is a Thread that failed or a pane whose
-  // supervisor went away, which is worth a mark in the bar.
-  if (surface === "debug" && counts.logErrors > 0) {
-    return {
-      count: counts.logErrors,
-      title: t("app.badge.debug"),
-      reads: `${counts.logErrors} error${counts.logErrors === 1 ? "" : "s"} logged since you last opened Debug`,
-    };
-  }
-  // Background work had a badge here while Tasks was a surface. It went with the
-  // surface rather than moving to another one: the Deck draws the running tasks now,
-  // and a count in the switcher pointing at a band inside Agents would be a badge about
-  // something the label beside it is not.
   return null;
 }
 
-/**
- * Whether the focused pane is somewhere the project's git status describes.
- *
- * `gitStatus` is the *project's*: `git_status` confines the directory it is asked about
- * to the project root, which is a boundary spec 13 put there and not one to widen for a
- * label. So the status is about a repository that is still open while the pane may have
- * walked out of it — `cd ~`, and zone 1 went on naming a branch and a changed count over
- * a shell in a directory git has never heard of. Saying nothing is the answer rather than
- * asking git about the pane's own directory: Tervin would have to reach outside the
- * project to find out, and "no branch shown" is a true statement about what the bar knows.
- *
- * **One derivation, because two zones now read it.** It was written inside `TopBar`, and
- * the status rail's branch slot had no equivalent — which is how the same branch name
- * came to be drawn in both bands at once while the rail's own comment claimed it said
- * "what the identity does not". A second copy of this predicate in the rail would be two
- * answers to one question in one window, which is the defect being removed rather than a
- * way of removing it.
- *
- * Typed off the store rather than against a hand-written shape: `WorkspaceState` is not
- * exported, and a structural parameter listing the four fields would be a third place
- * that has to be told when one of them changes.
- */
-export function focusedPaneIsInProject(s: ReturnType<typeof useWorkspace.getState>): boolean {
-  const paneId = s.tabs.find((x) => x.id === s.activeTabId)?.activePaneId ?? null;
-  const paneCwd = paneId ? (s.panes[paneId]?.cwd ?? null) : null;
-  const projectRoot = s.environment?.project_root ?? null;
-  return (
-    !paneCwd || !projectRoot || paneCwd === projectRoot || paneCwd.startsWith(projectRoot + "/")
-  );
-}
 
 /**
  * The drag payload's type.
@@ -1943,17 +1846,16 @@ function dropIndex(from: number, target: number, before: boolean): number {
  *
  * The only `box-shadow` any component writes, and deliberately not the product's one
  * shadow. `--shadow-overlay` is *elevation* — the thing that says a surface is floating
- * above the app — and Paper Chrome allows it on overlays and nowhere else. This is an
+ * above the app — and the design allows it on overlays and nowhere else. This is an
  * inset 2px rule in the accent, which is a line drawn with the shadow property rather
  * than an elevation: the same 2px accent edge `.nav-item` and `.list-row` draw with a
  * border, on the one control where a border cannot be used. See the note at the call
- * site for why. `design/geometry.test.ts` allows this one and fails on a second.
- */
+ * site for why.  */
 function insertionLine(before: boolean, vertical: boolean): string {
   const offset = before ? "2px" : "-2px";
   return vertical
-    ? `inset 0 ${offset} 0 0 var(--tervin-accent)`
-    : `inset ${offset} 0 0 0 var(--tervin-accent)`;
+    ? `inset 0 ${offset} 0 0 var(--primary)`
+    : `inset ${offset} 0 0 0 var(--primary)`;
 }
 
 /**
@@ -2115,48 +2017,6 @@ export function TabStrip({
   const position = s.appearance.tabBarPosition;
   const vertical = position === "left" || position === "right";
 
-  /**
-   * The edge of a tab that faces the well, which is where the selection mark goes.
-   *
-   * `Tervin.dc.html:206` draws the selected tab's mark as a 2px bar of `--grad` along its
-   * bottom, with the well immediately below it. The four strip positions are that one
-   * arrangement rotated, so the mark follows the well rather than being pinned to
-   * `bottom`: a mark on the far edge would point away from the thing it is claiming.
-   *
-   * The corner this used to compute is gone. The design draws none anywhere in the strip
-   * (`:201`, `:203`), and what was here was `--radius-panel` — 12px, a *panel's* corner on
-   * a 29px control, which is the same defect the parent change list names on the palette
-   * pill. The comment that stood at the call site said `8px 8px 0 0` while the code wrote
-   * 12, which is how long a corner nobody could account for had been there.
-   */
-  const wellEdge =
-    position === "bottom"
-      ? "top"
-      : position === "left"
-        ? "right"
-        : position === "right"
-          ? "left"
-          : "bottom";
-
-  /**
-   * The rule between two tabs, on the strip's own axis.
-   *
-   * A 1px right border per tab, in the design's one border colour, is its separation
-   * (`Tervin.dc.html:203`), and
-   * it is on every tab rather than on the selected one: the line is what says *these are
-   * two tabs*, and a line that appeared with a selection would be a mark as well as an
-   * edge. It replaces a 5px gap plus a rule on three sides of the selected tab — with a
-   * gap, a ruled tab reads as a box floating in a bar; abutting and ruled, the row reads
-   * as the design's, which is one band divided.
-   *
-   * Written as a longhand rather than a `border` shorthand with three overrides, which is
-   * the arrangement this replaces and which serialises to nothing at all through CSSOM as
-   * soon as one longhand disagrees with the shorthand holding a `var()`.
-   */
-  const tabRule = vertical
-    ? { borderBottom: "1px solid var(--tervin-line)" }
-    : { borderRight: "1px solid var(--tervin-line)" };
-
   /** What `+` does, which is a preference rather than a decision. */
   function addNew() {
     const store = useWorkspace.getState();
@@ -2174,18 +2034,19 @@ export function TabStrip({
       return;
     }
     // A tab, and a pane inside it — a tab with no pane is not a usable thing.
+    const fresh = makePane();
     store.addTab();
-    store.addPane(makePane());
+    store.addPane(fresh);
   }
 
   return (
     <div
       ref={stripRef}
-      className={vertical ? "col" : "row"}
+      className={vertical ? "col" : "row tv-tabs"}
       role="tablist"
       // Named, because `role="tablist"` no longer identifies this strip inside the
-      // surface area: the Terminal surface's composer draws the route pair as a Glow
-      // `Segmented`, which is a tablist too, and the dock draws a second one. A query
+      // surface area: the Terminal surface's composer draws the route pair as a
+      // segmented control, which is a tablist too, and the dock draws a second one. A query
       // that found the strip by its role alone would now pick whichever came first in
       // document order, which is the same ambiguity `ExplorerColumn` names above.
       data-testid="pane-tab-strip"
@@ -2196,6 +2057,8 @@ export function TabStrip({
       // and a strip with a fill of its own reads as a toolbar the tabs are sitting in.
       // The well's own hairline is what separates the row from the canvas now, which is
       // why the framing and this stripping had to land together.
+      // The horizontal strip's box is `.tv-tabs` (`design/tervin/terminal.css`): a 40px band
+      // whose tabs are 28px pills, the selected one on `--accent` (`design/screens/Main.html`).
       style={
         vertical
           ? {
@@ -2205,32 +2068,10 @@ export function TabStrip({
               flex: "none",
               minHeight: 0,
               overflow: "auto",
-              padding: "var(--sp-2) 0",
-              // No gap, because the tabs are ruled now. It was `--sp-0`, 2px, and before
-              // that a bare 1 — a hairline's width used as a gap, which is the one value
-              // on this axis that reads as a rule somebody forgot to colour. A real rule
-              // is what the design uses and what this carries, so the space it stood in
-              // for is not wanted beside it.
-              gap: 0,
+              padding: "6px 0",
+              gap: "2px",
             }
-          : {
-              height: "var(--tabstrip-h)",
-              flex: "none",
-              padding: "0 var(--sp-3)",
-              // Nothing between two tabs but the rule each one carries, which is the
-              // design's strip (`Tervin.dc.html:201` sets no gap and `:203` rules every
-              // tab). It was `--dc-1`, five, and the five was there because the tabs had
-              // no rules: the selected tab's three ruled sides had its neighbour's
-              // transparent border pressed against them, so the shape its fill described
-              // had nothing around it to be a shape *against*. A rule is that something.
-              gap: 0,
-              // The tabs fill the band. That is what makes the selected tab and the well
-              // one surface: its fill runs the whole height of the strip and meets the
-              // well's top edge, with the 2px mark sitting exactly on the join. They used
-              // to be a rung shorter and stood on that edge with a pixel of shoulder above
-              // them, which is a second line a pixel away from the one that matters.
-              alignItems: "stretch",
-            }
+          : { flex: "none" }
       }
     >
       {s.tabs.map((tab) => {
@@ -2355,7 +2196,7 @@ export function TabStrip({
                 // shuffle every tab after it sideways — height and inset both, which is
                 // why they moved together when the tab's did.
                 height: "var(--tabstrip-h)",
-                padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-5)",
+                padding: vertical ? "0 8px" : "0 12px",
                 flex: "none",
                 minWidth: 0,
                 // No fill behind the field. It had one while the selected tab had one
@@ -2408,20 +2249,20 @@ export function TabStrip({
                   flex: 1,
                   minWidth: 0,
                   // The accent border, which is the whole of the field's chrome. The
-                  // fill and the ink are the element rule's in `base.css` and were
+                  // fill and the ink are the element rule's in `tervin/app.css` and were
                   // repeated here; the corner was a `2` on no scale this product has,
-                  // and dropping it lets the field take `--radius-button` like every
-                  // other input.
-                  border: "1px solid var(--tervin-accent)",
+                  // and dropping it lets the field take the element rule's corner like
+                  // every other input.
+                  border: "1px solid var(--primary)",
                   // The face comes from `.mono`, which carries the ligature setting
                   // too. Only the size is set here: a form control inherits neither
                   // from the strip around it.
-                  fontSize: "var(--text-meta)",
+                  fontSize: "11.5px",
                   // The inline rung, in a 36px strip. It was `calc(--tabstrip-h - 8px)`
                   // — 21, a height derived from the strip rather than chosen, and one
                   // pixel off the rung the rest of the product's small controls sit on.
-                  padding: "0 var(--sp-1)",
-                  height: "var(--h-28)",
+                  padding: "0 4px",
+                  height: "28px",
                 }}
               />
             </div>
@@ -2517,67 +2358,14 @@ export function TabStrip({
             onMouseLeave={() => setHovered((id) => (id === tab.id ? null : id))}
             onFocus={() => setHovered(tab.id)}
             onBlur={() => setHovered((id) => (id === tab.id ? null : id))}
-            className="row"
+            className="tv-tab"
             style={{
-              // The strip's own height, in both arrangements: the tab *is* the band, which
-              // is what lets its fill meet the well with nothing in between.
-              height: "var(--tabstrip-h)",
-              // 12px, which is the design's inset for a tab (`Tervin.dc.html:203`). It was
-              // 13, and 11 before that — `.btn`'s own, chosen so a tab lined up with the
-              // buttons in the bar above it, which has since moved to the footer.
-              padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-5)",
-              gap: "var(--sp-2)",
-              flex: "none",
-              // The selection mark is absolutely positioned against this box.
-              position: "relative",
-              // Selection is weight, colour, the well's own fill and a 2px gradient on the
-              // edge that faces the well — the design's four (`Tervin.dc.html:593-595`).
-              //
-              // It was weight and colour alone, and the argument for that was a good one:
-              // nothing reserves space for a mark that is not there. What the fill adds is
-              // not decoration on top of it — `--tervin-well` is the colour of the
-              // rectangle directly below the strip, so the tab says *this is the well you
-              // are looking at*, which weight cannot say. With three tabs open and the
-              // panes behind another surface, weight alone left the strip and the canvas
-              // as two unrelated rows.
-              background: selected ? "var(--tervin-well)" : "transparent",
-              // The rule between two tabs, which every tab carries: see `tabRule`. It
-              // replaces a reserved 1px on all four sides plus three coloured ones on the
-              // selected tab, an arrangement that existed to keep the tabs from shuffling
-              // when a selection moved. Nothing shuffles now because nothing is
-              // conditional.
-              ...tabRule,
-              // Ink out of the well when the tab is wearing the well's fill, and out of
-              // the chrome when it is not. Under Paper those are different colours and
-              // the chrome's is near-black, which on the well is unreadable.
-              color: selected ? "var(--tervin-well-ink)" : "var(--tervin-muted)",
-              // No face of its own, so the label inherits the interface sans. It was
-              // `--font-mono`, which is the face the user picked for their *shell*: a tab
-              // is chrome and the design sets a size and no family here. The marker below
-              // keeps a mono face, and says why.
-              //
-              // **The weight went with the face, and it had to.** Selection was 600 and
-              // the argument for it was that a monospaced label draws 600 on the same
-              // advance as 400, so the mark cost no layout. In a proportional face it
-              // does: the tab gaining the weight and the tab losing it both change width,
-              // and every tab after them slides — under a pointer that has not moved,
-              // when the switch came from a chord. The design sets no weight either
-              // (`Tervin.dc.html:203`, `:593`). What says which tab is selected is the
-              // well's fill, the well's ink and the 2px mark below, and the mark is a
-              // position rather than a colour.
-              //
-              // The control rung rather than the metadata one. A tab is the largest text
-              // in zone 3 and the thing the eye lands on first; at 11.5 it was set in the
-              // size the recording note at the other end of the row is set in, and the
-              // caption and the name of the thing were the same weight of voice.
-              fontSize: "var(--text-control)",
-              justifyContent: "flex-start",
               // Where the drop would land. An inset shadow rather than a border, because
               // a border changes the box the tab is laid out in and every tab after it
-              // would shift while the pointer moved — the same reason the bell draws its
-              // pulse this way.
+              // would shift while the pointer moved.
               boxShadow:
                 dropAt?.tabId === tab.id ? insertionLine(dropAt.before, vertical) : undefined,
+              ...(vertical ? { justifyContent: "flex-start", margin: "0 6px" } : {}),
             }}
           >
             {/* One slot, five things it can say, in the order they need answering.
@@ -2595,6 +2383,10 @@ export function TabStrip({
                 `role="img"` only where there is a sentence to be the name of: an `img`
                 with no name is listed by a rotor and identifies nothing, and a resting
                 tab's brackets are punctuation a screen reader should not read out. */}
+            {/* Nothing at rest, and nothing for a command running in the tab already on
+                screen, whose pane header says Running: the design's tabs carry a glyph only
+                when a pane is waiting on you (`design/screens/Approval.html`). */}
+            {!(mark.glyph === "[ ]" || (selected && mark.glyph === "[…]")) && (
             <span
               data-tab-activity
               className={`tone-${mark.tone}`}
@@ -2603,11 +2395,11 @@ export function TabStrip({
                 // The chrome's own mono, not the terminal's. `--font-mono` is whatever
                 // face the user chose for their shell and the vocabulary here includes
                 // ✓ and ✗, neither of which a shell font is required to carry.
-                fontFamily: "var(--font-meta)",
-                fontSize: "var(--text-chip)",
+                fontFamily: '"Geist Mono", var(--font-mono)',
+                fontSize: "10.5px",
                 // Three advances of the chrome's own mono, held whatever is in them.
-                // ✓ and ✗ are absent from both bundled faces — `design/glyphs.test.ts`
-                // records which — so they fall to the system face and arrive at a
+                // ✓ and ✗ are absent from both bundled faces,
+                // so they fall to the system face and arrive at a
                 // different advance from the brackets around them. Without a fixed slot
                 // the tab's label would move a pixel or two the moment a command
                 // finished, which is the same treatment and the same reason the close ✕
@@ -2620,8 +2412,15 @@ export function TabStrip({
               aria-hidden={activity ? undefined : true}
               title={activity}
             >
-              {mark.glyph}
+              {anyThreadWaiting && !anyBell ? (
+                <span className="tv-tab-waiting">
+                  <Pause aria-hidden size={14} />
+                </span>
+              ) : (
+                mark.glyph
+              )}
             </span>
+            )}
             <span
               className="truncate"
               // Named in full on hover, because the strip truncates and a pinned name is
@@ -2632,6 +2431,12 @@ export function TabStrip({
               title={tab.titlePinned ? `${shown} · renamed` : full}
             >
               {shown}
+              {/* Said in words beside the glyph, because the glyph's colour is not allowed to
+                  carry the state alone (`design/screens/Approval.html`'s tab). */}
+              {anyThreadWaiting && " · waiting"}
+              {/* One pane fills this tab and the others are hidden; the pane's header says
+                  how many and whether any wants you (spec 051, US4). */}
+              {tab.zoomedPaneId && zoomHides(s, tab.zoomedPaneId) && " · zoomed"}
             </span>
             {/* A name somebody typed, said on the tab rather than only in its tooltip.
                 The difference it marks is real and invisible otherwise: every other tab
@@ -2645,18 +2450,13 @@ export function TabStrip({
               <span
                 className="dim"
                 title={t("app.tabTitle.typed")}
-                style={{ flex: "none", fontSize: "var(--text-chip)" }}
+                style={{ flex: "none", fontSize: "10.5px" }}
               >
                 pinned
               </span>
             )}
             {/* Only when split, and marked as a count: a bare number after the title
                 reads as part of the name, which made a new pane look like a rename. */}
-            {panes.length > 1 && (
-              <span className="dim tabular" title={`${panes.length} panes`}>
-                ·{panes.length}
-              </span>
-            )}
             {/* The program's own progress, via OSC 9;4, worded by the same function
                 the Block row uses so the two cannot disagree about one program. Text
                 only, never a bar: `indeterminate` carries no number, and a bar drawn
@@ -2694,51 +2494,27 @@ export function TabStrip({
                 requestCloseTab(tab.id);
               }}
               style={{
-                flex: "none",
-                marginLeft: "auto",
-                paddingLeft: 4,
-                // Held open whether or not the ✕ is showing, so a tab does not change
-                // width on hover and shuffle every tab after it sideways.
-                width: 14,
-                // Twenty tabs each wearing a cross is a row of crosses rather than a
-                // row of tabs. The selected one keeps it because that is the tab the
-                // pointer is heading for anyway.
-                visibility: selected || hovered === tab.id ? "visible" : "hidden",
-                color: "var(--tervin-muted)",
+                // Laid over the tab's trailing padding rather than reserving a slot, so a
+                // tab is as wide as its name (`design/screens/Main.html`) and still does not
+                // change width on hover and shuffle every tab after it sideways.
+                position: "absolute",
+                right: 2,
+                width: 16,
+                textAlign: "center",
+                borderRadius: 6,
+                background: "var(--accent)",
+                // Shown under the pointer or the keyboard only: the design's selected tab
+                // carries no cross either.
+                visibility: hovered === tab.id ? "visible" : "hidden",
+                color: "var(--muted-foreground)",
                 // A span's cursor is the text caret and a button's is the arrow. This is
-                // a control, so it takes the arrow; base.css carries its hover, which an
-                // inline style cannot express.
+                // a control, so it takes the arrow; `[data-tab-close]:hover` in
+                // `tervin/app.css` carries its hover, which an inline style cannot express.
                 cursor: "default",
               }}
             >
               ✕
             </span>
-            {/* The design's active mark: 2px of `--grad` along the edge that faces the
-                well (`Tervin.dc.html:206`). A gradient on a *selected* element is what
-                `DESIGN.md` permits — gradient and glow encode state and focus, and this
-                is both — and it is drawn as a child rather than as a border because a
-                border changes the box every tab after this one is laid out in, which is
-                the same reason the insertion line is a shadow.
-
-                `aria-hidden` because the mark restates `aria-selected`, which the tab
-                already carries. */}
-            {selected && (
-              <span
-                data-tab-mark
-                aria-hidden="true"
-                style={{
-                  position: "absolute",
-                  // The two axes the bar does not run along, so one declaration covers
-                  // all four positions: a horizontal strip's mark spans the tab's width
-                  // and a vertical strip's spans its height.
-                  ...(wellEdge === "top" || wellEdge === "bottom"
-                    ? { left: 0, right: 0, height: 2 }
-                    : { top: 0, bottom: 0, width: 2 }),
-                  [wellEdge]: 0,
-                  background: "var(--tervin-gradient)",
-                }}
-              />
-            )}
           </button>
         );
       })}
@@ -2756,47 +2532,16 @@ export function TabStrip({
           data-testid="tabstrip-trailing"
           onClick={trailing.onSelect}
           title={trailing.title}
-          className="row"
+          className="tv-tab"
           style={{
-            // The tab's box, whatever the tab's box currently is: this entry's whole
-            // claim is that it is in the same row as the tabs, and a rung of its own
-            // would say the opposite on the one axis the eye reads a row by. The rule
-            // and the mark come with the box for the same reason.
-            height: "var(--tabstrip-h)",
-            padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-5)",
-            gap: "var(--sp-2)",
-            flex: "none",
-            position: "relative",
-            background: "transparent",
-            ...tabRule,
-            color: trailing.selected ? "var(--tervin-ink)" : "var(--tervin-muted)",
-            fontSize: "var(--text-control)",
-            justifyContent: "flex-start",
           }}
         >
           {trailing.label}
-          {/* The same mark the tabs wear, because this entry's claim is that it is one of
-              them. No well fill under it: it is not a pane, so there is no well to be the
-              near end of, and the mark and the ink are the whole of its selection. */}
-          {trailing.selected && (
-            <span
-              data-tab-mark
-              aria-hidden="true"
-              style={{
-                position: "absolute",
-                ...(wellEdge === "top" || wellEdge === "bottom"
-                  ? { left: 0, right: 0, height: 2 }
-                  : { top: 0, bottom: 0, width: 2 }),
-                [wellEdge]: 0,
-                background: "var(--tervin-gradient)",
-              }}
-            />
-          )}
         </button>
       )}
 
       <button
-        className="btn btn-ghost btn-xs"
+        className="tv-tab"
         onClick={addNew}
         title={
           s.appearance.newButtonAction === "pane"
@@ -2804,77 +2549,13 @@ export function TabStrip({
             : withChord(keymap, "New tab", "tab.new")
         }
         aria-label={s.appearance.newButtonAction === "pane" ? "New pane" : "New tab"}
-        // A square rather than a short wide button, and the glyph set large enough to be
-        // one. `.btn-xs` gave it a label's inset on either side of a single character, so
-        // it read as an empty tab at the end of the row; the redesign draws it as what it
-        // is, a target for a plus sign. The width is the height, so nothing here is a
-        // spacing decision — the inset is zero and the glyph is centred in the box.
-        //
-        // 36 square, which is `Tervin.dc.html:209` and is the strip's own rung: the design
-        // draws this control at exactly the band it sits in. It was `--h-32` in a 29px
-        // strip, where a square at the band's height would have overflowed it; at 36 the
-        // strip is the rung and the button is the rung, and the two agree by reading it.
-        style={{
-          flex: "none",
-          width: "var(--h-36)",
-          height: "var(--h-36)",
-          padding: 0,
-          justifyContent: "center",
-          fontSize: "var(--text-title)",
-          // Everything in this row that is not a tab floats in the strip rather than
-          // standing on its lower edge. Only a tab has a reason to touch that line — it
-          // is where the well begins — and a control sharing it reads as one more tab.
-          alignSelf: "center",
-        }}
+        style={{ padding: "0 6px" }}
       >
-        +
+        <Plus aria-hidden size={16} />
       </button>
 
       <div className="grow" />
 
-      {!vertical && (
-        <button
-          // Outlined rather than ghost, and that is a fix as much as a restyle. Nothing
-          // in `base.css` draws a pressed `.btn`, so a borderless toggle whose whole
-          // state lived in the pressed bit looked identical with the explorer open and
-          // with it shut — a state told to the accessibility tree and to nobody looking
-          // at the screen, which `design/components.test.ts` had already found and
-          // written down. The border makes it read as a control and the fill below is the
-          // state, which is what the redesign draws here: `--panel` when the tree is up.
-          className="btn btn-xs"
-          data-testid="tabstrip-files"
-          onClick={() => {
-            const store = useWorkspace.getState();
-            store.setAppearance({ explorerVisible: !store.appearance.explorerVisible });
-          }}
-          // The state is in the pressed bit rather than in the label, so the control
-          // says one word and a reader is never asked to work out whether "Files" is
-          // what it is or what it would do. The chord is named because it is the other
-          // way to the same toggle and this row is where zone 3 teaches its keys.
-          aria-pressed={s.appearance.explorerVisible}
-          title={withChord(
-            keymap,
-            s.appearance.explorerVisible ? "Hide the file explorer" : "Show the file explorer",
-            "explorer.toggle",
-          )}
-          style={{
-            flex: "none",
-            // Off the well's edge, for the reason the `+` beside it is: the tabs stand on
-            // that line because the selected one *is* the well, and a control standing on
-            // it reads as one more tab.
-            alignSelf: "center",
-            background: s.appearance.explorerVisible ? "var(--tervin-raised)" : "transparent",
-            color: s.appearance.explorerVisible ? "var(--tervin-ink)" : "var(--tervin-ink-2)",
-          }}
-        >
-          {/* The chord in the label, not only in the tooltip. This row is where zone 3
-              teaches its keys — the same argument `ZoneHint` beside it is drawn on — and
-              a tooltip teaches nobody who has not already decided to hover. Dropped
-              rather than faked when the action is unbound, so the label never names a
-              key that answers nothing. */}
-          {[keymap.keysFor("explorer.toggle"), "files"].filter(Boolean).join(" ")}
-        </button>
-      )}
       {!vertical && <RecordingNote />}
 
       {menu && (
@@ -2962,7 +2643,7 @@ function TabMenu({
         left: Math.min(x, window.innerWidth - 180),
         top: Math.min(y, window.innerHeight - items.length * 26 - 16),
         minWidth: 160,
-        padding: "var(--sp-1) 0",
+        padding: "4px 0",
         zIndex: 300,
       }}
     >
@@ -2974,12 +2655,11 @@ function TabMenu({
           className="row truncate"
           style={{
             width: "100%",
-            // The default rung, read rather than written: a menu item is a control and
-            // spec 20.9 pins the set it may be one of.
-            height: "var(--h-32)",
-            padding: "0 var(--sp-6)",
-            fontSize: "var(--text-control)",
-            color: "var(--tervin-ink)",
+            // The default control height: a menu item is a control.
+            height: "32px",
+            padding: "0 13px",
+            fontSize: "12.5px",
+            color: "var(--foreground)",
             textAlign: "left",
           }}
         >
@@ -3033,7 +2713,7 @@ function TabMenu({
  * sentences that say Tervin is **not** recording keep the treatment they had, because
  * each is a capability being withdrawn and that is the whole reason this note exists.
  * The resting one keeps its words — the state is not removed and the claim is not
- * hedged — and gives up the shout: lower case, no tracking, `--tervin-dim`.
+ * hedged — and gives up the shout: lower case, no tracking, `--muted-foreground`.
  *
  * A weight told by case alone is a state told by styling, which `DESIGN.md` refuses
  * everywhere it is the *only* carrier. It is not the only carrier here: all three
@@ -3060,6 +2740,11 @@ function RecordingNote() {
   // The sentence shown in full where there is room for it, which is whichever refusal
   // the note is short for. Read once so the note and its title cannot come apart.
   const reason = noBlocks ?? unplaced;
+
+  // The resting state draws nothing: the design's band holds tabs and `+` only, and
+  // "recording every line" is the state that is true essentially always. The three
+  // refusals below still say so, because each is a capability being withdrawn.
+  if (!refusing) return null;
 
   const note = altScreen
     ? running
@@ -3093,7 +2778,7 @@ function RecordingNote() {
         // on the row rather than something in it, and a size that changed with the state
         // would move the tab beside it every time a program took the grid.
         fontFamily: "var(--font-mono)",
-        fontSize: "var(--text-chip)",
+        fontSize: "10.5px",
         // Case and tracking are the mark, and what they mark is a refusal. All three
         // states wore this, which made the loudest text in zone 3 the one that is true
         // essentially always — `RECORDING EVERY LINE` beside a tab name truncated to make
@@ -3103,7 +2788,7 @@ function RecordingNote() {
         // Muted rather than dim while a refusal is up, and dim while it is not: the two
         // states that say Tervin is *not* recording are the ones worth reading, and the
         // resting one is a caption nobody needs to find.
-        color: refusing ? "var(--tervin-muted)" : "var(--tervin-dim)",
+        color: refusing ? "var(--muted-foreground)" : "var(--muted-foreground)",
         whiteSpace: "nowrap",
       }}
     >
@@ -3119,7 +2804,7 @@ function RecordingNote() {
  * headless browser, so nothing can ask how wide a row came out; the alternative to
  * estimating is a fixed count that is wrong at every width but one. Measured off the
  * design instead: labels in `DEFAULT_BINDINGS` run 8 to 19 characters and average 14,
- * which at `--text-meta` in the interface face is around 90px, plus a two-glyph cap and
+ * which at 11.5px in the interface face is around 90px, plus a two-glyph cap and
  * the gap between the pair.
  *
  * Being wrong is bounded in both directions and silent in neither: too generous and the
@@ -3224,16 +2909,16 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
       className="row"
       data-testid="key-hints"
       style={{
-        height: "var(--keyhint-h)",
+        height: "32px",
         flex: "none",
-        padding: "0 var(--sp-6)",
+        padding: "0 13px",
         // A rule, and therefore `--line`. This band sits directly on the status rail,
         // so its top edge and the rail's are two hairlines a few pixels apart: they
         // have to be the same colour or the pair reads as a mistake.
-        borderTop: "1px solid var(--tervin-line)",
-        gap: "var(--sp-6)",
-        fontSize: "var(--text-meta)",
-        color: "var(--tervin-muted)",
+        borderTop: "1px solid var(--border)",
+        gap: "13px",
+        fontSize: "11.5px",
+        color: "var(--muted-foreground)",
         overflow: "hidden",
         whiteSpace: "nowrap",
       }}
@@ -3243,7 +2928,7 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
           key={binding.id}
           className="row"
           data-testid={`key-hint-${binding.id}`}
-          style={{ gap: "var(--sp-1)", flex: "none" }}
+          style={{ gap: "4px", flex: "none" }}
         >
           <kbd>{formatChord(binding.keys)}</kbd>
           {binding.label}
@@ -3379,41 +3064,7 @@ export function formatTokens(n: number): string {
  * the one word that says a rebase is half-finished. Sentences rather than the glyphs the
  * slot draws: `↑` and `↓` are a convention this tooltip is the only explanation of.
  */
-/**
- * Whether the rail's branch slot has anything zone 1 is not already saying.
- *
- * Three answers, and each is a fact the identity button in zone 1 has no room for or no
- * business drawing:
- *
- * - **Ahead or behind.** The identity says which branch; it never says how it stands
- *   against its upstream.
- * - **An operation in progress.** A half-finished rebase or merge is the one git state
- *   worth interrupting a reader for, and it is the reason this slot's tooltip exists.
- * - **A focused pane outside the project.** Zone 1 deliberately says nothing about a
- *   branch it cannot honestly attach to the directory in front of you, so the rail is
- *   the only place the project's branch is named at all — and it is still true, because
- *   the status is about the project rather than about the pane.
- *
- * A separate predicate rather than a condition written into the markup, because it is
- * the whole of the division between two zones that read one value. Written where a
- * reader looking at either zone can find it.
- */
-export function railGitHasNews(git: api.RepoStatus, paneInProject: boolean): boolean {
-  return (
-    git.ahead > 0 || git.behind > 0 || git.operation_in_progress != null || !paneInProject
-  );
-}
 
-export function gitRailTitle(git: api.RepoStatus): string {
-  return [
-    git.detached ? "Detached HEAD." : `On branch ${git.branch ?? "no branch"}.`,
-    git.ahead > 0 ? `${git.ahead} ahead of the upstream.` : null,
-    git.behind > 0 ? `${git.behind} behind it.` : null,
-    git.operation_in_progress ? `A ${git.operation_in_progress} is in progress.` : null,
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
 
 /**
  * Money, to the cent.
@@ -3497,17 +3148,17 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
       data-testid="clipboard-request"
       className="row"
       style={{
-        padding: "var(--sp-2) var(--sp-6)",
-        background: "var(--tervin-block-hover)",
-        fontSize: "var(--text-meta)",
-        gap: "var(--sp-2)",
+        padding: "6px 13px",
+        background: "var(--accent)",
+        fontSize: "11.5px",
+        gap: "6px",
         flexWrap: "wrap",
       }}
     >
       <span className="dot dot-amber" aria-hidden="true" />
       <span
         className="col grow"
-        style={{ textWrap: "pretty", minWidth: 240, gap: "var(--sp-1)" }}
+        style={{ textWrap: "pretty", minWidth: 240, gap: "4px" }}
       >
         <span>
           A program on {where} asked to write {request.bytes} bytes to the clipboard.
@@ -3518,7 +3169,7 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
         </span>
         {caveat && <span className="meta">{caveat}</span>}
       </span>
-      <label className="row" style={{ gap: "var(--sp-1)", cursor: "pointer" }}>
+      <label className="row" style={{ gap: "4px", cursor: "pointer" }}>
         <input
           type="checkbox"
           data-testid="clipboard-remember"
@@ -3556,15 +3207,16 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
 // ------------------------------------------------------------------ actions
 
 /**
- * A fresh pane, in the given directory or the project root.
+ * A fresh pane, in the given directory or where `newPaneCwd` says.
  *
  * "Fresh shell" until terminal profiles existed, and it is still that when no default
  * profile is set. With one set it is that profile: its program, arguments, environment
  * and appearance, so `⌘T` and the `+` open the terminal the user said they wanted
  * rather than a bare login shell they then have to change.
  *
- * The directory is decided here rather than by the profile whenever the caller named
- * one: splitting a pane in `~/src` means there.
+ * The directory is the caller's when it named one, and otherwise the focused pane's:
+ * splitting a pane in `~/src` means there. So a route that makes a tab builds its pane
+ * before `addTab`, while the pane it came from is still the focused one.
  */
 function makePane(cwd?: string): Pane {
   const state = useWorkspace.getState();
@@ -3573,7 +3225,7 @@ function makePane(cwd?: string): Pane {
     id: crypto.randomUUID(),
     title: "Shell",
     ...profile,
-    cwd: cwd ?? profile.cwd ?? state.environment?.project_root ?? ".",
+    cwd: cwd ?? newPaneCwd(state),
     threadId: null,
     exited: false,
     exitCode: null,
@@ -3643,17 +3295,7 @@ function requestCloseTab(tabId: string): void {
   const tab = s.tabs.find((t) => t.id === tabId);
   if (!tab) return;
 
-  const paneIds = tab.root ? listPanes(tab.root) : [];
-  const running = runningInPanes(s, paneIds).map((r) => r.command);
-  // Deduplicated: four panes on the same hookless shell is one fact about the tab, and
-  // saying it four times makes the dialog look like it found four problems.
-  const unobserved = [
-    ...new Set(
-      paneIds
-        .map(paneObservability)
-        .flatMap((o) => (o.kind === "unobserved" ? [o.reason] : [])),
-    ),
-  ];
+  const { running, unobserved } = whatEndsWith(tab);
 
   if (running.length === 0 && unobserved.length === 0) {
     s.closeTab(tabId);
@@ -3668,6 +3310,57 @@ function requestCloseTab(tabId: string): void {
     title: tabDisplayTitle(tab, s.panes),
     running,
     unobserved,
+  });
+}
+
+/** What closing a tab would end that Tervin saw running, and why it could not see the rest. */
+function whatEndsWith(tab: Tab): { running: string[]; unobserved: string[] } {
+  const s = useWorkspace.getState();
+  const paneIds = tab.root ? listPanes(tab.root) : [];
+  return {
+    running: runningInPanes(s, paneIds).map((r) => r.command),
+    // Deduplicated: four panes on the same hookless shell is one fact about the tab, and
+    // saying it four times makes the dialog look like it found four problems.
+    unobserved: [
+      ...new Set(
+        paneIds
+          .map(paneObservability)
+          .flatMap((o) => (o.kind === "unobserved" ? [o.reason] : [])),
+      ),
+    ],
+  };
+}
+
+/**
+ * Open a layout in place of the tab in front (spec 051, US7 AS4; Q4), asking first.
+ *
+ * Always asks, unlike `requestCloseTab`: the person chose a layout, not to end the shells
+ * in front of them, and the question is the only place that says which shells those are.
+ * It is `requestCloseTab`'s question with the layout named and every shell listed, and
+ * nothing ends until it is answered. With no tab in front there is nothing to replace, and
+ * the layout opens as it would beside.
+ */
+export function requestReplaceTab(config: LaunchConfiguration): void {
+  const s = useWorkspace.getState();
+  const tab = s.tabs.find((t) => t.id === s.activeTabId);
+  if (!tab?.root) {
+    s.openLayout(config);
+    return;
+  }
+  s.setPendingClose({
+    scope: "tab",
+    tabId: tab.id,
+    paneId: null,
+    title: tabDisplayTitle(tab, s.panes),
+    ...whatEndsWith(tab),
+    replaceWith: {
+      config,
+      // Named as `requestClosePane` names a pane, so the two questions agree.
+      shells: listPanes(tab.root).map((id) => {
+        const pane = s.panes[id];
+        return pane?.name ?? pane?.oscTitle ?? pane?.title ?? "a shell";
+      }),
+    },
   });
 }
 
@@ -3773,12 +3466,10 @@ export function dispatchAction(
 ): ActionOutcome {
   const s = useWorkspace.getState();
 
-  // The twelve surface moves, answered from the one list before the switch rather than
-  // as twelve cases inside it. Written out, the pair that has to agree, the action id
-  // and the surface it moves to, was a copied line away from disagreeing, and that is
-  // the defect the one-list rule exists to stop. `keymap.ts` builds `DEFAULT_BINDINGS`'
-  // surface rows and their `ACTION_STATUS` entries from the same twelve, so a surface
-  // added to `SURFACES` is bound, statused and dispatched by that one edit.
+  // The surface moves, answered from the one list before the switch rather than as a case
+  // each inside it. Written out, the pair that has to agree, the action id and the surface
+  // it moves to, was a copied line away from disagreeing, and that is the defect the
+  // one-list rule exists to stop.
   const moveTo = SURFACES.find((entry) => `surface.${entry.id}` === action);
   if (moveTo) {
     s.setSurface(moveTo.id);
@@ -3798,13 +3489,17 @@ export function dispatchAction(
       // that was already open, and the one action in the keymap that could produce a tab
       // never did. `addTab` had no caller in `runAction` at all while `tab.close` closed
       // a real tab, so the pair was asymmetric in the direction that loses work: ⌘⇧N put
-      // a second pane beside yours and ⌘⇧W closed both.
+      // a second pane beside yours and ⌘⇧W closed both. ⌘T since spec 051, where it was
+      // New pane's.
       //
       // The `+` button already branched correctly on `newButtonAction`, and does not
       // branch here: this is the binding named "New tab" rather than a preference about
       // what a button means, so it makes a tab whatever that preference says.
-      s.addTab();
-      s.addPane(makePane());
+      {
+        const fresh = makePane();
+        s.addTab();
+        s.addPane(fresh);
+      }
       return "done";
     case "pane.split.right":
       s.setSurface("terminal");
@@ -3855,6 +3550,20 @@ export function dispatchAction(
       const target = index + (action === "tab.move.next" ? 1 : -1);
       if (index < 0 || target < 0 || target >= s.tabs.length) return "held";
       s.moveTab(s.tabs[index]!.id, target);
+      return "done";
+    }
+    // The tab beside the selected one, wrapping at either end as iTerm2's, Ghostty's and
+    // Warp's ⇧⌘] and ⇧⌘[ do. Selected, not moved; on the terminal surface, because the
+    // strip lives there and `tab.goto` below switches for the same reason.
+    case "tab.next":
+    case "tab.prev": {
+      const count = s.tabs.length;
+      if (count === 0) return "done";
+      const index = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      const step = action === "tab.next" ? 1 : -1;
+      const from = index < 0 ? (step > 0 ? -1 : 0) : index;
+      s.setSurface("terminal");
+      s.setActiveTab(s.tabs[(from + step + count) % count]!.id);
       return "done";
     }
     // The tab at a position on the strip, counted from 1 in strip order — the argument
@@ -3913,6 +3622,32 @@ export function dispatchAction(
       return "done";
     case "pane.focus.prev":
       s.focusAdjacentPane(false);
+      return "done";
+    // By direction. Consumed at the edge of the tab as well, for the reason Move tab is
+    // consumed at the end of the strip: a program has no use for ⌥⌘ and an arrow, and the
+    // focus line staying where it is, is the answer.
+    case "pane.focus.left":
+    case "pane.focus.right":
+    case "pane.focus.up":
+    case "pane.focus.down":
+      s.focusPaneToward(action.slice("pane.focus.".length) as PaneDirection);
+      return "done";
+    // Consumed when no divider runs that way too, and for the same reason.
+    case "pane.resize.left":
+    case "pane.resize.right":
+    case "pane.resize.up":
+    case "pane.resize.down":
+      s.resizeFocusedToward(action.slice("pane.resize.".length) as PaneDirection);
+      return "done";
+    case "pane.equalize":
+      s.equalizeTab();
+      return "done";
+    // A swap with the neighbour, consumed at the edge as focus by direction is.
+    case "pane.move.left":
+    case "pane.move.right":
+    case "pane.move.up":
+    case "pane.move.down":
+      s.movePaneToward(action.slice("pane.move.".length) as PaneDirection);
       return "done";
     case "pane.focus.waiting": {
       const next = nextPaneWantingYou(s);
@@ -4150,6 +3885,11 @@ export function dispatchAction(
     case "agent.profile":
       // The menu the key cap is drawn in, not Settings. Toggled rather than opened, so
       // the chord that summons it also dismisses it.
+      //
+      // The menu hangs from the default-agent chip, which the composer draws while the
+      // menu is open (spec 048 took it out of the tab band), so the surface is shown first: a menu
+      // opened on a surface nobody is looking at would take the keyboard and draw nothing.
+      if (!s.profileMenuOpen) s.setSurface("terminal");
       s.setProfileMenu(!s.profileMenuOpen);
       return "done";
 
@@ -4286,62 +4026,4 @@ export function projectName(root: string | null | undefined): string {
   return parts[parts.length - 1] ?? root;
 }
 
-export function shortenPath(path: string): string {
-  if (!path) return "";
-  const parts = path.split("/").filter(Boolean);
-  return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`;
-}
 
-/**
- * The focused pane's directory as one line of rail, and what it is to the open project.
- *
- * The root follows the focused pane and resolves to the *enclosing repository*, so the
- * two are equal only at the top of a tree: below it the rail names a directory nothing
- * else in the window names, which is the one place spec 36 requires that to be legible
- * as a different fact rather than as a contradiction.
- *
- * `shortenPath` alone cannot carry it. `…/crates/parser` names no project, and the same
- * two segments under a second checkout produce the same line — which is exactly the
- * confusion the spec exists for. A directory inside the root is drawn from the root's
- * own name down instead, `tervin/crates/parser`, which says which tree the tail hangs
- * from and still spends no width on the leading directories the user already knows. The
- * elision is `shortenPath`'s rule kept — the last two segments — because `.truncate`
- * takes the *end* of a line, and the end is the segment that says which directory this
- * is.
- *
- * The `title` is the absolute path and then the relationship in a sentence, since the
- * whole path is what this slot is for. A remote pane gets neither the relative form nor
- * the sentence: its directory is a path on the other machine, and resolving it against
- * this machine's project root would answer about a tree nobody is in — the reason
- * `followFocusedPane` refuses to ask the question at all for a remote pane.
- */
-export function railDirectory(
-  cwd: string | null,
-  root: string | null,
-  remote: boolean,
-): { text: string; title: string } {
-  // A pane with no directory of its own falls back to the project root, which is the
-  // only directory the window can honestly say the next command runs in.
-  const where = cwd ?? root;
-  if (!where) return { text: "", title: "No directory" };
-  if (remote || !root) return { text: shortenPath(where), title: where };
-  if (where === root) return { text: shortenPath(where), title: `${where}\nThe project root.` };
-  // The trailing separator is what makes this containment rather than a prefix match:
-  // `/src/tervin-testbed` starts with `/src/tervin` and is a different repository.
-  if (!where.startsWith(`${root}/`)) {
-    // Ordinary rather than an error, and said without colour for that reason: the host
-    // refuses to re-root the window at `/`, at the home directory, or inside a worktree
-    // it cut for a Thread, and a pane in one of those keeps the project it came from.
-    return { text: shortenPath(where), title: `${where}\nOutside the project root ${root}.` };
-  }
-  const inside = where
-    .slice(root.length + 1)
-    .split("/")
-    .filter(Boolean);
-  const name = root.split("/").filter(Boolean).pop() ?? root;
-  const tail = inside.length > 2 ? ["…", ...inside.slice(-2)] : inside;
-  return {
-    text: [name, ...tail].join("/"),
-    title: `${where}\nInside the project root ${root}.`,
-  };
-}

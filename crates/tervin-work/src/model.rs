@@ -547,6 +547,44 @@ impl GateRequest {
     }
 }
 
+/// The verdicts on one project's board decided in a window, by outcome (spec 011).
+///
+/// Counts of stored decisions and not of Tasks: a Task sent back and then approved is one
+/// `send_back` and one `approve`. Every row the read selects lands in exactly one field, or in
+/// none when its time is outside the window, so the exclusions are counted rather than lost.
+/// Built from counts alone; nothing in it is text read from a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct VerdictCounts {
+    pub approve: u32,
+    pub send_back: u32,
+    pub reject: u32,
+    /// This project's rows whose time or verdict word could not be read, whatever their time.
+    pub unreadable: u32,
+    /// Rows on a Task that records no project, at any time: they cannot be placed in one.
+    pub unscoped: u32,
+}
+
+/// How long one project's board gates waited for an answer, over the gates requested in a
+/// window (spec 011).
+///
+/// `requests` is `answered + open + negative`, and the median is over `answered` alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct GateWaits {
+    pub requests: u32,
+    pub answered: u32,
+    /// No answer, or one at or after the end of the window: still open then.
+    pub open: u32,
+    /// Answered before it was requested, which no wait can be; in no median.
+    pub negative: u32,
+    /// Whole milliseconds, truncated per gate; the mean of the middle two rounded half up for
+    /// an even count; `None` with nothing answered.
+    pub median_ms: Option<u64>,
+    /// This project's rows whose requested or answered time could not be read.
+    pub unreadable: u32,
+    /// Gates whose Task, or Spec where there is no Task, records no project, at any time.
+    pub unscoped: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

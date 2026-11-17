@@ -2348,6 +2348,49 @@ mod tests {
     }
 
     #[test]
+    fn no_adapter_constructs_a_handoff_receipt() {
+        // Spec 010 `review-gate.md` A.1: the receipt, and the source it names, is the host's
+        // alone (`deliver_handoff` in `tervin-app`). In this crate it may only be read, and
+        // the one reader is `from_events` above. A tripwire over the non-test text of every
+        // source file, so a normaliser that starts writing one fails here by name.
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        assert!(files.len() > 10, "the walk found {} files", files.len());
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let shipped = text.split("#[cfg(test)]").next().unwrap_or_default();
+            let mentions = shipped.matches("HandoffReceived").count();
+            let reads = shipped
+                .matches("if let EventPayload::HandoffReceived {")
+                .count();
+            let allowed = if file.ends_with("handoff.rs") {
+                reads
+            } else {
+                0
+            };
+            assert_eq!(
+                mentions,
+                allowed,
+                "{} names the handoff receipt outside a read",
+                file.display()
+            );
+        }
+    }
+
+    #[test]
     fn the_first_prompt_becomes_the_task_when_nothing_else_names_it() {
         let bundle = ContextBundle::from_events(&[
             event(EventPayload::ThreadStarted {
@@ -3358,6 +3401,7 @@ mod tests {
             prompt_event_id: prompt.id.clone(),
             edited,
             snapshot_built_at: tervin_core::now(),
+            from_thread: None,
         })
     }
 

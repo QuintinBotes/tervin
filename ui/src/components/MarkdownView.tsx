@@ -110,6 +110,8 @@ import { diffLines } from "../lib/linediff";
 import { FileView, isMarkdownPath } from "./FileView";
 import { CodeEditor, modeFor, openFind } from "./CodeEditor";
 import { FileCompare } from "./FileCompare";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { copyPath } from "./FileExplorer";
 
 /**
@@ -121,6 +123,11 @@ import { copyPath } from "./FileExplorer";
  * make it prettier changes what it says.
  */
 const MEASURE = "74ch";
+
+/** A header or band row of the panel: one line, a rule beneath it. */
+const BAND = "flex h-10 flex-none items-center gap-2.5 border-b px-4";
+/** One line that gives way to the controls beside it rather than wrapping. */
+const CLIP = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
 
 /**
  * Edits that have been made and not yet written, by path.
@@ -751,40 +758,38 @@ export function MarkdownView() {
 
   return (
     <div
-      className="overlay-scrim"
+      className="tv fixed inset-0 z-[160] grid place-items-start justify-center bg-scrim pt-[8vh]"
       role="dialog"
       aria-modal="true"
       aria-label={`Viewing ${basename(path)}`}
       data-testid="markdown-view"
       onClick={close}
-      style={{ display: "grid", placeItems: "start center", paddingTop: "8vh", zIndex: 160 }}
     >
       <div
-        className="overlay-surface col"
+        className="tv flex max-h-[80vh] w-[min(860px,94vw)] min-w-0 flex-col overflow-hidden rounded-xl bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10"
         onClick={(e) => e.stopPropagation()}
-        style={{ width: "min(860px, 94vw)", maxHeight: "80vh" }}
       >
-        <div className="panel-header">
+        <div className={BAND}>
           {/* Which of the two the reader is looking at, said rather than left to be
               inferred from whether the type has serifs. "Document" is a rendering and
               the file behind it is not on screen; "File" is the file. */}
-          <span className="label">{t(rendered ? "viewer.document" : "viewer.file")}</span>
-          <span className="meta truncate grow" title={file?.path ?? path}>
+          <span className="text-xs font-medium text-muted-foreground">{t(rendered ? "viewer.document" : "viewer.file")}</span>
+          <span className={cn(CLIP, "flex-1 text-xs text-muted-foreground")} title={file?.path ?? path}>
             {basename(path)}
             {file && t("viewer.bytes", { n: file.bytes.toLocaleString() })}
           </span>
           {history.length > 0 && (
-            <button className="btn btn-xs btn-ghost" data-testid="markdown-back" onClick={back}>
+            <Button size="xs" variant="ghost" data-testid="markdown-back" onClick={back}>
               {t("viewer.back")}
-            </button>
+            </Button>
           )}
           {/* Close, with an unsaved edit on screen, is safe by construction rather than
               by a question: the edit is in `DRAFTS` and comes back with the file. So
               there is no confirmation here and the label does not change — a control
               that sometimes asks is one people learn to dismiss. */}
-          <button className="btn btn-xs btn-ghost" data-testid="markdown-close" onClick={close}>
+          <Button size="xs" variant="ghost" data-testid="markdown-close" onClick={close}>
             {t("viewer.closeAll", { n: s.openFiles.length })}
-          </button>
+          </Button>
         </div>
 
         {/* The tabs, and only where there is more than one. A single tab is a second
@@ -800,19 +805,18 @@ export function MarkdownView() {
             `aria-current` is the half that is announced. */}
         {s.openFiles.length > 1 && (
           <nav
-            className="panel-header"
+            className={cn(BAND, "gap-0 overflow-x-auto")}
             data-testid="file-tabs"
             aria-label={t("viewer.tabs.label")}
             // The strip scrolls rather than wrapping or shrinking its labels: a second
             // row of tabs would move the file under it every time one opened, and a
             // truncated name in a strip whose whole job is telling two files apart is
             // the one thing it may not do.
-            style={{ overflowX: "auto", gap: 0 }}
           >
             {s.openFiles.map((open, i) => (
-              <span key={open} className="row" style={{ gap: 0, flex: "0 0 auto" }}>
+              <span key={open} className="flex flex-none items-center">
                 <button
-                  className="nav-item"
+                  className="h-8 flex-none border-b-2 border-transparent px-3 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-selected:border-primary aria-selected:text-foreground"
                   data-testid="file-tab"
                   aria-selected={open === path}
                   aria-current={open === path ? "page" : undefined}
@@ -828,15 +832,16 @@ export function MarkdownView() {
                     and the file is on disk — where closing a window tab kills the shells
                     in it. A cross that costs nothing does not need to be hidden until you
                     have found it. */}
-                <button
-                  className="btn btn-xs btn-ghost"
+                <Button
+                  size="xs"
+                  variant="ghost"
                   data-testid="file-tab-close"
                   aria-label={t("viewer.tabs.close", { name: labels[i]! })}
                   title={t("viewer.tabs.close", { name: labels[i]! })}
                   onClick={() => s.closeFile(open)}
                 >
                   ✕
-                </button>
+                </Button>
               </span>
             ))}
           </nav>
@@ -852,8 +857,8 @@ export function MarkdownView() {
             effect above does it without asking, because a question with one answer is not
             a question — and says so in the state row instead. */}
         {change !== undefined && edited && (
-          <div className="panel-header" data-testid="file-conflict">
-            <span className="meta tone-amber grow" data-testid="file-conflict-what">
+          <div className={BAND} data-testid="file-conflict">
+            <span className="min-w-0 flex-1 text-xs text-foreground" data-testid="file-conflict-what">
               {change.state === "gone" ? t("viewer.changed.gone") : t("viewer.changed.conflict")}
               {/* The host's own sentence about who did it, verbatim and only where there
                   is one. It is already calibrated — "is the only Thread working in it"
@@ -872,11 +877,12 @@ export function MarkdownView() {
 
             {taking ? (
               <>
-                <span className="meta tone-amber truncate" data-testid="file-take-ask">
+                <span className={cn(CLIP, "text-xs text-foreground")} data-testid="file-take-ask">
                   {t("viewer.takeTheirs.ask")}
                 </span>
-                <button
-                  className="btn btn-xs btn-danger"
+                <Button
+                  size="xs"
+                  variant="destructive"
                   data-testid="file-take-confirm"
                   onClick={() => {
                     if (path === null || theirs === null) return;
@@ -886,14 +892,15 @@ export function MarkdownView() {
                   }}
                 >
                   {t("viewer.takeTheirs.confirm")}
-                </button>
-                <button
-                  className="btn btn-xs"
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
                   data-testid="file-take-cancel"
                   onClick={() => setTaking(false)}
                 >
                   {t("viewer.takeTheirs.cancel")}
-                </button>
+                </Button>
               </>
             ) : (
               // Every control here needs the disk's version in hand, and a file that is
@@ -904,31 +911,34 @@ export function MarkdownView() {
               theirs.requested === path &&
               change.state === "differs" && (
                 <>
-                  <button
-                    className="btn btn-xs"
+                  <Button
+                    size="xs"
+                    variant="outline"
                     data-testid="file-keep-mine"
                     title={t("viewer.keepMine.why")}
                     onClick={() => path !== null && adopt(path, theirs.text)}
                   >
                     {t("viewer.keepMine")}
-                  </button>
-                  <button
-                    className="btn btn-xs btn-ghost"
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
                     data-testid="file-take-theirs"
                     title={t("viewer.takeTheirs.why")}
                     onClick={() => setTaking(true)}
                   >
                     {t("viewer.takeTheirs")}
-                  </button>
-                  <button
-                    className="btn btn-xs btn-ghost"
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
                     data-testid="file-compare"
                     title={t("viewer.compare.why")}
                     aria-pressed={comparing}
                     onClick={() => setComparing((was) => !was)}
                   >
                     {comparing ? t("viewer.compare.close") : t("viewer.compare")}
-                  </button>
+                  </Button>
                 </>
               )
             )}
@@ -942,8 +952,8 @@ export function MarkdownView() {
             warning. Saying so is the honesty rule at its plainest — the panel has a
             capability for this file and does not have it for that one. */}
         {path !== null && unwatched[path] !== undefined && (
-          <div className="panel-header" data-testid="file-not-watched">
-            <span className="meta grow truncate">
+          <div className={BAND} data-testid="file-not-watched">
+            <span className={cn(CLIP, "flex-1 text-xs text-muted-foreground")}>
               {t("viewer.changed.notWatched", { reason: unwatched[path]! })}
             </span>
           </div>
@@ -953,8 +963,8 @@ export function MarkdownView() {
             marked on their tabs: a coloured tab is a state said in colour alone, and the
             names are what tell somebody whether to go and look. */}
         {othersChanged.length > 0 && (
-          <div className="panel-header" data-testid="file-others-changed">
-            <span className="meta tone-amber grow truncate">
+          <div className={BAND} data-testid="file-others-changed">
+            <span className={cn(CLIP, "flex-1 text-xs text-foreground")}>
               {t("viewer.changed.others", {
                 n: othersChanged.length,
                 names: othersChanged.map(basename).join(", "),
@@ -969,13 +979,13 @@ export function MarkdownView() {
             already carrying the name, the size, Back and Close — and the row has a
             sentence in it as well as buttons, which the header has no width for. */}
         {file !== null && refusal === null && (
-          <div className="panel-header" data-testid="file-controls">
+          <div className={BAND} data-testid="file-controls">
             {/* Two modes, drawn only where there are two. A source file has no rendering
                 to switch to, so it gets no toggle at all rather than a Preview that is
                 grey and unexplained. Accent on the pressed one, `aria-pressed` for
                 anything that cannot see it — the pair `SearchOverlay` uses. */}
             {editable && rendered && (
-              <div className="row" role="group" aria-label={t("viewer.mode.label")}>
+              <div className="flex min-w-0 items-center gap-2" role="group" aria-label={t("viewer.mode.label")}>
                 {/* Written out twice rather than mapped over the two names, and neither
                     the labels nor the colours are lifted into a constant. Both are read
                     by scans that see source rather than a running interface:
@@ -985,33 +995,28 @@ export function MarkdownView() {
                     census of pressed controls off the accent pair *in the opening tag*,
                     so a shared style object would file this pair under "draws no accent
                     outline", which is the opposite of what it does. */}
-                <button
-                  className="btn btn-xs"
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="text-muted-foreground aria-pressed:border-primary aria-pressed:text-primary"
                   data-testid="file-mode-edit"
                   aria-pressed={mode === "edit"}
                   title={t("viewer.mode.edit.why")}
                   onClick={() => setMode("edit")}
-                  style={{
-                    borderColor: mode === "edit" ? "var(--tervin-accent)" : "var(--tervin-line)",
-                    color: mode === "edit" ? "var(--tervin-accent)" : "var(--tervin-muted)",
-                  }}
                 >
                   {t("viewer.mode.edit")}
-                </button>
-                <button
-                  className="btn btn-xs"
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="text-muted-foreground aria-pressed:border-primary aria-pressed:text-primary"
                   data-testid="file-mode-preview"
                   aria-pressed={mode === "preview"}
                   title={t("viewer.mode.preview.why")}
                   onClick={() => setMode("preview")}
-                  style={{
-                    borderColor:
-                      mode === "preview" ? "var(--tervin-accent)" : "var(--tervin-line)",
-                    color: mode === "preview" ? "var(--tervin-accent)" : "var(--tervin-muted)",
-                  }}
                 >
                   {t("viewer.mode.preview")}
-                </button>
+                </Button>
               </div>
             )}
 
@@ -1024,7 +1029,7 @@ export function MarkdownView() {
                 choice came from is in the `title`. */}
             {showing === "editor" && (
               <span
-                className="meta"
+                className="text-xs text-muted-foreground"
                 data-testid="file-language"
                 title={
                   language
@@ -1043,11 +1048,12 @@ export function MarkdownView() {
                     outside it brings it back — and a confirmation that does not say that
                     is asking about a reversible action. Review's revert arms the
                     same way and for the same reason. */}
-                <span className="meta tone-amber grow truncate">
+                <span className={cn(CLIP, "flex-1 text-xs text-foreground")}>
                   {t("viewer.discard.ask")}
                 </span>
-                <button
-                  className="btn btn-xs btn-danger"
+                <Button
+                  size="xs"
+                  variant="destructive"
                   data-testid="file-discard-confirm"
                   onClick={() => {
                     DRAFTS.delete(path);
@@ -1056,19 +1062,20 @@ export function MarkdownView() {
                   }}
                 >
                   {t("viewer.discard.confirm")}
-                </button>
+                </Button>
                 {/* The way back out of an armed control. Without it the only escape from
                     having pressed *Discard the edit* by mistake is to press the
                     destructive button beside it — which is the dead end `ThemeEditor`
                     records. "Keep it" rather than "Cancel", because Cancel next to
                     Close would be two words for two different retreats. */}
-                <button
-                  className="btn btn-xs"
+                <Button
+                  size="xs"
+                  variant="outline"
                   data-testid="file-discard-cancel"
                   onClick={() => setDiscarding(false)}
                 >
                   {t("viewer.discard.cancel")}
-                </button>
+                </Button>
               </>
             ) : (
               <>
@@ -1077,7 +1084,7 @@ export function MarkdownView() {
                     browser is not obliged to open a tooltip over a `disabled` element and
                     that nobody has checked whether this webview does. So the reason Save
                     is dim is on screen either way. */}
-                <span className="meta grow truncate" data-testid="file-state">
+                <span className={cn(CLIP, "flex-1 text-xs text-muted-foreground")} data-testid="file-state">
                   {!editable
                     ? // The host's own sentence, verbatim — it is the only thing in the
                       // exchange that knows whether this was a permission, a read-only
@@ -1099,18 +1106,20 @@ export function MarkdownView() {
                     names is a feature nobody finds. `CodeEditor` runs the same command
                     from both routes. */}
                 {showing === "editor" && (
-                  <button
-                    className="btn btn-xs btn-ghost"
+                  <Button
+                    size="xs"
+                    variant="ghost"
                     data-testid="file-find"
                     title={t("viewer.find.why")}
                     onClick={() => openFind(scroller.current)}
                   >
                     {t("viewer.find")}
-                  </button>
+                  </Button>
                 )}
                 {editable && (
-                  <button
-                    className="btn btn-xs"
+                  <Button
+                    size="xs"
+                    variant="outline"
                     data-testid="file-save"
                     disabled={saving || !edited}
                     title={
@@ -1121,17 +1130,18 @@ export function MarkdownView() {
                     onClick={save}
                   >
                     {saving ? t("viewer.saving") : t("viewer.save")}
-                  </button>
+                  </Button>
                 )}
                 {editable && edited && (
-                  <button
-                    className="btn btn-xs btn-ghost"
+                  <Button
+                    size="xs"
+                    variant="ghost"
                     data-testid="file-discard"
                     title={t("viewer.discard.why")}
                     onClick={() => setDiscarding(true)}
                   >
                     {t("viewer.discard")}
-                  </button>
+                  </Button>
                 )}
               </>
             )}
@@ -1140,13 +1150,12 @@ export function MarkdownView() {
 
         <div
           ref={scroller}
-          className="grow selectable"
+          className="min-h-0 min-w-0 flex-1 select-text overflow-auto p-5"
           data-testid="markdown-body"
-          style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-7)" }}
         >
           {refusal ? (
-            <div className="col" style={{ alignItems: "flex-start" }}>
-              <div className="empty" data-testid="markdown-refusal">
+            <div className="flex min-w-0 flex-col items-start">
+              <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground" data-testid="markdown-refusal">
                 {refusal}
               </div>
               {/* The way out, so a refusal is an answer rather than a dead end.
@@ -1160,9 +1169,10 @@ export function MarkdownView() {
                   Outside the `.empty` element on purpose: the sentence in there is
                   the host's, word for word, and a button folded into it would read
                   as part of what the host said. */}
-              <div style={{ padding: "0 var(--sp-9) var(--sp-9)" }}>
-                <button
-                  className="btn btn-xs"
+              <div className="px-6 pb-6">
+                <Button
+                  size="xs"
+                  variant="outline"
                   data-testid="viewer-type-path"
                   title={t("viewer.refused.copyPath.why", { path })}
                   onClick={() => {
@@ -1170,13 +1180,13 @@ export function MarkdownView() {
                   }}
                 >
                   {t("viewer.refused.copyPath")}
-                </button>
+                </Button>
               </div>
             </div>
           ) : file === null ? (
-            <div className="meta">{t("viewer.reading")}</div>
+            <div className="text-xs text-muted-foreground">{t("viewer.reading")}</div>
           ) : nothingToShow ? (
-            <div className="empty">
+            <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
               This file is empty.{" "}
               {editable ? (
                 <>
@@ -1209,7 +1219,7 @@ export function MarkdownView() {
             // taller because the panel is capped at 80vh and the editor scrolls inside
             // it. The height is set here rather than in `CodeEditor`'s theme because it
             // is a fact about this panel's geometry and not about the editor.
-            <div style={{ height: "60vh", minHeight: 0 }}>
+            <div className="h-[60vh] min-h-0">
               <CodeEditor
                 path={path}
                 text={text}
@@ -1218,7 +1228,7 @@ export function MarkdownView() {
               />
             </div>
           ) : rendered ? (
-            <div className="col" style={{ gap: "var(--sp-6)", maxWidth: MEASURE }}>
+            <div className="flex min-w-0 flex-col gap-4" style={{ maxWidth: MEASURE }}>
               <MarkdownBlocks blocks={blocks} onFollow={follow} />
             </div>
           ) : (
@@ -1231,13 +1241,7 @@ export function MarkdownView() {
         </div>
 
         <div
-          className="meta"
-          style={{
-            flex: "none",
-            padding: "var(--sp-2) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
-            textWrap: "pretty",
-          }}
+          className="flex-none border-t px-3 py-2 text-xs text-pretty text-muted-foreground"
         >
           {/* Said once, here, rather than implied by three different absences — and one
               sentence per thing on screen, because what a rendered document owes a
@@ -1403,24 +1407,12 @@ function Block({ block, onFollow }: { block: MdBlock; onFollow: (target: MdTarge
       const Tag = (`h${Math.min(block.level, 6)}` as unknown) as "h1";
       // Three sizes for six levels: past the third, a document is using depth to
       // organise rather than to shout, and four more sizes would be four more
-      // near-identical greys. Written as three complete declarations rather than one
-      // ternary inside the style, so `design/type-floor.test.ts` can resolve each.
-      const size =
-        block.level === 1
-          ? { fontSize: "var(--text-section)" }
-          : block.level === 2
-            ? { fontSize: "var(--text-title)" }
-            : { fontSize: "var(--text-subsection)" };
+      // near-identical greys. Written as complete class names, so Tailwind can see each.
+      const size = block.level === 1 ? "text-xl" : block.level === 2 ? "text-lg" : "text-[15px]";
       return (
         <Tag
           data-md-anchor={block.id}
-          style={{
-            margin: 0,
-            ...size,
-            fontWeight: 600,
-            lineHeight: 1.3,
-            color: "var(--tervin-ink)",
-          }}
+          className={cn("m-0 leading-snug font-semibold text-foreground", size)}
         >
           <Inlines content={block.content} onFollow={onFollow} />
         </Tag>
@@ -1429,21 +1421,21 @@ function Block({ block, onFollow }: { block: MdBlock; onFollow: (target: MdTarge
 
     case "paragraph":
       return (
-        <p style={PROSE}>
+        <p className={PROSE}>
           <Inlines content={block.content} onFollow={onFollow} />
         </p>
       );
 
     case "code":
       return (
-        <div className="col" style={{ gap: "var(--sp-0)" }}>
-          <pre className="mono" style={CODE_BLOCK} data-testid="markdown-code">
+        <div className="flex min-w-0 flex-col">
+          <pre className={CODE_BLOCK} data-testid="markdown-code">
             {block.text}
           </pre>
           {!block.closed && (
             // The file, not the viewer: a fence that never closed means everything
             // after it was read as code, and the reader should know which it is.
-            <span className="meta tone-amber">
+            <span className="text-xs text-foreground">
               This fence is not closed in the file, so everything after it is shown as
               code.
             </span>
@@ -1456,11 +1448,11 @@ function Block({ block, onFollow }: { block: MdBlock; onFollow: (target: MdTarge
       return (
         <Tag
           start={block.ordered ? block.start : undefined}
-          style={{ ...PROSE, margin: 0, paddingLeft: "var(--sp-8)" }}
+          className={cn(PROSE, "pl-6")}
         >
           {block.items.map((item, i) => (
-            <li key={i} style={{ marginBottom: "var(--sp-2)" }}>
-              <div className="col" style={{ gap: "var(--sp-3)" }}>
+            <li key={i} className="mb-1">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <MarkdownBlocks blocks={item} onFollow={onFollow} />
               </div>
             </li>
@@ -1472,15 +1464,7 @@ function Block({ block, onFollow }: { block: MdBlock; onFollow: (target: MdTarge
     case "quote":
       return (
         <blockquote
-          style={{
-            margin: 0,
-            paddingLeft: "var(--sp-6)",
-            borderLeft: "2px solid var(--tervin-line)",
-            color: "var(--tervin-ink-2)",
-            display: "flex",
-            flexDirection: "column",
-            gap: "var(--sp-4)",
-          }}
+          className="m-0 flex flex-col gap-2 border-l-2 pl-3 text-muted-foreground"
         >
           <MarkdownBlocks blocks={block.blocks} onFollow={onFollow} />
         </blockquote>
@@ -1490,15 +1474,15 @@ function Block({ block, onFollow }: { block: MdBlock; onFollow: (target: MdTarge
       return (
         // Its own scroller: a wide table must not push the panel sideways, which is
         // what a table of shell commands does at any window somebody actually uses.
-        <div style={{ overflowX: "auto", maxWidth: "100%" }}>
+        <div className="max-w-full overflow-x-auto">
           <table
             data-testid="markdown-table"
-            style={{ borderCollapse: "collapse", fontSize: "var(--text-secondary)" }}
+            className="border-collapse text-sm"
           >
             <thead>
               <tr>
                 {block.header.map((cell, i) => (
-                  <th key={i} style={{ ...CELL, textAlign: block.align[i] ?? "left" }}>
+                  <th key={i} className={cn(CELL, "font-medium")} style={{ textAlign: block.align[i] ?? "left" }}>
                     <Inlines content={cell} onFollow={onFollow} />
                   </th>
                 ))}
@@ -1508,7 +1492,7 @@ function Block({ block, onFollow }: { block: MdBlock; onFollow: (target: MdTarge
               {block.rows.map((row, r) => (
                 <tr key={r}>
                   {row.map((cell, c) => (
-                    <td key={c} style={{ ...CELL, textAlign: block.align[c] ?? "left" }}>
+                    <td key={c} className={CELL} style={{ textAlign: block.align[c] ?? "left" }}>
                       <Inlines content={cell} onFollow={onFollow} />
                     </td>
                   ))}
@@ -1520,15 +1504,14 @@ function Block({ block, onFollow }: { block: MdBlock; onFollow: (target: MdTarge
       );
 
     case "rule":
-      return <hr style={{ border: 0, borderTop: "1px solid var(--tervin-line)", margin: 0 }} />;
+      return <hr className="m-0 border-t" />;
 
     case "html":
       // The characters, as written, drawn as the source they are. Not rendered and
       // not hidden: a reader comparing this with the file has to find them here.
       return (
         <pre
-          className="mono meta"
-          style={{ ...CODE_BLOCK, background: "transparent" }}
+          className={cn(CODE_BLOCK, "bg-transparent text-xs text-muted-foreground")}
           data-testid="markdown-html"
         >
           {block.text}
@@ -1540,39 +1523,17 @@ function Block({ block, onFollow }: { block: MdBlock; onFollow: (target: MdTarge
 /**
  * Prose sizing.
  *
- * 14px rather than the 13px `--text-body` that chrome takes, because this is the one
- * surface in Tervin whose job is to be read for minutes at a time — spec 06.4 sets
- * the floor for a document panel at 14, and `--text-subsection` is that size already
- * on the scale rather than a number written in beside it.
+ * 14px, `text-sm`, because this is the one surface in Tervin whose job is to be read
+ * for minutes at a time — spec 06.4 sets the floor for a document panel at 14.
  */
-const PROSE: React.CSSProperties = {
-  margin: 0,
-  fontSize: "var(--text-subsection)",
-  lineHeight: 1.6,
-  color: "var(--tervin-ink)",
-  textWrap: "pretty",
-};
+const PROSE = "m-0 text-sm leading-[1.6] text-pretty text-foreground";
 
-const CODE_BLOCK: React.CSSProperties = {
-  margin: 0,
-  padding: "var(--sp-4)",
-  background: "var(--tervin-bg)",
-  border: "1px solid var(--tervin-line)",
-  borderRadius: "var(--radius-chip)",
-  fontSize: "var(--text-body)",
-  lineHeight: 1.5,
-  // A command line is wrapped rather than clipped: a reader who cannot see the end
-  // of a command cannot check it, and this panel exists for checking things.
-  whiteSpace: "pre-wrap",
-  wordBreak: "break-word",
-  overflowX: "auto",
-};
+// A command line is wrapped rather than clipped: a reader who cannot see the end of a
+// command cannot check it, and this panel exists for checking things.
+const CODE_BLOCK =
+  "m-0 overflow-x-auto rounded-md border bg-background p-2 font-mono text-sm leading-normal break-words whitespace-pre-wrap";
 
-const CELL: React.CSSProperties = {
-  border: "1px solid var(--tervin-line)",
-  padding: "var(--sp-2) var(--sp-4)",
-  verticalAlign: "top",
-};
+const CELL = "border px-2 py-1 align-top";
 
 // ------------------------------------------------------------------- inlines
 
@@ -1600,18 +1561,9 @@ function Inline({ node, onFollow }: { node: MdInline; onFollow: (target: MdTarge
     case "code":
       return (
         <code
-          className="mono"
-          style={{
-            // The scale's own rung rather than a fraction of the prose around it: a
-            // relative size resolves to a different number in a heading, a paragraph
-            // and a table cell, and none of the three could be measured against the
-            // floor by anything.
-            fontSize: "var(--text-body)",
-            padding: "0 3px",
-            background: "var(--tervin-bg)",
-            border: "1px solid var(--tervin-hairline)",
-            borderRadius: "var(--radius-chip)",
-          }}
+          // A rung of the scale rather than a fraction of the prose around it: a relative
+          // size resolves to a different number in a heading, a paragraph and a cell.
+          className="rounded-sm border bg-muted px-1 font-mono text-sm"
         >
           {node.text}
         </code>
@@ -1626,7 +1578,7 @@ function Inline({ node, onFollow }: { node: MdInline; onFollow: (target: MdTarge
 
     case "strong":
       return (
-        <strong style={{ fontWeight: 600 }}>
+        <strong className="font-semibold">
           <Inlines content={node.content} onFollow={onFollow} />
         </strong>
       );
@@ -1638,7 +1590,7 @@ function Inline({ node, onFollow }: { node: MdInline; onFollow: (target: MdTarge
       // Named, never loaded. The reason is in this file's header; the sentence here
       // is what a reader needs, which is that something is missing and what it was.
       return (
-        <span data-testid="markdown-image" className="meta" title={node.source}>
+        <span data-testid="markdown-image" className="text-xs text-muted-foreground" title={node.source}>
           [image not loaded{node.alt ? `: ${node.alt}` : ""}, {node.source}]
         </span>
       );
@@ -1648,7 +1600,7 @@ function Inline({ node, onFollow }: { node: MdInline; onFollow: (target: MdTarge
         return (
           <span data-testid="markdown-refused-link">
             <Inlines content={node.content} onFollow={onFollow} />{" "}
-            <span className="meta tone-amber">({node.target.reason})</span>
+            <span className="text-xs text-foreground">({node.target.reason})</span>
           </span>
         );
       }
@@ -1662,18 +1614,7 @@ function Inline({ node, onFollow }: { node: MdInline; onFollow: (target: MdTarge
           onClick={() => onFollow(node.target)}
           title={describeTarget(node.target)}
           aria-label={`${label}, ${describeTarget(node.target)}`}
-          style={{
-            display: "inline",
-            padding: 0,
-            border: 0,
-            background: "none",
-            font: "inherit",
-            color: "var(--tervin-accent)",
-            textDecoration: "underline",
-            textUnderlineOffset: "2px",
-            cursor: "pointer",
-            textAlign: "left",
-          }}
+          className="inline cursor-pointer border-0 bg-transparent p-0 text-left text-primary underline underline-offset-2 [font:inherit]"
         >
           <Inlines content={node.content} onFollow={onFollow} />
         </button>

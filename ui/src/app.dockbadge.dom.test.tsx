@@ -12,8 +12,10 @@
  * drawing, and "the badge matches the Deck's waiting count" is true by construction.
  *
  * That construction is what the middle assertion holds: the count handed to the host and
- * the number in the chip are read out of the *same render*, so a badge fed from its own
- * derivation would fail here even while both derivations still agreed.
+ * the number in the sidebar's waiting slot are read out of the *same render*, so a badge
+ * fed from its own derivation would fail here even while both derivations still agreed.
+ * The number on screen was the waiting chip, then the bell's badge, and since spec 048
+ * removed the top bar it is the sentence at the top of the sidebar.
  *
  * The Threads are driven in over the events the host actually emits — `thread://observed`
  * for an agent Tervin found in a pane, `thread://state` for every move it makes after
@@ -110,25 +112,34 @@ function onTheDock(): number {
 }
 
 /**
- * The number on the bell's badge, read off the rendered text.
+ * The number in the sidebar's waiting slot, read off the sentence it draws.
  *
  * Parsed rather than taken from the store, because the store is the input both readings
  * share: reading it twice would prove only that one number equals itself.
  *
- * **This is not the Dock's number and the two agree only in a fixture like this one.** The
- * badge was the waiting chip until the v3 cluster, and the chip counted agents in a waiting
- * state, which is exactly what the Dock carries. The badge counts a longer list: decisions
- * with a deadline on them, agents waiting that have asked nothing, errors logged since
- * Debug was looked at, and commands that finished out of sight. Every one of those extra
- * sources is empty in the tests below, which is what makes the comparison in them a real
- * comparison; `the_bell_counts_more_than_the_dock_does` turns them all on and holds the
- * difference, so nothing here can quietly become a claim that the two are one number.
+ * **This is the Dock's number, where the bell's badge was not.** The bell counted a longer
+ * list: decisions, errors logged since Diagnostics was looked at, commands that finished
+ * out of sight. Spec 048 deleted the bell and split that list by what it is. The slot's
+ * sentence counts agents waiting on you, through the same `threadsNeedingUser` the Dock
+ * is fed from; a held command no agent is behind is a row under the sentence and not a
+ * number in it; an error is the problem row at the foot of the sidebar.
+ * `the_dock_counts_agents_and_not_the_other_things_the_sidebar_lists` turns the others on
+ * and holds that none of them moves either number.
+ *
+ * Quiet, the slot draws no count at all. That is read as zero only if it says so in
+ * words, so a slot that failed to draw is not mistaken for one with nothing in it.
  */
-function onTheBell(container: HTMLElement): number {
-  const badge = container.querySelector('[data-testid="bell-badge"]');
-  if (!badge) return 0;
-  const shown = /^(\d+)/.exec(badge.textContent ?? "");
-  if (!shown) throw new Error(`the bell badge reads "${badge.textContent}" and names no count`);
+function onTheSidebar(container: HTMLElement): number {
+  const sentence = container.querySelector('[data-testid="waiting-sentence"]');
+  if (!sentence) {
+    const slot = container.querySelector('[data-testid="waiting-slot"]');
+    if (slot?.textContent !== "Nothing is waiting on you") {
+      throw new Error(`the waiting slot reads "${slot?.textContent}" and is neither a count nor quiet`);
+    }
+    return 0;
+  }
+  const shown = /^(\d+)/.exec(sentence.textContent ?? "");
+  if (!shown) throw new Error(`the waiting slot reads "${sentence.textContent}" and names no count`);
   return Number(shown[1]);
 }
 
@@ -173,28 +184,27 @@ describe("the Dock badge", () => {
 
     // The claim the feature is actually making, from one render: the icon and the count
     // on screen are the same number, because they are the same derivation of the same
-    // fact. It holds here because the bell's three other sources are empty, which is the
-    // premise `the_bell_counts_more_than_the_dock_does` below makes into an assertion.
-    expect(onTheDock()).toBe(onTheBell(container));
-    // And the sentence, which is the live region rather than the badge: the badge is a
-    // count and the announcement is what a screen reader hears.
+    // fact. Read off the sidebar's waiting slot since spec 048 deleted the bell whose
+    // badge this compared against.
+    expect(onTheDock()).toBe(onTheSidebar(container));
+    // And the live region, which says the slot's sentence to someone not looking at it.
     expect(container.querySelector('[data-testid="waiting-announcement"]')?.textContent).toBe(
-      "2 agents waiting on you",
+      "2 agents are waiting on you",
     );
   });
 
-  it("the_bell_counts_more_than_the_dock_does", async () => {
-    // **The premise the two assertions above rest on, made into an assertion of its own.**
-    // They compare the Dock's number with the bell's badge and pass because the fixture
-    // leaves the bell's other three sources empty. That is a true comparison and a fragile
-    // one to leave implicit: a badge that quietly became a second copy of the waiting
-    // count would pass both of them, and so would one that quietly stopped counting three
-    // of its four sources.
+  // Was `the_bell_counts_more_than_the_dock_does`. The bell is deleted; what the test
+  // held is kept, that the Dock carries agents waiting on you and nothing else, against
+  // the three places the bell's longer list went.
+  it("the_dock_counts_agents_and_not_the_other_things_the_sidebar_lists", async () => {
+    // **The premise the assertions around this one rest on, made into an assertion of its
+    // own.** They compare the Dock's number with the sidebar's and pass with nothing else
+    // in the fixture. A Dock badge that quietly started counting held commands, errors or
+    // finished commands would pass both of them.
     //
-    // So this turns all four on at once. The Dock carries agents waiting on you and
+    // So this turns the others on at once. The Dock carries agents waiting on you and
     // nothing else, because that is the one number worth putting on an icon somebody sees
-    // from another application; the badge carries everything the bell will list, because
-    // pressing it is how you find out what any of it was.
+    // from another application.
     const { container } = await mountApp();
     await emit("thread://observed", observed("thr_migration", "apply the pending migration"));
     await emit("thread://state", { threadId: "thr_migration", state: "awaiting_input" });
@@ -239,16 +249,30 @@ describe("the Dock badge", () => {
       }),
     );
 
-    // One waiting agent, one decision, one row for however many errors, one finished
-    // command. Four, and the errors are a row rather than four rows, which is why this
-    // asserts the number and not the sum of the inputs.
-    expect(onTheBell(container)).toBe(4);
-    expect(container.querySelectorAll('[data-testid="bell-row"]')).toHaveLength(0);
+    // The held command is listed, because "1 agent" beside a command nobody can see
+    // would hide it, and it is a row rather than a number: no agent is behind it. The
+    // bell's badge read 4 here, one for each kind of thing.
+    const slot = container.querySelector('[data-testid="waiting-slot"]')!;
+    expect([...slot.querySelectorAll("button")].map((row) => row.textContent)).toEqual([
+      expect.stringContaining("apply the pending migration"),
+      expect.stringContaining("rm -rf ./build"),
+    ]);
+    expect(onTheSidebar(container)).toBe(1);
+
+    // The errors are a problem and not a wait: one row at the foot of the sidebar,
+    // however many there are.
+    expect(container.querySelector('[data-testid="problem-row"]')?.textContent).toContain(
+      "4 errors logged since you last opened Diagnostics",
+    );
+    // The finished command is in neither, and in no number.
+    expect(container.querySelector('[data-testid="sidebar"]')?.textContent).not.toContain(
+      "cargo test",
+    );
 
     // And the Dock did not move, because none of the three things added is an agent
     // waiting on you.
     expect(onTheDock()).toBe(1);
-    expect(onTheDock()).not.toBe(onTheBell(container));
+    expect(onTheDock()).toBe(onTheSidebar(container));
   });
 
   it("clears_rather_than_reading_zero_once_the_last_request_is_answered", async () => {
@@ -264,14 +288,16 @@ describe("the Dock badge", () => {
     // this is the event a resolution actually produces.
     await emit("thread://state", { threadId: "thr_migration", state: "executing" });
     expect(onTheDock()).toBe(1);
-    expect(onTheDock()).toBe(onTheBell(container));
+    expect(onTheDock()).toBe(onTheSidebar(container));
 
     await emit("thread://state", { threadId: "thr_deps", state: "executing" });
 
     // Zero, and the host is what turns that into an absent badge rather than a badge
     // reading "0" — `macos::dock::badge_for` and the test beside it hold that half.
     expect(onTheDock()).toBe(0);
-    expect(container.querySelector('[data-testid="bell-badge"]')).toBeNull();
+    // The sidebar does the same in its own terms: no count, and the quiet sentence.
+    expect(container.querySelector('[data-testid="waiting-sentence"]')).toBeNull();
+    expect(onTheSidebar(container)).toBe(0);
   });
 
   it("is_not_set_again_when_a_waiting_thread_carries_on_emitting_events", async () => {

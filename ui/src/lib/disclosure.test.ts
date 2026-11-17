@@ -24,7 +24,6 @@ import {
   DEFAULT_DISCLOSURE,
   DISCLOSURE_KEY,
   DISCLOSURE_LEVELS,
-  disclosureRailLabel,
   isDisclosureLevel,
   parseDisclosure,
 } from "./disclosure";
@@ -131,7 +130,6 @@ describe("storing a chosen level", () => {
 
     const s = useWorkspace.getState();
     expect(s.disclosure).toBe("guided");
-    expect(disclosureRailLabel(s.disclosure)).toBe("Guided mode");
     // A level that was read back correctly says nothing. The notice rail is for what
     // Tervin could not do.
     expect(s.notices).toEqual([]);

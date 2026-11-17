@@ -40,19 +40,25 @@ const MANIFEST = join(DIST, ".vite", "manifest.json");
 /**
  * The surface modules that may not be in the first chunk.
  *
- * Keyed by the specifier `App.tsx` writes, because that is the string both the static form
- * and the dynamic one contain and the only thing a reader has to keep in step.
+ * Keyed by the path from `ui/src`, which is how the manifest names a chunk. Six are
+ * fetched by `App.tsx`, as surfaces. Three were surfaces until spec 048 phase 2 and are
+ * views now, fetched by the surface that holds them: Specs by Board, Runs and the Ledger
+ * by History. `from` is the file that writes the `import()` and `as` the specifier it
+ * writes there, which are the two things a reader has to keep in step.
  */
-const LAZY = [
-  "./surfaces/specs/SpecsSurface",
-  "./surfaces/review/ReviewSurface",
-  "./surfaces/ledger/LedgerSurface",
-  "./surfaces/runs/RunsSurface",
-  "./surfaces/history/HistorySurface",
-  "./surfaces/debug/DebugSurface",
-  "./surfaces/settings/SettingsSurface",
-  "./surfaces/agents/AgentsSurface",
-  "./surfaces/overview/OverviewSurface",
+const LAZY: { module: string; from: string; as: string }[] = [
+  ...[
+    "./surfaces/review/ReviewSurface",
+    "./surfaces/history/HistorySurface",
+    "./surfaces/diagnostics/DebugSurface",
+    "./surfaces/usage/UsageSurface",
+    "./surfaces/settings/SettingsSurface",
+    "./surfaces/agents/AgentsSurface",
+    "./surfaces/graph/GraphSurface",
+  ].map((module) => ({ module, from: "App.tsx", as: module })),
+  { module: "./surfaces/specs/SpecsSurface", from: "surfaces/board/BoardSurface.tsx", as: "../specs/SpecsSurface" },
+  { module: "./surfaces/runs/RunsSurface", from: "surfaces/history/HistorySurface.tsx", as: "../runs/RunsSurface" },
+  { module: "./surfaces/ledger/LedgerSurface", from: "surfaces/history/HistorySurface.tsx", as: "../ledger/LedgerSurface" },
 ];
 
 /**
@@ -70,10 +76,13 @@ const LAZY_MARKERS: Record<string, string> = {
   "./surfaces/ledger/LedgerSurface": "ledger-unread",
   "./surfaces/runs/RunsSurface": "runs-surface",
   "./surfaces/history/HistorySurface": "history-count",
-  "./surfaces/debug/DebugSurface": "debug-surface",
+  "./surfaces/diagnostics/DebugSurface": "debug-surface",
+  "./surfaces/usage/UsageSurface": "usage-surface",
   "./surfaces/settings/SettingsSurface": "settings-surface",
   "./surfaces/agents/AgentsSurface": "agents-search",
-  "./surfaces/overview/OverviewSurface": "overview-surface",
+  // On `GraphSurface`'s root and never on `Graph.tsx`, which the Terminal's preview draws
+  // from the entry chunk.
+  "./surfaces/graph/GraphSurface": "graph-surface",
 };
 
 /**
@@ -97,10 +106,6 @@ const STATIC: { module: string; because: string }[] = [
   {
     module: "./surfaces/board/BoardSurface",
     because: "kept in the first chunk",
-  },
-  {
-    module: "./components/UnbuiltSurface",
-    because: "a fetch to say a place does not exist yet",
   },
   {
     module: "./surfaces/terminal/TerminalSurface",
@@ -159,17 +164,20 @@ function entryChunkText(): string | null {
 
 describe("the surfaces load when opened", () => {
   it("every_surface_the_switch_can_reach_is_behind_a_dynamic_import", () => {
-    for (const module of LAZY) {
+    for (const { module, from, as } of LAZY) {
+      const importer = from === "App.tsx" ? APP : readFileSync(join(SRC, from), "utf8");
       expect(
-        dynamicImport(module).test(APP),
-        `${module} is not behind an import() in App.tsx, so it evaluates before the ` +
+        dynamicImport(as).test(importer),
+        `${module} is not behind an import() in ${from}, so it evaluates before the ` +
           `first frame whether or not anybody opens that surface.`,
       ).toBe(true);
       expect(
-        staticImport(module).test(APP),
-        `${module} is imported both statically and dynamically. The static one wins: ` +
-          `Rollup puts the module in the first chunk and the import() buys nothing.`,
+        staticImport(as).test(importer),
+        `${module} is imported both statically and dynamically by ${from}. The static ` +
+          `one wins: Rollup puts the module in the first chunk and the import() buys nothing.`,
       ).toBe(false);
+      // And `App.tsx` may not reach a view around the surface that holds it.
+      expect(staticImport(module).test(APP), `${module} is imported statically by App.tsx`).toBe(false);
     }
   });
 
@@ -234,7 +242,7 @@ describe("the surfaces load when opened", () => {
     const entry = manifest["index.html"];
     expect(entry, "the manifest names no entry chunk").toBeDefined();
 
-    for (const module of LAZY) {
+    for (const { module } of LAZY) {
       // The manifest is keyed by the module's path from the Vite root, which is `ui/`.
       const key = `src/${module.replace("./", "")}.tsx`;
       const chunk = manifest[key];
@@ -260,7 +268,7 @@ describe("the surfaces load when opened", () => {
         `and says is kept in the first chunk.`,
     ).toBe(true);
 
-    for (const module of LAZY) {
+    for (const { module } of LAZY) {
       const marker = LAZY_MARKERS[module];
       expect(marker, `${module} has no marker in LAZY_MARKERS`).toBeDefined();
       expect(

@@ -18,7 +18,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
 import { SettingsSurface } from "./SettingsSurface";
@@ -31,28 +31,6 @@ import { SettingsSurface } from "./SettingsSurface";
  * three rows are the three cases the renderer branches on, and `system_appearance` is
  * the one the host can report either way.
  */
-/**
- * Settings' own navigation, which is every other button in the rail.
- *
- * Written out rather than derived, so that adding a page is a deliberate edit here: the
- * claim below is "these buttons and nothing else", and a list that grew itself would
- * quietly absorb a control this test exists to catch.
- *
- * Nine: the design's eight, and Advanced, which is where every section that is none of
- * the eight keeps its home. macOS is one of those, which is why this test presses twice
- * to reach it.
- */
-const PAGE_LABELS = [
-  "Appearance",
-  "Model providers",
-  "Isolation defaults",
-  "Integrations",
-  "Policy",
-  "Team",
-  "Notifications",
-  "Board rules",
-  "Advanced",
-];
 
 const STATUS: api.MacosStatus = {
   on_macos: true,
@@ -118,7 +96,6 @@ async function openMacos() {
   // two of every test id in it. The previous one goes before this one arrives.
   cleanup();
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-macos"));
   // The section reads its status once on mount; the row list does not exist until then.
   await view.findByTestId("macos-row-system_appearance");
@@ -136,7 +113,6 @@ async function openMacos() {
 async function openNotifications() {
   cleanup();
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-notifications"));
   await view.findByTestId("macos-row-notify_time_sensitive");
   return view;
 }
@@ -231,11 +207,6 @@ describe("the macOS section", () => {
       "Open Appearance",
     ]);
 
-    // The sub-nav is still the design's nine, and every section is still reachable, which
-    // is the claim `settings.nav.dom.test.tsx` owns in full, checked here only far enough
-    // that a nav which had quietly lost a row would fail this too.
-    const rail = view.getByTestId("settings-surface").querySelector("nav")!;
-    expect([...rail.querySelectorAll("button")].map((b) => b.textContent)).toEqual(PAGE_LABELS);
   });
 
   it("a_caveated_row_shows_the_note_rather_than_only_the_word_partly", async () => {
@@ -250,21 +221,26 @@ describe("the macOS section", () => {
   it("the_built_row_sends_you_to_appearance_instead_of_repeating_its_switch", async () => {
     const view = await openMacos();
 
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
     fireEvent.click(view.getByTestId("macos-open-appearance"));
 
-    // Appearance's own control, which is the only place the setting is written. Two
-    // switches for one setting would be two places to disagree about which is in force.
-    expect(view.getByTestId("theme-sync")).toBeTruthy();
-    expect(view.queryByTestId("macos-row-system_appearance")).toBeNull();
+    // Appearance's own control, which is the only place the setting is written. Settings
+    // is one page, so the press brings that row into view rather than switching section.
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrolled.mock.contexts[0]).toBe(view.getByTestId("settings-section-appearance"));
+    expect(view.getByTestId("settings-theme")).toBeTruthy();
   });
 
   it("an_unreadable_status_says_so_rather_than_drawing_an_empty_section", async () => {
     vi.spyOn(api, "macosStatus").mockRejectedValue(new Error("no window"));
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-macos"));
 
-    const notice = await view.findByTestId("macos-unread");
+    // The group's own notice; the Notifications half reads the same status and says the same.
+    const notice = await within(
+      view.getByTestId("settings-section-advanced"),
+    ).findByTestId("macos-unread");
     // An empty macOS section reads as "Tervin does none of this", which happens to be
     // nearly true and is still not what a failed read is evidence for.
     expect(notice.textContent).toContain("could not read");
@@ -280,10 +256,11 @@ describe("the macOS section", () => {
       groups: [],
     });
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-macos"));
 
-    const notice = await view.findByTestId("macos-not-applicable");
+    const notice = await within(
+      view.getByTestId("settings-section-advanced"),
+    ).findByTestId("macos-not-applicable");
     expect(notice.textContent).toContain("linux");
     // Twenty rows explaining that Linux has no Dock would be twenty copies of one fact.
     expect(view.queryByTestId("macos-row-dock_badge")).toBeNull();

@@ -103,6 +103,12 @@ const CONFIRMATIONS: Confirmation[] = [
     asks: "the same permission requests as the Agents surface's inbox, ordered by reach",
   },
   {
+    // Spec 048 phase 3: the same request, drawn in the pane where the command would run.
+    file: "design/tervin/ApprovalCard.tsx",
+    scopes: null,
+    asks: "the same permission request, in the pane whose Thread asked",
+  },
+  {
     file: "components/ContextInspector.tsx",
     scopes: null,
     asks: "the same permission request, from the inspector",

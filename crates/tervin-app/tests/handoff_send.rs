@@ -231,6 +231,7 @@ async fn a_receipt_names_the_one_prompt_event_the_send_produced_and_says_unedite
         prompt_event_id,
         edited,
         snapshot_built_at,
+        ..
     } = &receipts[0].payload
     else {
         unreachable!()
@@ -256,6 +257,39 @@ async fn a_receipt_names_the_one_prompt_event_the_send_produced_and_says_unedite
     assert!(
         world.snapshots.take(&id).is_none(),
         "a sent packet stayed prepared"
+    );
+    let _ = session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_sent_packet_records_the_thread_it_came_from() {
+    // Spec 010 T056: the receipt is the one record that names both ends of a handoff, so the
+    // source is the host's own snapshot of where the packet was built, never the text.
+    let world = World::new();
+    let Some((session, path, to)) = acp_agent(world.dir.path(), false).await else {
+        return;
+    };
+    let (id, prompt) = world.prepared();
+    let taken = world.snapshots.take(&id).unwrap();
+    let delivered = deliver_handoff(&world.store, taken, &session, &to, agent(), prompt)
+        .await
+        .unwrap();
+    eventually(&path, 1).await;
+    assert!(delivered.sent.handed_over);
+    let receipts = world.receipts(&to);
+    assert_eq!(receipts.len(), 1);
+    assert!(
+        matches!(
+            &receipts[0].payload,
+            EventPayload::HandoffReceived { from_thread: Some(from), .. } if *from == world.from
+        ),
+        "{:?}",
+        receipts[0].payload
+    );
+    // The receipt the command emits to the window is the one it stored.
+    assert_eq!(
+        delivered.receipt.as_ref().map(|e| &e.id),
+        Some(&receipts[0].id)
     );
     let _ = session.shutdown_and_wait().await;
 }

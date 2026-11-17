@@ -128,7 +128,7 @@ describe("the Model providers panel", () => {
 
   it("no_pill_carries_a_glow_or_an_animation_class", () => {
     draw();
-    const pills = document.querySelectorAll(".glow-pill");
+    const pills = document.querySelectorAll("[data-testid=provider-pill]");
     expect(pills.length).toBe(5);
     for (const pill of pills) {
       expect(pill.hasAttribute("data-live")).toBe(false);
@@ -173,7 +173,7 @@ describe("Settings, Model providers, drawn from the host", () => {
     fireEvent.click(screen.getByTestId("settings-nav-providers"));
     await waitFor(() => expect(screen.getAllByTestId(/^provider-row-/)).toHaveLength(5));
     expect(asked).toHaveBeenCalled();
-    expect(document.querySelector(".glow-empty")).toBeNull();
+    expect(document.querySelector("[data-slot=empty]")).toBeNull();
     expect(screen.queryByText(/not built in this tree/)).toBeNull();
   });
 
@@ -184,7 +184,7 @@ describe("Settings, Model providers, drawn from the host", () => {
     await waitFor(() => expect(screen.getAllByTestId(/^provider-row-/)).toHaveLength(5));
     // A set variable and an installed CLI on the Anthropic row earn nothing on their own.
     for (const id of ["anthropic", "openai", "google", "meta"]) {
-      const pill = screen.getByTestId(`provider-row-${id}`).querySelector(".glow-pill");
+      const pill = screen.getByTestId(`provider-row-${id}`).querySelector("[data-testid=provider-pill]");
       expect(pill?.textContent, id).toBe("Not tested");
     }
   });
@@ -239,9 +239,9 @@ describe("a press, and what it says afterwards", () => {
     vi.spyOn(api, "providerTest").mockResolvedValue(answered());
     await open();
     const row = () => screen.getByTestId("provider-row-anthropic");
-    expect(row().querySelector(".glow-pill")?.textContent).toBe("Not tested");
+    expect(row().querySelector("[data-testid=provider-pill]")?.textContent).toBe("Not tested");
     fireEvent.click(screen.getByTestId("provider-test-anthropic-request"));
-    await waitFor(() => expect(row().querySelector(".glow-pill")?.textContent).toBe("Connected"));
+    await waitFor(() => expect(row().querySelector("[data-testid=provider-pill]")?.textContent).toBe("Connected"));
     const sub = within(row()).getByTestId("provider-sub");
     expect(sub.textContent).toMatch(/^Reached api\.anthropic\.com, 6 models listed, \d\d:\d\d\.$/);
     expect(sub.getAttribute("title")).toBe("2026-11-16T09:41:07.123Z");
@@ -264,7 +264,7 @@ describe("a press, and what it says afterwards", () => {
     await open();
     fireEvent.click(screen.getByTestId("provider-test-anthropic-cli"));
     const row = () => screen.getByTestId("provider-row-anthropic");
-    await waitFor(() => expect(row().querySelector(".glow-pill")?.textContent).toBe("Signed in"));
+    await waitFor(() => expect(row().querySelector("[data-testid=provider-pill]")?.textContent).toBe("Signed in"));
     expect(within(row()).getByTestId("provider-sub").textContent).toMatch(
       /^claude auth status --json reports signed in, \d\d:\d\d\.$/,
     );
@@ -276,7 +276,7 @@ describe("a press, and what it says afterwards", () => {
     vi.spyOn(api, "providerTest").mockResolvedValue(answered());
     await open();
     fireEvent.click(screen.getByTestId("provider-test-anthropic-request"));
-    const pill = () => screen.getByTestId("provider-row-anthropic").querySelector(".glow-pill")?.textContent;
+    const pill = () => screen.getByTestId("provider-row-anthropic").querySelector("[data-testid=provider-pill]")?.textContent;
     await waitFor(() => expect(pill()).toBe("Connected"));
     cleanup();
     await open();
@@ -357,7 +357,6 @@ describe("the endpoints, Look again and the Add form live under Local", () => {
   }
 
   async function openAgents() {
-    fireEvent.click(screen.getByTestId("settings-nav-advanced"));
     fireEvent.click(await screen.findByTestId("settings-nav-agents"));
     await waitFor(() => expect(document.getElementById("settings-group-body-agents")).toBeTruthy());
     return document.getElementById("settings-group-body-agents")!;

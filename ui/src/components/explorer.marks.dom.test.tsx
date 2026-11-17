@@ -66,7 +66,7 @@ function row(name: string): HTMLElement {
 
 /** The `d` of the row's mark, which is what tells the three shapes apart. */
 function mark(name: string): string {
-  const svg = row(name).querySelector("svg.tree-mark");
+  const svg = row(name).querySelector('svg[data-slot="tree-mark"]');
   if (!svg) throw new Error(`${name} has no file-type mark`);
   return svg.querySelector("path")!.getAttribute("d")!;
 }
@@ -81,7 +81,7 @@ function mark(name: string): string {
  * closed.
  */
 function disclosure(name: string): string {
-  const svg = row(name).querySelector("svg.tree-chevron");
+  const svg = row(name).querySelector('svg[data-slot="tree-chevron"]');
   return svg?.querySelector("path")?.getAttribute("d") ?? "";
 }
 
@@ -145,7 +145,7 @@ describe("the file explorer's marks", () => {
     await screen.findByText("main.rs");
 
     for (const name of ["src", "main.rs", "README.md"]) {
-      const svg = row(name).querySelector("svg.tree-mark")!;
+      const svg = row(name).querySelector('svg[data-slot="tree-mark"]')!;
       expect(svg.getAttribute("aria-hidden")).toBe("true");
       expect(svg.getAttribute("focusable")).toBe("false");
       // No `fill`, no colour of its own: it takes the row's ink, so an entry the tree is

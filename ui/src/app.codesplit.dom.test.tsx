@@ -128,11 +128,16 @@ describe("a chord that names a surface whose chunk has not arrived", () => {
     // Debug because it is a lazy surface with a root element that is always rendered:
     // `debug-surface` is on the outermost div whatever the feed holds, so this waits for
     // the surface rather than for a state inside it.
+    //
+    // Diagnostics, which was Debug, has no default chord since spec 048, so the chord
+    // here is one a person bound: ⇧⌘9, which is what it was. That also holds the other
+    // half of "no default chord", that an override on such an action is a working key.
+    useWorkspace.setState({ keybindings: { "surface.diagnostics": "mod+shift+9" } });
     const { container } = await mountApp();
-    expect(useWorkspace.getState().surface).not.toBe("debug");
+    expect(useWorkspace.getState().surface).not.toBe("diagnostics");
     expect(container.querySelector('[data-testid="debug-surface"]')).toBeNull();
 
-    // ⇧⌘9, from `DEFAULT_BINDINGS`. Pressed at the body, which is where a chord aimed at
+    // ⇧⌘9, from the override above. Pressed at the body, which is where a chord aimed at
     // no field resolves.
     pressKey(document.body, "9", { meta: true, shift: true });
 
@@ -141,8 +146,8 @@ describe("a chord that names a surface whose chunk has not arrived", () => {
     // honest absence the boundary was given `null` for.
     expect(
       useWorkspace.getState().surface,
-      "the chord did not reach the Debug surface at all",
-    ).toBe("debug");
+      "the chord did not reach the Diagnostics surface at all",
+    ).toBe("diagnostics");
 
     // And then it lands. `findBy` rather than a fixed wait, because what is being waited
     // for is a module arriving and nobody has timed that.

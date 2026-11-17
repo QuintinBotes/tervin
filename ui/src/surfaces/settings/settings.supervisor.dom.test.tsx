@@ -56,7 +56,6 @@ afterEach(cleanup);
 /** Open Settings on the shell section, where the supervisor row lives. */
 async function shellSection() {
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-shell"));
   // The section reads stored settings on mount; without flushing, every assertion below
   // would be made against the state before the database answered.
@@ -192,14 +191,13 @@ describe("the pane supervisor in Settings", () => {
     expect(row.textContent).toContain("the daemon closed the connection");
     // Not green. The dot is the only part of this row read at a glance, and a green one
     // over a lost connection is the whole of what this state must not look like.
-    expect(row.querySelector(".dot-green")).toBeNull();
+    expect(row.querySelector(".text-success")).toBeNull();
   });
 });
 
 /** Open Settings on the appearance section, where the session control lives. */
 async function appearanceSection() {
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-appearance"));
   await act(async () => {});
   return view;
 }

@@ -88,23 +88,34 @@ beforeEach(() => {
  * buttons. Scoped to a card where the id is given, because the claim about focus is about
  * which card the keyboard comes back to.
  */
-function openRename(cardId?: string): void {
+async function openRename(cardId?: string): Promise<void> {
   const scope = cardId
     ? document.querySelector<HTMLElement>(`[data-threads-card="${cardId}"]`)!
     : document.body;
   fireEvent.click(scope.querySelector<HTMLElement>('[aria-label="More actions"]')!);
-  const rename = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-    (item) => item.textContent === "Rename",
-  )!;
+  // The stock menu mounts its sheet in a portal after the press, so the row is waited for.
+  const rename = await waitFor(() => {
+    const found = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent === "Rename",
+    );
+    if (!found) throw new Error("the menu has not opened");
+    return found;
+  });
   fireEvent.click(rename);
+  // And its closing waited for too: a sheet still unmounting keeps the keyboard inside it.
+  await waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+  // And the field holding the keyboard, because typing has to go into it.
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("threads-rename-input"),
+  );
 }
 
 describe("renaming a Thread from the column", () => {
-  it("opens_a_field_that_is_not_inside_the_row_button", () => {
+  it("opens_a_field_that_is_not_inside_the_row_button", async () => {
     useWorkspace.setState({ threads: { thr_deck: thread() } });
     const { getByTestId, getByLabelText } = render(<ThreadsColumn />);
 
-    openRename();
+    await openRename();
 
     const field = getByTestId("threads-rename-input");
     // The claim, and it is made on the nesting rather than on the accessible name for a
@@ -127,7 +138,7 @@ describe("renaming a Thread from the column", () => {
     useWorkspace.setState({ threads: { thr_deck: thread() } });
     const { getByTestId } = render(<ThreadsColumn />);
 
-    openRename();
+    await openRename();
     fireEvent.change(getByTestId("threads-rename-input"), { target: { value: "auth flake" } });
     fireEvent.keyDown(getByTestId("threads-rename-input"), { key: "Enter" });
 
@@ -139,7 +150,7 @@ describe("renaming a Thread from the column", () => {
     // Escape is the other answer, and it has to reach `setRenaming(null)` without the
     // blur that follows it writing anything: a field that committed on the way out would
     // make Escape a slower Enter.
-    openRename();
+    await openRename();
     fireEvent.change(getByTestId("threads-rename-input"), { target: { value: "discarded" } });
     fireEvent.keyDown(getByTestId("threads-rename-input"), { key: "Escape" });
 
@@ -158,7 +169,7 @@ describe("renaming a Thread from the column", () => {
     useWorkspace.setState({ threads: { thr_deck: thread() } });
     const { getByTestId } = render(<ThreadsColumn />);
 
-    openRename();
+    await openRename();
     fireEvent.keyDown(getByTestId("threads-rename-input"), { key: "Enter" });
 
     // The card itself, which is the focusable element the rename was reached from: the
@@ -167,10 +178,10 @@ describe("renaming a Thread from the column", () => {
     // closes is a new one and pinning the old one would assert nothing true.
     const row = document.querySelector<HTMLElement>('[data-threads-card="thr_deck"]')!;
     await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
-    expect(document.activeElement!.className).toContain("glow-card");
+    expect(document.activeElement!.getAttribute("data-slot")).toBe("card");
 
     // And Escape, which closes without writing anything and still has to land somewhere.
-    openRename();
+    await openRename();
     fireEvent.keyDown(getByTestId("threads-rename-input"), { key: "Escape" });
     await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
   });
@@ -184,14 +195,14 @@ describe("renaming a Thread from the column", () => {
     useWorkspace.setState({ threads: { thr_deck: thread(), thr_two: thread({ id: "thr_two" }) } });
     render(<ThreadsColumn />);
 
-    openRename("thr_deck");
+    await openRename("thr_deck");
     // Moving focus is the whole gesture: jsdom fires the field's own `blur` from it, the
     // same way a browser does when a click lands on another control.
     // The other card itself rather than a control inside it: a kebab trigger takes focus
     // back when its own sheet closes, so focusing one would be measuring that instead of
     // the blur this claim is about.
     const elsewhere = document.querySelector<HTMLElement>(
-      '[data-threads-card="thr_two"] .glow-card',
+      '[data-threads-card="thr_two"] [data-slot="card"]',
     )!;
     act(() => elsewhere.focus());
 

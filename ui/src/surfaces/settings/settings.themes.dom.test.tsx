@@ -9,12 +9,10 @@
  * separate. A warning is easy to render and easy to render *instead of* saving, and the
  * second failure is the one a screenshot cannot tell from the first.
  *
- * Spec 20.4 took the chrome out of the editor. Fourteen surface fields are gone because
- * there are exactly three chromes and none is authorable; what is left is the sixteen
- * slots, the foreground and the cursor, all of which are drawn on a well the palette
- * does not own. So every measurement here is against *every* well and the weakest is what
- * the report shows — a palette is not chosen per chrome, and a number that changed when
- * the room got dark would be a number nobody could act on.
+ * Spec 20.4 took the surface colours out of the editor; what is left is the sixteen
+ * slots, the foreground and the cursor, all of which are drawn on a terminal surface the
+ * palette does not own. Every measurement here is on the surface in force, which is the
+ * dark one in every test below (the default theme).
  *
  * What is mocked and why. `@tauri-apps/plugin-dialog` and the two theme commands are the
  * host: an OS file dialog and a real disk write are outside the webview by definition,
@@ -31,9 +29,9 @@ import { SettingsSurface } from "./SettingsSurface";
 import { PaletteEditor } from "../../components/ThemeEditor";
 import {
   PALETTES,
-  findChrome,
   findPalette,
   registerCustomPalettes,
+  terminalSurface,
 } from "../../design/themes";
 import { weakestPair } from "../../design/contrast";
 import { draftFrom, paletteFileText, paletteFromDraft } from "../../design/theme-file";
@@ -93,28 +91,28 @@ describe("a palette that fails the contrast check", () => {
   });
 
   /**
-   * The five shipped palettes that are flagged, and why each one is.
+   * The four shipped palettes that are flagged, and why each one is.
    *
    * The claim this list makes is that the warning is worth reading. Ranked as one list
    * under WCAG AA every palette has pairs below it — a terminal palette's bright and dim
    * slots sit under 4.5:1 in every palette anyone has published — so a report built that
    * way would flag all fifteen and mean nothing by the sixteenth.
    *
-   * Four of the five are the palettes drawn for a light page, and the flag is the honest
-   * outcome of spec 20.4 rather than a defect: their ink colours are dark by design and
-   * the well is dark under every chrome. Spec 20.4 chose to keep them selectable, since a
-   * palette is somebody's prompt — and this warning is the other half of that choice.
-   * Nocturne is the fifth and predates the split: its `brightBlack` measures 2.90.
+   * All four are the palettes drawn for a light page, and the flag is the honest outcome
+   * of spec 20.4 rather than a defect: their ink colours are dark by design and the
+   * terminal is dark under the dark theme. Spec 20.4 chose to keep them selectable, since
+   * a palette is somebody's prompt, and this warning is the other half of that choice.
+   * Nocturne was a fifth while the well was `#0F0E13`; its `brightBlack` measures 3.04 on
+   * the dark terminal, which clears the 3:1 the flag is drawn at.
    */
   const FLAGGED = {
-    nocturne: "brightBlack",
     "tervin-light": "brightWhite",
     parchment: "brightWhite",
     porcelain: "brightWhite",
     sandstone: "brightWhite",
   } as Record<string, string>;
 
-  it("is a warning that stays silent on the ten shipped palettes with nothing to say", () => {
+  it("is a warning that stays silent on the eleven shipped palettes with nothing to say", () => {
     for (const palette of PALETTES) {
       const view = render(<PaletteEditor base={palette} editing={false} onClose={() => {}} />);
       const flagged = view.queryByTestId("theme-contrast-warning");
@@ -136,9 +134,9 @@ describe("a palette that fails the contrast check", () => {
     expect(measured).toContain("foreground on the well");
     expect(measured).toContain("palette slots");
     expect(measured).toMatch(/\d\.\d\d:1/);
-    // Which well each number came from. "1.9:1" with no background named is a
-    // measurement nobody can reproduce, and there are two backgrounds now.
-    expect(measured).toMatch(/on the (Paper|Graphite) well/);
+    // Which surface each number came from. "1.9:1" with no background named is a
+    // measurement nobody can reproduce, and there are two backgrounds.
+    expect(measured).toMatch(/on the Dark terminal/);
     // And `ansi black`, which is near 1:1 against any dark well. Kept in the report and
     // out of the warning: dropping the number would hide a measurement, and ranking it
     // with the rest would put a warning on almost every palette in existence.
@@ -200,7 +198,7 @@ describe("a palette the user writes", () => {
     // DEC mode 2031: a program that asked to be told which way round the terminal is. It
     // used to be a palette's business, because a theme carried the background — an edit
     // that flipped the applied theme's own tag changed the answer, and saving had to
-    // report it. A palette cannot: the well is the chrome's under both themes. So the
+    // report it. A palette cannot: the background is the theme's. So the
     // claim inverts, and it is worth holding because the old call is easy to reinstate
     // "for safety" and would report a scheme change that never happened.
     const mine = paletteOf(draftFrom(findPalette("tervin-dark"), "flips", "Flips"));
@@ -269,12 +267,8 @@ describe("a palette the user writes", () => {
 describe("the picker", () => {
   it("draws every palette on the well it will actually be read on", () => {
     const settings = render(<SettingsSurface />);
-    // The chrome the workspace is actually in rather than a named one. These three sites
-    // said `graphite` while Graphite was the default; when Glow took that place two of
-    // them failed and the third passed by coincidence, because the two wells produce the
-    // same figure at one decimal place. A test that names a chrome the panel is not
-    // drawn in is a test that measures the wrong thing whenever it happens to agree.
-    const well = rgb(findChrome(DEFAULT_APPEARANCE.chromeId).tokens.well);
+    // The surface the terminal is on under the default theme, which is the dark one.
+    const well = rgb(terminalSurface(true).background);
 
     // Every swatch, not the selected one. A preview drawn on the palette's own idea of a
     // background would show a light card for the four that were inked for a light page —
@@ -297,7 +291,7 @@ describe("the picker", () => {
     // that measures near 1:1 against any dark well — so the picker ranked the palettes
     // backwards and its own test could not tell. A number a user chooses by has to be
     // asserted as a number.
-    const inForce = findChrome(DEFAULT_APPEARANCE.chromeId);
+    const inForce = terminalSurface(true);
     const printed = (id: string) =>
       settings.getByTestId(`palette-weakest-${id}`).textContent;
     const measured = (id: string) =>
@@ -310,17 +304,11 @@ describe("the picker", () => {
     // light page and reads low on the well, `tervin-dark` was not. The card that warns
     // has to carry the smaller number.
     //
-    // Both fell by a tenth when the redesign lifted Graphite's ordinary well off
-    // `#050506` — a lighter ground is a harder one for a light-on-dark palette — and both
-    // have since risen by one, for two unrelated reasons that happen to be the same
-    // pass. The violet took the well two levels back down to `#0F0E13`, which is what
-    // moved `tervin-light` from 1.2 to 1.3; `tervin-dark` moved from 3.9 to 4.1 because
-    // it is the default palette and took the spec's sixteen when the product went violet.
-    // Written out rather than derived so that either moving shows up here as an edit
-    // somebody made; `design/contrast.test.ts` carries the whole table and the palette
-    // slots that sit under AA large.
+    // Measured on the dark terminal, `#05070c`; `tervin-dark` read 4.1 on the old
+    // `#0F0E13` well. Written out rather than derived so that either moving shows up here
+    // as an edit somebody made; `design/contrast.test.ts` carries the whole table.
     expect(printed("tervin-light")).toBe("weakest 1.3:1");
-    expect(printed("tervin-dark")).toBe("weakest 4.1:1");
+    expect(printed("tervin-dark")).toBe("weakest 4.3:1");
   });
 });
 
@@ -488,16 +476,13 @@ describe("the preview", () => {
 
     const preview = view.getByTestId("theme-preview");
     expect(preview.textContent).toContain("cargo test");
-    // The background is the chrome's, read off the chrome object rather than from a
-    // token: this element has to show the well even while sitting inside a light panel.
-    const well = rgb(findChrome(DEFAULT_APPEARANCE.chromeId).tokens.well);
+    // The background is the terminal surface in force, the value the report measures on.
+    const well = rgb(terminalSurface(true).background);
     expect(preview.querySelector<HTMLElement>("div")!.style.background).toBe(well);
     // The workspace underneath keeps what it had. A preview on the document root would
     // repaint every pane on every keystroke, and would leave the terminal in a
     // half-written palette if the editor were closed.
-    expect(document.documentElement.style.getPropertyValue("--tervin-accent")).not.toBe(
-      "#7fd4c8",
-    );
+    expect(document.documentElement.getAttribute("style") ?? "").not.toContain("#7fd4c8");
   });
 
   it("holds the last whole palette while a colour is half-typed, and says so", () => {

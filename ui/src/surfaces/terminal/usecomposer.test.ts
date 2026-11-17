@@ -280,7 +280,7 @@ describe("the pickers that are drawn only where they can do something", () => {
 
     act(() => result.current.onRoute("terminal"));
     expect(result.current.profileAbsence).toBeNull();
-    expect(result.current.routeNote).toContain("Nothing runs until you press Return there");
+    expect(result.current.routeNote).toContain("No Return is sent with it; your shell's key bindings apply");
     // A directory sentence about an agent, beside a button that reaches none, is the
     // fake parity DESIGN.md rejects.
     expect(result.current.destination).toBeNull();

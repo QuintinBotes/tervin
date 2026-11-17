@@ -59,15 +59,15 @@ function repoFile(path: string): string {
 }
 
 /**
- * A design token's pixel value, as `base.css` declares it.
+ * A design token's pixel value, as `theme.css` declares it.
  *
  * Throws rather than returning a default: a token that has been renamed has to fail
  * here, where the failure names it, rather than silently turn the comparison below into
  * arithmetic on `NaN` that no `expect` would catch.
  */
 function token(name: string): number {
-  const found = new RegExp(`--${name}:\\s*(\\d+)px`).exec(repoFile("ui/src/design/base.css"));
-  if (!found) throw new Error(`base.css declares no --${name} in pixels`);
+  const found = new RegExp(`--${name}:\\s*(\\d+)px`).exec(repoFile("ui/src/design/theme.css"));
+  if (!found) throw new Error(`theme.css declares no --${name} in pixels`);
   return Number(found[1]);
 }
 
@@ -148,31 +148,31 @@ function runFirstMatch(view: RenderResult, query: string): void {
 /**
  * The surface the shell says is on screen, by its name alone.
  *
- * The rail, which is the one navigation: it draws the surface you are on whether or not
- * that surface is folded under More. `aria-current` and not `aria-selected`: the rail is a
- * navigation landmark and "current page" is what a screen reader announces for one.
+ * The sidebar, which is the one navigation since spec 048: the landmark named "Places".
+ * Exactly one thing inside it carries `aria-current`. For the four primary places that is
+ * the place's own button. For a place under More, whose row is in a menu that is closed
+ * here, it is the More button, named "More, on History" so the mark is never on nothing.
  *
- * The accessible name rather than the text, because the rail draws its labels only when it
- * is expanded and the name is there either way, and because an item with a badge carries a
- * count in its text that is not part of the surface's name.
+ * The accessible name rather than the text, because the sidebar draws its labels only
+ * when it is not a rail and the name is there either way, and because a row with a count
+ * is named "Review, 2 changed files" and the place's own name is what is being asked for.
  */
 function markedSurface(): string {
   const marked = document.querySelectorAll<HTMLElement>(
-    '.glow-rail-item[aria-current="page"]',
+    '[role="navigation"][aria-label="Places"] [aria-current]',
   );
-  if (marked.length !== 1) throw new Error(`${marked.length} rail entries are marked, not one`);
-  // The label is "Agents, 2 decisions waiting on you" where there is a badge, and the
-  // surface's own name is what is being asked for.
-  return marked[0]!.getAttribute("aria-label")?.split(",")[0] ?? "";
+  if (marked.length !== 1) throw new Error(`${marked.length} places are marked current, not one`);
+  const name = marked[0]!.getAttribute("aria-label") ?? marked[0]!.textContent ?? "";
+  const underMore = /^More, on (.+)$/.exec(name);
+  return underMore ? underMore[1]! : name.split(",")[0]!.trim();
 }
 
 /**
- * What the bar says about agents waiting on you.
+ * What is announced about agents waiting on you.
  *
- * The top bar's live region since the v3 cluster. It was the waiting chip, which the
- * cluster replaced with the bell's badge, a count and no sentence, and the sentence
- * survives here, where it always was: one derivation, `waitingPhrase`, announced to a
- * screen reader whether or not anybody is looking at the bar.
+ * The live region, which the sidebar's waiting slot holds since spec 048 removed the top
+ * bar it used to be in. One derivation, `waitingPhrase`, announced to a screen reader
+ * whether or not anybody is looking at the sidebar.
  */
 function waitingSentence(): string | null {
   const el = document.querySelector('[data-testid="waiting-announcement"]');
@@ -181,24 +181,25 @@ function waitingSentence(): string | null {
 }
 
 /**
- * The count beside a rail entry, by what the badge says it counts.
+ * The count the sidebar's waiting slot draws, or null while it is quiet.
  *
- * The rail's badge is a bare number with no tooltip of its own: what says what it counts is
- * the item's accessible name, which `badgeFor` writes as one sentence for the pointer and
- * the screen reader alike. So this reads the name and returns the count out of it, which is
- * a stricter check than the one it replaces: a badge whose sentence went missing used to
- * read as a badge that was not there.
+ * This read the badge beside Agents on the rail until spec 048, which deleted the badge
+ * with the rail: what waits is said once, in the slot at the top of the sidebar, and not
+ * a second time beside a place. The claim is the same one, a number on screen for the
+ * agents waiting on you, read from where it is drawn now.
+ *
+ * Out of the sentence, or out of the slot's accessible name where the sidebar is a rail
+ * and draws the glyph and the number alone. The name is the same sentence at both widths,
+ * so a rail and an absent count are not the same answer.
  */
-function navBadge(reads: string): string | null {
-  const item = [...document.querySelectorAll<HTMLElement>(".glow-rail-item")].find((el) =>
-    el.getAttribute("aria-label")?.endsWith(reads),
-  );
-  if (!item) return null;
-  // Out of the accessible name, which is what the paragraph above always said was being
-  // read and what the code did not do. `.glow-rail-badge` is drawn only at 220, and the
-  // rail is collapsed by default, so reading that element made a collapsed rail and an
-  // absent badge the same answer. The name carries the count at both widths.
-  return /^\D*(\d+)/.exec(item.getAttribute("aria-label") ?? "")?.[1] ?? null;
+function waitingCount(): string | null {
+  const slot = document.querySelector<HTMLElement>('[data-testid="waiting-slot"]');
+  if (!slot) throw new Error("the sidebar drew no waiting slot");
+  const says =
+    slot.querySelector('[data-testid="waiting-sentence"]')?.textContent ??
+    slot.getAttribute("aria-label") ??
+    "";
+  return /^(\d+) agents? (?:is|are) waiting on you$/.exec(says)?.[1] ?? null;
 }
 
 /**
@@ -286,28 +287,29 @@ describe("Mission Control", () => {
 
     expect(markedSurface()).toBe("Agents");
 
-    // The waiting one, counted in three places at once and by one derivation. The badge on
-    // the rail counts the rows of the table it sits beside, so a Thread holding three
-    // requests is one; the chip and the live region in the top bar count the same thing and
-    // write it with the same `waitingPhrase`. Two of the three agents here are running and
-    // neither is counted, which is the state the badge must stay dark for: a badge lit by
-    // ordinary activity is one people stop reading.
-    expect(navBadge("agent waiting on you")).toBe("1");
-    expect(waitingSentence()).toBe("1 agent waiting on you");
+    // The waiting one, counted in two places at once and by one derivation. The slot at
+    // the top of the sidebar counts agents, so a Thread holding three requests is one; the
+    // live region says the same thing with the same `waitingPhrase`. The slot is where
+    // the badge beside Agents went when spec 048 deleted the rail. Two of the three
+    // agents here are running and neither is counted, which is the state the slot must
+    // stay quiet for: a count lit by ordinary activity is one people stop reading.
+    expect(waitingCount()).toBe("1");
+    expect(waitingSentence()).toBe("1 agent is waiting on you");
 
     // Every Thread on the surface with its own state, in the table's default order, and
     // the background section below all of them. Three rows, none of them finished: this is
     // what "three concurrent Threads" looks like on the surface that reports them, and the
     // waiting one is first because that is the only one asking a question.
     // Agents is fetched when it is opened, so its rows follow the empty fallback.
+    //
+    // Since spec 048 the waiting one is a card under Waiting on you rather than a row, and a
+    // row's state is the design's glyph and word; the runtime's own word, `executing` or
+    // `editing`, is on the line under the task.
     await waitFor(() =>
-      expect(deck()).toEqual([
-        "waiting for permission",
-        "executing",
-        "editing",
-        "Background · 1",
-        "running",
-      ]),
+      expect(deck()).toEqual(["Running", "Running", "Background · 1", "running"]),
+    );
+    expect(document.querySelector('[data-testid="agents-question"]')?.textContent).toContain(
+      "apply the migration",
     );
 
     // And each row names the runtime it is running on, so the three are legible as three
@@ -318,9 +320,9 @@ describe("Mission Control", () => {
       ["codex-cli", "run the test suite"],
       ["local-endpoint", "rename the columns"],
     ]) {
-      const row = [...document.querySelectorAll<HTMLElement>(".glow-row")].find((r) =>
-        (r.textContent ?? "").includes(title!),
-      );
+      const row = [
+        ...document.querySelectorAll<HTMLElement>('[data-testid="agents-row"], [data-testid="agents-question"]'),
+      ].find((r) => (r.textContent ?? "").includes(title!));
       expect(row, `no row is drawn for ${title}`).toBeDefined();
       expect(row!.textContent, `the ${title} row does not say what it is running on`).toContain(
         runtime!,
@@ -338,8 +340,9 @@ describe("Mission Control", () => {
     // transcript are two acts here: the composer under the list sends to whichever agent
     // is selected, so closing the timeline must not deselect it.
     act(() =>
-      [...document.querySelectorAll<HTMLElement>(".glow-row")]
+      [...document.querySelectorAll<HTMLElement>('[data-testid="agents-row"]')]
         .find((r) => (r.textContent ?? "").includes("run the test suite"))!
+        .querySelector<HTMLElement>('[data-testid="agents-open"]')!
         .click(),
     );
 
@@ -406,7 +409,9 @@ describe("Mission Control", () => {
     // up as a width that moved when the mode did, or as a width the next surface did not
     // inherit. Agents has no column to measure since the redesign, so the reading is
     // taken on Review — which shares `listColumnWidth` with History — either side of a
-    // visit to Mission Control.
+    // visit to Mission Control. With the repository beside it, which is the column that
+    // width sizes and which Review draws only when asked for since the fidelity pass.
+    useWorkspace.setState({ repositoryColumnOpen: true });
     const view = await mountApp();
     runFirstMatch(view, "Review Desk");
     expect(markedSurface()).toBe("Review");
@@ -482,15 +487,15 @@ describe("Mission Control", () => {
 
     const inspector = document.querySelector<HTMLElement>('[data-testid="context-inspector"]');
     expect(inspector, "zone 4 is not drawn at the default window width").not.toBeNull();
-    // One agent column, not two. The bell is the rest of the terminal surface's agent
-    // chrome and it lives in the top bar, where it takes no width from the well.
+    // One agent column, not two. The waiting slot is the rest of the terminal surface's
+    // agent chrome and it is in the sidebar, where it takes no width from the well.
     expect(document.querySelectorAll('[data-testid="context-inspector"]')).toHaveLength(1);
-    expect(waitingSentence()).toBe("1 agent waiting on you");
+    expect(waitingSentence()).toBe("1 agent is waiting on you");
 
-    // What the column costs the window: its own declared width plus the gap zone 2 draws
-    // between it and the canvas. The padding outside it is the surface's on both sides
-    // and is not spent on the inspector.
-    const cost = token("inspector-w") + token("surface-pad");
+    // What the column costs the window: its own declared width. Zone 2 drew a 14px gap
+    // beside it until spec 048 ran every surface to the window's edges
+    // (`INSPECTOR_FIXED_CHROME` in `App.tsx` says the same).
+    const cost = token("inspector-w");
     expect(inspector!.style.width).toBe("var(--inspector-w)");
     expect(cost / defaultWindowWidth()).toBeLessThanOrEqual(AGENT_UI_CAP);
   });

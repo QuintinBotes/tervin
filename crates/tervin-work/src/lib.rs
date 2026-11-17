@@ -48,8 +48,8 @@ pub mod status;
 pub mod store;
 
 pub use model::{
-    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, MoveActor, Role, RoleGlyph, Spec,
-    SpecQuestion, Task, TaskTransition, VerdictRecord,
+    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role,
+    RoleGlyph, Spec, SpecQuestion, Task, TaskTransition, VerdictCounts, VerdictRecord,
 };
 pub use status::{
     can_transition, column_for, legal_targets, status_for, Column, ColumnId, TaskStatus, COLUMNS,

@@ -14,8 +14,9 @@
  * Since spec 20.4 a profile's `theme_id` names a **palette** and the background is not
  * the evidence any more: the well is chrome-owned, so two panes on different palettes
  * paint the same viewport. So what is read here is the colour object the live `Terminal`
- * was handed — its foreground and its sixteen slots — and the well is asserted
- * separately as the thing a profile deliberately cannot move.
+ * was handed (its sixteen slots; since spec 048 the foreground is the theme's
+ * `--terminal-foreground`, like the background) and the well is asserted separately as
+ * the thing a profile deliberately cannot move.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,7 +24,8 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { TerminalPane, paneObservability, paneRenderedColours } from "./TerminalPane";
-import { DEFAULT_CHROME_ID, findChrome, findPalette } from "../design/themes";
+import { findPalette } from "../design/themes";
+import { installThemeSheet, terminalPainted } from "../design/themesheet.testkit";
 
 /** The profile under test: everything a profile can change about what runs. */
 const WORK: api.TerminalProfile = {
@@ -48,6 +50,7 @@ const RESOLVED: api.TerminalLaunch = {
 };
 
 beforeAll(() => {
+  installThemeSheet();
   // jsdom gaps rather than product behaviour, exactly as in `terminal-themesync`.
   Element.prototype.scrollIntoView = () => {};
   const global = globalThis as unknown as Record<string, unknown>;
@@ -114,12 +117,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.localStorage.clear();
 });
-
-/** `#RRGGBB` as the `rgb(r, g, b)` jsdom reports back. */
-function rgb(hex: string): string {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
-}
 
 /** The one pane the store now holds. */
 function onlyPaneId(): string {
@@ -200,22 +197,20 @@ describe("a profile's theme", () => {
       (view.container.querySelector(".xterm-scrollable-element") as HTMLElement).style
         .backgroundColor;
 
-    expect(paneRenderedColours(withProfile)!.foreground).toBe(
-      findPalette("parchment").foreground,
-    );
     expect(paneRenderedColours(withProfile)!.magenta).toBe(findPalette("parchment").ansi.magenta);
     // The claim that makes the first one mean something: the override is this pane's,
     // not the workspace's. Set globally it would recolour every pane on screen.
-    expect(paneRenderedColours("pane_plain")!.foreground).toBe(
-      findPalette("tervin-dark").foreground,
+    expect(paneRenderedColours("pane_plain")!.magenta).toBe(
+      findPalette("tervin-dark").ansi.magenta,
     );
+    expect(findPalette("parchment").ansi.magenta).not.toBe(findPalette("tervin-dark").ansi.magenta);
 
-    // And the half a profile deliberately cannot reach. The well is the chrome's under
-    // both themes, so two panes on different palettes are the same rectangle — which is
-    // what stops a profile putting a light patch in the middle of the workspace.
-    const well = rgb(findChrome(DEFAULT_CHROME_ID).tokens.well);
-    expect(viewportOf(profiled)).toBe(well);
-    expect(viewportOf(plain)).toBe(well);
+    // And the half a profile deliberately cannot reach. The background is the theme's
+    // `--terminal` under both palettes, so two panes on different palettes are the same
+    // rectangle, which is what stops a profile putting a patch in the middle of the
+    // workspace.
+    expect(viewportOf(profiled)).toBe(terminalPainted());
+    expect(viewportOf(plain)).toBe(terminalPainted());
   });
 
   it("falls_back_to_the_workspace_palette_when_the_profile_names_one_that_is_not_installed", async () => {
@@ -239,9 +234,9 @@ describe("a profile's theme", () => {
     render(<TerminalPane paneId={paneId} active onFocus={() => {}} />);
     await waitFor(() => expect(paneObservability(paneId)).toEqual({ kind: "observed" }));
 
-    expect(paneRenderedColours(paneId)!.foreground).toBe(findPalette("ember").foreground);
-    expect(paneRenderedColours(paneId)!.foreground).not.toBe(
-      findPalette(DEFAULT_APPEARANCE.themeId).foreground,
+    expect(paneRenderedColours(paneId)!.magenta).toBe(findPalette("ember").ansi.magenta);
+    expect(paneRenderedColours(paneId)!.magenta).not.toBe(
+      findPalette(DEFAULT_APPEARANCE.themeId).ansi.magenta,
     );
   });
 });

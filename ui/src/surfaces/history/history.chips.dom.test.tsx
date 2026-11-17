@@ -65,7 +65,7 @@ function lastFilter(): Record<string, unknown> | undefined {
 function chip(word: string): HTMLElement {
   const found = screen
     .getAllByRole("button")
-    .filter((b) => b.classList.contains("glow-chip") && b.classList.contains("is-filter"))
+    .filter((b) => b.dataset.slot === "filter-chip")
     .find((b) => (b.textContent ?? "").startsWith(word));
   if (!found) throw new Error(`no chip labelled ${word}`);
   return found;
@@ -79,7 +79,7 @@ function count(word: string): number | null {
 
 /** The commands drawn in the list, top to bottom. */
 function commands(): string[] {
-  return [...document.querySelectorAll(".block-line code")].map((c) => c.textContent ?? "");
+  return [...document.querySelectorAll('[data-slot="block-line"] code')].map((c) => c.textContent ?? "");
 }
 
 beforeAll(() => {

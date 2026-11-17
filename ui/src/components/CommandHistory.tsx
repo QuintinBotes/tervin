@@ -11,7 +11,7 @@
  * The one piece of information a shell cannot give you, and the one most worth having
  * before pressing Enter on something from a week ago.
  *
- * ## It types rather than runs
+ * ## It types the line with no Return
  *
  * Same rule as the directory and saved-command pickers. Reusing a command from history is
  * exactly when you want to glance at it first: it may reference a branch that no longer
@@ -21,6 +21,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { TriangleAlert } from "lucide-react";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { CommandDialog, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Shortcut } from "./Shortcut";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
@@ -68,7 +72,7 @@ export function CommandHistory() {
   function accept(hit: api.CommandSuggestion) {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
     const paneId = tab?.activePaneId;
-    // Typed, not run. A command from last week may name a branch that is gone.
+    // Typed with no Return. A command from last week may name a branch that is gone.
     //
     // Both refusals, and the picker stays open for either: a picker that closed over a
     // write that never landed would look exactly like one that had typed the command,
@@ -85,166 +89,130 @@ export function CommandHistory() {
       );
       return;
     }
+    // This opens over any surface, and a line nobody can see cannot be read before Return.
+    s.setSurface("terminal");
     close();
   }
 
   return (
-    <div
-      className="overlay-scrim"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Command history"
-      onClick={close}
-      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="overlay-surface col"
-        style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
-      >
-        <input
-          ref={inputRef}
-          data-testid="command-history-input"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown" || (e.key === "n" && e.ctrlKey)) {
-              e.preventDefault();
-              setSelected((i) => Math.min(i + 1, Math.max(0, hits.length - 1)));
-            } else if (e.key === "ArrowUp" || (e.key === "p" && e.ctrlKey)) {
-              e.preventDefault();
-              setSelected((i) => Math.max(0, i - 1));
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              const hit = hits[selected];
-              if (hit) accept(hit);
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              close();
-            }
-          }}
-          placeholder="Search every command you have run"
-          aria-label="Search command history"
-          spellCheck={false}
-          style={{
-            border: "none",
-            borderBottom: "1px solid var(--tervin-line)",
-            borderRadius: 0,
-            padding: "var(--sp-3)",
-            fontSize: "var(--text-body)",
-            background: "transparent",
-          }}
-        />
+    <CommandDialog label="Command history" onClose={close} className="w-[760px]">
+      <CommandInput
+        ref={inputRef}
+        data-testid="command-history-input"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || (e.key === "n" && e.ctrlKey)) {
+            e.preventDefault();
+            setSelected((i) => Math.min(i + 1, Math.max(0, hits.length - 1)));
+          } else if (e.key === "ArrowUp" || (e.key === "p" && e.ctrlKey)) {
+            e.preventDefault();
+            setSelected((i) => Math.max(0, i - 1));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            const hit = hits[selected];
+            if (hit) accept(hit);
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            close();
+          }
+        }}
+        placeholder="Search every command you have run"
+        aria-label="Search command history"
+        spellCheck={false}
+      />
 
-        <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
-          {hits.length === 0 ? (
-            <div className="empty">
-              {query ? (
-                // The query goes to the backend as `commandHistory(query, thisProject ?
-                // project : null, 60)`, so with the filter on the miss is about one
-                // project and not about everything you have ever run — which is the
-                // command this surface exists to find. The control that widens it is the
-                // toggle in the footer, named here so the way out is on screen.
-                //
-                // `project` is in the condition and not only in the sentence, because it
-                // is in the query: a root with no last component sends `null` and no
-                // filter is applied, so the narrow sentence would name a project that is
-                // not one and a button the footer's own `{project && …}` did not draw.
-                // The branch follows what was actually asked for, not what the toggle says.
-                thisProject && project ? (
-                  `No command you ran in ${project} matches “${query}”. ` +
-                  `Switch off “${project} only” below to search every project.`
-                ) : (
-                  `No command you have run matches “${query}”.`
-                )
+      <CommandList className="flex-1">
+        {hits.length === 0 ? (
+          <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">
+            {query ? (
+              // The query goes to the backend as `commandHistory(query, thisProject ?
+              // project : null, 60)`, so with the filter on the miss is about one
+              // project and not about everything you have ever run — which is the
+              // command this surface exists to find. The control that widens it is the
+              // toggle in the footer, named here so the way out is on screen.
+              //
+              // `project` is in the condition and not only in the sentence, because it
+              // is in the query: a root with no last component sends `null` and no
+              // filter is applied, so the narrow sentence would name a project that is
+              // not one and a button the footer's own `{project && …}` did not draw.
+              // The branch follows what was actually asked for, not what the toggle says.
+              thisProject && project ? (
+                `No command you ran in ${project} matches “${query}”. ` +
+                `Switch off “${project} only” below to search every project.`
               ) : (
-                // The offer is the way back to the pane rather than a way to open one.
-                // ⌘T resolves from here — `Keymap.resolve` falls back to the `global`
-                // bindings inside an overlay — but it would put a shell *behind* this
-                // picker, which is a chord that appears to do nothing. This list fills
-                // up by running commands, and the pane is where that happens.
-                <>
-                  Commands appear here as you run them, across every pane and project.{" "}
-                  <Shortcut action="overlay.close" otherwise="Close below" /> returns to
-                  the pane.
-                </>
-              )}
-            </div>
-          ) : (
-            hits.map((hit, i) => (
-              <div
+                `No command you have run matches “${query}”.`
+              )
+            ) : (
+              // The offer is the way back to the pane rather than a way to open one.
+              // ⌘T resolves from here — `Keymap.resolve` falls back to the `global`
+              // bindings inside an overlay — but it would put a shell *behind* this
+              // picker, which is a chord that appears to do nothing. This list fills
+              // up by running commands, and the pane is where that happens.
+              <>
+                Commands appear here as you run them, across every pane and project.{" "}
+                <Shortcut action="overlay.close" otherwise="Close below" /> returns to
+                the pane.
+              </>
+            )}
+          </div>
+        ) : (
+          <div role="listbox" aria-label="Command history results">
+            {hits.map((hit, i) => (
+              <CommandItem
                 key={hit.command}
                 data-testid="command-history-result"
-                className="block-row"
-                role="button"
                 tabIndex={-1}
-                aria-selected={i === selected}
+                selected={i === selected}
                 onMouseEnter={() => setSelected(i)}
                 onClick={() => accept(hit)}
-                style={{
-                  cursor: "pointer",
-                  background: i === selected ? "var(--tervin-hover)" : undefined,
-                  borderLeft:
-                    i === selected ? "2px solid var(--tervin-accent)" : "2px solid transparent",
-                }}
               >
-                <div
-                  className="row"
-                  style={{ padding: "6px 12px", gap: "var(--sp-2)", alignItems: "baseline" }}
+                <span
+                  className="min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap text-foreground"
+                  title={hit.command}
                 >
-                  <span className="mono truncate grow" title={hit.command}>
-                    {hit.command}
-                  </span>
-                  {hit.failed_last_time && (
-                    // The thing a shell cannot tell you, and the thing most worth knowing
-                    // before pressing Enter on something from a week ago.
-                    <span className="chip tone-amber" title="This failed the last time you ran it">
-                      failed last time
-                    </span>
-                  )}
-                  <span className="meta tabular" title={`${hit.uses} runs`}>
-                    ×{hit.uses}
-                  </span>
-                  <span className="meta tabular" style={{ width: 40, textAlign: "right" }}>
-                    {formatAge(hit.age_hours)}
-                  </span>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
+                  {hit.command}
+                </span>
+                {hit.failed_last_time && (
+                  // The thing a shell cannot tell you, and the thing most worth knowing
+                  // before pressing Enter on something from a week ago.
+                  <Badge variant="outline" title="This failed the last time you ran it">
+                    <TriangleAlert aria-hidden />
+                    failed last time
+                  </Badge>
+                )}
+                <span className="text-xs text-muted-foreground tabular-nums" title={`${hit.uses} runs`}>
+                  ×{hit.uses}
+                </span>
+                <span className="w-10 text-right text-xs text-muted-foreground tabular-nums">
+                  {formatAge(hit.age_hours)}
+                </span>
+              </CommandItem>
+            ))}
+          </div>
+        )}
+      </CommandList>
 
-        <div
-          className="row"
-          style={{
-            flex: "none",
-            padding: "var(--sp-2) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
-            gap: "var(--sp-2)",
-          }}
-        >
-          <span className="meta grow">
-            Enter fills the command into the pane; it does not run it.
-          </span>
-          {project && (
-            <button
-              className="btn btn-xs"
-              aria-pressed={thisProject}
-              onClick={() => setThisProject((v) => !v)}
-              title={`Only commands run in ${project}`}
-              style={{
-                borderColor: thisProject ? "var(--tervin-accent)" : undefined,
-                color: thisProject ? "var(--tervin-accent)" : undefined,
-              }}
-            >
-              {project} only
-            </button>
-          )}
-          <button className="btn btn-xs" data-testid="command-history-close" onClick={close}>
-            Close
-          </button>
-        </div>
+      <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+          Enter fills the prompt with the command as typed text. No Return is sent with
+          it; your shell&rsquo;s key bindings apply.
+        </span>
+        {project && (
+          <Button
+            variant={thisProject ? "secondary" : "outline"}
+            size="sm"
+            aria-pressed={thisProject}
+            onClick={() => setThisProject((v) => !v)}
+            title={`Only commands run in ${project}`}
+          >
+            {project} only
+          </Button>
+        )}
+        <Button variant="outline" size="sm" data-testid="command-history-close" onClick={close}>
+          Close
+        </Button>
       </div>
-    </div>
+    </CommandDialog>
   );
 }

@@ -19,13 +19,14 @@
  * Tervin placed the Thread itself. Each says so in words rather than drawing a zero.
  */
 
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import * as api from "../../lib/api";
 import { leavesTheWorktree, REACH_LABEL, riskTone } from "../../lib/api";
 import {
   answerStillReaches,
   describeError,
   pendingDecisions,
+  sheetRequest,
   useKeymap,
   useWorkspace,
   waitingOnYou,
@@ -35,12 +36,13 @@ import { deadlineFor, deadlineKind, type Deadline } from "../../lib/deadline";
 import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
 import { placementNote } from "../../lib/placement";
 import { t } from "../../lib/strings";
-import { formatDuration, formatElapsed } from "../../lib/time";
-import type { ButtonProps } from "../../design/glow/Button";
-import type { EmptyRoute } from "../../design/glow/Empty";
-import type { KebabItem } from "../../design/glow/Kebab";
-import type { PillState } from "../../design/glow/Pill";
-import type { Role } from "../../design/glow/icons";
+import { formatDuration, formatElapsed, formatWaited } from "../../lib/time";
+import type { EmptyRoute } from "../../design/tervin/Empty";
+import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
+import type { Role } from "../../design/tervin/roles";
+import type { ActionProps as ButtonProps, StateWord as PillState } from "../../design/tervin/shapes";
+import type { GlyphState } from "../../design/tervin/StateGlyph";
+import { agentGlyph } from "../terminal/panefacts";
 
 /**
  * How often a live row's duration is redrawn, in milliseconds.
@@ -127,11 +129,36 @@ function whoAsked(actor: string, profiles: { name: string; runtime_id: string }[
   if (actor.includes(" ")) return actor;
   const profile = profiles.find((p) => p.runtime_id === actor);
   if (profile) return profile.name;
+  // A numbered handle (`claude-1`) is the agent's own name, as the sidebar and the pane
+  // write it. A bare runtime id is an identifier, and reads as the product's name.
+  if (/-\d+$/.test(actor)) return actor;
   return actor
     .split(/[-_]/)
     .filter(Boolean)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(" ");
+}
+
+/**
+ * The runtime's own product name, `Claude Code`, from the newest event that carried one.
+ *
+ * The id where no event has: a Thread read back from disk has none until it is opened.
+ */
+export function runtimeName(view: ThreadView): string {
+  for (let i = view.events.length - 1; i >= 0; i--) {
+    const name = view.events[i]!.agent?.display_name;
+    if (name) return name;
+  }
+  return view.displayName ?? view.runtimeId;
+}
+
+function sentenceCase(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** "Force push can..." read as the end of "Flagged because": lower-case unless an acronym. */
+function asClause(reason: string): string {
+  return /^[A-Z][a-z]/.test(reason) ? reason.charAt(0).toLowerCase() + reason.slice(1) : reason;
 }
 
 /**
@@ -228,25 +255,36 @@ const GROUP_ORDER: DeckGroup[] = ["waiting", "working", "done", "failed", "idle"
  */
 const ROLE_UNTIL_PHASE_3: Role = "custom";
 
-/** What a filter chip keeps, in the order the bar draws them. */
-const FILTERS: readonly {
-  id: string;
-  label: string;
-  why?: string;
-  keeps: (group: DeckGroup) => boolean;
-}[] = [
-  { id: "all", label: "All", keeps: () => true },
-  { id: "waiting", label: t("deck.group.waiting"), keeps: (g) => g === "waiting" },
-  { id: "working", label: t("deck.group.working"), keeps: (g) => g === "working" },
-  { id: "done", label: t("deck.group.done"), keeps: (g) => g === "done" },
-  { id: "failed", label: t("deck.group.failed"), keeps: (g) => g === "failed" },
-  {
-    id: "idle",
-    label: t("deck.group.idle"),
-    why: t("agents.filter.idle.why"),
-    keeps: (g) => g === "idle",
-  },
-];
+/**
+ * The three groups the design draws, from the one partition every count reads.
+ *
+ * A Thread waiting on you with a request is drawn by that request's card, and one waiting
+ * with none (a question, a review) by a card of its own, so neither is a row here.
+ * `idle` holds `unknown` as well, and both are Finished: neither is something happening.
+ */
+const DRAWN_GROUP: Record<DeckGroup, "waiting" | "running" | "finished"> = {
+  waiting: "waiting",
+  working: "running",
+  done: "finished",
+  failed: "finished",
+  idle: "finished",
+};
+
+/** The last segment of a directory, which is what a row calls its repository. */
+function repoOf(cwd: string | null | undefined): string | null {
+  if (!cwd) return null;
+  return cwd.replace(/\/+$/, "").split("/").pop() || cwd;
+}
+
+/** The newest thing the agent said, where its events carry one. */
+function lastMessage(thread: ThreadView): string | null {
+  for (let i = thread.events.length - 1; i >= 0; i--) {
+    const payload = thread.events[i]?.payload as { type: string; text?: unknown; is_reasoning?: unknown };
+    if (payload.type !== "agent.message" || payload.is_reasoning === true) continue;
+    return typeof payload.text === "string" && payload.text.trim() !== "" ? payload.text.trim() : null;
+  }
+  return null;
+}
 
 /** One row of the table, as the surface draws it. Every string on it is decided here. */
 export interface AgentRow {
@@ -296,6 +334,45 @@ export interface AgentRow {
   selected: boolean;
   onOpen: () => void;
   kebab: KebabItem[];
+  /** The runtime's own state in words, `editing` or `testing`, beside the glyph's word. */
+  doing: string;
+  /**
+   * The activity line the row draws: the state as a sentence start, then the span where one
+   * was observed. Null for a finished row with no span, where the glyph's word says it all.
+   */
+  activity: string | null;
+  /** Which of the design's three groups the row is drawn under. */
+  group: "waiting" | "running" | "finished";
+  /** The state as a glyph and a word, or null where Tervin cannot say: the label is drawn. */
+  glyph: GlyphState | null;
+  /** The runtime and the repository, or "Not started by Tervin" and the repository. */
+  sub: string;
+  /** Started in a pane by somebody, not by Tervin: Tervin has no channel to it. */
+  outside: boolean;
+  /** When Tervin last saw it do something, for an agent it only observes. */
+  observedAt: string | null;
+  /** Interrupt the turn in flight, where the runtime said it can be. Null otherwise. */
+  stop: (() => void) | null;
+  /** Open Review on the worktree Tervin gave it, for a finished agent. Null otherwise. */
+  review: (() => void) | null;
+  /**
+   * A terminal of the person's own in the worktree Tervin placed this agent in, the tab
+   * the Task's card opens (spec 051, US8). Null where Tervin placed it in no worktree.
+   */
+  terminal: (() => void) | null;
+}
+
+/** A Thread waiting on you with no request behind it: a question, or a review. */
+export interface QuestionRow {
+  id: string;
+  who: string;
+  sub: string;
+  kind: "question" | "approval" | "review";
+  title: string;
+  /** The newest thing it said, which is the question where it ends in one. */
+  message: string | null;
+  /** Where the answer is given: its pane, or its timeline. */
+  answer: () => void;
 }
 
 /** One held decision, as the inbox draws it. */
@@ -327,6 +404,14 @@ export interface InboxRow {
   detail: ButtonProps;
   approve: ButtonProps;
   deny: ButtonProps;
+  /** The runtime and the repository of the Thread that asked, where one did. */
+  sub: string | null;
+  /** The Thread's own title, which is the task it was given. */
+  task: string | null;
+  /** "Flagged because" and Tervin's own reason, which is never the agent's. */
+  flagged: string;
+  /** The pane the request is drawn in, where this window has one. */
+  openInTerminal: (() => void) | null;
 }
 
 /** One background task, as the foot of the surface draws it. */
@@ -401,8 +486,6 @@ export function useAgents() {
    * than a bool so that selecting a different agent opens that one.
    */
   const [closed, setClosed] = useState<string | null>(null);
-  const [filter, setFilter] = useState("all");
-  const [query, setQuery] = useState("");
 
   // Running only while something is actually in flight, so a surface of finished rows has no
   // timer at all. One clock for the table and the background work together.
@@ -440,22 +523,8 @@ export function useAgents() {
     [s],
   );
 
-  const keeps = FILTERS.find((f) => f.id === filter)!.keeps;
-  const needle = query.trim().toLowerCase();
   const shown = useMemo(() => {
-    // The three fields a row is actually scanned for, which are the three it draws: the
-    // title somebody or some agent wrote, the runtime it is on, and the directory it works
-    // in. Not fuzzy: a list of a dozen rows wants a query that either matches or plainly
-    // does not, so an empty result is information rather than a hint.
-    const matched = threads.filter(
-      (row) =>
-        keeps(deckGroup(row.state)) &&
-        (needle === "" ||
-          [row.title, row.runtimeId, row.info?.metadata?.cwd].some((field) =>
-            (field ?? "").toLowerCase().includes(needle),
-          )),
-    );
-    return [...matched].sort((a, b) => {
+    return [...threads].sort((a, b) => {
       const rank =
         GROUP_ORDER.indexOf(deckGroup(a.state)) - GROUP_ORDER.indexOf(deckGroup(b.state));
       if (rank !== 0) return rank;
@@ -468,7 +537,7 @@ export function useAgents() {
       if (right === null) return -1;
       return right - left;
     });
-  }, [threads, keeps, needle, now]);
+  }, [threads, now]);
 
   const row = useCallback(
     (view: ThreadView): AgentRow => {
@@ -483,6 +552,10 @@ export function useAgents() {
       const span = spanOf(view, now, running);
       const hasPlan =
         view.hasPlan === true || view.events.some((e) => e.payload.type === "plan.proposed");
+      // Started in a pane by a person rather than by Tervin: `paneId` is set only for those.
+      const outside = view.paneId != null;
+      const lastTs = view.events[view.events.length - 1]?.ts;
+      const lastAt = lastTs ? Date.parse(lastTs) : null;
 
       const kebab: KebabItem[] = [
         {
@@ -509,7 +582,7 @@ export function useAgents() {
                   // a stored row has none until it is opened.
                   if (view.storedOnly) void s.openStoredThread(view.id);
                   else s.setActiveThread(view.id);
-                  s.setSurface("specs");
+                  s.showBoard("specs");
                 },
               } satisfies KebabItem,
             ]
@@ -571,6 +644,55 @@ export function useAgents() {
         selected: view.id === s.activeThreadId,
         onOpen: () => open(view),
         kebab,
+        group: DRAWN_GROUP[group],
+        doing: status.label,
+        activity:
+          [
+            DRAWN_GROUP[group] === "finished" ? null : sentenceCase(status.label),
+            span === null ? null : running ? t("agents.running.for", { span: formatWaited(span) }) : formatDuration(span),
+          ]
+            .filter(Boolean)
+            .join(" · ") || null,
+        glyph: outside && group === "working" ? "observed" : agentGlyph(view, s.pendingApprovals),
+        sub: [outside ? t("agents.outside") : runtimeName(view), repoOf(cwd)]
+          .filter(Boolean)
+          .join(" · "),
+        outside,
+        observedAt:
+          outside && lastAt !== null
+            ? t("agents.observedAt", {
+                time: new Date(lastAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+              })
+            : null,
+        // The runtime's own answer about whether a turn can be stopped, and only `supported`:
+        // a runtime that has said nothing has not said a turn can be interrupted. Never on an
+        // agent Tervin did not start, which it has no channel to, nor on a stored record.
+        stop:
+          group === "working" &&
+          !outside &&
+          view.storedOnly !== true &&
+          view.capabilities?.interrupt?.level === "supported"
+            ? () => {
+                void api
+                  .threadInterrupt(view.id)
+                  .catch((e: unknown) =>
+                    s.pushNotice(t("thread.interrupt.failed", { reason: describeError(e) })),
+                  );
+              }
+            : null,
+        // Review reads the worktrees Tervin cut, so the route is offered where Tervin placed
+        // this agent in one, and not as a claim that it changed anything.
+        review:
+          DRAWN_GROUP[group] === "finished" && view.placement?.kind === "isolated"
+            ? () => s.setSurface("review")
+            : null,
+        terminal:
+          view.placement?.kind === "isolated"
+            ? (() => {
+                const worktree = view.placement.worktree.path;
+                return () => void s.openTaskTab({ title: view.title, worktree });
+              })()
+            : null,
       };
     },
     [s, profiles, now, open],
@@ -582,14 +704,26 @@ export function useAgents() {
       const reach = widestReach(request);
       const createdAt = Date.parse(request.created_at);
       // An unreadable stamp is no evidence of how long somebody has been waiting.
-      const held = Number.isFinite(createdAt) ? formatElapsed(now - createdAt) : null;
+      const held = Number.isFinite(createdAt) ? formatWaited(now - createdAt) : null;
       const stoppable = request.interceptable;
       // The one request the sheet can be re-opened on. `approvalSheetOpen` derives its
-      // visibility from `pendingApprovals[0]` and from nothing else, so Detail is a route for
+      // visibility from `sheetRequest` and from nothing else, so Detail is a route for
       // that request and a dead end for every other one.
-      const inTheSheet = s.pendingApprovals[0]?.id ?? null;
+      const inTheSheet = sheetRequest(s)?.id ?? null;
+      const asker = request.thread_id === null ? undefined : s.threads[request.thread_id];
+      const pane = asker?.windowPaneId ?? null;
       return {
         id: request.id,
+        sub: asker ? [runtimeName(asker), repoOf(asker.info?.metadata?.cwd ?? request.cwd)].filter(Boolean).join(" · ") : null,
+        task: asker?.title ?? null,
+        flagged: t("agents.flagged", { reason: asClause(request.reason) }),
+        openInTerminal:
+          pane !== null && s.panes[pane]
+            ? () => {
+                s.setActivePane(pane);
+                s.setSurface("terminal");
+              }
+            : null,
         who: whoAsked(request.actor, profiles),
         held: held === null ? null : t("inbox.held", { age: held }),
         gate: {
@@ -666,27 +800,20 @@ export function useAgents() {
   // arriving with the same reach as one on screen goes under it rather than over it.
   const waiting = [...pendingDecisions(s)].sort((a, b) => reachRank(b) - reachRank(a));
 
-  const clear = useCallback(() => {
-    setQuery("");
-    setFilter("all");
-  }, []);
-
   const emptyRoute: EmptyRoute = {
     kind: "chord",
     action: "thread.new",
-    otherwise: "New Thread above",
+    otherwise: "Start agent above",
     does: "starts one.",
   };
-  const noMatchRoute: EmptyRoute = {
-    kind: "control",
-    label: t("deck.filter.clear"),
-    onPress: clear,
-  };
+  // A sentence and not a control: nothing anybody presses puts a request here, so the
+  // way out names where the answers already given are kept. That is History since spec
+  // 048, which has no default chord, so the cap is drawn only where somebody bound one.
   const inboxRoute: EmptyRoute = {
     kind: "chord",
-    action: "surface.ledger",
-    otherwise: "the Ledger in the dock",
-    does: "opens it.",
+    action: "surface.history",
+    otherwise: "History, under More in the sidebar,",
+    does: "holds them under Decisions.",
   };
 
   const newThread: ButtonProps = {
@@ -702,13 +829,42 @@ export function useAgents() {
       ? t("deck.newThread.whyChord", { chord: newThreadChord })
       : t("deck.newThread.why"),
     testId: "agents-new-thread",
-    children: t("deck.newThread"),
+    children: t("agents.start"),
   };
 
+  const rows = shown.map(row);
+  // A Thread waiting on you with no request behind it: a request is drawn by its own card.
+  const asking = new Set(waiting.map((request) => request.thread_id));
+  const questions: QuestionRow[] = shown
+    .filter((view) => deckGroup(view.state) === "waiting" && !asking.has(view.id))
+    .map((view) => {
+      const profile = profiles.find((p) => p.id === view.profileId);
+      const pane = view.windowPaneId ?? null;
+      return {
+        id: view.id,
+        who: profile?.name ?? view.runtimeId,
+        sub: [runtimeName(view), repoOf(view.info?.metadata?.cwd)].filter(Boolean).join(" · "),
+        kind:
+          view.state === "awaiting_input"
+            ? "question"
+            : view.state === "waiting_for_permission"
+              ? "approval"
+              : "review",
+        title: view.title,
+        message: lastMessage(view),
+        answer: () => {
+          if (pane !== null && s.panes[pane]) {
+            s.setActivePane(pane);
+            s.setSurface("terminal");
+          } else open(view);
+        },
+      };
+    });
+
   return {
-    kicker: "agents",
-    title: agentsHeading(threads, s.threadsLoaded),
-    line: t("agents.line"),
+    title: "Agents",
+    /** How many agents there are and how many wait on you, or why that cannot be said. */
+    summary: agentsHeading(threads, s.threadsLoaded),
     newThread,
 
     timeline,
@@ -724,7 +880,6 @@ export function useAgents() {
         : null,
 
     inboxLabel: t("inbox.label"),
-    inboxKicker: t("inbox.kicker"),
     inboxCount: waiting.length > 0 ? t("inbox.count", { n: waiting.length }) : null,
     // Said out loud because the order is not the one a queue usually has. Drawn only over
     // rows: an ordering rule above an empty queue orders nothing.
@@ -734,34 +889,11 @@ export function useAgents() {
     inboxRoute,
     decisions: waiting.map(decision),
 
-    controlsLabel: t("agents.controls.label"),
-    searchLabel: t("deck.filter.label"),
-    searchPlaceholder: t("deck.filter.placeholder"),
-    query,
-    onQueryChange: (event: ChangeEvent<HTMLInputElement>) => setQuery(event.target.value),
-    filters: FILTERS.map((f) => ({
-      id: f.id,
-      label: f.label,
-      why: f.why,
-      selected: f.id === filter,
-      onPress: () => setFilter(f.id),
-    })),
-    count:
-      threads.length === 0 ? null : t("deck.filter.count", { shown: shown.length, total: threads.length }),
-
-    columns: [
-      "Agent",
-      "Role",
-      "Spec",
-      "Status",
-      "Duration",
-      "Cost",
-      "Isolation",
-      "Actions",
-    ],
-    tableLabel: t("agents.table.label"),
-    rows: shown.map(row),
-    hasRows: shown.length > 0,
+    rows,
+    waitingCount: waiting.length + questions.length,
+    questions,
+    running: rows.filter((r) => r.group === "running"),
+    finished: rows.filter((r) => r.group === "finished"),
     // Three answers, because "none", "not read yet" and "could not be read" are different
     // claims and only the first is news. A relaunched window drew the first over a database
     // holding ten of them, which was a false sentence about the one thing this table exists
@@ -769,8 +901,6 @@ export function useAgents() {
     // `components/empty.dom.test.tsx` can read them.
     emptyKind: threads.length > 0 ? null : (s.threadsLoaded as "pending" | "loaded" | "failed"),
     emptyRoute,
-    noMatch: threads.length > 0 && shown.length === 0,
-    noMatchRoute,
 
     backgroundLabel: t("deck.background.label"),
     backgroundHeading: t("deck.background.heading", { n: tasks.length }),
@@ -778,7 +908,6 @@ export function useAgents() {
     hasTasks: tasks.length > 0,
     rebuild: {
       variant: "ghost",
-      size: "band",
       testId: "agents-rebuild-index",
       title: t("agents.rebuild.why"),
       onClick: () => {

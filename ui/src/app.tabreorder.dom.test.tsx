@@ -191,6 +191,9 @@ async function dropOn(_onto: HTMLElement, x: number, y: number): Promise<void> {
   });
 }
 
+/** Move tab earlier and later: ⌃⇧⌘ and an arrow since spec 051 gave ⌥⌘ to focus. */
+const MOVE = { meta: true, ctrl: true, shift: true };
+
 /** Where a keystroke in a pane actually lands: xterm's own hidden textarea. */
 function paneInput(container: HTMLElement): Element {
   const input = container.querySelector(".terminal-surface .xterm-helper-textarea");
@@ -207,16 +210,13 @@ describe("moving the focused tab with the keyboard", () => {
     await threeTabs();
     expect(shownOrder(container)).toEqual(["A", "B", "C"]);
 
-    const { reachedTarget } = pressKey(paneInput(container), "ArrowRight", {
-      meta: true,
-      alt: true,
-    });
+    const { reachedTarget } = pressKey(paneInput(container), "ArrowRight", MOVE);
 
     expect(storedOrder()).toEqual(["B", "A", "C"]);
     expect(shownOrder(container)).toEqual(["B", "A", "C"]);
     expect(activeTitle()).toBe("A");
-    // Consumed rather than handed on: ⌥→ is word-right in a readline shell, and a tab
-    // that moved *and* moved the cursor would be two things on one keystroke.
+    // Consumed rather than handed on: ⌃⇧→ can mean something to a program in the pane,
+    // and a tab that moved *and* moved the cursor would be two things on one keystroke.
     expect(reachedTarget).toBe(false);
   });
 
@@ -228,7 +228,7 @@ describe("moving the focused tab with the keyboard", () => {
     await threeTabs();
 
     for (let i = 0; i < 3; i++) {
-      pressKey(paneInput(container), "ArrowRight", { meta: true, alt: true });
+      pressKey(paneInput(container), "ArrowRight", MOVE);
     }
 
     expect(storedOrder()).toEqual(["B", "C", "A"]);
@@ -243,11 +243,11 @@ describe("moving the focused tab with the keyboard", () => {
       s.setActiveTab(s.tabs[2]!.id);
     });
 
-    pressKey(paneInput(container), "ArrowLeft", { meta: true, alt: true });
+    pressKey(paneInput(container), "ArrowLeft", MOVE);
     expect(storedOrder()).toEqual(["A", "C", "B"]);
 
-    pressKey(paneInput(container), "ArrowLeft", { meta: true, alt: true });
-    pressKey(paneInput(container), "ArrowLeft", { meta: true, alt: true });
+    pressKey(paneInput(container), "ArrowLeft", MOVE);
+    pressKey(paneInput(container), "ArrowLeft", MOVE);
 
     expect(storedOrder()).toEqual(["C", "A", "B"]);
     expect(activeTitle()).toBe("C");
@@ -281,11 +281,11 @@ describe("dragging a tab in a top strip", () => {
     await dragOver(a!, b!, 160, 10);
     // The trailing edge, which in a row is the right-hand one. Inset, so the box the tab
     // is laid out in does not change and the strip does not shift while the pointer moves.
-    expect(b!.style.boxShadow).toBe("inset -2px 0 0 0 var(--tervin-accent)");
+    expect(b!.style.boxShadow).toBe("inset -2px 0 0 0 var(--primary)");
 
     // Back across the midpoint, and the line moves with it.
     await dragOver(a!, b!, 120, 10);
-    expect(b!.style.boxShadow).toBe("inset 2px 0 0 0 var(--tervin-accent)");
+    expect(b!.style.boxShadow).toBe("inset 2px 0 0 0 var(--primary)");
     expect(a!.style.boxShadow).toBe("");
   });
 
@@ -322,7 +322,7 @@ describe("dragging a tab in a left strip", () => {
     const [a, b] = tabs(container);
 
     await dragOver(a!, b!, 10, 160);
-    expect(b!.style.boxShadow).toBe("inset 0 -2px 0 0 var(--tervin-accent)");
+    expect(b!.style.boxShadow).toBe("inset 0 -2px 0 0 var(--primary)");
 
     await dropOn(b!, 10, 160);
 
@@ -346,7 +346,7 @@ describe("dragging a tab in a left strip", () => {
     // its horizontal midpoint of 80, so the two axes disagree here as well and the wrong
     // one would put C between A and B.
     await dragOver(c!, a!, 120, 10);
-    expect(a!.style.boxShadow).toBe("inset 0 2px 0 0 var(--tervin-accent)");
+    expect(a!.style.boxShadow).toBe("inset 0 2px 0 0 var(--primary)");
     await dropOn(a!, 120, 10);
 
     expect(shownOrder(container)).toEqual(["C", "A", "B"]);

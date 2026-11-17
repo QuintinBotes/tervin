@@ -19,8 +19,8 @@
 //! feature that exists.
 
 use crate::model::{
-    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, MoveActor, Role, RoleGlyph, Spec,
-    SpecQuestion, Task, TaskTransition, VerdictRecord,
+    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role,
+    RoleGlyph, Spec, SpecQuestion, Task, TaskTransition, VerdictCounts, VerdictRecord,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
 use chrono::{DateTime, Utc};
@@ -2698,6 +2698,160 @@ impl Store {
         }
         Ok(())
     }
+
+    // -------------------------------------------------------------- insights
+
+    /// The verdicts on `project_root`'s board decided in `[since, now)`, by outcome (spec 011,
+    /// `review-gate.md`).
+    ///
+    /// **One statement, no time predicate in it and no row decoder.** Every selected row is
+    /// classified here in the gate's order: no project is `unscoped`; a time or a verdict word
+    /// that does not read is `unreadable`; outside the window is not counted; the rest is its
+    /// outcome. A string range in the SQL would drop a malformed time unseen, and
+    /// `verdict_from_row` would fail the whole read on one row and name its value.
+    ///
+    /// Uncapped: the work grows with this project's verdicts and every unscoped Task's, through
+    /// `tasks_project` and `verdicts_task`, and the lock is held while it runs.
+    pub fn verdict_counts(
+        &self,
+        project_root: &str,
+        since: Timestamp,
+        now: Timestamp,
+    ) -> Result<VerdictCounts> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT v.verdict, v.created_at, t.project_root
+               FROM verdicts v
+               JOIN tasks t ON t.id = v.task_id
+              WHERE t.project_root IN (?1, '')
+              ORDER BY v.id",
+        )?;
+        let mut rows = stmt.query(params![project_root])?;
+        let mut counts = VerdictCounts::default();
+        while let Some(row) = rows.next()? {
+            if is_unscoped(row.get_ref(2)?) {
+                counts.unscoped += 1;
+                continue;
+            }
+            let verdict = row
+                .get_ref(0)?
+                .as_str()
+                .ok()
+                .and_then(|word| serde_json::from_value(word.into()).ok());
+            let (Some(verdict), Some(at)) = (verdict, instant(row.get_ref(1)?)) else {
+                counts.unreadable += 1;
+                continue;
+            };
+            if !(since <= at && at < now) {
+                continue;
+            }
+            match verdict {
+                Verdict::Approve => counts.approve += 1,
+                Verdict::SendBack => counts.send_back += 1,
+                Verdict::Reject => counts.reject += 1,
+            }
+        }
+        Ok(counts)
+    }
+
+    /// How long `project_root`'s board gates requested in `[since, now)` waited (spec 011,
+    /// `review-gate.md`).
+    ///
+    /// A gate is scoped by its Task's own project, by its Spec's where it has no Task, and by
+    /// neither otherwise: a Task's root is its own record, written for the Tasks a Spec cannot
+    /// speak for, so an empty one is not filled in from the Spec. Each row goes to one place in
+    /// this order: unscoped; a requested or answered time that does not read, unreadable;
+    /// requested outside the window, not counted; no answer before `now`, open; an answer
+    /// before the request, negative; otherwise answered, in whole milliseconds by truncation.
+    ///
+    /// Uncapped and unindexed by time, so it scans every gate on the machine (no schema change
+    /// is taken for it), holds one `u64` per answered gate for the median, and holds the lock
+    /// while it runs.
+    pub fn gate_waits(
+        &self,
+        project_root: &str,
+        since: Timestamp,
+        now: Timestamp,
+    ) -> Result<GateWaits> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT requested_at, answered_at, scope
+               FROM (SELECT g.id, g.requested_at, g.answered_at,
+                            CASE WHEN g.task_id IS NOT NULL THEN COALESCE(t.project_root, '')
+                                 WHEN g.spec_id IS NOT NULL THEN COALESCE(s.project_root, '')
+                                 ELSE '' END AS scope
+                       FROM gate_requests g
+                       LEFT JOIN tasks t ON t.id = g.task_id
+                       LEFT JOIN specs s ON s.id = g.spec_id)
+              WHERE scope IN (?1, '')
+              ORDER BY id",
+        )?;
+        let mut rows = stmt.query(params![project_root])?;
+        let mut waits = GateWaits::default();
+        let mut durations = Vec::new();
+        while let Some(row) = rows.next()? {
+            if is_unscoped(row.get_ref(2)?) {
+                waits.unscoped += 1;
+                continue;
+            }
+            let answered = match row.get_ref(1)? {
+                rusqlite::types::ValueRef::Null => Some(None),
+                value => instant(value).map(Some),
+            };
+            let (Some(requested), Some(answered)) = (instant(row.get_ref(0)?), answered) else {
+                waits.unreadable += 1;
+                continue;
+            };
+            if !(since <= requested && requested < now) {
+                continue;
+            }
+            match answered {
+                Some(answered) if answered < now => {
+                    // Compared before any rounding, so a sub-millisecond negative is negative.
+                    if answered < requested {
+                        waits.negative += 1;
+                    } else {
+                        waits.answered += 1;
+                        durations.push((answered - requested).num_milliseconds().unsigned_abs());
+                    }
+                }
+                _ => waits.open += 1,
+            }
+        }
+        waits.requests = waits.answered + waits.open + waits.negative;
+        waits.median_ms = median(durations);
+        Ok(waits)
+    }
+}
+
+/// Whether a selected scope is the empty root, which records no project.
+fn is_unscoped(scope: rusqlite::types::ValueRef<'_>) -> bool {
+    matches!(scope.as_str(), Ok(""))
+}
+
+/// A stored time as an instant, or `None` for anything that is not RFC 3339 text.
+///
+/// `None` rather than an error or now, because the insights reads count such a row as
+/// unreadable and go on; [`parse_ts`] names the value, which must not reach the window.
+fn instant(value: rusqlite::types::ValueRef<'_>) -> Option<Timestamp> {
+    let raw = value.as_str().ok()?;
+    DateTime::parse_from_rfc3339(raw)
+        .ok()
+        .map(|parsed| parsed.with_timezone(&Utc))
+}
+
+/// The middle value, or the mean of the middle two rounded half up, of whole milliseconds.
+fn median(mut durations: Vec<u64>) -> Option<u64> {
+    durations.sort_unstable();
+    let middle = durations.len() / 2;
+    let upper = *durations.get(middle)?;
+    if durations.len() % 2 == 1 {
+        return Some(upper);
+    }
+    let lower = *durations.get(middle - 1)?;
+    // Half the gap rounded up, added to the lower: the mean rounded half up, with no sum
+    // that could overflow.
+    Some(lower + (upper - lower).div_ceil(2))
 }
 
 /// The refusal a launch under a supervised Spec meets while its Plan gate is open, in the
@@ -6603,6 +6757,591 @@ mod tests {
             "the tables and the stamp did not arrive together: this file now holds a \
              schema at user_version 0, which is the state a later version stamps current \
              without ever running the step that earns it"
+        );
+    }
+
+    // ------------------------------------------------------ insights (spec 011)
+    //
+    // `verdict_counts` and `gate_waits`, against `review-gate.md`'s classification: every
+    // selected row in exactly one count, a value that does not parse counted rather than
+    // dropped, and nothing read as now.
+
+    /// Thirty days ending at a fixed now, the window every insights test reads.
+    fn window() -> (Timestamp, Timestamp) {
+        let now = DateTime::parse_from_rfc3339("2026-11-16T12:00:00Z")
+            .expect("a fixed now")
+            .with_timezone(&Utc);
+        (now - chrono::Duration::days(30), now)
+    }
+
+    /// A Task on `project`'s board, through the store's own writer.
+    fn filed_in(store: &Store, project: &str, key: &str) -> Task {
+        let task = a_task_in(project, key, TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        task
+    }
+
+    /// A verdict at a time the test chooses, through the store's own writer.
+    fn verdict_at(store: &Store, task: &Task, verdict: Verdict, at: Timestamp) -> String {
+        let id = mint_id("vd");
+        store
+            .record_verdict(&VerdictRecord {
+                id: id.clone(),
+                task_id: task.id.clone(),
+                verdict,
+                note: Some("a reason".to_string()),
+                actor: MoveActor::Person,
+                created_at: at,
+            })
+            .expect("a verdict");
+        id
+    }
+
+    /// A gate on a Task, a Spec, both or neither, requested and answered when the test says.
+    fn gate_at(
+        store: &Store,
+        task: Option<&Task>,
+        spec: Option<&SpecId>,
+        requested: Timestamp,
+        answered: Option<Timestamp>,
+    ) -> String {
+        let gate = GateRequest {
+            id: mint_id("gate"),
+            kind: if task.is_some() {
+                GateKind::Pr
+            } else {
+                GateKind::Spec
+            },
+            task_id: task.map(|task| task.id.clone()),
+            spec_id: spec.cloned(),
+            thread_id: None,
+            summary: "Review the port allocation".to_string(),
+            deadline_kind: DeadlineKind::NothingWaiting,
+            requested_at: requested,
+            answered_at: answered,
+            answer: answered.map(|_| GateAnswer::Approved),
+        };
+        store.request_gate(&gate).expect("a gate");
+        gate.id
+    }
+
+    /// Write a value no writer produces, on the same connection the reads use.
+    fn overwrite(store: &Store, table: &str, column: &str, id: &str, value: &str) {
+        store
+            .conn
+            .lock()
+            .execute(
+                &format!("UPDATE {table} SET {column} = ?2 WHERE id = ?1"),
+                params![id, value],
+            )
+            .expect("a value no writer produces");
+    }
+
+    fn ms(n: i64) -> chrono::Duration {
+        chrono::Duration::milliseconds(n)
+    }
+
+    #[test]
+    fn counts_each_outcome_of_this_project_in_the_window() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-1");
+        for (verdict, n) in [
+            (Verdict::Approve, 16),
+            (Verdict::SendBack, 7),
+            (Verdict::Reject, 2),
+        ] {
+            for hour in 0..n {
+                verdict_at(
+                    &store,
+                    &task,
+                    verdict,
+                    since + chrono::Duration::hours(hour + 1),
+                );
+            }
+        }
+        assert_eq!(
+            store.verdict_counts("/proj", since, now).expect("counted"),
+            VerdictCounts {
+                approve: 16,
+                send_back: 7,
+                reject: 2,
+                unreadable: 0,
+                unscoped: 0
+            }
+        );
+    }
+
+    #[test]
+    fn a_task_sent_back_then_approved_is_two_decisions() {
+        let (_dir, store) = store();
+        let task = a_task("T-TWICE", TaskStatus::InProgress);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let at = tervin_core::now();
+        for verdict in [Verdict::SendBack, Verdict::Approve] {
+            store
+                .move_task(&task.id, TaskStatus::InReview, &MoveActor::Person, None, at)
+                .expect("into review");
+            let current = store.task(&task.id).expect("read").expect("the task");
+            store
+                .decide_verdict(&current, None, verdict, Some("a reason"), true, at, |_| {
+                    Ok(())
+                })
+                .expect("a verdict");
+        }
+        let counts = store
+            .verdict_counts("/proj", at - chrono::Duration::days(1), at + ms(1))
+            .expect("counted");
+        assert_eq!((counts.send_back, counts.approve, counts.reject), (1, 1, 0));
+        let waits = store
+            .gate_waits("/proj", at - chrono::Duration::days(1), at + ms(1))
+            .expect("counted");
+        assert_eq!(
+            (waits.requests, waits.answered),
+            (2, 2),
+            "each entry into review is its own gate, answered by its own verdict"
+        );
+    }
+
+    #[test]
+    fn a_verdict_at_since_is_counted_and_one_at_now_is_not() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-EDGE");
+        verdict_at(&store, &task, Verdict::Approve, since);
+        verdict_at(&store, &task, Verdict::Reject, now);
+        verdict_at(&store, &task, Verdict::SendBack, since - ms(1));
+        let counts = store.verdict_counts("/proj", since, now).expect("counted");
+        assert_eq!((counts.approve, counts.reject, counts.send_back), (1, 0, 0));
+    }
+
+    #[test]
+    fn another_projects_verdicts_are_not_counted_and_a_task_with_no_project_is_unscoped() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let mine = filed_in(&store, "/proj", "T-MINE");
+        let theirs = filed_in(&store, "/other", "T-THEIRS");
+        let nobodys = filed_in(&store, "", "T-NOBODY");
+        let inside = since + chrono::Duration::days(1);
+        verdict_at(&store, &mine, Verdict::Approve, inside);
+        verdict_at(&store, &theirs, Verdict::Approve, inside);
+        verdict_at(&store, &nobodys, Verdict::Approve, inside);
+        // At any time: a row with no project cannot be placed in a window's project either.
+        verdict_at(
+            &store,
+            &nobodys,
+            Verdict::Reject,
+            since - chrono::Duration::days(400),
+        );
+        assert_eq!(
+            store.verdict_counts("/proj", since, now).expect("counted"),
+            VerdictCounts {
+                approve: 1,
+                unscoped: 2,
+                ..VerdictCounts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_verdict_whose_time_or_word_does_not_parse_is_unreadable_and_in_no_outcome() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-ODD");
+        let inside = since + chrono::Duration::days(1);
+        let untimed = verdict_at(&store, &task, Verdict::Approve, inside);
+        let unworded = verdict_at(&store, &task, Verdict::Approve, inside);
+        // A gate's answer word, which is not a verdict.
+        let misworded = verdict_at(&store, &task, Verdict::Approve, inside);
+        overwrite(&store, "verdicts", "created_at", &untimed, "yesterday");
+        overwrite(&store, "verdicts", "verdict", &unworded, "escalate");
+        overwrite(&store, "verdicts", "verdict", &misworded, "approved");
+        assert_eq!(
+            store.verdict_counts("/proj", since, now).expect("counted"),
+            VerdictCounts {
+                unreadable: 3,
+                ..VerdictCounts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_deleted_tasks_verdicts_are_gone_and_an_archived_tasks_are_counted() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let deleted = filed_in(&store, "/proj", "T-GONE");
+        let archived = filed_in(&store, "/proj", "T-KEPT");
+        let inside = since + chrono::Duration::days(1);
+        verdict_at(&store, &deleted, Verdict::Reject, inside);
+        verdict_at(&store, &archived, Verdict::Approve, inside);
+        store.delete_task(&deleted.id).expect("deleted");
+        store.archive_task(&archived.id, inside).expect("archived");
+        let counts = store.verdict_counts("/proj", since, now).expect("counted");
+        assert_eq!((counts.approve, counts.reject), (1, 0));
+    }
+
+    #[test]
+    fn the_gate_median_is_over_answered_gates_and_the_open_one_is_counted() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-WAIT");
+        let asked = since + chrono::Duration::days(1);
+        for wait in [60_000, 120_000, 202_000, 240_000] {
+            gate_at(&store, Some(&task), None, asked, Some(asked + ms(wait)));
+        }
+        gate_at(&store, Some(&task), None, asked, None);
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted"),
+            GateWaits {
+                requests: 5,
+                answered: 4,
+                open: 1,
+                negative: 0,
+                // 2m and 3m 22s are the middle two, and their mean is 2m 41s.
+                median_ms: Some(161_000),
+                unreadable: 0,
+                unscoped: 0
+            }
+        );
+    }
+
+    #[test]
+    fn an_even_count_takes_the_mean_of_the_middle_two_rounded_half_up() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-HALF");
+        let asked = since + chrono::Duration::days(1);
+        gate_at(&store, Some(&task), None, asked, Some(asked + ms(1_000)));
+        gate_at(&store, Some(&task), None, asked, Some(asked + ms(1_001)));
+        let waits = store.gate_waits("/proj", since, now).expect("counted");
+        assert_eq!(waits.median_ms, Some(1_001));
+    }
+
+    #[test]
+    fn a_task_gate_is_scoped_by_its_task_even_when_its_spec_is_another_projects() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let elsewhere = a_spec(&store, "/other", "elsewhere", SpecStatus::Approved);
+        let task = filed_in(&store, "/proj", "T-SCOPE");
+        gate_at(&store, Some(&task), Some(&elsewhere), since + ms(1), None);
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted").open,
+            1
+        );
+        assert_eq!(
+            store
+                .gate_waits("/other", since, now)
+                .expect("counted")
+                .requests,
+            0
+        );
+    }
+
+    #[test]
+    fn a_spec_gate_with_no_task_is_scoped_by_its_spec_and_counted_once() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let spec = a_spec(&store, "/proj", "design", SpecStatus::Approved);
+        // Two Tasks under the Spec, so a join that fanned out would count the gate twice.
+        for key in ["T-A", "T-B"] {
+            let mut task = a_task_in("/proj", key, TaskStatus::InReview);
+            task.spec_id = Some(spec.clone());
+            store.create_task(&task, &MoveActor::Person).expect("filed");
+        }
+        gate_at(&store, None, Some(&spec), since + ms(1), None);
+        assert_eq!(
+            store
+                .gate_waits("/proj", since, now)
+                .expect("counted")
+                .requests,
+            1
+        );
+        assert_eq!(
+            store
+                .gate_waits("/other", since, now)
+                .expect("counted")
+                .requests,
+            0
+        );
+    }
+
+    #[test]
+    fn a_gate_with_neither_task_nor_spec_is_unscoped() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        gate_at(&store, None, None, since + ms(1), None);
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted"),
+            GateWaits {
+                unscoped: 1,
+                ..GateWaits::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_gate_whose_task_records_no_project_is_unscoped_though_its_spec_is_this_projects() {
+        // Round 2 of the review: a Task's own empty root is its record, and the Spec does
+        // not stand in for it.
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let spec = a_spec(&store, "/proj", "design", SpecStatus::Approved);
+        let mut task = a_task_in("", "T-OLD", TaskStatus::InReview);
+        task.spec_id = Some(spec.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        gate_at(&store, Some(&task), Some(&spec), since + ms(1), None);
+        let waits = store.gate_waits("/proj", since, now).expect("counted");
+        assert_eq!((waits.unscoped, waits.requests), (1, 0));
+    }
+
+    #[test]
+    fn an_answer_before_its_request_is_negative_and_in_no_median() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-BACK");
+        let asked = since + chrono::Duration::days(1);
+        gate_at(&store, Some(&task), None, asked, Some(asked - ms(1_000)));
+        // Under a millisecond before: negative, and not rounded to a zero-length wait.
+        gate_at(
+            &store,
+            Some(&task),
+            None,
+            asked,
+            Some(asked - chrono::Duration::microseconds(500)),
+        );
+        gate_at(&store, Some(&task), None, asked, Some(asked + ms(2_000)));
+        let waits = store.gate_waits("/proj", since, now).expect("counted");
+        assert_eq!(
+            (
+                waits.requests,
+                waits.answered,
+                waits.negative,
+                waits.median_ms
+            ),
+            (3, 1, 2, Some(2_000))
+        );
+    }
+
+    #[test]
+    fn a_zero_length_wait_is_answered_and_in_the_median() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-ZERO");
+        let asked = since + ms(1);
+        gate_at(&store, Some(&task), None, asked, Some(asked));
+        let waits = store.gate_waits("/proj", since, now).expect("counted");
+        assert_eq!(
+            (waits.answered, waits.negative, waits.median_ms),
+            (1, 0, Some(0))
+        );
+    }
+
+    #[test]
+    fn an_answer_at_or_after_now_leaves_the_gate_open() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-LATE");
+        gate_at(&store, Some(&task), None, now - ms(5), Some(now));
+        gate_at(
+            &store,
+            Some(&task),
+            None,
+            now - ms(5),
+            Some(now + chrono::Duration::hours(1)),
+        );
+        let waits = store.gate_waits("/proj", since, now).expect("counted");
+        assert_eq!(
+            (waits.requests, waits.open, waits.answered, waits.median_ms),
+            (2, 2, 0, None),
+            "with no gate answered before now there is no median at all"
+        );
+    }
+
+    #[test]
+    fn a_gate_requested_at_since_is_counted_and_one_requested_at_now_is_not() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-BOUND");
+        gate_at(&store, Some(&task), None, since, None);
+        gate_at(&store, Some(&task), None, now, None);
+        assert_eq!(
+            store
+                .gate_waits("/proj", since, now)
+                .expect("counted")
+                .requests,
+            1
+        );
+    }
+
+    #[test]
+    fn a_gate_requested_before_since_is_not_counted_though_answered_inside() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-BEFORE");
+        gate_at(
+            &store,
+            Some(&task),
+            None,
+            since - chrono::Duration::hours(1),
+            Some(since + chrono::Duration::hours(1)),
+        );
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted"),
+            GateWaits::default()
+        );
+    }
+
+    #[test]
+    fn a_time_that_does_not_parse_is_unreadable_and_never_read_as_now() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-UNTIMED");
+        let inside = since + chrono::Duration::days(1);
+        let unasked = gate_at(&store, Some(&task), None, inside, None);
+        let unanswered = gate_at(&store, Some(&task), None, inside, Some(inside + ms(10)));
+        overwrite(&store, "gate_requests", "requested_at", &unasked, "soon");
+        // Read as now, this answer would leave the gate open; it is counted as unreadable.
+        overwrite(&store, "gate_requests", "answered_at", &unanswered, "later");
+        let untimed = verdict_at(&store, &task, Verdict::Approve, inside);
+        overwrite(&store, "verdicts", "created_at", &untimed, "");
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted"),
+            GateWaits {
+                unreadable: 2,
+                ..GateWaits::default()
+            }
+        );
+        assert_eq!(
+            store.verdict_counts("/proj", since, now).expect("counted"),
+            VerdictCounts {
+                unreadable: 1,
+                ..VerdictCounts::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_scoped_row_outside_the_window_with_an_unreadable_field_is_unreadable() {
+        // Round 2 of the review: a value is read before the window is applied, so a row
+        // whose time cannot be placed is counted even when another of its times is old.
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let task = filed_in(&store, "/proj", "T-OLD-ODD");
+        let long_ago = since - chrono::Duration::days(90);
+        let gate = gate_at(&store, Some(&task), None, long_ago, Some(long_ago + ms(1)));
+        overwrite(&store, "gate_requests", "answered_at", &gate, "garbage");
+        let verdict = verdict_at(&store, &task, Verdict::Approve, long_ago);
+        overwrite(&store, "verdicts", "verdict", &verdict, "escalate");
+        assert_eq!(
+            store
+                .gate_waits("/proj", since, now)
+                .expect("counted")
+                .unreadable,
+            1
+        );
+        assert_eq!(
+            store
+                .verdict_counts("/proj", since, now)
+                .expect("counted")
+                .unreadable,
+            1
+        );
+    }
+
+    /// T019's measurement, not a check: `cargo test -p tervin-work --release --lib --
+    /// --ignored --nocapture times_the_insights_reads`. Ignored because a timing is a reading
+    /// of one machine, and `docs/PERFORMANCE.md` records the one that was taken.
+    #[test]
+    #[ignore = "a measurement for docs/PERFORMANCE.md, run by hand"]
+    fn times_the_insights_reads_at_one_and_ten_thousand_rows() {
+        let (since, now) = window();
+        for rows in [1_000_i64, 10_000] {
+            let (_dir, store) = store();
+            let template = filed_in(&store, "/proj", "T-0");
+            // One Task per row, each with one verdict and one gate, a third of them still
+            // open; written in one transaction, because ten thousand writer calls would time
+            // the fsyncs rather than build the file.
+            store
+                .conn
+                .lock()
+                .execute_batch(&format!(
+                    "BEGIN;
+                     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows})
+                     INSERT INTO tasks (id, project_root, key, title, body, status,
+                                        execution_mode, isolation, created_at, updated_at)
+                     SELECT 'task-' || i, project_root, 'T-' || i, title, body, status,
+                            execution_mode, isolation, created_at, updated_at
+                       FROM n, tasks WHERE tasks.id = '{template}';
+                     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows})
+                     INSERT INTO verdicts (id, task_id, verdict, note, actor_kind, actor_name, created_at)
+                     SELECT 'vd-' || i, 'task-' || i,
+                            CASE i % 3 WHEN 0 THEN 'approve' WHEN 1 THEN 'send_back' ELSE 'reject' END,
+                            'a reason', 'person', 'you', '2026-11-10T09:00:00+00:00'
+                       FROM n;
+                     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows})
+                     INSERT INTO gate_requests (id, kind, task_id, summary, deadline_kind,
+                                                requested_at, answered_at, answer)
+                     SELECT 'gate-' || i, 'pr', 'task-' || i, 'Review', 'nothing_waiting',
+                            '2026-11-10T09:00:00+00:00',
+                            CASE WHEN i % 3 = 0 THEN NULL
+                                 ELSE strftime('%Y-%m-%dT%H:%M:%SZ', '2026-11-10 09:00:00',
+                                               '+' || (i % 3600) || ' seconds') END,
+                            CASE WHEN i % 3 = 0 THEN NULL ELSE 'approve' END
+                       FROM n;
+                     COMMIT;",
+                    template = template.id.as_str()
+                ))
+                .expect("the rows");
+            let time = |read: &dyn Fn()| {
+                let mut runs: Vec<std::time::Duration> = (0..7)
+                    .map(|_| {
+                        let started = std::time::Instant::now();
+                        read();
+                        started.elapsed()
+                    })
+                    .collect();
+                runs.sort();
+                (runs[0], runs[3], runs[6])
+            };
+            let verdicts = time(&|| {
+                let counts = store.verdict_counts("/proj", since, now).expect("counted");
+                assert_eq!(
+                    counts.approve + counts.send_back + counts.reject,
+                    rows as u32
+                );
+            });
+            let gates = time(&|| {
+                let waits = store.gate_waits("/proj", since, now).expect("counted");
+                assert_eq!(waits.requests, rows as u32);
+            });
+            println!(
+                "{rows} rows: verdict_counts min/median/max {verdicts:?}; gate_waits {gates:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unscoped_row_with_malformed_fields_is_only_unscoped() {
+        let (_dir, store) = store();
+        let (since, now) = window();
+        let nobodys = filed_in(&store, "", "T-NOBODY");
+        let gate = gate_at(&store, Some(&nobodys), None, since + ms(1), None);
+        overwrite(&store, "gate_requests", "requested_at", &gate, "soon");
+        let verdict = verdict_at(&store, &nobodys, Verdict::Approve, since + ms(1));
+        overwrite(&store, "verdicts", "verdict", &verdict, "escalate");
+        assert_eq!(
+            store.gate_waits("/proj", since, now).expect("counted"),
+            GateWaits {
+                unscoped: 1,
+                ..GateWaits::default()
+            }
+        );
+        assert_eq!(
+            store.verdict_counts("/proj", since, now).expect("counted"),
+            VerdictCounts {
+                unscoped: 1,
+                ..VerdictCounts::default()
+            }
         );
     }
 }
