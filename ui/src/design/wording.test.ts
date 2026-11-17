@@ -126,6 +126,10 @@ describe("what a control is allowed to call itself", () => {
       ["components/CommandHistory.tsx", `No Return is sent with it; ${bindings}`],
       ["components/DirectoryJump.tsx", `No Return is sent with it; ${bindings}`],
       ["components/SavedCommands.tsx", `No Return is sent with it; ${bindings}`],
+      // Saved Commands' second footer, the parameter form's, which reaches the same write.
+      // Pane-writes review round 5 found it still saying "typed into the pane, not run"
+      // while the picker's footer above satisfied this row for the whole file.
+      ["components/SavedCommands.tsx", `It is typed into the pane with no Return; ${bindings}`],
       ["components/CommandPalette.tsx", `No Return is sent with it; ${bindings}`],
       ["components/UniversalSearch.tsx", `No Return is sent with it; ${bindings}`],
       ["surfaces/ledger/useLedger.ts", `No Return is sent with it; ${bindings}`],
@@ -140,8 +144,11 @@ describe("what a control is allowed to call itself", () => {
       ["surfaces/settings/appearance.tsx", "with no Return."],
     ] as const;
     // What the shell does with typed text is the person's configuration, so a control that
-    // types may not promise an outcome there.
-    const overclaim = /\b(?:nothing runs|runs nothing|does not run|doesn't run|without running|never runs?)\b/i;
+    // types may not promise an outcome there. "not run" covers "does not run" and "is not
+    // run"; it and the phrases after `never runs` are pane-writes review round 5's, each an
+    // outcome a fill was still promising somewhere on this path.
+    const overclaim =
+      /\b(?:nothing runs|runs nothing|not run|doesn't run|without running|never runs?|unrun|nothing can execute|waits? for a person to press Return|sits at the prompt to be read|the completed line)\b/i;
 
     for (const [file, contract] of contracts) {
       const source = SOURCES.find((s) => s.name === file);

@@ -2296,8 +2296,8 @@ describe("the completion menu's three ways of having nothing", () => {
       expect(footer).toContain("/usr/local/bin/mytool --help");
       expect(footer).toContain("No completions came from your shell");
       // The claim that stays true either way, and the one this menu is not allowed to
-      // stop making: reading a program's help is not running the half-typed line.
-      expect(footer).toContain("The command on the prompt was not run");
+      // stop making: reading a program's help writes nothing to the half-typed line.
+      expect(footer).toContain("Asking sent nothing to the prompt");
       expect(footer).not.toContain("Your own shell's completion answered");
     });
   });

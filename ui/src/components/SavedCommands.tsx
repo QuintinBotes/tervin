@@ -87,7 +87,7 @@ export function SavedCommands() {
     }
     try {
       const line = await api.savedCommandRender(view.id, view.template, values);
-      // Typed, not run. The newline is the user's to send.
+      // Typed with no Return. The newline is the user's to send.
       const wrote = writeToPane(paneId, line);
       if (wrote !== "written") {
         s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
@@ -365,10 +365,10 @@ function FillForm({
           </pre>
           {unfilled.length > 0 && (
             // Stated rather than silently emptied. An unfilled hole stays visible in the
-            // command so it fails loudly instead of running with an argument missing.
+            // command, so what is typed carries the placeholder rather than an empty argument.
             <span className="meta tone-amber">
               {unfilled.map((p) => p.name).join(", ")} not filled in. They stay in the
-              command, so it will not run with an argument missing.
+              command as written, so no argument is sent empty.
             </span>
           )}
         </div>
@@ -383,7 +383,9 @@ function FillForm({
           gap: "var(--sp-2)",
         }}
       >
-        <span className="meta grow">It will be typed into the pane, not run.</span>
+        <span className="meta grow">
+          It is typed into the pane with no Return; your shell&rsquo;s key bindings apply.
+        </span>
         <button className="btn btn-xs" onClick={onCancel}>
           Back
         </button>

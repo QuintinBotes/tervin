@@ -47,11 +47,11 @@
  *   was searched and what would put something there, which is what `docs/DESIGN.md`
  *   asks an empty state for.
  *
- * ## Nothing here runs anything
+ * ## Nothing here sends a Return
  *
- * `CLAUDE.md` is the rule for every picker and it holds here: a Block row writes its
- * command on the focused pane's prompt unrun, a file row writes its path, a commit row
- * writes `git show`. A prompt row opens the Thread it belongs to and a scrollback row
+ * `CLAUDE.md` is the rule for every picker and it holds here: a Block row types its
+ * command at the focused pane's prompt with no Return, a file row types its path, a commit
+ * row types `git show`. A prompt row opens the Thread it belongs to and a scrollback row
  * opens the pane the line is in, scrolled to it — which is opening a place, the other
  * thing a picker may do.
  *
@@ -641,7 +641,7 @@ export function UniversalSearch() {
     const focusedPane = (): string | null =>
       s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
     /**
-     * Put a command line on the focused pane's prompt, unrun.
+     * Put a command line on the focused pane's prompt, with no Return.
      *
      * No newline is written here, ever. The surface switches to the pane because a line
      * typed into a pane nobody is looking at cannot be read before Return is pressed,

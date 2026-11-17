@@ -5071,7 +5071,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     /**
      * A command a launch configuration saved with this pane, put on the prompt.
      *
-     * Typed, never sent. The stored line was written when the arrangement was saved and
+     * Typed with no Return. The stored line was written when the arrangement was saved and
      * is read back on a machine that has moved on, so the last look at it belongs to
      * the person about to press Return — which is also why it goes onto a *prompt*
      * rather than into the PTY the moment the shell starts: bytes written before the

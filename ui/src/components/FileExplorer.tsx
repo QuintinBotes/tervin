@@ -1520,7 +1520,7 @@ function basename(path: string): string {
  * claim nothing carried out.
  *
  * No carriage return is appended here or anywhere on this path, and nothing is sent but
- * the path; the line sits at the prompt to be read, edited or abandoned.
+ * the path; what the line editor does with it is the person's own key bindings'.
  *
  * **It brings the reader to the pane.** Both callers can be pressed from somewhere the
  * panes are not on screen — the explorer is drawn on Agents as well as on the terminal,

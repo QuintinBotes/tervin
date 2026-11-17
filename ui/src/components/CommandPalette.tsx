@@ -58,12 +58,12 @@
  * prompt somebody was already using.
  *
  * The empty state is the same rule with no row behind it. When nothing matches, Return
- * puts what was typed on the focused pane's prompt, verbatim and unrun. That is the
- * mockup's shape — an empty state that offers the next action rather than reporting a
+ * puts what was typed on the focused pane's prompt, verbatim and with no Return. That is
+ * the mockup's shape — an empty state that offers the next action rather than reporting a
  * dead end — reached with the mechanism every other row here uses. The mockup's own
  * words were *"No matches. ⌘⏎ runs it in the focused pane"*, and neither half of that
- * survived: running it is the one thing a picker may not do, and ⌘⏎ already sends a
- * prompt to an agent.
+ * survived: sending the Return is the one thing a picker may not do, and ⌘⏎ already
+ * sends a prompt to an agent.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -404,7 +404,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     /** The pane every row that acts on one acts on: the focused pane of the active tab. */
     const focusedPane = (): string | null => focusedPaneOf(s);
     /**
-     * Put a command line on the focused pane's prompt, unrun.
+     * Put a command line on the focused pane's prompt, with no Return.
      *
      * `CLAUDE.md` for the text — no newline is written here, ever — and the tab
      * rows' surface switch for where it lands: a line typed into a pane on a surface
@@ -922,8 +922,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // to the file rows below by construction, and a query aimed there would come back
     // empty without saying why.
     //
-    // **Activating one opens it. Nothing here runs.** That is the picker rule — every
-    // other row in every picker fills the pane and waits for a person to press Return —
+    // **Activating one opens it and sends nothing to a pane.** That is the picker rule —
+    // every other row in every picker types its text at the prompt with no Return —
     // and it matters most here, because a palette row that submitted a multi-step
     // sequence would be the most dangerous control in the product and would sit two
     // characters of fuzzy match from an empty query. The panel is where the rendered
@@ -996,11 +996,11 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // with none, and none is drawn as nothing at all — an empty vocabulary is not a
     // section that says it is empty, which is the shape History's host filter takes.
     //
-    // The row **writes `git switch` and does not run it**, so nothing here checks
+    // The row **types `git switch` with no Return**, and nothing here calls git to check
     // anything out. That is the picker rule, and it is what makes a branch row safe to
     // sit two characters of fuzzy match from an empty query: switching branches under
-    // uncommitted work is git's business to refuse or allow, and the person pressing
-    // Return is the one who decides to ask.
+    // uncommitted work is git's business to refuse or allow, and the Return that asks
+    // for it is not one Tervin sends.
     for (const branch of branches) {
       out.push({
         id: `branch.${branch.name}`,

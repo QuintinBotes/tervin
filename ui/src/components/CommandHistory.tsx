@@ -68,7 +68,7 @@ export function CommandHistory() {
   function accept(hit: api.CommandSuggestion) {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
     const paneId = tab?.activePaneId;
-    // Typed, not run. A command from last week may name a branch that is gone.
+    // Typed with no Return. A command from last week may name a branch that is gone.
     //
     // Both refusals, and the picker stays open for either: a picker that closed over a
     // write that never landed would look exactly like one that had typed the command,

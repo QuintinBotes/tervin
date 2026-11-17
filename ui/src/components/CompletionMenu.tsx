@@ -61,8 +61,9 @@ export function wordBeingCompleted(line: string): string {
 }
 
 /**
- * The keystrokes that turn `line` into `line` with `candidate` in place of its last word,
- * or null when no keystrokes Tervin can vouch for do that.
+ * The text to send after `line` that continues its last word into `candidate`, or null
+ * when the candidate does not begin with that word. It is the bytes sent and no more: what
+ * the receiving line then holds is the line editor's, under the person's own key bindings.
  *
  * The missing tail, when the candidate begins with the word. Under `zsh -f` it always
  * does, because with no rc files there is no `matcher-list` and compsys matches on prefix
@@ -322,8 +323,9 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           {/* Two different claims, and which one is true depends on where the
               candidates came from. Crediting the shell for flags that were read out of
               a program Tervin executed would be the exact substitution `help_program`
-              exists to prevent — and "the command on the prompt was not run" would stop
-              being true of the second case. */}
+              exists to prevent, and the footer would stop naming the one program that
+              ran. Either way the lookup writes nothing to the pane, which is all the
+              last clause claims. */}
           <span className="meta grow" data-testid="completion-source" style={{ textWrap: "pretty" }}>
             {ranHelp ? (
               // "Nothing came back from your shell", not "your shell had nothing": for a
@@ -332,12 +334,12 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
               <>
                 No completions came from your shell, so Tervin ran{" "}
                 <code className="mono">{ranHelp} --help</code> and read its flags. You
-                turned that on in Settings. The command on the prompt was not run.
+                turned that on in Settings. Asking sent nothing to the prompt.
               </>
             ) : (
               <>
-                Your own shell's completion answered, in this pane's directory; the
-                command on the prompt was not run. Tervin ships no completion specs.
+                Your own shell's completion answered, in this pane's directory; asking
+                sent nothing to the prompt. Tervin ships no completion specs.
               </>
             )}
           </span>

@@ -99,7 +99,7 @@ export function DirectoryJump() {
       s.pushNotice("There is no pane to change the directory of.");
       return;
     }
-    // Typed, not run. The newline is the user's to send. Open over a refusal, so the
+    // Typed with no Return. The newline is the user's to send. Open over a refusal, so the
     // picker never closes as though it had typed a `cd` it did not.
     const wrote = writeToPane(paneId, `cd ${quoteForShell(hit.path)}`);
     if (wrote !== "written") {
