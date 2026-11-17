@@ -66,16 +66,15 @@ nothing. Around it: a proposed plan row carries a Role into `plan_gate_approve`,
 supervised Spec cannot launch while its Plan gate is open (US1); a Role gains `tools`, checked by
 Tervin's arbiter before Rules wherever a host asks Tervin, and said to be unchecked where it does not
 (US3); a handoff is proposed from
-an observed condition and launched only by a person's press (US4); board automation rules with the
-design's loop guard (US6); and the card draws ports and file overlap from recorded facts (US7).
+an observed condition and launched only by a person's press (US4); board rules that move a card
+when it moves into a status, with a loop guard (US6); and the card draws ports and file overlap from recorded facts (US7).
 
-Much of this depends on specs that are not built: 028's `handoff.sent` event, 030's `automations`
-table, 001's New task sheet, 013's merge queue, 005's Thread role record, 002's route line, 027's
+Much of this depends on specs that are not built: 028's `handoff.sent` event, 001's New task sheet, 013's merge queue, 005's Thread role record, 002's route line, 027's
 Reviewer sandbox, 003's Muse. This plan builds what stands alone, orders the rest behind its
 dependency, and marks each blocked task with the spec it waits on.
 
 Protected, each covered by one review brief (T002, section "Protected changes, exactly" below): the
-board schema step for `Role.tools` and the one for `automations`; the IPC reshapes
+board schema step for `Role.tools` and the one for `board_rules`; the IPC reshapes
 (`ProposedTask.role_id`, `LaunchPreview.pattern` and `.tools`, a handoff proposal on `task_list`,
 `RoleDraft.tools`) and two new commands (`automation_save`, `automation_list`); the arbiter's tool-set
 check before Rules, which is also the Claude hook's denial. *(After review round 1)* Claude's
@@ -88,19 +87,21 @@ the Board card and Settings.
 
 **Primary Dependencies**: none new.
 
-**Storage**: board schema: `roles.tools` (one step) and the `automations` table (one step, shared with
-spec 030, whichever lands first creates it with the `kind` column). Each takes the next free
+**Storage**: board schema: `roles.tools` (one step) and the `board_rules` table (one step, 012's own;
+*after review round 1* no longer shared with spec 030's `automations`, D7). Each takes the next free
 `SCHEMA_VERSION` when it lands; spec 002's `routes` and spec 030 also want one, and a shipped step is
 never edited. A handoff's Run `intent` keys are inside one JSON string, so the seal is unchanged.
 
 **Testing**: unit tests on the pure functions; `crates/tervin-app/tests/board_tasks_and_the_plan_gate.rs`
 and `task_launch.rs` (real board file, real repository); a new `role_tools.rs` with the ACP fixture
-peer over a real pipe; a new `board_automation.rs`; a new `handoff_launch.rs` once 028 lands;
+peer over a real pipe; board rule tests in `crates/tervin-work` on a real board file; a new
+`handoff_launch.rs` once 028 lands;
 `pnpm exec vitest run --maxWorkers=4` for the surfaces.
 
 **Constraints**: no model is called and nothing is read from disk in `pattern`; a Thread never gains a
 tool kind its Role lacks; a refusal at the arbiter is sealed `enforced_deny`, and a call a host makes
-without asking is not checked or recorded against the Role and nothing says it was (D2); no board rule launches, answers a gate or merges; a handoff starts only on a press, with
+without asking is not checked or recorded against the Role and nothing says it was (D2); no board rule
+launches, answers a gate, merges or does anything but move a card (D9); a handoff starts only on a press, with
 the bundle bytes shown before consent equal to the bytes sent; nothing on the card says a port is
 "in use".
 
@@ -143,7 +144,7 @@ a second launch; `TriggerAction::StartThread`; `SHELL_TOOLS` and the arbiter's `
   T004), with `ToolKind` in `tervin-core`; the refusal of a launch under a supervised Spec while its
   Plan gate is open, in the preview and inside the claim's transaction (`9b06f82f`, T007 and T008).
 - Not built: no `roleId` on a proposed row, no `Role.tools`, no pattern or tool line on the preview,
-  no handoff proposal, no dispatch action, no `automations`, no overlap box. Nothing calls the
+  no handoff proposal, no dispatch action, no board rules, no overlap box. Nothing calls the
   coordinator yet.
 
 ### Where the spec is wrong or stale
@@ -203,7 +204,7 @@ Found at `74c3a12a` on 2026-11-17 (spec.md is corrected in place, each marked *(
 | Proposed rows with a Role Select, "Approve task list" | Specs view inside Board (048 T061) | 4 |
 | Pattern line, tool line, handoff prefill, plan-gate refusal reason | `LaunchModal` (048 T067) | 4 |
 | "Handoff ready" line, port line, overlap and port warnings | Board card (048 T060) | 4 |
-| Role tools as six switches; unreadable rule words | Settings, Advanced, Roles (048 T091; spec 005 T026) | 6 |
+| Role tools as switches, `read` always held; unreadable rule words | Settings, Advanced, Roles (048 T091; spec 005 T026) | 6 |
 | Board rule rows with the loop guard | Settings, Advanced (048 T091) | 6 |
 
 ## Protected changes, exactly
@@ -213,27 +214,130 @@ session. Each part lists what changes and what does not; a task that touches a p
 `[BLOCKED: review owed, ...]` in tasks.md until its brief comes back GO. Findings and their
 resolutions are recorded under the part they belong to, here.
 
-### A. The board schema (`2026-11-17-012-review-brief-board-schema.txt`)
+### A. The board schema (round 2: `2026-11-17-012-review-brief-board-schema-round2.txt`)
 
-**A1. `roles.tools`** (T015, T016). Step N, the next free `SCHEMA_VERSION` when it lands (6 if
-first; 002, 030, 031 and 032 also plan board steps), `Upgrade::Shaped`: repeat `CREATE TABLE IF NOT
-EXISTS roles` at its schema-5 shape, then `add_column_if_missing(conn, "roles", "tools", "TEXT NOT
-NULL DEFAULT '[\"read\",\"edit\",\"shell\",\"web\",\"mcp\",\"subagent\"]'")` (`store.rs:299-325`). The
-batch's `roles` (`store.rs:930-960`) gains the same column. Every existing Role holds all six, so no
-launch narrows on upgrade. `Role.tools: BTreeSet<ToolKind>` (`model.rs:344-389`), read from the JSON
-array and written by `save_role`'s `ON CONFLICT(id) DO UPDATE` (`store.rs:2204-2247`); the words are
-checked in Rust, with no CHECK, as `glyph` is. `subagent_policy` keeps its column and its text. Same
+Round 1 (`2026-11-17-012-review-brief-board-schema.txt`; `reviews/board-schema-review-round1.md`)
+said NO-GO on A and B. Its findings, labelled as the round 2 brief asks about them: A.1 (P2) two
+stored facts speak about subagents; A.2 (P2) a set of enums cannot keep a word a later build wrote;
+B.1 (P2) a count in one process cannot hold a limit two windows share; B.2 (P2) the loop fixture is
+an illegal move, and a rule's move must fire rules inside the initiating transaction; B.3 (P2) the
+shared table's required columns conflict with 030's planned `NOT NULL` column; B.4 (P3) `kind`
+needs an execution boundary. Round 1 accepted, and this plan keeps: JSON array text, the all-six
+default, the step's shape and its same-commit documents (A); `MoveActor::Automation` read by an
+older build as `Unknown`, with no surface drawing it as a person's (B).
+
+**A1. `roles.tools`** (T015, T016). Kept from round 1: step N, the next free `SCHEMA_VERSION` when
+it lands (6 if first; 002, 030, 031 and 032 also plan board steps), `Upgrade::Shaped`: repeat
+`CREATE TABLE IF NOT EXISTS roles` at its schema-5 shape, then `add_column_if_missing(conn, "roles",
+"tools", "TEXT NOT NULL DEFAULT '[\"read\",\"edit\",\"shell\",\"web\",\"mcp\",\"subagent\"]'")`
+(`store.rs:299-325`). The batch's `roles` (`store.rs:930-960`) gains the same column. Every existing
+Role holds all six, so no launch narrows on upgrade. `Role.tools: BTreeSet<ToolKind>`
+(`model.rs:344-389`), read from the JSON array and written by `save_role`'s `ON CONFLICT(id) DO
+UPDATE` (`store.rs:2204-2247`); the words are checked in Rust, with no CHECK, as `glyph` is. Same
 commit: CLAUDE.md's "is at schema N" (`docs-consistency.test.ts:1023`) and ARCHITECTURE.md's board
 paragraph. Unchanged: every other table, every other column, `INSERT OR REPLACE` still unused.
+Amended:
 
-**A2. `automations`** (T031, T032; shared with 030). The batch gains `automations (id, project_root,
-kind, when_status, action, enabled, sub, tripped_at, tripped_count, created_at, updated_at)` and an
-index on `project_root`; `SCHEMA_VERSION` becomes M with no `Upgrade` entry. `kind` is `board` here;
-030 adds its kinds and columns in its own step. `action` is JSON, one of move, set Role, notify,
-propose handoff. A rule's move is a transition with `actor_kind` `automation` and `actor_name` the
-rule's id (`MoveActor::Automation`), through the unchanged transition table; no `task_transitions`
-column changes. Open in the brief: where the loop guard's count lives when two windows share the
-file.
+1. *`tools` is the one authority on subagents* (A.1). The `subagent` member decides whether a
+   Thread may start one. `subagent_policy` keeps its column and its text verbatim, round-trips
+   through `RoleDraft`, and is read by nothing but the editor, as today (`model.rs:375-386`). A row
+   `tools = ["read","shell"]` with policy "allowed" refuses subagents; a row with all six and
+   policy "none" permits them, as it does today, when "none" is inert, so no launch narrows on
+   upgrade. The editor's note under the field (`ui/src/surfaces/settings/roles.tsx:467-469`, "read
+   by the same phase") is corrected in T016's commit: the text is kept and not enforced, and a
+   Role's tools decide. Spec US3.2 and US3.3 are rewritten, and T022's two policy words are gone.
+2. *A new tool word is a board schema step* (A.2). The six words are step N's vocabulary. A build
+   that adds a word takes the next free step, so an older build meets the word only in a file
+   stamped above its own, and refuses that whole file before reading a Role
+   (`refuse_a_future_schema`, `store.rs:606-`). A word outside the six in a file this build may open
+   was therefore written by no build, and is reported as `role_from_row` reports a glyph it cannot
+   read (`unwire`, `store.rs:3246-3255`): never dropped, which would narrow a set silently, and
+   never read as another kind, which would widen it. A unit test pins `ToolKind`'s wire words to the
+   list the step's comment names, and says on failure that a new word takes a board step. Keeping
+   unknown words opaque across builds is deferred (D5).
+3. *Every Role holds `read`.* `role_save` refuses a set without it (IPC B5). Two hosts read without
+   asking Tervin (ACP's `fs/read_text_file`, `acp/mod.rs:2002`, never reaches the arbiter; Codex's
+   app-server asks only about commands, `codex/app_server.rs:1120`), and under D2 a call a host does
+   not ask about is not checked, so a Role without `read` would claim what two hosts cannot hold
+   (D6). The upgrade's default holds `read`, so no existing Role is refused at its next save.
+
+Tests first (T015), against a real file stamped 5:
+`a_board_file_before_the_tools_step_upgrades_and_every_role_keeps_all_six_kinds`,
+`a_role_saved_with_three_kinds_reads_back_with_those_three`,
+`a_tool_word_outside_the_six_is_reported_and_never_dropped_or_read_as_another_kind`,
+`the_tool_words_are_the_vocabulary_of_the_tools_step`,
+`subagent_policy_is_kept_verbatim_through_the_step_and_a_save`.
+
+**A2. Board rules** (T031, T032; the commands are IPC B5). Amended, and renamed from `automations`
+because the table is no longer shared:
+
+1. *Their own table* (B.3, B.4). In the batch: `CREATE TABLE IF NOT EXISTS board_rules (id TEXT
+   PRIMARY KEY, project_root TEXT NOT NULL, when_status TEXT NOT NULL, move_to TEXT NOT NULL, enabled
+   INTEGER NOT NULL, tripped_at TEXT, sub TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+   updated_at TEXT NOT NULL)` and an index on `project_root`. `SCHEMA_VERSION` becomes M with no
+   `Upgrade` entry: the batch creates a new table whole, and a file stamped below M reaches the
+   batch. No `kind` column, and no row of another kind: 030's routines, which launch, are not in
+   this table, so no runner has a kind to filter and nothing that launches reads it. `automations`
+   is 030's alone and its shape is 030's to argue. 030's `plan.md:155` and `spec.md:142` call it
+   "012's `automations`" and say 030 waits on 012, which no longer holds; the 030 session is told,
+   and this pass edits no 030 document. Status words are checked in Rust, as `glyph` is, with no
+   CHECK. Sharing one table with 030 is withdrawn (D7).
+2. *One action, a move* (narrowed; D9). `move_to` is one of `backlog`, `ready`, `ready_for_agent`,
+   `blocked`. Never `in_progress`, which a launch enters; never `in_review`, whose entry opens a
+   verdict gate (`store.rs:2061-2075`); never `done` or `cancelled`, which end a Task by a verdict
+   or a person. `when_status` is any status but `in_progress` and `in_review`, and the pair must be
+   a move the transition table allows (`can_transition`, `status.rs:233`). Notify, set Role and
+   propose handoff are deferred (D9), so a rule has no effect outside the board file.
+3. *Which changes fire a rule* (with IPC B5). Every status change the board store writes, except a
+   launch's and a creation: `move_task` (a person's drag, `work.rs:2865`; a Spec approval's
+   promotion, `work.rs:2538-2552`), a verdict (`decide_verdict`, `store.rs:2482-2499`) and a
+   retained Send back (`recover_ended_return`, `store.rs:2551-2568`). A launch's move into
+   `in_progress` (`finish_task_launch`, `store.rs:1877-1889`) fires nothing, and no rule may name
+   `in_progress`, so no rule waits on it (D10). A creation (`insert_transition` with no `from`,
+   `store.rs:2860`) is not a move into a status, and a rule reads "when a Task moves into". A move
+   to the status a Task is already in writes nothing and fires nothing (`store.rs:2038-2040`).
+4. *The cascade runs inside the initiating transaction* (B.2). Each of those store functions, after
+   writing its transition and before its commit, drains a queue of `(task, status it moved into)`,
+   oldest first. For an item, the project's enabled rules whose `when_status` is that status act in
+   `created_at`, then `id`, order. A rule's move goes through one transaction-scoped helper that
+   `move_task` also uses, with its refusals (archived; a pending verdict, `store.rs:2719-2741`;
+   `can_transition`; same status), is recorded with `MoveActor::Automation { rule_id }`, and pushes
+   its own item. Once an item's Task has left that status, the item's remaining rules do not act,
+   because their condition no longer holds. A refused move is not made and counts nothing. The
+   public `move_task` is never re-entered (it takes the connection lock, `store.rs:2024-2025`).
+5. *The guard bounds one cascade* (B.1, narrowed under rule 5; D8). `RULE_MOVES_PER_CHANGE = 10`,
+   D:1449's number. Within one initiating change's cascade, a rule's eleventh attempted move is not
+   made, and in the same transaction the rule is written `enabled = 0`, `tripped_at` and `sub`
+   "Turned itself off at 10:42: it moved AUTH-107 10 times after one change, and its 11th move was
+   not made." The count is per rule per cascade, held in the transaction's own memory. That is
+   enough because a cascade runs inside one immediate transaction in one process: a second window's
+   change is a second cascade with its own count, and nothing in it can interleave with the first.
+   There is no rolling per-minute count across changes. With (b) a board rule only moves cards; the
+   loop the guard exists for is rules firing rules, which happens inside one cascade, and rules
+   acting once each on many people's changes are not a loop and do not trip it. A count across
+   changes and windows guards repeated launches, which are 030's routines' (030's `routine_fires`).
+   The board rule's guard row in Settings is composed (owner answer (e)): "At most 10 moves per rule
+   after one change. A rule that trips it turns itself off and says so here." D:1449's per-minute
+   sentence stays with 030's routines. No `tripped_count`: at a trip the count is always the bound
+   plus one.
+6. *The actor*, as round 1 accepted: `MoveActor::Automation { rule_id }`, `actor_kind` `automation`,
+   `actor_name` the rule's id; an older build reads it as `Unknown` with both kept.
+
+The pure parts (a rule's words and pair checked, the order rules act in, the trip sentence) are a
+new module, `crates/tervin-work/src/board_rules.rs`, named in ARCHITECTURE.md in the same commit
+(`docs.cratemap.test.ts`). `tervin-work` depends on no crate that can start an agent (its
+`Cargo.toml` names `tervin-core` and no other workspace crate), so nothing a rule reaches can
+launch; IPC B5 holds the effect test.
+
+Tests first (T031), in `crates/tervin-work` against a real board file:
+`two_rules_moving_one_card_between_ready_and_ready_for_agent_stop_at_the_first_rules_eleventh_move`
+(rule A: into `ready`, move to `ready_for_agent`; rule B: into `ready_for_agent`, move to `ready`; a
+person's move into `ready` gives twenty rule moves, A off, the card in `ready`, and the person's
+move and all twenty commit together); `a_tripped_rule_is_off_and_its_sub_names_the_task_the_count_and_the_minute`;
+`two_changes_from_two_handles_on_one_file_each_count_their_own_cascade`;
+`a_rule_move_is_recorded_with_the_rule_as_its_actor_and_never_as_a_person`;
+`a_launch_and_a_creation_fire_no_rule_and_a_same_status_move_fires_none`;
+`a_rule_naming_in_progress_or_in_review_or_ending_a_task_is_refused`.
 
 ### B. The IPC command surface (`2026-11-17-012-review-brief-ipc.txt`)
 
@@ -431,7 +535,7 @@ Each entry is a piece of 012 taken out under the coordinating session's rules ("
 three reviews"), with the round 1 finding that took it out. A deferred task in tasks.md names its
 entry. Nothing here is closed: each is a known gap, and where the finding is about today's code
 rather than a design, a task carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
-Numbered by surface: D1 to D4 are approvals.
+Numbered by surface: D1 to D4 are approvals, D5 to D10 the board schema and the rules it stores.
 
 - **D1. Claude's `--disallowed-tools`** (T017; T018's flag half). Approvals round 1, C2.1 (P3): the
   documentation now shows deny-before-allow precedence and `mcp__*`, but the repository holds no
@@ -465,6 +569,41 @@ Numbered by surface: D1 to D4 are approvals.
   `enforced_deny`, drawn "Refused by a gate", and the Role and kind in the audit's decided row,
   which is not sealed.
 
+- **D5. Tool words a later build wrote, kept opaque** (part A1, item 2). Board schema round 1,
+  A.2 (P2): a set of `ToolKind` cannot keep `"browser"` from a later build that added it without a
+  schema step; dropping it narrows silently and the reader's error fails the whole listing. The
+  remedy round 1 gave (lossless storage, a projection, an editor row for an unknown word, explicit
+  removal) is more mechanism; rule 1 takes out instead the case it serves, a vocabulary change
+  without a schema step. A revisit, should a later build need to add a word without a step, builds
+  that remedy.
+- **D6. A Role without `read`** (part A1, item 3). Not a round 1 finding of its own: it follows from
+  D2. ACP's `fs/read_text_file` is served without the arbiter (`acp/mod.rs:2002`) and Codex's
+  app-server asks only about commands (`codex/app_server.rs:1120`), so on two hosts a read is a call
+  Tervin is not asked about, which D2 leaves unchecked. A `read` switch would claim a hold two hosts
+  cannot give. A revisit needs D2 first, or a check in ACP's read route.
+- **D7. One table shared with 030** (part A2, item 1). Board schema round 1, B.3 (P2): 030's planned
+  `config_json TEXT NOT NULL` cannot be added to a populated shared table, and 012's board columns
+  would be required of every routine row; B.4 (P3): a stored `kind` does not keep a launching runner
+  from a board row without an allowlist on every entry point and a test across both runners, one of
+  which does not exist. Rule 1: two tables need neither. 030 owns `automations`; nothing that
+  launches reads `board_rules`.
+- **D8. A count of a rule's actions across changes and windows** (part A2, item 5). Board schema
+  round 1, B.1 (P2): a count held in one process lets two windows each act ten times a minute, so a
+  machine-wide limit needs `automation_fires` rows counted in one immediate transaction. Rule 5:
+  with (b) a board rule never launches, and what a non-launching rule needs is a bound on rules
+  firing rules, which happens inside one cascade and one transaction. D:1449's per-minute guard
+  stays 030's, for routines that launch.
+- **D9. Rule actions other than a move** (part A2, item 2). Notify: board schema round 1, B.1 (P2),
+  "external notifications need a committed delivery record". Set Role: IPC round 1, B5.3 (P3), a
+  referenced Role must pass B1's scope rules, and B1.1 (P2) shows that check must share the
+  transaction that uses the Role, which for a rule is a cascade long after its save. Propose
+  handoff: IPC round 1, B5.1 (P3), the evaluator's effects would include proposal storage, which B4's
+  computed proposal does not have. Rule 1 keeps the one action that touches nothing but the board.
+- **D10. A rule that reacts to a launch** (part A2, item 3). IPC round 1, B5.2 (P3): a launch's
+  move must fire rules after the launch metadata commits, not at the claim. Rule 1: no rule may name
+  `in_progress`, and a launch fires nothing, so there is no launch timing to get right. With D9, a
+  rule could only have moved a running Task out of `in_progress`.
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -481,14 +620,14 @@ specs/012-coordinator/
 ```text
 crates/tervin-work/src/coordinator.rs   # built (ad3326a4): pattern, rule parser, intersection
 crates/tervin-core/src/work.rs          # built (ad3326a4): ToolKind
-crates/tervin-work/src/{lib,model,store}.rs   # Role.tools, MoveActor::Automation, automations
+crates/tervin-work/src/{lib,model,store}.rs   # Role.tools, MoveActor::Automation, board_rules and the cascade
+crates/tervin-work/src/board_rules.rs   # NEW: a rule's words and pair, the order rules act in, the trip sentence
 crates/tervin-app/src/work.rs           # ProposedTask.role_id, plan-gate refusal, LaunchPreview.pattern/tools, handoff proposal
 crates/tervin-app/src/state.rs          # arbiter: tool-set check before Rules
-crates/tervin-app/src/automation.rs     # NEW: board rule evaluator and guard (no launch path)
 crates/agent-runtime/src/claude/{normalize,hooks}.rs   # the name table; the hook's wording for a Role refusal
 crates/agent-runtime/src/{acp/mod,handoff,runtime}.rs  # ACP words and wording; RefusedBy::Role; ArbiterDecision::Deny.role
 crates/tervin-core/src/events.rs        # PermissionDenied.role
-crates/tervin-app/tests/{board_tasks_and_the_plan_gate,task_launch,role_tools,board_automation,handoff_launch}.rs
+crates/tervin-app/tests/{board_tasks_and_the_plan_gate,task_launch,role_tools,handoff_launch}.rs
 ui/src/surfaces/{specs,board,settings}/, ui/src/components/LaunchModal.tsx, ui/src/lib/{api,strings}.ts
 docs/ARCHITECTURE.md, docs/AGENTS.md
 ```
