@@ -1438,3 +1438,57 @@ the PNGs were left as committed.
 - No control-character refusal toast was looked at in the window; `pane-oneline.dom.test.tsx`
   holds each picker's refusal and the bytes that reach the pane.
 - Codex app-server (027) and the ACP registry (033) were not run against a real agent here.
+
+## Merged with specs 051, 053 and 011, then v3-p4-models, on 2026-11-17
+
+Four merge commits, no rebase: `ee47bf1` (`origin/spec-051-pane-layouts`, #196, cut from this
+branch's head, nothing conflicted), `0eba8fd` (`origin/spec-053-graphs`, #197), `617b5a4`
+(`origin/spec-011-insights`, #198) and `23208c3` (`origin/v3-p4-models` at `5e0645e`: #199,
+#202, #205, #207, #218, #219, #222, #225, 302 commits). `857b9cd` retakes `screens-now/Palette.png`,
+which all three specs had changed. Each commit message lists its conflicts and how each was
+resolved; what follows is what the window shows of them.
+
+### The one list
+
+Nine surfaces, all built and reachable: Terminal, Board, Agents and Review in the sidebar, and
+History, Graph, Usage, Diagnostics and Settings under More. Graph (spec 010, from 053) and Usage
+(spec 011) arrived together, so every test that enumerates the list, More or the palette's Go to
+group now names both, and `UnbuiltSurface` stays deleted with its census. Seven actions have no
+default chord: the five places under More and 051's New pane and Swap pane with next.
+
+### Where each base change lives in the redesigned shell
+
+| Change | Where it is now |
+| --- | --- |
+| Pickers say "No Return is sent with it; your shell's key bindings apply" | The footers of the shadcn pickers, the palette's empty state, ThreadPanel's route note |
+| A refused write keeps the palette and universal search open | Unchanged markup; the notice is a toast |
+| Model providers (spec 009) | Settings, Agent tools, a group beside Agents; Look again and Add a model endpoint under its Local row |
+| Isolation defaults (spec 008) | Settings, Agent tools, a group after Model providers |
+| Effort, models_absent, the docker read and the container detail in the launch dialog | `LaunchModal`, on the stock Dialog, Picker and ToggleGroup |
+| A container launch's tier | The pane header's isolation word, through `isolationOf` |
+| Host-hook registrations | ThreadPanel's hook rows |
+| Model selection declared before a Thread starts | The default agent chip's title and the composer's picker slot |
+
+Overview's "held, then denied" gate deadline word has no home: Overview was removed by name in
+this spec's plan, and nothing else draws `deadline_kind`.
+
+### Gates on `857b9cd`
+
+- `cargo test --workspace --no-fail-fast`: 3,286 passed, 0 failed, 2 ignored, in 110 test
+  binaries and doctest runs; load average 25 to 43 from other worktrees.
+- `pnpm exec vitest run --maxWorkers=4`, first run: 5,397 passed and 1 failed of 5,398 in 383
+  files, load average 25 to 85. The failure was `app.density.dom.test.tsx`, Agents at 900, "draws
+  itself the same way under dark as under light": the lazy Agents chunk resolved between the two
+  readings, so the second held the surface and the first did not. The file alone: 81 of 81. A
+  second full run: 5,398 of 5,398 in 383 files.
+- `pnpm lint`: clean. `pnpm typecheck`: clean. `vite build` refreshed `ui-dist/` first, so
+  `app.codesplit.test.ts` read a manifest with Graph and Usage in it.
+- `cargo fmt --check` differs only in `crates/tervin-core/src/ids.rs` and `work.rs`, as it did
+  before the merge. The NUL-byte sweep names only `ui/src/lib/markdown.test.ts`.
+
+### Not seen in the real window
+
+- Settings' two new groups, the launch dialog's Effort row and an unmet tier's "Unavailable"
+  were not opened in a running Tervin; jsdom holds them.
+- `pnpm e2e` was not run, `program-status.e2e.ts` included.
+- No container launch was made, so a pane header reading "Container" has not been seen.
