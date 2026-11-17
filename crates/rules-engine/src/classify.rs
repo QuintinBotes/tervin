@@ -607,15 +607,19 @@ fn base_name(word: &str) -> &str {
 /// Take what may stand before a command's program off the front of `words`: `VAR=value`
 /// assignments, which go to `env`, and redirections, in any order. `</dev/null rm -rf ~`
 /// runs `rm`, and a reader that takes the first word for the program reads `</dev/null`.
+/// `for_env` reads them as `env` does, which takes any word holding `=` that does not begin
+/// with `-` (macOS `env` sets `A-B=1` and runs what follows, code review round 3 finding 1).
 /// Returns whether a redirection was among them.
 fn take_prefix(
     words: &mut std::iter::Peekable<impl Iterator<Item = String>>,
     env: &mut Vec<(String, String)>,
+    for_env: bool,
 ) -> bool {
     let mut redirected = false;
     while let Some(word) = words.peek() {
         let assignment = word.split_once('=').filter(|(k, _)| {
-            !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            (for_env && !k.starts_with('-'))
+                || (!k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
         });
         let width = match assignment {
             Some((k, v)) => {
@@ -685,7 +689,7 @@ fn parse_segment(raw: &str, piped_from_previous: bool, read: &HashSet<&str>) -> 
 
     let mut env = Vec::new();
     let mut rest = tokens.into_iter().peekable();
-    let redirected = take_prefix(&mut rest, &mut env);
+    let redirected = take_prefix(&mut rest, &mut env, false);
 
     let program_raw = rest.next().unwrap_or_default();
     // Nothing but assignments: `FOO=bar` alone changes no state worth gating. Three kinds
@@ -870,7 +874,7 @@ pub(crate) fn child_of(parent: &Segment, argv: &[String]) -> Option<Segment> {
     // `env NAME=value cmd` and a bare `NAME=value cmd` behind another wrapper.
     let mut env = parent.env.clone();
     let mut rest_iter = argv.iter().cloned().peekable();
-    take_prefix(&mut rest_iter, &mut env);
+    take_prefix(&mut rest_iter, &mut env, parent.name == "env");
     let program_raw = rest_iter.next()?;
     let args: Vec<String> = rest_iter.collect();
     let program = base_name(&program_raw).to_string();
@@ -958,7 +962,7 @@ pub(crate) const ENV_OPTION_REASON: &str =
 /// is no plain one either.
 fn env_given_an_option(args: &[String]) -> bool {
     let mut words = args.iter().cloned().peekable();
-    take_prefix(&mut words, &mut Vec::new());
+    take_prefix(&mut words, &mut Vec::new(), true);
     words.next().is_some_and(|w| w.starts_with('-'))
 }
 
@@ -5245,6 +5249,24 @@ mod tests {
         for line in ["env", "env git status", "env NODE_ENV=test npm test"] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
+    }
+
+    #[test]
+    fn env_reads_any_word_holding_an_equals_sign_before_its_program_as_an_assignment() {
+        // Code review round 3 finding 1: macOS `env` put `A-B=1` in the environment and ran
+        // `git`, and the reading took `A-B=1` for the program, so the push behind it was never
+        // read and the line was Low. The coordinating session's rule: for `env`, a word that
+        // does not begin with `-` and holds `=` is an assignment, whatever its name's characters.
+        for line in [
+            "env A-B=1 git push origin HEAD",
+            "env 'a b=1' git push origin HEAD",
+            "env A=1 B.C=2 git push origin HEAD",
+            "nice env A-B=1 git push origin HEAD",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::PUSH_REASON);
+        }
+        // The word after such an assignment is the one read for an option, as after any other.
+        asks_with_and_covers_nothing("env A-B=1 -i git status", ENV_OPTION_REASON);
     }
 
     #[test]
