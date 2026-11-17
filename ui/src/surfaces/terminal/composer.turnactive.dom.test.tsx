@@ -240,6 +240,9 @@ describe("the composer, while a turn runs", () => {
     useWorkspace.setState({ activeThreadId: thread.id, threads: { [thread.id]: thread } });
     const view = render(<Composer />);
     const box = view.getByTestId("composer-box") as HTMLTextAreaElement;
+    // Read with the box in hand, where a person reads it before typing: at rest the
+    // composer is one line naming who a press reaches (`restingPlaceholder`, spec 048).
+    fireEvent.focus(box);
     const placeholder = box.placeholder;
     fireEvent.change(box, { target: { value: "and the tests too" } });
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
