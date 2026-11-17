@@ -29,30 +29,40 @@ B's check then refused the snapshot the person had consented to (B1, P1).
 
 ## R2. Generalising `attempt_launch`
 
-- **Decision**: `attempt_launch` (`work.rs:3806`) takes a private `LaunchSlot` (`Task` or
-  `Lane { lane_id }`) and an optional lane-neutral prompt flag carried on `PreparedLaunch`. The
-  four store calls (`:3860`, `:3916`, `:3958`, `:3997`) dispatch on the slot. The Run's `intent`
-  gains `"arena": {"lane": "<letter>", "of": N}` for lanes. `task_launch` (`:4047`) passes
-  `LaunchSlot::Task`.
+*Amended 2026-11-17 after round 1 (B1, I8, I12).*
+
+- **Decision**: `attempt_launch` (`work.rs:4346`) takes a private `LaunchSlot`: `Task`, or `Lane {
+  arena, lane, base }`. For a lane, the claim step is a membership check, because `reserve_arena`
+  claimed every lane before the first attempt; the port, finish and failure steps are
+  `allocate_arena_lane_port`, `finish_arena_lane` and `fail_arena_lane`; the fetch and base check
+  are skipped because `base` is the `CheckedBase` that `arena_launch`'s one fetch produced; and the
+  prompt is the retained bytes, never recomposed. The Run's `intent` gains `"arena": {"lane":
+  "<letter>", "of": N}` for lanes. `task_launch` (`:5047`) passes `LaunchSlot::Task` and is
+  otherwise unchanged.
 - **Rationale**: the attempt's ordering (claim, worktree, confinement checks, port, start, seal,
   finish, and on failure seal, non-force removal, release) is the part that took review rounds to
-  get right (`docs/superpowers/TODO.md`, the launch modal entry). Copying it for lanes would
-  duplicate those defences.
+  get right. Copying it for lanes would duplicate those defences.
 - **Alternatives considered**: a second `attempt_lane_launch` (duplicates the defences); calling
-  `attempt_launch` unchanged per lane, as the spec's prose says (impossible: the second lane's
-  claim is refused at `store.rs:1707-1709`).
+  `attempt_launch` unchanged per lane (the second lane's claim is refused at `store.rs:1760-1762`);
+  a caller-controlled "skip fetch" flag (I8 prefers a value only the one fetch can make).
 
 ## R3. One base commit for every lane
 
-- **Decision**: `preview_arena` calls `preview_launch` (`work.rs:3503`) once per lane with the same
-  `base_branch` and `branch = task/<key>-<letter>`, then refuses the whole preview with "The base
-  moved while the lanes were composed. Preview again." unless every lane's `base_sha` is equal.
-- **Rationale**: `preview_launch` fetches and resolves the base itself (`:3540` onward); calling it
-  N times reuses every refusal it already makes (archived, claimed, Spec, isolation, lifecycle,
-  located, model, Role, secrets: `:3655-3700`) with no new code. A moving base between calls is
-  rare and the refusal is honest.
+*Corrected 2026-11-17 (I8): the first decision said `preview_launch` fetches; since wave 0 it does
+not (`work.rs:4011`, `a_launch_preview_runs_no_fetch`).*
+
+- **Decision**: `preview_arena` calls `preview_launch` (`work.rs:3945`) once per lane with the same
+  `base_branch` and `branch = task/<key>-<letter>`; each reads the base from what is already on
+  disk and runs no fetch. The preview is refused whole unless every lane names the same `base_sha`,
+  read the same Task, criteria and Spec approval, and rendered the same prompt bytes. `arena_launch`
+  then fetches once, refuses if the base ref no longer resolves to that `base_sha`, and cuts every
+  lane's worktree from it; no lane attempt fetches.
+- **Rationale**: calling `preview_launch` N times reuses every refusal it already makes (archived,
+  claimed, Spec, isolation, lifecycle, located, model, effort, Role, secrets) with no new code. One
+  fetch means a base cannot move between lane A's attempt and lane B's.
 - **Alternatives considered**: compose lane 1 and clone it for lanes 2 to N (needs every
-  per-profile refusal re-run by hand, which is the duplication R2 avoids).
+  per-profile refusal re-run by hand, which is the duplication R2 avoids); a fetch per attempt (a
+  base moving between attempts refuses lane B after lane A started).
 
 ## R4. Lane letters, branches and worktrees
 
@@ -120,11 +130,17 @@ evidence unresolvable after pruning (B10), and the judge's lines unscoped (B11).
 
 ## R8. The verdict on an arena
 
-- **Decision**: see plan design note 3. Loser removal reuses `stop_before_retirement`
-  (`work.rs:1489`) then `git.remove_worktree(.., false)`; git's refusal text is stored on the lane
-  row's `note`; branches are not touched (Q1 default).
+*Amended 2026-11-17 after round 1 (I1, I2, I3, I4; B3, B4).*
+
+- **Decision**: plan.md design notes 3 and 10 and contracts/ipc.md, "Verdict on an arena". Under
+  the arena guard: validate the Task, gate, note and reviewed pick; stop and end the losers this
+  window holds, confirmed; call `give_verdict` unchanged; read from the arena whether the verdict
+  was recorded; after Approve, remove each loser's checkout with `remove_thread_worktree`
+  (`work.rs:1661`, non-force) and never delete its branch (Q1), storing git's refusal on the lane
+  row. `decide_verdict` closes the arena in the verdict's transaction.
 - **Rationale**: SC-004 forbids editing `give_verdict`, `squash_for_verdict` and
-  `cleanup_approved`; the pick makes the winner an ordinary Task for them.
+  `cleanup_approved`; the pick makes the winner an ordinary Task for them, and the store, which is
+  not frozen, holds the arena's boundary in the one transaction that records the decision.
 
 ## R9. Trace clusters and trace rows
 

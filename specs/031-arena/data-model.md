@@ -103,7 +103,7 @@ says whether git holds a checkout there.
 claimed --finish_arena_lane--> running
 claimed --fail_arena_lane (the attempt returned before its agent started)--> failed (ended)
 claimed | running --end_arena_lane (a stop this window confirmed)--> stopped (ended)
-claimed | running --decide_verdict, the picked lane only--> won (ended)
+claimed | running | stopped --decide_verdict, the picked lane only--> won (ended)
 ```
 
 A lane's claim is open exactly while `ended_at IS NULL`, that is while it is `claimed` or

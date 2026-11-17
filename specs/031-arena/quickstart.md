@@ -37,10 +37,10 @@ cargo test -p tervin-app --test arena_verdict --no-fail-fast
 cargo test -p tervin-app --test task_verdict --no-fail-fast   # unchanged single-Task verdicts
 ```
 
-Expect: `arena_unpicked` before a pick; a person's `arena_picks` row; Approve merges lane B's tip
-as one commit on `main`; A and C worktrees exist when the verdict row is written and are gone after,
-branches still listed; a dirty loser is kept with git's words in its `note`. The judge-denied-write
-case runs once spec 012 has landed `Role.tools`.
+Expect: `arena_unpicked` before a pick; a person's pick on the arena row, made in Review; A and C
+stopped before the verdict, their worktrees existing when the verdict row is written and gone after
+Approve, branches still listed; Approve merges lane B's tip as one commit on `main`; a dirty loser
+kept with git's words in its `note`. The judge is deferred (plan.md D2).
 
 Check SC-004 by diff: `git diff <base> -- crates/tervin-app/src/work.rs` shows no hunk inside
 `give_verdict`, `squash_for_verdict` or `cleanup_approved`.
