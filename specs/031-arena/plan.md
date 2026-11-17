@@ -200,20 +200,22 @@ Nothing in US1's core, US2 or US3's person-pick path waits on another spec.
 
 ## Open questions
 
-Q1 to Q4 are the owner's (the spec's "Decisions for the owner"); the tasks built on them are
-marked `[BLOCKED: owner, ...]` in tasks.md with the default. Q5 to Q10 are design defaults put to
-the two reviews; each brief names the questions it carries. None is resolved here.
+Q1 to Q4 are the owner's (the spec's "Decisions for the owner"). **The owner answered all four on
+2026-11-17, in the owner's words "Accept all four"**: each is recorded below as decided, and no
+task waits on the owner any more. Q5 to Q10 are design defaults put to the two reviews; each brief
+names the questions it carries.
 
-Carried from the spec, with the default the spec states.
+Carried from the spec, each decided by the owner on 2026-11-17.
 
-- **Q1 (spec Decision 1, NEEDS CLARIFICATION)**: loser branches on Approve, keep or delete?
-  Default: keep (FR-008); `delete_branch` refuses unmerged commits (`lib.rs:722-733`).
-- **Q2 (spec Decision 2)**: the Candidates control and per-lane Model blocks, the lane rows on
-  the card, and the Arena section in Review are design gaps. Default: build as composed in the
-  spec's Design authority table, named for the owner to draw.
-- **Q3 (spec Decision 3)**: the card's one pill reads the arena's state. Default: as the spec
-  says; per-lane pills only on lane rows.
-- **Q4 (spec Decision 4)**: one Role for every lane. Default: one Role.
+- **Q1 (spec Decision 1), decided**: on Approve, the losing lanes' branches are kept (FR-008).
+  `delete_branch` refuses unmerged commits (`lib.rs:722-733`), and nothing in this feature calls
+  it on a losing lane's branch.
+- **Q2 (spec Decision 2), decided**: the design gaps (the modal's Candidates control and per-lane
+  model, the lane rows on the card, the Arena section in Review) are built as the spec's Design
+  authority table composes them, adjusting to the redesign as it lands.
+- **Q3 (spec Decision 3), decided**: the card's one pill shows the arena's state while lanes run;
+  per-lane pills only on lane rows.
+- **Q4 (spec Decision 4), decided**: every lane uses one Role.
 
 Raised by planning against the tree (each has a default the plan uses; the owner may overturn):
 

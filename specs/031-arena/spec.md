@@ -273,12 +273,18 @@ None. `pstack:arena` is read, not modified; Cursor's `/best-of-n` is a reference
 
 ## Decisions for the owner
 
+The owner answered all four on 2026-11-17: "Accept all four" (plan.md, "Open questions", Q1 to Q4).
+
 1. Loser branches are kept (FR-008): `delete_branch` refuses unmerged commits by design
-   (`lib.rs:722-733`). Force-deleting them on Approve loses the graft material. [NEEDS
-   CLARIFICATION: keep, or delete on Approve?]
+   (`lib.rs:722-733`). Force-deleting them on Approve loses the graft material. **Decided
+   2026-11-17: on Approve, the losing lanes' branches are kept.**
 2. Three design gaps to draw in Claude Design or accept as composed: the Candidates control and
    per-lane Model blocks in the modal, the lane rows on the card, the Arena section in Review.
+   **Decided 2026-11-17: built as the Design authority table composes them, adjusting to the
+   redesign as it lands.**
 3. The card's one pill (D:142) reads the arena's state while lanes run; the alternative, one pill
-   per lane and no card pill, has no design slot.
+   per lane and no card pill, has no design slot. **Decided 2026-11-17: the card's one pill shows
+   the arena's state while lanes run.**
 4. One Role for every lane, because the packet is the contract (SKILL.md:27). Per-lane Roles would
-   make the comparison one of Roles, not of hosts or models; say if that is wanted.
+   make the comparison one of Roles, not of hosts or models; say if that is wanted. **Decided
+   2026-11-17: every lane uses one Role.**
