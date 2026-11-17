@@ -1715,10 +1715,6 @@ const SUBCOMMANDS: &[Sub] = &[
     sub("branch", Parser::Options, BRANCH).others(OTHERS_BRANCH),
     sub("tag", Parser::Options, TAG).others(OTHERS_TAG),
     sub("stash", Parser::Options, &[]).others(OTHERS_STASH),
-    sub("stash-list", Parser::Options, &[]).others(OTHERS_STASH_LIST),
-    sub("stash-show", Parser::Options, STASH_SHOW).others(OTHERS_STASH_SHOW),
-    sub("stash-apply", Parser::Options, STASH_APPLY).others(OTHERS_STASH_APPLY),
-    sub("stash-pop", Parser::Options, STASH_APPLY).others(OTHERS_STASH_POP),
     sub("restore", Parser::Options, RESTORE)
         .others(OTHERS_RESTORE)
         .dashdash(),
@@ -1734,25 +1730,35 @@ const SUBCOMMANDS: &[Sub] = &[
     sub("init", Parser::Options, INIT).others(OTHERS_INIT),
     sub("clone", Parser::Options, CLONE).others(OTHERS_CLONE),
     sub("remote", Parser::Options, REMOTE).others(OTHERS_REMOTE),
-    sub("remote-add", Parser::Options, REMOTE_ADD).others(OTHERS_REMOTE_ADD),
-    sub("remote-show", Parser::Options, &[]).others(OTHERS_REMOTE_SHOW),
-    sub("remote-get-url", Parser::Options, &[]).others(OTHERS_REMOTE_GET_URL),
-    sub("remote-prune", Parser::Options, &[]).others(OTHERS_REMOTE_PRUNE),
     sub("config", Parser::Options, CONFIG).others(OTHERS_CONFIG),
     sub("reflog", Parser::Options, REFLOG).others(OTHERS_REFLOG),
-    sub("reflog-show", Parser::Options, REFLOG).others(OTHERS_REFLOG_SHOW),
-    sub("reflog-expire", Parser::Options, REFLOG_EXPIRE_OPTS).others(OTHERS_REFLOG_EXPIRE),
-    sub("reflog-delete", Parser::Options, &[]).others(OTHERS_REFLOG_DELETE),
-    sub("reflog-drop", Parser::Options, &[]).others(OTHERS_REFLOG_DROP),
     sub("worktree", Parser::Options, &[]).others(OTHERS_WORKTREE),
-    sub("worktree-list", Parser::Options, &[]).others(OTHERS_WORKTREE_LIST),
-    sub("worktree-add", Parser::Options, WORKTREE_ADD).others(OTHERS_WORKTREE_ADD),
-    sub("worktree-remove", Parser::Options, &[]).others(OTHERS_WORKTREE_REMOVE),
-    sub("worktree-prune", Parser::Options, &[]).others(OTHERS_WORKTREE_PRUNE),
     sub("clean", Parser::Options, CLEAN_OPTS)
         .others(OTHERS_CLEAN)
         .dashdash(),
     sub("symbolic-ref", Parser::Options, SYMBOLIC_REF_OPTS).others(OTHERS_SYMBOLIC_REF),
+];
+
+/// The tables a mode word leads to, `<subcommand>-<mode>`, kept apart from [`SUBCOMMANDS`] so
+/// that no such name is ever found as the subcommand itself (code review round 1 finding 1):
+/// git runs `git stash-list` as an alias or a `git-stash-list` program, not as `stash list`.
+const MODES: &[Sub] = &[
+    sub("stash-list", Parser::Options, &[]).others(OTHERS_STASH_LIST),
+    sub("stash-show", Parser::Options, STASH_SHOW).others(OTHERS_STASH_SHOW),
+    sub("stash-apply", Parser::Options, STASH_APPLY).others(OTHERS_STASH_APPLY),
+    sub("stash-pop", Parser::Options, STASH_APPLY).others(OTHERS_STASH_POP),
+    sub("remote-add", Parser::Options, REMOTE_ADD).others(OTHERS_REMOTE_ADD),
+    sub("remote-show", Parser::Options, &[]).others(OTHERS_REMOTE_SHOW),
+    sub("remote-get-url", Parser::Options, &[]).others(OTHERS_REMOTE_GET_URL),
+    sub("remote-prune", Parser::Options, &[]).others(OTHERS_REMOTE_PRUNE),
+    sub("reflog-show", Parser::Options, REFLOG).others(OTHERS_REFLOG_SHOW),
+    sub("reflog-expire", Parser::Options, REFLOG_EXPIRE_OPTS).others(OTHERS_REFLOG_EXPIRE),
+    sub("reflog-delete", Parser::Options, &[]).others(OTHERS_REFLOG_DELETE),
+    sub("reflog-drop", Parser::Options, &[]).others(OTHERS_REFLOG_DROP),
+    sub("worktree-list", Parser::Options, &[]).others(OTHERS_WORKTREE_LIST),
+    sub("worktree-add", Parser::Options, WORKTREE_ADD).others(OTHERS_WORKTREE_ADD),
+    sub("worktree-remove", Parser::Options, &[]).others(OTHERS_WORKTREE_REMOVE),
+    sub("worktree-prune", Parser::Options, &[]).others(OTHERS_WORKTREE_PRUNE),
 ];
 
 fn table(name: &str) -> Option<&'static Sub> {
@@ -2616,7 +2622,7 @@ fn read_config(w: &Walk, findings: &mut Vec<&'static Rule>, r: &mut Reading) {
 /// A mode word, and the walk of what follows it under the mode's own table.
 fn mode_walk<'a>(parent: &str, mode: &str, rest: &[&'a str], r: &mut Reading) -> Option<Walk<'a>> {
     let name = format!("{parent}-{mode}");
-    let sub = SUBCOMMANDS.iter().find(|s| s.name == name)?;
+    let sub = MODES.iter().find(|s| s.name == name)?;
     r.consumed_by.push("mode");
     let w = walk(sub, rest, &mut r.consumed_by);
     if w.off_table {
@@ -2998,6 +3004,26 @@ mod tests {
         ] {
             asks(line);
             no_rule_covers(line);
+        }
+    }
+
+    #[test]
+    fn no_mode_table_s_name_is_read_as_a_top_level_subcommand() {
+        // Code review round 1 finding 1: `git stash-list` reached `stash list`'s table
+        // without `stash`'s checks, and git runs such a word as an alias or a `git-<name>`
+        // program. Every mode table's name, as the subcommand, asks.
+        let parents = ["stash", "remote", "reflog", "worktree"];
+        let is_mode = |n: &&str| parents.iter().any(|p| n.starts_with(&format!("{p}-")));
+        let modes: Vec<&str> = MODES.iter().map(|s| s.name).collect();
+        assert_eq!(modes.len(), 16, "{modes:?}");
+        assert!(modes.iter().all(is_mode), "{modes:?}");
+        let top: Vec<&str> = SUBCOMMANDS.iter().map(|s| s.name).filter(is_mode).collect();
+        assert!(top.is_empty(), "mode tables among the subcommands: {top:?}");
+        for name in modes {
+            for line in [format!("git {name}"), format!("git {name} origin")] {
+                asks_with(&line, SUBCOMMAND_REASON);
+                no_rule_covers(&line);
+            }
         }
     }
 
@@ -3977,7 +4003,7 @@ mod tests {
             }
             found
         };
-        for sub in SUBCOMMANDS {
+        for sub in SUBCOMMANDS.iter().chain(MODES) {
             assert!(fixture(sub.name).is_some(), "no fixture for `{}`", sub.name);
             let found = listed(sub);
             let mut held: HashSet<String> = sub.options.iter().flat_map(spellings).collect();
@@ -3994,6 +4020,7 @@ mod tests {
             }
             let sharing: HashSet<String> = SUBCOMMANDS
                 .iter()
+                .chain(MODES)
                 .filter(|s| std::ptr::eq(s.options, sub.options))
                 .flat_map(|s| {
                     let mut all = listed(s);
