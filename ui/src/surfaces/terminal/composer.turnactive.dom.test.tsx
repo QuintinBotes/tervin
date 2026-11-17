@@ -257,6 +257,8 @@ describe("the composer, while a turn runs", () => {
 
     expect(steered.placeholder).toBe("Steer the running turn. ⌘⏎ sends this into it.");
     expect(steered.sent).toBe(true);
+    // Nothing is refused there, so no line above the box says a second prompt is.
+    expect(steered.screen).not.toMatch(/refused/i);
 
     expect(joined.placeholder).toBe(
       "The agent is working. ⌘⏎ sends this into the same conversation without stopping the turn.",

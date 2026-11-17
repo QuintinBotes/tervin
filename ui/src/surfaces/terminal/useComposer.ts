@@ -609,9 +609,12 @@ export function useComposer() {
    * keeps the prompt until the first one ends. Writing "queued" here would attribute
    * Tervin's queue to the agent.
    */
-  const composerNote = turnLimit && holdsPrompt
-    ? t("thread.turnLimit.held", { reason: turnLimit })
-    : turnLimit;
+  // Nothing is refused where the prompt is steered, so no refusal is said there.
+  const composerNote = steers
+    ? null
+    : turnLimit && holdsPrompt
+      ? t("thread.turnLimit.held", { reason: turnLimit })
+      : turnLimit;
 
   /**
    * Whether Stop is offered instead of a disabled Send while a turn is in flight.
