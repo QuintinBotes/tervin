@@ -258,7 +258,8 @@ Three decision surfaces, one brief each under `docs/superpowers/plans/`, run by 
 session. Each part lists what changes and what does not; a task that touches a part is marked
 `[BLOCKED: review owed, ...]` in tasks.md, naming its brief and round, until that brief comes back
 GO. Round 1's findings and their resolutions are recorded under the part they belong to, here, and
-each part below is the design as amended for round 2.
+each part below is the design as amended for round 2 and, where round 2 left a finding open, for
+round 3, each round 3 change marked where it is made.
 
 ### A. The board schema (round 2: `2026-11-17-012-review-brief-board-schema-round2.txt`; round 3, part A only: `2026-11-17-012-review-brief-board-schema-round3.txt`)
 
