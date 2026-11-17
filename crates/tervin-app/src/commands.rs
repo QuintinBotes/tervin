@@ -9956,9 +9956,9 @@ pub(crate) const SPEC_SAVE: Saving = Saving {
 /// for the same reason.
 ///
 /// What comes back is `target` in the directory the walk ended holding, by the kernel's
-/// name for it, and [`replace_beside`] asks [`inside_tervin`] again about the directory
-/// it opens there. Before that, the walk asks where every directory it holds is, and
-/// not only the last: `.tervin` can be renamed out of the project while it is held,
+/// name for it, and [`replace_beside`] asks its caller again about the directory it opens
+/// there: [`inside_tervin`] for a notebook, [`is_directory_below`] for a Spec. Before
+/// that, the walk asks where every directory it holds is, and not only the last: `.tervin` can be renamed out of the project while it is held,
 /// everything made below it then goes with it, and the last can be moved back in alone.
 /// Each is asked separately, one after another, so that is a sample per directory and
 /// not one moment: an ancestor found inside can be moved out for good before the next is
@@ -10311,6 +10311,45 @@ fn inside_tervin(root: &Path, path: &Path) -> bool {
         (Ok(dir), Ok(root)) => path.starts_with(dir) && path.starts_with(root),
         _ => false,
     }
+}
+
+/// Whether `dir`, the kernel's name for a directory a save holds, is the directory `names`
+/// reach below the project root, by device and inode.
+///
+/// By identity and not by spelling, because the kernel names a directory as it is spelled
+/// on disk and a case-insensitive volume, macOS's default, opens a committed
+/// `.tervin/Specs` for `.tervin/specs`: comparing the two names refused the one save meant
+/// for that directory (T034's code review, item 2). The fixed directory is reached from the
+/// resolved root one name at a time, each opened refusing a link, so the root is still the
+/// one name the repository does not control and a link below it, `.tervin` swapped for one
+/// included, still reaches nothing. `dir` is asked about without following a link; it is a
+/// name the kernel gave a moment before, so this is a sample, as the path comparison was.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn is_directory_below(root: &Path, names: &[&str], dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+
+    let fixed = (|| {
+        let root = root.canonicalize().ok()?;
+        let root_c = std::ffi::CString::new(root.as_os_str().as_bytes()).ok()?;
+        let mut held = open_directory(None, &root_c).ok()?;
+        for name in names {
+            held = open_directory(Some(&held), &std::ffi::CString::new(*name).ok()?).ok()?;
+        }
+        std::fs::File::from(held).metadata().ok()
+    })();
+    match (fixed, std::fs::symlink_metadata(dir)) {
+        (Some(fixed), Ok(held)) => {
+            held.is_dir() && (held.dev(), held.ino()) == (fixed.dev(), fixed.ino())
+        }
+        _ => false,
+    }
+}
+
+/// Nowhere to hold a directory, so nothing is shown to be the one asked for.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn is_directory_below(_root: &Path, _names: &[&str], _dir: &Path) -> bool {
+    false
 }
 
 /// The file a notebook handle names, checked component by component.

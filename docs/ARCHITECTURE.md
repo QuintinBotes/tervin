@@ -1461,7 +1461,11 @@ directory checked by name can be renamed away and a link left in its place befor
 the rename that follows the check. It reaches `.tervin/specs` through the notebook's walk,
 `tervin_directory_inside_after` in `commands.rs`, one name at a time below the held project
 directory and made there if missing, and writes through `replace_beside`, which holds the
-directory, asks the kernel where it is and accepts only this project's `.tervin/specs`. It is the
+directory, asks the kernel where it is and accepts only this project's `.tervin/specs`, compared
+by device and inode with the directory reached from the resolved root through `.tervin` and
+`specs`, each opened refusing a link (`is_directory_below`): the kernel names a directory as it is
+spelled on disk, and on a case-insensitive volume `.tervin/specs` opens a committed
+`.tervin/Specs`, which a comparison of names refused. It is the
 fourth save of project text through that helper, beside the project file, the plan and the
 notebook. `read_snapshot` is ruling R19 and is the only reader: `symlink_metadata`, a regular-file
 check, `MAX_MEMBER_BYTES` read from the entry rather than from the bytes, and then exactly one read,

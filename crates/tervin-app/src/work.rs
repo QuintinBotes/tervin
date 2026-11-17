@@ -2325,12 +2325,16 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
         .invalidate_approval(id, now)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
 
-    // This project's `.tervin/specs` by the project's resolved name and the two fixed
-    // names below it, so a directory anywhere else, inside the project or not, is not
-    // where the file goes.
-    let specs = root.canonicalize().map(|root| specs_path(&root));
+    // This project's `.tervin/specs`, reached from the project's resolved name through the
+    // two fixed names below it, neither a link, and compared by device and inode, so a
+    // directory anywhere else, inside the project or not, is not where the file goes, and
+    // the one it is goes under whatever spelling the volume gives it.
     crate::commands::replace_beside(&target, text, None, &|dir| {
-        specs.as_ref().is_ok_and(|specs| dir == specs)
+        crate::commands::is_directory_below(
+            root,
+            &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
+            dir,
+        )
     })?;
 
     let snapshot = read_snapshot(&path);
@@ -4573,5 +4577,115 @@ with open(sys.argv[1], 'a') as lock:
             names_in(&outside)
         );
         saved.expect_err("a save whose .tervin left the project was reported done");
+    }
+
+    /// A project in a temporary directory whose specs directory is `.tervin/<spelled>`,
+    /// holding `demo.md`, and its one Spec listed; `None` on a case-sensitive volume, where
+    /// `.tervin/specs` does not open a directory spelled any other way.
+    fn spelled_specs(spelled: &str) -> Option<(tempfile::TempDir, Board, SpecId)> {
+        let project = tempfile::tempdir().unwrap();
+        let specs = project.path().join(".tervin").join(spelled);
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::write(specs.join("demo.md"), "## Requirements\n\nOriginal.\n").unwrap();
+        if !project.path().join(".tervin/SPECS").is_dir() {
+            eprintln!("this volume is case-sensitive, so no other spelling opens .tervin/{spelled}; not exercised");
+            return None;
+        }
+        let board = Board::open(&project.path().join("board.sqlite3")).unwrap();
+        let id = list_specs(&board, project.path()).unwrap()[0].id.clone();
+        Some((project, board, id))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_writes_into_a_committed_specs_directory_spelled_in_another_case() {
+        // T034's code review, item 2, as it gave it: a case-insensitive volume, macOS's
+        // default, and a committed `.tervin/Specs` with no link anywhere. `.tervin/specs`
+        // opens it and the kernel names it `Specs`, so a comparison by spelling refused the
+        // save after the approval had been taken off, and wrote nothing.
+        let Some((project, board, id)) = spelled_specs("Specs") else {
+            return;
+        };
+        let root = project.path();
+
+        save_spec_text(&board, root, &id, "## Requirements\n\nChanged.\n")
+            .expect("a save into the project's own specs directory was refused");
+
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin/Specs/demo.md")).unwrap(),
+            "## Requirements\n\nChanged.\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_writes_through_a_case_only_rename_of_its_specs_directory() {
+        // The review's second input: a lowercase layout, renamed `specs` to `Specs` once the
+        // walk has reached it. The same directory, and the save still goes into it.
+        let Some((project, board, id)) = spelled_specs("specs") else {
+            return;
+        };
+        let root = project.path();
+        let (lower, upper) = (root.join(".tervin/specs"), root.join(".tervin/Specs"));
+
+        at_spec_point(
+            SpecPoint::Walked,
+            move || std::fs::rename(&lower, &upper).unwrap(),
+            || save_spec_text(&board, root, &id, "## Requirements\n\nRenamed.\n"),
+        )
+        .expect("a save into the project's own specs directory, renamed by case, was refused");
+
+        assert_eq!(names_in(&root.join(".tervin")), ["Specs"]);
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin/Specs/demo.md")).unwrap(),
+            "## Requirements\n\nRenamed.\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_does_not_write_through_a_tervin_directory_swapped_for_a_link_after_the_walk() {
+        // What comparing by identity must keep: the anchor and the refusal of a link. After
+        // the walk, `.tervin` is renamed away and a link to a directory outside holding its
+        // own `specs` is left at its name. The specs directory a write by path then reaches
+        // is that one, and the directory at `.tervin/specs` read through the link is the
+        // same one, so an identity taken by path would match it.
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let tervin = root.join(".tervin");
+        std::fs::create_dir_all(tervin.join("specs")).unwrap();
+        std::fs::write(
+            tervin.join("specs/demo.md"),
+            "## Requirements\n\nOriginal.\n",
+        )
+        .unwrap();
+        let board = Board::open(&root.join("board.sqlite3")).unwrap();
+        let id = list_specs(&board, root).unwrap()[0].id.clone();
+        let outside = elsewhere.path().join("specs");
+        std::fs::create_dir(&outside).unwrap();
+
+        let saved = at_spec_point(
+            SpecPoint::Walked,
+            {
+                let (tervin, elsewhere) = (tervin.clone(), elsewhere.path().to_path_buf());
+                move || {
+                    std::fs::rename(&tervin, tervin.with_extension("old")).unwrap();
+                    std::os::unix::fs::symlink(&elsewhere, &tervin).unwrap();
+                }
+            },
+            || save_spec_text(&board, root, &id, "## Requirements\n\nChanged.\n"),
+        );
+
+        assert!(
+            names_in(&outside).is_empty(),
+            "the save wrote into a directory outside the project: {:?}",
+            names_in(&outside)
+        );
+        saved.expect_err("a save through a .tervin swapped for a link was reported done");
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin.old/specs/demo.md")).unwrap(),
+            "## Requirements\n\nOriginal.\n"
+        );
     }
 }
