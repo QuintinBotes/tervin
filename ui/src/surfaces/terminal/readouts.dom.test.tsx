@@ -355,6 +355,7 @@ describe("isolationOf and modeOf, the readings the pane header draws from", () =
   /** A Thread Tervin cut a worktree for, working inside it. */
   const ISOLATED: api.ThreadPlacement = {
     kind: "isolated",
+    tier: "worktree" as const,
     worktree: {
       path: "/Users/dev/Library/Application Support/tervin/worktrees/thr_bar",
       cwd: "/Users/dev/Library/Application Support/tervin/worktrees/thr_bar",
@@ -375,6 +376,15 @@ describe("isolationOf and modeOf, the readings the pane header draws from", () =
     expect(isolation?.path).toBe(
       "/Users/dev/Library/Application Support/tervin/worktrees/thr_bar",
     );
+  });
+
+  it("a_container_thread_reads_container_and_a_thread_with_no_placement_reads_nothing", () => {
+    // Spec 008: the isolated arm names the tier the launch ran in, so a container launch is
+    // never called a worktree. Moved from the status bar's band when the bar was removed.
+    expect(isolationOf(thread({ placement: { ...ISOLATED, tier: "container" } }))?.tier).toBe(
+      "Container",
+    );
+    expect(isolationOf(thread({ placement: undefined }))).toBeNull();
   });
 
   it("names_the_other_tier_as_the_place_it_is_rather_than_as_a_word_with_the_subject_missing", () => {

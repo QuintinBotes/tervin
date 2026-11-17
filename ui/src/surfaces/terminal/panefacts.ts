@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import { placementNote, type PlacementNote } from "../../lib/placement";
 import { type ThreadView, useWorkspace } from "../../lib/store";
+import { t } from "../../lib/strings";
 import { deckGroup, threadStatus } from "../../lib/threadstate";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 
@@ -19,11 +20,13 @@ import type { GlyphState } from "../../design/tervin/StateGlyph";
  * "Project directory" rather than "Shared": there is no column heading here to supply the
  * subject. "Worktree" only where Tervin cut one, the Thread is this window's own, and the
  * runtime has not reported working somewhere else: a "Worktree" over an agent editing the
- * tree you are looking at is the most expensive thing this field could get wrong.
+ * tree you are looking at is the most expensive thing this field could get wrong. The
+ * isolated tier is named by the placement's own `tier` (spec 008), so a container launch
+ * reads "Container" rather than "Worktree".
  */
 export function isolationOf(
   thread: ThreadView | null,
-): { tier: "Project directory" | "Worktree"; note: PlacementNote; path: string } | null {
+): { tier: string; note: PlacementNote; path: string } | null {
   const placement = thread?.placement ?? null;
   const placed = placementNote(placement, thread?.info?.metadata?.cwd);
   if (!placement || !placed) return null;
@@ -31,7 +34,7 @@ export function isolationOf(
     return { tier: "Project directory", note: placed, path: placement.path };
   }
   return placed.marker === placement.worktree.branch
-    ? { tier: "Worktree", note: placed, path: placement.worktree.path }
+    ? { tier: t(`agents.isolation.${placement.tier}`), note: placed, path: placement.worktree.path }
     : null;
 }
 

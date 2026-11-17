@@ -39,9 +39,11 @@ import { t, type StringKey } from "../../lib/strings";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
 import { AppearanceSection } from "./appearance";
+import { IsolationSection } from "./isolation";
 import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
+import { ProvidersSection } from "./providers";
 import { RolesSection } from "./roles";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
@@ -78,6 +80,10 @@ function GroupBody({ id }: { id: string }) {
       return <AgentsSection />;
     case "bridge":
       return <BridgeSection />;
+    case "providers":
+      return <ProvidersSection />;
+    case "isolation":
+      return <IsolationSection />;
     case "hosts":
       // **The overlay is the switcher and the tab is the editor**, the same sentence
       // `ConnectionsPanel.tsx` opens with.

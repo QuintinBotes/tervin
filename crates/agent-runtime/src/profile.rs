@@ -234,8 +234,9 @@ impl AgentProfile {
     /// where a profile becomes a running process, which is why it is also the only
     /// place [`Self::missing_secrets`] has to be consulted.
     ///
-    /// **Applied** by [`crate::claude::ClaudeCodeRuntime`], [`crate::codex::CodexRuntime`]
-    /// and [`crate::acp::AcpRuntime`], each through [`crate::runtime::apply_env`] —
+    /// **Applied** by [`crate::claude::ClaudeCodeRuntime`], [`crate::codex::CodexRuntime`],
+    /// [`crate::acp::AcpRuntime`] and [`crate::muse::MuseRuntime`], each through
+    /// [`crate::runtime::apply_env`] —
     /// the only thing that spells an empty value as a removal rather than as an empty
     /// string. Codex clones the list onto its session and re-applies it per turn,
     /// because every `codex exec` is a fresh process.
@@ -434,7 +435,32 @@ impl ProfileConfig {
             config.profiles.push(AgentProfile::default_claude());
         }
         config.give_every_endpoint_a_profile();
+        config.read_every_binary_once();
         Ok(config)
+    }
+
+    /// Read every profile's `binary` here, once, so every launch path is handed one value.
+    ///
+    /// Trimmed, and on a built-in ACP id a blank one becomes that built-in's own program. The
+    /// Thread, the Task preview and the Task assembly each used to read the raw string their own
+    /// way, and code review rounds 3 to 5 each found one more spelling they disagreed on: a
+    /// trailing space, then a blank, then a file named " " that the Task found on PATH. A blank
+    /// binary on any other runtime stays blank, because an endpoint legitimately has none.
+    ///
+    /// Applied on both ways in: the file, here, and Settings, in [`Self::replacing_profiles`].
+    fn read_every_binary_once(&mut self) {
+        let built_ins = crate::acp::known_acp_agents();
+        for profile in &mut self.profiles {
+            profile.binary = profile.binary.trim().to_string();
+            if profile.binary.is_empty() {
+                if let Some(spec) = built_ins
+                    .iter()
+                    .find(|spec| spec.runtime_id == profile.runtime_id)
+                {
+                    profile.binary = spec.binary.clone();
+                }
+            }
+        }
     }
 
     /// Give any saved endpoint that has no profile the one that makes it selectable.
@@ -498,11 +524,13 @@ impl ProfileConfig {
         profiles: Vec<AgentProfile>,
         default_profile: Option<String>,
     ) -> Self {
-        Self {
+        let mut next = Self {
             default_profile,
             profiles,
             ..self.clone()
-        }
+        };
+        next.read_every_binary_once();
+        next
     }
 
     /// This configuration with an endpoint added, and the profile that makes it
@@ -1095,6 +1123,64 @@ mod tests {
     }
 
     #[test]
+    fn a_binary_is_read_trimmed_and_a_blank_one_on_a_built_in_acp_id_is_that_built_ins_program() {
+        // Code review round 5, P1: the Task preview located the raw " " on PATH while the
+        // Thread read it as absent, so one profile started two different programs.
+        let path = scratch_dir().join("agents.toml");
+        std::fs::write(
+            &path,
+            r#"
+[[profile]]
+id = "gemini-acp"
+name = "Gemini work"
+runtime_id = "gemini-acp"
+binary = " "
+
+[[profile]]
+id = "gemini-pinned"
+name = "Gemini pinned"
+runtime_id = "gemini-acp"
+binary = "BIN/gemini "
+
+[[profile]]
+id = "lm-studio"
+name = "LM Studio"
+runtime_id = "lm-studio"
+binary = ""
+endpoint = "http://127.0.0.1:1234/v1"
+"#,
+        )
+        .unwrap();
+        let config = ProfileConfig::read(&path).expect("the file should parse");
+        let binary = |id: &str| config.get(id).map(|p| p.binary.clone());
+
+        assert_eq!(
+            binary("gemini-acp").as_deref(),
+            Some("gemini"),
+            "a blank binary on a built-in ACP id is not read as that built-in's own program"
+        );
+        assert_eq!(
+            binary("gemini-pinned").as_deref(),
+            Some("BIN/gemini"),
+            "a binary is not read trimmed"
+        );
+        assert_eq!(
+            binary("lm-studio").as_deref(),
+            Some(""),
+            "an endpoint runs no program, and was given one"
+        );
+
+        // Settings is the other way in, and reads it the same.
+        let mut blank = config.get("gemini-acp").unwrap().clone();
+        blank.binary = " ".into();
+        let saved = config.replacing_profiles(vec![blank], None);
+        assert_eq!(
+            saved.profiles[0].binary, "gemini",
+            "a blank binary saved from Settings is not read the way the file's is"
+        );
+    }
+
+    #[test]
     fn an_adopted_alias_never_writes_its_api_key_to_disk() {
         // The whole slice in one line of shell. `agents.toml` is a plain file in the
         // user's config directory, and a copied key would sit in it indefinitely.
@@ -1582,9 +1668,11 @@ mod tests {
             .await;
         let request = served.join().expect("the server thread should not panic");
 
+        // The request reaching this server is the round trip; the row names the endpoint
+        // by its origin, because a key can sit in a configured path (spec 007, C4).
         assert_eq!(
             found.path.as_deref(),
-            Some(base_url.as_str()),
+            Some(format!("http://127.0.0.1:{port}").as_str()),
             "the address must survive the round trip intact, or the endpoint is listed \
              and points somewhere else"
         );
@@ -1898,6 +1986,14 @@ mod tests {
             "AcpRuntime",
             "acp/mod.rs",
             Reaches::Spawns("one agent process per session, spoken to over its pipes"),
+        ),
+        (
+            "MuseRuntime",
+            "muse/mod.rs",
+            Reaches::Spawns(
+                "one `muse serve` per Thread; the person's model read starts another, which no \
+                 profile reaches because it belongs to no Thread",
+            ),
         ),
         (
             "LocalModelRuntime",

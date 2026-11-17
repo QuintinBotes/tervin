@@ -16,6 +16,14 @@
  * it, and the status bar draws *that*, out of `thread_info`, for a Thread that exists. A model
  * name guessed here would be the bar claiming to know what a launch has not decided yet.
  *
+ * **Nor for a runtime that declared it cannot be told one.** The chip says what a launch would
+ * use, and for a runtime whose adapter declares `model_selection: unsupported` nothing sends a
+ * model: an ACP agent reads its own configuration, and a profile's `model` written for it is
+ * never read. The declaration is the overview's, which arrives before any probe, so the chip
+ * is right before discovery is; it is the adapter's own statement and not an observation, and
+ * its reason goes into the title. `partial` still draws the model, because it is a choice with
+ * a note and not a refusal, and a runtime the overview does not name has declared nothing.
+ *
  * The menu under it is the agent profile picker moved rather than rebuilt: the same rows,
  * the same duplicate-id refusal, the same chord. It is in `overlayOpen` because ⇧⌘P opens
  * it and focusing it is what makes Tab walk the profiles rather than the document behind.
@@ -62,6 +70,9 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
 
   const profile = s.agents?.profiles.find((p) => p.id === s.activeProfileId);
   const profileChord = keymap.keysFor("agent.profile");
+  const selection = profile ? s.agents?.model_selection?.[profile.runtime_id] : undefined;
+  const refused = selection?.level === "unsupported" ? selection.reason : null;
+  const title = withChord(keymap, "Default agent and model for a new launch", "agent.profile");
 
   // Any click outside closes the menu.
   useEffect(() => {
@@ -91,7 +102,7 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
         className="w-full min-w-0 justify-start font-normal"
         data-testid="default-agent-chip"
         aria-pressed={open}
-        title={withChord(keymap, "Default agent and model for a new launch", "agent.profile")}
+        title={refused === null ? title : `${title}\nNo model is drawn, by the adapter's declaration: ${refused}`}
         onClick={() => setOpen(!open)}
       >
         {profile ? (
@@ -114,7 +125,7 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
             >
               {profile.name}
             </span>
-            {profile.model && (
+            {profile.model && refused === null && (
               <>
                 {SPLIT}
                 <span

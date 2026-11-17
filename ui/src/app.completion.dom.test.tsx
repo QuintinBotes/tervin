@@ -502,10 +502,9 @@ describe("the completion menu", () => {
     pressKey(panel, "Enter");
 
     // `--amend` against a typed `-`: the tail, not the whole flag. Sending the flag
-    // whole would leave `git commit ---amend` on the line.
+    // whole would send `--amend` after the typed `-`.
     expect(written()).toEqual(["-amend"]);
-    // The newline is the user's to send. This is a picker, not a way to run a command
-    // somebody has not finished reading.
+    // The newline is the user's to send: the bytes carry no Return.
     expect(written().join("")).not.toMatch(/[\r\n]/);
     // And it closes, handing the keyboard back to the pane.
     await waitFor(() => expect(useWorkspace.getState().completionMenu).toBeNull());

@@ -303,6 +303,7 @@ describe("the pane header's agent", () => {
     runAgent(paneId, {
       placement: {
         kind: "isolated",
+        tier: "worktree",
         worktree: {
           path: "/Users/dev/Library/Application Support/tervin/worktrees/thr_facts",
           cwd: "/Users/dev/Library/Application Support/tervin/worktrees/thr_facts",

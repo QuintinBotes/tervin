@@ -16,7 +16,7 @@
  *   source and never ranks across them, so the sections are the shape of the answer
  *   rather than a decoration on it — and a row has to sit under the heading naming its
  *   own kind, which is asserted by reading rows out of each group's own container.
- * - **A row fills the pane and does not run it.** `CLAUDE.md`, asserted on the
+ * - **A row types its command and sends no Return.** `CLAUDE.md`, asserted on the
  *   bytes: what `writeToPane` sent is the command with no newline after it.
  * - **A source that could not be asked prints its reason.** `sessions` is always
  *   unavailable and `commits` is unavailable outside a repository, and both must read as
@@ -377,7 +377,7 @@ describe("universal search", () => {
     expect(rowsUnder(view, "files")).toEqual([FILE.path]);
   });
 
-  it("a_block_row_fills_the_pane_and_does_not_run_it", async () => {
+  it("a_block_row_types_its_command_and_sends_no_return", async () => {
     const view = await openWorkspace();
     openSearch(view);
     await search(view, "retry");
@@ -388,8 +388,8 @@ describe("universal search", () => {
     fireEvent.keyDown(box, { key: "ArrowDown" });
     fireEvent.keyDown(box, { key: "Enter" });
 
-    // The command, and nothing after it. A trailing newline is the difference between
-    // offering a command and running one, which is what `CLAUDE.md` is about.
+    // The command, and nothing after it. A trailing newline would be a Return Tervin
+    // sent, which is what `CLAUDE.md`'s picker rule is about.
     expect(written()).toEqual(["cargo test -p agent-runtime"]);
     expect(written()[0]).not.toContain("\n");
     expect(written()[0]).not.toContain("\r");

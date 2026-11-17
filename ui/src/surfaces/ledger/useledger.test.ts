@@ -216,6 +216,16 @@ describe("Ledger rules through the Tauri boundary", () => {
     expect(calls.map((call) => call.command)).toEqual(["ledger_recent", "ledger_verify"]);
   });
 
+  it("an_empty_ledger_is_called_intact_without_claiming_nothing_has_run", async () => {
+    // Verification walks the rows present. Every row deleted past the trigger also walks
+    // as `{ intact, checked: 0 }`, so "nothing has run" is history the walk cannot know.
+    verification = { result: "intact", checked: 0 };
+    const hook = await load([]);
+    await act(async () => hook.result.current.checkButton.onClick());
+    expect(hook.result.current.result?.text).toContain("No rows are present.");
+    expect(hook.result.current.result?.text).not.toMatch(/nothing has run/i);
+  });
+
   it("reports_the_first_broken_row_and_a_structured_verification_error", async () => {
     verification = { result: "broken", checked: 1, at_seq: 2, run_id: "run_2", detail: "the seal differs" };
     const hook = await load([run()]);

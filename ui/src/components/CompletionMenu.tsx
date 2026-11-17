@@ -14,12 +14,13 @@
  * completion is better than anything Tervin would write for arbitrary commands. This
  * opens on ⌘E and Tab keeps working exactly as it did.
  *
- * ## It types rather than executes
+ * ## It types the completion with no Return
  *
  * Accepting writes the missing characters into the pane and stops. Same route as Saved
  * Commands, the directory picker and the palette — `writeToPane`, which is `pty_write`
- * with no newline — because running a command because someone pressed Return in a picker
- * is a different and more surprising thing than filling one in for them.
+ * of the text and nothing else, no newline and no paste frame — because running a command
+ * because someone pressed Return in a picker is a different and more surprising thing than
+ * filling one in for them.
  *
  * ## Three answers, three sentences
  *
@@ -62,24 +63,27 @@ export function wordBeingCompleted(line: string): string {
 }
 
 /**
- * The keystrokes that turn `line` into `line` with `candidate` in place of its last word.
+ * The text to send after `line` that continues its last word into `candidate`, or null
+ * when the candidate does not begin with that word. It is the bytes sent and no more: what
+ * the receiving line then holds is the line editor's, under the person's own key bindings.
  *
- * Usually just the missing tail. Under `zsh -f` it is always the tail, because with no rc
- * files there is no `matcher-list` and compsys matches on prefix alone — but fish and
- * bash both offer candidates that do not extend what was typed (fish matches inside a
- * word, and a bash completion function may return anything at all). Appending a suffix
- * that was never a suffix would produce `git checCheckout`, so the word is deleted first.
+ * The missing tail, when the candidate begins with the word. Under `zsh -f` it always
+ * does, because with no rc files there is no `matcher-list` and compsys matches on prefix
+ * alone — but fish and bash both offer candidates that do not extend what was typed (fish
+ * matches inside a word, and a bash completion function may return anything at all), and
+ * appending a suffix that was never a suffix would produce `git checCheckout`.
  *
- * The deletion is a count rather than bytes, because `writeToPane` refuses text holding a
- * control character and writes the erase itself: as DEL rather than backspace, since
- * `\x7f` is what the terminal sends for the Backspace key and what readline and ZLE both
- * read as "erase the character behind the cursor", where `\b` is cursor-left, which would
- * move over the word and then type on top of it.
+ * Those are refused rather than typed over the word, because replacing it means erasing it
+ * first, and what an erase does is the receiving editor's to decide, not Tervin's. A count
+ * of DELs was tried and was wrong three ways: in UTF-16 units it took the space before an
+ * emoji, off the screen it counted `^A` as two, and for plain ASCII under a person's own
+ * `bindkey '^?' backward-kill-word` it took the whole command before the word, with vi
+ * command mode reading DEL as a cursor move besides (pane-writes reviews, rounds 1 and 2).
+ * None of that is visible from here, so no DEL is written at all.
  */
-export function insertionFor(line: string, candidate: string): { erase: number; text: string } {
+export function insertionFor(line: string, candidate: string): string | null {
   const word = wordBeingCompleted(line);
-  if (candidate.startsWith(word)) return { erase: 0, text: candidate.slice(word.length) };
-  return { erase: word.length, text: candidate };
+  return candidate.startsWith(word) ? candidate.slice(word.length) : null;
 }
 
 /** What the backend has said so far about the line in front of us. */
@@ -152,11 +156,16 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     // `line` cannot be null here — there are no candidates to accept without one — and
     // the check is what tells the compiler so as well.
     if (line === null) return;
-    // A candidate is a name the shell found or a program's `--help` text, and either can
-    // hold a line break or another byte that would act as a key. The menu stays open over
-    // a refusal so it does not look like a completion that landed.
-    const { erase, text } = insertionFor(line, candidate.value);
-    const wrote = writeToPane(subject.paneId, text, erase);
+    // A candidate can be one that does not extend the word, which would need the word
+    // erased, and it is a name the shell found or a program's `--help` text, which can hold
+    // a line break or another byte that would act as a key. The menu stays open over either
+    // refusal so it does not look like a completion that landed.
+    const text = insertionFor(line, candidate.value);
+    if (text === null) {
+      useWorkspace.getState().pushNotice(t("app.notice.completionDoesNotExtend"));
+      return;
+    }
+    const wrote = writeToPane(subject.paneId, text);
     if (wrote !== "written") {
       useWorkspace
         .getState()
@@ -280,8 +289,9 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           {/* Two different claims, and which one is true depends on where the
               candidates came from. Crediting the shell for flags that were read out of
               a program Tervin executed would be the exact substitution `help_program`
-              exists to prevent — and "the command on the prompt was not run" would stop
-              being true of the second case. */}
+              exists to prevent, and the footer would stop naming the one program that
+              ran. Either way the lookup writes nothing to the pane, which is all the
+              last clause claims. */}
           <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty" data-testid="completion-source">
             {ranHelp ? (
               // "Nothing came back from your shell", not "your shell had nothing": for a
@@ -290,12 +300,12 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
               <>
                 No completions came from your shell, so Tervin ran{" "}
                 <code className="font-mono">{ranHelp} --help</code> and read its flags. You
-                turned that on in Settings. The command on the prompt was not run.
+                turned that on in Settings. Asking sent nothing to the prompt.
               </>
             ) : (
               <>
-                Your own shell's completion answered, in this pane's directory; the
-                command on the prompt was not run. Tervin ships no completion specs.
+                Your own shell's completion answered, in this pane's directory; asking
+                sent nothing to the prompt. Tervin ships no completion specs.
               </>
             )}
           </span>
@@ -353,10 +363,13 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           {/* What accepting one does, which is the redesign's footer and the picker
               invariant said as an outcome rather than as a rule. The keys stay with it
               because this is the only row left that is about the keyboard, and a menu
-              whose arrows are undocumented is a list somebody scrolls with a mouse. */}
+              whose arrows are undocumented is a list somebody scrolls with a mouse. The
+              second half is `writeToPane`'s rule: the characters are typed and nothing is
+              sent with them, and what the person's own key bindings then do with typed
+              text is theirs, which Tervin neither reads nor overrides. */}
           <span className="min-w-0 flex-1 text-xs text-muted-foreground text-pretty">
-            ↑↓ to move, ↵ to insert. Accepting one types the missing characters and runs
-            nothing.
+            ↑↓ to move, ↵ to insert. Accepting one types the missing characters at the
+            prompt. No Return is sent with them; your shell&rsquo;s key bindings apply.
           </span>
           <Button variant="outline" size="sm" data-testid="completion-close" onClick={close}>
             Close

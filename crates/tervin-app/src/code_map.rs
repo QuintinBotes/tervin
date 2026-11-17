@@ -9,7 +9,7 @@
 //! that asked for it").
 //!
 //! **Cargo is the only process this path starts** (`review-gate.md`, "What this path may
-//! start"). It is found with `binaries::locate_cached`, which never starts the login-shell
+//! start"). It is found with `binaries::locate_without_probe`, which never starts the login-shell
 //! probe; it is started from the person's home directory with `--manifest-path`, so neither
 //! the checkout's `.cargo/config.toml` nor its `rust-toolchain.toml` is discovered, and with
 //! `--no-deps`, which never enters the resolver that runs `rustc` and writes `Cargo.lock`
@@ -152,9 +152,11 @@ pub struct FilePair {
 /// Read one source for the project at `root`.
 pub fn read(source: CodeMapSource, root: &Path) -> Result<CodeMap, String> {
     match source {
-        CodeMapSource::Cargo => {
-            read_cargo(&binaries::locate_cached("cargo"), root, CARGO_OUTPUT_BYTES)
-        }
+        CodeMapSource::Cargo => read_cargo(
+            &binaries::locate_without_probe("cargo"),
+            root,
+            CARGO_OUTPUT_BYTES,
+        ),
         CodeMapSource::Node => read_node(root),
         CodeMapSource::GraphFile => read_graph_file(root, MAX_GRAPH_FILE_BYTES),
     }

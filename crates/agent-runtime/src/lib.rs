@@ -19,6 +19,10 @@
 //!   Conversational, not agentic: they answer and cannot act.
 //! - [`mcp`] — MCP servers Tervin supplies to ACP agents, which have no config of
 //!   their own to read.
+//! - [`models`] — the five model providers and which runtime reaches which, by name
+//!   only: a key is the variable it is read from.
+//! - [`muse`] — Muse Code over its session protocol. A runtime that nothing registers
+//!   yet, and whose launch is refused until the profile that gates is known (spec 003).
 //! - [`path`] — the one PATH resolution, shared by every lookup and every spawn.
 //!   A `.app` launched from Finder has launchd's PATH, not the user's.
 //! - [`profile`] — multiple installs or accounts of the same runtime.
@@ -50,6 +54,8 @@ pub mod instructions;
 pub mod isolation;
 pub mod local;
 pub mod mcp;
+pub mod models;
+pub mod muse;
 pub mod path;
 pub mod profile;
 pub mod registry;

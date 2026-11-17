@@ -919,7 +919,7 @@ function BlockRow({
             <Button
               variant="outline"
               size="sm"
-              title="Type this command into the focused pane, without running it"
+              title="Type this command at the focused pane's prompt, with no Return"
               onClick={() => {
                 const tab = s.tabs.find((t) => t.id === s.activeTabId);
                 const paneId = tab?.activePaneId ?? null;

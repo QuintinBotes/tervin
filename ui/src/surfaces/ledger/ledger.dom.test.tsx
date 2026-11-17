@@ -635,11 +635,31 @@ describe("The Ledger surface", () => {
   it("an_empty_ledger_says_so_and_offers_the_thing_that_fills_it", async () => {
     const container = await show([]);
     const empty = container.querySelector('[data-testid="ledger-empty"]');
-    expect(empty?.textContent ?? "").toContain("Nothing has run yet");
+    expect(empty?.textContent ?? "").toContain("No rows in the ledger.");
     expect(rows(container)).toHaveLength(0);
     // No table at all: a header over nothing, on a surface that has never had a row, is
     // furniture explaining columns that do not exist yet.
     expect(container.querySelector("thead")).toBeNull();
+  });
+
+  it("an_empty_ledger_checked_as_intact_says_no_rows_are_present_and_nowhere_that_nothing_ran", async () => {
+    // Rows cut from the end are not detected, so a ledger whose every row was deleted
+    // verifies as intact with nothing checked. What the screen can say is that no rows are
+    // there; that nothing ran is history neither the read nor the check establishes. Read
+    // over the whole rendered screen, because a corrected result beside an empty state that
+    // still says otherwise is the same claim made one element over.
+    vi.spyOn(api, "ledgerVerify").mockResolvedValue({ result: "intact", checked: 0 });
+    const container = await show([]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="ledger-check"]')!);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="ledger-intact"]')).not.toBeNull(),
+    );
+    const said = container.textContent ?? "";
+    expect(said).toContain("No rows are present.");
+    expect(said).toContain("No rows in the ledger.");
+    expect(said).not.toMatch(/nothing (has )?(yet )?(run|ran)|never ran/i);
   });
 
   it("a_ledger_that_could_not_be_read_says_that_rather_than_saying_nothing_ran", async () => {
@@ -758,7 +778,7 @@ describe("The Ledger surface", () => {
     expect(first!.tagName).toBe("TR");
     expect(first!.tabIndex).toBe(0);
     // What the press writes, rather than what the control is.
-    expect(cells(first!)[RAN]!.parentElement!.getAttribute("title")).toMatch(/Nothing runs until you press Return/);
+    expect(cells(first!)[RAN]!.parentElement!.getAttribute("title")).toMatch(/No Return is sent with it; your shell's key bindings apply/);
     expect(second!.tagName).toBe("TR");
     expect(second!.hasAttribute("tabindex")).toBe(false);
     expect(cells(second!)[RAN]!.parentElement!.getAttribute("title")).toBeNull();

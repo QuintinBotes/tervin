@@ -612,7 +612,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   }
 
   /**
-   * The terminal route's whole send: fill the focused pane's prompt, run nothing.
+   * The terminal route's whole send: send the validated text to the focused pane, with no Return.
    *
    * `writeToPane` is the same single door every picker submits through, and nothing
    * here appends a carriage return — the Return is the user's, pressed at a prompt
@@ -1100,7 +1100,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             <SubagentLine key={String(progress.tool_use_id ?? i)} progress={progress} />
           ))}
           {liveReasoning && <ReasoningLine progress={liveReasoning} />}
-          <HookRuns runs={thread.info?.metadata?.hook_runs ?? []} />
+          <HookRuns
+            runs={thread.info?.metadata?.hook_runs ?? []}
+            events={thread.info?.metadata?.tervin_hook_events ?? []}
+          />
           <RuntimeDiagnostics diagnostics={diagnostics} />
         </div>
       )}
@@ -1567,8 +1570,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             // naming an agent beside a button that sends to none would be the fake
             // parity DESIGN.md rejects.
             <span className={cn(META, CLIP, "flex-1")} data-testid="thread-route-note">
-              Types this at the focused pane&rsquo;s prompt. Nothing runs until you
-              press Return there.
+              Types this at the focused pane&rsquo;s prompt. No Return is sent with it;
+              your shell&rsquo;s key bindings apply.
             </span>
           ) : (
             <span className={cn(META, CLIP, "flex-1")} data-testid="thread-profile-line">
@@ -2889,9 +2892,15 @@ function groupFailures(runs: api.HookRun[]): { run: api.HookRun; count: number }
   return out;
 }
 
-function HookRuns({ runs }: { runs: api.HookRun[] }) {
+function HookRuns({
+  runs,
+  events,
+}: {
+  runs: api.HookRun[];
+  events: api.TervinHookEvent[];
+}) {
   const theirs = runs.filter((r) => !r.is_tervin);
-  if (theirs.length === 0) return null;
+  if (theirs.length === 0 && events.length === 0) return null;
 
   const failed = theirs.filter((r) => r.exit_code !== 0 && r.exit_code !== 2);
   const blocked = theirs.filter((r) => r.exit_code === 2);
@@ -2899,6 +2908,19 @@ function HookRuns({ runs }: { runs: api.HookRun[] }) {
 
   return (
     <div className={cn(META, "mt-1 flex min-w-0 flex-col gap-0.5")}>
+      {/* Tervin's own registrations, one row per event this launch registered. "fired" is
+          the server's fired set and nothing else: a Tervin run that answered with silence
+          carries no marker among the runs below, so reading them would draw an event Tervin
+          was consulted on as one it never was. */}
+      {events.length > 0 && <div>{t("thread.hook.events")}</div>}
+      {events.map((e) => (
+        <div key={e.event} className="flex min-w-0 items-center gap-2" data-testid="thread-hook-event">
+          <span className="font-mono">{e.event}</span>
+          <span className={e.fired ? "text-foreground" : undefined}>
+            {t(e.fired ? "thread.hook.event.fired" : "thread.hook.event.registered")}
+          </span>
+        </div>
+      ))}
       {/* Grouped, not listed. One broken hook fires per tool call, so an hour of
           work produced 59 byte-identical lines and a panel nobody could read. The
           same reasoning the working hooks already got: the count is the

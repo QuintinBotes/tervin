@@ -11,15 +11,17 @@
  * A run leaves a Block, and the notebook records a *reference* to it: the id, the exit
  * code, the time, and the command as submitted. Never the output. Command output
  * routinely carries a token, an internal hostname or somebody's home directory, and this
- * file is committed — so what a run printed stays in the Blocks store under the retention
- * the user set, and the panel resolves the reference when the document is opened.
+ * file is committed — so what a run printed stays in the Blocks store, which keeps a Block
+ * for as long as the database exists, and the panel resolves the reference when the
+ * document is opened.
  *
  * That resolution has three outcomes and they are three different sentences. The Block is
  * here, and what is shown is the Block's. The reference is here and the Block is not,
  * which is *recorded* rather than never run — and deliberately not called "aged out",
- * because retention dropping it and a reference arriving with a pull from another machine
- * are indistinguishable from here. Or there is no reference at all, which is a cell nobody
- * has run.
+ * because the retention window never prunes a Block: the reference arrived with a pull
+ * from another machine, or this database was replaced, or the Block's write failed, and
+ * those are indistinguishable from here. Or there is no reference at all, which is a cell
+ * nobody has run.
  *
  * ## Nothing is written until somebody saves
  *
@@ -869,13 +871,14 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
           {evidence.exit_code === null ? "" : ` · exit ${evidence.exit_code}`}
           {evidence.at ? ` · ${stamp(evidence.at)}` : ""}
         </span>
-        {/* Neither "aged out" nor "never run". The first picks one of two reasons Tervin
-            cannot tell apart — history retention dropped it, or the reference arrived
-            with a pull from a machine this one has never seen — and the second is false. */}
+        {/* Neither "aged out" nor "never run": retention never prunes a Block, so the
+            first names something that cannot have happened, and the second is false.
+            Another machine is offered as an example rather than the diagnosis, since a
+            replaced database or a Block write that failed leave the same gap. */}
         <span className="text-xs text-muted-foreground">
           Block {evidence.block_id} is not in this machine's history, so what it printed
-          cannot be shown. It may have passed the history retention setting, or the run
-          may have happened on another machine and arrived here with the file.
+          cannot be shown. The run may have happened on another machine and arrived here
+          with the file.
         </span>
         <span className="font-mono text-xs text-muted-foreground select-text break-all">
           {evidence.command}

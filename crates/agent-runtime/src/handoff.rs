@@ -7,7 +7,7 @@
 //!
 //! Tervin already has the one thing that makes a real handoff possible: a
 //! provider-neutral event stream. Every Thread, whichever agent produced it, is the
-//! same 33 events. A bundle is that stream turned into something another agent can
+//! same 36 events. A bundle is that stream turned into something another agent can
 //! read.
 //!
 //! ## Why it is prose, not a data structure

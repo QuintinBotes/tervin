@@ -61,7 +61,7 @@ function backend(): void {
     launch_options: {},
     // Both, from the registry: `LocalModelRuntime` declares `Tier::Conversational` and
     // `ClaudeCodeRuntime` declares `Tier::Structured`.
-    tiers: { "claude-code": "structured", "my-endpoint-model": "conversational" },
+    tiers: { "claude-code": "structured", "my-endpoint-model": "conversational" }, model_selection: {},
     profiles_path: "~/.config/tervin/agents.toml",
     mcp_path: "~/.config/tervin/mcp.json",
   } as api.AgentsOverview);
@@ -158,7 +158,7 @@ describe("the composer's agent profile picker", () => {
       profiles: [profile({ id: "ghost", name: "Ghost", runtime_id: "not-registered" })],
       default_profile: "ghost",
       launch_options: {},
-      tiers: {},
+      tiers: {}, model_selection: {},
       profiles_path: "~/.config/tervin/agents.toml",
       mcp_path: "~/.config/tervin/mcp.json",
     } as api.AgentsOverview);
@@ -195,7 +195,7 @@ describe("two profiles saved under one id", () => {
       ],
       default_profile: "codex",
       launch_options: {},
-      tiers: {},
+      tiers: {}, model_selection: {},
       profiles_path: "~/.config/tervin/agents.toml",
       mcp_path: "~/.config/tervin/mcp.json",
     } as api.AgentsOverview);

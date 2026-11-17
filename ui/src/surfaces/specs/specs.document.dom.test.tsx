@@ -732,6 +732,7 @@ function withRefusals(...events: unknown[]): ThreadView {
   };
   (view as unknown as Record<string, unknown>).placement = {
     kind: "isolated",
+    tier: "worktree" as const,
     worktree: {
       path: "/w",
       cwd: "/w",

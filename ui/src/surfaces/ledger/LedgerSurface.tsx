@@ -14,7 +14,7 @@ export function LedgerSurface() {
       ledger={ledger}
       empty={ledger.empty && (
         <div data-testid="ledger-empty">
-          <Empty absent="Nothing has run yet." route={ledger.emptyRoute} />
+          <Empty absent="No rows in the ledger." route={ledger.emptyRoute} />
         </div>
       )}
       noMatch={ledger.noMatch && (

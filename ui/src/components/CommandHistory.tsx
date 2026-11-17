@@ -11,7 +11,7 @@
  * The one piece of information a shell cannot give you, and the one most worth having
  * before pressing Enter on something from a week ago.
  *
- * ## It types rather than runs
+ * ## It types the line with no Return
  *
  * Same rule as the directory and saved-command pickers. Reusing a command from history is
  * exactly when you want to glance at it first: it may reference a branch that no longer
@@ -72,7 +72,7 @@ export function CommandHistory() {
   function accept(hit: api.CommandSuggestion) {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
     const paneId = tab?.activePaneId;
-    // Typed, not run. A command from last week may name a branch that is gone.
+    // Typed with no Return. A command from last week may name a branch that is gone.
     //
     // Both refusals, and the picker stays open for either: a picker that closed over a
     // write that never landed would look exactly like one that had typed the command,
@@ -89,6 +89,8 @@ export function CommandHistory() {
       );
       return;
     }
+    // This opens over any surface, and a line nobody can see cannot be read before Return.
+    s.setSurface("terminal");
     close();
   }
 
@@ -193,7 +195,8 @@ export function CommandHistory() {
 
       <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
         <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          Enter fills the command into the pane; it does not run it.
+          Enter fills the prompt with the command as typed text. No Return is sent with
+          it; your shell&rsquo;s key bindings apply.
         </span>
         {project && (
           <Button

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type SyntheticEvent } from "react";
 import { describeError, useWorkspace } from "../../lib/store";
-import { paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
+import { paneTextRefusal, paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
 import { t, type StringKey } from "../../lib/strings";
 import { formatClock, formatDuration } from "../../lib/time";
 import { sealState } from "../../lib/seal";
@@ -300,8 +300,9 @@ export function useLedger() {
       const who = whoRan(run.actor);
       const end = happened(run);
       const took = duration(run);
-      // A multiline prompt must never become shell accept-line bytes.
-      const typeable = run.intent.trim() !== "" && !/[\r\n]/.test(run.intent);
+      // Offered exactly when the write would take it: a multiline prompt must never become
+      // shell accept-line bytes, nor a control character a key, and the rule is the pane's.
+      const typeable = run.intent.trim() !== "" && paneTextRefusal(run.intent) === null;
       return {
         id: run.id, who: { ...who, className: `truncate ${who.tone}` },
         intent: run.intent,

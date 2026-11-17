@@ -47,11 +47,11 @@
  *   was searched and what would put something there, which is what `docs/DESIGN.md`
  *   asks an empty state for.
  *
- * ## Nothing here runs anything
+ * ## Nothing here sends a Return
  *
- * `CLAUDE.md` is the rule for every picker and it holds here: a Block row writes its
- * command on the focused pane's prompt unrun, a file row writes its path, a commit row
- * writes `git show`. A prompt row opens the Thread it belongs to and a scrollback row
+ * `CLAUDE.md` is the rule for every picker and it holds here: a Block row types its
+ * command at the focused pane's prompt with no Return, a file row types its path, a commit
+ * row types `git show`. A prompt row opens the Thread it belongs to and a scrollback row
  * opens the pane the line is in, scrolled to it — which is opening a place, the other
  * thing a picker may do.
  *
@@ -413,7 +413,8 @@ interface Row {
   /** A command, a path or a sha is mono; a prompt and a commit subject are prose. */
   mono: boolean;
   hint: string | null;
-  activate: () => void;
+  /** `false` is a refusal the row has already said, and the box stays open for it. */
+  activate: () => boolean | void;
 }
 
 /**
@@ -646,21 +647,27 @@ export function UniversalSearch() {
     const focusedPane = (): string | null =>
       s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null;
     /**
-     * Put a command line on the focused pane's prompt, unrun.
+     * Put a command line on the focused pane's prompt, with no Return.
      *
-     * No newline is written here, ever. The surface is switched first because a line
+     * No newline is written here, ever. The surface switches to the pane because a line
      * typed into a pane nobody is looking at cannot be read before Return is pressed,
-     * and reading it first is the whole of what "fills and does not run" is worth.
+     * and reading it first is the whole of what "fills and does not run" is worth. After
+     * the write and only on success: switching first showed an empty prompt as the place
+     * a refused text had gone.
      */
-    const fill = (command: string) => {
+    const fill = (command: string): boolean => {
       const pane = focusedPane();
       if (pane === null) {
         s.pushNotice(`There is no focused pane to put “${command}” in.`);
-        return;
+        return false;
+      }
+      const wrote = writeToPane(pane, command);
+      if (wrote !== "written") {
+        s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+        return false;
       }
       s.setSurface("terminal");
-      const wrote = writeToPane(pane, command);
-      if (wrote !== "written") s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+      return true;
     };
 
     // The one group this process answers itself rather than asking the host for. Written
@@ -792,9 +799,12 @@ export function UniversalSearch() {
 
   const close = () => s.setUniversalSearch(false);
 
-  /** Do what a row offers, and close: the box has answered the question it was open for. */
+  /**
+   * Do what a row offers, and close: the box has answered the question it was open for.
+   * Not over a refusal, which the row has said and which leaves the question open.
+   */
   function activate(row: Row) {
-    row.activate();
+    if (row.activate() === false) return;
     close();
   }
 
@@ -907,8 +917,9 @@ export function UniversalSearch() {
 
         <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
           <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-            Enter fills the focused pane and does not run it. A prompt opens its Thread; a
-            line of scrollback opens the pane it is in.
+            Enter types a command at the focused pane&rsquo;s prompt. No Return is sent
+            with it; your shell&rsquo;s key bindings apply. A prompt opens its Thread; a line
+            of scrollback opens the pane it is in.
           </span>
           {/* Said rather than left to be inferred from a list that has not changed yet:
               between a keystroke and an answer, the rows on screen are the previous
@@ -1434,7 +1445,7 @@ function scrollbackBound(panes: number, findChord: string | null): string {
  */
 function rowFor(
   hit: api.SearchHit,
-  fill: (command: string) => void,
+  fill: (command: string) => boolean,
   s: ReturnType<typeof useWorkspace.getState>,
 ): Omit<Row, "index"> {
   switch (hit.kind) {

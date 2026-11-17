@@ -669,12 +669,12 @@ export function AppearanceSection() {
               cannot see from here: that the path is still reachable, from a control the
               row beside the name carries. The safety property travels with that control
               rather than with the click, which is the whole of what changed: a click
-              used to type the path, and the promise that nothing ran had to move with the
+              used to type the path, and the promise of no Return had to move with the
               behaviour instead of being left standing over a press that stopped keeping
               it. One wording per guarantee is the rule; this is the same guarantee as
               `FileExplorer.tsx`'s footer, said about the same control. */}
           Clicking a file opens it in a panel. <strong>Copy path</strong> beside the name
-          types the shell-quoted path into the focused pane and runs nothing.
+          types the shell-quoted path at the focused pane&rsquo;s prompt with no Return.
         </div>
       </Group>
 

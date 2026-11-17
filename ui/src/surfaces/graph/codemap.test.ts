@@ -171,7 +171,7 @@ function overlay(threads: Parameters<typeof touchesFrom>[0], root = ROOT, nodes 
 
 /** A Thread in a checkout of its own, as its start response recorded it. */
 function isolated(path: string, repo: string, cwd = path): Pick<ThreadView, "placement"> {
-  return { placement: { kind: "isolated", worktree: { path, cwd, repo, branch: "tervin/thr" } } };
+  return { placement: { kind: "isolated", tier: "worktree", worktree: { path, cwd, repo, branch: "tervin/thr" } } };
 }
 
 /** A Thread launched into the project's own tree, at `path`, which may be below the root. */

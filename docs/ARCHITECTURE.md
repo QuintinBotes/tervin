@@ -70,7 +70,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 33 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 36 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -191,11 +191,11 @@ section 8.4, but that instruction is about `TaskStatus`, which belongs to the bo
 file is still being written, still being reviewed, approved, has work running under it, or is
 finished.
 
-`Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`, though phase 3 launches into
-only the first. `Container` and `Gvisor` are named now and refused at the point of launch with a
-sentence naming phase 4, rather than left out of the enum: a tier a launch preview cannot even
-describe is the same silent gap the honesty rule forbids everywhere else, worn as an omission
-instead of a disabled control.
+`Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`. A tier other than the first is
+offered only where `agent_runtime::isolation`'s probe found nothing in its way, and each segment
+that is not offered carries the probe's own sentence, rather than the tier being left out of the
+enum: a tier a launch preview cannot even describe is the same silent gap the honesty rule
+forbids everywhere else, worn as an omission instead of a disabled control.
 
 ## The board's table is SCF's plus three edges, and a column drops into one status
 
@@ -349,7 +349,11 @@ says that the agent started. Registration is shared with composer launches, incl
 Block bridging and confinement. The `thread://launched` event introduces managed Threads to
 the window before their events drain; agent Blocks still claim no Task of their own.
 
-Cost pricing and Container/gVisor isolation remain named phase 4 absences. The preview carries
+Cost pricing remains a named phase 4 absence. A container launch is composed once, at preview,
+into the `Plan` the preview retains: the mounts, the image id, the argv, the Task's tier, the
+placement's tier and the Ledger row's `isolation_detail` are all read from it, and the submit may
+refuse it (the tier no longer offered, the daemon behind the pinned socket another one, the image
+gone, the checkout resolving elsewhere) but never composes another. The preview carries
 `Located` itself and its own note, preserving an unproven installation as distinct from an
 observed absence. Prompt composition keeps the accepted default's field whitelist, never the
 Task body or implicit file attachments. Role rows currently have no role-file path, which the
@@ -847,6 +851,48 @@ event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
 
+### Muse Code has a runtime, and nothing registers it
+
+`agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability
+declarations, the parsers for what a host answers (`protocol.rs`), the view notifications as
+events (`normalize.rs`), and `MuseRuntime`, which holds one `muse serve` per Thread over its stdio.
+The parsers and the normaliser are tested against bytes Muse Code 1.4.20 wrote to a real pipe, and
+`muse_echo.rs` runs a whole turn through the installed host with the echo provider. **Nothing
+registers it, and a launch is refused** until the gating permission profile is known: which of the
+host's profiles asks the client about a stage no saved rule allows shows only in a real model turn
+on the person's own configuration (spec 003 T002), and a session started on the host's default can
+start on `:unrestricted`. Every session is started in `promptUnmatched`; a profile or launch naming
+another approval mode is refused with a sentence true of that mode, and so is a profile argument
+that removes the sandbox, the durable session or the single stdio client. `~/.local/bin/muse` is a
+launcher that runs an update check with `curl` on any invocation unless `MUSE_NO_AUTO_UPDATE=1`, so
+that variable is on every spawn, `--version` included. A binary is taken for Muse Code only when
+`--version` says so, and that is a test of the answer, not of the path: a wrapper that passes
+`--version` through answers the same. The tests never start an unrestricted host: each runs inside
+a seatbelt profile that denies the network, on an empty temporary configuration.
+
+Its approvals take the arbiter the way Codex's do: `wait: None`, because Muse holds a request
+with no timer, and `Answering::HumanOnce`, because Tervin's answer is Muse's decision for every
+stage Muse's own rules did not pass. The answer is one of Muse's own `availableChoices`,
+matched on the exact words `approved` and `once`, or `denied`; no code path sends a session or
+policy grant, and with neither on offer nothing is sent. A request that is not a shell command
+with a command line is rated from its kind by `classify_subject`, never by reading its JSON as
+a shell line (`RulesEngine::evaluate_subject`). **At quit nothing is decided**: an open request
+stays parked in Muse's durable session, and its row says so without promising it comes back,
+because no session has shown the re-issue the schema describes. Muse is not beside Codex in
+`RuntimeRegistry::new` yet, for the profile reason above, and the trust consent over `.agents/`,
+`.muse/hooks.json` and `AGENTS.md` is not built, because only a launch passes the flag it gates.
+
+A question Muse asks (`userInput/request`) is three events, the first of the vocabulary's that
+belong to no one runtime: `question.asked`, one per question; `question.answered`, only when Muse
+records the prompt settled by Tervin's own `userInput/answer`; and `question.closed`, for every
+other ending, a timeout first among them, kept under Muse's own word even when Tervin has none for
+it. A timed-out question is never an answer and never consent, whether the window was closed, the
+card not yet drawn, or drawn and untouched. Engagement (`userInput/engaged`, which stops Muse's
+countdown) is sent on the person's first interaction with the card and never on its display,
+because Muse's schema defines it as "the user started interacting"; `thread_question_engaged` is
+the window's report of that, and `thread_answer_question` is a press. Both refuse for a runtime
+that asks nothing.
+
 ### The ACP registry is read, never installed
 
 `agent-runtime/src/acp/registry.rs` parses the ACP project's agent index, and is not
@@ -873,13 +919,28 @@ thing that has to agree with the installed daemon.
 The module keeps three claims apart because each is weaker than the next. `probe` reads what
 docker says it has, a server version, a runtime list and whether an image is in the local store.
 That is configuration, so the level it returns for a tier is never `Supported`. `wrap` rewrites a
-`LaunchConfig` so the docker client is the program and the agent is its last argument before the
-profile's own; it is argv and runs nothing. `observe` starts one container under the same flags
+`LaunchConfig` so the docker client is the program, pinned with `--host` to the one socket the
+probe resolved, and the agent is its `--entrypoint`, with the profile's arguments after the image
+id; it is argv and runs nothing. `observe` starts one container under the same flags
 and returns `Supported` only when a write inside the mount reached the host, a write outside was
 refused, the process held no capabilities and the exit status was the script's own.
 `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` in
 `agent-runtime/tests/isolation_container.rs` holds that against a real docker and returns early
 without one.
+
+A container outlives a killed docker client, so a launch's container has an owner and a record.
+Each adapter's reaper publishes `reaped` only once the client was reaped and the container was
+confirmed removed on its pinned socket, and until the session is handed over the client's stop
+sender is held by a `LaunchGuard`, which records the client's kernel identity first and, dropped,
+hands the client to a process-wide list. `tervin-app/src/containers.rs` reads the records every
+container launch writes under `config_dir()/containers/` before its client is spawned: each path
+that releases a Task's claim or retires a checkout refuses while one names it uncleaned, and its
+`Reaper` confirms each cleanup, stopping a client that outlived a crashed Tervin only when the pid,
+start time and executable the kernel reports still match the record, and leaves what happens to
+the Task to the record's outcome. Stop and the verdicts stop a Task's Thread through one function,
+`work::stop_confirmed`: a confirmed cleanup removes the record, and a removal that failed after
+the client was reaped is handed to the `Reaper`, whose later confirmation is what lets the next
+Stop or verdict through while Tervin keeps running.
 
 The wrapper works with no adapter change because every adapter spawns `binary extra_args... <its
 own>` with `env` applied to the child. The adapter's arguments land after the agent's name, the
@@ -892,7 +953,28 @@ paths. `LaunchConfig.isolation` says which tier a launch is, and the Claude adap
 leave the hook out and say so on the session until a `can_use_tool` arrives.
 
 A container limits what a process can reach. It is not a gate, and nothing draws it as one. The
-launch path in `tervin-app` does not call any of this yet and still refuses both tiers.
+Board launch in `tervin-app/src/work.rs` reads the probe `AppState` holds rather than asking docker
+at preview, and holds Container back for Claude profiles (`container_hold`) until a Claude in a
+container has been observed asking for permission through Tervin.
+
+A project's saved defaults (the tier, the image pinned by the id docker printed when it was
+chosen, and extra mounts) live in `config_dir()/isolation.toml`, read and written by
+`tervin-app/src/isolation_defaults.rs`, and not in the board, so no other build sharing the board
+is made to refuse it. A file that cannot be read is never read as no defaults: with no tier
+chosen in the launch modal the preview refuses and names the file. It and the container records
+are written by `paths::write_private_within`, which refuses a symbolic link at the file or at a
+directory between the configuration directory and it, where `paths::write_private` keeps a
+dotfile link on purpose. The defaults file sits directly in the configuration directory and is
+read by `paths::open_not_following`, which refuses a link at the file's own name and nowhere
+else. The records are read, listed and removed through `paths::CheckedDir`, which holds
+`containers/` open by a descriptor opened without following a link and does each inside it, so a
+linked records directory is refused rather than read or emptied. The store keeps what Settings
+chose; the precedence is the preview's: the modal's choice, otherwise the highest of the Task's
+tier, the saved default and what a `.tervin/Dockerfile` the person consented to proposes, so a
+file that arrived with `git clone` can raise the tier and never lower it. `isolation_probe` is
+what fills the probe a preview reads: Settings and the launch modal send `Read` when they open,
+which runs `docker info` and `image inspect` and starts no container, and only a press sends
+`CheckImage`, whose version read and observations are the short, named, removed containers.
 
 ### A Task's port is a recorded number, and archive keeps it
 
@@ -968,9 +1050,27 @@ enumeration lists it as its own call site for that reason. The same argument dec
 built-in endpoint is `local-<port>`, because an id reaches `agents.toml`, a Thread's `runtime_id`
 and every table keyed on one.
 
+### A provider is a row in one table, and an agent that chooses its own is in none
+
+`agent-runtime/src/models.rs` says whose models a runtime reaches: five providers, Anthropic,
+OpenAI, Google, Meta and Local, each with the *name* of its key variable, its CLI and the one route
+a test may ask, and `provider_of` from a runtime id to one of them. It lives beside the runtime ids
+for the reason `tier_for` asks the registry: a second copy of the ids is a second answer. `None` is
+an answer rather than a gap. Aider, OpenCode, Cursor Agent and Copilot pick a provider in their own
+configuration, which Tervin does not read, so they sit in `OWN_CONFIGURATION` and under no row; an
+ACP agent the user added is in neither, whatever its name starts with. A unit test fails the build
+when a registered runtime is in both or in neither. Google's route is the Gemini API's public
+reference and has not been observed from this machine.
+
+`tervin-app/src/providers.rs` composes the rows Settings draws from that table, and composing them
+sends nothing and spawns nothing: the endpoints come from the discovery the window last asked for,
+cached on `AppState`, a CLI from a lookup that never starts a login shell, and a variable from
+Tervin's own environment by name and presence. No field on the wire can hold a key.
+
 ### The hook client is the same binary
 
-Tervin's `PreToolUse` hook is Tervin itself, invoked as `tervin --tervin-hook <socket>`, and
+Tervin's hook (on `PreToolUse`, and from Claude Code 2.1.325 on five more events registered beside
+it, of which four have been observed firing and `TaskCompleted` has not) is Tervin itself, invoked as `tervin --tervin-hook <socket>`, and
 `main()` checks for the flag before any window or database opens. This avoids a second artefact to
 install and makes the hook's path exact: `std::env::current_exe()` rather than a `PATH` lookup that
 might resolve to something else. `--tervin-daemon` is dispatched beside it;
@@ -1363,9 +1463,13 @@ nobody having read them.
 **A notebook's output is never in the notebook.** The file is committed, and output routinely carries a
 token, an internal hostname and somebody's home directory. A run is recorded as a `tervin-run` fence
 holding a Block id, a time, an exit code, a status and the command, and the output resolves through
-the Blocks store, where `history_set_retention` governs its lifetime. A reference the store cannot
-resolve is reported as unresolved and never as "aged out", since retention dropping an id and a
-reference arriving with somebody else's commit are indistinguishable from here. Export is where
+the Blocks store, which keeps a Block for as long as this machine's database exists. The retention
+window (`history_set_retention`) prunes agent transcripts and saved pane output and never a Block,
+for the reason `Store::prune_events` gives: a command and its output are small and are what people
+search for years later. So the store grows with every command, by policy. A reference the store
+cannot resolve is reported as unresolved and never as "aged out": no window ages a Block, and what
+does leave one unresolved, a run recorded on another machine arriving with somebody else's commit or
+a database that was replaced, cannot be told apart from here. Export is where
 output may be written into a document, and the sentence saying so goes *in the exported file*,
 because the file outlives the window.
 
@@ -1440,21 +1544,37 @@ confinement the slug allowlist was there to provide. And the listing declined to
 file, correctly, while the read path parsed the same file in full on selection with no size check
 and no regular-file check at all.
 
-So the checks are by path rather than by command. `specs_dir` walks `.tervin` and then
-`.tervin/specs` and requires each to be a real directory, with `create_dir` rather than
-`create_dir_all` so no level is made without being checked; missing is not a failure, because most
-repositories have no `.tervin/specs`. `read_snapshot` is ruling R19 and is the only reader:
-`symlink_metadata`, a regular-file check, `MAX_MEMBER_BYTES` read from the entry rather than from
-the bytes, and then exactly one read, from which the parsed sections, the editor's text and the
-digest are all derived, because two reads of a file somebody is editing are two documents. The
-temporary file has two defences and they are separate functions so that each can be exercised:
-`temp_path` mints a name carrying a fresh uuid, so a planted link is never the path a save
-touches and two windows never race on one name, and `replace_file` opens it with `create_new`,
-which is `O_CREAT | O_EXCL` and refuses an existing path, a symlink included, whatever chose that
-path. The second is the guarantee; the first is a convenience, because a property of a name holds
-only while the name stays unguessable. They were one function until a review measured what that
-cost: `create_new` could be deleted and the whole crate stayed green, since the only test aimed at
-the hole aims at a name the uuid means the save never touches.
+So the checks are by path rather than by command. On the routes that read, `specs_dir` walks
+`.tervin` and then `.tervin/specs` and requires each to be a real directory; missing is not a
+failure, because most repositories have no `.tervin/specs`, and nothing is made there. The save
+does not look by path and then write by path, which is what it did until spec 037's T034: a
+directory checked by name can be renamed away and a link left in its place before the `mkdir` or
+the rename that follows the check. It reaches `.tervin/specs` through the notebook's walk,
+`tervin_directory_inside_after` in `commands.rs`, one name at a time below the held project
+directory and made there if missing, and writes through `replace_beside`, which holds the
+directory, asks the kernel where it is and accepts only this project's `.tervin/specs`, compared
+by device and inode with the directory reached from the resolved root through `.tervin` and
+`specs`, each opened refusing a link (`is_directory_below`): the kernel names a directory as it is
+spelled on disk, and on a case-insensitive volume `.tervin/specs` opens a committed
+`.tervin/Specs`, which a comparison of names refused. The held side of that comparison is the
+`fstat` of the descriptor the writes go through and not the kernel's name for it, because a name
+can reach another directory by the time it is read: a link put at one of its ancestors after the
+second sample made the decoy at `.tervin/specs` match itself, while the text stayed in the held
+directory outside (the third review round). It is the
+fourth save of project text through that helper, beside the project file, the plan and the
+notebook. `read_snapshot` is ruling R19 and is the only reader: `symlink_metadata`, a regular-file
+check, `MAX_MEMBER_BYTES` read from the entry rather than from the bytes, and then exactly one read,
+from which the parsed sections, the editor's text and the digest are all derived, because two reads
+of a file somebody is editing are two documents. The temporary file has two defences and they are
+separate so that each can be exercised: `temp_path` mints a name carrying a fresh uuid, so a
+planted link is never the path a save touches and two windows never race on one name, and
+`replace_beside` creates it with `O_CREAT | O_EXCL | O_NOFOLLOW` relative to the held directory,
+refusing an existing name, a symlink included, whatever chose it. The second is the guarantee; the
+first is a convenience, because a property of a name holds only while the name stays unguessable.
+They were one function until a review measured what that cost: the exclusive create could be
+deleted and the whole crate stayed green, since the only test aimed at the hole aimed at a name the
+uuid means the save never touches. `replace_beside`'s test seam is handed the temporary name for
+that reason, and the test plants its link there.
 
 **A Spec is identified by its project root and its slug, never by the id in its frontmatter**,
 which is ruling R16. `paths::board_db()` is one file for the whole machine, so a row found by slug
@@ -1725,9 +1845,12 @@ records its own completed attempt, as described above. A refusal is
 `runs`, defending the chain against Tervin's own future code. They are not a security boundary and
 must never be described as one: anything that can write the file can drop them.
 
-**Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means the file has
-not been edited by something that did not know how, and proves nothing against a determined local
-attacker who can recompute the whole chain. Signing needs somewhere to keep a key, and there is
+**Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means every row
+present agrees with the one before it, so an edit inside the chain by something that did not
+recompute it is named. Verification walks the rows that are present: rows removed from the end are
+not detected, and a ledger cut at its tail verifies as a shorter, intact one
+(`a_ledger_cut_at_its_tail_verifies_as_a_shorter_intact_one`). It proves nothing against a determined
+local attacker who can recompute the whole chain. Signing needs somewhere to keep a key, and there is
 nowhere honest to put one in an application that ships unsigned, which `SECURITY.md` explains.
 
 ### A trace joins only identities the Run records
@@ -2089,7 +2212,7 @@ that delegates trust to a repository, which an ordinary clone cannot establish, 
 runs "the cargo your environment selects", which is the claim and no more.
 
 **Nothing on the path starts git or a login shell.** Cargo is found with
-`binaries::locate_cached`, which reads the inherited PATH and then the login PATH only if the
+`binaries::locate_without_probe`, which reads the inherited PATH and then the login PATH only if the
 probe has already answered, and never starts the probe: a cold `binaries::locate` runs an
 interactive login shell whose rc files can reach the network. No answer is `Unproven`, "could not
 check", never "not installed". The window places an agent's paths from what it already holds rather
@@ -2272,7 +2395,7 @@ so the dispatches in `daemon.rs`, `ctl.rs` and `cli.rs` match on the table's own
 purpose, so the verb constants that spell the words are the ones both ends use. The decision that
 produced the module is the gate: Tervin could be driven by agents inside it and by nothing outside
 it, and the deliberate opening is off by default (off means no socket file, not a socket that says
-no), 0600 in the 0700 socket directory, `send-text` filling a prompt without ever running it (a
+no), 0600 in the 0700 socket directory, `send-text` sending a fill with no Return (a
 payload carrying its own return, or any other control character, is refused whole), and `--submit`
 evaluated by the real `RulesEngine` as its own external actor, so the audit table can never
 attribute a script's command to the user or an agent. An allowed command is written after a
@@ -3000,10 +3123,39 @@ every line the run will submit, rendered by the host, and `steprunner` appends t
 Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and any text
 holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
 Return is not the only key that runs the line: zsh's Ctrl-O does, measured in
-`crates/terminal-core/tests/pty_roundtrip.rs`. The one key it writes is the completion menu's erase,
-a count of DELs it puts ahead of the text rather than bytes carried in it. The two writers that may
-send a carriage return go through `submitToPane`: this one, and a `terminal.sendText` binding whose
-author wrote the carriage return into it.
+`crates/terminal-core/tests/pty_roundtrip.rs`. It writes no key of its own either, DEL included,
+because what a DEL erases is the receiving editor's binding and mode and Tervin cannot see either:
+the completion menu types only the rest of a candidate that begins with the typed word, and refuses
+one that does not with a notice rather than erase the word first. Every count of DELs it tried was
+wrong somewhere in a real zsh: UTF-16 units took the space before an emoji and the screen counted
+`^A` as two cells for one character, both measured in the same file, and under `bindkey '^?'
+backward-kill-word` the DELs for a word of plain ASCII took the command before it, which the
+pane-writes review's second round measured. A printable character is a key too, read through the
+same bindings: under `bindkey k backward-kill-word` the suffix `kkX` erases the word and the
+command before it, and under `bindkey k accept-line` the suffix `k` runs the line, as each would
+typed by hand, observed in real zsh in the same file. A bracketed-paste frame around every fill was
+tried for that and withdrawn. xterm's reading of `CSI ? 2004 h` is the last program's request, not
+the current editor's: a nested zsh killed with SIGKILL leaves it on for a bash 3.2 that has no
+bracketed paste, and that bash's vi-mode Readline read the frame's ESC as leaving insert mode and a
+fill of `dd` as deleting the line (the review's fourth round; the transition is driven in the same
+file). No terminal-side signal says which editor will read the bytes, and any byte Tervin added
+beyond the text could act as a key in one of them. So a fill sends the validated printable text and
+nothing else: no frame, no ESC, no Return, no control character. The text is what the person chose
+to fill, and what their line editor then does with typed text, their key bindings included, is
+their configuration, exactly as if they had typed it, which Tervin neither reads nor overrides. That
+is the whole of what this rule claims, and each surface that types into a shell says it in those
+terms, Saved Commands' parameter form included: the text is typed at the prompt, no Return is sent
+with it, and the shell's key bindings apply. `ui/src/design/wording.test.ts` holds that sentence in
+each surface's drawn text and refuses the outcome phrases there ("not run", "nothing runs", "unrun"
+and the rest). Comments and test names on the path are held to the same contract by review, not by
+that test, because a comment is also where `CLAUDE.md`'s shorthand is quoted. The first sweep, in
+the pane-writes review's fourth round, missed the parameter form and some comments, test names and
+`send-text`'s own sentences, which the fifth round found. The two
+writers that may send a carriage return go through `submitToPane`: this one, and a
+`terminal.sendText` binding whose author wrote the carriage return into it. Paste History recalls
+through the pane's own paste rather than `writeToPane`, framed or not exactly as the platform's
+paste would be, and holds an entry to the same test of the text first (`paneTextRefusal`),
+because a paste's gate counts line feeds and nothing else.
 A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
 with the installer; judge a new surface by the argument above rather than by precedent.
 
@@ -3140,6 +3292,8 @@ The rule: **test against the real thing, or say plainly that you did not.**
 - A hand-written HTTP server with real chunked SSE for the model adapter, because a framework would tidy
   up exactly the awkward framing that breaks parsers.
 - The real `claude` CLI for the hook gate, behind `TERVIN_LIVE_CLAUDE=1`.
+- The real provider hosts and the installed CLIs' status verbs for Model providers, behind
+  `TERVIN_LIVE_PROVIDERS=1`; by default the same request is sent to hand-written servers.
 
 Bugs found by these tests and not by review: the `permissions()` double-lock deadlock; `shutdown()`
 not closing the child's stdin, leaking the agent process; command endings missing from the timeline

@@ -1158,8 +1158,8 @@ export interface Appearance {
    * The processes are not revived — unless a daemon is holding them, which is the
    * user's own decision and never Tervin's — and each restored pane says which of the
    * two happened to it, above its new prompt. Recent output is kept in the same local
-   * database as Blocks, ages out on the same retention window, and is cleared the
-   * moment this is switched off.
+   * database as Blocks, ages out on the history retention window (which never prunes a
+   * Block), and is cleared the moment this is switched off.
    */
   restoreSession: boolean;
   /**

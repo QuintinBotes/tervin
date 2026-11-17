@@ -411,6 +411,18 @@ pub enum WorkError {
         expected: i64,
         message: String,
     },
+    /// The write lock [`Store::migrate`] takes was still held when the busy timeout ran
+    /// out, so nothing was run.
+    ///
+    /// A connection rather than a Tervin process or a migration, for `block-engine`'s
+    /// reason: SQLite's single-writer lock says neither who holds it nor why, and an older
+    /// build's ordinary write holds it exactly as a migration does.
+    #[error(
+        "Another connection is writing to this database ({}); nothing was changed. Open it \
+         again when that finishes.",
+        .path.display()
+    )]
+    Busy { path: std::path::PathBuf },
 }
 
 type Result<T> = std::result::Result<T, WorkError>;
@@ -543,7 +555,13 @@ impl Store {
     /// Open (and migrate) the database at `path`.
     ///
     /// Fails with [`WorkError::FutureSchema`] when the file was written by a newer
-    /// Tervin, and writes nothing to it in that case.
+    /// Tervin, and with [`WorkError::Busy`] when another connection held its write lock
+    /// past the busy timeout. Either way the migration wrote nothing: no step, no table,
+    /// index or column, no stamp. That is the migration's guarantee and not the whole
+    /// open's: `configure` runs before the lock is taken and can switch the file to WAL,
+    /// which persists, so a `Busy`, or a newer stamp found after `configure`, can follow a
+    /// journal-mode change. Only a newer stamp seen before `configure` leaves the file
+    /// untouched.
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -654,7 +672,10 @@ impl Store {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         // The same five seconds `block-engine` waits. Two connections to one file is the
         // normal case in this application, and a lock held during a batch insert is
-        // measured in milliseconds.
+        // measured in milliseconds. It is also how long `migrate` waits for its write lock
+        // when another connection holds it; past it the open fails as `WorkError::Busy`
+        // having run nothing, because no wait can promise to outlast a migration of
+        // unbounded length.
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(())
     }
@@ -667,17 +688,16 @@ impl Store {
     /// migration. Every caller outside the tests passes `UPGRADES`.
     fn migrate(conn: &mut Connection, path: Option<&Path>, steps: &[(i64, Upgrade)]) -> Result<()> {
         Self::refuse_a_future_schema(conn, path)?;
-        let stamped = Self::schema_version(conn)?;
 
         // Above the batch rather than below it, which is what the batch and the stamp
         // being one transaction buys. A file stamped current certainly holds every table,
         // so there is nothing for the batch to add, and a full `CREATE TABLE IF NOT
         // EXISTS` pass runs on every launch for no reason. Re-stamping a version that has
-        // not changed would write a header page for no reason either.
-        if stamped == SCHEMA_VERSION {
+        // not changed would write a header page for no reason either. Unlocked, because it
+        // writes nothing: a current stamp cannot be made stale by another opener.
+        if Self::schema_version(conn)? == SCHEMA_VERSION {
             return Ok(());
         }
-        let from = Self::version_to_upgrade_from(conn)?;
 
         // **The batch, the steps and the stamp are one transaction, and that is what
         // makes the state `version_to_upgrade_from` refuses to handle unreachable.**
@@ -689,7 +709,40 @@ impl Store {
         // nothing, `from` would already read current so the step would be skipped, and
         // the file would be stamped 2 holding a version-1 shape with nothing that would
         // ever offer it the step again.
-        let tx = conn.transaction()?;
+        //
+        // **And it is immediate, so the stamp is read under the write lock.** The app and
+        // a `tervin mcp` process open this file independently. A deferred transaction let
+        // a second opener read the stamp the first was about to change, then run the
+        // first one's step a second time once the lock came free, or, being an older
+        // build, stamp a file a newer one had just migrated back to its own version. Now a
+        // second opener waits, and reads the file as the first one left it. A wait longer
+        // than the busy timeout `configure` sets fails as [`WorkError::Busy`] before any
+        // statement has run.
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|err| match err {
+                rusqlite::Error::SqliteFailure(e, _)
+                    if e.code == rusqlite::ErrorCode::DatabaseBusy =>
+                {
+                    WorkError::Busy {
+                        // An in-memory board has one connection, so this arm is
+                        // unreachable for it; SQLite's own name for one is what it would
+                        // be called.
+                        path: path.map_or_else(
+                            || std::path::PathBuf::from(":memory:"),
+                            Path::to_path_buf,
+                        ),
+                    }
+                }
+                other => other.into(),
+            })?;
+        Self::refuse_a_future_schema(&tx, path)?;
+        // Another opener may have finished the migration while this one waited. Returning
+        // drops the transaction, which rolls back nothing, since nothing was written.
+        if Self::schema_version(&tx)? == SCHEMA_VERSION {
+            return Ok(());
+        }
+        let from = Self::version_to_upgrade_from(&tx)?;
 
         // **The steps run before the batch, and the first real step is what decided it.**
         // The batch describes the *current* shape, so the moment a step adds a column the
@@ -1778,6 +1831,7 @@ impl Store {
     }
 
     /// Record launch facts without writing a stale body, criteria or archive back.
+    /// `isolation` is the tier the launch was wrapped in, never a draft's (spec 008, T020).
     /// The transition and these fields commit together; the durable claim remains
     /// when this fails, so a running agent cannot be duplicated by retrying.
     pub fn finish_task_launch(
@@ -1787,6 +1841,7 @@ impl Store {
         branch: &str,
         worktree: &str,
         role: Option<&RoleId>,
+        isolation: Isolation,
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1813,7 +1868,7 @@ impl Store {
         }
         let at = Utc::now();
         tx.execute("UPDATE tasks SET branch = ?2, worktree = ?3, role_id = ?4, isolation = ?5, status = ?6, updated_at = ?7 WHERE id = ?1",
-            params![id.as_str(), branch, worktree, role.map(RoleId::as_str), wire(Isolation::Worktree)?, TaskStatus::InProgress.as_str(), rfc3339(&at)])?;
+            params![id.as_str(), branch, worktree, role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at)])?;
         if current.status != TaskStatus::InProgress {
             insert_transition(
                 &tx,
@@ -3675,13 +3730,45 @@ mod tests {
             .expect("filed claimed task");
         open_pr_for(&store, &claimed);
         let error = store
-            .finish_task_launch(&claimed.id, &thread, "agent/task", "/tmp/agent-task", None)
+            .finish_task_launch(
+                &claimed.id,
+                &thread,
+                "agent/task",
+                "/tmp/agent-task",
+                None,
+                Isolation::Worktree,
+            )
             .expect_err("launch completion must not move review to in progress")
             .to_string();
         assert!(error.contains("verdict bar"), "{error}");
         assert_eq!(
             store.task(&claimed.id).expect("read").expect("task"),
             claimed
+        );
+    }
+
+    #[test]
+    fn a_container_launch_is_recorded_on_the_task_as_a_container_launch() {
+        let (_dir, store) = store();
+        let thread = ThreadId::new();
+        let mut task = a_task("T-TIER", TaskStatus::ReadyForAgent);
+        task.thread_id = Some(thread.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let launched = store
+            .finish_task_launch(
+                &task.id,
+                &thread,
+                "task/t-tier",
+                "/tmp/t-tier",
+                None,
+                Isolation::Container,
+            )
+            .expect("the launch completes");
+        assert_eq!(launched.isolation, Isolation::Container);
+        assert_eq!(
+            store.task(&task.id).expect("read").expect("task").isolation,
+            Isolation::Container,
+            "the stored row is what the next reader sees"
         );
     }
 
@@ -7230,5 +7317,333 @@ mod tests {
                 ..VerdictCounts::default()
             }
         );
+    }
+}
+
+/// Two openers and one lock (spec 037 US9.2).
+///
+/// The app and a `tervin mcp` process open the board independently, so each test here is
+/// two real connections to one real file, and one is a real second process. The
+/// deterministic ones release a held lock only once every opener is known to be waiting
+/// on it, which is what a busy handler that reports its first call is for: a sleep before
+/// the release would let an opener that had not reached the lock yet pass for the wrong
+/// reason.
+///
+/// The step is a stand-in rather than the real fifth one, and that is the point of
+/// `migrate` taking `steps`: the claim is about the lock, and a real step cannot be
+/// counted, since SQLite refuses its `ADD COLUMN` the second time rather than running it.
+#[cfg(test)]
+mod migration_lock_tests {
+    use super::*;
+    use std::path::PathBuf;
+    use tempfile::TempDir;
+
+    /// A board one version behind: every current table, a `marks` table the stand-in
+    /// step writes to, and the stamp one below [`SCHEMA_VERSION`].
+    fn a_board_one_version_behind(dir: &TempDir) -> PathBuf {
+        let path = dir.path().join("work.sqlite3");
+        drop(Store::open(&path).expect("a fresh board"));
+        let conn = Connection::open(&path).expect("the board");
+        conn.execute_batch("CREATE TABLE marks (mark TEXT NOT NULL);")
+            .expect("the marks table");
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION - 1)
+            .expect("stamp it one behind");
+        path
+    }
+
+    /// The step the board is behind by, which leaves one row each time it runs.
+    const STEP: &[(i64, Upgrade)] = &[(
+        SCHEMA_VERSION,
+        Upgrade::Sql("INSERT INTO marks (mark) VALUES ('step');"),
+    )];
+
+    fn marks(path: &Path) -> Vec<String> {
+        Connection::open(path)
+            .expect("the board")
+            .prepare("SELECT mark FROM marks ORDER BY rowid")
+            .expect("a statement")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("rows")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("marks")
+    }
+
+    fn stamped(path: &Path) -> i64 {
+        Connection::open(path)
+            .expect("the board")
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version")
+    }
+
+    fn tables(path: &Path) -> Vec<String> {
+        Connection::open(path)
+            .expect("the board")
+            .prepare("SELECT type || ' ' || name FROM sqlite_master ORDER BY type, name")
+            .expect("a statement")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("rows")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("names")
+    }
+
+    /// Test threads that have met a held write lock, by thread name. A busy handler is a
+    /// plain `fn` and can reach nothing but statics, and the tests in this binary run in
+    /// parallel, so each test names its own threads and looks only for those.
+    static WAITED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+    thread_local! {
+        /// How many five-millisecond retries this thread's busy handler allows: the short
+        /// busy timeout each waiting opener sets on its own connection.
+        static PATIENCE: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    }
+
+    fn note_the_wait(tries: i32) -> bool {
+        if tries == 0 {
+            let name = std::thread::current().name().unwrap_or("").to_string();
+            WAITED.lock().expect("the list").push(name);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        tries < PATIENCE.with(std::cell::Cell::get)
+    }
+
+    /// Open `path` as a second opener would, and migrate it by `steps`, on a connection
+    /// whose busy handler says when it starts waiting and gives up after `patience`
+    /// retries.
+    fn open_waiting(path: &Path, patience: i32, steps: &[(i64, Upgrade)]) -> Result<()> {
+        let mut conn = Connection::open(path)?;
+        Store::configure(&conn)?;
+        PATIENCE.with(|p| p.set(patience));
+        conn.busy_handler(Some(note_the_wait))?;
+        Store::migrate(&mut conn, Some(path), steps)
+    }
+
+    /// An opener on a thread of its own, named so `until_waiting` can find it.
+    fn opener(name: &str, path: &Path, patience: i32) -> std::thread::JoinHandle<Result<()>> {
+        let path = path.to_path_buf();
+        std::thread::Builder::new()
+            .name(name.to_string())
+            .spawn(move || open_waiting(&path, patience, STEP))
+            .expect("a thread")
+    }
+
+    /// Block until every named thread has met the lock.
+    fn until_waiting(names: &[&str]) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !names
+            .iter()
+            .all(|name| WAITED.lock().expect("the list").iter().any(|w| w == name))
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{names:?} never reached the lock"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// A connection holding the write lock, standing in for whatever else is writing.
+    fn holder(path: &Path) -> Connection {
+        let conn = Connection::open(path).expect("the board");
+        conn.execute_batch("BEGIN IMMEDIATE;").expect("the lock");
+        conn
+    }
+
+    /// A patience long enough that only the holder letting go ends the wait.
+    const OUTWAITS_THE_HOLDER: i32 = 6_000;
+
+    fn the_named_sentence(path: &Path) -> String {
+        format!(
+            "Another connection is writing to this database ({}); nothing was changed. \
+             Open it again when that finishes.",
+            path.display()
+        )
+    }
+
+    #[test]
+    fn a_board_opener_waits_for_a_migration_in_progress_and_then_finds_it_done() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+
+        // Another opener partway through the same migration: its step has run and its
+        // stamp is written, and neither is committed yet.
+        let migrating = holder(&path);
+        migrating
+            .execute_batch("INSERT INTO marks (mark) VALUES ('the first opener');")
+            .expect("the first opener's step");
+        migrating
+            .pragma_update(None, "user_version", SCHEMA_VERSION)
+            .expect("the first opener's stamp");
+
+        let waiting = opener("board-finds-it-done", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["board-finds-it-done"]);
+        migrating
+            .execute_batch("COMMIT;")
+            .expect("the first opener commits");
+
+        waiting
+            .join()
+            .expect("the opener's thread")
+            .expect("an opener that waited for the migration could not open the board");
+        assert_eq!(
+            marks(&path),
+            ["the first opener"],
+            "an opener ran a step the file had already had"
+        );
+        assert_eq!(stamped(&path), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_newer_stamp_committed_while_an_opener_waits_is_refused_and_left_as_it_is() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+
+        // A newer build migrating the board while this one waits.
+        let newer = holder(&path);
+        newer
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .expect("the newer build's stamp");
+        let waiting = opener("board-newer-stamp", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["board-newer-stamp"]);
+        newer
+            .execute_batch("COMMIT;")
+            .expect("the newer build commits");
+        let before = tables(&path);
+
+        // The early, unlocked check passed: the board read one behind when the opener
+        // began. Only a second look under the lock sees what the newer build committed.
+        match waiting.join().expect("the opener's thread") {
+            Err(WorkError::FutureSchema { found, .. }) => assert_eq!(found, SCHEMA_VERSION + 1),
+            Err(other) => panic!("the wrong error came back: {other}"),
+            Ok(()) => panic!("an opener migrated a board a newer build had just stamped"),
+        }
+        assert_eq!(
+            stamped(&path),
+            SCHEMA_VERSION + 1,
+            "an older build stamped a newer board back"
+        );
+        assert!(marks(&path).is_empty(), "the step ran on a newer board");
+        assert_eq!(before, tables(&path));
+    }
+
+    #[test]
+    fn an_opener_that_cannot_get_the_lock_fails_by_name_and_changes_nothing() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+        let before = tables(&path);
+
+        let writing = holder(&path);
+        // Twenty retries: a short wait, so the holder outlasts it.
+        let err = open_waiting(&path, 20, STEP).expect_err("an opener got a lock that was held");
+        assert!(
+            matches!(err, WorkError::Busy { .. }),
+            "a held lock came back as something other than the named error: {err}"
+        );
+        assert_eq!(err.to_string(), the_named_sentence(&path));
+        drop(writing);
+
+        assert_eq!(stamped(&path), SCHEMA_VERSION - 1, "the board was stamped");
+        assert!(marks(&path).is_empty(), "the step ran");
+        assert_eq!(before, tables(&path), "the board's tables changed");
+    }
+
+    #[test]
+    fn two_openers_of_a_board_one_version_behind_run_its_step_once() {
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+
+        let writing = holder(&path);
+        let a = opener("board-step-once-a", &path, OUTWAITS_THE_HOLDER);
+        let b = opener("board-step-once-b", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["board-step-once-a", "board-step-once-b"]);
+        writing.execute_batch("ROLLBACK;").expect("let go");
+
+        a.join()
+            .expect("a thread")
+            .expect("the first opener failed");
+        b.join()
+            .expect("a thread")
+            .expect("the second opener failed");
+        assert_eq!(marks(&path), ["step"], "the step ran other than once");
+        assert_eq!(stamped(&path), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_second_process_holding_the_write_lock_makes_a_board_opener_fail_by_name_and_then_migrate_once_it_lets_go(
+    ) {
+        let sqlite3 = Path::new("/usr/bin/sqlite3");
+        if !sqlite3.exists() {
+            eprintln!("skipped: /usr/bin/sqlite3 is not here to be the second process");
+            return;
+        }
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = a_board_one_version_behind(&dir);
+        let mut other = std::process::Command::new(sqlite3)
+            .arg(&path)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("the second process");
+        let mut input = other.stdin.take().expect("its input");
+        std::io::Write::write_all(&mut input, b"BEGIN IMMEDIATE;\n").expect("ask for the lock");
+        // Known held when a probe of our own cannot take it, rather than after a sleep.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let probe = Connection::open(&path).expect("a probe");
+            probe
+                .busy_timeout(std::time::Duration::ZERO)
+                .expect("no wait");
+            if probe.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").is_err() {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the other process never took the lock"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        let err =
+            open_waiting(&path, 20, STEP).expect_err("an opener got a lock another process held");
+        assert_eq!(err.to_string(), the_named_sentence(&path));
+        assert_eq!(stamped(&path), SCHEMA_VERSION - 1, "the board was stamped");
+
+        std::io::Write::write_all(&mut input, b"ROLLBACK;\n").expect("let go");
+        drop(input);
+        assert!(other.wait().expect("the second process ends").success());
+
+        open_waiting(&path, OUTWAITS_THE_HOLDER, STEP)
+            .expect("the board did not migrate once the other process let go");
+        assert_eq!(marks(&path), ["step"]);
+        assert_eq!(stamped(&path), SCHEMA_VERSION);
+    }
+
+    /// Stress, and named as such: it is not the proof, the deterministic tests above are.
+    /// Twenty rounds of two openers released together, each on `configure`'s own
+    /// five-second wait.
+    #[test]
+    fn stress_two_board_openers_released_together_twenty_times_run_the_step_once() {
+        for round in 0..20 {
+            let dir = TempDir::new().expect("a temporary directory");
+            let path = a_board_one_version_behind(&dir);
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let both: Vec<_> = (0..2)
+                .map(|_| {
+                    let (path, barrier) = (path.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        let mut conn = Connection::open(&path)?;
+                        Store::configure(&conn)?;
+                        barrier.wait();
+                        Store::migrate(&mut conn, Some(&path), STEP)
+                    })
+                })
+                .collect();
+            for opened in both {
+                if let Err(err) = opened.join().expect("a thread") {
+                    panic!("round {round}: an opener failed: {err}");
+                }
+            }
+            assert_eq!(marks(&path), ["step"], "round {round}");
+            assert_eq!(stamped(&path), SCHEMA_VERSION, "round {round}");
+        }
     }
 }

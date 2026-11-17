@@ -74,6 +74,21 @@ describe("which deadline a held request is under", () => {
     expect(kind.why).toContain("3.5 seconds");
   });
 
+  it("says_a_hold_on_a_runtime_that_blocks_lasts_about_a_minute_and_then_denies", () => {
+    // Claude Code 2.1.295 or later: the hook's timeout is sixty seconds and Tervin holds for
+    // fifty-eight and a half. The length is read from the request, never from a constant,
+    // so the same word reads "3.5" on an older runtime and this on a newer one.
+    const kind = deadlineKind(
+      request({
+        created_at: new Date(NOW).toISOString(),
+        holds_until: new Date(NOW + 58_500).toISOString(),
+      }),
+      NOW,
+    );
+    expect(kind.word).toBe("held about 59 seconds");
+    expect(kind.why).toContain("then the tool call is denied");
+  });
+
   it("says_the_answer_no_longer_stops_it_rather_than_counting_anything_down", () => {
     const kind = deadlineKind(
       request({ holds_until: new Date(NOW - 60_000).toISOString() }),

@@ -658,7 +658,7 @@ const LONG_ON_PURPOSE: {
     file: "surfaces/settings/agents.tsx",
     label: "External control",
     category: "safety",
-    why: "The longest string in the product, and it is the sentence somebody reads before ticking a box that opens a local socket. Every clause is a bound on what the socket exposes — the verbs, the read-only properties, that text put at a prompt does not run, that a --submit passes Tervin Rules, and that anything running as your user can reach it. A disclosure is not an explanation and a trim cannot take facts out of one.",
+    why: "The longest string in the product, and it is the sentence somebody reads before ticking a box that opens a local socket. Every clause is a bound on what the socket exposes — the verbs, the read-only properties, that text put at a prompt is typed with no Return, that a --submit passes Tervin Rules, and that anything running as your user can reach it. A disclosure is not an explanation and a trim cannot take facts out of one.",
   },
   {
     file: "surfaces/settings/rules.tsx",
@@ -722,6 +722,10 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/bodyparts.tsx":
     "The pieces three section files share since spec 048 phase 7 (a framed list, a " +
     "labelled input, a mark, a picker); they render what their callers pass.",
+  "surfaces/settings/providers.tsx":
+    "Model providers draws no literal clause: each row's sentence is composed from the " +
+    "host's answer by `useProviders.ts`, where `useproviders.test.ts` holds every one, and a " +
+    "scan of literals would measure nothing here.",
   "surfaces/settings/macos.tsx":
     "A fixed set of notification switches whose labels are the whole fact. A clause under " +
     "\"Bell\" would be the label written twice.",
@@ -849,7 +853,7 @@ describe("what a settings row may say beside its control", () => {
  * This is the half that makes the exemption list honest rather than convenient. A list
  * that only said "these may be long" would be a licence; this one says "these must still
  * exist", so the next sweep to come through cutting copy fails the build if it takes one.
- * It is the shape `wording.test.ts` uses for the six sentences that say nothing runs, and
+ * It is the shape `wording.test.ts` uses for the sentences that say what a fill sends, and
  * for the same reason: the safety property has to stay stated.
  */
 const NOT_TO_BE_TRIMMED: { file: string; find: RegExp; why: string }[] = [
@@ -910,7 +914,7 @@ const OWNED_ELSEWHERE: { file: string; why: string }[] = [
   },
   {
     file: "design/wording.test.ts",
-    why: "The six sentences saying that a picker types at a prompt and does not run what it typed. That test asserts each is still present, per file, after the label rewording that prompted it.",
+    why: "The sentences saying that a picker types at a prompt and sends no Return with it. That test asserts each is still present, per file, after the label rewording that prompted it, and that none promises what the shell will do with the text.",
   },
 ];
 

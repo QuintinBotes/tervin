@@ -412,6 +412,14 @@ export function Composer() {
             {composer.modelUnsupported}
           </span>
         )}
+        {composer.modelAbsent !== null && (
+          <span
+            className="order-1 basis-full text-xs text-muted-foreground select-text"
+            data-testid="composer-model-absent"
+          >
+            {composer.modelAbsent}
+          </span>
+        )}
 
         {/* The one live element on an idle composer is absent: this pill is drawn only
             while the runtime says a turn is in flight, which is what the Stop beside it

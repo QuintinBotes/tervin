@@ -193,6 +193,76 @@ describe("the pickers that are drawn only where they can do something", () => {
     expect(result.current.modelUnsupported).toBe(reason);
   });
 
+  /** One profile on `runtime`, with the overview's options and declarations for it. */
+  function overview(runtime: string, over: Partial<api.AgentsOverview> = {}): void {
+    useWorkspace.setState({
+      agents: {
+        profiles: [
+          { id: "p1", name: "Profile", runtime_id: runtime, binary: "", args: [], env: {},
+            model: null, permission_mode: null, badge: null, sensitive: false },
+        ],
+        default_profile: null,
+        launch_options: {},
+        tiers: {},
+        model_selection: {},
+        profiles_path: "/Users/dev/.tervin/agents.toml",
+        mcp_path: "/Users/dev/.tervin/mcp.json",
+        ...over,
+      } as api.AgentsOverview,
+      activeProfileId: "p1",
+    });
+  }
+
+  it("states_the_runtimes_own_reason_for_an_empty_model_list_rather_than_nothing", () => {
+    const sentence = "Nothing is answering at http://127.0.0.1:1234.";
+    overview("local", {
+      launch_options: { local: { models: [], models_absent: sentence, efforts: [], modes: [] } },
+      model_selection: { local: { level: "supported" } },
+    });
+    const result = over(null);
+    expect(result.current.hasModels).toBe(false);
+    expect(result.current.modelAbsent).toBe(sentence);
+    expect(result.current.modelUnsupported).toBeNull();
+  });
+
+  it("reads_a_declared_refusal_from_the_overview_before_any_thread_has_started", () => {
+    const reason = "The model is chosen by the agent's own configuration. ACP has no model selector.";
+    overview("gemini-acp", {
+      launch_options: { "gemini-acp": { models: [], efforts: [], modes: [] } },
+      model_selection: { "gemini-acp": { level: "unsupported", reason } },
+    });
+    const result = over(null);
+    expect(result.current.modelUnsupported).toBe(reason);
+    expect(result.current.modelAbsent).toBeNull();
+  });
+
+  it("a_started_threads_own_capabilities_outrank_the_overview", () => {
+    const reason = "This Thread's runtime says its model is fixed.";
+    overview("claude-code", {
+      launch_options: { "claude-code": { models: [{ value: "opus", label: "Opus" }], efforts: [], modes: [] } },
+      model_selection: { "claude-code": { level: "supported" } },
+    });
+    const refused = over(
+      thread({ capabilities: caps({ model_selection: { level: "unsupported", reason } }) }),
+    );
+    expect(refused.current.modelUnsupported).toBe(reason);
+    cleanup();
+    overview("claude-code", {
+      launch_options: { "claude-code": { models: [{ value: "opus", label: "Opus" }], efforts: [], modes: [] } },
+      model_selection: { "claude-code": { level: "unsupported", reason: "The overview's copy." } },
+    });
+    const offered = over(thread({ capabilities: caps({ model_selection: { level: "supported" } }) }));
+    expect(offered.current.modelUnsupported).toBeNull();
+  });
+
+  it("says_nothing_about_models_for_a_profile_whose_runtime_is_not_registered", () => {
+    overview("unregistered");
+    const result = over(null);
+    expect(result.current.hasModels).toBe(false);
+    expect(result.current.modelUnsupported).toBeNull();
+    expect(result.current.modelAbsent).toBeNull();
+  });
+
   it("leaves_the_picker_offered_on_a_thread_that_has_not_started_yet", () => {
     // No capabilities is a Thread that has not run, where the picker is a launch flag.
     expect(over(null).current.modelUnsupported).toBeNull();
@@ -210,7 +280,7 @@ describe("the pickers that are drawn only where they can do something", () => {
 
     act(() => result.current.onRoute("terminal"));
     expect(result.current.profileAbsence).toBeNull();
-    expect(result.current.routeNote).toContain("Nothing runs until you press Return there");
+    expect(result.current.routeNote).toContain("No Return is sent with it; your shell's key bindings apply");
     // A directory sentence about an agent, beside a button that reaches none, is the
     // fake parity DESIGN.md rejects.
     expect(result.current.destination).toBeNull();

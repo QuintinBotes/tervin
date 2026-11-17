@@ -35,7 +35,7 @@ export interface PaneHeaderAgent {
   state: GlyphState | null;
   /** Tervin can see this agent's actions but not stop them. */
   observed: boolean;
-  /** "Worktree" or "Project directory", where Tervin placed the Thread and nothing contradicts it. */
+  /** The tier ("Worktree", "Container", "gVisor") or "Project directory", where Tervin placed the Thread and nothing contradicts it. */
   isolation: string | null;
   title: string;
   onOpen: (() => void) | null;

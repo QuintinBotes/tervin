@@ -374,6 +374,7 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
     default_profile: "claude",
     launch_options: {},
     tiers: {},
+    model_selection: {},
     profiles_path: `${HOME}/.tervin/agents.toml`,
     mcp_path: `${HOME}/.tervin/mcp.json`,
   }),

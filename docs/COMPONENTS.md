@@ -143,7 +143,7 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 | `Review.tsx` | change sets on the left, the open one on the right, Accept and Reject per file and per set | `surfaces/review/` |
 | `History.tsx`, `Runs.tsx`, `Decisions.tsx` | History's frame, its Runs view and its Decisions view | `surfaces/history/`, `surfaces/runs/`, `surfaces/ledger/` |
 | `Diagnostics.tsx` | who holds the panes, the file index, the tool versions and the background work | `surfaces/diagnostics/` |
-| `Settings.tsx` | the one scrolling page: a 720px column of sections and rows | `surfaces/settings/` |
+| `Settings.tsx` | the one scrolling page: a 720px column of sections and rows. Agent tools files Model providers (spec 009, `surfaces/settings/providers.tsx`: one row per provider the host returns, its word in an outlined Badge, a test only on a press, and Look again and Add a model endpoint under its Local row) and Isolation defaults (spec 008, `surfaces/settings/isolation.tsx`: what docker answered, the saved tier and image, and a check that starts containers only when pressed) as groups beside Agents and Bridge | `surfaces/settings/` |
 | `Graph.tsx` | the orchestration graph; an edge is drawn only where the runtime reported one. Its code view (spec 053) draws packages and directories instead: never in an agent's state, a Thread count as words beside a node, an edge's words in its title, and a file as a picture rather than a control | `graph.dom.test.tsx`, `graph-layout.test.ts` |
 | `CodeMap.tsx` | the Graph surface's Code view: each source the project's root has with what pressing it does, the read map's header (source, read time, program or file, what it cannot tell, what was not drawn), the trail into a package, the map on `Graph.tsx` with this window's Threads counted beside each node, and the inspector under it saying who read, asked to read, proposed and changed which file and when, each placed by the path the agent used | `codemap.dom.test.tsx`, `surfaces/graph/graphsurface.dom.test.tsx`, `surfaces/graph/usecodemap.test.ts` |
 | `Timeline.tsx`, `LivePill.tsx` | every stored event on one track with a playhead, and the Live or Scrubbed word | `timeline.dom.test.tsx` |
@@ -173,7 +173,7 @@ rules and the terminal's class names, below.
   the 64px rail below 1000 of window width or where the person chose it. Each row's glyph is
   `shell/nav-icons.ts`, a `Record<Surface, LucideIcon>`, so a surface with no glyph fails to
   compile.
-- **`MoreMenu.tsx`** holds History, Graph, Diagnostics and Settings, and at its foot `Identity.tsx`: the
+- **`MoreMenu.tsx`** holds History, Graph, Usage, Diagnostics and Settings, and at its foot `Identity.tsx`: the
   keyboard reference, three links that leave the window, the version, and who git would commit as.
   The current place is marked once: by the row while More is open, by More itself while it is
   closed.

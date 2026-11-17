@@ -318,7 +318,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: WORKTREE.cwd,
         }),
       },
@@ -362,7 +362,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: WORKTREE.cwd,
         }),
       },
@@ -382,7 +382,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: "/Users/dev/Projects/tervin",
         }),
       },
@@ -437,7 +437,7 @@ describe("asking for the project's tree instead of a worktree", () => {
   it("starts a Thread in a worktree of its own unless sharing was asked for", async () => {
     const start = vi
       .spyOn(api, "threadStart")
-      .mockResolvedValue(started({ kind: "isolated", worktree: WORKTREE }));
+      .mockResolvedValue(started({ kind: "isolated", worktree: WORKTREE, tier: "worktree" }));
 
     const { getByTestId } = compose("fix the parser");
     fireEvent.click(getByTestId("thread-send"));
@@ -478,7 +478,7 @@ describe("asking for the project's tree instead of a worktree", () => {
       "`notes/scratch.md` is not in this Thread's worktree, so it was attached from " +
       "the project directory instead.";
     vi.spyOn(api, "threadStart").mockResolvedValue(
-      started({ kind: "isolated", worktree: WORKTREE }, [notice]),
+      started({ kind: "isolated", worktree: WORKTREE, tier: "worktree" }, [notice]),
     );
 
     const { getByTestId } = compose("read @notes/scratch.md");
@@ -682,7 +682,7 @@ describe("the composer's launch pickers", () => {
         ],
         default_profile: "p1",
         launch_options: { "claude-code": { models, efforts, modes } },
-        tiers: {},
+        tiers: {}, model_selection: {},
         profiles_path: "~/.config/tervin/agents.toml",
         mcp_path: "~/.config/tervin/mcp.json",
       },
@@ -1462,12 +1462,15 @@ describe("SavedCommands", () => {
     expect(document.body.textContent).toContain("2 to fill");
   });
 
-  it("states that Enter does not run the command", async () => {
-    // A saved command is often the destructive kind, so which it does has to be explicit.
+  it("states that Enter sends no Return and that the shell's key bindings apply", async () => {
+    // A saved command is often the destructive kind, so what Enter sends has to be explicit,
+    // and no more than that: the text is typed as if by hand (pane-and-file-writes review
+    // round 4), so a person's own binding of a printable key still acts on it.
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
     render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(document.body.textContent).toContain("does not run it");
+    expect(document.body.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
+    expect(document.body.textContent).not.toContain("does not run");
   });
 
   it("shows the filled-in line and warns about anything left blank", async () => {
@@ -1516,13 +1519,14 @@ describe("CommandHistory", () => {
     expect(document.body.textContent).not.toContain("failed last time");
   });
 
-  it("states that Enter does not run the command", async () => {
+  it("states that Enter sends no Return and that the shell's key bindings apply", async () => {
     // Reusing a command from history is exactly when you want to glance at it: it may name
     // a branch that no longer exists.
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
     render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(document.body.textContent).toContain("does not run it");
+    expect(document.body.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
+    expect(document.body.textContent).not.toContain("does not run");
   });
 
   it("explains that history fills up by use rather than showing a blank panel", async () => {
@@ -1981,7 +1985,7 @@ describe("agent profiles in Settings", () => {
       profiles,
       default_profile: profiles[0]?.id ?? null,
       launch_options: {},
-      tiers: {},
+      tiers: {}, model_selection: {},
       profiles_path: "~/.config/tervin/agents.toml",
       mcp_path: "~/.config/tervin/mcp.json",
     };
@@ -2016,13 +2020,34 @@ describe("agent profiles in Settings", () => {
     expect(container.textContent).not.toContain("ANTHROPIC_API_KEY=sk");
   });
 
-  it("says the endpoint's address is written down and asks for a variable, not a key", () => {
+  it("says the endpoint's address is written down and asks for a variable, not a key", async () => {
     // The form used to say the opposite, truthfully: nothing was persisted, so both
     // fields had to be typed again after a restart. Now the address is written to
     // agents.toml and the key field collects the *name* of an environment variable,
     // so the copy has to make both of those explicit — a form that says "your key is
     // saved here" would be claiming a secret store Tervin deliberately does not have.
-    const { container } = agentsSection([keyed({ secrets_from_env: [] })]);
+    //
+    // Under Model providers' Local row since spec 009 T018, with the endpoints.
+    vi.spyOn(api, "providersStatus").mockResolvedValue({
+      rows: [
+        {
+          provider: "local",
+          name: "Local",
+          runtimes: [],
+          variable: null,
+          cli: null,
+          tests: [],
+          endpoints: [],
+        },
+      ],
+      own_configuration: [],
+      discovered_at: null,
+    });
+    useWorkspace.setState({ agents: overview([keyed({ secrets_from_env: [] })]) });
+    const view = render(<SettingsSurface />);
+    fireEvent.click(view.getByTestId("settings-nav-providers"));
+    await view.findByTestId("provider-row-local");
+    const { container } = view;
 
     expect(container.textContent).toContain("written to agents.toml");
     expect(container.textContent).toContain("survives a restart");
@@ -2271,8 +2296,8 @@ describe("the completion menu's three ways of having nothing", () => {
       expect(footer).toContain("/usr/local/bin/mytool --help");
       expect(footer).toContain("No completions came from your shell");
       // The claim that stays true either way, and the one this menu is not allowed to
-      // stop making: reading a program's help is not running the half-typed line.
-      expect(footer).toContain("The command on the prompt was not run");
+      // stop making: reading a program's help writes nothing to the half-typed line.
+      expect(footer).toContain("Asking sent nothing to the prompt");
       expect(footer).not.toContain("Your own shell's completion answered");
     });
   });
@@ -2280,23 +2305,22 @@ describe("the completion menu's three ways of having nothing", () => {
 
 describe("what the menu types when a candidate is accepted", () => {
   it("sends_only_the_characters_that_are_missing", () => {
-    expect(insertionFor("git commit -", "--amend")).toEqual({ erase: 0, text: "-amend" });
-    expect(insertionFor("git ", "commit")).toEqual({ erase: 0, text: "commit" });
-    expect(insertionFor("git chec", "checkout")).toEqual({ erase: 0, text: "kout" });
+    expect(insertionFor("git commit -", "--amend")).toBe("-amend");
+    expect(insertionFor("git ", "commit")).toBe("commit");
+    expect(insertionFor("git chec", "checkout")).toBe("kout");
     // The first word of the line is a word like any other.
-    expect(insertionFor("car", "cargo")).toEqual({ erase: 0, text: "go" });
+    expect(insertionFor("car", "cargo")).toBe("go");
   });
 
-  it("erases_the_word_when_the_candidate_does_not_extend_it", () => {
+  it("gives_nothing_to_type_when_the_candidate_does_not_extend_the_word", () => {
     // fish matches inside a word and a bash completion function may return anything at
     // all, so a candidate that is not a continuation of what was typed is a real case
-    // rather than a defensive one. Appending would leave `git checCheckout` on the line.
-    //
-    // A count, which `writeToPane` writes as DEL ahead of the text: the bytes that reach
-    // the pane are `pane-oneline.dom.test.tsx`'s claim.
-    expect(insertionFor("git chec", "Checkout")).toEqual({ erase: 4, text: "Checkout" });
+    // rather than a defensive one. Appending would leave `git checCheckout` on the line,
+    // and replacing the word would mean erasing it, which is the shell's binding to decide:
+    // the notice the menu gives instead is `pane-oneline.dom.test.tsx`'s claim.
+    expect(insertionFor("git chec", "Checkout")).toBeNull();
     // fish's case-insensitive path matching, which is where this actually arrives from.
-    expect(insertionFor("cd doc", "Documents/")).toEqual({ erase: 3, text: "Documents/" });
+    expect(insertionFor("cd doc", "Documents/")).toBeNull();
   });
 
   it("reads_the_word_as_everything_after_the_last_space", () => {

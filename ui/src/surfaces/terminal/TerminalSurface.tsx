@@ -39,7 +39,7 @@
  * material. `docs/ARCHITECTURE.md` carries the whole argument.
  */
 
-import { useRef } from "react";
+import { memo, useRef } from "react";
 import { ExplorerColumn, runAction, TabStrip } from "../../App";
 import { beginPaneDrag, PaneTree } from "../../components/PaneTree";
 import { PaneChromeContext, type PaneChrome } from "../../components/panechrome";
@@ -71,21 +71,34 @@ const PANE_CHROME: PaneChrome = {
   beginDrag: beginPaneDrag,
 };
 
-export function TerminalSurface(props: TerminalSurfaceProps) {
+/**
+ * Memoised, and every field read through its own selector, because this draws every pane.
+ * `App` subscribes to the whole store and re-renders on any change to it; a Thread streaming
+ * for hours changes it several times a second, and without both of these each event ran
+ * every `TerminalPane`'s render (`one_agent_event_renders_no_pane`).
+ */
+export const TerminalSurface = memo(function TerminalSurface(props: TerminalSurfaceProps) {
   const front = isInFront(props);
-  const s = useWorkspace();
+  const tabBarPosition = useWorkspace((s) => s.appearance.tabBarPosition);
+  const explorerVisible = useWorkspace((s) => s.appearance.explorerVisible);
+  const explorerSide = useWorkspace((s) => s.appearance.explorerSide);
+  const tabs = useWorkspace((s) => s.tabs);
+  const activeTabId = useWorkspace((s) => s.activeTabId);
+  const searchOpen = useWorkspace((s) => s.searchOpen);
+  const setActivePane = useWorkspace((s) => s.setActivePane);
+  const resizeFocusedSplit = useWorkspace((s) => s.resizeFocusedSplit);
+  const moveFocusedDivider = useWorkspace((s) => s.moveFocusedDivider);
   const layout = useTerminalSurface();
   const keymap = useKeymap();
-  const { tabBarPosition, explorerVisible, explorerSide } = s.appearance;
   const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";
-  const activeTab = s.tabs.find((tab) => tab.id === s.activeTabId);
+  const activeTab = tabs.find((tab) => tab.id === activeTabId);
 
   // App.tsx's pane-tree block, carried here unchanged: phase 2d rebuilds the well and owns it.
   const everShown = useRef(new Set<string>());
-  if (front && s.activeTabId) everShown.current.add(s.activeTabId);
+  if (front && activeTabId) everShown.current.add(activeTabId);
   // A closed tab's id is never coming back: pane and tab ids are generated per run.
   for (const id of everShown.current) {
-    if (!s.tabs.some((tab) => tab.id === id)) everShown.current.delete(id);
+    if (!tabs.some((tab) => tab.id === id)) everShown.current.delete(id);
   }
 
   const panes = (
@@ -97,7 +110,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       className="tv relative flex min-h-0 min-w-0 flex-1 items-stretch"
       style={{ background: "var(--border)" }}
     >
-      {s.searchOpen && <SearchOverlay paneId={activeTab?.activePaneId ?? null} />}
+      {searchOpen && <SearchOverlay paneId={activeTab?.activePaneId ?? null} />}
       {!activeTab?.root && (
         <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
           {/* The chord is the useful half of this sentence, so it is read from the binding
@@ -108,9 +121,9 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
           one.
         </div>
       )}
-      {s.tabs.map((tab) => {
+      {tabs.map((tab) => {
         if (!tab.root || !everShown.current.has(tab.id)) return null;
-        const shown = front && tab.id === s.activeTabId;
+        const shown = front && tab.id === activeTabId;
         return (
           <div
             key={tab.id}
@@ -124,9 +137,9 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
               // box to a shell.
               activePaneId={shown ? tab.activePaneId : null}
               zoomedPaneId={tab.zoomedPaneId}
-              onFocus={s.setActivePane}
-              onResize={s.resizeFocusedSplit}
-              onMoveDivider={s.moveFocusedDivider}
+              onFocus={setActivePane}
+              onResize={resizeFocusedSplit}
+              onMoveDivider={moveFocusedDivider}
             />
           </div>
         );
@@ -276,4 +289,4 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       </div>
     </PaneChromeContext.Provider>
   );
-}
+});

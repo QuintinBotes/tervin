@@ -137,13 +137,14 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Nine, as of this writing, and the test above fails when a tenth appears. Seven reach something;
+Ten, as of this writing, and the test above fails when an eleventh appears. Eight reach something;
 the last two rows are files that hold one of git's network verbs as a word to recognise, listed
 because the scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
 | `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint you configured. Every address Tervin probes unasked is `127.0.0.1`, so on an unmodified install this leaves nothing; a remote address is one you typed. The list is not counted here because it grows: `known_local_endpoints` in that file is where it is written down. | On `POST /v1/chat/completions`, your prompt and the text of your attachments. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. A probed port may be held by something that is not a model server (on a stock Mac, AirPlay answers `:5000`), and such a program receives that one bodiless `GET` and nothing further. |
+| `agent-runtime/src/models.rs` | One of three hosts named in the provider table, `api.anthropic.com`, `api.openai.com` and `generativelanguage.googleapis.com`, on its model-list route, when you press Test on that provider's row under Settings, Model providers. The button names the host and the variable before anything is sent; nothing is sent at startup, at discovery or when the panel opens. The client follows no redirect and uses no proxy, so the connection goes to the host the button named. | One header holding the value of the variable the button named (`x-api-key` with `anthropic-version`, a bearer, or `x-goog-api-key`), read from Tervin's environment or, where that lacks it, your login shell, for that one request. No body and no query. The value is not written to a file, logged, sent to the window or kept between presses. |
 | `agent-runtime/src/local/identify.rs` | The same host and port as the row above, on a product's own route (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than under `/v1`, which is the shared dialect and cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has answered. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs outside any turn and stops at the first reply carrying the key that names its product. |
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call: it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
@@ -158,7 +159,9 @@ Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program
 connection to its own provider. No test here can speak for what it sends; what Tervin controls is
 that it is handed your prompt and your attachments and nothing else. And **the destination is
 subject to your proxy settings**, since reqwest consults `ALL_PROXY`/`HTTP_PROXY`/`HTTPS_PROXY`
-and, on macOS, the system network configuration, exactly as `curl` does.
+and, on macOS, the system network configuration, exactly as `curl` does, except the provider test
+in `agent-runtime/src/models.rs`, which uses no proxy: its button names one destination, and a
+network that requires a proxy for it answers "could not establish" with the error's kind.
 
 The scan finds the shapes it names. A call assembled at runtime, or an outbound path spelled in a
 way nobody listed, is invisible to it: it is a tripwire on the plausible edit rather than a proof
@@ -185,6 +188,9 @@ ACP, `fs/read_text_file` and `fs/write_text_file` are confined to the session's 
 enforced after symlink resolution, and files matching credential shapes (`.env*`, `id_rsa`,
 `id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and others) are
 refused even inside the root. If such a file is genuinely needed, the user attaches it explicitly.
+A session launched in a container is offered neither, and one it asks for anyway is refused
+before Tervin Rules with the reason: Tervin opens host paths, and a file in the mounted checkout
+swapped for a link while an approval is pending would send the write outside the mounts.
 **An error message never contains a credential**: only the *presence* of a credential variable is
 reported, and only a config directory's path. There is a test for this.
 
@@ -263,7 +269,9 @@ ended, because none was observed. `no_pane_looks_live_after_its_supervisor_goes`
 **Agent-hosted commands.** Under ACP, `terminal/create` runs commands on the agent's behalf,
 spawned directly rather than through a shell, since `sh -c` would reintroduce the word splitting
 and globbing the classifier just reasoned about. Every one goes through Tervin Rules first, and a
-session ending kills anything it started.
+session ending kills anything it started. A session launched in a container is offered no
+terminal, and one it asks for anyway is refused with the reason: Tervin would start it on the
+host, outside the container and its mounts.
 
 **No listening network port in any build you can download.** The gate uses a Unix socket
 specifically to avoid opening one. There is exactly one way to get a Tervin that listens and you
@@ -305,6 +313,42 @@ anything.
 **Shell integration.** Tervin injects its hook via `ZDOTDIR`, `--init-file` and `vendor_conf.d`,
 writing only inside its own directory. **It never modifies a file you own**, asserted by test. Set
 `TERVIN_SHELL_INTEGRATION=0` to disable, or turn injection off in Settings.
+
+**A Block's exit status is the shell's report, read from the pane's own output.** The hooks write
+each prompt mark and each finished command's status as OSC 133 sequences into the same stream the
+command writes to, and that stream is the only place Tervin learns that a command ended and how.
+So any program running in the pane, or any file a command prints, can write the same bytes, and
+Tervin will close a Block with whatever status they name. Tervin has no second source to check a
+status against, and nothing in it claims one. Two routes needed no program at all, and both are
+closed for the zsh, bash, fish and PowerShell hooks (issue #161; spec 037 User Story 8). The hooks
+wrote the working directory into OSC 7 as it was, so `cd` into a directory whose name holds a BEL
+followed by a prompt mark, a name a repository can commit, wrote that mark; they now percent-encode
+every byte of the directory outside `A-Za-z0-9/._~-`. And the host they wrote, `$HOST` in zsh and
+`$HOSTNAME` in bash, is an ordinary variable a script can set to the same bytes; a host is now
+written only when every byte is in `A-Za-z0-9._-`, and as `localhost` otherwise. zsh 5.9 and bash
+3.2.57 were observed doing this on a real PTY
+(`a_directory_named_with_a_bel_and_a_prompt_mark_forges_no_signal`,
+`a_host_name_holding_a_bel_and_a_prompt_mark_forges_no_signal`,
+`a_directory_with_a_space_a_percent_triplet_and_non_ascii_names_round_trips_through_the_hook`).
+**The fish and PowerShell hooks are checked by reading only**: no machine that has run those tests
+has had either shell, and what holds all four is
+`no_hook_writes_the_working_directory_or_the_host_without_encoding_or_checking_it`, which reads the
+scripts.
+
+What stays open, by name. A program or a prompt theme that writes the directory raw into the stream,
+in a window title or a prompt that prints the directory's name, is the same as any program writing
+the bytes, above. A path byte that is not part of valid UTF-8 is written as its `%XX` and recorded
+as U+FFFD (`a_path_byte_that_is_not_utf8_is_recorded_as_a_replacement_character`); before the
+encoding, such a byte went out raw and the parser recorded no directory at all. A remote shell whose
+host name falls outside that set reports its directory as local, as one with the variable unset
+already did. PowerShell's status field is `$LASTEXITCODE` as the hook finds it: it is not checked to
+be a number, and it can be stale, since a native command that exits 7 followed by `Write-Output ok`
+reports 7 for the second. nushell writes its own OSC 7, and Tervin neither encodes it nor takes it
+over. Round 1 of spec 037's review read nushell 0.114.1's source as encoding control bytes and
+non-ASCII but not a literal `%`, so a directory named `%41` is recorded as `A`, and as writing the
+directory raw into its OSC 2 title, which writes the mark its OSC 7 does not. That is read, not
+observed: `nushell_reports_a_directory_with_a_bel_in_its_name_however_nushell_encodes_it` prints
+what an installed nushell writes, and the machine this was written on had none.
 
 **Alias enumeration** runs `$SHELL -ic alias`, which sources your rc files. The output is treated
 as untrusted input and only ever parsed, never executed, which is why discovered profiles are
@@ -360,15 +404,17 @@ that can connect to the socket can open the workspace's SQLite file itself.
 control character is refused, not only `\r` and `\n`, with nothing sent and nothing trimmed:
 `0x0F` runs the line at a zsh prompt, observed on a real pty, with `bind -q operate-and-get-next`
 saying the same of bash (`a_control_character_that_would_run_the_line_is_refused_like_a_return`).
-`submit: true` is the one way a command runs from here, classified, gated and audited exactly as a
-trigger's command is, as an external tool rather than as you. A `RequireApproval` verdict is
+A fill sends the text and nothing else; what your line editor then does with typed text, your key
+bindings included, is your configuration, as it would be had you typed it.
+`submit: true` is the one way Tervin sends a Return from here, classified, gated and audited
+exactly as a trigger's command is, as an external tool rather than as you. A `RequireApproval` verdict is
 refused on the spot and said in full, because the caller is a script that will not be there when
 somebody answers a sheet. What reaches the pty for an allowed command is a kill-line byte, then
 the command, then the return Tervin appends after the rules have answered, so what runs is the
 line that was judged (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`).
 
-**Both forms are refused at a pane whose pty has stopped echoing.** A fill is safe because the text
-lands where you can read it, and at a password prompt the bytes are invisible while the process
+**Both forms are refused at a pane whose pty has stopped echoing.** A fill is typed where you can
+read it, and at a password prompt the bytes are invisible while the process
 waiting on them decides with the answer. So the fill is refused there as much as the submit, and
 the submit is refused *before* the rules are consulted, since the trailing return an allowed
 command earns is itself the answer at a `read`.
@@ -472,8 +518,8 @@ whose flags are fixed read-only and non-blocking, and the test fails if an openi
 set appears anywhere else in the shipped file. What neither half can see is a reviewer's to
 catch. Nothing writes *to* `.tervin/` on its own either: a product
 that edited a committed file behind you would turn a reviewable artefact into one with two authors.
-The one write is a notebook you save, described under [the files Tervin writes for
-you](#the-files-tervin-writes-for-you).
+The two writes are a notebook you save and a Spec you save, both described under [the files
+Tervin writes for you](#the-files-tervin-writes-for-you).
 
 **Consent is recorded over a digest of the bytes you were shown, not as a flag on the
 directory.** `Workspace::digest` is a SHA-256 over each member's name and its own content, or for
@@ -525,56 +571,60 @@ gaps below.
 
 ### The files Tervin writes for you
 
-Three commands replace a file somebody is editing: a project file from the file panel, an agent's
-plan file, and a notebook under `.tervin/notebooks/`. Each resolves the destination before
-deciding, writes a new file beside it and renames that into place, and does both relative to a
-directory it holds open and has asked the kernel the location of, in `replace_beside` in
-`crates/tervin-app/src/commands.rs`. A plan is read and saved only inside the place its recorded
-path names, which is the open project, that Thread's own worktree or the plans directory of the
-agent that wrote it, so one agent's record cannot reach into another's plans directory: the one
-directory the path names is the one it must resolve inside, and no broader one is tried instead.
-A plan is read the way it is written, through its directory held open and asked where it is, and
-a file that has become a link is not followed. A notebook's missing directories, `.tervin`
-itself included, are made one name at a time below the held project directory, never by path.
-Each one is recorded with its device and inode as soon as it is made, and is opened to go on
-only while it still has them; one whose device and inode cannot be read is not opened, and the
-walk is refused there. If the walk is refused at any point, the notebook's own name being a link
-included, or any directory it holds, not only the last, is found outside the project's `.tervin/`
-when its location is sampled at the end, the save is refused and the directories that walk made
-are removed, deepest first, by name while empty and only where the name still has the recorded
-identity.
+Four commands replace a file somebody is editing: a project file from the file panel, an agent's
+plan file, a notebook under `.tervin/notebooks/`, and a Spec under `.tervin/specs/`. Each resolves
+the destination before deciding, writes a new file beside it and renames that into place, and does
+both relative to a directory it holds open and has asked the kernel the location of, in
+`replace_beside` in `crates/tervin-app/src/commands.rs`. These are the saves of text somebody edited
+in Tervin, and not every write of project text: an agent's file write over ACP does not go through
+this. A plan is read and saved only inside the place its recorded path names, which is the open
+project, that Thread's own worktree or the plans directory of the agent that wrote it, so one
+agent's record cannot reach into another's plans directory: the one directory the path names is the
+one it must resolve inside, and no broader one is tried instead. A plan is read the way it is
+written, through its directory held open and asked where it is, and a file that has become a link is
+not followed. A Spec is written only into this project's own `.tervin/specs`, and may be written
+where no file is, which restores a Spec whose file was deleted; its approval is taken off before the
+write, and a write refused after that leaves the Spec unapproved rather than restoring the approval.
+A notebook's or a Spec's missing directories, `.tervin` itself included, are made one name at a time
+below the held project directory, never by path, by the same walk. Each one is recorded with its
+device and inode as soon as it is made, and is opened to go on only while it still has them; one
+whose device and inode cannot be read is not opened, and the walk is refused there. If the walk is
+refused at any point, the file's own name being a link included, or any directory it holds, not only
+the last, is found outside the project's `.tervin/` when its location is sampled at the end, the
+save is refused and the directories that walk made are removed, deepest first, by name while empty
+and only where the name still has the recorded identity.
 
-**A refused notebook save can still leave a directory behind, and says so.** One that cannot be
-removed, one whose identity could not be read, and one renamed away so that its name holds
+**A refused notebook or Spec save can still leave a directory behind, and says so.** One that cannot
+be removed, one whose identity could not be read, and one renamed away so that its name holds
 something else are each left in place and named in the refusal, at the name it was checked under,
 with the reason; a directory renamed away is not searched for. The identity check and the removal
 are two calls, because no call removes a directory by inode, so a process that swaps another empty
 directory in between them gets that one removed instead, and a swap between making a directory and
-recording its identity has the same effect. Only an empty directory can be removed that way, one
-for each removal attempted, and the directory Tervin made then survives wherever it was moved. So
-a removal is reported as the empty directory removed at a name, with the warning that the
-directory Tervin made there may still exist elsewhere, and never as proof that it is gone. A save
-whose directories were made inside `.tervin/` and whose file then fails to write keeps those
-directories, empty and inside `.tervin/`.
+recording its identity has the same effect. Only an empty directory can be removed that way, one for
+each removal attempted, and the directory Tervin made then survives wherever it was moved. So a
+removal is reported as the empty directory removed at a name, with the warning that the directory
+Tervin made there may still exist elsewhere, and never as proof that it is gone. A save whose
+directories were made inside `.tervin/` and whose file then fails to write keeps those directories,
+empty and inside `.tervin/`.
 
 **The boundary holds against what a repository can contain**: a symbolic link, a `..`, a link
 swapped in for a directory between the check and the write. It does not hold against a process
-running as you that renames the held directory itself out of the project while a save is in
-flight. Tervin samples the directory's location once more after the rename, and a directory moved
-out and back between the two samples is not detected: that save reports success. If the second
-sample finds it outside, Tervin attempts to unlink the destination name there and refuses, saying
-so, reporting any error from the unlink, and saying whether a file already had the name, since by
-then the rename has replaced it. The unlink is by name, so a process that renamed the new file
-first keeps it. That is detection after the fact, and such a process could already write to both
-places. The notebook walk's check before that write has a gap of its own: the locations of the
-directories it holds are sampled separately, one after another, so an ancestor such as `.tervin`
-can be moved out of the project for good after its final sample, with no move back, while a
-directory below it is moved into a replacement before its own sample. Every sample then passes and
-the save reports success. So a successful notebook save does not establish that every directory it
-held was inside `.tervin/` at the same moment, and a directory the walk made, `.tervin` included,
-can be left outside the project by a save that reports success and names nothing it left. The
-confined write is built for macOS and Linux; on any other platform the save is refused rather than
-made by path, and Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
+running as you that renames the held directory itself out of the project while a save is in flight.
+Tervin samples the directory's location once more after the rename, and a directory moved out and
+back between the two samples is not detected: that save reports success. If the second sample finds
+it outside, Tervin attempts to unlink the destination name there and refuses, saying so, reporting
+any error from the unlink, and saying whether a file already had the name, since by then the rename
+has replaced it. The unlink is by name, so a process that renamed the new file first keeps it. That
+is detection after the fact, and such a process could already write to both places. The walk's check
+before a notebook's or a Spec's write has a gap of its own: the locations of the directories it
+holds are sampled separately, one after another, so an ancestor such as `.tervin` can be moved out
+of the project for good after its final sample, with no move back, while a directory below it is
+moved into a replacement before its own sample. Every sample then passes and the save reports
+success. So a successful notebook or Spec save does not establish that every directory it held was
+inside `.tervin/` at the same moment, and a directory the walk made, `.tervin` included, can be left
+outside the project by a save that reports success and names nothing it left. The confined write is
+built for macOS and Linux; on any other platform the save is refused rather than made by path, and
+Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
 
 ### Triggers, which act with nobody at the keyboard
 
@@ -617,6 +667,45 @@ before it is scanned.
 through the real scanner on a 100 KB line and on a line that matches, and asserts both answers
 inside two seconds. That guarantee belongs to the engine and not to Tervin, which is why the one
 place in the product using a *different* engine is in [Known gaps](#known-gaps).
+
+### An agent in a container
+
+**A container limits what a process can reach; Tervin Rules decide what an agent may run; neither
+is drawn as the other.** A Board launch may run its agent under the docker client, Container, or
+gVisor where docker reports `runsc`, with the worktree mounted read-write at its own path and no
+other host path but the extra mounts saved for the project in Settings, each named in the preview
+and none reaching a Claude configuration location, every capability dropped, a read-only root and
+no new privileges. That bounds what
+the agent's process can touch. It answers nothing the agent asks: the permission gate is still the
+runtime's, and the container is never shown as an approval. Container is not offered for a Claude
+Code profile until a Claude in a container has been observed asking for permission through
+Tervin, because Claude's hook gate is a settings file, a socket and Tervin's own executable, all
+host paths that do not reach inside.
+
+**Docker is reached through one local socket, and where its daemon runs is not checked.** The
+socket is the endpoint docker itself reports, accepted only as `unix://`, and every docker call for
+a launch is pinned to it, with the daemon's `ID` compared before the launch and before each
+removal. A profile's variables cross by name, `-e NAME`, so no value is in argv, the preview or the
+Ledger; the values reach whatever daemon answers on that socket, and Tervin does not establish
+where that is. The docker client, not Tervin's process, opens the socket, so the enumeration of
+where Tervin's own process reaches the network is unchanged.
+
+**A file that arrives with `git clone` can raise the tier and never lower it.** A project's saved
+defaults live in `config_dir()/isolation.toml`, mode 0600, and hold host paths, which are
+sensitive metadata and are stored and shown as paths. A launch takes the tier chosen in its modal,
+or else the highest of the Task's, the saved default and Container proposed by a
+`.tervin/Dockerfile` whose bytes the person consented to; consent is the file's digest, read again
+at save and at every preview, and a changed file is not used. The image is pinned by the id docker
+printed when it was chosen, and a tag that names another image since refuses the launch. Tervin
+never builds or pulls an image. A defaults file that cannot be read is never read as no defaults.
+Neither it nor a container record under `config_dir()/containers` is followed when it is a
+symbolic link, and neither is that directory: the write is refused and the read says the file
+cannot be used, so a link cannot send Tervin's write into a file it did not create
+(`paths::write_private_within`, `paths::open_not_following`). A record is also read, listed and
+removed only inside the records directory opened by descriptor without following a link
+(`paths::CheckedDir`), so a linked records directory makes Stop and the verdicts refuse and say
+why rather than read or remove a file in the directory it names. The configuration directory
+itself is trusted, wherever the person keeps it.
 
 ### What the final sweep found
 
@@ -682,7 +771,12 @@ either re-prompts on every launch or becomes unreadable. Tervin holds no secret 
 writes nothing to the Keychain: each agent authenticates through its own CLI, and a profile that
 needs a credential records the **variable's name** and reads its value from the environment at
 launch. A value you put into a profile's `env` yourself is kept as you left it, which is an entry
-in [Known gaps](#known-gaps) below. SSH passphrases stay refused for a different reason:
+in [Known gaps](#known-gaps) below. Settings, Model providers is the one place Tervin reads a key
+for itself: when you press a provider's Test, the variable the button names is read from Tervin's
+environment and, where that lacks it, from your login shell, which runs your login files to answer,
+for that one request. The value is not written to a file, logged, sent to the window or kept between
+presses; it does pass through ordinary memory (the shell's, a pipe, the HTTP client's buffers),
+which is not scrubbed afterwards, and nothing here says it is. SSH passphrases stay refused for a different reason:
 `ssh-agent` with `--apple-use-keychain` already owns them, and a second copy would only be a
 second thing worth stealing. A signed release removes the first objection and nothing else, and
 this document will not describe a Keychain Tervin does not write to.

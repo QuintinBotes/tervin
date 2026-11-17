@@ -170,6 +170,8 @@ struct Shared {
     diagnostics: Mutex<Vec<RuntimeDiagnostic>>,
     stderr_lines: Mutex<Vec<String>>,
     codex_thread: Mutex<Option<String>>,
+    /// The model Codex last said it moved this thread to, with `model/rerouted`.
+    model: Mutex<Option<String>>,
     active_turn: Mutex<Option<String>>,
     running: AtomicBool,
     stopped: AtomicBool,
@@ -510,6 +512,7 @@ pub async fn open(
         diagnostics: Mutex::new(Vec::new()),
         stderr_lines: Mutex::new(Vec::new()),
         codex_thread: Mutex::new(None),
+        model: Mutex::new(None),
         active_turn: Mutex::new(None),
         running: AtomicBool::new(true),
         stopped: AtomicBool::new(false),
@@ -548,8 +551,13 @@ pub async fn open(
 
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
     let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+    let pid = child.id();
     {
         let shared = shared.clone();
+        // For a container launch the child is the docker client: `reaped` waits for the
+        // container's removal too (008, A1 part 4).
+        let container = config.container.clone();
+        let worktree = config.cwd.clone();
         tokio::spawn(async move {
             let finished = tokio::select! {
                 status = child.wait() => Some(status),
@@ -567,18 +575,27 @@ pub async fn open(
             };
             shared.running.store(false, Ordering::SeqCst);
             shared.pending.lock().clear();
-            let _ = reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
+            let (published, _) =
+                crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
+            let _ = reaped_tx.send(Some(published));
             if shared.stopped.load(Ordering::SeqCst) {
                 return;
             }
             // Gone without being asked to. A turn in flight did not finish; say why in
             // Codex's own words where it left any.
             let said = shared.stderr_lines.lock().clone();
-            let reason =
-                crate::runtime::reason_from_stderr(&said).unwrap_or_else(|| match status {
-                    Ok(s) => format!("codex app-server exited ({s})"),
-                    Err(e) => format!("codex app-server could not be reaped: {e}"),
-                });
+            let process = crate::isolation::exited_process(container.as_ref(), "codex app-server");
+            let exit = match status {
+                Ok(s) => format!("{process} exited ({s})"),
+                Err(e) => format!("{process} could not be reaped: {e}"),
+            };
+            // A container launch's stderr is the docker client's, so its line is said as
+            // the client's exit's; a bare launch's is Codex's own and stands alone.
+            let reason = match crate::runtime::reason_from_stderr(&said) {
+                Some(line) if container.is_some() => format!("{exit}: {line}"),
+                Some(line) => line,
+                None => exit,
+            };
             let events = {
                 let n = shared.normalizer.lock();
                 vec![n.event(
@@ -593,7 +610,16 @@ pub async fn open(
         });
     }
 
-    *shared.stop.lock() = Some(stop_tx);
+    // A container launch's guard holds the stop sender until hand-over (A1 part 6).
+    let mut guard = match config.container.clone() {
+        Some(container) => Some(
+            crate::isolation::LaunchGuard::arm(container, pid, stop_tx, reaped_rx.clone()).await?,
+        ),
+        None => {
+            *shared.stop.lock() = Some(stop_tx);
+            None
+        }
+    };
     let session = AppServerSession {
         shared: shared.clone(),
         reaped: reaped_rx,
@@ -616,7 +642,9 @@ pub async fn open(
         )
         .await;
     if let Err(e) = init {
-        let _ = session.shutdown_and_wait().await;
+        // The fallback to exec runs only once this process is confirmed stopped: a
+        // second Codex in the same worktree beside an unconfirmed first is never started.
+        let e = stopped_before_hand_over(&session, guard.take(), e).await?;
         let said = shared.stderr_lines.lock().clone();
         let why = crate::runtime::reason_from_stderr(&said).unwrap_or_else(|| e.to_string());
         return Ok(Opened::Unavailable(why));
@@ -635,9 +663,14 @@ pub async fn open(
         params["model"] = json!(model);
     }
     if let Some(effort) = config.effort.as_deref().filter(|e| !e.trim().is_empty()) {
+        if !crate::runtime::is_effort_token(effort) {
+            let refusal = crate::runtime::effort_refusal("codex");
+            return Err(failed_before_hand_over(&session, guard.take(), refusal).await);
+        }
         params["config"] = json!({ "model_reasoning_effort": effort });
     }
-    // A resume carries the same policy, so a resumed Thread is gated as a new one is.
+    // A resume or a fork carries the same policy, so it is gated as a new thread is.
+    let mut forked_from = None;
     let method = match resume {
         Some(thread_id) => {
             params["threadId"] = json!(thread_id);
@@ -645,28 +678,62 @@ pub async fn open(
                 // `serviceName` is `thread/start`'s alone.
                 object.remove("serviceName");
             }
-            "thread/resume"
+            // Where the thread ran decides: the same directory resumes it, another one (a
+            // Task relaunched in a fresh worktree) forks it, so the earlier history stays
+            // bound to the earlier worktree. A thread Codex cannot read is not guessed at.
+            let read = shared
+                .request(
+                    "thread/read",
+                    json!({ "threadId": thread_id, "includeTurns": false }),
+                    REQUEST_TIMEOUT,
+                )
+                .await;
+            let recorded = match read {
+                Ok(read) => read
+                    .pointer("/thread/cwd")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                Err(e) => {
+                    let _ = session.shutdown_and_wait().await;
+                    return Err(e);
+                }
+            };
+            match recorded {
+                Some(recorded) if same_dir(&recorded, &config.cwd) => "thread/resume",
+                Some(recorded) => {
+                    forked_from = Some(format!("{thread_id}, which ran in {recorded}"));
+                    "thread/fork"
+                }
+                None => {
+                    let _ = session.shutdown_and_wait().await;
+                    return Err(RuntimeError::Protocol(format!(
+                        "codex app-server read thread {thread_id} and did not say which directory it ran in, so Tervin cannot tell a resume from a fork"
+                    )));
+                }
+            }
         }
         None => "thread/start",
     };
     let started = match shared.request(method, params, REQUEST_TIMEOUT).await {
         Ok(started) => started,
-        Err(e) => {
-            let _ = session.shutdown_and_wait().await;
-            return Err(e);
-        }
+        Err(e) => return Err(failed_before_hand_over(&session, guard.take(), e).await),
     };
     let Some(thread_id) = started
         .pointer("/thread/id")
         .and_then(Value::as_str)
         .map(String::from)
     else {
-        let _ = session.shutdown_and_wait().await;
-        return Err(RuntimeError::Protocol(
-            "codex app-server started a thread and did not name it".into(),
-        ));
+        let unnamed =
+            RuntimeError::Protocol("codex app-server started a thread and did not name it".into());
+        return Err(failed_before_hand_over(&session, guard.take(), unnamed).await);
     };
     *shared.codex_thread.lock() = Some(thread_id.clone());
+    if let Some(from) = forked_from {
+        shared.note(
+            Severity::Info,
+            format!("Forked from thread {from}, so this Thread continues as {thread_id} and the earlier one keeps its own history."),
+        );
+    }
     let events = shared.normalizer.lock().app_server_thread(&thread_id);
     shared.emit(events);
 
@@ -677,15 +744,49 @@ pub async fn open(
         }
         .await
         {
-            let _ = session.shutdown_and_wait().await;
-            return Err(e);
+            return Err(failed_before_hand_over(&session, guard.take(), e).await);
         }
     }
 
+    if let Some(guard) = guard.take() {
+        *shared.stop.lock() = guard.hand_over();
+    }
     Ok(Opened::Session(LaunchedSession {
         session: Box::new(session),
         events: events_rx,
     }))
+}
+
+/// Stop a launch that failed before hand-over and wait for it: `Ok(cause)` once the
+/// client was reaped (and a container launch's container confirmed removed), otherwise
+/// the error saying what was not. Its result is never discarded (008, A1 part 1).
+async fn stopped_before_hand_over(
+    session: &AppServerSession,
+    guard: Option<crate::isolation::LaunchGuard>,
+    cause: RuntimeError,
+) -> Result<RuntimeError> {
+    match guard {
+        Some(guard) => {
+            // Asked to stop, so its reaper reports no failure of its own.
+            session.shared.stopped.store(true, Ordering::SeqCst);
+            match guard.abort(cause).await {
+                unconfirmed @ RuntimeError::ContainerUnconfirmed { .. } => Err(unconfirmed),
+                cause => Ok(cause),
+            }
+        }
+        None => session.shutdown_and_wait().await.map(|()| cause),
+    }
+}
+
+/// [`stopped_before_hand_over`] as the error a failed launch returns.
+async fn failed_before_hand_over(
+    session: &AppServerSession,
+    guard: Option<crate::isolation::LaunchGuard>,
+    cause: RuntimeError,
+) -> RuntimeError {
+    match stopped_before_hand_over(session, guard, cause).await {
+        Ok(cause) | Err(cause) => cause,
+    }
 }
 
 /// Read the protocol until the pipe closes.
@@ -764,6 +865,14 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                             shared.bridge_confirmed.store(true, Ordering::SeqCst);
                         }
                     }
+                    "model/rerouted"
+                        if params.get("threadId").and_then(Value::as_str)
+                            == shared.codex_thread.lock().as_deref() =>
+                    {
+                        if let Some((_, to)) = super::normalize::reroute(&params) {
+                            *shared.model.lock() = Some(to.to_string());
+                        }
+                    }
                     _ => {}
                 }
                 let mut events = shared
@@ -824,6 +933,16 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
     }
     shared.running.store(false, Ordering::SeqCst);
     shared.pending.lock().clear();
+}
+
+/// One directory, however it is spelled: Codex records an absolute path it does not
+/// canonicalise, and `/var/…` and `/private/var/…` are one directory on macOS.
+fn same_dir(a: &str, b: &str) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(x), Ok(y)) if x == y
+        )
 }
 
 fn numeric_id(id: &Value) -> Option<u64> {
@@ -1390,7 +1509,7 @@ impl AgentSession for AppServerSession {
     fn session_metadata(&self) -> SessionMetadata {
         SessionMetadata {
             resume_id: self.shared.codex_thread.lock().clone(),
-            model: None,
+            model: self.shared.model.lock().clone(),
             permission_mode: Some(self.shared.sandbox.lock().wire().to_string()),
             runtime_version: None,
             tools: Vec::new(),
@@ -1398,6 +1517,8 @@ impl AgentSession for AppServerSession {
             slash_commands: Vec::new(),
             // Codex's own, as it reported them; Tervin installs none here.
             hook_runs: self.shared.normalizer.lock().hook_runs(),
+            tervin_hook_events: Vec::new(),
+            plugins: Vec::new(),
             modes: Vec::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),

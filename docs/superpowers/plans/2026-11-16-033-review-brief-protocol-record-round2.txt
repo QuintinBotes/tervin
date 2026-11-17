@@ -1,0 +1,77 @@
+You are reviewing, read-only, a written plan in the repository in the current directory. Change no
+file and run nothing that reaches the network. Tervin is a terminal workspace for its owner's own
+machine; it launches coding agents and answers their permission requests with Tervin Rules, and it
+never claims a capability it has not observed. Read CLAUDE.md first ("The honesty rule",
+"Repository-specific agent policy"), then docs/AGENTS.md "Reading the permission status".
+
+This is round 2 of a design and correctness review of spec 033's plan for what Tervin remembers
+about an agent's protocol, what Settings may say about an agent's gate from that memory, and the
+switch that asks an agent for ACP version 2. Round 1 is on record at
+specs/033-protocol-currency/reviews/protocol-record-review-round1.md: NO-GO, with seven numbered
+findings and a verdict per decision. The plan, specs/033-protocol-currency/reviews/us3-switch.md,
+decisions E1 to E6, was amended to answer it. Read its "Rulings after round 1" first: the
+coordinating session made those decisions, and they frame this round. Some findings are met by
+taking a feature out of the spec rather than adding mechanism; the plan's "Deferred" section lists
+each, with the finding it answers. The plan reads bridge_level from reviews/us2-gate.md D10, and the
+switch offers what that plan builds: read D1, D2 and D10 there, as amended after their own first
+round. Where spec.md still says what the plan has changed, the plan is what is under review;
+spec.md is amended to match after a GO. Background: spec.md User Story 3, FR-005, FR-011 and
+FR-012; data-model.md; research.md R5, R6 and R9; tasks.md T008, T013 and T039 to T045, and T067.
+
+This round reviews two changes to Tervin's IPC surface: settings_set refusing a key prefix (E3),
+and agents_save_profiles refusing a transition to version 2 without a confirmation token, with a
+new command, agents_confirm_acp2, that issues the token from a dialog the host draws (E5).
+
+Read the code:
+  crates/agent-runtime/src/runtime.rs       SessionMetadata (382-438), ProtocolFamily and
+                                            ProtocolSeen (440-465)
+  crates/agent-runtime/src/acp/mod.rs       where a session records it (509-515, 1730-1736), the
+                                            -32022 refusal (476-505), discovery (640-680)
+  crates/tervin-app/src/mcp_server.rs       the one record written today (91, 108-132, 555)
+  crates/tervin-app/src/commands.rs         AgentsDiscovery (3376), agents_discovery (3458-3481),
+                                            agents_add_acp (3616-3683), agents_save_profiles
+                                            (3834-3852), a launch's profile copy (4915-4930),
+                                            register_launched_thread (4971), settings_get and
+                                            settings_set (7619-7633)
+  crates/tervin-app/src/lib.rs              the dialog plugin (977), generate_handler! (1137)
+  crates/tervin-app/Cargo.toml              tauri-plugin-dialog (48)
+  crates/agent-runtime/src/profile.rs       AgentProfile (93), replacing_profiles (497)
+  crates/block-engine/src/store.rs          kv_set and kv_get (2501-2520)
+  ui/src/surfaces/settings/agents.tsx       the "Tervin gates" chip (271-277), the profile saves
+                                            (88, 189)
+
+Questions:
+
+1. For each round 1 finding, 1 to 7, answer CLOSED or OPEN, and say why in terms of the amended plan
+   and the code. A finding met by a deferral is CLOSED only if nothing the plan keeps still makes
+   the claim or takes the path the finding named.
+2. For each decision E1 to E6, answer GO or NO-GO, and say why in terms of the code.
+3. E1: walk round 1 finding 5's sequence (a version 1 session answered; request 2 saved; a version 2
+   session never asked; request 1 saved; a version 1 session never asked) under the new record. What
+   does each entry hold at each step, and what does the row E1 specifies say?
+4. E2 and E3: with the lift deferred, can any record, written by any path (settings_set before or
+   after the refusal, tervin mcp, a launch, the owner's edit of the database), change any capability
+   level Tervin reports in 033? Is "no kv record is capability evidence" written so that a later
+   change cannot read a record as evidence without a new review?
+5. E5: can anything other than the person's press of the host's dialog move a profile to version 2:
+   agents_save_profiles with or without a token, agents_confirm_acp2 once it lands, agents_add_acp,
+   an import candidate, a reload of agents.toml? Is the token bound tightly enough: a profile edited
+   between issue and save, two windows, a token used twice, a token for one profile offered with
+   another? In 033, before the issuer exists, is refusing every transition to 2 correct, and does it
+   leave any profile that already asks for 2 unable to be saved?
+6. E5, E6 and us2-gate.md D2: is every sentence the plan would show (the dialog's, each refusal's,
+   the -32022 rewrite at each of its two steps, the row's) true at the commit it ships in, and does
+   any of them name a control that is not there?
+7. The deferral of the lift means no ACP agent is drawn "Tervin gates" in Settings in 033. Is any
+   sentence in the plan, tasks.md, data-model.md or the documents they name still written as if the
+   lift existed?
+
+Severity: P1 when a record, a capability level or the switch would draw a gate Tervin has not
+observed, or move an agent to version 2 without the person's press; P2 when a stored or shown fact
+is wrong in a way a person would act on; P3 for everything else. A new P1 or P2 must name a concrete
+input (a key and value, a profile, a sequence of sessions or IPC calls) and what Tervin then does at
+a file:line, or at the plan's decision and sentence; a new finding without one is P3.
+
+Report: one line per round 1 finding, CLOSED or OPEN; one line per decision, GO or NO-GO; each new
+finding with its severity, its location, and its concrete input; then GO or NO-GO for starting the
+code, and for a NO-GO exactly what must change in the plan first.

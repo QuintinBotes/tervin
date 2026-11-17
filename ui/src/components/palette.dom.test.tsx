@@ -17,6 +17,7 @@ import * as api from "../lib/api";
 import { leaf } from "../lib/panes";
 import { useWorkspace, type ThreadView } from "../lib/store";
 import { t } from "../lib/strings";
+import { paneObservability } from "./TerminalPane";
 
 function open(view: RenderResult, query = ""): HTMLElement {
   act(() => useWorkspace.getState().setPalette(true));
@@ -160,10 +161,22 @@ describe("what the palette may not do", () => {
 
   it("a_picker_row_fills_the_pane_and_runs_nothing", async () => {
     const written = vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
+    // A shell for the pane, the way `palette.git.dom.test.tsx` gives one.
+    vi.spyOn(api, "ptySpawn").mockResolvedValue({
+      pane_id: "backend_pane",
+      shell: "zsh",
+      integration_installed: true,
+      integration_note: null,
+    });
+    vi.spyOn(api, "on").mockResolvedValue(() => {});
     useWorkspace.setState({
       blocks: [{ id: "blk_1", command: "cargo test", status: "passed" }] as unknown as api.BlockSummary[],
     });
     const view = await mountApp();
+    // A write the pane refuses keeps the palette open over its notice, so the pane has to
+    // have a shell before the row is pressed.
+    const paneId = useWorkspace.getState().tabs[0]!.activePaneId!;
+    await waitFor(() => expect(paneObservability(paneId)).toEqual({ kind: "observed" }));
     const dialog = open(view, "cargo test");
     fireEvent.click(within(dialog).getAllByTestId("palette-result").find((row) => label(row) === "cargo test")!);
 

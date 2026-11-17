@@ -9,12 +9,14 @@
  * `lib/pasteboard.ts` is the list and the argument; the footer here says the same thing
  * to the person reading the rows.
  *
- * ## It types rather than runs
+ * ## It pastes the entry with no Return
  *
  * The same rule as the directory, history and saved-command pickers, and the one this
  * list needs most: an entry is arbitrary text somebody copied, quite possibly a fragment
  * of a log or half a command, and the recall is exactly when you want to look at it
- * before pressing Return.
+ * before pressing Return. So an entry is held to `writeToPane`'s test of the text before
+ * it is pasted: one holding a line break or another control character is refused with
+ * the same sentence, and the picker stays open.
  *
  * ## It says when it is holding nothing, and why
  *
@@ -28,8 +30,9 @@ import { PASTE_HISTORY_CAP, clear, entries, summarise } from "../lib/pasteboard"
 import { useWorkspace } from "../lib/store";
 import { Button } from "./ui/button";
 import { CommandDialog, CommandInput, CommandItem, CommandList } from "./ui/command";
+import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
-import { pasteIntoPane } from "./TerminalPane";
+import { paneTextRefusal, paneWriteRefusal, pasteIntoPane } from "./TerminalPane";
 
 export function PasteHistory() {
   const s = useWorkspace();
@@ -72,24 +75,38 @@ export function PasteHistory() {
       s.pushNotice("There is no pane to paste into.");
       return;
     }
-    // Pasted, not written. Entries here are routinely several lines — `onPaste` records
-    // what was pasted before the gate runs, so the ones a user cancelled are exactly the
-    // ones they come back for — and bytes handed straight to the PTY arrive with no
-    // bracketed-paste framing at all. A shell runs each line of that as it lands, which
-    // is the opposite of the sentence in the footer below. `pasteIntoPane` frames it the
-    // way the pane's own program asked for and puts the same confirmation in front of it
-    // that ⌘V would.
-    //
-    // One trailing newline goes, and only that one. It is the other half of the footer:
-    // an entry recorded from a paste that was meant to run ends in one, and a shell with
-    // no bracketed paste would submit it the instant it arrived. `summarise` already
-    // counts it as no line at all, so the row and the recall agree about what the entry
-    // is. Nothing else is trimmed — the text is somebody's, whitespace included.
+    // One trailing newline goes, and only that one. An entry recorded from a paste that
+    // was meant to run ends in one, and `summarise` already counts it as no line at all,
+    // so the row and the recall agree about what the entry is. Nothing else is trimmed —
+    // the text is somebody's, whitespace included.
     const entry = text.endsWith("\n") ? text.slice(0, -1) : text;
-    if (pasteIntoPane(paneId, entry) === "no-pane") {
+    // Then the rule every picker is held to, before anything reaches the pane. A paste's
+    // own gate counts `\n` and nothing else, so `…\r` with bracketed paste off was one line
+    // to it and a Return to the shell (pane-writes review round 1, finding 1). An entry of
+    // several lines is refused here too, which is the footer's sentence kept: the
+    // confirmation ⌘V offers is for a paste somebody is making now, not for one recalled.
+    const refused = paneTextRefusal(entry);
+    if (refused !== null) {
+      s.pushNotice(paneWriteRefusal(refused, t("app.notice.noShellForText")));
+      return;
+    }
+    // Pasted rather than written, for what remains: `pasteIntoPane` frames the line the
+    // way the pane's own program asked for and puts the same length confirmation in front
+    // of it that ⌘V would, and reaches the panes a broadcast covers the way a paste does.
+    // A pane whose shell this window cannot reach, its supervisor lost, is a failed
+    // delivery and is said as one, with the picker and the surface left where they were.
+    const pasted = pasteIntoPane(paneId, entry);
+    if (pasted === "no-pane") {
       s.pushNotice("There is no pane to paste into.");
       return;
     }
+    if (pasted === "noShell") {
+      s.pushNotice(paneWriteRefusal(pasted, t("app.notice.noShellForText")));
+      return;
+    }
+    // This opens over any surface. Shown whether the text landed or the pane is asking
+    // about it, because the confirmation is drawn in the pane and the line is read there.
+    s.setSurface("terminal");
     close();
   }
 
@@ -176,8 +193,8 @@ export function PasteHistory() {
 
       <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
         <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-          Enter types it at the pane&rsquo;s prompt; it does not run. Held in memory
-          only, at most{" "}
+          Enter pastes it at the pane&rsquo;s prompt as ⌘V would. No Return is sent
+          with it. Held in memory only, at most{" "}
           {PASTE_HISTORY_CAP} entries, and gone when Tervin quits.
         </span>
         {/* The control for the reason the cap is 25: you have just pasted a password

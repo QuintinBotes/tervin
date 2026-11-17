@@ -1,0 +1,132 @@
+You are reviewing, read-only, code in the repository in the current directory. Change no file.
+This is round 6 of a design and correctness review of the pane writes in spec 037 (boundary
+hardening). Tervin is a terminal workspace for the owner's own machine. Read CLAUDE.md first, in
+particular "A picker fills the pane; only a sequence consented to in full submits" (:357-371) and
+the honesty rule. Then read, in full, the record this round answers:
+- specs/037-boundary-hardening/reviews/pane-writes-review-round5.md (pane writes D CLOSED; finding
+  2, a P3, OPEN; finding 1, a P2 in the step runner).
+
+This round asks one question: is finding 2 CLOSED? Pane writes D is closed and is not reopened
+here. Finding 1, the step runner's stale bracketed-paste frame on a consented multi-line submit
+(ui/src/lib/steprunner.ts), is tracked in GitHub issue #223 and is not under review; it does not
+hold this branch.
+
+The contract finding 2 is measured against, as decided by the coordinating session and recorded in
+docs/ARCHITECTURE.md:2928-2974 (the picker paragraph), plan.md section 6 (:977-1004) and tasks.md T115 (:321): a fill sends
+the validated text alone, with no Return, no escape and no control character. What the person's own
+line editor does with typed text, their key bindings included, is their configuration. So a
+sentence about a fill may say what Tervin sends, and may not promise what the shell then does: that
+it "is not run", "does not run it", that "nothing runs", that it "waits for a person to press
+Return", that it is "unrun", that "nothing can execute until" something, that "the line sits at the
+prompt to be read", or that the receiving line becomes the completed line. Quotations of CLAUDE.md's
+shorthand, "Enter fills the pane and does not run", are retained as quotations by that decision.
+
+The change under review is the first-parent, non-merge history from 58d19aaa to the head of branch
+wave-3-boundary-build:
+    git log --first-parent --no-merges -p 58d19aaa..HEAD
+That is four commits, and the commit that adds this brief. Wording, test names and comments only;
+no behaviour changes.
+- a242b210  the pickers' drawn strings and comments; wording.test.ts refuses "not run"
+- 8df5ab1e  five tests renamed for the bytes they observe; their comments
+- eb53748c  tervin ctl send-text: its documentation, audit row, the External control hint,
+            docs/AGENTS.md and SECURITY.md
+- 9c1c462a  the coverage claims in ARCHITECTURE.md, plan.md and tasks.md; round 5 on record
+The merge feff02a0 (origin/v3-p4-models: 033, #222) sits between 9c1c462a and this brief. It is not
+under review: it merged with no textual conflict, and none of its incoming lines adds a
+`writeToPane` caller or a fill-path sentence the wording test refuses. Every line cited here is the
+head's line, after the merge. The four gates on this head are recorded in the message of the
+commit that adds this brief.
+
+What changed, row by row against finding 2's table:
+- Saved Commands' parameter form footer (ui/src/components/SavedCommands.tsx:386-388): "It is typed
+  into the pane with no Return; your shell's key bindings apply." in place of "It will be typed into
+  the pane, not run." Its unfilled-placeholder line (:370-371), also drawn and also saying "not run":
+  "They stay in the command as written, so no argument is sent empty." Comment :90: "Typed with no
+  Return."
+- CommandHistory.tsx:71, DirectoryJump.tsx:102: "Typed with no Return."
+- CommandPalette.tsx:925-927: a workflow row "opens it and sends nothing to a pane"; every other row
+  "types its text at the prompt with no Return". :999-1003: the branch row "types `git switch` with
+  no Return", and nothing in the palette calls git. Also :61-66 and :407, which said "unrun".
+- UniversalSearch.tsx:50-54: "Nothing here sends a Return"; a Block row "types its command at the
+  focused pane's prompt with no Return". Also :644, which said "unrun".
+- CompletionMenu.tsx:64-66, `insertionFor`'s documentation: "the bytes sent and no more: what the
+  receiving line then holds is the line editor's, under the person's own key bindings." The drawn
+  source line (:337 and :342) said "the command on the prompt was not run", a claim about the
+  completion lookup that the new "not run" pattern catches in a fill-path file; it now says "Asking
+  sent nothing to the prompt." surfaces.dom.test.tsx:2300 reads the new clause.
+- FileExplorer.tsx:1522-1523: "nothing is sent but the path; what the line editor does with it is
+  the person's own key bindings'."
+- Also on the same path: TerminalPane.tsx:5074 (a stored launch command, "Typed, never sent" before)
+  and surfaces/settings/appearance.tsx:870 (a JSX comment, "the promise that nothing ran" before).
+- Tests, assertions unchanged, each asserting only what crossed `ptyWrite` in jsdom:
+  - palette.git.dom.test.tsx:352 `a_branch_row_types_git_switch_and_sends_no_return`; header
+    :16-20, comments :363-364 and :410.
+  - search.universal.dom.test.tsx:379 `a_block_row_types_its_command_and_sends_no_return`; header
+    :19-20, comment :390-391.
+  - palette.ranking.dom.test.tsx:498
+    `an_empty_result_types_the_query_at_the_pane_and_sends_no_return`; comment :519-521, which said
+    "And nothing ran" over a jsdom store with no shell behind it.
+  - pastehistory.dom.test.tsx:280 `types_the_entry_into_the_pane_and_sends_no_return`; comment
+    :292-294.
+  - composer.route.dom.test.tsx:393
+    `several_lines_routed_at_the_terminal_are_refused_whole_and_send_nothing` (a refusal: no bytes
+    at all); header :12-20 and comment :175-177, which said "nothing can execute until" and "nothing
+    has executed".
+  Nothing outside those files cited the old names.
+- docs/AGENTS.md:1047: "`--submit` is the one way outside text is sent with a Return."
+- ui/src/lib/strings.ts:1958, drawn in External control settings: "Text put at a prompt is typed
+  with no Return and no control character." prose.test.ts:689 says the same of it.
+- crates/tervin-app/src/ctl.rs:60 (module doc), :984-990 (`fill`'s doc) and :1001, the audit row
+  now "Typed at the prompt with no Return." No test read the old row. :883-884 keeps the old row's
+  words "nothing ran" as a quotation of what it used to say. crates/tervin-app/tests/
+  external_control.rs:786-787 and :1126.
+- SECURITY.md:403-418, not in the table but the same inherited statement as docs/AGENTS.md:1047:
+  "`submit: true` is the one way Tervin sends a Return from here" in place of "the one way a command
+  runs from here", a sentence on what a fill sends (:407-408), and "A fill is typed where you can
+  read it" in place of "A fill is safe because the text lands where you can read it".
+- The coverage claims: docs/ARCHITECTURE.md:2959-2967 now says each surface that types into a shell
+  states the contract, the parameter form included; that wording.test.ts holds that sentence and
+  refuses the outcome phrases in drawn text; that comments and test names are held by review, not
+  by that test; and that round 4's sweep missed what round 5 found. plan.md:990-1004 and tasks.md
+  :321 record round 5.
+- ui/src/design/wording.test.ts:150-151 refuses "not run" (covering "does not run" and "is not
+  run"), "unrun", "nothing can execute", "waits for a person to press Return", "sits at the prompt
+  to be read" and "the completed line" besides round 4's phrases, in the drawn text of every file
+  in its list (comments blanked, catalogue strings resolved). :129-132 holds the parameter form's
+  footer as a row of its own. Seen failing on the old footer: "expected 'not run' to be null",
+  components/SavedCommands.tsx.
+
+Left as they are, named so a reader can weigh them rather than find them:
+- Quotations of CLAUDE.md's shorthand: CommandPalette.tsx:412, UniversalSearch.tsx:648 and :788,
+  ThreadPanel.tsx:1652, search.universal.dom.test.tsx:545, and FileExplorer.tsx:935, which records
+  that the footer "was 'and runs nothing' until" round 4.
+- .specify/memory/constitution.md:45, "A picker fills a pane and does not run", the constitution's
+  statement of the same rule in the same shorthand. Not a drawn string, comment or test name.
+- Refusals, where no byte is sent at all: strings.ts:136, :138, :140 and :850 end "nothing was
+  typed and nothing ran" (or "filled"), and ctl.rs:959 ends "Nothing ran." after a submit whose
+  write failed.
+- crates/tervin-app/tests/external_control.rs:1117,
+  `tervin_ctl_send_text_fills_without_running_and_submit_routes_through_the_gate`: it observes a
+  real /bin/sh not running the fill, so its name states an observation rather than a promise.
+- composer.route.dom.test.tsx:158
+  `a_line_routed_at_the_terminal_fills_the_prompt_and_never_carries_a_return`, a bytes claim.
+- TerminalPane.tsx:1510-1511: the newline refusal means "a picker handed a recorded multi-line
+  command cannot run its first line by inserting it"; such a text is refused whole and no byte of
+  it is sent.
+- Rows that write nothing to a pane: palette.workflows.dom.test.tsx:270
+  `a_workflow_found_by_name_is_opened_and_not_run` (opens the consent panel) and
+  search.scrollback.dom.test.tsx:443 `..._runs_nothing` (scrolls a pane to a line).
+- CHANGELOG.md's released entries, which describe past releases in their own words.
+
+Question:
+
+Finding 2, against the commits above: CLOSED or OPEN? Does any drawn string, comment or test name
+on the pane-write path (every caller of `writeToPane`, Paste History's recall, `tervin ctl
+send-text`, and the documents that describe them) still promise an outcome beyond the bytes
+Tervin sends? For OPEN, give the file and line of each such sentence and the words that make the
+promise. Say also if a restated sentence now claims something the code does not do.
+
+Report format. Each finding has a severity; anything about wording is a P3, and a P1 or P2 must
+name a concrete input and what reaches the PTY. Give file:line for each. End with CLOSED or OPEN
+for finding 2, then GO or NO-GO for merging the branch wave-3-boundary-build. For a NO-GO, say
+exactly what must change.

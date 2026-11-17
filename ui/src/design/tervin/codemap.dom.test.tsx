@@ -370,7 +370,7 @@ describe("a way into one package (T011)", () => {
       thread({ id: "thr_here", events: readOf(`${CRATE}/src/policy.rs`) }),
       thread({
         id: "thr_iso",
-        placement: { kind: "isolated", worktree: { path: WT, cwd: WT, repo: A, branch: "tervin/thr_iso" } },
+        placement: { kind: "isolated", tier: "worktree", worktree: { path: WT, cwd: WT, repo: A, branch: "tervin/thr_iso" } },
         events: [appliedOf(`${WT}/crates/rules-engine/src/policy.rs`, AT, WT)],
       }),
     );
@@ -669,7 +669,7 @@ describe("the agents on the map (T012)", () => {
     hold(
       thread({
         id: "thr_iso",
-        placement: { kind: "isolated", worktree: { path: WT, cwd: WT, repo: A, branch: "tervin/thr_iso" } },
+        placement: { kind: "isolated", tier: "worktree", worktree: { path: WT, cwd: WT, repo: A, branch: "tervin/thr_iso" } },
         events: [appliedOf(`${WT}/crates/rules-engine/src/policy.rs`, AT, WT)],
       }),
     );
@@ -704,7 +704,7 @@ describe("the agents on the map (T012)", () => {
     hold(
       thread({
         id: "thr_iso",
-        placement: { kind: "isolated", worktree: { path: WT, cwd: WT, repo: A, branch: "tervin/thr_iso" } },
+        placement: { kind: "isolated", tier: "worktree", worktree: { path: WT, cwd: WT, repo: A, branch: "tervin/thr_iso" } },
         events: [appliedOf(`${WT}/crates/rules-engine/src/policy.rs`, "2026-11-16T10:00:00Z", WT)],
       }),
       thread({ id: "thr_a", events: readOf(`${CORE}/ids.rs`, "2026-11-16T10:10:00Z") }),

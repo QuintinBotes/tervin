@@ -226,6 +226,66 @@ async fn a_busy_thread_is_refused_before_the_packet_is_taken() {
     let _ = session.shutdown_and_wait().await;
 }
 
+/// A profile on the ACP agent `AppState` registers. ACP has no model selector and offers
+/// no effort, so any model it does not name and any effort are outside what it offers.
+fn acp_launch(world: &World, model: Option<&str>, effort: Option<&str>) -> HandoffTarget {
+    let profile: agent_runtime::profile::AgentProfile = serde_json::from_value(
+        serde_json::json!({"id":"acp-fixture","name":"ACP fixture","runtime_id":"gemini-acp","binary":"gemini"}),
+    )
+    .unwrap();
+    world.state.profiles.write().profiles.push(profile);
+    assert!(
+        world.state.agents.read().get("gemini-acp").is_some(),
+        "the registry AppState builds no longer registers the ACP agent this test names"
+    );
+    HandoffTarget::Launch {
+        profile_id: Some("acp-fixture".into()),
+        cwd: None,
+        model: model.map(str::to_string),
+        effort: effort.map(str::to_string),
+        permission_mode: None,
+        share_worktree: false,
+    }
+}
+
+async fn refused_before_the_packet_is_taken(world: &World, target: HandoffTarget) -> CommandError {
+    let (id, prompt) = world.prepared();
+    let threads = world.state.threads.read().len();
+    let error = world
+        .send(&id, &prompt, target, || {
+            unreachable!("a launch the runtime does not offer started something")
+        })
+        .await
+        .expect_err("the launch was accepted");
+    assert_eq!(
+        world.state.threads.read().len(),
+        threads,
+        "a Thread was registered"
+    );
+    assert_eq!(world.state.handoff_snapshots.guard().in_flight(), 0);
+    assert!(world.still_prepared(&id), "the refusal took the packet");
+    error
+}
+
+#[tokio::test]
+async fn an_effort_the_runtime_does_not_offer_is_refused_before_the_packet_is_taken() {
+    let world = World::new();
+    let target = acp_launch(&world, None, Some("high"));
+    let error = refused_before_the_packet_is_taken(&world, target).await;
+    assert_eq!(error.code, "launch_unmet");
+    assert_eq!(error.message, "Choose an effort offered by this model.");
+}
+
+#[tokio::test]
+async fn a_model_the_runtime_does_not_offer_is_refused_before_the_packet_is_taken() {
+    let world = World::new();
+    // A model the profile does not name, so nothing authorises it but a catalogue row.
+    let target = acp_launch(&world, Some("unlisted-model"), None);
+    let error = refused_before_the_packet_is_taken(&world, target).await;
+    assert_eq!(error.code, "launch_unmet");
+    assert_eq!(error.message, "Choose a model offered by this profile.");
+}
+
 #[tokio::test]
 async fn a_launched_thread_receives_the_exact_bytes_as_one_text_block_and_a_receipt() {
     let world = World::new();

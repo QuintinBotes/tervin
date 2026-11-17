@@ -929,3 +929,56 @@ fn the_pane_agent_path_declares_no_capabilities_of_its_own() {
         path.display()
     );
 }
+
+#[test]
+fn no_runtime_that_can_take_a_model_offers_an_empty_list_without_saying_why() {
+    // Before any discovery, which is the state every window opens in: an adapter that
+    // reads its list from a probe has none yet, and must say so rather than offer nothing.
+    let registry = agent_runtime::RuntimeRegistry::new(None);
+    for adapter in registry.snapshot() {
+        let id = adapter.runtime_id();
+        let options = adapter.launch_options();
+        match adapter.capabilities().model_selection {
+            CapabilityLevel::Unsupported { .. } => assert_eq!(
+                options.models_absent, None,
+                "{id}: its declared reason is the sentence; a second one would compete with it"
+            ),
+            _ => assert!(
+                !options.models.is_empty()
+                    || options
+                        .models_absent
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty()),
+                "{id} can take a model, offers none, and says nothing about why"
+            ),
+        }
+    }
+}
+
+/// Spec 009's Local row reads `Discovery.endpoint`, and only a model endpoint has a probe to
+/// report. Driven through the discovery the app runs: every adapter it registers, plus the
+/// generic panes, so an adapter that started filling the field, or an endpoint that stopped,
+/// fails here rather than as a row drawn under the wrong provider.
+#[tokio::test]
+async fn only_a_model_endpoint_carries_an_endpoint_observation() {
+    let registry = agent_runtime::RuntimeRegistry::new(None);
+    let mut rows = agent_runtime::registry::discover_snapshot(registry.snapshot()).await;
+    for agent in agent_runtime::registry::GENERIC_AGENTS {
+        rows.push(agent_runtime::registry::discover_generic(agent).await);
+    }
+    assert!(
+        rows.iter()
+            .any(|row| agent_runtime::local::is_model_endpoint_id(&row.runtime_id)),
+        "no model endpoint was discovered, so this test holds nothing"
+    );
+    for row in rows {
+        let endpoint = agent_runtime::local::is_model_endpoint_id(&row.runtime_id);
+        assert_eq!(
+            row.endpoint.is_some(),
+            endpoint,
+            "{}: endpoint observation {:?}, is a model endpoint: {endpoint}",
+            row.runtime_id,
+            row.endpoint.is_some(),
+        );
+    }
+}

@@ -423,17 +423,19 @@ pub struct PermissionRequest {
 pub struct PermissionOption {
     pub id: String,
     pub name: String,
-    /// `allow_once`, `allow_always`, `reject_once`, `reject_always`.
+    /// `allow_once`, `allow_always`, `reject_once` or `reject_always` as the agent sent
+    /// it; empty when it sent none. Only the two once-only kinds are ever selected, by
+    /// exact match, so a missing or unknown kind is never read as either.
     pub kind: String,
 }
 
 impl PermissionOption {
-    pub fn is_allow(&self) -> bool {
-        self.kind.starts_with("allow")
+    pub fn is_allow_once(&self) -> bool {
+        self.kind == "allow_once"
     }
 
-    pub fn is_always(&self) -> bool {
-        self.kind.ends_with("always")
+    pub fn is_reject_once(&self) -> bool {
+        self.kind == "reject_once"
     }
 }
 
@@ -457,7 +459,7 @@ pub fn parse_permission_request(params: &Value) -> Option<PermissionRequest> {
                         kind: o
                             .get("kind")
                             .and_then(Value::as_str)
-                            .unwrap_or("allow_once")
+                            .unwrap_or_default()
                             .to_string(),
                     })
                 })
@@ -752,10 +754,39 @@ mod tests {
         assert_eq!(request.raw_input["command"], json!("rm -rf build"));
         assert_eq!(request.options.len(), 3);
 
-        let allow_once = &request.options[0];
-        assert!(allow_once.is_allow() && !allow_once.is_always());
-        assert!(request.options[1].is_allow() && request.options[1].is_always());
-        assert!(!request.options[2].is_allow());
+        assert!(request.options[0].is_allow_once());
+        assert!(!request.options[1].is_allow_once() && !request.options[1].is_reject_once());
+        assert!(request.options[2].is_reject_once());
+    }
+
+    #[test]
+    fn an_option_without_a_kind_is_never_an_allowance() {
+        // `kind` is the only thing that says what an option grants. One with none, or
+        // with a kind this build does not know, says nothing a decision can be matched
+        // to, so it is neither a once-only allowance nor a once-only refusal.
+        let request = parse_permission_request(&json!({
+            "sessionId":"s1",
+            "toolCall":{"title":"Run `ls`","rawInput":{"command":"ls"}},
+            "options":[
+                {"optionId":"none","name":"Always"},
+                {"optionId":"odd","name":"Allow","kind":"allow_sometimes"},
+                {"optionId":"odder","name":"Reject","kind":"reject_maybe"}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(
+            request.options.len(),
+            3,
+            "an unreadable kind drops no option"
+        );
+        for option in &request.options {
+            assert!(!option.is_allow_once(), "{} read as allow_once", option.id);
+            assert!(
+                !option.is_reject_once(),
+                "{} read as reject_once",
+                option.id
+            );
+        }
     }
 
     #[test]

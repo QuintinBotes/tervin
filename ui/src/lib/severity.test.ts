@@ -68,6 +68,9 @@ const EVERY_KIND = [
   "subagent.finished",
   "runtime.unclassified",
   "handoff.received",
+  "question.asked",
+  "question.answered",
+  "question.closed",
 ];
 
 describe("what a Thread's timeline shouts about", () => {

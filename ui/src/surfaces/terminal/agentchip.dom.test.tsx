@@ -38,12 +38,18 @@ function profile(over: Partial<api.AgentProfile> = {}): api.AgentProfile {
 }
 
 /** The workspace's agents, with the profiles the test is about. */
-function configured(profiles: api.AgentProfile[], activeProfileId: string | null): void {
+function configured(
+  profiles: api.AgentProfile[],
+  activeProfileId: string | null,
+  model_selection: Record<string, api.CapabilityLevel> = {},
+): void {
   useWorkspace.setState({
-    agents: { profiles, profiles_path: "/Users/dev/.tervin/agents.toml", tiers: {} } as never,
+    agents: { profiles, profiles_path: "/Users/dev/.tervin/agents.toml", tiers: {}, model_selection } as never,
     activeProfileId,
   });
 }
+
+const ACP_REASON = "The model is chosen by the agent's own configuration. ACP has no model selector.";
 
 function chip() {
   const view = render(<DefaultAgentChip keymap={keymapFor({}, [])} />);
@@ -71,6 +77,46 @@ describe("what the chip names", () => {
     configured([profile({ model: "claude-opus-4-5" })], "p1");
 
     expect(chip().el.textContent).toContain("claude-opus-4-5");
+  });
+
+  it("omits_the_model_for_a_runtime_that_declared_it_cannot_choose_one", () => {
+    configured([profile({ runtime_id: "gemini-acp", model: "opus" })], "p1", {
+      "gemini-acp": { level: "unsupported", reason: ACP_REASON },
+    });
+
+    const { view, el } = chip();
+    // The ACP adapter reads no model, so drawing the profile's would name one nothing sends.
+    expect(view.queryByTestId("default-agent-model")).toBeNull();
+    expect(el.textContent).toContain("gemini-acp");
+    expect(el.textContent).toContain("Work account");
+    expect(el.getAttribute("title")?.endsWith(ACP_REASON)).toBe(true);
+  });
+
+  it("draws_the_model_for_a_runtime_whose_model_selection_is_partial", () => {
+    // Partial is a choice with a note, not a refusal.
+    configured([profile({ model: "opus" })], "p1", {
+      "claude-code": { level: "partial", note: "Some models are refused by this account." },
+    });
+
+    expect(chip().view.getByTestId("default-agent-model").textContent).toBe("opus");
+  });
+
+  it("decides_from_the_overview_while_discovery_has_not_arrived", () => {
+    configured([profile({ runtime_id: "gemini-acp", model: "opus" })], "p1", {
+      "gemini-acp": { level: "unsupported", reason: ACP_REASON },
+    });
+    useWorkspace.setState({ agentsDiscovery: null });
+
+    expect(chip().view.queryByTestId("default-agent-model")).toBeNull();
+  });
+
+  it("draws_the_model_for_a_runtime_the_overview_does_not_name", () => {
+    // A profile pointing at an adapter that is not registered: no declaration is no refusal.
+    configured([profile({ runtime_id: "unregistered", model: "opus" })], "p1", {
+      "gemini-acp": { level: "unsupported", reason: ACP_REASON },
+    });
+
+    expect(chip().view.getByTestId("default-agent-model").textContent).toBe("opus");
   });
 
   it("draws_no_model_at_all_for_a_profile_that_names_none", () => {

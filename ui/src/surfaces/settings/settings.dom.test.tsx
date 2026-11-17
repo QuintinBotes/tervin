@@ -27,6 +27,8 @@ function discovery(rows: Array<Partial<api.Discovery>>): api.AgentsDiscovery {
       runtime_id: "claude-code",
       display_name: "Claude Code",
       available: true,
+      presence: { kind: "observed" },
+      checked_at: "2026-11-16T09:41:07Z",
       version: null,
       path: "/opt/homebrew/bin/claude",
       notes: [],
@@ -113,13 +115,14 @@ describe("settings, one page", () => {
     const view = render(<SettingsSurface />);
 
     // Groups: the old Advanced's nine and the two the old Appearance and Policy filed,
-    // each under the section whose question it answers now.
+    // each under the section whose question it answers now, and the two sections the v3
+    // build wrote since (spec 009's Model providers, spec 008's Isolation defaults).
     const filed: Record<string, string[]> = {
       appearance: ["terminals"],
       approvals: ["triggers"],
       notifications: [],
       readouts: [],
-      agentTools: ["agents", "bridge"],
+      agentTools: ["agents", "providers", "isolation", "bridge"],
       advanced: ["roles", "keys", "shell", "hosts", "ledger", "macos", "about"],
     };
     for (const [section, groups] of Object.entries(filed)) {

@@ -752,7 +752,8 @@ describe("the explorer's one-click contract, after the second route arrived", ()
     // because it is the one nobody guesses.
     expect(footer).toContain("Right-click a row");
     expect(footer).toContain("Shift-F10");
-    // The guarantee moved with the behaviour rather than being deleted with it.
-    expect(footer).toContain("runs nothing");
+    // The guarantee moved with the behaviour rather than being deleted with it, and says
+    // what Tervin sends rather than what the shell will do with it.
+    expect(footer).toContain("with no Return");
   });
 });

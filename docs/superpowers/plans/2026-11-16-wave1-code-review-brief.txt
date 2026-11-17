@@ -1,0 +1,41 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its rules: it never claims a capability it does not have (Supported
+only once observed working); nothing leaves the machine that the person did not attach; no
+third-party code runs in Tervin's process. Read CLAUDE.md and SECURITY.md first.
+
+This is a design and correctness review of the code that builds wave 1 of
+docs/superpowers/plans/2026-11-14-road-to-standard.md: specifications 007 (launch choices: effort),
+008 (isolation: the worktree and container tiers, defaults, docker) and 009 (providers: keys read
+through the login shell, a test request). Their plans were reviewed GO in five rounds recorded under
+docs/superpowers/plans/ (2026-11-1*-wave1-review-round*.md or the specs' review-gate.md). The change
+is `git diff origin/v3-p4-models..HEAD` (83 commits, 116 files). Read each spec's plan.md and tasks.md.
+
+The parts this repository protects come first. Four IPC commands are added:
+  crates/tervin-app/src/commands.rs   providers_status, provider_test
+  crates/tervin-app/src/work.rs       isolation_probe, isolation_defaults_save
+  crates/tervin-app/src/lib.rs        their registration; ui/src/lib/api.ts, their callers
+and a file writer: crates/tervin-core/src/paths.rs write_private, used by
+crates/tervin-app/src/isolation_defaults.rs and crates/tervin-app/src/providers.rs.
+
+Questions:
+1. Can any of the four commands be called by the webview with an argument that reaches outside the
+   project or profile it names: another project's defaults, a path outside the config directory, a
+   docker socket other than the default, a mount source the person did not see in the preview?
+2. Does any path send a provider key, or anything else, off the machine without the person pressing
+   the control that says so? Does a key ever reach a log, an event, an error string, the webview, a
+   file Tervin writes, or a process argument visible in `ps`?
+3. Does `write_private` ever follow a link, overwrite a file it did not create, leave a partial file,
+   or widen permissions? Two writers at once, one process and two?
+4. Can a repository's own file (.tervin/, a Dockerfile) lower the isolation tier, choose an image the
+   person did not consent to, or add a mount, without Settings?
+5. Does `isolation_probe` ever start a container, pull an image, or run anything but a read?
+6. Is effort validated at every door a launch passes through (Board, launch modal, ctl, resume)?
+7. Does any capability, Settings row or note claim Supported or observed on the strength of a stand-in
+   docker, a scripted peer or configuration alone?
+
+Severity: a P1 or P2 needs a concrete input (an IPC call with its arguments, a file on disk, a docker
+answer, a launch configuration) and what Tervin would then do or claim. Anything without one is P3.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for merging, and for a
+NO-GO exactly what must change first.

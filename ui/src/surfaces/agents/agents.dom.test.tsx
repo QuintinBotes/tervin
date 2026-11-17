@@ -777,7 +777,7 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     const view = show([
       agent("placed", {
         state: "completed",
-        placement: { kind: "isolated", worktree: {} as never },
+        placement: { kind: "isolated", tier: "worktree", worktree: {} as never },
       }),
       agent("shared", { state: "completed", placement: { kind: "shared", path: "/repo", reason: "no commits" } }),
     ]);
@@ -799,6 +799,7 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
         state: "editing",
         placement: {
           kind: "isolated",
+          tier: "worktree",
           worktree: { path: "/wt/placed", cwd: "/wt/placed", repo: "/repo", branch: "terv-placed" },
         },
       }),

@@ -28,10 +28,12 @@ pub mod code_map;
 pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
+pub mod containers;
 pub mod ctl;
 pub mod disclosure;
 pub mod handoff_snapshots;
 pub mod hotkey;
+pub mod isolation_defaults;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
@@ -40,6 +42,7 @@ pub mod origin;
 pub mod pane_agents;
 pub mod ports;
 pub mod preview;
+pub mod providers;
 pub mod quick;
 pub mod state;
 pub mod system_load;
@@ -1184,7 +1187,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::audit_recent,
             // agents
             commands::agents_overview,
+            commands::runtime_read_models,
             commands::agents_discovery,
+            commands::providers_status,
+            commands::provider_test,
             commands::agents_unclassified,
             commands::event_raw_payload,
             commands::project_instructions,
@@ -1195,6 +1201,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_send,
             commands::thread_interrupt,
             commands::thread_set_permission_mode,
+            commands::thread_answer_question,
+            commands::thread_question_engaged,
             commands::thread_info,
             commands::thread_events,
             commands::thread_handoff,
@@ -1235,6 +1243,8 @@ pub fn run() -> anyhow::Result<()> {
             work::task_list,
             work::launch_preview,
             work::task_launch,
+            work::isolation_probe,
+            work::isolation_defaults_save,
             work::task_create,
             work::task_update,
             work::task_move,

@@ -74,6 +74,8 @@
 @source "../surfaces/settings/agents.tsx";
 @source "../surfaces/settings/keyboard.tsx";
 @source "../surfaces/settings/terminal.tsx";
+@source "../surfaces/settings/providers.tsx";
+@source "../surfaces/settings/isolation.tsx";
 @source "../components/Workflows.tsx";
 @source "../components/Notebook.tsx";
 @source "../components/Triggers.tsx";

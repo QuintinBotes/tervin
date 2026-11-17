@@ -76,6 +76,8 @@ export const REDRAWN_FILES: readonly string[] = [
   "surfaces/settings/agents.tsx",
   "surfaces/settings/keyboard.tsx",
   "surfaces/settings/terminal.tsx",
+  "surfaces/settings/providers.tsx",
+  "surfaces/settings/isolation.tsx",
   "components/UniversalSearch.tsx",
   "components/WorkspaceDirectory.tsx",
   "components/ProjectInstructions.tsx",

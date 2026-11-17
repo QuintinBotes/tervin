@@ -33,7 +33,7 @@ already arrives from outside the binary along four routes:
   Tervin-shaped registry.
 - **Outside code** — the two surfaces this decision waited for. `tervin ctl` is four
   verbs over a local socket, off by default, and off means there is no socket. A fill
-  never runs; `--submit` is evaluated by the real Rules engine as `external tool
+  sends no Return; `--submit` is evaluated by the real Rules engine as `external tool
   "tervin ctl"` — attributable, audited before it is decided, and a denial means the
   bytes were never written. The AppleScript dictionary is two commands (`new tab`, and
   `run workflow`, which asks for a consented sequence and whose reply claims asking and

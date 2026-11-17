@@ -12,7 +12,7 @@ use block_engine::{BlockBuilder, CompiledTriggers, Store, StoreError, Trigger, T
 use file_index::FileIndex;
 use git_service::GitService;
 use parking_lot::{Mutex, RwLock};
-use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine};
+use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine, Subject};
 use serde::Serialize;
 use session_manager::TerminalProfileConfig;
 use shell_integration::completion::{self, CompletionError, ShellCompletions, UndrivableShell};
@@ -968,6 +968,12 @@ pub struct AppState {
     pub launches: crate::work::Launches,
     /// Serializes verdict effects across awaits without holding the Thread registry.
     pub verdicts: tokio::sync::Mutex<()>,
+    /// Owns the cleanup of containers whose removal was not confirmed, and names the
+    /// records directory every release path reads (spec 008, A1).
+    pub containers: Arc<crate::containers::Reaper>,
+    /// The last docker probe and every observation since start, in memory only: a launch
+    /// preview reads them and never asks docker itself (spec 008, T019).
+    pub isolation: RwLock<crate::work::LaunchIsolation>,
     pub git: GitService,
     /// Project file index, backing `@path` completion and file search.
     pub files: FileIndex,
@@ -987,6 +993,9 @@ pub struct AppState {
     pub(crate) index_pending: Mutex<Option<PathBuf>>,
     pub rules: Arc<RulesEngine>,
     pub agents: RwLock<RuntimeRegistry>,
+    /// The discovery the window last asked for, which Model providers draws its endpoints
+    /// from without probing them again. Written only by `agents_discovery`.
+    pub discovery: crate::providers::DiscoveryCache,
     /// Tervin Rules as a permission arbiter, kept so an adapter registered later
     /// gets the same gate as the ones present at startup.
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
@@ -1279,6 +1288,12 @@ impl AppState {
             problems,
         };
 
+        let containers = Arc::new(crate::containers::Reaper::new(
+            agent_runtime::isolation::records_dir(),
+            work.clone(),
+            GitService::new(),
+        ));
+        crate::containers::start(containers.clone());
         let state = Arc::new(Self {
             holds: Arc::default(),
             terminals,
@@ -1291,12 +1306,15 @@ impl AppState {
             work,
             launches: crate::work::Launches::default(),
             verdicts: tokio::sync::Mutex::new(()),
+            containers: containers.clone(),
+            isolation: RwLock::default(),
             git: GitService::new(),
             files: FileIndex::new(),
             index_pending: Mutex::new(None),
             rules: rules.clone(),
             // Populated below, once the arbiter can reference the finished state.
             agents: RwLock::new(RuntimeRegistry::new(None)),
+            discovery: crate::providers::DiscoveryCache::default(),
             arbiter: RwLock::new(None),
             profiles: RwLock::new(profiles),
             terminal_profiles: RwLock::new(terminal_profiles),
@@ -1380,6 +1398,23 @@ impl AppState {
             }),
         });
         *state.agents.write() = RuntimeRegistry::new(Some(arbiter.clone()));
+        // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
+        // construction, so their arguments mean after a restart what they meant before it.
+        // One whose id is a built-in's keeps the built-in, and `resolve_launch` refuses its
+        // profile if it runs another program. `tests/added_acp_agents.rs` builds state over
+        // a saved file to hold this.
+        let saved_profiles = state.profiles.read().profiles.clone();
+        {
+            let mut agents = state.agents.write();
+            for spec in saved_profiles
+                .iter()
+                .filter_map(crate::commands::added_acp_spec)
+            {
+                if agents.get(&spec.runtime_id).is_none() {
+                    agents.add_acp_agent(spec, Some(arbiter.clone()));
+                }
+            }
+        }
         // Endpoints the user added by hand, which `agents.toml` holds the address of.
         // Reading them back here is the half that makes them survive a restart: a
         // registry built without them has never heard of an endpoint the user added.
@@ -2589,11 +2624,21 @@ impl PermissionArbiter for TervinArbiter {
             ),
         };
 
-        let kind = match tool_name {
-            name if is_shell_tool(name) => ActionKind::Command,
-            "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => ActionKind::FileWrite,
-            "WebFetch" | "WebSearch" => ActionKind::NetworkRequest,
-            _ => ActionKind::ToolCall,
+        // Muse's subjects are rated from their kind; every other runtime's request is
+        // rated as it was, which spec 003 does not touch.
+        let subject = (runtime_id == agent_runtime::muse::RUNTIME_ID)
+            .then(|| agent_runtime::muse::protocol::rated_subject(tool_name, input))
+            .flatten();
+        let kind = match &subject {
+            Some(Subject::File { access, .. }) if *access != Some("read") => ActionKind::FileWrite,
+            Some(Subject::Network { .. }) => ActionKind::NetworkRequest,
+            Some(_) => ActionKind::ToolCall,
+            None => match tool_name {
+                name if is_shell_tool(name) => ActionKind::Command,
+                "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => ActionKind::FileWrite,
+                "WebFetch" | "WebSearch" => ActionKind::NetworkRequest,
+                _ => ActionKind::ToolCall,
+            },
         };
 
         // The runtime that asked, not whichever one was written down first. This is
@@ -2607,7 +2652,12 @@ impl PermissionArbiter for TervinArbiter {
             ground.project_root,
             ground.home,
         );
-        let decision = self.rules.evaluate_with(&action, kind, &ctx, answering);
+        let decision = match &subject {
+            Some(subject) => self
+                .rules
+                .evaluate_subject(&action, kind, subject, &ctx, answering),
+            None => self.rules.evaluate_with(&action, kind, &ctx, answering),
+        };
 
         let _ = self.store.append_audit(
             Some(thread_id),
@@ -2783,6 +2833,7 @@ impl PermissionArbiter for TervinArbiter {
 mod tests {
     use super::*;
     use agent_runtime::runtime::PermissionArbiter;
+    use tervin_core::RiskLevel;
 
     /// The arbiter as the application wires it: the real rules engine, the default
     /// rule set, and a real database for the audit rows.
@@ -3467,6 +3518,163 @@ mod tests {
             .expect("the request itself should be recorded, not only the decision");
         assert_eq!(requested.actor, "gemini-acp");
         assert_eq!(requested.thread_id.as_deref(), Some(thread.as_str()));
+    }
+
+    /// A Muse `approval/request` as the adapter hands it over: the subject's `kind` as the
+    /// tool name and the subject itself as the input, answered by a person only.
+    async fn muse_asks(
+        arbiter: &TervinArbiter,
+        subject: serde_json::Value,
+    ) -> (ArbiterDecision, rules_engine::ApprovalRequest) {
+        let thread = ThreadId::new();
+        let kind = subject["kind"].as_str().unwrap().to_string();
+        let decision = arbiter
+            .decide(ArbiterRequest {
+                runtime_id: "muse",
+                answering: tervin_core::Answering::HumanOnce,
+                ..ask(&thread, &kind, &subject)
+            })
+            .await;
+        let held = arbiter
+            .rules
+            .pending_requests()
+            .into_iter()
+            .next()
+            .expect("a Muse request is held for a person");
+        (decision, held)
+    }
+
+    #[tokio::test]
+    async fn a_muse_file_write_the_shell_reading_rates_low_is_rated_moderate_from_its_kind() {
+        // The defect review round 1 found, on its own input: read as a shell line, the
+        // program is `fileAccess`, no rule fires, and Low is defined as read-only.
+        let rendered = r#"fileAccess {"access":"write","path":"src/lib.rs"}"#;
+        assert_eq!(
+            rules_engine::classify(rendered, "/tmp").level,
+            RiskLevel::Low
+        );
+
+        let (arbiter, _dir) = arbiter();
+        let subject = serde_json::json!({"kind": "fileAccess", "access": "write", "path": "src/lib.rs", "toolName": "write_file"});
+        let (_, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(held.risk.level, RiskLevel::Moderate, "{:?}", held.risk);
+        assert_eq!(held.kind, ActionKind::FileWrite);
+        assert!(
+            held.risk.reasons.join(" ").contains("`fileAccess`"),
+            "{:?}",
+            held.risk
+        );
+    }
+
+    #[tokio::test]
+    async fn a_muse_file_read_inside_the_worktree_is_low_and_still_waits_for_a_person() {
+        let (mut arbiter, _dir) = arbiter();
+        arbiter.ground = Arc::new(|_, cwd| rules_engine::Ground {
+            cwd: cwd.to_string(),
+            worktree_root: Some("/tmp".to_string()),
+            project_root: Some("/tmp".to_string()),
+            home: Some("/Users/nobody".to_string()),
+        });
+        let subject =
+            serde_json::json!({"kind": "fileAccess", "access": "read", "path": "src/lib.rs"});
+        let (decision, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(held.risk.level, RiskLevel::Low, "{:?}", held.risk);
+        assert_eq!(held.kind, ActionKind::ToolCall);
+        // Low is a rating, not an answer: under `HumanOnce` only a person allows it.
+        assert!(
+            matches!(decision, ArbiterDecision::Unanswered { .. }),
+            "{decision:?}"
+        );
+        assert!(held.once_only);
+        assert_eq!(
+            held.available_scopes,
+            vec![rules_engine::ApprovalScope::Once]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_muse_network_request_is_a_network_request_rated_moderate() {
+        // `secrets.` in a host was High only because the shell reading searched the
+        // whole rendered line for it (review round 2); a host is not a credential path.
+        for host in ["example.com", "secrets.example.com"] {
+            let (arbiter, _dir) = arbiter();
+            let subject = serde_json::json!({"kind": "network", "host": host, "port": 443});
+            let (_, held) = muse_asks(&arbiter, subject).await;
+            assert_eq!(
+                held.risk.level,
+                RiskLevel::Moderate,
+                "{host}: {:?}",
+                held.risk
+            );
+            assert_eq!(held.kind, ActionKind::NetworkRequest);
+            assert!(held.risk.reasons.join(" ").contains(host));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_muse_computer_use_takeover_is_high() {
+        let (arbiter, _dir) = arbiter();
+        let subject = serde_json::json!({"kind": "computerUseTakeover", "toolName": "computer"});
+        let (_, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(held.risk.level, RiskLevel::High, "{:?}", held.risk);
+        assert_eq!(held.kind, ActionKind::ToolCall);
+    }
+
+    #[tokio::test]
+    async fn an_unrecognised_muse_kind_is_high_under_its_own_name_and_its_subject_kept() {
+        // `sudo` read as a shell line would be Critical by its name; a kind is not a
+        // program, so it is rated as what Tervin cannot read (review round 2).
+        for kind in ["somethingNew", "unixSocket", "process", "tool", "sudo"] {
+            let (arbiter, _dir) = arbiter();
+            let subject = serde_json::json!({"kind": kind, "target": "payload-42"});
+            let (_, held) = muse_asks(&arbiter, subject).await;
+            assert_eq!(held.risk.level, RiskLevel::High, "{kind}: {:?}", held.risk);
+            assert!(held.risk.reasons.join(" ").contains(&format!("`{kind}`")));
+            assert!(held.action.starts_with(kind) && held.action.contains("payload-42"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_muse_shell_stage_is_classified_from_its_command() {
+        let (arbiter, _dir) = arbiter();
+        let subject = serde_json::json!({"kind": "shell", "command": "rm -rf /", "stages": []});
+        let (_, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(held.action, "rm -rf /");
+        assert_eq!(held.kind, ActionKind::Command);
+        assert!(held.risk.level >= RiskLevel::High, "{:?}", held.risk);
+    }
+
+    #[tokio::test]
+    async fn a_muse_shell_subject_without_a_command_is_high_and_never_read_as_text() {
+        let (arbiter, _dir) = arbiter();
+        // `command` is not in the schema's `required` (research R8).
+        let subject = serde_json::json!({"kind": "shell", "stages": [{"argv": ["ls"]}]});
+        let (_, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(held.risk.level, RiskLevel::High, "{:?}", held.risk);
+        assert_eq!(held.kind, ActionKind::ToolCall);
+        assert!(
+            held.risk.reasons.join(" ").contains("`shell`"),
+            "{:?}",
+            held.risk
+        );
+    }
+
+    #[tokio::test]
+    async fn a_claude_or_acp_tool_call_is_rated_as_before() {
+        // The same request from any other runtime keeps today's reading of its rendering,
+        // which this spec does not touch: Low, and allowed under `Policy`.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input =
+            serde_json::json!({"kind": "fileAccess", "access": "write", "path": "src/lib.rs"});
+        let decision = arbiter.decide(ask(&thread, "fileAccess", &input)).await;
+        assert!(matches!(decision, ArbiterDecision::Allow), "{decision:?}");
+        let input = serde_json::json!({"file_path": "/tmp/x.rs"});
+        let decision = arbiter.decide(ask(&thread, "Write", &input)).await;
+        assert!(
+            !matches!(decision, ArbiterDecision::Deny { .. }),
+            "{decision:?}"
+        );
     }
 
     #[test]

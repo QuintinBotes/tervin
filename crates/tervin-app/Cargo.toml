@@ -71,6 +71,10 @@ getrandom = "0.3.4"
 # Both are direct edges into crates the lock file already resolves.
 serde_norway = "0.9.42"
 globset = "0.4.19"
+# `src/isolation_defaults.rs` reads and writes `config_dir()/isolation.toml` (spec 008, A3). The
+# version agent-runtime, block-engine and session-manager already use, so the lock file gains
+# an edge and no crate.
+toml = "1.1.4"
 
 # The embedded W3C WebDriver server that drives the app in E2E tests. Optional and
 # off by default: a shipped Tervin must not carry a socket that can script the

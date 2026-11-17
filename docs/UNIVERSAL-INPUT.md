@@ -85,9 +85,8 @@ One composer, two routes, and the user holds the switch.
   the Agents surface until the retirement task, still switches to Terminal, because from
   there the pane is on another surface and the reason for the switch still holds. Nothing
   goes to any agent; staged attachments stay staged.
-- **Several lines are refused whole, never trimmed to fit.** A newline written to a
-  pane runs the line before it, so a multi-line fill would be a run, which is the exact
-  thing this route promises not to do. The refusal says so; `tervin ctl send-text` refuses
+- **Several lines are refused whole, never trimmed to fit.** A newline is a
+  Return, and this route sends none, so a multi-line fill would send one. The refusal says so; `tervin ctl send-text` refuses
   the same bytes for the same reason.
 - **A pane the window cannot reach is a stated refusal**, not a fill that silently went
   nowhere.

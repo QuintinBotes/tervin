@@ -12,8 +12,8 @@
  * The claims here are about the wire and about the switch. Routed at the terminal,
  * what crosses `ptyWrite` is exactly the composer's text — through `writeToPane`, the
  * same single door every picker submits through — and never a carriage return or a
- * newline, so nothing can execute until the user presses Return at a prompt they can
- * read. Several lines are refused whole rather than trimmed, because a newline written
+ * newline, so the Return is not one Tervin sends; what the shell does with typed text is
+ * the user's own key bindings'. Several lines are refused whole rather than trimmed, because a newline written
  * to a pane runs the line before it. And the route itself never moves on the strength
  * of what is typed: no heuristic ships, so only a click on the control or ⌘I in the
  * composer moves it.
@@ -174,8 +174,8 @@ describe("one composer, two explicit routes", () => {
     expect(reachedTarget).toBe(true);
 
     // The whole claim, byte by byte: the pane's own session, the text exactly as
-    // written, and no `\r` or `\n` anywhere — so nothing has executed, and nothing
-    // can until the user presses Return at the prompt the text now sits in.
+    // written, and no `\r` or `\n` anywhere. That is what Tervin sent, and all this
+    // asserts: the Return is the user's to send at the prompt the text was typed into.
     expect(writes()).toEqual([
       { target: BACKEND_PANE, bytes: expect.anything(), text: "echo hello from the composer" },
     ]);
@@ -391,7 +391,7 @@ describe("one composer, two explicit routes", () => {
     ).toBe("Send to");
   });
 
-  it("several_lines_routed_at_the_terminal_are_refused_whole_and_run_nothing", async () => {
+  it("several_lines_routed_at_the_terminal_are_refused_whole_and_send_nothing", async () => {
     const { container } = await openComposer();
 
     fireEvent.click(routeButton(container, "terminal"));

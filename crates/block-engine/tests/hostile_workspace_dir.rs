@@ -343,7 +343,9 @@ fn a_hostile_tervin_directory_is_listed_and_none_of_it_happens() {
         .map(|e| &e.path)
         .chain(found.problems.iter().map(|p: &Problem| &p.path))
         .filter(|p| {
-            let path = p.to_string_lossy();
+            // Inside the project only: a checkout under a directory named `…-hooks/` made
+            // every path match, and the test reported the folder it ran in.
+            let path = p.strip_prefix(&project).unwrap_or(p).to_string_lossy();
             ["hooks/", "mcp.json", "policy.toml"]
                 .iter()
                 .any(|n| path.contains(n))

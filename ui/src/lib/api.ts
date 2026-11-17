@@ -611,14 +611,114 @@ export interface AgentProfile {
   sensitive: boolean;
 }
 
+/**
+ * Which of three answers a discovery gave: found, not found, or could not be checked.
+ * "Observed" is found (located, spawned, or an endpoint that answered), never "answered".
+ */
+export type Presence = { kind: "observed" } | { kind: "absent" } | { kind: "unproven"; reason: string };
+
 export interface Discovery {
   runtime_id: string;
   display_name: string;
+  /** Ready to start, which each adapter decides its own way. Implies `presence` is observed. */
   available: boolean;
+  presence: Presence;
+  /** RFC 3339 UTC, taken when this row's last probe returned. */
+  checked_at: string;
   version: string | null;
   path: string | null;
   notes: string[];
   capabilities: Capabilities;
+  /** A model endpoint's counts and names (spec 009). Absent on every other runtime. */
+  endpoint?: EndpointObservation;
+}
+
+// ------------------------------------------------------- model providers (spec 009)
+
+/** `models.rs`'s `ProviderId`: one lowercase word each, held by a test on the Rust side. */
+export type ProviderId = "anthropic" | "openai" | "google" | "meta" | "local";
+
+/** Which of a row's two tests a press asks for. The host refuses one the row does not offer. */
+export type TestAction = "request" | "cli_status";
+
+/** What a row's button will do, decided by the host so the label and the act cannot differ. */
+export type TestPlan =
+  | { kind: "request"; host: string; path: string; variable: string }
+  | { kind: "cli"; command: string };
+
+/** A variable by name and presence in Tervin's own environment. Never its value. */
+export interface VariableStatus {
+  name: string;
+  set: boolean;
+  /** Ids of the agent profiles whose `secrets_from_env` names it. */
+  named_by: string[];
+}
+
+/** `located` is null where Tervin has not read the login shell's PATH and so did not look. */
+export interface CliPresence {
+  binary: string;
+  located: Located | null;
+}
+
+/** What a model endpoint's probe established beside its presence. No address, no reason. */
+export interface EndpointObservation {
+  /** How many models the answer listed; 0 unless it answered. */
+  models: number;
+  /** The product its reply proved, if any. */
+  product: string | null;
+  /** A key variable the endpoint names that was unset, by name. */
+  unset_key_variable: string | null;
+}
+
+export interface EndpointRow {
+  runtime_id: string;
+  name: string;
+  /** The endpoint's origin, never its configured base URL; null where nothing answered. */
+  address: string | null;
+  presence: Presence;
+  observation: EndpointObservation | null;
+}
+
+export interface ProviderRow {
+  provider: ProviderId;
+  name: string;
+  runtimes: string[];
+  variable: VariableStatus | null;
+  cli: CliPresence | null;
+  tests: TestPlan[];
+  endpoints: EndpointRow[];
+}
+
+export interface ProvidersStatus {
+  rows: ProviderRow[];
+  /** Display names of registered agents whose provider is set in their own configuration. */
+  own_configuration: string[];
+  /** When the cached discovery the endpoint rows come from was taken; null before one. */
+  discovered_at: string | null;
+}
+
+export type TestOutcome =
+  | "answered"
+  | "refused"
+  | "undecided"
+  | "signed_in"
+  | "not_signed_in"
+  | "variable_unset"
+  | "variable_unusable"
+  | "could_not_check";
+
+/** One press's answer. Nothing in it is filled from a key or from a CLI's own output. */
+export interface TestResult {
+  kind: "request" | "cli";
+  outcome: TestOutcome;
+  /** Listed in this reply. */
+  models: number;
+  /** The reply said there are more than it listed. */
+  more: boolean;
+  reason: string | null;
+  from: "tervin" | "login_shell" | null;
+  /** RFC 3339, when the reply arrived. */
+  checked_at: string;
 }
 
 export interface ImportCandidate {
@@ -658,6 +758,11 @@ export interface LaunchChoice {
  */
 export interface LaunchOptions {
   models: LaunchChoice[];
+  /**
+   * The adapter's own sentence for an empty `models`, drawn where the picker would be.
+   * Null beside a list, and beside a declared refusal, whose reason is the sentence.
+   */
+  models_absent?: string | null;
   efforts: LaunchChoice[];
   /**
    * Permission modes selectable before a Thread starts.
@@ -685,6 +790,14 @@ export interface AgentsOverview {
    * nothing rather than as a guess.
    */
   tiers: Record<string, Capabilities["tier"]>;
+  /**
+   * Whether each runtime can be told a model, keyed by runtime id: the adapter's own
+   * declaration, never an observation. Here for the reason `tiers` is, so a surface that
+   * draws a model can leave it out for a runtime that declared it cannot take one before
+   * any probe has run. A runtime the map does not name has declared nothing, which is no
+   * refusal.
+   */
+  model_selection: Record<string, CapabilityLevel>;
   /** Resolved paths, because they differ by platform. Never hard-code them. */
   profiles_path: string;
   mcp_path: string;
@@ -844,6 +957,12 @@ export interface HookRun {
   is_tervin: boolean;
 }
 
+/** One event Tervin's own hook is registered on, and whether a valid call for it arrived. */
+export interface TervinHookEvent {
+  event: string;
+  fired: boolean;
+}
+
 export interface SessionMetadata {
   resume_id: string | null;
   model: string | null;
@@ -855,6 +974,13 @@ export interface SessionMetadata {
   instruction_sources: string[];
   /** The user's own hooks, as they actually ran. */
   hook_runs: HookRun[];
+  /**
+   * Each event Tervin's own hook is registered on for this session, and whether a valid
+   * payload for it has reached Tervin. The panel's "fired" is this flag and nothing else:
+   * a `HookRun` from a Tervin hook that answered with silence carries no marker. Absent
+   * from a host built before it was sent.
+   */
+  tervin_hook_events?: TervinHookEvent[];
   /**
    * Where this Thread is working, as the runtime reports it.
    *
@@ -871,6 +997,12 @@ export interface SessionMetadata {
   modes: SessionMode[];
   /** The protocol version this session's handshake settled on, as observed. */
   protocol?: ProtocolSeen | null;
+  /**
+   * The plugins the runtime says it loaded, by name. Shown as a list and never judged:
+   * every Claude Code session names its built-ins here, so what a sentence may say about
+   * one waits on the owner. Absent from a host built before it was read.
+   */
+  plugins?: string[];
 }
 
 /** Mirrors `agent_runtime::ProtocolSeen`. */
@@ -1725,8 +1857,9 @@ export const ledgerRecent = (limit?: number) =>
  * **Tamper-evident, not signed.** Nothing built on this may call the result a signature
  * or describe the ledger as proof against a determined local attacker: anything that can
  * write the database can recompute the whole chain. What an intact result means is that
- * the file has not been edited by something that did not know how — the realistic threat
- * to a local file, and a real thing to be able to say.
+ * every row present agrees with the one before it, so an edit inside the chain by something
+ * that did not recompute it is named. Rows removed from the end are not detected: a ledger
+ * cut at its tail verifies as a shorter, intact one.
  */
 export const ledgerVerify = () => invoke<LedgerVerification>("ledger_verify");
 
@@ -2296,6 +2429,26 @@ export const auditRecent = (limit: number) =>
 export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
 
+/** Settings, Model providers. Sends nothing and starts no process on the host (spec 009). */
+export const providersStatus = () => invoke<ProvidersStatus>("providers_status");
+
+/**
+ * One press of a provider row's Test button. The host sends one request to the host the
+ * button named, or runs one CLI status verb, and returns what it established and when.
+ */
+export const providerTest = (providerId: ProviderId, action: TestAction) =>
+  invoke<TestResult>("provider_test", { providerId, action });
+
+/**
+ * Read one runtime's model catalogue now, on a person's press (spec 003 FR-005).
+ *
+ * For Muse this starts `muse serve --provider echo` with its update check off, asks it for its
+ * model list and closes it; every other runtime refuses, because discovery reads its models. The
+ * catalogue arrives through `agentsOverview`, which the caller reads again.
+ */
+export const runtimeReadModels = (runtimeId: string) =>
+  invoke<void>("runtime_read_models", { runtimeId });
+
 /**
  * How much each runtime has sent that Tervin could not classify.
  *
@@ -2553,7 +2706,9 @@ export interface ThreadWorktree {
  * has to be able to say which one is happening.
  */
 export type ThreadPlacement =
-  | { kind: "isolated"; worktree: ThreadWorktree }
+  /** `tier` is what the Thread was launched in: Worktree from the composer, and the
+   *  retained Plan's tier for a Board launch. Never a claim that a gate holds. */
+  | { kind: "isolated"; worktree: ThreadWorktree; tier: Isolation }
   | { kind: "shared"; path: string; reason: string };
 
 export interface ThreadStartResponse {
@@ -2745,6 +2900,20 @@ export const threadsRecent = (limit?: number) =>
 
 export const threadSetPermissionMode = (threadId: string, mode: string) =>
   invoke<void>("thread_set_permission_mode", { threadId, mode });
+
+/**
+ * Answer a question the Thread's runtime asked, with the labels the person chose (spec 003
+ * FR-010). Only a press calls this: the window answers nothing on anyone's behalf.
+ */
+export const threadAnswerQuestion = (threadId: string, questionId: string, answers: string[]) =>
+  invoke<void>("thread_answer_question", { threadId, questionId, answers });
+
+/**
+ * The person started interacting with a question's card: focus moved into it, or a key or a
+ * pointer was pressed in it. Never called on display (review round 2's correction to spec 003).
+ */
+export const threadQuestionEngaged = (threadId: string, questionId: string) =>
+  invoke<void>("thread_question_engaged", { threadId, questionId });
 
 export const threadInfo = (threadId: string) =>
   invoke<ThreadInfo | null>("thread_info", { threadId });
@@ -3716,9 +3885,10 @@ export interface NotebookRunRef {
  * What a run reference resolves to now.
  *
  * `block` is the Block speaking: every field on it came out of this machine's history.
- * `unresolved` is the *file* speaking, and it is deliberately not called "aged out" —
- * retention is one reason an id resolves to nothing and a reference that arrived with a
- * pull from another machine is another, and Tervin cannot tell them apart.
+ * `unresolved` is the *file* speaking, and it is deliberately not called "aged out":
+ * retention never prunes a Block, and an id resolves to nothing when the reference arrived
+ * with a pull from another machine, when this database was replaced or when the Block's
+ * write failed, which Tervin cannot tell apart.
  */
 export type NotebookRunEvidence =
   | {
@@ -5455,6 +5625,7 @@ export interface LaunchDraft {
   taskId: string;
   profileId?: string;
   model?: string;
+  effort?: string;
   roleId?: string;
   isolation?: Isolation;
   branch?: string;
@@ -5473,6 +5644,10 @@ export interface LaunchProfile {
   name: string;
   runtime_id: string;
   models: LaunchChoice[];
+  /** The runtime-wide list, for a model row that carries none of its own. */
+  efforts: LaunchChoice[];
+  /** The adapter's own sentence for an empty `models`, drawn where the picker would be. */
+  models_absent: string | null;
   default_model: string | null;
   located: Located | null;
   note: string | null;
@@ -5488,6 +5663,23 @@ export interface LaunchRole {
 }
 
 /** All observations and all unavailable-option wording come from the host. */
+/** Mirrors `IsolationDetail` in `crates/tervin-app/src/work.rs`. */
+export interface IsolationDetail {
+  image: string;
+  digest: string;
+  /** The pinned socket and the daemon's ID; never a place. */
+  destination: string;
+  network: string;
+  agent: string;
+  agent_in_image: string | null;
+  git: string;
+  gate_note: string | null;
+  widened: string[];
+  /** Observed or configured, never "approved". */
+  level: CapabilityLevel;
+  evidence: { check: string; observed_at: string; destination: string } | null;
+}
+
 export interface LaunchPreview {
   preview_id: string;
   task_id: string;
@@ -5497,6 +5689,7 @@ export interface LaunchPreview {
   roles: LaunchRole[];
   profile_id: string | null;
   model: string | null;
+  effort: string | null;
   role_id: string | null;
   isolation: Isolation;
   branch: string;
@@ -5506,6 +5699,10 @@ export interface LaunchPreview {
   fetch_note: string;
   worktree: string;
   mounts: string[];
+  /** `null` for the worktree tier; derived from the retained Plan, as the argv is. */
+  isolation_detail: IsolationDetail | null;
+  /** What set the tier when anything but the Task did, said in the host's words. */
+  isolation_note: string | null;
   cost_basis: string;
   isolation_options: { value: Isolation; label: string; unmet: string | null }[];
   prompt: string;
@@ -5516,3 +5713,86 @@ export interface LaunchPreview {
 /** Opening the modal fetches before resolving the commit; its trigger says so. */
 export const launchPreview = (draft: LaunchDraft) => invoke<LaunchPreview>("launch_preview", { draft });
 export const taskLaunch = (draft: LaunchDraft) => invoke<Task>("task_launch", { draft });
+
+/** Mirrors `agent_runtime::isolation::Probe`: what docker answered, and when. */
+interface IsolationProbe {
+  docker: Located;
+  /** The socket every later call is pinned to; where its daemon runs is not checked. */
+  socket: string | null;
+  destination_unmet: string | null;
+  daemon: { server_version: string; id: string } | null;
+  runtimes: string[];
+  requested_image: string | null;
+  image: { tag: string; digest: string } | null;
+  /** What the image printed for the agent's version: the image's text, never a claim. */
+  agent_in_image: string | null;
+  agent: string | null;
+  /** Never `supported` from a probe alone: a probe reads configuration. */
+  container: CapabilityLevel;
+  gvisor: CapabilityLevel;
+  checked_at: string;
+}
+
+/** Mirrors `agent_runtime::isolation::Observation`: evidence about the moment it names. */
+interface IsolationObservation {
+  level: CapabilityLevel;
+  observed_at: string;
+  check: string;
+  tier: Isolation;
+  image_id: string;
+  agent: string;
+  destination: { socket: string; daemon_id: string };
+}
+
+interface IsolationMount {
+  host: string;
+  guest: string;
+  mode: "ro" | "rw";
+}
+
+/** Mirrors `ProjectIsolation` in `crates/tervin-app/src/isolation_defaults.rs`. */
+export interface ProjectIsolation {
+  default_tier: Isolation;
+  image: string | null;
+  /** The id docker printed when the image was chosen; a launch runs this id. */
+  image_id: string | null;
+  image_source: "settings" | "dockerfile" | null;
+  consented_digest: string | null;
+  extra_mounts: IsolationMount[];
+}
+
+/** Mirrors `Saved`: unusable is never read as no defaults. */
+type SavedIsolation =
+  | { state: "absent" }
+  | { state: "read"; defaults: ProjectIsolation }
+  | { state: "unusable"; path: string; reason: string };
+
+/** Mirrors `IsolationStatus` in `crates/tervin-app/src/work.rs`. */
+export interface IsolationStatus {
+  probe: IsolationProbe;
+  observed: IsolationObservation[];
+  defaults: SavedIsolation;
+  /** Containers whose cleanup the reaper has not confirmed, as it last found each. */
+  unconfirmed: { record: string; said: string }[];
+}
+
+/** `read` starts no container; `check_image` starts the short ones, and is sent by a press. */
+export const isolationProbe = (
+  action: { kind: "read" } | { kind: "check_image"; profile_id: string },
+) => invoke<IsolationStatus>("isolation_probe", { action });
+
+/**
+ * Mirrors `IsolationDefaultsDraft`. The image is pinned by the host, never by the window.
+ * `expectedProject` is the root the draft's fields were read for: the host saves only while
+ * it is still the open project, and always into its own root, never into this value.
+ */
+export const isolationDefaultsSave = (
+  expectedProject: string,
+  draft: {
+    defaultTier: Isolation;
+    image: string | null;
+    imageSource: ProjectIsolation["image_source"];
+    extraMounts: IsolationMount[];
+    consentedDigest: string | null;
+  },
+) => invoke<ProjectIsolation>("isolation_defaults_save", { expectedProject, draft });

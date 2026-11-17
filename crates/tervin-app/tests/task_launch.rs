@@ -9,7 +9,9 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use tervin_app::work::{attempt_launch, create_task, preview_launch, LaunchDraft, TaskDraft};
+use tervin_app::work::{
+    attempt_launch, create_task, preview_launch, LaunchDraft, LaunchIsolation, TaskDraft,
+};
 
 use tervin_work::TaskEdit;
 
@@ -72,14 +74,7 @@ impl Fixture {
         self.preview_in(&self.root(), draft)
     }
     fn preview_in(&self, root: &Path, draft: &LaunchDraft) -> tervin_app::work::PreparedLaunch {
-        let options = HashMap::from([(
-            "fixture".into(),
-            LaunchOptions {
-                observed_termination: tervin_core::CapabilityLevel::Supported,
-                models: vec![LaunchChoice::new("fixture-model", "Fixture model")],
-                ..Default::default()
-            },
-        )]);
+        let options = HashMap::from([("fixture".into(), fixture_options())]);
         self.preview_with(root, &options, draft).unwrap()
     }
     /// The same real board, Git and repository with the options supplied, and the refusal
@@ -99,7 +94,16 @@ impl Fixture {
             &[profile],
             options,
             draft,
+            &Default::default(),
         )
+    }
+}
+/// What the fixture runtime offers, at preview and again at submit unless a test varies it.
+fn fixture_options() -> LaunchOptions {
+    LaunchOptions {
+        observed_termination: tervin_core::CapabilityLevel::Supported,
+        models: vec![LaunchChoice::new("fixture-model", "Fixture model")],
+        ..Default::default()
     }
 }
 fn git(root: &Path, args: &[&str]) -> String {
@@ -170,6 +174,8 @@ fn a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved() {
         &f.ledger,
         &git_service::GitService::new(),
         &stale,
+        &fixture_options(),
+        &Default::default(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("an agent was started on a base the person was not shown")
         },
@@ -196,6 +202,8 @@ fn a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved() {
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &fixture_options(),
+        &Default::default(),
         |config| {
             assert_eq!(
                 git(Path::new(&config.cwd), &["rev-parse", "HEAD"]),
@@ -230,6 +238,8 @@ fn a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved() {
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &fixture_options(),
+        &Default::default(),
         |_| -> Result<(), tervin_app::commands::CommandError> { panic!("duplicate started") },
     );
     assert!(
@@ -270,6 +280,8 @@ fn a_runtime_refusal_is_a_sealed_failed_attempt_in_the_runtimes_own_words() {
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &fixture_options(),
+        &Default::default(),
         |config| {
             executor.block_on(runtime.launch(config)).map_err(|e| {
                 tervin_app::commands::CommandError {
@@ -327,6 +339,8 @@ fn a_failed_launch_releases_only_its_own_new_port_and_claim() {
                 &f.ledger,
                 &git_service::GitService::new(),
                 &f.preview(&draft),
+                &fixture_options(),
+                &Default::default(),
                 |_| Ok(()),
             )
             .unwrap();
@@ -348,6 +362,8 @@ fn a_failed_launch_releases_only_its_own_new_port_and_claim() {
             &f.ledger,
             &git_service::GitService::new(),
             &prepared,
+            &fixture_options(),
+            &Default::default(),
             |config| -> Result<(), tervin_app::commands::CommandError> {
                 let allocated = f.board.task(&id).unwrap().unwrap();
                 let port = allocated
@@ -392,6 +408,8 @@ fn a_failed_launch_releases_only_its_own_new_port_and_claim() {
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
+        &Default::default(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             let mut next = f.board.task(&id).unwrap().unwrap();
             assert!(next.port.is_some(), "allocation must precede runtime start");
@@ -426,6 +444,8 @@ fn launch_completion_keeps_a_body_edit_and_archive_that_arrive_during_start() {
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &fixture_options(),
+        &Default::default(),
         |_| {
             f.board
                 .patch_task(
@@ -450,14 +470,42 @@ fn launch_completion_keeps_a_body_edit_and_archive_that_arrive_during_start() {
 }
 
 #[test]
-fn a_stale_task_cannot_start_and_phase_four_absences_do_not_claim_machine_observations() {
+fn a_stale_task_cannot_start_and_an_unmet_tier_says_what_the_probe_observed() {
     let f = Fixture::new();
     let draft = f.draft();
-    let preview = f.preview(&draft);
+    let unproven = Probe::from_parts(
+        Located::Unproven {
+            reason: "the login shell did not answer".into(),
+        },
+        None,
+        Vec::new(),
+        Some(TAG.into()),
+        None,
+        None,
+    );
+    let docker = injected(unproven, f.dir.path());
+    let preview = preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[fixture_profile(serde_json::json!({}))],
+        &HashMap::from([("fixture".into(), fixture_options())]),
+        &draft,
+        &docker,
+    )
+    .unwrap();
+    // Spec 009 owns the cost basis; this test keeps its claim.
     assert!(preview.view.cost_basis.contains("Phase 4"));
     assert!(!preview.view.cost_basis.contains("history"));
     for option in preview.view.isolation_options.iter().skip(1) {
-        assert!(option.unmet.as_ref().unwrap().contains("Phase 4"));
+        let unmet = option.unmet.as_deref().unwrap();
+        assert!(
+            unmet.starts_with(isolation::COULD_NOT_CHECK)
+                && unmet.contains("the login shell did not answer"),
+            "{unmet}"
+        );
+        assert!(!unmet.contains("not installed"), "{unmet}");
     }
     let id = tervin_core::TaskId::from_external(&draft.task_id);
     f.board
@@ -475,6 +523,8 @@ fn a_stale_task_cannot_start_and_phase_four_absences_do_not_claim_machine_observ
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &fixture_options(),
+        &docker,
         |_| -> Result<(), tervin_app::commands::CommandError> { panic!("stale task started") },
     );
     assert!(result.is_err());
@@ -529,6 +579,8 @@ fn the_launch_seals_the_approved_snapshot_hash_without_rereading_an_edited_spec_
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
+        &Default::default(),
         |_| Ok(()),
     )
     .unwrap();
@@ -558,6 +610,8 @@ fn an_approval_withdrawn_after_preview_prevents_the_runtime_from_starting() {
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
+        &Default::default(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("withdrawn approval started the runtime")
         },
@@ -583,6 +637,8 @@ fn a_duplicate_launch_never_calls_the_runtime_twice() {
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
+        &Default::default(),
         |_| Ok(()),
     )
     .unwrap();
@@ -612,6 +668,8 @@ fn a_duplicate_launch_never_calls_the_runtime_twice() {
         &f.ledger,
         &git_service::GitService::new(),
         &retry,
+        &fixture_options(),
+        &Default::default(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("duplicate called the runtime twice")
         },
@@ -647,6 +705,8 @@ fn a_started_agent_survives_a_ledger_write_failure_and_retains_its_launch_claim(
         &ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
+        &Default::default(),
         |_| Ok("session still owned"),
     )
     .unwrap();
@@ -689,6 +749,8 @@ fn deletion_during_start_is_reported_without_dropping_the_started_session() {
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
+        &Default::default(),
         |_| {
             f.board
                 .delete_task(&tervin_core::TaskId::from_external(&draft.task_id))
@@ -787,6 +849,8 @@ fn a_project_opened_inside_the_repo_stays_inside_its_own_directory_after_launch(
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
+        &Default::default(),
         |config| {
             assert_eq!(
                 Path::new(&config.cwd),
@@ -824,6 +888,8 @@ fn a_project_directory_missing_from_the_reviewed_base_never_starts_at_the_repo_r
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
+        &Default::default(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("missing project started the runtime at a different directory")
         },
@@ -878,6 +944,8 @@ fn a_base_that_symlinks_the_project_outside_its_checkout_never_starts_a_runtime_
         &f.ledger,
         &git_service::GitService::new(),
         &prepared,
+        &fixture_options(),
+        &Default::default(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("an escaping base started the runtime")
         },
@@ -924,6 +992,7 @@ fn a_model_endpoint_is_refused_before_board_launch_because_termination_is_unobse
         &[profile],
         &options,
         &draft,
+        &Default::default(),
     )
     .unwrap();
     assert!(
@@ -949,6 +1018,8 @@ fn a_model_endpoint_is_refused_before_board_launch_because_termination_is_unobse
         &f.ledger,
         &git_service::GitService::new(),
         &preview,
+        &options["answers"],
+        &Default::default(),
         |_| -> Result<(), tervin_app::commands::CommandError> {
             panic!("refused lifecycle reached runtime launch")
         },
@@ -962,4 +1033,1389 @@ fn a_model_endpoint_is_refused_before_board_launch_because_termination_is_unobse
         .thread_id
         .is_none());
     assert!(f.ledger.all_runs().unwrap().is_empty());
+}
+
+fn choices(values: &[&str]) -> Vec<LaunchChoice> {
+    values.iter().map(|v| LaunchChoice::new(*v, *v)).collect()
+}
+
+/// The fixture runtime offering `models` and the runtime-wide `efforts`.
+fn offering(models: Vec<LaunchChoice>, efforts: &[&str]) -> HashMap<String, LaunchOptions> {
+    HashMap::from([(
+        "fixture".into(),
+        LaunchOptions {
+            observed_termination: tervin_core::CapabilityLevel::Supported,
+            models,
+            efforts: choices(efforts),
+            ..Default::default()
+        },
+    )])
+}
+
+/// The fixture's own model, carrying efforts of its own as Codex's catalogue rows do.
+fn with_own_efforts(efforts: &[&str]) -> HashMap<String, LaunchOptions> {
+    offering(
+        vec![LaunchChoice::new("fixture-model", "Fixture model").with_efforts(choices(efforts))],
+        &[],
+    )
+}
+
+/// A submit that must not start anything: the runtime is never called, and no checkout,
+/// claim or Ledger row is left behind.
+fn refused_before_anything_starts(
+    f: &Fixture,
+    prepared: &tervin_app::work::PreparedLaunch,
+    current: &LaunchOptions,
+) -> tervin_app::commands::CommandError {
+    refused_with(f, prepared, current, &Default::default())
+}
+
+/// [`refused_before_anything_starts`] with what the submit reads about docker given.
+fn refused_with(
+    f: &Fixture,
+    prepared: &tervin_app::work::PreparedLaunch,
+    current: &LaunchOptions,
+    docker: &LaunchIsolation,
+) -> tervin_app::commands::CommandError {
+    let error = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        prepared,
+        current,
+        docker,
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("a refused launch reached the runtime")
+        },
+    )
+    .err()
+    .expect("the launch went ahead");
+    assert!(
+        !Path::new(&prepared.view.worktree).exists(),
+        "a refused launch left a checkout"
+    );
+    assert!(
+        f.ledger.all_runs().unwrap().is_empty(),
+        "a refused launch wrote a Run row"
+    );
+    assert!(f
+        .board
+        .task(&prepared.view.task_id)
+        .unwrap()
+        .unwrap()
+        .thread_id
+        .is_none());
+    error
+}
+
+/// Launch and hand back the `LaunchConfig` the runtime was given.
+fn launched_config(
+    f: &Fixture,
+    prepared: &tervin_app::work::PreparedLaunch,
+    current: &LaunchOptions,
+) -> agent_runtime::runtime::LaunchConfig {
+    let mut seen = None;
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        prepared,
+        current,
+        &Default::default(),
+        |config| {
+            seen = Some(config);
+            Ok(())
+        },
+    )
+    .unwrap();
+    seen.expect("the runtime was not called")
+}
+
+#[test]
+fn the_effort_shown_in_the_preview_is_the_one_the_runtime_receives() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let options = with_own_efforts(&["", "low", "high"]);
+    let mut draft = f.draft();
+    draft.effort = Some("high".into());
+    let prepared = f.preview_with(&f.root(), &options, &draft).unwrap();
+    assert_eq!(prepared.view.launch_unmet, None);
+    assert_eq!(prepared.view.effort.as_deref(), Some("high"));
+    let config = launched_config(&f, &prepared, &options["fixture"]);
+    assert_eq!(config.effort.as_deref(), Some("high"));
+    assert_eq!(config.model.as_deref(), Some("fixture-model"));
+}
+
+#[test]
+fn an_effort_the_model_does_not_offer_is_refused_before_anything_starts() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let options = with_own_efforts(&["", "low", "high"]);
+    let mut draft = f.draft();
+    draft.effort = Some("max".into());
+    let prepared = f.preview_with(&f.root(), &options, &draft).unwrap();
+    assert_eq!(
+        prepared.view.launch_unmet.as_deref(),
+        Some("Choose an effort offered by this model.")
+    );
+    let error = refused_before_anything_starts(&f, &prepared, &options["fixture"]);
+    assert_eq!(error.code, "launch_unmet");
+}
+
+#[test]
+fn a_model_with_no_efforts_of_its_own_takes_the_runtimes_list() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let options = offering(
+        vec![LaunchChoice::new("fixture-model", "Fixture model")],
+        &["", "high"],
+    );
+    let mut draft = f.draft();
+    draft.effort = Some("high".into());
+    let accepted = f.preview_with(&f.root(), &options, &draft).unwrap();
+    assert_eq!(accepted.view.launch_unmet, None);
+    assert_eq!(accepted.view.effort.as_deref(), Some("high"));
+    draft.effort = Some("low".into());
+    let refused = f.preview_with(&f.root(), &options, &draft).unwrap();
+    assert_eq!(
+        refused.view.launch_unmet.as_deref(),
+        Some("Choose an effort offered by this model.")
+    );
+}
+
+#[test]
+fn no_effort_and_the_empty_effort_both_reach_the_runtime_as_none() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    for effort in [None, Some(String::new())] {
+        let f = Fixture::new();
+        let options = with_own_efforts(&["", "low", "high"]);
+        let mut draft = f.draft();
+        draft.effort = effort.clone();
+        let prepared = f.preview_with(&f.root(), &options, &draft).unwrap();
+        assert_eq!(prepared.view.launch_unmet, None, "{effort:?}");
+        assert_eq!(prepared.view.effort, None, "{effort:?}");
+        let config = launched_config(&f, &prepared, &options["fixture"]);
+        assert_eq!(
+            config.effort, None,
+            "{effort:?} reached the runtime as a flag"
+        );
+    }
+}
+
+#[test]
+fn a_launch_whose_effort_differs_from_its_preview_is_a_stale_preview() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let options = with_own_efforts(&["", "low", "high"]);
+    let mut draft = f.draft();
+    draft.effort = Some("low".into());
+    let prepared = f.preview_with(&f.root(), &options, &draft).unwrap();
+    let tickets = tervin_app::work::Launches::default();
+    let mut submitted = draft.clone();
+    submitted.preview_id = Some(prepared.view.preview_id.clone());
+    tickets.remember(prepared);
+    submitted.effort = Some("high".into());
+    let error = tickets
+        .take(&submitted, &f.root())
+        .err()
+        .expect("an effort changed after the preview was accepted");
+    assert_eq!(error.code, "stale_preview");
+}
+
+#[test]
+fn the_preview_carries_the_runtime_wide_efforts_for_the_modal_to_fall_back_on() {
+    let f = Fixture::new();
+    let options = offering(
+        vec![LaunchChoice::new("fixture-model", "Fixture model")],
+        &["", "low", "high"],
+    );
+    let prepared = f.preview_with(&f.root(), &options, &f.draft()).unwrap();
+    let values: Vec<_> = prepared.view.profiles[0]
+        .efforts
+        .iter()
+        .map(|e| e.value.as_str())
+        .collect();
+    assert_eq!(values, ["", "low", "high"]);
+}
+
+#[test]
+fn an_effort_withdrawn_from_the_catalogue_after_the_preview_is_refused_and_nothing_starts() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    draft.effort = Some("high".into());
+    let prepared = f
+        .preview_with(&f.root(), &with_own_efforts(&["", "low", "high"]), &draft)
+        .unwrap();
+    assert_eq!(prepared.view.launch_unmet, None);
+    let current = with_own_efforts(&["", "low"]);
+    let error = refused_before_anything_starts(&f, &prepared, &current["fixture"]);
+    assert_eq!(error.code, "stale_preview");
+    assert!(
+        error
+            .message
+            .contains("Choose an effort offered by this model."),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn a_model_withdrawn_from_the_catalogue_after_the_preview_is_refused_and_nothing_starts() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    // The profile names `fixture-model`; this one is authorised by the catalogue alone.
+    let mut draft = f.draft();
+    draft.model = Some("listed-then-withdrawn".into());
+    let prepared = f
+        .preview_with(
+            &f.root(),
+            &offering(choices(&["fixture-model", "listed-then-withdrawn"]), &[]),
+            &draft,
+        )
+        .unwrap();
+    assert_eq!(prepared.view.launch_unmet, None);
+    assert_ne!(
+        prepared.profile.model.as_deref(),
+        Some("listed-then-withdrawn")
+    );
+    let current = offering(choices(&["fixture-model"]), &[]);
+    let error = refused_before_anything_starts(&f, &prepared, &current["fixture"]);
+    assert_eq!(error.code, "stale_preview");
+    assert!(
+        error
+            .message
+            .contains("Choose a model offered by this profile."),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn an_effort_in_another_case_or_with_spaces_is_refused() {
+    let f = Fixture::new();
+    let options = with_own_efforts(&["", "low", "high"]);
+    for effort in ["HIGH", " high "] {
+        let mut draft = f.draft();
+        draft.effort = Some(effort.into());
+        let prepared = f.preview_with(&f.root(), &options, &draft).unwrap();
+        assert_eq!(
+            prepared.view.launch_unmet.as_deref(),
+            Some("Choose an effort offered by this model."),
+            "{effort:?} was accepted"
+        );
+    }
+}
+
+#[test]
+fn a_codex_model_configured_in_the_profile_offers_no_effort_and_a_claude_one_offers_the_runtimes() {
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    draft.effort = Some("high".into());
+    // The adapters' own options. Neither catalogue lists `fixture-model`, so it is the
+    // profile's row with no efforts of its own, and takes each runtime's list.
+    let mut codex = agent_runtime::CodexRuntime::new().launch_options();
+    let mut claude = agent_runtime::ClaudeCodeRuntime::new().launch_options();
+    for options in [&mut codex, &mut claude] {
+        assert!(!options.models.iter().any(|m| m.value == "fixture-model"));
+        options.observed_termination = tervin_core::CapabilityLevel::Supported;
+    }
+    let refused = f
+        .preview_with(
+            &f.root(),
+            &HashMap::from([("fixture".into(), codex)]),
+            &draft,
+        )
+        .unwrap();
+    assert_eq!(
+        refused.view.launch_unmet.as_deref(),
+        Some("Choose an effort offered by this model.")
+    );
+    let configured = refused.view.profiles[0]
+        .models
+        .iter()
+        .find(|m| m.value == "fixture-model")
+        .expect("the configured model is offered");
+    assert!(configured.efforts.is_empty());
+    let accepted = f
+        .preview_with(
+            &f.root(),
+            &HashMap::from([("fixture".into(), claude)]),
+            &draft,
+        )
+        .unwrap();
+    assert_eq!(accepted.view.launch_unmet, None);
+    assert_eq!(accepted.view.effort.as_deref(), Some("high"));
+}
+
+#[test]
+fn a_model_the_profile_names_still_launches_after_the_catalogue_drops_it() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    assert_eq!(draft.model.as_deref(), Some("fixture-model"));
+    let prepared = f
+        .preview_with(&f.root(), &with_own_efforts(&["", "low", "high"]), &draft)
+        .unwrap();
+    assert_eq!(prepared.profile.model.as_deref(), Some("fixture-model"));
+    let current = offering(choices(&["another-model"]), &[]);
+    let config = launched_config(&f, &prepared, &current["fixture"]);
+    assert_eq!(config.model.as_deref(), Some("fixture-model"));
+}
+
+#[test]
+fn an_effort_only_the_withdrawn_row_offered_is_refused_for_a_model_the_profile_names() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    draft.effort = Some("high".into());
+    let prepared = f
+        .preview_with(&f.root(), &with_own_efforts(&["", "low", "high"]), &draft)
+        .unwrap();
+    assert_eq!(prepared.view.launch_unmet, None);
+    // Codex's shape: the runtime-wide list is empty, so a configured model with no
+    // current row has no effort to offer.
+    let current = offering(choices(&["another-model"]), &[]);
+    let error = refused_before_anything_starts(&f, &prepared, &current["fixture"]);
+    assert_eq!(error.code, "stale_preview");
+    assert!(
+        error
+            .message
+            .contains("Choose an effort offered by this model."),
+        "{}",
+        error.message
+    );
+}
+
+// ------------------------------------------- a container launch's environment (008 T048)
+
+/// A container preview of the fixture profile with `env` set on it.
+fn container_preview_with_env(
+    f: &Fixture,
+    env: serde_json::Value,
+) -> tervin_app::work::PreparedLaunch {
+    let profile: AgentProfile = serde_json::from_value(serde_json::json!({
+        "id": "fixture", "name": "Fixture", "runtime_id": "fixture", "binary": "/bin/sh",
+        "model": "fixture-model", "env": env,
+    }))
+    .unwrap();
+    let mut draft = f.draft();
+    draft.isolation = Some(tervin_core::Isolation::Container);
+    preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[profile],
+        &HashMap::from([("fixture".into(), fixture_options())]),
+        &draft,
+        &Default::default(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_profile_env_name_that_is_not_a_variable_name_is_refused_for_a_container_launch() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    for name in ["A=SENTINEL", "--privileged", ""] {
+        let f = Fixture::new();
+        let prepared = container_preview_with_env(&f, serde_json::json!({ name: "value" }));
+        let unmet = prepared.view.launch_unmet.clone().expect("refused");
+        assert!(unmet.contains("not a variable name"), "{name:?}: {unmet}");
+        assert!(
+            !unmet.contains("SENTINEL") && !unmet.contains("value"),
+            "{unmet}"
+        );
+        refused_before_anything_starts(&f, &prepared, &fixture_options());
+    }
+}
+
+#[test]
+fn a_profile_that_sets_a_docker_variable_is_refused_for_a_container_launch() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    for name in ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG"] {
+        let f = Fixture::new();
+        let prepared =
+            container_preview_with_env(&f, serde_json::json!({ name: "unix:///tmp/other.sock" }));
+        let unmet = prepared.view.launch_unmet.clone().expect("refused");
+        assert!(
+            unmet.contains(name) && unmet.contains("docker client"),
+            "{unmet}"
+        );
+        assert!(!unmet.contains("other.sock"), "{unmet}");
+        refused_before_anything_starts(&f, &prepared, &fixture_options());
+    }
+}
+
+// ------------------------------------------------------------ a container launch (008 T019)
+//
+// Two kinds of test. Those that only preview, or that are refused before any docker call,
+// read an injected `Probe`, which is what a preview reads from `AppState`; none of them
+// reaches a daemon. Those that submit a container launch pass the submit-time check, which
+// asks the real docker on this machine through the pinned socket, so they return early,
+// saying which was absent, without docker or a local `alpine:3.20.3`. No test pulls an
+// image, and none starts an agent: the `start` closure stands for the runtime.
+
+#[path = "../../agent-runtime/tests/isolation_support/mod.rs"]
+mod isolation_support;
+
+use agent_runtime::isolation::{self, Daemon, Image, Observation, Probe};
+use tervin_core::{binaries::Located, CapabilityLevel, Isolation};
+
+const TAG: &str = "tervin/fixture";
+const IMAGE_ID: &str = "sha256:0123456789abcdef";
+const SOCKET: &str = "unix:///nonexistent/tervin-fixture-docker.sock";
+const DAEMON: &str = "fixture-daemon";
+const ALPINE: &str = "alpine:3.20.3";
+
+/// A probe that found everything a container launch needs, without asking docker. Its
+/// docker does not exist, so a call made through it fails rather than reaching a daemon.
+fn ready_probe() -> Probe {
+    let mut probe = Probe::from_parts(
+        Located::OnPath("/nonexistent/docker".into()),
+        Some(Daemon {
+            server_version: "29.8.2".into(),
+            id: DAEMON.into(),
+        }),
+        vec!["runc".into()],
+        Some(TAG.into()),
+        Some(Image {
+            tag: TAG.into(),
+            digest: IMAGE_ID.into(),
+        }),
+        Some("sh (fixture) 1.0".into()),
+    )
+    .at(Ok(SOCKET.into()));
+    probe.agent = Some("sh".into());
+    probe
+}
+
+/// What a launch reads about docker, with records kept under `records`, for a project that
+/// saved the image `probe` was read for, pinned to the id it found: only a project's own saved
+/// selection names the image a container launch runs.
+fn injected(probe: Probe, records: &Path) -> LaunchIsolation {
+    let defaults = tervin_app::isolation_defaults::ProjectIsolation {
+        default_tier: Isolation::Worktree,
+        image: probe.requested_image.clone(),
+        image_id: probe.image.as_ref().map(|i| i.digest.clone()),
+        image_source: Some(tervin_app::isolation_defaults::ImageSource::Settings),
+        consented_digest: None,
+        extra_mounts: Vec::new(),
+    };
+    LaunchIsolation {
+        probe,
+        records: records.join("containers"),
+        defaults: tervin_app::isolation_defaults::Saved::Read { defaults },
+        ..Default::default()
+    }
+}
+
+/// The real docker on this machine, probed for `tag` as Settings would and with no
+/// version read, or `None` after saying what was absent.
+fn real_docker(tag: &str) -> Option<Probe> {
+    let probe = isolation::probe_with(
+        tervin_core::binaries::locate("docker"),
+        &|name| std::env::var_os(name),
+        Some(tag),
+        None,
+        std::time::Instant::now() + isolation::READ_DEADLINE,
+    );
+    match isolation::unmet(&probe, Isolation::Container) {
+        Some(why) => {
+            eprintln!("skipped: {why}");
+            None
+        }
+        None => Some(probe),
+    }
+}
+
+fn fixture_profile(env: serde_json::Value) -> AgentProfile {
+    serde_json::from_value(serde_json::json!({
+        "id": "fixture", "name": "Fixture", "runtime_id": "fixture", "binary": "/bin/sh",
+        "model": "fixture-model", "env": env,
+    }))
+    .unwrap()
+}
+
+/// A container preview of `profile` over `docker`, with worktrees under `worktrees`.
+fn container_preview(
+    f: &Fixture,
+    profile: AgentProfile,
+    worktrees: &Path,
+    docker: &LaunchIsolation,
+) -> tervin_app::work::PreparedLaunch {
+    let mut draft = f.draft();
+    draft.isolation = Some(Isolation::Container);
+    draft.profile_id = Some(profile.id.clone());
+    preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        worktrees,
+        &[profile],
+        &HashMap::from([("fixture".into(), fixture_options())]),
+        &draft,
+        docker,
+    )
+    .unwrap()
+}
+
+/// Submit and hand back the attempt and the `LaunchConfig` the runtime was given.
+fn submit(
+    f: &Fixture,
+    prepared: &tervin_app::work::PreparedLaunch,
+    docker: &LaunchIsolation,
+) -> (
+    tervin_app::work::LaunchAttempt<()>,
+    agent_runtime::runtime::LaunchConfig,
+) {
+    let mut seen = None;
+    let attempt = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        prepared,
+        &fixture_options(),
+        docker,
+        |config| {
+            seen = Some(config);
+            Ok(())
+        },
+    )
+    .unwrap();
+    (attempt, seen.expect("the runtime was not called"))
+}
+
+fn intent(f: &Fixture) -> serde_json::Value {
+    let runs = f.ledger.all_runs().unwrap();
+    assert_eq!(runs.len(), 1, "one Run row per launch");
+    serde_json::from_str(&runs[0].run.intent).unwrap()
+}
+
+fn pair(args: &[String], flag: &str) -> Option<String> {
+    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+}
+
+#[test]
+fn a_container_launch_is_refused_with_the_probes_sentence_when_the_probe_says_no() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let absent = Probe::from_parts(Located::NotInstalled, None, Vec::new(), None, None, None);
+    let silent = Probe::from_parts(
+        Located::OnPath("/nonexistent/docker".into()),
+        None,
+        Vec::new(),
+        Some(TAG.into()),
+        None,
+        None,
+    )
+    .at(Ok(SOCKET.into()));
+    let mut no_image = ready_probe();
+    no_image.image = None;
+    for probe in [absent, silent, no_image] {
+        let f = Fixture::new();
+        let said = isolation::unmet(&probe, Isolation::Container).expect("the probe says no");
+        let docker = injected(probe, f.dir.path());
+        let prepared = container_preview(
+            &f,
+            fixture_profile(serde_json::json!({})),
+            &f.root().join("trees"),
+            &docker,
+        );
+        assert_eq!(prepared.view.launch_unmet.as_deref(), Some(said.as_str()));
+        assert_eq!(
+            prepared.view.isolation_options[1].unmet.as_deref(),
+            Some(said.as_str()),
+            "the Container segment reads the same sentence"
+        );
+        assert!(prepared.plan.is_none() && prepared.view.isolation_detail.is_none());
+        let error = refused_with(&f, &prepared, &fixture_options(), &docker);
+        assert_eq!(error.message, said);
+    }
+}
+
+#[test]
+fn the_preview_lists_every_mount_with_its_mode_the_image_digest_the_network_and_the_agent_in_the_image(
+) {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let docker = injected(ready_probe(), f.dir.path());
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    assert_eq!(prepared.view.launch_unmet, None);
+    let plan = prepared
+        .plan
+        .as_ref()
+        .expect("a container preview retains its Plan");
+    let worktree = PathBuf::from(&prepared.view.worktree);
+    assert_eq!(
+        plan.mounts,
+        vec![isolation::Mount::same_path(&worktree, isolation::Mode::Rw)],
+        "the worktree, read-write, and nothing else"
+    );
+    assert_eq!(plan.workdir, worktree);
+    let mounts = prepared.view.mounts.join("\n");
+    assert!(
+        mounts.contains(&format!("{} (read-write)", worktree.display())),
+        "{mounts}"
+    );
+    assert!(
+        mounts.contains(&format!(
+            "Working directory in the container: {}",
+            worktree.display()
+        )),
+        "{mounts}"
+    );
+    assert!(!mounts.contains("Direct host access"), "{mounts}");
+    let detail = prepared.view.isolation_detail.as_ref().unwrap();
+    assert_eq!(detail.image, TAG);
+    assert_eq!(detail.digest, IMAGE_ID);
+    assert_eq!(detail.network, "network: bridge, egress open");
+    assert_eq!(detail.agent, "sh");
+    assert_eq!(detail.agent_in_image.as_deref(), Some("sh (fixture) 1.0"));
+    assert!(detail.git.contains("not mounted"), "{}", detail.git);
+    assert!(detail.widened.is_empty());
+    assert!(matches!(detail.level, CapabilityLevel::Partial { .. }));
+    assert_eq!(detail.evidence, None);
+
+    // A version line read for another agent is that agent's, and is not shown as this one's.
+    let mut other = ready_probe();
+    other.agent = Some("codex".into());
+    let docker = injected(other, f.dir.path());
+    let f = Fixture::new();
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    assert_eq!(prepared.view.isolation_detail.unwrap().agent_in_image, None);
+}
+
+#[test]
+fn a_worktree_launch_has_no_isolation_detail_and_keeps_its_direct_host_access_sentence() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let docker = injected(ready_probe(), f.dir.path());
+    let preview = preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[fixture_profile(serde_json::json!({}))],
+        &HashMap::from([("fixture".into(), fixture_options())]),
+        &f.draft(),
+        &docker,
+    )
+    .unwrap();
+    assert!(preview.plan.is_none() && preview.view.isolation_detail.is_none());
+    assert!(preview
+        .view
+        .mounts
+        .iter()
+        .any(|m| m == "Direct host access; no container mounts or container sandbox."));
+    let (attempt, config) = submit(&f, &preview, &docker);
+    assert_eq!(attempt.tier, Isolation::Worktree);
+    assert_eq!(attempt.task.isolation, Isolation::Worktree);
+    assert_eq!(config.binary.as_deref(), Some("/bin/sh"));
+    assert!(intent(&f).get("isolation_detail").is_none());
+    assert!(
+        !docker.records.exists(),
+        "a worktree launch writes no record"
+    );
+}
+
+#[test]
+fn the_observation_time_is_when_the_check_returned_not_when_the_preview_was_drawn() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let observed_at = chrono::DateTime::parse_from_rfc3339("2026-11-16T10:02:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    let probe = ready_probe();
+    let observation = |agent: &str| Observation {
+        level: CapabilityLevel::Supported,
+        observed_at,
+        check: "observe".into(),
+        tier: Isolation::Container,
+        image_id: IMAGE_ID.into(),
+        agent: agent.into(),
+        destination: probe.destination().unwrap(),
+    };
+    let mut docker = injected(probe.clone(), f.dir.path());
+    // Another agent's observation does not stand for this one.
+    docker.observations = vec![observation("codex")];
+    let unobserved = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    let detail = unobserved.view.isolation_detail.unwrap();
+    assert!(matches!(detail.level, CapabilityLevel::Partial { .. }));
+    assert_eq!(detail.evidence, None);
+
+    docker.observations.push(observation("sh"));
+    let f = Fixture::new();
+    let observed = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    let detail = observed.view.isolation_detail.unwrap();
+    assert_eq!(detail.level, CapabilityLevel::Supported);
+    let evidence = detail.evidence.unwrap();
+    assert_eq!(evidence.observed_at, observed_at.to_rfc3339());
+    assert_eq!(evidence.check, "observe");
+    assert_eq!(
+        evidence.destination,
+        probe.destination().unwrap().sentence()
+    );
+}
+
+#[test]
+fn a_claude_profile_is_not_offered_a_container_and_another_agent_is() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let profile = |id: &str, runtime: &str, binary: &str| -> AgentProfile {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": id, "runtime_id": runtime, "binary": binary, "model": "fixture-model",
+        }))
+        .unwrap()
+    };
+    for held in [
+        profile("work", "claude-code", "/opt/agents/claude-work"),
+        profile("bridge", "claude-code-acp", "/opt/agents/claude-agent-acp"),
+        profile("named", "acp", "/opt/agents/claude-code-acp"),
+    ] {
+        let f = Fixture::new();
+        let docker = injected(ready_probe(), f.dir.path());
+        let prepared = container_preview(&f, held.clone(), &f.root().join("trees"), &docker);
+        for option in prepared.view.isolation_options.iter().skip(1) {
+            assert_eq!(
+                option.unmet.as_deref(),
+                Some(isolation::CLAUDE_HELD_BACK),
+                "{}",
+                held.id
+            );
+        }
+        assert!(prepared.plan.is_none(), "{}: a Plan was composed", held.id);
+        let error = refused_with(&f, &prepared, &fixture_options(), &docker);
+        assert_eq!(error.message, isolation::CLAUDE_HELD_BACK, "{}", held.id);
+    }
+    let f = Fixture::new();
+    let docker = injected(ready_probe(), f.dir.path());
+    let other = container_preview(
+        &f,
+        profile("other", "acp", "/opt/agents/other-agent"),
+        &f.root().join("trees"),
+        &docker,
+    );
+    assert_eq!(other.view.isolation_options[1].unmet, None);
+    assert_eq!(
+        other.view.isolation_options[2].unmet.as_deref(),
+        Some(isolation::RUNSC_NOT_REPORTED),
+        "gVisor is unmet for its own reason, not the hold's"
+    );
+}
+
+#[test]
+fn no_container_plan_mounts_a_config_directory_while_claude_is_held_back() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let config = tempfile::tempdir().unwrap();
+    let profile = fixture_profile(serde_json::json!({
+        "CLAUDE_CONFIG_DIR": config.path().display().to_string(),
+    }));
+    let mut docker = injected(ready_probe(), f.dir.path());
+    docker.config_locations = tervin_app::work::config_locations(std::slice::from_ref(&profile));
+    let prepared = container_preview(&f, profile, &f.root().join("trees"), &docker);
+    let plan = prepared
+        .plan
+        .expect("a non-Claude profile is offered a container");
+    assert_eq!(plan.mounts.len(), 1, "{:?}", plan.mounts);
+    assert_eq!(plan.mounts[0].host, PathBuf::from(&prepared.view.worktree));
+}
+
+#[test]
+fn the_destination_is_named_as_a_local_socket_and_never_as_this_machine() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let docker = injected(ready_probe(), f.dir.path());
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    let detail = prepared.view.isolation_detail.clone().unwrap();
+    assert!(
+        detail.destination.contains(SOCKET)
+            && detail.destination.contains(DAEMON)
+            && detail.destination.contains(isolation::LOCAL_SOCKET),
+        "{}",
+        detail.destination
+    );
+    let everything = serde_json::to_string(&prepared.view)
+        .unwrap()
+        .to_lowercase();
+    for claim in ["this mac", "this machine", "on your mac", "runs locally"] {
+        assert!(!everything.contains(claim), "the preview says {claim:?}");
+    }
+}
+
+#[test]
+fn the_catalogue_check_and_the_plan_check_both_refuse_at_submit_and_neither_replaces_the_other() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let catalogue = "Choose an effort offered by this model.";
+    let withdrawn = with_own_efforts(&["", "low"]);
+    let offered = with_own_efforts(&["", "low", "high"]);
+    let gone = Probe::from_parts(Located::NotInstalled, None, Vec::new(), None, None, None);
+    for (options, probe, expected) in [
+        (&withdrawn, ready_probe(), catalogue),
+        (&offered, gone.clone(), isolation::NOT_INSTALLED),
+        (&withdrawn, gone, catalogue),
+    ] {
+        let f = Fixture::new();
+        let mut draft = f.draft();
+        draft.effort = Some("high".into());
+        draft.isolation = Some(Isolation::Container);
+        let prepared = preview_launch(
+            &f.board,
+            &git_service::GitService::new(),
+            &f.root(),
+            &f.root().join("trees"),
+            &[fixture_profile(serde_json::json!({}))],
+            &offered,
+            &draft,
+            &injected(ready_probe(), f.dir.path()),
+        )
+        .unwrap();
+        assert_eq!(prepared.view.launch_unmet, None);
+        let current = injected(probe, f.dir.path());
+        let error = refused_with(&f, &prepared, &options["fixture"], &current);
+        assert_eq!(error.code, "stale_preview");
+        assert!(error.message.contains(expected), "{}", error.message);
+        assert!(
+            prepared.plan.as_ref().unwrap().image.digest == IMAGE_ID,
+            "a refusal never replaces the retained Plan"
+        );
+    }
+}
+
+// The tests below submit, so the retained Plan's submit-time check asks the real docker.
+
+#[test]
+fn the_ledger_row_records_the_same_detail_the_preview_showed() {
+    let Some(probe) = real_docker(ALPINE) else {
+        return;
+    };
+    let f = Fixture::new();
+    let docker = injected(probe, f.dir.path());
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    assert_eq!(prepared.view.launch_unmet, None);
+    let (_, config) = submit(&f, &prepared, &docker);
+    let row = intent(&f);
+    assert_eq!(
+        row["isolation_detail"],
+        serde_json::to_value(&prepared.view.isolation_detail).unwrap()
+    );
+    assert_eq!(
+        row["mounts"],
+        serde_json::to_value(&prepared.view.mounts).unwrap()
+    );
+    let plan = prepared.plan.as_ref().unwrap();
+    assert_eq!(config.extra_args.last(), Some(&plan.image.digest));
+}
+
+#[test]
+fn no_environment_value_reaches_the_preview_or_the_ledger_row() {
+    let Some(probe) = real_docker(ALPINE) else {
+        return;
+    };
+    let f = Fixture::new();
+    let docker = injected(probe, f.dir.path());
+    let secret = "sk-tervin-sentinel-value";
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({ "FIXTURE_TOKEN": secret })),
+        &f.root().join("trees"),
+        &docker,
+    );
+    assert!(!serde_json::to_string(&prepared.view)
+        .unwrap()
+        .contains(secret));
+    let (_, config) = submit(&f, &prepared, &docker);
+    assert!(config
+        .extra_args
+        .windows(2)
+        .any(|w| w[0] == "-e" && w[1] == "FIXTURE_TOKEN"));
+    assert!(
+        !config.extra_args.iter().any(|a| a.contains(secret)),
+        "{:?}",
+        config.extra_args
+    );
+    assert!(!f.ledger.all_runs().unwrap()[0].run.intent.contains(secret));
+}
+
+#[test]
+fn a_probe_read_after_the_preview_does_not_change_what_the_launch_runs() {
+    let Some(first) = real_docker(ALPINE) else {
+        return;
+    };
+    let Some(later) = real_docker("hello-world:linux") else {
+        return;
+    };
+    let f = Fixture::new();
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &injected(first.clone(), f.dir.path()),
+    );
+    let (_, config) = submit(&f, &prepared, &injected(later.clone(), f.dir.path()));
+    let ran = &first.image.unwrap().digest;
+    let newer = &later.image.unwrap().digest;
+    assert_ne!(ran, newer);
+    assert_eq!(config.extra_args.last(), Some(ran));
+    assert!(!config.extra_args.contains(newer));
+}
+
+#[test]
+fn the_task_the_placement_and_the_ledger_row_carry_the_retained_plans_tier() {
+    let Some(probe) = real_docker(ALPINE) else {
+        return;
+    };
+    let f = Fixture::new();
+    let docker = injected(probe, f.dir.path());
+    let mut prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    // The view's tier is not read at submit: only the retained Plan's is.
+    prepared.view.isolation = Isolation::Worktree;
+    let (attempt, config) = submit(&f, &prepared, &docker);
+    assert_eq!(attempt.task.isolation, Isolation::Container);
+    assert_eq!(attempt.tier, Isolation::Container);
+    assert_eq!(config.isolation, Isolation::Container);
+    assert_eq!(
+        config.binary.as_deref(),
+        Some(prepared.plan.unwrap().docker.path.to_str().unwrap())
+    );
+    assert!(intent(&f)["isolation_detail"].is_object());
+}
+
+#[test]
+fn a_plan_that_can_no_longer_run_is_refused_at_submit_and_never_replaced() {
+    let Some((pinned, _)) = isolation_support::docker_with(ALPINE) else {
+        return;
+    };
+    let marker = format!("echo {}", uuid::Uuid::new_v4());
+    let Some(built) =
+        isolation_support::BuiltImage::new(&pinned, "stale-plan", &[("marker", &marker)], None)
+    else {
+        return;
+    };
+    let Some(probe) = real_docker(&built.tag) else {
+        return;
+    };
+    let f = Fixture::new();
+    let docker = injected(probe, f.dir.path());
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    let id = prepared.plan.as_ref().unwrap().image.digest.clone();
+    let removed = pinned
+        .command()
+        .args(["image", "rm", "-f", &built.tag])
+        .output()
+        .unwrap();
+    assert!(removed.status.success());
+    // The probe the submit reads is stale too: it still names the image as present.
+    let error = refused_with(&f, &prepared, &fixture_options(), &docker);
+    assert_eq!(error.code, "stale_preview");
+    assert!(error.message.contains(&id), "{}", error.message);
+    assert_eq!(prepared.plan.unwrap().image.digest, id);
+}
+
+#[test]
+fn a_worktree_owned_by_another_user_than_the_plan_names_is_refused() {
+    let Some(probe) = real_docker(ALPINE) else {
+        return;
+    };
+    let f = Fixture::new();
+    let docker = injected(probe, f.dir.path());
+    let mut prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    // Stands for a repository owned by another account than the one that checks out:
+    // the Plan's uid is the repository's, read at preview.
+    prepared.plan.as_mut().unwrap().uid += 1;
+    let error = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &docker,
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("a container was started over a worktree the Plan does not own")
+        },
+    )
+    .err()
+    .expect("refused");
+    assert_eq!(error.code, "worktree_owner", "{}", error.message);
+    assert!(
+        !Path::new(&prepared.view.worktree).exists(),
+        "the checkout it made is retired"
+    );
+    assert!(f
+        .board
+        .task(&prepared.view.task_id)
+        .unwrap()
+        .unwrap()
+        .thread_id
+        .is_none());
+}
+
+/// A directory whose `worktrees` is a link to `target`.
+fn linked_worktrees(target: &Path) -> (tempfile::TempDir, PathBuf) {
+    let holder = tempfile::tempdir().unwrap();
+    let link = holder.path().join("worktrees");
+    std::os::unix::fs::symlink(target, &link).unwrap();
+    (holder, link)
+}
+
+#[test]
+fn the_guest_working_directory_is_the_one_the_preview_mounted_when_the_worktrees_directory_is_a_link(
+) {
+    let Some(probe) = real_docker(ALPINE) else {
+        return;
+    };
+    let f = Fixture::new();
+    let real = tempfile::tempdir().unwrap();
+    let (_holder, link) = linked_worktrees(real.path());
+    let docker = injected(probe, f.dir.path());
+    let prepared = container_preview(&f, fixture_profile(serde_json::json!({})), &link, &docker);
+    let plan = prepared.plan.as_ref().unwrap();
+    let canonical = real
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join(prepared.thread_id.as_str());
+    assert_eq!(plan.mounts[0].host, canonical);
+    assert_eq!(plan.workdir, canonical);
+    let (_, config) = submit(&f, &prepared, &docker);
+    assert_eq!(
+        pair(&config.extra_args, "-w").map(PathBuf::from),
+        Some(plan.workdir.clone())
+    );
+    assert_eq!(PathBuf::from(&config.cwd), plan.workdir);
+}
+
+#[test]
+fn a_worktree_that_resolves_elsewhere_than_the_preview_mounted_is_refused_and_nothing_starts() {
+    let Some(probe) = real_docker(ALPINE) else {
+        return;
+    };
+    let f = Fixture::new();
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let (_holder, link) = linked_worktrees(first.path());
+    let docker = injected(probe, f.dir.path());
+    let prepared = container_preview(&f, fixture_profile(serde_json::json!({})), &link, &docker);
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(second.path(), &link).unwrap();
+    let error = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &docker,
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("a container was started over a worktree the preview did not mount")
+        },
+    )
+    .err()
+    .expect("refused");
+    assert_eq!(error.code, "stale_preview");
+    assert!(error.message.contains("resolves to"), "{}", error.message);
+    assert!(
+        std::fs::read_dir(second.path()).unwrap().next().is_none(),
+        "the checkout made under the other directory is retired"
+    );
+}
+
+#[test]
+fn a_record_is_written_before_the_client_is_spawned_and_removed_only_after_a_confirmed_cleanup() {
+    let Some(probe) = real_docker(ALPINE) else {
+        return;
+    };
+    let f = Fixture::new();
+    let docker = injected(probe, f.dir.path());
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    let plan = prepared.plan.clone().unwrap();
+    let path = isolation::record_path(
+        &docker.records,
+        prepared.view.task_id.as_str(),
+        prepared.thread_id.as_str(),
+    );
+    let started = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &docker,
+        |config| {
+            let record = isolation::read_record(&path).expect("written before the spawn");
+            assert_eq!(Some(&record.container), plan.name.as_ref());
+            assert_eq!(record.socket, plan.docker.destination.socket);
+            assert_eq!(record.daemon_id, plan.docker.destination.daemon_id);
+            assert_eq!(record.worktree, plan.mounts[0].host);
+            assert_eq!(record.owner_pid, std::process::id());
+            assert_eq!(record.outcome, None);
+            assert_eq!(config.container.as_ref().unwrap().record, path);
+            assert!(f.ledger.all_runs().unwrap().is_empty());
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(started.task.status, tervin_work::TaskStatus::InProgress);
+    let record = isolation::read_record(&path).unwrap();
+    assert_eq!(record.outcome, Some(isolation::Outcome::Launched));
+    // A live session's record is its own until Stop confirms the cleanup: forgetting it is
+    // what the stop path does after `shutdown_and_wait` returned `Ok`.
+    tervin_app::containers::forget(&docker.records, &started.task.id, &prepared.thread_id).unwrap();
+    assert!(!path.exists());
+
+    // A launch whose container could not be confirmed removed says so in its record before
+    // the Ledger row, and the record stays for the reaper.
+    let f = Fixture::new();
+    let docker = injected(real_docker(ALPINE).unwrap(), f.dir.path());
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    let path = isolation::record_path(
+        &docker.records,
+        prepared.view.task_id.as_str(),
+        prepared.thread_id.as_str(),
+    );
+    let _ = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &docker,
+        |config| -> Result<(), tervin_app::commands::CommandError> { Err(unconfirmed(config)) },
+    );
+    let record = isolation::read_record(&path).expect("kept for the reaper");
+    assert_eq!(record.outcome, Some(isolation::Outcome::Failed));
+    assert_eq!(record.error_code.as_deref(), Some("container_unconfirmed"));
+}
+
+/// What an adapter returns when its client stopped and its container was not seen gone.
+fn unconfirmed(config: agent_runtime::runtime::LaunchConfig) -> tervin_app::commands::CommandError {
+    tervin_app::work::launch_error(agent_runtime::runtime::RuntimeError::ContainerUnconfirmed {
+        container: Box::new(config.container.expect("a container launch")),
+        cause: "initialize did not answer".into(),
+        removal: "no answer within 10s".into(),
+    })
+}
+
+#[test]
+fn a_launch_whose_container_cannot_be_removed_keeps_its_worktree_claim_and_branch() {
+    let Some(probe) = real_docker(ALPINE) else {
+        return;
+    };
+    let f = Fixture::new();
+    let docker = injected(probe, f.dir.path());
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &docker,
+    );
+    let name = prepared.plan.as_ref().unwrap().name.clone().unwrap();
+    let error = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &docker,
+        |config| -> Result<(), tervin_app::commands::CommandError> { Err(unconfirmed(config)) },
+    )
+    .err()
+    .expect("the launch failed");
+    assert_eq!(error.code, "container_unconfirmed");
+    assert!(error.message.contains(&name), "{}", error.message);
+    assert!(Path::new(&prepared.view.worktree).is_dir(), "worktree kept");
+    f.git(&["rev-parse", "--verify", &prepared.view.branch]);
+    let task = f.board.task(&prepared.view.task_id).unwrap().unwrap();
+    assert_eq!(task.thread_id.as_ref(), Some(&prepared.thread_id));
+    let again = f
+        .board
+        .claim_task_launch(&task, &[], None, &tervin_core::ThreadId::new())
+        .expect_err("a second launch of a Task whose container may be running");
+    assert!(!again.to_string().is_empty());
+    let record = isolation::read_record(&isolation::record_path(
+        &docker.records,
+        task.id.as_str(),
+        prepared.thread_id.as_str(),
+    ))
+    .expect("the reaper's entry is the record");
+    assert_eq!(record.outcome, Some(isolation::Outcome::Failed));
+    assert!(
+        f.ledger.all_runs().unwrap()[0].run.intent.contains(&name),
+        "the Ledger row names the container"
+    );
+}
+
+// ------------------------------------------------------------- gVisor (008 T029)
+
+#[test]
+fn the_gvisor_segment_is_enabled_only_when_runsc_was_read_from_docker() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let runc_only = injected(ready_probe(), f.dir.path());
+    let prepared = container_preview(
+        &f,
+        fixture_profile(serde_json::json!({})),
+        &f.root().join("trees"),
+        &runc_only,
+    );
+    assert_eq!(
+        prepared.view.isolation_options[2].unmet.as_deref(),
+        Some(isolation::RUNSC_NOT_REPORTED)
+    );
+
+    let mut with_runsc = ready_probe();
+    with_runsc.runtimes.push("runsc".into());
+    let with_runsc = injected(
+        Probe {
+            gvisor: CapabilityLevel::partial("configured"),
+            ..with_runsc
+        },
+        f.dir.path(),
+    );
+    let mut draft = f.draft();
+    draft.isolation = Some(Isolation::Gvisor);
+    let prepared = preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[fixture_profile(serde_json::json!({}))],
+        &HashMap::from([("fixture".into(), fixture_options())]),
+        &draft,
+        &with_runsc,
+    )
+    .unwrap();
+    assert_eq!(prepared.view.isolation_options[2].unmet, None);
+    assert_eq!(prepared.view.launch_unmet, None);
+    assert_eq!(prepared.plan.unwrap().tier, Isolation::Gvisor);
+}
+
+#[test]
+fn a_gvisor_launch_is_refused_when_runsc_went_away_after_the_preview() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut with_runsc = ready_probe();
+    with_runsc.runtimes.push("runsc".into());
+    let mut draft = f.draft();
+    draft.isolation = Some(Isolation::Gvisor);
+    let prepared = preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[fixture_profile(serde_json::json!({}))],
+        &HashMap::from([("fixture".into(), fixture_options())]),
+        &draft,
+        &injected(with_runsc, f.dir.path()),
+    )
+    .unwrap();
+    assert!(prepared.plan.is_some());
+    // The probe the submit reads no longer lists runsc: no docker call is needed to refuse.
+    let error = refused_with(
+        &f,
+        &prepared,
+        &fixture_options(),
+        &injected(ready_probe(), f.dir.path()),
+    );
+    assert_eq!(error.code, "stale_preview");
+    assert!(
+        error.message.contains(isolation::RUNSC_NOT_REPORTED),
+        "{}",
+        error.message
+    );
 }
