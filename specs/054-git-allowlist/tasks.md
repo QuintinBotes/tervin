@@ -1437,6 +1437,18 @@ rather than seen failing first.
     - `cargo clippy -p rules-engine --all-targets -- -D warnings`: no warning in code; the same two
       manifest warnings. `cargo fmt -p rules-engine --check`: clean.
     - The NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`.
+  - **Again after the decisions on expansions that assign and T016's approval**, 2026-11-17, with the
+    code at `29ac658d` and the documents at `3ab73f08`, one gate at a time under load averages of 55 to
+    100; logs in the scratchpad's `054r3x/logs`. A first workspace run at `3f1daa0f` did not finish:
+    the expansion scan was quadratic, and the coordinating session stopped the rules-engine unit
+    binary after two hours. `29ac658d` fixed it (review-gate.md), and these runs are on the fix:
+    - `cargo test --workspace --no-fail-fast`: 100 test binaries, 2,991 passed, 0 failed, 1 ignored. That
+      is six more passing than before: the five new tests and T016's list test, no longer ignored.
+    - `pnpm exec vitest run --maxWorkers=4`, Node 22.23.5: 386 files and 5,501 tests, all passed.
+    - `pnpm lint`: exit 0. `pnpm typecheck`: exit 0, both projects.
+    - `cargo clippy -p rules-engine --all-targets -- -D warnings`: no warning in code; the same two
+      manifest warnings. `cargo fmt -p rules-engine --check`: clean.
+    - The NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`.
 - [ ] T020 [BLOCKED: owner] Write the review brief for the built change (the diff from the merge base, the reviewed
   list, every round 6 finding with the test that holds it, the lookup's tests and each caller's
   observation from T027, the message-shape tests and their shell runs, and T028's table), in the
