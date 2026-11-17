@@ -1397,6 +1397,19 @@ rather than seen failing first.
       `rules-engine`'s Cargo.toml, `rust-version` in the workspace's). `cargo fmt --all -- --check`:
       differs only in `tervin-core/src/ids.rs` and `work.rs`, as before.
     - The NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`.
+  - **Again after the attached-value rule for state parameters**, 2026-11-17, with the code at
+    `10e41bd3` and the documents at `9993fc42`, under load averages of 11 to 37; logs in the
+    scratchpad's `054-attached-state`:
+    - `cargo test --workspace --no-fail-fast`: 100 test binaries, 2,979 passed, 1 failed, 2 ignored, the
+      same two. One more passing than before is the net of the two new tests and the one failure,
+      `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide` in
+      `agent-runtime/tests/muse_session.rs`, issue #215's known race. Run alone it passed three times,
+      and its whole binary passed, 40 of 40. This change touches no `agent-runtime` code.
+    - `pnpm exec vitest run --maxWorkers=4`, Node 22: 386 files and 5,501 tests, all passed.
+    - `pnpm lint`: exit 0. `pnpm typecheck`: exit 0, both projects.
+    - `cargo clippy -p rules-engine --all-targets -- -D warnings`: no warning in code; the same two
+      manifest warnings. `rustfmt --check` on the two changed files: clean.
+    - The NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`.
 - [ ] T020 [BLOCKED: owner] Write the review brief for the built change (the diff from the merge base, the reviewed
   list, every round 6 finding with the test that holds it, the lookup's tests and each caller's
   observation from T027, the message-shape tests and their shell runs, and T028's table), in the
