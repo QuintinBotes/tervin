@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * A picker fills the pane and never runs: `writeToPane` refuses text with a line break
+ * A picker fills the pane and sends no Return: `writeToPane` refuses text with a line break
  * in it, because each `\r` or `\n` written to a prompt is a Return nobody pressed, and
  * text with any other control character, because a line editor acts on each as a key
  * and a Return is not the only key that runs the line.
@@ -183,7 +183,7 @@ async function insertFromBlocks(command: string) {
   );
   await waitFor(() => expect(paneObservability(PANE).kind).not.toBe("no-shell"));
   fireEvent.click(screen.getByText((_, el) => el?.textContent === command && el.tagName !== "BUTTON"));
-  fireEvent.click(await screen.findByTitle("Type this command into the focused pane, without running it"));
+  fireEvent.click(await screen.findByTitle("Type this command at the focused pane's prompt, with no Return"));
 }
 
 /** What reached the PTY, decoded back out of the bytes. */
@@ -192,7 +192,7 @@ function written(): string[] {
   return write.mock.calls.map((call) => new TextDecoder().decode(call[1] as Uint8Array));
 }
 
-describe("a picker fills the pane and never runs", () => {
+describe("a picker fills the pane and sends no Return", () => {
   it("inserting_a_two_line_block_command_writes_nothing_and_says_why", async () => {
     await insertFromBlocks("make build\nmake deploy");
 

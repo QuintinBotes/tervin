@@ -874,7 +874,7 @@ describe("what a settings row may say beside its control", () => {
  * This is the half that makes the exemption list honest rather than convenient. A list
  * that only said "these may be long" would be a licence; this one says "these must still
  * exist", so the next sweep to come through cutting copy fails the build if it takes one.
- * It is the shape `wording.test.ts` uses for the six sentences that say nothing runs, and
+ * It is the shape `wording.test.ts` uses for the sentences that say what a fill sends, and
  * for the same reason: the safety property has to stay stated.
  */
 const NOT_TO_BE_TRIMMED: { file: string; find: RegExp; why: string }[] = [
@@ -935,7 +935,7 @@ const OWNED_ELSEWHERE: { file: string; why: string }[] = [
   },
   {
     file: "design/wording.test.ts",
-    why: "The six sentences saying that a picker types at a prompt and does not run what it typed. That test asserts each is still present, per file, after the label rewording that prompted it.",
+    why: "The sentences saying that a picker types at a prompt and sends no Return with it. That test asserts each is still present, per file, after the label rewording that prompted it, and that none promises what the shell will do with the text.",
   },
 ];
 

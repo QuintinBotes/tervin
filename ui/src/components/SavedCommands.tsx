@@ -11,7 +11,7 @@
  * kubectl logs -f {{service}} --namespace {{env:staging}}
  * ```
  *
- * ## It fills in, it does not run
+ * ## It fills in, and sends no Return
  *
  * Accepting a command writes it into the pane and leaves the newline to the user — the
  * same rule as the directory picker, and it matters more here: a saved command is often
@@ -241,7 +241,8 @@ export function SavedCommands() {
         }}
       >
         <span className="meta grow">
-          Enter fills the command into the pane; it does not run it.
+          Enter fills the prompt with the command as typed text. No Return is sent with it;
+          your shell&rsquo;s key bindings apply.
         </span>
         <button
           className="btn btn-xs"

@@ -226,7 +226,8 @@ export function CommandHistory() {
           }}
         >
           <span className="meta grow">
-            Enter fills the command into the pane; it does not run it.
+            Enter fills the prompt with the command as typed text. No Return is sent with
+            it; your shell&rsquo;s key bindings apply.
           </span>
           {project && (
             <button

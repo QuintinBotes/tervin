@@ -1424,7 +1424,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                */}
               {focusedPaneId === null
                 ? `Nothing matches “${query}”, and there is no focused pane to put it in.`
-                : `Nothing matches “${query}”. Return puts it in the focused pane and does not run it.`}{" "}
+                : `Nothing matches “${query}”. Return types it at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply.`}{" "}
               {/*
                 What was searched, as a list rather than as a tour of it. Every source is
                 still named — an empty state that leaves one out is one a reader will

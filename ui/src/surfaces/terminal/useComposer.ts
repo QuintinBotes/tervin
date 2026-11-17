@@ -9,7 +9,7 @@
  * `auto` arm would be the merged box it argues against, where a guess about intent either
  * executes prose or ships a command line to an agent.
  *
- * **The terminal route fills and never runs.** `writeToPane` is the one door every picker
+ * **The terminal route types and sends no Return.** `writeToPane` is the one door every picker
  * submits through and nothing here appends a carriage return: the Return is the user's,
  * pressed at a prompt where the line can be read. `lib/steprunner.ts` is the single
  * exception in `ui/src`, and its consent is given over a sequence listed in full first.
@@ -1144,7 +1144,7 @@ export function useComposer() {
         : null,
     routeNote:
       route === "terminal"
-        ? "Types this at the focused pane's prompt. Nothing runs until you press Return there."
+        ? "Types this at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply."
         : null,
     /**
      * The absence where a profile picker would be, and it is what is left of `profileLine`.

@@ -3255,7 +3255,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const [pasteConfirm, setPasteConfirm] = useState<PasteConfirm | null>(null);
   const [openConfirm, setOpenConfirm] = useState<OpenConfirm | null>(null);
 
-  // A file dragged in from Finder fills this pane with its path and does not run it — the
+  // A file dragged in from Finder types its path at this pane's prompt with no Return — the
   // same rule as every picker in this product, and for the same reason: what makes a drop
   // safe is reading the line at your prompt before pressing Return. `writeToPane` is the
   // one door that goes through, and it appends no carriage return.

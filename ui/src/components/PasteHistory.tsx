@@ -227,8 +227,8 @@ export function PasteHistory() {
           }}
         >
           <span className="meta grow">
-            Enter types it at the pane&rsquo;s prompt; it does not run. Held in memory
-            only, at most{" "}
+            Enter pastes it at the pane&rsquo;s prompt as ⌘V would. No Return is sent
+            with it. Held in memory only, at most{" "}
             {PASTE_HISTORY_CAP} entries, and gone when Tervin quits.
           </span>
           {/* The control for the reason the cap is 25: you have just pasted a password

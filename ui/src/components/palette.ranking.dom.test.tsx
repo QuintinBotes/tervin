@@ -504,7 +504,7 @@ describe("the empty state", () => {
     const empty = view.getByTestId("palette-empty");
     expect(empty.textContent).toContain(`Nothing matches “${UNMATCHABLE}”`);
     expect(empty.textContent).toContain(
-      "Return puts it in the focused pane and does not run it",
+      "Return types it at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply.",
     );
 
     fireEvent.keyDown(view.getByTestId("palette-input"), { key: "Enter" });

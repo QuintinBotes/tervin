@@ -418,7 +418,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
               text is theirs, which Tervin neither reads nor overrides. */}
           <span className="meta grow" style={{ textWrap: "pretty" }}>
             ↑↓ to move, ↵ to insert. Accepting one types the missing characters at the
-            prompt. Nothing is sent with a Return; your shell&rsquo;s key bindings apply.
+            prompt. No Return is sent with them; your shell&rsquo;s key bindings apply.
           </span>
           <button className="btn btn-xs" data-testid="completion-close" onClick={close}>
             Close

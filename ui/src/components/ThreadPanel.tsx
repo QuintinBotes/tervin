@@ -1615,8 +1615,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             // naming an agent beside a button that sends to none would be the fake
             // parity DESIGN.md rejects.
             <span className="meta truncate grow" data-testid="thread-route-note">
-              Types this at the focused pane&rsquo;s prompt. Nothing runs until you
-              press Return there.
+              Types this at the focused pane&rsquo;s prompt. No Return is sent with it;
+              your shell&rsquo;s key bindings apply.
             </span>
           ) : (
             <span className="meta truncate grow" data-testid="thread-profile-line">

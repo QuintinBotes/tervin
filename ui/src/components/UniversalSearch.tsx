@@ -966,8 +966,9 @@ export function UniversalSearch() {
           }}
         >
           <span className="meta grow">
-            Enter fills the focused pane and does not run it. A prompt opens its Thread; a
-            line of scrollback opens the pane it is in.
+            Enter types a command at the focused pane&rsquo;s prompt. No Return is sent
+            with it; your shell&rsquo;s key bindings apply. A prompt opens its Thread; a line
+            of scrollback opens the pane it is in.
           </span>
           {/* Said rather than left to be inferred from a list that has not changed yet:
               between a keystroke and an answer, the rows on screen are the previous

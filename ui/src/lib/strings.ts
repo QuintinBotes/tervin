@@ -44,7 +44,7 @@
  * worth losing that census over.
  *
  * **Passages a test finds by path.** `prose.test.ts`'s `NOT_TO_BE_TRIMMED` and
- * `wording.test.ts`'s six "nothing runs" promises are asserted against the file that
+ * `wording.test.ts`'s "no Return is sent" contracts are asserted against the file that
  * draws them. Moving one here without moving its pattern turns a check into a check of
  * nothing. Move both or move neither.
  *
@@ -472,7 +472,8 @@ export const STRINGS = {
   "ledger.unsealable":
     "Row {seq} cannot be sealed: {detail} {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
 
-  "ledger.row.does": "Types this into the focused pane. Nothing runs until you press Return.",
+  "ledger.row.does":
+    "Types this at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply.",
   "ledger.fill.noPane": "No pane is focused, so there is nowhere to put the command.",
   "ledger.fill.noShell":
     "The focused pane has no shell this window can reach, so nothing was typed.",
@@ -884,7 +885,7 @@ export const STRINGS = {
   "thread.route.terminal": "Terminal",
   "thread.route.agent.why": "Send the text to the agent as a prompt. ⌘I flips the route.",
   "thread.route.terminal.why":
-    "Types the text at the focused pane's prompt. Nothing runs until you press Return there. ⌘I flips the route.",
+    "Types the text at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply. ⌘I flips the route.",
 
   "thread.profile.label": "Agent profile",
   "thread.profile.why": "Which agent and account to use",
@@ -916,7 +917,7 @@ export const STRINGS = {
   "thread.reasoning.tokens": "~{n} tokens",
 
   "thread.composer.terminal":
-    "Write one line. ⌘⏎ types it at the pane's prompt; nothing runs until you press Return there.",
+    "Write one line. ⌘⏎ types it at the pane's prompt with no Return; your shell's key bindings apply.",
   // Both meanings of the at sign, because it has two on this route and one of them would
   // otherwise be a list that appears with nothing having said it would.
   "thread.composer.reply": "Reply to the agent… @ attaches a file or addresses a live Thread",
@@ -1368,7 +1369,7 @@ export const STRINGS = {
      has to name the gesture, because a menu nobody right-clicks for is a menu that is
      not there, and the keyboard half is named too, since it is the one nobody guesses. */
   "explorer.footer.menu":
-    "Right-click a row, or press Shift-F10, for open, copy, insert and reveal. Insert writes at the prompt and runs nothing.",
+    "Right-click a row, or press Shift-F10, for open, copy, insert and reveal. Insert types the path at the prompt with no Return.",
 
   /* ------------------------------------------------------------------ the file viewer */
 

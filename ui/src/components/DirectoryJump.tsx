@@ -282,15 +282,17 @@ export function DirectoryJump() {
               who cannot see why a directory is third needs that before they need the rule
               about Return.
 
-              Both halves of the promise, and the second is not redundancy. "Leaves the
+              Both halves of the contract, and the second is not redundancy. "Leaves the
               Return to you" is the redesign's wording and it is the better half to read;
-              "it does not run it" is the clause `design/wording.test.ts` requires of
-              every surface that types into a shell, and it requires it because that
-              sentence is the whole of what makes a picker safe to press. Losing it while
-              rewording a label is exactly what that test was written to catch. */}
+              "No Return is sent with it; your shell's key bindings apply" is the clause
+              `design/wording.test.ts` requires of every surface that types into a shell,
+              and it is the limited one on purpose: the text is typed as if by hand, so a
+              person's own binding of a printable key still acts on it (pane-and-file-writes
+              review round 4). */}
           <span className="meta grow" style={{ textWrap: "pretty" }}>
             Ranked by how often you go there and how recently, then by what you typed.
-            Fills in <code>cd</code> and leaves the Return to you; it does not run it.
+            Fills in <code>cd</code> and leaves the Return to you. No Return is sent with
+            it; your shell&rsquo;s key bindings apply.
           </span>
           <button className="btn btn-xs" data-testid="directory-jump-close" onClick={close}>
             Close

@@ -1460,12 +1460,15 @@ describe("SavedCommands", () => {
     expect(container.textContent).toContain("2 to fill");
   });
 
-  it("states that Enter does not run the command", async () => {
-    // A saved command is often the destructive kind, so which it does has to be explicit.
+  it("states that Enter sends no Return and that the shell's key bindings apply", async () => {
+    // A saved command is often the destructive kind, so what Enter sends has to be explicit,
+    // and no more than that: the text is typed as if by hand (pane-and-file-writes review
+    // round 4), so a person's own binding of a printable key still acts on it.
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
     const { container } = render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("does not run it");
+    expect(container.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
+    expect(container.textContent).not.toContain("does not run");
   });
 
   it("shows the filled-in line and warns about anything left blank", async () => {
@@ -1514,13 +1517,14 @@ describe("CommandHistory", () => {
     expect(container.textContent).not.toContain("failed last time");
   });
 
-  it("states that Enter does not run the command", async () => {
+  it("states that Enter sends no Return and that the shell's key bindings apply", async () => {
     // Reusing a command from history is exactly when you want to glance at it: it may name
     // a branch that no longer exists.
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
     const { container } = render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("does not run it");
+    expect(container.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
+    expect(container.textContent).not.toContain("does not run");
   });
 
   it("explains that history fills up by use rather than showing a blank panel", async () => {
