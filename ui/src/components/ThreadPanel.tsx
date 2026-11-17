@@ -581,7 +581,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   }
 
   /**
-   * The terminal route's whole send: fill the focused pane's prompt, run nothing.
+   * The terminal route's whole send: send the validated text to the focused pane, with no Return.
    *
    * `writeToPane` is the same single door every picker submits through, and nothing
    * here appends a carriage return — the Return is the user's, pressed at a prompt
@@ -1615,8 +1615,8 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             // naming an agent beside a button that sends to none would be the fake
             // parity DESIGN.md rejects.
             <span className="meta truncate grow" data-testid="thread-route-note">
-              Types this at the focused pane&rsquo;s prompt. Nothing runs until you
-              press Return there.
+              Types this at the focused pane&rsquo;s prompt. No Return is sent with it;
+              your shell&rsquo;s key bindings apply.
             </span>
           ) : (
             <span className="meta truncate grow" data-testid="thread-profile-line">

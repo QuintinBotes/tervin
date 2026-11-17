@@ -763,7 +763,7 @@ const PASSWORD_PROMPT: &str = "printf 'Password: '; stty -echo; read secret; stt
 /// echoing, and until this test `ctl` never asked it: an external tool could fill — or,
 /// through the gate, submit into — a pane sitting at a `sudo` prompt. That is not an
 /// ordinary unwanted fill one layer down. The picker rule's whole safeguard is that the
-/// text lands at your prompt, where you read it before anything runs it; at an unechoed
+/// text lands at your prompt, where you read it before you send a Return; at an unechoed
 /// read there is no line to read, the bytes are invisible, and the process waiting on
 /// them is one whose next act is to decide with the answer. It is the same fact the
 /// window's broadcast fan-out stops on and the same one `commands::save_scrollback`
@@ -784,7 +784,7 @@ fn text_from_outside_never_reaches_a_pane_reading_a_password() {
     wait_for_secure_input(&ws.state, &pane_id, true, &output);
 
     // The fill form, which is ungated by the rules on purpose — the picker rule is that
-    // it cannot execute — and is exactly what has nowhere to be read here.
+    // it sends the text with no Return — and is exactly what has nowhere to be read here.
     let refused_fill = client.call(json!({
         "verb": "send-text",
         "pane_id": pane_id.as_str(),
@@ -1123,7 +1123,7 @@ fn tervin_ctl_send_text_fills_without_running_and_submit_routes_through_the_gate
     // The submit first, while the prompt is empty: `--submit` reaches the wire as
     // `submit: true`, the rules allow `printf`, and the proof of the run is the
     // command's own output — a string the echoed source never contains. First because
-    // the fill below deliberately leaves unrun text at the prompt, and a submit
+    // the fill below deliberately leaves typed text at the prompt, and a submit
     // landing after it would run the concatenation of the two.
     let (code, stdout, stderr) = run_ctl(
         ws.home(),

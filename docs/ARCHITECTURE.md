@@ -1514,21 +1514,37 @@ confinement the slug allowlist was there to provide. And the listing declined to
 file, correctly, while the read path parsed the same file in full on selection with no size check
 and no regular-file check at all.
 
-So the checks are by path rather than by command. `specs_dir` walks `.tervin` and then
-`.tervin/specs` and requires each to be a real directory, with `create_dir` rather than
-`create_dir_all` so no level is made without being checked; missing is not a failure, because most
-repositories have no `.tervin/specs`. `read_snapshot` is ruling R19 and is the only reader:
-`symlink_metadata`, a regular-file check, `MAX_MEMBER_BYTES` read from the entry rather than from
-the bytes, and then exactly one read, from which the parsed sections, the editor's text and the
-digest are all derived, because two reads of a file somebody is editing are two documents. The
-temporary file has two defences and they are separate functions so that each can be exercised:
-`temp_path` mints a name carrying a fresh uuid, so a planted link is never the path a save
-touches and two windows never race on one name, and `replace_file` opens it with `create_new`,
-which is `O_CREAT | O_EXCL` and refuses an existing path, a symlink included, whatever chose that
-path. The second is the guarantee; the first is a convenience, because a property of a name holds
-only while the name stays unguessable. They were one function until a review measured what that
-cost: `create_new` could be deleted and the whole crate stayed green, since the only test aimed at
-the hole aims at a name the uuid means the save never touches.
+So the checks are by path rather than by command. On the routes that read, `specs_dir` walks
+`.tervin` and then `.tervin/specs` and requires each to be a real directory; missing is not a
+failure, because most repositories have no `.tervin/specs`, and nothing is made there. The save
+does not look by path and then write by path, which is what it did until spec 037's T034: a
+directory checked by name can be renamed away and a link left in its place before the `mkdir` or
+the rename that follows the check. It reaches `.tervin/specs` through the notebook's walk,
+`tervin_directory_inside_after` in `commands.rs`, one name at a time below the held project
+directory and made there if missing, and writes through `replace_beside`, which holds the
+directory, asks the kernel where it is and accepts only this project's `.tervin/specs`, compared
+by device and inode with the directory reached from the resolved root through `.tervin` and
+`specs`, each opened refusing a link (`is_directory_below`): the kernel names a directory as it is
+spelled on disk, and on a case-insensitive volume `.tervin/specs` opens a committed
+`.tervin/Specs`, which a comparison of names refused. The held side of that comparison is the
+`fstat` of the descriptor the writes go through and not the kernel's name for it, because a name
+can reach another directory by the time it is read: a link put at one of its ancestors after the
+second sample made the decoy at `.tervin/specs` match itself, while the text stayed in the held
+directory outside (the third review round). It is the
+fourth save of project text through that helper, beside the project file, the plan and the
+notebook. `read_snapshot` is ruling R19 and is the only reader: `symlink_metadata`, a regular-file
+check, `MAX_MEMBER_BYTES` read from the entry rather than from the bytes, and then exactly one read,
+from which the parsed sections, the editor's text and the digest are all derived, because two reads
+of a file somebody is editing are two documents. The temporary file has two defences and they are
+separate so that each can be exercised: `temp_path` mints a name carrying a fresh uuid, so a
+planted link is never the path a save touches and two windows never race on one name, and
+`replace_beside` creates it with `O_CREAT | O_EXCL | O_NOFOLLOW` relative to the held directory,
+refusing an existing name, a symlink included, whatever chose it. The second is the guarantee; the
+first is a convenience, because a property of a name holds only while the name stays unguessable.
+They were one function until a review measured what that cost: the exclusive create could be
+deleted and the whole crate stayed green, since the only test aimed at the hole aimed at a name the
+uuid means the save never touches. `replace_beside`'s test seam is handed the temporary name for
+that reason, and the test plants its link there.
 
 **A Spec is identified by its project root and its slug, never by the id in its frontmatter**,
 which is ruling R16. `paths::board_db()` is one file for the whole machine, so a row found by slug
@@ -2310,7 +2326,7 @@ so the dispatches in `daemon.rs`, `ctl.rs` and `cli.rs` match on the table's own
 purpose, so the verb constants that spell the words are the ones both ends use. The decision that
 produced the module is the gate: Tervin could be driven by agents inside it and by nothing outside
 it, and the deliberate opening is off by default (off means no socket file, not a socket that says
-no), 0600 in the 0700 socket directory, `send-text` filling a prompt without ever running it (a
+no), 0600 in the 0700 socket directory, `send-text` sending a fill with no Return (a
 payload carrying its own return, or any other control character, is refused whole), and `--submit`
 evaluated by the real `RulesEngine` as its own external actor, so the audit table can never
 attribute a script's command to the user or an agent. An allowed command is written after a
@@ -2921,10 +2937,39 @@ every line the run will submit, rendered by the host, and `steprunner` appends t
 Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and any text
 holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
 Return is not the only key that runs the line: zsh's Ctrl-O does, measured in
-`crates/terminal-core/tests/pty_roundtrip.rs`. The one key it writes is the completion menu's erase,
-a count of DELs it puts ahead of the text rather than bytes carried in it. The two writers that may
-send a carriage return go through `submitToPane`: this one, and a `terminal.sendText` binding whose
-author wrote the carriage return into it.
+`crates/terminal-core/tests/pty_roundtrip.rs`. It writes no key of its own either, DEL included,
+because what a DEL erases is the receiving editor's binding and mode and Tervin cannot see either:
+the completion menu types only the rest of a candidate that begins with the typed word, and refuses
+one that does not with a notice rather than erase the word first. Every count of DELs it tried was
+wrong somewhere in a real zsh: UTF-16 units took the space before an emoji and the screen counted
+`^A` as two cells for one character, both measured in the same file, and under `bindkey '^?'
+backward-kill-word` the DELs for a word of plain ASCII took the command before it, which the
+pane-writes review's second round measured. A printable character is a key too, read through the
+same bindings: under `bindkey k backward-kill-word` the suffix `kkX` erases the word and the
+command before it, and under `bindkey k accept-line` the suffix `k` runs the line, as each would
+typed by hand, observed in real zsh in the same file. A bracketed-paste frame around every fill was
+tried for that and withdrawn. xterm's reading of `CSI ? 2004 h` is the last program's request, not
+the current editor's: a nested zsh killed with SIGKILL leaves it on for a bash 3.2 that has no
+bracketed paste, and that bash's vi-mode Readline read the frame's ESC as leaving insert mode and a
+fill of `dd` as deleting the line (the review's fourth round; the transition is driven in the same
+file). No terminal-side signal says which editor will read the bytes, and any byte Tervin added
+beyond the text could act as a key in one of them. So a fill sends the validated printable text and
+nothing else: no frame, no ESC, no Return, no control character. The text is what the person chose
+to fill, and what their line editor then does with typed text, their key bindings included, is
+their configuration, exactly as if they had typed it, which Tervin neither reads nor overrides. That
+is the whole of what this rule claims, and each surface that types into a shell says it in those
+terms, Saved Commands' parameter form included: the text is typed at the prompt, no Return is sent
+with it, and the shell's key bindings apply. `ui/src/design/wording.test.ts` holds that sentence in
+each surface's drawn text and refuses the outcome phrases there ("not run", "nothing runs", "unrun"
+and the rest). Comments and test names on the path are held to the same contract by review, not by
+that test, because a comment is also where `CLAUDE.md`'s shorthand is quoted. The first sweep, in
+the pane-writes review's fourth round, missed the parameter form and some comments, test names and
+`send-text`'s own sentences, which the fifth round found. The two
+writers that may send a carriage return go through `submitToPane`: this one, and a
+`terminal.sendText` binding whose author wrote the carriage return into it. Paste History recalls
+through the pane's own paste rather than `writeToPane`, framed or not exactly as the platform's
+paste would be, and holds an entry to the same test of the text first (`paneTextRefusal`),
+because a paste's gate counts line feeds and nothing else.
 A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
 with the installer; judge a new surface by the argument above rather than by precedent.
 

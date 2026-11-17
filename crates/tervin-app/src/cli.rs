@@ -201,7 +201,7 @@ pub static DAEMON: WordSpec = WordSpec {
 
 /// `tervin ctl`, whose dispatch lives in `ctl.rs` beside the socket it speaks to.
 ///
-/// The sentences carry the two rules the surface is built on — a fill never runs,
+/// The sentences carry the two rules the surface is built on — a fill sends no Return,
 /// and a submitted command passes Tervin Rules — because the usage text and the
 /// manual are where a script author learns them, not the Settings panel they may
 /// never open.
@@ -242,8 +242,8 @@ pub static CTL: WordSpec = WordSpec {
                 value: "<text>",
                 required: true,
             }],
-            sentence: "put text at the prompt of a pane, where it fills and does not \
-                       run; a text carrying a return, or any other control character, \
+            sentence: "put text at the prompt of a pane, where it is sent with no \
+                       Return; a text carrying a return, or any other control character, \
                        is refused whole",
         },
         VerbSpec {

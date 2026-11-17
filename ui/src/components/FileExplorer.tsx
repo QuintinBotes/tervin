@@ -926,13 +926,16 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
             "beside the name" is gone from the second sentence. It located a control that
             is on every file row on screen, which is the one kind of clause a reader stops
             needing after the first visit; the sentence's claims — which path, where it
-            goes, and that nothing runs — are untouched.
+            goes, and that no Return goes with it — are untouched.
 
-            "and runs nothing" survives the swap and had to. It is the picker rule stated
+            "with no Return" survives the swap and had to. It is the picker rule stated
             where the picking happens, and it is now attached to the control that does the
             writing rather than to the click that no longer does — which is the whole
             edit: the promise moved with the behaviour instead of being left standing over
-            a press that stopped keeping it.
+            a press that stopped keeping it. It was "and runs nothing" until
+            pane-and-file-writes review round 4: the path is typed as if by hand, so a
+            person's own binding of a printable key still acts on it, and the sentence
+            claims only what Tervin sends.
 
             Drawn from `where` on the Agents surface, where the pane is not on screen. A
             control that wrote a line somewhere the reader cannot see would be the silent
@@ -1017,7 +1020,8 @@ function RowMenu({
   where: ExplorerSurface;
 }) {
   const s = useWorkspace();
-  const items: { label: string; testid: string; run: () => void }[] = [];
+  // `false` from `run` is a refusal it has already said, and the menu stays up for it.
+  const items: { label: string; testid: string; run: () => boolean | void }[] = [];
 
   // Directories are not opened in the panel, since there is nothing to render, so the row
   // that would do nothing is absent rather than present and dim. Expanding one is what
@@ -1049,14 +1053,14 @@ function RowMenu({
         const pane = st.tabs.find((tab) => tab.id === st.activeTabId)?.activePaneId ?? null;
         if (pane === null) {
           s.pushNotice(t("explorer.menu.insert.nopane"));
-          return;
+          return false;
         }
-        // No carriage return, and nothing runs. The picker rule: a path arrives at the
-        // prompt where it can be read before it is submitted.
+        // No carriage return, and nothing but the path. The picker rule: a path arrives at
+        // the prompt where it can be read before it is submitted.
         const wrote = writeToPane(pane, quoteForShell(state.path));
         if (wrote !== "written") {
           s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
-          return;
+          return false;
         }
         if (where === "agents") s.setSurface("terminal");
       },
@@ -1094,7 +1098,7 @@ function RowMenu({
           role="menuitem"
           data-testid={item.testid}
           onClick={() => {
-            item.run();
+            if (item.run() === false) return;
             onClose();
           }}
           className="row truncate"
@@ -1515,8 +1519,8 @@ function basename(path: string): string {
  * strength of this must not do it on a `false` — the interface would be agreeing with a
  * claim nothing carried out.
  *
- * Nothing runs. No carriage return is appended here or anywhere on this path; the line
- * sits at the prompt to be read, edited or abandoned.
+ * No carriage return is appended here or anywhere on this path, and nothing is sent but
+ * the path; what the line editor does with it is the person's own key bindings'.
  *
  * **It brings the reader to the pane.** Both callers can be pressed from somewhere the
  * panes are not on screen — the explorer is drawn on Agents as well as on the terminal,

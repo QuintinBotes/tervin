@@ -44,7 +44,7 @@
  * worth losing that census over.
  *
  * **Passages a test finds by path.** `prose.test.ts`'s `NOT_TO_BE_TRIMMED` and
- * `wording.test.ts`'s six "nothing runs" promises are asserted against the file that
+ * `wording.test.ts`'s "no Return is sent" contracts are asserted against the file that
  * draws them. Moving one here without moving its pattern turns a check into a check of
  * nothing. Move both or move neither.
  *
@@ -136,6 +136,8 @@ export const STRINGS = {
     "The command is more than one line, and a pane runs every line a line break ends, so nothing was typed and nothing ran.",
   "app.notice.controlCharacter":
     "The text holds a control character, which a shell reads as a key press and some of which run the line, so nothing was typed and nothing ran.",
+  "app.notice.completionDoesNotExtend":
+    "This completion does not begin with the word at the prompt, so typing it would mean erasing that word first, and what Backspace erases is decided by your shell's key bindings, which Tervin cannot see. Nothing was typed and nothing ran.",
   "app.notice.dropNoShell":
     "The pane the files were dropped on has no shell this window can reach, so nothing was typed.",
   "app.notice.storedCommandNoShell":
@@ -470,7 +472,8 @@ export const STRINGS = {
   "ledger.unsealable":
     "Row {seq} cannot be sealed: {detail} {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
 
-  "ledger.row.does": "Types this into the focused pane. Nothing runs until you press Return.",
+  "ledger.row.does":
+    "Types this at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply.",
   "ledger.fill.noPane": "No pane is focused, so there is nowhere to put the command.",
   "ledger.fill.noShell":
     "The focused pane has no shell this window can reach, so nothing was typed.",
@@ -886,7 +889,7 @@ export const STRINGS = {
   "thread.route.terminal": "Terminal",
   "thread.route.agent.why": "Send the text to the agent as a prompt. ⌘I flips the route.",
   "thread.route.terminal.why":
-    "Types the text at the focused pane's prompt. Nothing runs until you press Return there. ⌘I flips the route.",
+    "Types the text at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply. ⌘I flips the route.",
 
   "thread.profile.label": "Agent profile",
   "thread.profile.why": "Which agent and account to use",
@@ -918,7 +921,7 @@ export const STRINGS = {
   "thread.reasoning.tokens": "~{n} tokens",
 
   "thread.composer.terminal":
-    "Write one line. ⌘⏎ types it at the pane's prompt; nothing runs until you press Return there.",
+    "Write one line. ⌘⏎ types it at the pane's prompt with no Return; your shell's key bindings apply.",
   // Both meanings of the at sign, because it has two on this route and one of them would
   // otherwise be a list that appears with nothing having said it would.
   "thread.composer.reply": "Reply to the agent… @ attaches a file or addresses a live Thread",
@@ -1370,7 +1373,7 @@ export const STRINGS = {
      has to name the gesture, because a menu nobody right-clicks for is a menu that is
      not there, and the keyboard half is named too, since it is the one nobody guesses. */
   "explorer.footer.menu":
-    "Right-click a row, or press Shift-F10, for open, copy, insert and reveal. Insert writes at the prompt and runs nothing.",
+    "Right-click a row, or press Shift-F10, for open, copy, insert and reveal. Insert types the path at the prompt with no Return.",
 
   /* ------------------------------------------------------------------ the file viewer */
 
@@ -1952,7 +1955,7 @@ export const STRINGS = {
   "settings.unclassified.hint":
     "Anything a runtime sent that no adapter could model is kept and counted here, not dropped. The stored message is what Tervin saw, not what it made of it.",
   "settings.externalControl.hint":
-    "Off by default. On, Tervin serves a local socket for tervin ctl (list panes, read a Block, put text at a prompt, ask for a tab) and answers two AppleScript verbs, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt does not run. A command sent with --submit passes Tervin Rules as an external actor, is refused rather than left waiting if it needs an approval, and lands in the audit log either way. The dictionary's three read-only properties (pane count, project root, version) answer either way and cannot act. Anything running as your user can reach the socket while it is on.",
+    "Off by default. On, Tervin serves a local socket for tervin ctl (list panes, read a Block, put text at a prompt, ask for a tab) and answers two AppleScript verbs, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt is typed with no Return and no control character. A command sent with --submit passes Tervin Rules as an external actor, is refused rather than left waiting if it needs an approval, and lands in the audit log either way. The dictionary's three read-only properties (pane count, project root, version) answer either way and cannot act. Anything running as your user can reach the socket while it is on.",
   "settings.mcpServer.hint":
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine and check that the ledger's seals still agree. It is read-only: nothing to approve, and no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.completion.hint": "What Tervin could not ask your shell for.",
@@ -2227,6 +2230,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "app.notice.noShellForText",
   "app.notice.notOneLine",
   "app.notice.controlCharacter",
+  "app.notice.completionDoesNotExtend",
   "app.notice.dropNoShell",
   "app.notice.storedCommandNoShell",
   "app.notice.noThreadToInterrupt",
@@ -2520,7 +2524,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "triggers.own.hint",
   "triggers.project.hint",
   // Connections: nothing secret is stored, a login shell is left alone, and a saved
-  // command is typed rather than run.
+  // command is sent with no Return.
   "connections.saved.hint",
   "connections.shells.hint",
   "connections.layouts.hint",

@@ -11,7 +11,7 @@
  * kubectl logs -f {{service}} --namespace {{env:staging}}
  * ```
  *
- * ## It fills in, it does not run
+ * ## It fills in, and sends no Return
  *
  * Accepting a command writes it into the pane and leaves the newline to the user — the
  * same rule as the directory picker, and it matters more here: a saved command is often
@@ -87,12 +87,14 @@ export function SavedCommands() {
     }
     try {
       const line = await api.savedCommandRender(view.id, view.template, values);
-      // Typed, not run. The newline is the user's to send.
+      // Typed with no Return. The newline is the user's to send.
       const wrote = writeToPane(paneId, line);
       if (wrote !== "written") {
         s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
         return;
       }
+      // This opens over any surface, and a line nobody can see cannot be read before Return.
+      s.setSurface("terminal");
       close();
     } catch (e) {
       s.pushNotice(describeError(e));
@@ -239,7 +241,8 @@ export function SavedCommands() {
         }}
       >
         <span className="meta grow">
-          Enter fills the command into the pane; it does not run it.
+          Enter fills the prompt with the command as typed text. No Return is sent with it;
+          your shell&rsquo;s key bindings apply.
         </span>
         <button
           className="btn btn-xs"
@@ -361,11 +364,11 @@ function FillForm({
             {preview}
           </pre>
           {unfilled.length > 0 && (
-            // Stated rather than silently emptied. An unfilled hole stays visible in the
-            // command so it fails loudly instead of running with an argument missing.
+            // Stated rather than silently emptied. An unfilled hole is sent as its
+            // default when it has one, and as the placeholder text as written when it has none.
             <span className="meta tone-amber">
-              {unfilled.map((p) => p.name).join(", ")} not filled in. They stay in the
-              command, so it will not run with an argument missing.
+              {unfilled.map((p) => p.name).join(", ")} not filled in. One with a default is
+              sent as that default; one without is sent as its placeholder, as written.
             </span>
           )}
         </div>
@@ -380,7 +383,9 @@ function FillForm({
           gap: "var(--sp-2)",
         }}
       >
-        <span className="meta grow">It will be typed into the pane, not run.</span>
+        <span className="meta grow">
+          It is typed into the pane with no Return; your shell&rsquo;s key bindings apply.
+        </span>
         <button className="btn btn-xs" onClick={onCancel}>
           Back
         </button>

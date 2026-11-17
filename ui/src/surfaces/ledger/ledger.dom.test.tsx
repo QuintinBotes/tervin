@@ -776,7 +776,7 @@ describe("The Ledger surface", () => {
     expect(first!.tagName).toBe("TR");
     expect(first!.tabIndex).toBe(0);
     // What the press writes, rather than what the control is.
-    expect(cells(first!)[RAN]!.parentElement!.getAttribute("title")).toMatch(/Nothing runs until you press Return/);
+    expect(cells(first!)[RAN]!.parentElement!.getAttribute("title")).toMatch(/No Return is sent with it; your shell's key bindings apply/);
     expect(second!.tagName).toBe("TR");
     expect(second!.hasAttribute("tabindex")).toBe(false);
     expect(cells(second!)[RAN]!.parentElement!.getAttribute("title")).toBeNull();

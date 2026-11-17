@@ -13,7 +13,7 @@
  * above the one you live in; frecency alone ignores what you typed. So an empty box shows
  * "where I usually am" and a typed one shows "the thing I mean".
  *
- * ## It types rather than executes
+ * ## It types the path with no Return
  *
  * Accepting a directory writes `cd <path>` into the pane and leaves the newline to the
  * user. Running a command in someone's shell because they pressed Enter in a picker is a
@@ -99,13 +99,15 @@ export function DirectoryJump() {
       s.pushNotice("There is no pane to change the directory of.");
       return;
     }
-    // Typed, not run. The newline is the user's to send. Open over a refusal, so the
+    // Typed with no Return. The newline is the user's to send. Open over a refusal, so the
     // picker never closes as though it had typed a `cd` it did not.
     const wrote = writeToPane(paneId, `cd ${quoteForShell(hit.path)}`);
     if (wrote !== "written") {
       s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
       return;
     }
+    // This opens over any surface, and a line nobody can see cannot be read before Return.
+    s.setSurface("terminal");
     close();
   }
 
@@ -280,15 +282,17 @@ export function DirectoryJump() {
               who cannot see why a directory is third needs that before they need the rule
               about Return.
 
-              Both halves of the promise, and the second is not redundancy. "Leaves the
+              Both halves of the contract, and the second is not redundancy. "Leaves the
               Return to you" is the redesign's wording and it is the better half to read;
-              "it does not run it" is the clause `design/wording.test.ts` requires of
-              every surface that types into a shell, and it requires it because that
-              sentence is the whole of what makes a picker safe to press. Losing it while
-              rewording a label is exactly what that test was written to catch. */}
+              "No Return is sent with it; your shell's key bindings apply" is the clause
+              `design/wording.test.ts` requires of every surface that types into a shell,
+              and it is the limited one on purpose: the text is typed as if by hand, so a
+              person's own binding of a printable key still acts on it (pane-and-file-writes
+              review round 4). */}
           <span className="meta grow" style={{ textWrap: "pretty" }}>
             Ranked by how often you go there and how recently, then by what you typed.
-            Fills in <code>cd</code> and leaves the Return to you; it does not run it.
+            Fills in <code>cd</code> and leaves the Return to you. No Return is sent with
+            it; your shell&rsquo;s key bindings apply.
           </span>
           <button className="btn btn-xs" data-testid="directory-jump-close" onClick={close}>
             Close

@@ -58,12 +58,12 @@
  * prompt somebody was already using.
  *
  * The empty state is the same rule with no row behind it. When nothing matches, Return
- * puts what was typed on the focused pane's prompt, verbatim and unrun. That is the
- * mockup's shape — an empty state that offers the next action rather than reporting a
+ * puts what was typed on the focused pane's prompt, verbatim and with no Return. That is
+ * the mockup's shape — an empty state that offers the next action rather than reporting a
  * dead end — reached with the mechanism every other row here uses. The mockup's own
  * words were *"No matches. ⌘⏎ runs it in the focused pane"*, and neither half of that
- * survived: running it is the one thing a picker may not do, and ⌘⏎ already sends a
- * prompt to an agent.
+ * survived: sending the Return is the one thing a picker may not do, and ⌘⏎ already
+ * sends a prompt to an agent.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -135,7 +135,12 @@ export interface Entry {
    * looking for it has only those words to search with.
    */
   reason?: string;
-  run: () => void;
+  /**
+   * Do what the row offers. `false` is a refusal the row has already said, and keeps the
+   * palette open on the row that was pressed; closing over it would look exactly like
+   * the fill that did not happen.
+   */
+  run: () => boolean | void;
   /**
    * A word this row cannot be run without, asked for in the palette's own box.
    *
@@ -399,7 +404,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     /** The pane every row that acts on one acts on: the focused pane of the active tab. */
     const focusedPane = (): string | null => focusedPaneOf(s);
     /**
-     * Put a command line on the focused pane's prompt, unrun.
+     * Put a command line on the focused pane's prompt, with no Return.
      *
      * `CLAUDE.md` for the text — no newline is written here, ever — and the tab
      * rows' surface switch for where it lands: a line typed into a pane on a surface
@@ -411,7 +416,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
      * give for the same absence. A pane whose supervisor this window has lost is the
      * same failure one case further on and is said the same way.
      */
-    const fill = (command: string) => {
+    const fill = (command: string): boolean => {
       const pane = focusedPane();
       // Both refusals, not only the first. A pane whose supervisor this window has lost
       // takes no bytes and says so by returning false, and a fill that reported nothing
@@ -423,10 +428,11 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             ? t("palette.fill.noPane", { text: command })
             : paneWriteRefusal(wrote, t("palette.fill.noShell", { text: command })),
         );
-        return;
+        return false;
       }
       // After the write, so the surface only changes on a write that landed.
       s.setSurface("terminal");
+      return true;
     };
 
     out.push({
@@ -916,8 +922,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // to the file rows below by construction, and a query aimed there would come back
     // empty without saying why.
     //
-    // **Activating one opens it. Nothing here runs.** That is the picker rule — every
-    // other row in every picker fills the pane and waits for a person to press Return —
+    // **Activating one opens it and sends nothing to a pane.** That is the picker rule —
+    // every other row in every picker types its text at the prompt with no Return —
     // and it matters most here, because a palette row that submitted a multi-step
     // sequence would be the most dangerous control in the product and would sit two
     // characters of fuzzy match from an empty query. The panel is where the rendered
@@ -990,11 +996,11 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // with none, and none is drawn as nothing at all — an empty vocabulary is not a
     // section that says it is empty, which is the shape History's host filter takes.
     //
-    // The row **writes `git switch` and does not run it**, so nothing here checks
+    // The row **types `git switch` with no Return**, and nothing here calls git to check
     // anything out. That is the picker rule, and it is what makes a branch row safe to
     // sit two characters of fuzzy match from an empty query: switching branches under
-    // uncommitted work is git's business to refuse or allow, and the person pressing
-    // Return is the one who decides to ask.
+    // uncommitted work is git's business to refuse or allow, and the Return that asks
+    // for it is not one Tervin sends.
     for (const branch of branches) {
       out.push({
         id: `branch.${branch.name}`,
@@ -1176,9 +1182,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
               ? t("palette.fill.noPane", { text })
               : paneWriteRefusal(wrote, t("palette.fill.noShell", { text })),
           );
-          return;
+          return false;
         }
         s.setSurface("terminal");
+        return true;
       },
     }));
 
@@ -1204,7 +1211,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       setQuery("");
       return;
     }
-    entry.run();
+    // A refusal stays open with its notice, as the empty state's own offer below does.
+    if (entry.run() === false) return;
     s.setPalette(false);
   }
 
@@ -1232,7 +1240,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
    *
    * The same act every other row performs, with the query standing in for a label
    * nobody wrote: the text goes across verbatim, no newline follows it, and the surface
-   * switches first so it can be read where it landed. Unquoted, deliberately — this is
+   * switches once it has landed, so it can be read there. Unquoted, deliberately — this is
    * a command line the user typed, not a path the palette chose for them, and quoting
    * it would send something other than what the empty state said it would.
    *
@@ -1416,7 +1424,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                */}
               {focusedPaneId === null
                 ? `Nothing matches “${query}”, and there is no focused pane to put it in.`
-                : `Nothing matches “${query}”. Return puts it in the focused pane and does not run it.`}{" "}
+                : `Nothing matches “${query}”. Return types it at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply.`}{" "}
               {/*
                 What was searched, as a list rather than as a tour of it. Every source is
                 still named — an empty state that leaves one out is one a reader will

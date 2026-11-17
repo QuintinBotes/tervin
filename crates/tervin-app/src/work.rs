@@ -93,11 +93,15 @@
 //! needs one that does. The check is on the read routes as well as the write one,
 //! because a row written by something other than a listing is the case it exists for.
 //!
-//! *The directory*, on every route, goes through [`specs_dir`], which walks `.tervin`
-//! and then `.tervin/specs` and requires each to be a real directory rather than a
-//! symlink. A cloned repository can make either a link to anywhere on the disk, and a
-//! slug that cannot escape a directory buys nothing if the directory is the escape.
-//! Missing is not a failure: a project with no `.tervin/specs` has no Specs.
+//! *The directory*, on every route that reads, goes through [`specs_dir`], which walks
+//! `.tervin` and then `.tervin/specs` and requires each to be a real directory rather
+//! than a symlink. A cloned repository can make either a link to anywhere on the disk,
+//! and a slug that cannot escape a directory buys nothing if the directory is the escape.
+//! Missing is not a failure: a project with no `.tervin/specs` has no Specs. The save
+//! does not use it: it reaches and makes the directory through the notebook's walk,
+//! `commands::tervin_directory_inside_after`, one name at a time below a directory it
+//! holds, because a check by path and a `mkdir` by path are two looks at a name that a
+//! rename can change between them.
 //!
 //! *The file itself*, on every route, goes through [`read_snapshot`], which is ruling
 //! R19: `symlink_metadata` so a link is seen as a link, a regular-file check, the
@@ -109,15 +113,18 @@
 //! *The temporary file* a save writes through has two defences and they are separated
 //! so that each can be exercised. [`temp_path`] mints a name carrying a fresh uuid, so a
 //! planted link is never the path a save touches and two windows never race on one name;
-//! [`replace_file`] opens it with `create_new`, which is `O_CREAT | O_EXCL` and refuses
-//! an existing path, a symlink included, whatever chose that path. The second is the
-//! guarantee and the first is a convenience, because a property of a *name* holds only
-//! while the name stays unguessable. They were one function until fix round 2, and the
-//! cost of that was measured: `create_new` could be replaced with `create` and the whole
-//! crate stayed green, because the only test aimed at the hole aims at a name the uuid
-//! means the save never touches. The destination is checked whether or not it exists,
-//! which the first round did not: the check was an `if let Ok(meta)`, so a missing path
-//! skipped it entirely, and a missing path is exactly what a first save is aimed at.
+//! `commands::replace_beside` creates it with `O_CREAT | O_EXCL | O_NOFOLLOW` relative to
+//! the directory it holds, which refuses an existing name, a symlink included, whatever
+//! chose it. The second is the guarantee and the first is a convenience, because a
+//! property of a *name* holds only while the name stays unguessable. They were one
+//! function until fix round 2, and the cost of that was measured: the exclusive create
+//! could be removed and the whole crate stayed green, because the only test aimed at the
+//! hole aims at a name the uuid means the save never touches. The Spec save had its own
+//! `replace_file` until spec 037's T034, which checked and wrote by path; it writes the
+//! way the other three saves of project text do now. The destination is checked whether
+//! or not it exists, which the first round did not: the check was an `if let Ok(meta)`,
+//! so a missing path skipped it entirely, and a missing path is exactly what a first save
+//! is aimed at.
 //!
 //! *Bounds on a directory somebody else wrote.* `.tervin/` arrives with `git clone`, so
 //! the specs directory is untrusted input in exactly the sense ARCHITECTURE.md's
@@ -1803,19 +1810,20 @@ fn specs_path(root: &Path) -> PathBuf {
         .join(SPECS_DIR)
 }
 
-/// The specs directory, with every link on the way to it refused.
+/// The specs directory, with every link on the way to it refused, for a route that reads.
 ///
 /// A cloned repository can make `.tervin` or `.tervin/specs` a symlink to anywhere on
 /// the disk, and a slug that cannot escape a directory buys nothing when the directory
 /// is the escape. Each level is checked with `symlink_metadata`, so a link is seen as a
-/// link rather than as whatever it points at, and `create_dir` rather than
-/// `create_dir_all` so no level is created without being checked first.
+/// link rather than as whatever it points at.
 ///
 /// `Ok(None)` for a directory that is simply not there, which is the ordinary case:
 /// most repositories have no `.tervin/specs`, and a project with none has no Specs
-/// rather than a failure. `create` is what a save passes, because a save is allowed to
-/// make the directory it is about to write into and a listing is not.
-fn specs_dir(root: &Path, create: bool) -> Result<Option<PathBuf>> {
+/// rather than a failure. Nothing is made here. A save makes what it needs through
+/// `commands::tervin_directory_inside_after`, below a directory it holds, because a
+/// check by path and a `mkdir` by path are two looks at a name that can change between
+/// them.
+fn specs_dir(root: &Path) -> Result<Option<PathBuf>> {
     let mut at = root.join(block_engine::workspace_dir::DIR_NAME);
     for level in [None, Some(SPECS_DIR)] {
         if let Some(level) = level {
@@ -1835,14 +1843,7 @@ fn specs_dir(root: &Path, create: bool) -> Result<Option<PathBuf>> {
                     ),
                 ))
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                if !create {
-                    return Ok(None);
-                }
-                std::fs::create_dir(&at).map_err(|e| {
-                    CommandError::new("write_failed", format!("{}: {e}", at.display()))
-                })?;
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => {
                 return Err(CommandError::new(
                     "no_such_path",
@@ -1979,7 +1980,7 @@ fn spec_file(root: &Path, slug: &str) -> Result<PathBuf> {
 /// Thread: a branch somebody has not checked out yet is not a Spec that never was.
 pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
     let _operation = spec_operation(board)?;
-    let Some(dir) = specs_dir(root, false)? else {
+    let Some(dir) = specs_dir(root)? else {
         return Ok(Vec::new());
     };
     let entries = match std::fs::read_dir(&dir) {
@@ -2232,7 +2233,7 @@ fn open_spec(board: &Board, root: &Path, id: &SpecId) -> Result<(Spec, Snapshot)
     let spec = row(board, root, id)?;
     // The directory is checked even on a read: a `.tervin/specs` that has become a link
     // would otherwise be followed by every route but the save.
-    specs_dir(root, false)?;
+    specs_dir(root)?;
     let path = spec_file(root, &spec.slug)?;
     Ok((spec, read_snapshot(&path)))
 }
@@ -2321,6 +2322,15 @@ fn clashing_slugs(
 /// *creates*: a Spec listed from a file that has since been deleted is restored by
 /// saving it, which is what the editor in front of the reader implies.
 ///
+/// **The fourth save of project text, and it writes the way the other three do.**
+/// `.tervin` and `.tervin/specs` are reached by the notebook's walk, one name at a time
+/// below the held project directory and made there if missing, never by path; the file
+/// is then written by `replace_beside`, relative to the directory it holds and has asked
+/// the kernel the location of, which must be this project's `.tervin/specs` and no other.
+/// A refusal from the walk comes before the approval is touched; a refusal from the
+/// write comes after it, and leaves the Spec `Clarifying` with no digest, which claims
+/// nothing about the text on disk and is not undone.
+///
 /// The status goes to `Clarifying` and not back to `Draft`. `SpecStatus`'s own doc
 /// comment puts `spec_save` there, and the distinction is real: `Draft` is a Spec nobody
 /// has asked anyone to look at, and an edited one has been asked about and now has a
@@ -2329,17 +2339,26 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
     let _operation = spec_operation(board)?;
     let spec = row(board, root, id)?;
     let path = spec_file(root, &spec.slug)?;
-    let Some(dir) = specs_dir(root, true)? else {
-        return Err(CommandError::new(
-            "no_such_path",
-            format!("{} has no directory to write into.", path.display()),
-        ));
-    };
+    let target = crate::commands::tervin_directory_inside_after(
+        root,
+        &path,
+        &path.display().to_string(),
+        crate::commands::SPEC_SAVE,
+        |_moment| {
+            #[cfg(test)]
+            if matches!(_moment, crate::commands::WalkMoment::TervinHeld) {
+                tests::spec_checkpoint(tests::SpecPoint::TervinHeld);
+            }
+        },
+    )?;
+    #[cfg(test)]
+    tests::spec_checkpoint(tests::SpecPoint::Walked);
 
     // Checked whether or not it is there. The first form of this was `if let Ok(meta)`,
     // so a path that does not exist skipped the check entirely, which is exactly the
-    // case a first save is in.
-    match std::fs::symlink_metadata(&path) {
+    // case a first save is in. The walk has refused a link already; this is the sentence
+    // for a directory or anything else that is not a file.
+    match std::fs::symlink_metadata(&target) {
         Ok(meta) if meta.is_file() => {}
         Ok(_) => {
             return Err(CommandError::new(
@@ -2368,7 +2387,18 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
         .invalidate_approval(id, now)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
 
-    replace_file(&temp_path(&dir, &spec.slug), &path, text)?;
+    // This project's `.tervin/specs`, reached from the project's resolved name through the
+    // two fixed names below it, neither a link, and compared by device and inode with the
+    // directory the write holds, so a directory anywhere else, inside the project or not, is
+    // not where the file goes, and the one it is goes under whatever spelling the volume
+    // gives it. The kernel's name for the held directory is not read: it is a name.
+    crate::commands::replace_beside(&target, text, None, &|_, held| {
+        crate::commands::is_directory_below(
+            root,
+            &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
+            held,
+        )
+    })?;
 
     let snapshot = read_snapshot(&path);
     let parsed = snapshot.parsed();
@@ -2408,15 +2438,15 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
 /// that a convenience rather than the guarantee is that it is a property of a *name*: it
 /// holds only for as long as the name stays unguessable, and a later reason to make it
 /// predictable again would be a reason that sounded good at the time. The guarantee is
-/// the exclusive create in [`replace_file`], which does not care how the path was
-/// chosen.
+/// the exclusive, no-follow create in `commands::replace_beside`, which does not care how
+/// the name was chosen.
 ///
-/// Separated from the write for exactly that reason. With the path minted inside the
-/// write there was no way to hand the write a path somebody had already planted, so the
-/// exclusive create could be deleted and every test still passed: the planted-link test
-/// aims at a name the uuid means the save never touches, and it passes whether or not
-/// the second defence is there. One test each is what stops one claiming the other's
-/// coverage.
+/// Separated from the write for exactly that reason. With the name minted where nothing
+/// could see it there was no way to put a link at it first, so the exclusive create could
+/// be deleted and every test still passed: the planted-link test aims at a name the uuid
+/// means the save never touches, and it passes whether or not the second defence is
+/// there. `replace_beside`'s test seam is handed this name for that reason, and one test
+/// each is what stops one claiming the other's coverage.
 ///
 /// `pub` for the same reason the bodies below are: a rule only a private function could
 /// reach is a rule no test can drive.
@@ -2425,46 +2455,6 @@ pub fn temp_path(dir: &Path, slug: &str) -> PathBuf {
         "{slug}.{}.{TEMP_EXTENSION}",
         uuid::Uuid::new_v4().simple()
     ))
-}
-
-/// Put `text` where `path` is, by way of `temp`, without ever writing through something
-/// else.
-///
-/// **`create_new` is the guarantee.** It is `O_CREAT | O_EXCL`: it refuses a path that
-/// already exists, and a symlink is a path that exists, so whatever `temp` names, this
-/// cannot be made to write through a link somebody planted. It holds for a caller that
-/// hands over a predictable path, a guessed one, or the exact path an attacker chose,
-/// which is what [`temp_path`]'s uuid alone could never promise.
-///
-/// The rename is last and replaces the destination atomically. It does not follow a
-/// symlink at the destination either: `rename` replaces the link itself, and a
-/// destination that is a link is refused one level up regardless.
-pub fn replace_file(temp: &Path, path: &Path, text: &str) -> Result<()> {
-    use std::io::Write;
-
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(temp)
-        .map_err(|e| CommandError::new("write_failed", format!("{}: {e}", temp.display())))?;
-    let written = file
-        .write_all(text.as_bytes())
-        // `sync_all` before the rename, so the bytes are on the disk before the name
-        // points at them: a crash between the two would otherwise leave a spec file that
-        // is present and empty, which is worse than one that was never replaced.
-        .and_then(|()| file.sync_all());
-    drop(file);
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(temp);
-        return Err(CommandError::new(
-            "write_failed",
-            format!("{}: {e}", temp.display()),
-        ));
-    }
-    std::fs::rename(temp, path).map_err(|e| {
-        let _ = std::fs::remove_file(temp);
-        CommandError::new("write_failed", format!("{}: {e}", path.display()))
-    })
 }
 
 /// Approve a Spec, and promote every Task filed under it.
@@ -5129,6 +5119,12 @@ mod tests {
         Validated,
         Approved,
         Contended,
+        /// A save holds `.tervin` and has found it inside the project, and has made
+        /// nothing below it.
+        TervinHeld,
+        /// A save has reached `.tervin/specs` and has not yet checked the file, taken the
+        /// approval off or written anything.
+        Walked,
     }
 
     type SpecHook = Box<dyn Fn(SpecPoint)>;
@@ -5439,5 +5435,238 @@ with open(sys.argv[1], 'a') as lock:
         }
         let good = spec_file(root, "work-model").expect("an ordinary slug");
         assert!(good.ends_with(".tervin/specs/work-model.md"), "{good:?}");
+    }
+
+    /// Run `save` with `act` called once, on this thread, at `point`.
+    fn at_spec_point<T>(point: SpecPoint, act: impl Fn() + 'static, save: impl FnOnce() -> T) -> T {
+        SPEC_HOOK.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |reached| {
+                if reached == point {
+                    act();
+                }
+            }))
+        });
+        let answer = save();
+        SPEC_HOOK.with(|hook| *hook.borrow_mut() = None);
+        answer
+    }
+
+    /// The names in a directory, for "nothing was put here".
+    fn names_in(dir: &Path) -> Vec<std::ffi::OsString> {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_does_not_write_through_a_specs_directory_swapped_for_a_link() {
+        // File-writes review round 1: every check the save made was by path and so was
+        // every write, so `.tervin/specs` renamed away after its check, and a link to a
+        // directory outside left at its name, took the create and the rename with it.
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let specs = root.join(".tervin/specs");
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::write(specs.join("demo.md"), "## Requirements\n\nOriginal.\n").unwrap();
+        let board = Board::open(&root.join("board.sqlite3")).unwrap();
+        let id = list_specs(&board, root).unwrap()[0].id.clone();
+        let outside = elsewhere.path().to_path_buf();
+        let moved = root.join(".tervin/specs.old");
+
+        let saved = at_spec_point(
+            SpecPoint::Walked,
+            {
+                let (specs, moved, outside) = (specs.clone(), moved.clone(), outside.clone());
+                move || {
+                    std::fs::rename(&specs, &moved).unwrap();
+                    std::os::unix::fs::symlink(&outside, &specs).unwrap();
+                }
+            },
+            || save_spec_text(&board, root, &id, "## Requirements\n\nChanged.\n"),
+        );
+
+        assert!(
+            names_in(&outside).is_empty(),
+            "the save wrote into a directory outside the project: {:?}",
+            names_in(&outside)
+        );
+        saved.expect_err("a save through a swapped specs directory was reported done");
+        assert_eq!(
+            std::fs::read_to_string(moved.join("demo.md")).unwrap(),
+            "## Requirements\n\nOriginal.\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_never_makes_a_directory_outside_the_project() {
+        // File-writes review round 1, finding 1, as it gave it: `.tervin` is real and has
+        // no `specs`, and the repository commits `escape -> /outside`. After `.tervin` is
+        // checked it is renamed to `.tervin.old` and `escape` is moved to its name, so a
+        // `mkdir` by path made `/outside/specs`, and nothing refused afterwards could undo
+        // that.
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let tervin = root.join(".tervin");
+        std::fs::create_dir_all(&tervin).unwrap();
+        let outside = elsewhere.path().to_path_buf();
+        let escape = root.join("escape");
+        std::os::unix::fs::symlink(&outside, &escape).unwrap();
+        let board = Board::open(&root.join("board.sqlite3")).unwrap();
+        // A row whose file and directory are gone, which a save restores.
+        let id = SpecId::from("spec_restored");
+        let now = chrono::Utc::now();
+        board
+            .save_spec(&Spec {
+                id: id.clone(),
+                project_root: project_key(root),
+                declared_id: None,
+                slug: "restored".to_string(),
+                title: "Restored".to_string(),
+                status: SpecStatus::Draft,
+                repos: Vec::new(),
+                execution_mode: tervin_work::ExecutionMode::SingleAgent,
+                skill_profile: None,
+                spec_hash: None,
+                created_at: now,
+                updated_at: now,
+                approved_at: None,
+            })
+            .unwrap();
+
+        let saved = at_spec_point(
+            SpecPoint::TervinHeld,
+            {
+                let (tervin, escape) = (tervin.clone(), escape.clone());
+                move || {
+                    std::fs::rename(&tervin, tervin.with_extension("old")).unwrap();
+                    std::fs::rename(&escape, &tervin).unwrap();
+                }
+            },
+            || save_spec_text(&board, root, &id, "## Requirements\n\nRestored.\n"),
+        );
+
+        assert!(
+            names_in(&outside).is_empty(),
+            "the save made something outside the project: {:?}",
+            names_in(&outside)
+        );
+        saved.expect_err("a save whose .tervin left the project was reported done");
+    }
+
+    /// A project in a temporary directory whose specs directory is `.tervin/<spelled>`,
+    /// holding `demo.md`, and its one Spec listed; `None` on a case-sensitive volume, where
+    /// `.tervin/specs` does not open a directory spelled any other way.
+    fn spelled_specs(spelled: &str) -> Option<(tempfile::TempDir, Board, SpecId)> {
+        let project = tempfile::tempdir().unwrap();
+        let specs = project.path().join(".tervin").join(spelled);
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::write(specs.join("demo.md"), "## Requirements\n\nOriginal.\n").unwrap();
+        if !project.path().join(".tervin/SPECS").is_dir() {
+            eprintln!("this volume is case-sensitive, so no other spelling opens .tervin/{spelled}; not exercised");
+            return None;
+        }
+        let board = Board::open(&project.path().join("board.sqlite3")).unwrap();
+        let id = list_specs(&board, project.path()).unwrap()[0].id.clone();
+        Some((project, board, id))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_writes_into_a_committed_specs_directory_spelled_in_another_case() {
+        // T034's code review, item 2, as it gave it: a case-insensitive volume, macOS's
+        // default, and a committed `.tervin/Specs` with no link anywhere. `.tervin/specs`
+        // opens it and the kernel names it `Specs`, so a comparison by spelling refused the
+        // save after the approval had been taken off, and wrote nothing.
+        let Some((project, board, id)) = spelled_specs("Specs") else {
+            return;
+        };
+        let root = project.path();
+
+        save_spec_text(&board, root, &id, "## Requirements\n\nChanged.\n")
+            .expect("a save into the project's own specs directory was refused");
+
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin/Specs/demo.md")).unwrap(),
+            "## Requirements\n\nChanged.\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_writes_through_a_case_only_rename_of_its_specs_directory() {
+        // The review's second input: a lowercase layout, renamed `specs` to `Specs` once the
+        // walk has reached it. The same directory, and the save still goes into it.
+        let Some((project, board, id)) = spelled_specs("specs") else {
+            return;
+        };
+        let root = project.path();
+        let (lower, upper) = (root.join(".tervin/specs"), root.join(".tervin/Specs"));
+
+        at_spec_point(
+            SpecPoint::Walked,
+            move || std::fs::rename(&lower, &upper).unwrap(),
+            || save_spec_text(&board, root, &id, "## Requirements\n\nRenamed.\n"),
+        )
+        .expect("a save into the project's own specs directory, renamed by case, was refused");
+
+        assert_eq!(names_in(&root.join(".tervin")), ["Specs"]);
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin/Specs/demo.md")).unwrap(),
+            "## Requirements\n\nRenamed.\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_does_not_write_through_a_tervin_directory_swapped_for_a_link_after_the_walk() {
+        // What comparing by identity must keep: the anchor and the refusal of a link. After
+        // the walk, `.tervin` is renamed away and a link to a directory outside holding its
+        // own `specs` is left at its name. The specs directory a write by path then reaches
+        // is that one, and the directory at `.tervin/specs` read through the link is the
+        // same one, so an identity taken by path would match it.
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let tervin = root.join(".tervin");
+        std::fs::create_dir_all(tervin.join("specs")).unwrap();
+        std::fs::write(
+            tervin.join("specs/demo.md"),
+            "## Requirements\n\nOriginal.\n",
+        )
+        .unwrap();
+        let board = Board::open(&root.join("board.sqlite3")).unwrap();
+        let id = list_specs(&board, root).unwrap()[0].id.clone();
+        let outside = elsewhere.path().join("specs");
+        std::fs::create_dir(&outside).unwrap();
+
+        let saved = at_spec_point(
+            SpecPoint::Walked,
+            {
+                let (tervin, elsewhere) = (tervin.clone(), elsewhere.path().to_path_buf());
+                move || {
+                    std::fs::rename(&tervin, tervin.with_extension("old")).unwrap();
+                    std::os::unix::fs::symlink(&elsewhere, &tervin).unwrap();
+                }
+            },
+            || save_spec_text(&board, root, &id, "## Requirements\n\nChanged.\n"),
+        );
+
+        assert!(
+            names_in(&outside).is_empty(),
+            "the save wrote into a directory outside the project: {:?}",
+            names_in(&outside)
+        );
+        saved.expect_err("a save through a .tervin swapped for a link was reported done");
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin.old/specs/demo.md")).unwrap(),
+            "## Requirements\n\nOriginal.\n"
+        );
     }
 }

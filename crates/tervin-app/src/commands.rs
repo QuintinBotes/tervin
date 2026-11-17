@@ -4655,7 +4655,7 @@ pub fn save_plan_text(
     }
 
     let (target, root) = authorised_plan(&path, project_root, thread_worktree, plans_directories)?;
-    replace_beside(&target, text, None, &|dir| dir.starts_with(&root))?;
+    replace_beside(&target, text, None, &|dir, _| dir.starts_with(&root))?;
     Ok(path)
 }
 
@@ -7441,7 +7441,7 @@ pub fn write_project_text(
     // this, saving a `755` hook or an `executable.sh` from the panel would silently
     // drop its execute bit and the next run of it would fail as "permission denied"
     // with nothing on screen having said an edit changed that.
-    replace_beside(&target, text, Some(meta.permissions()), &|dir| {
+    replace_beside(&target, text, Some(meta.permissions()), &|dir, _| {
         inside_project(dir, project_root, thread_worktrees)
     })?;
 
@@ -7456,10 +7456,14 @@ pub fn write_project_text(
 ///
 /// Beside it, so the rename cannot cross a filesystem and quietly become a copy. The
 /// temporary name is [`crate::work::temp_path`]'s and the open is exclusive, for the
-/// reason [`crate::work::replace_file`] gives: a name derived from the target's was one
-/// a repository could commit a symlink at, and writing through it put the user's save
-/// into whatever file the link chose. `permissions` are set on the open handle, so they
-/// reach the file this call created and nothing a path could be swapped for.
+/// reason that function gives: a name derived from the target's was one a repository
+/// could commit a symlink at, and writing through it put the user's save into whatever
+/// file the link chose. `permissions` are set on the open handle, so they reach the file
+/// this call created and nothing a path could be swapped for.
+///
+/// Four saves of project text come here: a project file, a plan, a notebook and a Spec.
+/// The destination need not exist, since a Spec save restores a deleted file: nothing
+/// here opens or reads it, and the rename makes it.
 ///
 /// **The directory is held, and asked where it is.** An exclusive create protects the
 /// last name in a path and none of the ones before it: between the caller's check and
@@ -7485,27 +7489,37 @@ pub fn write_project_text(
 /// by then the rename has replaced it. That is detection after the fact, of a process
 /// that could already write to both places.
 ///
+/// `inside` is handed both the kernel's name for the held directory and that directory's
+/// own `fstat`, taken on the descriptor the writes go through. A caller that decides by
+/// location reads the name; one that decides by identity reads the `fstat`, because the
+/// name is reusable and can reach another directory by the time it is read
+/// (pane-and-file-writes review round 3, finding 2).
+///
 /// macOS and Linux only. Anywhere else there is no way to ask where an open directory
 /// is, and the save is refused rather than made by path.
-fn replace_beside(
+pub(crate) fn replace_beside(
     target: &Path,
     text: &str,
     permissions: Option<std::fs::Permissions>,
-    inside: &dyn Fn(&Path) -> bool,
+    inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
 ) -> Result<()> {
-    replace_beside_after(target, text, permissions, inside, || {})
+    replace_beside_after(target, text, permissions, inside, |_| {})
 }
 
 /// [`replace_beside`], with `interference` run where another process could act: after
 /// every check the caller made and before the directory is opened. A race cannot be
 /// scheduled, so the tests stand in this gap instead.
+///
+/// It is handed the temporary file's path, the name this save is about to create, so a
+/// test can put a link at that exact name first. That is the only way to show the create
+/// is exclusive: a link planted at any other name proves only that the name was avoided.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn replace_beside_after(
     target: &Path,
     text: &str,
     permissions: Option<std::fs::Permissions>,
-    inside: &dyn Fn(&Path) -> bool,
-    interference: impl FnOnce(),
+    inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
+    interference: impl FnOnce(&Path),
 ) -> Result<()> {
     use std::io::Write;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -7527,7 +7541,7 @@ fn replace_beside_after(
         c_string(temp_name.as_os_str())?,
     );
 
-    interference();
+    interference(&temp);
 
     let moved = |detail: String| {
         CommandError::new(
@@ -7539,8 +7553,13 @@ fn replace_beside_after(
         )
     };
     let dir = open_directory(None, &parent_c).map_err(|e| moved(e.to_string()))?;
+    // Once: a descriptor's device and inode do not change while it is held.
+    let held = dir
+        .try_clone()
+        .and_then(|dir| std::fs::File::from(dir).metadata())
+        .map_err(|e| moved(e.to_string()))?;
     let real = held_directory_path(&dir).map_err(|e| moved(e.to_string()))?;
-    if !inside(&real) {
+    if !inside(&real, &held) {
         return Err(moved(format!("it is now {}", real.display())));
     }
 
@@ -7607,7 +7626,7 @@ fn replace_beside_after(
     // The second half of the contract on `replace_beside`: the directory was inside
     // when it was asked, and it is asked again now that the file is in it.
     let now = held_directory_path(&dir);
-    if now.as_ref().is_ok_and(|real| inside(real)) {
+    if now.as_ref().is_ok_and(|real| inside(real, &held)) {
         return Ok(());
     }
     // SAFETY: `dir` is open and `name_c` is a NUL-terminated string that outlives the
@@ -7730,8 +7749,8 @@ fn replace_beside_after(
     target: &Path,
     _text: &str,
     _permissions: Option<std::fs::Permissions>,
-    _inside: &dyn Fn(&Path) -> bool,
-    _interference: impl FnOnce(),
+    _inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
+    _interference: impl FnOnce(&Path),
 ) -> Result<()> {
     Err(confined_writes_unbuilt(target))
 }
@@ -10137,8 +10156,8 @@ fn save_notebook(
         ));
     }
 
-    let target = notebook_directory_inside(root, &target, path)?;
-    replace_beside(&target, &text, None, &|dir| inside_tervin(root, dir)).map_err(|e| {
+    let target = tervin_directory_inside(root, &target, path, NOTEBOOK_SAVE)?;
+    replace_beside(&target, &text, None, &|dir, _| inside_tervin(root, dir)).map_err(|e| {
         CommandError::new(
             "notebook_not_written",
             format!("{} could not be written: {}", target.display(), e.message),
@@ -10169,15 +10188,37 @@ fn save_notebook(
     ))
 }
 
-/// Make the directory `target` goes in, refusing a link anywhere between the project
-/// and it.
+/// Whose save a walk under `.tervin/` is making a directory for: the code its refusals
+/// carry, which is the one the caller answers with, and the noun they name.
+#[derive(Clone, Copy)]
+pub(crate) struct Saving {
+    code: &'static str,
+    what: &'static str,
+}
+
+/// A notebook under `.tervin/notebooks/`, saved by [`notebook_save`].
+pub(crate) const NOTEBOOK_SAVE: Saving = Saving {
+    code: "notebook_not_written",
+    what: "a notebook",
+};
+
+/// A Spec's file under `.tervin/specs/`, saved by `crate::work::save_spec_text`, whose
+/// other refusals to write already carry `write_failed`.
+pub(crate) const SPEC_SAVE: Saving = Saving {
+    code: "write_failed",
+    what: "a Spec",
+};
+
+/// Make the directory `target` goes in, under the project's `.tervin/`, refusing a link
+/// anywhere between the project and it.
 ///
-/// [`notebook_file`] checks the handle as text, and a committed symlink makes text the
-/// wrong question: `.tervin`, `notebooks`, or the file itself can each be a link out of
-/// the project, and a `mkdir` and a write by path both follow one. Looking first does
-/// not settle it either, because a directory that was real when it was looked at can be
-/// a link by the time something is made below it, and an empty directory outside the
-/// project is still something Tervin put there.
+/// The callers check a handle as text ([`notebook_file`], and `crate::work::spec_file`
+/// for a Spec), and a committed symlink makes text the wrong question: `.tervin`, the
+/// directory below it, or the file itself can each be a link out of the project, and a
+/// `mkdir` and a write by path both follow one. Looking first does not settle it either,
+/// because a directory that was real when it was looked at can be a link by the time
+/// something is made below it, and an empty directory outside the project is still
+/// something Tervin put there.
 ///
 /// So no directory is made by path. The walk starts at the project root, which is the
 /// one name the repository does not control, and takes one name at a time: `mkdirat`
@@ -10185,14 +10226,14 @@ fn save_notebook(
 /// holds next is a real child of what it held before, whatever the names are swapped
 /// for meanwhile. `.tervin` is asked where it is once it is held. A directory that is a
 /// link is refused even when it leads somewhere inside `.tervin/`, which is the
-/// reader's rule: discovery does not follow one, so a notebook saved through it would
-/// never be listed again. The file itself must not be a link either, for the same
-/// reason.
+/// reader's rule: discovery and the Spec listing do not follow one, so a file saved
+/// through it would never be listed again. The file itself must not be a link either,
+/// for the same reason.
 ///
 /// What comes back is `target` in the directory the walk ended holding, by the kernel's
-/// name for it, and [`replace_beside`] asks [`inside_tervin`] again about the directory
-/// it opens there. Before that, the walk asks where every directory it holds is, and
-/// not only the last: `.tervin` can be renamed out of the project while it is held,
+/// name for it, and [`replace_beside`] asks its caller again about the directory it opens
+/// there: [`inside_tervin`] for a notebook, [`is_directory_below`] for a Spec. Before
+/// that, the walk asks where every directory it holds is, and not only the last: `.tervin` can be renamed out of the project while it is held,
 /// everything made below it then goes with it, and the last can be moved back in alone.
 /// Each is asked separately, one after another, so that is a sample per directory and
 /// not one moment: an ancestor found inside can be moved out for good before the next is
@@ -10220,17 +10261,23 @@ fn save_notebook(
 /// empty directory, one per removal attempted, and the directory made survives wherever
 /// it was moved. So a removal is reported as the empty directory removed at a name,
 /// with the directory made there possibly elsewhere, and never as proof that it is gone.
-fn notebook_directory_inside(root: &Path, target: &Path, handle: &str) -> Result<PathBuf> {
-    notebook_directory_inside_after(root, target, handle, |_| {})
-}
-
-/// [`notebook_directory_inside`], with `interference` run at each [`WalkMoment`], where
-/// another process could act.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn notebook_directory_inside_after(
+fn tervin_directory_inside(
     root: &Path,
     target: &Path,
     handle: &str,
+    saving: Saving,
+) -> Result<PathBuf> {
+    tervin_directory_inside_after(root, target, handle, saving, |_| {})
+}
+
+/// [`tervin_directory_inside`], with `interference` run at each [`WalkMoment`], where
+/// another process could act.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn tervin_directory_inside_after(
+    root: &Path,
+    target: &Path,
+    handle: &str,
+    saving: Saving,
     mut interference: impl FnMut(WalkMoment),
 ) -> Result<PathBuf> {
     use std::os::fd::AsRawFd;
@@ -10238,13 +10285,16 @@ fn notebook_directory_inside_after(
 
     let refuse = |what: String| {
         CommandError::new(
-            "notebook_not_written",
-            format!("{what}, which a notebook may not be. Nothing was written."),
+            saving.code,
+            format!(
+                "{what}, which {} may not be. Nothing was written.",
+                saving.what
+            ),
         )
     };
     let not_created = |at: &Path, e: std::io::Error| {
         CommandError::new(
-            "notebook_not_written",
+            saving.code,
             format!("{} could not be created: {e}", at.display()),
         )
     };
@@ -10329,7 +10379,7 @@ fn notebook_directory_inside_after(
                 // goes on through what it made, so it stops here, with the record kept.
                 if let Some(e) = unread {
                     return Err(CommandError::new(
-                        "notebook_not_written",
+                        saving.code,
                         format!(
                             "{} could not be identified after Tervin made it ({e}). Nothing \
                              was written.",
@@ -10344,7 +10394,7 @@ fn notebook_directory_inside_after(
             // put at that name while Tervin's went wherever it was moved.
             if made_as.is_some_and(|made_as| identity(&next, c".").ok() != Some(made_as)) {
                 return Err(CommandError::new(
-                    "notebook_not_written",
+                    saving.code,
                     format!(
                         "{} was replaced after Tervin made it. Nothing was written.",
                         at.display()
@@ -10488,14 +10538,14 @@ fn notebook_directory_inside_after(
         left.push("Tervin had made no directories".to_string());
     }
     Err(CommandError::new(
-        "notebook_not_written",
+        saving.code,
         format!("{why}. {}. Nothing was written.", left.join(". ")),
     ))
 }
 
-/// The moments in [`notebook_directory_inside_after`] at which a test acts as another
+/// The moments in [`tervin_directory_inside_after`] at which a test acts as another
 /// process would.
-enum WalkMoment {
+pub(crate) enum WalkMoment {
     /// `.tervin` is held and was found inside the project, and nothing is made below it.
     TervinHeld,
     /// `mkdirat` has just made a directory, and nothing has looked at its name yet.
@@ -10514,10 +10564,11 @@ enum WalkMoment {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn notebook_directory_inside_after(
+pub(crate) fn tervin_directory_inside_after(
     _root: &Path,
     target: &Path,
     _handle: &str,
+    _saving: Saving,
     _interference: impl FnMut(WalkMoment),
 ) -> Result<PathBuf> {
     Err(confined_writes_unbuilt(target))
@@ -10535,6 +10586,46 @@ fn inside_tervin(root: &Path, path: &Path) -> bool {
         (Ok(dir), Ok(root)) => path.starts_with(dir) && path.starts_with(root),
         _ => false,
     }
+}
+
+/// Whether `held`, the `fstat` of the directory a save holds, is the directory `names` reach
+/// below the project root, by device and inode.
+///
+/// By identity and not by spelling, because the kernel names a directory as it is spelled
+/// on disk and a case-insensitive volume, macOS's default, opens a committed
+/// `.tervin/Specs` for `.tervin/specs`: comparing the two names refused the one save meant
+/// for that directory (T034's code review, item 2). The fixed directory is reached from the
+/// resolved root one name at a time, each opened refusing a link, so the root is still the
+/// one name the repository does not control and a link below it, `.tervin` swapped for one
+/// included, still reaches nothing. The held side is the descriptor's own `fstat` and not a
+/// name: a name the kernel gave a moment before can reach another directory by the time it
+/// is read, through a link put at one of its ancestors meanwhile, and asked about by name the
+/// decoy matched itself (pane-and-file-writes review round 3, finding 2). Each call walks the
+/// fixed names again, so it answers where the held directory is at that moment: a sample, as
+/// before, of a directory that is now the one written to.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn is_directory_below(root: &Path, names: &[&str], held: &std::fs::Metadata) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+
+    let fixed = (|| {
+        let root = root.canonicalize().ok()?;
+        let root_c = std::ffi::CString::new(root.as_os_str().as_bytes()).ok()?;
+        let mut dir = open_directory(None, &root_c).ok()?;
+        for name in names {
+            dir = open_directory(Some(&dir), &std::ffi::CString::new(*name).ok()?).ok()?;
+        }
+        std::fs::File::from(dir).metadata().ok()
+    })();
+    fixed.is_some_and(|fixed| {
+        held.is_dir() && (held.dev(), held.ino()) == (fixed.dev(), fixed.ino())
+    })
+}
+
+/// Nowhere to hold a directory, so nothing is shown to be the one asked for.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn is_directory_below(_root: &Path, _names: &[&str], _held: &std::fs::Metadata) -> bool {
+    false
 }
 
 /// The file a notebook handle names, checked component by component.
@@ -14658,8 +14749,8 @@ mod tests {
             &target,
             "fn main() { todo!() }\n",
             None,
-            &|dir| inside_project(dir, &project, NO_WORKTREES),
-            || {
+            &|dir, _| inside_project(dir, &project, NO_WORKTREES),
+            |_| {
                 std::fs::rename(&src, project.join("src.old")).unwrap();
                 std::os::unix::fs::symlink(&outside, &src).unwrap();
             },
@@ -14705,8 +14796,8 @@ mod tests {
             &target,
             "fn main() { todo!() }\n",
             None,
-            &|dir| inside_project(dir, &project, NO_WORKTREES),
-            || {
+            &|dir, _| inside_project(dir, &project, NO_WORKTREES),
+            |_| {
                 std::fs::rename(&app, project.join("app.old")).unwrap();
                 std::os::unix::fs::symlink(&outside, &app).unwrap();
             },
@@ -14740,10 +14831,11 @@ mod tests {
         let tervin = project.join(".tervin");
         std::fs::create_dir_all(tervin.join("notebooks")).unwrap();
         std::fs::create_dir_all(outside.join("notebooks")).unwrap();
-        let target = notebook_directory_inside(
+        let target = tervin_directory_inside(
             &project,
             &tervin.join("notebooks/setup.md"),
             "notebooks/setup.md",
+            NOTEBOOK_SAVE,
         )
         .unwrap();
 
@@ -14751,8 +14843,8 @@ mod tests {
             &target,
             "# Setup\n",
             None,
-            &|dir| inside_tervin(&project, dir),
-            || {
+            &|dir, _| inside_tervin(&project, dir),
+            |_| {
                 std::fs::rename(&tervin, project.join(".tervin.old")).unwrap();
                 std::os::unix::fs::symlink(&outside, &tervin).unwrap();
             },
@@ -14763,6 +14855,46 @@ mod tests {
             "a notebook was written outside the project"
         );
         refused.expect_err("a notebook written through a swapped .tervin was reported saved");
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_temporary_file_that_is_already_a_planted_link_is_refused_rather_than_written_through() {
+        // **The guarantee, not the convenience.** The temporary name carries a fresh uuid,
+        // so no repository can commit a link at it; that holds only while the name stays
+        // unguessable. The exclusive, no-follow create is what holds whatever chose the
+        // name, and the only way to exercise it is a link at the exact name this save is
+        // about to create, which is what the seam hands over. A link at any other name
+        // passes whether or not the create is exclusive. Moved here from
+        // `tests/spec_paths_and_identity.rs` with the Spec save's own `replace_file`.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let specs = project.join(".tervin/specs");
+        std::fs::create_dir_all(&specs).unwrap();
+        let victim = outside.join("victim.txt");
+        std::fs::write(&victim, "the user's own file").unwrap();
+        let destination = specs.join("demo.md");
+
+        let refused = replace_beside_after(
+            &destination,
+            "SPEC TEXT WRITTEN BY TERVIN",
+            None,
+            &|dir, _| inside_tervin(&project, dir),
+            |temp| std::os::unix::fs::symlink(&victim, temp).unwrap(),
+        );
+
+        refused.expect_err("a temporary name that was already a planted link was written through");
+        assert_eq!(
+            std::fs::read_to_string(&victim).unwrap(),
+            "the user's own file",
+            "the write followed a link at the temporary name it chose"
+        );
+        assert!(
+            std::fs::symlink_metadata(&destination).is_err(),
+            "the refused write still produced a spec file"
+        );
     }
 
     /// A plan authorised in `<project>/plans`, a file of the same name somewhere else,
@@ -14845,10 +14977,11 @@ mod tests {
             }
             let moved = outside.join("moved");
 
-            let refused = notebook_directory_inside_after(
+            let refused = tervin_directory_inside_after(
                 &project,
                 &tervin.join("notebooks/new/sub/plan.md"),
                 "notebooks/new/sub/plan.md",
+                NOTEBOOK_SAVE,
                 |moment| {
                     if let WalkMoment::TervinHeld = moment {
                         std::fs::rename(&tervin, &moved).unwrap();
@@ -14892,10 +15025,11 @@ mod tests {
         std::fs::create_dir_all(&tervin).unwrap();
         let moved = outside.join("moved");
 
-        let refused = notebook_directory_inside_after(
+        let refused = tervin_directory_inside_after(
             &project,
             &tervin.join("notebooks/new/plan.md"),
             "notebooks/new/plan.md",
+            NOTEBOOK_SAVE,
             |moment| match moment {
                 WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
                 WalkMoment::Made => {
@@ -14942,10 +15076,11 @@ mod tests {
         std::fs::create_dir_all(&tervin).unwrap();
         let moved = outside.join("moved");
 
-        let refused = notebook_directory_inside_after(
+        let refused = tervin_directory_inside_after(
             &project,
             &tervin.join("notebooks/new/plan.md"),
             "notebooks/new/plan.md",
+            NOTEBOOK_SAVE,
             |moment| match moment {
                 WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
                 // A directory nobody may read cannot be opened, and needs only its
@@ -14994,10 +15129,11 @@ mod tests {
         let moved = outside.join("moved");
         let notebooks = moved.join("notebooks");
 
-        let refused = notebook_directory_inside_after(
+        let refused = tervin_directory_inside_after(
             &project,
             &tervin.join("notebooks/new/plan.md"),
             "notebooks/new/plan.md",
+            NOTEBOOK_SAVE,
             |moment| match moment {
                 WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
                 WalkMoment::Unrecorded
@@ -15040,10 +15176,11 @@ mod tests {
         let tervin = project.join(".tervin");
         let saved = outside.join("saved");
 
-        let refused = notebook_directory_inside_after(
+        let refused = tervin_directory_inside_after(
             &project,
             &tervin.join("notebooks/plan.md"),
             "notebooks/plan.md",
+            NOTEBOOK_SAVE,
             |moment| {
                 if let WalkMoment::Made = moment {
                     std::fs::rename(&tervin, &saved).unwrap();
@@ -15091,10 +15228,11 @@ mod tests {
         std::fs::create_dir(&tervin).unwrap();
         let moved = outside.join("moved");
 
-        let refused = notebook_directory_inside_after(
+        let refused = tervin_directory_inside_after(
             &project,
             &tervin.join("notebooks/new/plan.md"),
             "notebooks/new/plan.md",
+            NOTEBOOK_SAVE,
             |moment| match moment {
                 WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
                 WalkMoment::Unrecorded
@@ -15153,10 +15291,11 @@ mod tests {
                 std::fs::create_dir(&notebooks).unwrap();
             };
 
-            let refused = notebook_directory_inside_after(
+            let refused = tervin_directory_inside_after(
                 &project,
                 &tervin.join("notebooks/plan.md"),
                 "notebooks/plan.md",
+                NOTEBOOK_SAVE,
                 |moment| match moment {
                     WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
                     WalkMoment::Unrecorded if before_recording => swap(),
@@ -15207,10 +15346,11 @@ mod tests {
         let notebooks = tervin.join("notebooks");
         let taken = outside.join("taken");
 
-        let refused = notebook_directory_inside_after(
+        let refused = tervin_directory_inside_after(
             &project,
             &notebooks.join("plan.md"),
             "notebooks/plan.md",
+            NOTEBOOK_SAVE,
             |moment| {
                 if let WalkMoment::Made = moment {
                     std::fs::rename(&notebooks, &taken).unwrap();
@@ -15247,10 +15387,11 @@ mod tests {
         let notebooks = tervin.join("notebooks");
         let saved = outside.join("saved");
 
-        let refused = notebook_directory_inside_after(
+        let refused = tervin_directory_inside_after(
             &project,
             &notebooks.join("plan.md"),
             "notebooks/plan.md",
+            NOTEBOOK_SAVE,
             |moment| match moment {
                 WalkMoment::Unrecorded => std::fs::rename(&notebooks, &saved).unwrap(),
                 // The replacement, which a walk that refuses at the failed read never reaches.
@@ -15296,10 +15437,11 @@ mod tests {
         let tervin = project.join(".tervin");
         let moved = outside.join("moved");
 
-        let saved = notebook_directory_inside_after(
+        let saved = tervin_directory_inside_after(
             &project,
             &tervin.join("notebooks/plan.md"),
             "notebooks/plan.md",
+            NOTEBOOK_SAVE,
             |moment| {
                 // After `.tervin`'s sample and before that of `notebooks`, once.
                 if matches!(moment, WalkMoment::Sampled) && !moved.exists() {
@@ -15333,10 +15475,11 @@ mod tests {
         let notebooks = project.join(".tervin/notebooks");
         std::fs::create_dir(project.join(".tervin")).unwrap();
 
-        let refused = notebook_directory_inside_after(
+        let refused = tervin_directory_inside_after(
             &project,
             &notebooks.join("plan.md"),
             "notebooks/plan.md",
+            NOTEBOOK_SAVE,
             |moment| {
                 if let WalkMoment::Ended = moment {
                     let planted = notebooks.join("plan.md");
@@ -15450,7 +15593,7 @@ mod tests {
                 &src.join(name),
                 "fn main() { todo!() }\n",
                 None,
-                &|dir| {
+                &|dir, _| {
                     let inside = inside_project(dir, &project, NO_WORKTREES);
                     // Once the answer is in, which is when another process's rename lands.
                     if src.exists() {
@@ -15458,7 +15601,7 @@ mod tests {
                     }
                     inside
                 },
-                || {},
+                |_| {},
             );
 
             assert!(
@@ -15484,6 +15627,71 @@ mod tests {
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
+    fn a_specs_directory_substituted_after_the_second_location_sample_is_not_taken_for_the_held_one(
+    ) {
+        // Pane-and-file-writes review round 3, finding 2, on real directories and its own
+        // schedule. The save holds H, `.tervin/specs`. H is moved out to `x/specs` and the
+        // decoy F moved in at `.tervin/specs`, so the second location sample names H
+        // outside; then, after that sample and before it is read, `x` is renamed to `y` and
+        // a link to `.tervin` left at `x`, so the sampled name reaches F. Asked about by that
+        // name, the predicate found F at both ends and the save reported success, with the
+        // edited text in H outside. The move the review makes after the rename is made here
+        // after the first check: everything between is relative to the held descriptor, so
+        // where H is meanwhile changes nothing it does.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        let specs = tervin.join("specs");
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::create_dir_all(tervin.join("spare")).unwrap();
+        std::fs::create_dir_all(outside.join("x")).unwrap();
+        std::fs::write(specs.join("demo.md"), "Original").unwrap();
+        std::fs::write(tervin.join("spare/demo.md"), "Decoy").unwrap();
+        let calls = std::cell::Cell::new(0);
+        let second_sample = std::cell::RefCell::new(PathBuf::new());
+
+        let refused = replace_beside_after(
+            &specs.join("demo.md"),
+            "Edited",
+            None,
+            &|dir, held| {
+                calls.set(calls.get() + 1);
+                if calls.get() == 2 {
+                    *second_sample.borrow_mut() = dir.to_path_buf();
+                    std::fs::rename(outside.join("x"), outside.join("y")).unwrap();
+                    std::os::unix::fs::symlink(&tervin, outside.join("x")).unwrap();
+                }
+                let answer = is_directory_below(&project, &[".tervin", "specs"], held);
+                if calls.get() == 1 {
+                    std::fs::rename(&specs, outside.join("x/specs")).unwrap();
+                    std::fs::rename(tervin.join("spare"), &specs).unwrap();
+                }
+                answer
+            },
+            |_| {},
+        );
+
+        // The review's schedule, said in the result: the second sample named H outside.
+        assert_eq!(*second_sample.borrow(), outside.join("x/specs"));
+        let refused = refused.expect_err("a save into a substituted directory was reported done");
+        assert!(
+            refused.message.contains("was replaced by the save"),
+            "{refused:?}"
+        );
+        assert!(
+            names_in(&outside.join("y/specs")).is_empty(),
+            "the edited text was left in the held directory outside the project"
+        );
+        assert_eq!(
+            std::fs::read_to_string(specs.join("demo.md")).unwrap(),
+            "Decoy"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
     fn a_notebooks_directory_swapped_for_a_link_while_its_directories_are_made_creates_nothing_outside(
     ) {
         // A directory is a mutation too: `notebooks` is checked, then is a link out of
@@ -15496,19 +15704,21 @@ mod tests {
         std::fs::create_dir_all(&notebooks).unwrap();
 
         // Left alone, the same call makes the directories and names the file in them.
-        let made = notebook_directory_inside(
+        let made = tervin_directory_inside(
             &project,
             &notebooks.join("made/here/plan.md"),
             "notebooks/made/here/plan.md",
+            NOTEBOOK_SAVE,
         )
         .unwrap();
         assert_eq!(made, notebooks.join("made/here/plan.md"));
         assert!(notebooks.join("made/here").is_dir());
 
-        let refused = notebook_directory_inside_after(
+        let refused = tervin_directory_inside_after(
             &project,
             &notebooks.join("new/sub/plan.md"),
             "notebooks/new/sub/plan.md",
+            NOTEBOOK_SAVE,
             |moment| {
                 if let WalkMoment::TervinHeld = moment {
                     std::fs::rename(&notebooks, project.join(".tervin/notebooks.old")).unwrap();

@@ -9,7 +9,7 @@
  * `auto` arm would be the merged box it argues against, where a guess about intent either
  * executes prose or ships a command line to an agent.
  *
- * **The terminal route fills and never runs.** `writeToPane` is the one door every picker
+ * **The terminal route types and sends no Return.** `writeToPane` is the one door every picker
  * submits through and nothing here appends a carriage return: the Return is the user's,
  * pressed at a prompt where the line can be read. `lib/steprunner.ts` is the single
  * exception in `ui/src`, and its consent is given over a sequence listed in full first.
@@ -660,11 +660,10 @@ export function useComposer() {
   }
 
   /**
-   * The terminal route's whole send: fill the focused pane's prompt, run nothing.
+   * The terminal route's whole send: send the validated text alone, with no Return.
    *
-   * Several lines are refused whole and never trimmed to fit, because a newline written
-   * to a pane runs the line before it: a multi-line fill would be a run, which is the one
-   * thing this route promises not to do. `tervin ctl send-text` refuses the same bytes.
+   * Several lines are refused whole and never trimmed to fit, because a newline is a
+   * Return, and this route sends none: a multi-line fill would send one. `tervin ctl send-text` refuses the same bytes.
    */
   function fillPane(text: string) {
     const tab = s.tabs.find((candidate) => candidate.id === s.activeTabId);
@@ -1153,7 +1152,7 @@ export function useComposer() {
         : null,
     routeNote:
       route === "terminal"
-        ? "Types this at the focused pane's prompt. Nothing runs until you press Return there."
+        ? "Types this at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply."
         : null,
     /**
      * The absence where a profile picker would be, and it is what is left of `profileLine`.

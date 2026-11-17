@@ -355,8 +355,10 @@ Breaking one of these looks harmless and is not.
   single guard. Without it, `Return` in an approval sheet runs a command instead of
   answering a question about running one.
 - **A picker fills the pane; only a sequence consented to in full submits.** The short form
-  of this rule, "Enter fills the pane and does not run", is still what every picker's own
-  footer says and still what `writeToPane` does. The exception is not that some surfaces are
+  of this rule, "Enter fills the pane and does not run", is what `writeToPane` does: it sends
+  the validated text alone, with no Return, no escape and no control character. Every picker's
+  footer says so in the limited form "No Return is sent with it; your shell's key bindings apply",
+  because what a person's own line editor does with typed text is their configuration. The exception is not that some surfaces are
   trusted: it is that a picker's safeguard is *reading the line at your prompt*, and where
   the thing cannot be read there, the consent moves earlier and covers everything that will
   be sent. Exactly one does that, and a second needs an argument this good:

@@ -1503,7 +1503,7 @@ export type PaneWrite = "written" | "noShell" | "notOneLine" | "controlCharacter
 const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/;
 
 /**
- * Type text into a pane, and never run it.
+ * Type text at a pane's prompt, and send nothing with it: no Return, no other key.
  *
  * Text holding a `\r` or `\n` is refused whole, because each one written to a prompt is
  * a Return nobody pressed: the text was written at one time and read at another, so
@@ -1517,19 +1517,45 @@ const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/;
  * because a list of named bytes is a list the next keymap falsifies; `tervin ctl
  * send-text` refuses the same class for the same reason.
  *
- * `erase` is the one key this writes: that many DELs, the Backspace key, ahead of the
- * text. The completion menu replaces the word it completes with it, and it is counted
- * here rather than carried in `text` so the rule above still holds over every byte a
- * caller hands in.
+ * It writes no key of its own either, DEL included: what a DEL erases is decided by the
+ * receiving editor's binding and mode, which Tervin cannot see, so the completion menu
+ * types only the rest of a word and never replaces one (pane-writes review round 2).
+ *
+ * **It sends the text and nothing else**, bracketed-paste markers included. A printable
+ * character is read through the person's own bindings (under `bindkey k accept-line` a
+ * fill holding `k` runs the line, pane-and-file-writes review round 3), and a frame was
+ * tried for that and adds two ESCs, each a key in some editor: xterm's paste mode is the
+ * last program's request, so a nested zsh killed with SIGKILL leaves it on for bash 3.2,
+ * whose vi-mode Readline read the frame's ESC as leaving insert mode and the `dd` inside
+ * it as deleting the line (round 4). No terminal-side signal says which editor will read
+ * the bytes. So the text arrives exactly as if the person typed it, and what their line
+ * editor does with typed text, their key bindings included, is their configuration, which
+ * Tervin neither reads nor overrides.
  *
  * The answer says which refusal it was, so a caller's notice can say the right one:
  * `noShell` is a pane with no reachable shell, knowable here and now.
  * {@link paneWriteRefusal} is the sentence for each.
  */
-export function writeToPane(paneId: string, text: string, erase = 0): PaneWrite {
+export function writeToPane(paneId: string, text: string): PaneWrite {
+  const refused = paneTextRefusal(text);
+  if (refused !== null) return refused;
+  return submitToPane(paneId, text) ? "written" : "noShell";
+}
+
+/**
+ * The refusal {@link writeToPane} gives `text` whatever pane it is aimed at, or null for
+ * text it would type.
+ *
+ * The one copy of the rule, newline first because its sentence says more. A caller that
+ * decides whether to offer a fill at all asks this rather than restating it: the Ledger
+ * kept half of it, the line-break half, and offered a row holding U+000F that the write
+ * then refused. A pane with no shell is not here, because that is a fact about the moment
+ * of the write and only the write can see it.
+ */
+export function paneTextRefusal(text: string): "notOneLine" | "controlCharacter" | null {
   if (/[\r\n]/.test(text)) return "notOneLine";
   if (CONTROL_CHARACTER.test(text)) return "controlCharacter";
-  return submitToPane(paneId, "\x7f".repeat(erase) + text) ? "written" : "noShell";
+  return null;
 }
 
 /**
@@ -1881,21 +1907,28 @@ function deliverPaste(fromPaneId: string, text: string): void {
 /**
  * Put text into a pane the way a paste made in it would go, gate included.
  *
- * The paste-history picker recalls arbitrary text somebody copied, and multi-line entries
- * are the ordinary case — `onPaste` records what was pasted before the gate runs, so a
- * paste the user cancelled is in the list precisely because they meant to come back for
- * it. Written to the PTY directly, as this used to be, that text reached the shell with
- * no bracketed-paste framing and no confirmation, and a shell runs each line as it
- * arrives: "Enter fills the pane; it does not run", printed on the picker's own footer,
- * was false for exactly the entries most worth recalling.
+ * Two callers. The pane's own menu, whose Paste is a paste. And the paste-history picker,
+ * which first holds an entry to {@link paneTextRefusal}, because the gate here counts `\n`
+ * and nothing else: an entry ending in `\r`, with bracketed paste off, was one line to it
+ * and a Return to the shell (pane-writes review round 1, finding 1). What reaches this
+ * from the picker is one line with no control character in it, framed the way the pane's
+ * program asked for and confirmed at the length ⌘V would confirm.
  *
- * Says which of the three things happened, because a caller that closes an overlay over
+ * Says which of the four things happened, because a caller that closes an overlay over
  * the pane needs to tell "it is in the pane" from "the pane is asking about it" from
- * "there was nothing to put it in".
+ * "there was nothing to put it in" from "there is a pane and no shell this window can
+ * reach behind it". The last is {@link writeToPane}'s `noShell`, decided by the same
+ * {@link writableBackendId}: a pane whose supervisor is lost keeps its session id, and a
+ * test of the id alone answered `sent` for a paste xterm then had nowhere to write
+ * (pane-writes review round 2, finding 2).
  */
-export function pasteIntoPane(paneId: string, text: string): "sent" | "asked" | "no-pane" {
+export function pasteIntoPane(
+  paneId: string,
+  text: string,
+): "sent" | "asked" | "no-pane" | "noShell" {
   const handles = handlesByPane.get(paneId);
-  if (!handles || handles.disposed || !handles.backendPaneId) return "no-pane";
+  if (!handles || handles.disposed) return "no-pane";
+  if (!writableBackendId(handles)) return "noShell";
   const verdict = pasteNeedsConfirmation(
     text,
     bracketedPasteEverywhere(paneId, handles.term.modes.bracketedPasteMode),
@@ -3222,7 +3255,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const [pasteConfirm, setPasteConfirm] = useState<PasteConfirm | null>(null);
   const [openConfirm, setOpenConfirm] = useState<OpenConfirm | null>(null);
 
-  // A file dragged in from Finder fills this pane with its path and does not run it — the
+  // A file dragged in from Finder types its path at this pane's prompt with no Return — the
   // same rule as every picker in this product, and for the same reason: what makes a drop
   // safe is reading the line at your prompt before pressing Return. `writeToPane` is the
   // one door that goes through, and it appends no carriage return.
@@ -5038,7 +5071,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     /**
      * A command a launch configuration saved with this pane, put on the prompt.
      *
-     * Typed, never sent. The stored line was written when the arrangement was saved and
+     * Typed with no Return. The stored line was written when the arrangement was saved and
      * is read back on a machine that has moved on, so the last look at it belongs to
      * the person about to press Return — which is also why it goes onto a *prompt*
      * rather than into the PTY the moment the shell starts: bytes written before the
