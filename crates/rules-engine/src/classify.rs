@@ -5087,7 +5087,7 @@ mod tests {
         ] {
             asks_with_and_covers_nothing(line, crate::git::STATE_REASON);
         }
-        // Today's level, kept: the eight that cannot assign, a name inside a longer one, a
+        // Today's level, kept: the six that cannot assign, a name inside a longer one, a
         // builtin's own name, and a control word, whose command is a segment of its own.
         for line in [
             "echo history",
@@ -5096,14 +5096,45 @@ mod tests {
             "true options",
             "false options",
             ": options",
-            "test -n options",
-            "[ -n options ]",
             "export NODE_ENV=test",
             "read -A options_saved",
             "while read line; do echo \"$line\"; done < f",
             "while true; do echo history; done",
             "history",
             "functions",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
+    fn test_and_its_bracket_form_assign_through_a_subscript_so_a_bracket_in_an_operand_asks() {
+        // Code review round 3 finding 2: zsh 5.9 evaluates the subscript of an existing array
+        // when `-v` asks whether its element is set, so after `echo x | read -A a` each of the
+        // first two set the command hash, and each was Low: `test` and `[` were among the
+        // builtins that cannot assign. The coordinating session's rule: they join the builtins
+        // whose operands ask on a `[`, and the name rule reads them too.
+        for line in [
+            "test -v 'a[commands[git]=1]'",
+            "[ -v 'a[commands[git]=1]' ]",
+            "echo x | read -A a; test -v 'a[commands[git]=1]'",
+            "test -v 'a[i=1]'",
+            "[ -v 'a[n]' ]",
+            "builtin test -v 'a[i=1]'",
+            // The stated costs: an operand holding `[` asks whatever it does, and so does a
+            // listed name, now that neither builtin is among those that cannot assign.
+            "[ -n \"$a[1]\" ]",
+            "test -n options",
+            "[ -n options ]",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::STATE_REASON);
+        }
+        // The program word and the closing `]` are no operand holding `[`.
+        for line in [
+            "[ -f x ]",
+            "test -n \"$y\"",
+            "[ \"$x\" = y ]",
+            "test -d .git",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }

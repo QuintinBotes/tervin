@@ -815,20 +815,21 @@ const STATE_BUILTINS: [StateBuiltin; 18] = [
 /// special arrays: as an operand (`typeset 'options[globsubst]=on'`, `read 'options[…]'`,
 /// `let 'commands[git]=1'`, R23) or as the value of an option however it is clustered
 /// (`print -rv 'options[…]' on`). In their segments a `[` in any word asks, whatever the
-/// options (FR-035; code review round 1 findings 5 and 6).
+/// options (FR-035; code review round 1 findings 5 and 6). `test` and `[` evaluate the
+/// subscript `-v` names (`test -v 'a[commands[git]=1]'` set zsh 5.9's command hash, code
+/// review round 3 finding 2); their program word is not one of the words read.
 /// `every_state_builtin_is_a_builtin_of_zsh_or_bash` holds each name.
-const SUBSCRIPT_BUILTINS: [&str; 12] = [
+const SUBSCRIPT_BUILTINS: [&str; 14] = [
     "typeset", "declare", "local", "export", "readonly", "integer", "float", "print", "printf",
-    "read", "getopts", "let",
+    "read", "getopts", "let", "test", "[",
 ];
 
 /// The builtins of zsh 5.9 and bash 3.2.57 that cannot assign a variable, each checked
 /// against both manuals (research R25). `echo`, `pwd`, `true`, `false` and `:` name none;
-/// `test` and `[` compare integers without evaluating them (`[ x=5 -eq 5 ]` set nothing in
-/// either shell, where `[[ x=5 -eq 5 ]]` did); `cd` is D36's. In the segment of every other
-/// builtin and reserved word a word naming one of `STATE_PARAMETERS` asks, because a list
-/// of the builtins that assign does not close (code review round 2 findings 2 and 3).
-const CANNOT_ASSIGN: [&str; 8] = ["echo", "pwd", "true", "false", "cd", "test", "[", ":"];
+/// `cd` is D36's. In the segment of every other builtin and reserved word a word naming one
+/// of `STATE_PARAMETERS` asks, because a list of the builtins that assign does not close
+/// (code review round 2 findings 2 and 3).
+const CANNOT_ASSIGN: [&str; 6] = ["echo", "pwd", "true", "false", "cd", ":"];
 
 /// The parameters a shell keeps its own state in, which a builtin assigns without a `[`
 /// (`echo 'globsubst on' | read -A options` turned the option on in zsh 5.9). A closed

@@ -1308,6 +1308,17 @@ take integers (bash), as the table shows. None assigns a variable a word names. 
 reads to the named directory table (zsh manual, `cd`); it is left to D36's reading as the coordinating
 session decided, and none of those is a parameter a word of the line names.
 
+**Corrected after code review round 3: `test` and `[` can assign, and are no longer among them.** The
+paragraph above kept them on the strength of the numeric comparisons in the table, and that premise
+was false: a comparison is not the only operator that reads a word as an expression. zsh's `-v` asks
+whether a parameter is set, and for an element of an existing array it evaluates the subscript as
+arithmetic. Run on 2026-11-17 with `env -i PATH=/usr/bin:/bin zsh -f -c` (zsh 5.9): after `echo x |
+read -A a`, `test -v 'a[commands[git]=1]'` and `[ -v 'a[commands[git]=1]' ]` each left
+`$commands[git]` as `1`, where `x=0; test x=6 -eq 6` left it `/usr/bin/git`. The coordinating
+session's decision moves both out of `CANNOT_ASSIGN`, which are six, so the name rule reads them, and
+into `SUBSCRIPT_BUILTINS`, which are fourteen, so a `[` in any operand asks (review-gate.md, "Code
+review round 3 answers"). The other six were not read again for this correction.
+
 **Found while answering, Low after the rule, and outside it.** zsh's parameter expansion assigns, in
 the words of any command, builtin or not: `ls ${options[globsubst]::=on}` turned `globsubst` on,
 and `ls ${commands[git]::=/usr/bin/printf}` and `: ${commands[git]::=/usr/bin/printf}` each made a
