@@ -278,6 +278,7 @@ beforeEach(() => {
       } as api.PermissionState,
       placement: {
         kind: "isolated" as const,
+        tier: "worktree" as const,
         worktree: {
           path: `${ROOT}/.tervin/worktrees/thr_1`,
           cwd: `${ROOT}/.tervin/worktrees/thr_1`,
@@ -463,9 +464,15 @@ describe("a Thread a trigger started is findable in the Deck as the trigger's", 
       useWorkspace.getState().setSurface("agents");
     });
     await settle();
-    expect(document.body.textContent).toContain(
-      "Trigger “Rust error”: This build failed. Find the cause.",
+    // Waited for: Agents is fetched when it is opened. Until spec 048 closed the Terminal's
+    // Threads column by default (T054), the hidden column held the same row and this read
+    // passed before Agents had drawn anything.
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="surface-area"]')?.textContent).toContain(
+        "Trigger “Rust error”: This build failed. Find the cause.",
+      ),
     );
+    expect(useWorkspace.getState().threadsColumnOpen).toBe(false);
   });
 
   it("starts_nothing_and_sends_nothing_for_an_action_that_did_not_ask_to_attach", async () => {

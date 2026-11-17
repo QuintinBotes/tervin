@@ -92,16 +92,6 @@ export const DISCLOSURE_NOTES: Record<DisclosureLevel, string> = {
  */
 export const DISCLOSURE_READS_TODAY = t("disclosure.readsToday");
 
-/** The status rail's slot for a level: `Guided mode`. */
-export function disclosureRailLabel(level: DisclosureLevel): string {
-  return `${DISCLOSURE_NAMES[level]} mode`;
-}
-
-/** The rail slot's tooltip: what the level means, what it does today, where it moves. */
-export function disclosureRailTitle(level: DisclosureLevel): string {
-  return `${DISCLOSURE_NOTES[level]}\n\n${DISCLOSURE_READS_TODAY}\n\nChange it in Settings under Appearance.`;
-}
-
 /** A stored value read back: the level in force, and why it is not the stored one. */
 export interface ParsedDisclosure {
   level: DisclosureLevel;

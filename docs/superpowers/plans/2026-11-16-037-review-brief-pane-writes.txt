@@ -1,0 +1,69 @@
+You are reviewing, read-only, landed code and one small design in the repository in the current
+directory. Change no file. Tervin is a terminal workspace for the owner's own machine. Its rule
+for text a picker puts into a pane is in CLAUDE.md, "A picker fills the pane; only a sequence
+consented to in full submits": a picker types text at the prompt and never presses Return, and
+only a sequence whose every line was listed beforehand may submit. Read CLAUDE.md first, then
+docs/ARCHITECTURE.md:2848-2865, specs/037-boundary-hardening/spec.md (User Story 3) and
+specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
+part 6. Read the code at the head of branch
+wave-3-boundary-hardening; every line cited here is its line.
+
+The coordinating session treats every caller of `writeToPane` as a protected surface. Two
+commits changed those callers and neither has a review on record: baa2418 (spec 037 tasks T092 to
+T098, five pickers that discarded the answer now say why) and 359965c (issue #190, every control
+character refused, not only a carriage return or a line feed). This review reads both, and the
+one change still owed.
+
+What is true today, in ui/src/components/TerminalPane.tsx unless named:
+
+- `writeToPane(paneId, text, erase = 0)` (:1529-1533) answers `notOneLine` for text holding a
+  carriage return or a line feed, `controlCharacter` for any other C0, DEL or C1 code point
+  (`CONTROL_CHARACTER`, :1501), and otherwise writes `erase` DEL bytes and then the text through
+  `submitToPane`, answering `written` or `noShell`. `paneWriteRefusal` (:1544-1557) is the sentence
+  for each refusal, a switch with no default.
+- `submitToPane` (:1569-1575) writes bytes as they are. Its two callers are `stepPaneAccess.submit`
+  (:1709-1714, used by ui/src/lib/steprunner.ts, which appends the carriage return to a sequence
+  listed in full beforehand) and the `terminal.sendText` binding (ui/src/App.tsx:3887-3896, bytes
+  the binding's author wrote).
+- `writeToPane`'s callers: BlocksPanel.tsx:922, CommandHistory.tsx:76, CommandPalette.tsx:419,
+  :1172 and :1247, CompletionMenu.tsx:157, DirectoryJump.tsx:104, FileExplorer.tsx:1056,
+  SavedCommands.tsx:91, TerminalPane.tsx:3240 (a dropped path) and :5059, ThreadPanel.tsx:604,
+  UniversalSearch.tsx:656, ui/src/surfaces/ledger/useLedger.ts:222 and
+  ui/src/surfaces/terminal/useComposer.ts:674. `no_caller_of_write_to_pane_discards_its_answer`
+  in ui/src/components/pane-oneline.dom.test.tsx reads the syntax tree and fails on a call whose
+  answer is discarded.
+- The other writes to a PTY in ui/src are a person's own input: xterm's `onData` and `onBinary`
+  (TerminalPane.tsx:4538-4561) and the broadcast fan-out of what was typed (:1734-1743).
+- One caller keeps a second copy of half the rule: useLedger.ts:307,
+  `const typeable = run.intent.trim() !== "" && !/[\r\n]/.test(run.intent);`, decides whether a
+  Ledger row offers "fill" at all. It knows the line-feed half and not the control-character half,
+  so a row whose intent holds 0x0F is offered and then refused by `writeToPane` with a notice.
+  Spec 037's SC-003 asks for one test of the newline rule on the path into `writeToPane`.
+
+The proposed change (task T101 in specs/037-boundary-hardening/tasks.md):
+
+- The two tests at the top of `writeToPane` become one exported pure function in
+  TerminalPane.tsx that answers the refusal a text would get, or none. `writeToPane` calls it,
+  and useLedger.ts's `typeable` calls it in place of its own expression, so a row offers "fill"
+  exactly when the write would accept the text. No caller keeps a copy. A test in
+  pane-oneline.dom.test.tsx: a_ledger_row_whose_intent_the_pane_would_refuse_offers_no_fill
+  (a carriage return and a 0x0F), seen failing first on the 0x0F.
+
+Questions:
+
+1. baa2418 and 359965c: at each call site listed above, does the caller say the right refusal,
+   stay open on a refusal, and write before it switches surface? Is there a caller on which a
+   refusal is drawn as success, or a success as a refusal?
+2. Is there any route from ui/src into a pane, other than the person's own typing, that reaches
+   `submitToPane` or `api.ptyWrite` without passing `writeToPane`'s test, besides the two
+   consented callers named above?
+3. The completion menu's erase: `erase` DEL bytes are written ahead of the text. Can a caller
+   choose `erase` so that the DELs remove text the person typed that the menu did not complete?
+4. For useLedger.ts: is sharing the predicate right, or should the row always offer "fill" and
+   let `writeToPane` refuse with its notice? A control offered and then refused, and a control
+   withheld with no word, are both things CLAUDE.md's interface rules name; say which this is.
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a picker, the
+text it is handed (as code points), and what reaches the PTY or what the person is told. Anything
+without a concrete input is a P3. Give file:line for each. End with GO or NO-GO on the two landed
+commits, and GO or NO-GO for starting code on T101, and for a NO-GO exactly what must change.

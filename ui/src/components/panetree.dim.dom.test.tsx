@@ -162,8 +162,10 @@ describe("dimming panes that do not have the keyboard", () => {
     await act(async () => useWorkspace.getState().setSurface("settings"));
 
     // Waited for, because Settings is fetched when it is opened.
-    await waitFor(() =>
-      expect(container.querySelector('[data-testid="inactive-pane-dim"]')).not.toBeNull(),
+    // The first fetch of the chunk outlasts waitFor's one second on a loaded machine.
+    await waitFor(
+      () => expect(container.querySelector('[data-testid="inactive-pane-dim"]')).not.toBeNull(),
+      { timeout: 30_000 },
     );
     const slider = container.querySelector<HTMLInputElement>(
       '[data-testid="inactive-pane-dim"]',

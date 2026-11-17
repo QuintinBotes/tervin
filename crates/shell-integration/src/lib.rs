@@ -540,6 +540,103 @@ mod tests {
     }
 
     #[test]
+    fn no_hook_writes_the_working_directory_or_the_host_without_encoding_or_checking_it() {
+        // Static, because a regression here is one edited line in a shell script, and the
+        // PTY tests in `tests/real_shells.rs` reach only the shells a machine has. Every
+        // line that calls a hook's OSC writer is read for a raw directory or host; the cwd
+        // report has to go through its encoder; and no part of it starts a process per
+        // prompt.
+        const RAW: [&str; 8] = [
+            "${PWD}",
+            "$PWD",
+            "ProviderPath",
+            "${HOST",
+            "$HOST",
+            "$HOSTNAME",
+            "$hostname",
+            "GetHostName",
+        ];
+        // The lines from `start` to the first line that is `close` alone.
+        let body = |src: &'static str, start: &str, close: &str| -> Option<String> {
+            let from = src.lines().position(|l| l.starts_with(start))?;
+            Some(
+                src.lines()
+                    .skip(from)
+                    .take_while(|l| *l != close)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        };
+        for (shell, report, encoder, close) in [
+            (
+                Shell::Zsh,
+                "__tervin_report_cwd()",
+                "__tervin_url_encode",
+                "}",
+            ),
+            (
+                Shell::Bash,
+                "__tervin_report_cwd()",
+                "__tervin_url_encode",
+                "}",
+            ),
+            (
+                Shell::Fish,
+                "function __tervin_report_cwd",
+                "string escape --style=url",
+                "end",
+            ),
+            (
+                Shell::PowerShell,
+                "function global:__Tervin-ReportCwd",
+                "__Tervin-UrlEncode",
+                "}",
+            ),
+        ] {
+            let src = shell.script();
+            for line in src
+                .lines()
+                .filter(|l| l.contains("__tervin_osc \"") || l.contains("__Tervin-Osc \""))
+            {
+                for raw in RAW {
+                    assert!(
+                        !line.contains(raw),
+                        "{}: `{raw}` reaches the OSC writer without the encoder or the host \
+                         check: {line}",
+                        shell.name()
+                    );
+                }
+            }
+            let cwd = body(src, report, close)
+                .unwrap_or_else(|| panic!("{} has no `{report}`", shell.name()));
+            assert!(
+                cwd.contains(encoder),
+                "{}'s cwd report does not call `{encoder}`:\n{cwd}",
+                shell.name()
+            );
+            match shell {
+                Shell::Zsh | Shell::Bash => {
+                    let encode = body(src, "__tervin_url_encode()", "}")
+                        .unwrap_or_else(|| panic!("{} has no encoder", shell.name()));
+                    for part in [&cwd, &encode] {
+                        // `$((` is arithmetic, which runs in the shell itself.
+                        assert!(
+                            !part.replace("$((", "").contains("$("),
+                            "{}'s cwd report forks a subshell every prompt:\n{part}",
+                            shell.name()
+                        );
+                    }
+                }
+                Shell::Fish => assert!(
+                    !cwd.contains("(hostname)"),
+                    "fish's cwd report runs `hostname` every prompt:\n{cwd}"
+                ),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
     fn the_nushell_hook_supplies_only_the_command_line() {
         // Narrower than the loop above, and deliberately: this is the one claim
         // that says what nushell integration *is*. If a later edit teaches this

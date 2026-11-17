@@ -73,7 +73,7 @@ function scanned(): string[] {
 
   return [
     ...walk("crates", (path) => path.endsWith(".rs")),
-    ...walk("ui/src", (path) => /\.(ts|tsx)$/.test(path) || path === "ui/src/design/base.css"),
+    ...walk("ui/src", (path) => /\.(ts|tsx|css)$/.test(path)),
     ...walk("tests/e2e", (path) => path.endsWith(".ts")),
     ...markdown(""),
     ...markdown("docs"),
@@ -217,7 +217,7 @@ describe("a document a citation names", () => {
     expect(CITATIONS.length, "the scan found almost no citations").toBeGreaterThan(300);
     expect(FILES, "the Rust is not being read").toContain("crates/tervin-app/src/macos.rs");
     expect(FILES, "the stylesheet that argues in prose is not being read").toContain(
-      "ui/src/design/base.css",
+      "ui/src/design/theme.css",
     );
     expect(FILES, "the end-to-end lane is not being read").toContain("tests/e2e/visual.ts");
     expect(

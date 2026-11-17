@@ -1,15 +1,13 @@
 /**
  * @vitest-environment jsdom
  *
- * The Board as a reader meets it: three columns, the cards in them, and the absences.
+ * The Board as a reader meets it: four columns, the cards in them, and the absences.
  *
  * `useboard.test.ts` beside this file holds what the surface *decides*. What is asserted
  * here is what is on screen, and two of the claims are only checkable here:
  *
- * - **The bar is drawn only where somebody wrote criteria.** Decision 8, and it is guarded
- *   at the card rather than inside `Bar`, because `Bar` at `written={0}` draws the words
- *   "no acceptance criteria written" and a column of thirty of those is a column of
- *   apologies. So the claim is about the element, not about the props.
+ * - **No bar is drawn anywhere.** The criteria are a count in words, and only where
+ *   somebody wrote any. So the claim is about the element, not about the props.
  * - **No HTML5 drag attribute is written in the board or its gesture module.**
  *   `dragDropEnabled` prevents HTML5 `dragover` reaching the shipped window's document.
  *   jsdom has no drag model at all and
@@ -27,7 +25,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../../lib/api";
-import { COLUMNS } from "../../lib/board";
+import { COLUMNS, TASK_STATUSES } from "../../lib/board";
 import { useWorkspace } from "../../lib/store";
 import { BoardSurface } from "./BoardSurface";
 
@@ -80,7 +78,7 @@ beforeEach(() => {
   // Zustand copies action functions into its next snapshot, which can retain a spy
   // after its original snapshot was restored. Count only this test's notifications.
   vi.clearAllMocks();
-  useWorkspace.setState({ threads: {} });
+  useWorkspace.setState({ threads: {}, boardView: "tasks" });
 });
 
 afterEach(() => {
@@ -88,16 +86,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the three columns", () => {
-  it("draws_the_columns_the_shared_table_names_in_its_order_and_none_of_its_own", async () => {
-    // `Review and approval` is the Rust string, and the design writes it "Review &
-    // approval". The Rust wins: `board.transitions.test.ts` binds the mirror to
-    // `status.rs`, and a reworded header here would be a second copy that can drift.
-    // With a card on it: an empty board draws its own way in rather than three empty
-    // columns, which is what the design asks for and what the empty-state test holds.
+describe("the four columns", () => {
+  it("draws_the_design_s_four_columns_in_its_order_and_none_of_its_own", async () => {
+    // With a card on it: an empty board draws its own way in rather than empty columns.
     await open([card("a", "backlog")]);
     const headings = screen.getAllByTestId("board-column-title").map((el) => el.textContent);
-    expect(headings).toEqual(COLUMNS.map((column) => column.title));
+    expect(headings).toEqual(["To do", "In progress", "In review", "Done"]);
+  });
+
+  it("every_stored_task_is_in_one_of_the_four_columns", async () => {
+    const view = await open(TASK_STATUSES.map((status, i) => card(`t${i}`, status)));
+    const drawn = [...view.container.querySelectorAll("[data-task-id]")].map((el) => el.getAttribute("data-task-status"));
+    expect(drawn.sort()).toEqual([...TASK_STATUSES].sort());
+    expect(view.container.querySelector('[data-testid="board-offboard"]')).toBeNull();
   });
 
   it("counts_the_cards_it_drew_in_each_column_rather_than_the_cards_it_was_given", async () => {
@@ -105,20 +106,30 @@ describe("the three columns", () => {
       card("a", "backlog"),
       card("b", "ready"),
       card("c", "in_progress"),
-      // Drawn in no column, and so counted in none: the count pill and the column have to
-      // agree, because a header saying 2 over one card is the two-lists defect in miniature.
       card("d", "done"),
     ]);
     expect(screen.getAllByTestId("board-column-count").map((el) => el.textContent)).toEqual([
       "2",
       "1",
       "0",
+      "1",
     ]);
+  });
+
+  it("a_column_says_its_count_and_draws_no_bar", async () => {
+    const measured = card("a", "backlog");
+    measured.criteria = [
+      { id: "c1", task_id: "a", text: "x", test_name: null, met_at: "2026-09-01T10:00:00Z" },
+      { id: "c2", task_id: "a", text: "y", test_name: null, met_at: null },
+    ];
+    const view = await open([measured, card("b", "in_progress")]);
+    expect(view.container.querySelector('[role="progressbar"], progress')).toBeNull();
+    expect(screen.getAllByTestId("board-column-count").map((el) => el.textContent)).toEqual(["1", "1", "0", "0"]);
   });
 });
 
 describe("the card", () => {
-  it("draws_the_criteria_bar_only_where_somebody_wrote_criteria", async () => {
+  it("says_criteria_met_as_a_count_only_where_somebody_wrote_criteria", async () => {
     const measured = card("a", "backlog");
     measured.criteria = [
       { id: "c1", task_id: "a", text: "x", test_name: null, met_at: "2026-09-01T10:00:00Z" },
@@ -126,72 +137,127 @@ describe("the card", () => {
     ];
     const view = await open([measured, card("b", "backlog")]);
 
-    const withBar = view.container.querySelector('[data-testid="board-card-a"]')!;
+    const withCount = view.container.querySelector('[data-testid="board-card-a"]')!;
     const without = view.container.querySelector('[data-testid="board-card-b"]')!;
-    const bar = withBar.querySelector('[role="progressbar"]')!;
-    expect(bar.getAttribute("aria-valuenow")).toBe("1");
-    expect(bar.getAttribute("aria-valuemax")).toBe("2");
-    // Neither a track nor the sentence `Bar` draws at zero: decision 8 says no criteria,
-    // no bar, and the guard is here so `Bar` never sees a zero denominator.
-    expect(without.querySelector('[role="progressbar"]')).toBeNull();
-    expect(without.textContent).not.toContain("no acceptance criteria written");
+    expect(withCount.querySelector('[data-testid="board-card-facts"]')!.textContent).toBe("1 of 2 criteria met");
+    expect(without.querySelector('[data-testid="board-card-facts"]')).toBeNull();
+    expect(without.textContent).not.toContain("criteria");
   });
 
-  it("says_the_status_as_a_word_and_carries_the_key_beside_the_title", async () => {
-    const view = await open([card("a", "ready")]);
+  it("says_the_status_as_a_word_and_carries_the_repository_and_the_key", async () => {
+    const view = await open([card("a", "ready", { project_root: "/work/shop-api" })]);
     const only = view.container.querySelector('[data-testid="board-card-a"]')!;
-    expect(only.textContent).toContain("TERV-a");
+    expect(only.textContent).toContain("shop-api · TERV-a");
     // "Held", because nothing promotes a Task into `ready`: a card sitting there is one
     // somebody put there by hand, which is what `status.rs` says the word has to be.
-    expect(only.querySelector(".glow-pill")!.textContent).toContain("held");
+    expect(only.querySelector('[data-testid="board-card-status"]')!.textContent).toBe("Held");
   });
 
   it("offers_the_cards_actions_with_start_agent_run_available", async () => {
     const view = await open([card("a", "backlog")]);
     const trigger = view.container.querySelector<HTMLButtonElement>(
-      '[data-testid="board-card-a"] .glow-kebab-trigger',
+      '[data-testid="board-card-a"] [data-slot="row-menu-trigger"]',
     )!;
     expect(trigger.getAttribute("aria-label")).toBe("Task actions");
     fireEvent.click(trigger);
-    const sheet = view.container.querySelector('[role="menu"]')!;
-    const refused = [...sheet.querySelectorAll("button")].filter((b) => b.disabled);
+    // Base UI portals the sheet to the body; a refused row is `data-disabled`.
+    const sheet = document.querySelector('[role="menu"]')!;
+    const refused = [...sheet.querySelectorAll('[role="menuitem"]')].filter((b) => b.hasAttribute("data-disabled"));
     expect(refused).toEqual([]);
     expect(sheet.textContent).toContain("Start agent run");
+  });
+
+  it("a_card_with_a_spec_links_to_it_and_one_without_draws_no_link", async () => {
+    const view = await open([card("a", "backlog", { spec_id: "spec_9" }), card("b", "backlog", { spec_id: null })]);
+    expect(view.container.querySelector('[data-testid="board-card-b"] [data-testid="board-spec"]')).toBeNull();
+    fireEvent.click(view.container.querySelector('[data-testid="board-card-a"] [data-testid="board-spec"]')!);
+    expect(useWorkspace.getState().surface).toBe("board");
+    expect(useWorkspace.getState().boardView).toBe("specs");
+    expect(useWorkspace.getState().wantedSpec).toBe("spec_9");
+  });
+
+  it("an_unassigned_card_offers_assign_agent", async () => {
+    const launch = vi.spyOn(api, "taskLaunch");
+    vi.spyOn(api, "launchPreview").mockReturnValue(new Promise(() => {}));
+    const view = await open([card("a", "ready_for_agent"), card("b", "in_review")]);
+    const card_a = view.container.querySelector('[data-testid="board-card-a"]')!;
+    expect(card_a.textContent).toContain("No agent");
+    expect(view.container.querySelector('[data-testid="board-card-b"] [data-testid="board-assign"]')).toBeNull();
+    fireEvent.click(card_a.querySelector('[data-testid="board-assign"]')!);
+    // Assigning is the launch consent dialog, and nothing runs until it is answered.
+    expect(screen.getByRole("dialog", { name: "Start agent run" })).toBeTruthy();
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("a_card_says_its_agents_state_in_a_glyph_and_a_word", async () => {
+    useWorkspace.setState({
+      threads: { thr: { id: "thr", profileId: "p", runtimeId: "claude-code", title: "x", state: "executing", events: [], capabilities: null, permissions: null, info: null } },
+    });
+    const view = await open([card("a", "in_progress", { thread_id: "thr" })]);
+    const agent = view.container.querySelector('[data-testid="board-card-a"] [data-testid="board-agent"]')!;
+    expect(agent.textContent).toContain("claude-code");
+    expect(agent.textContent).toContain("Running");
+    expect(agent.querySelector("svg")).not.toBeNull();
+  });
+
+  it("a_waiting_card_goes_to_the_request", async () => {
+    useWorkspace.setState({
+      surface: "board",
+      threads: { thr: { id: "thr", profileId: "p", runtimeId: "claude-code", title: "x", state: "waiting_for_permission", events: [], capabilities: null, permissions: null, info: null } },
+      pendingApprovals: [{ id: "req", thread_id: "thr" } as api.ApprovalRequest],
+    });
+    const view = await open([card("a", "in_progress", { thread_id: "thr" })]);
+    const badge = [...view.container.querySelectorAll('[data-testid="board-card-a"] button')].find((b) => b.textContent === "Waiting for approval")!;
+    fireEvent.click(badge);
+    // No pane in this window holds the Thread, so the request is answered on Agents.
+    expect(useWorkspace.getState().surface).toBe("agents");
+    useWorkspace.setState({ pendingApprovals: [] });
+  });
+
+  it("a_done_card_says_done_and_cannot_be_picked_up", async () => {
+    const move = vi.spyOn(api, "taskMove");
+    await open([card("a", "done"), card("b", "cancelled")]);
+    dragBoxes();
+    expect(screen.getByTestId("board-card-a").textContent).toContain("Done");
+    expect(screen.getByTestId("board-card-b").textContent).toContain("Cancelled");
+    boardPointer("pointerdown", 350, screen.getByTestId("board-card-a").querySelector("[data-card-body]")!);
+    boardPointer("pointermove", 50);
+    expect(screen.getByTestId("board-card-a").hasAttribute("data-dragging")).toBe(false);
+    boardPointer("pointerup", 50);
+    expect(move).not.toHaveBeenCalled();
   });
 });
 
 describe("what the board says it cannot do", () => {
-  it("opens_the_verdict_bar_and_explains_the_two_unbuilt_creation_controls", async () => {
-    const view = await open([card("a", "backlog")]);
-    const feet = [...view.container.querySelectorAll<HTMLButtonElement>('[data-testid="board-column-add"]')];
-    expect(feet.map((b) => b.textContent)).toEqual(["Add spec", "Add task", "Open verdict bar"]);
-    expect(feet[2]!.disabled).toBe(false);
-    fireEvent.click(feet[2]!);
+  it("an_in_review_card_opens_review_and_no_column_offers_a_control_that_cannot_work", async () => {
+    const view = await open([card("a", "backlog"), card("b", "in_review")]);
+    expect(view.container.querySelector('[data-testid="board-column-add"]')).toBeNull();
+    const open_ = [...view.container.querySelectorAll<HTMLButtonElement>('[data-testid="board-card-b"] button')]
+      .find((b) => b.textContent === "Open review")!;
+    expect(open_.disabled).toBe(false);
+    fireEvent.click(open_);
     expect(useWorkspace.getState().surface).toBe("review");
-    for (const foot of feet.slice(0, 2)) {
-      expect(foot.disabled, `${foot.textContent} is offered and cannot work`).toBe(true);
-      // The reason is text beside the control and joined to it, never a `title`: a tooltip
-      // is invisible without a pointer and absent on a touch device.
-      expect(foot.getAttribute("title")).toBeNull();
-      const reason = view.container.querySelector(`#${CSS.escape(foot.getAttribute("aria-describedby")!)}`)!;
-      expect(reason.className).toContain("glow-reason");
-      expect(reason.textContent!.trim().length).toBeGreaterThan(0);
+    for (const button of view.container.querySelectorAll<HTMLButtonElement>('[data-testid="board-columns"] button')) {
+      expect(button.disabled, `${button.textContent} is offered and cannot work`).toBe(false);
     }
   });
 
-  it("names_every_part_of_the_design_it_does_not_draw_instead_of_leaving_it_out", async () => {
+  it("names_every_part_of_the_design_it_does_not_draw_in_gaps_md_rather_than_on_the_board", async () => {
+    // Ruling R10 still holds, but the list moved: the design draws no panel at the foot of
+    // the board, so since the fidelity pass the absences are named in the spec's gaps.md.
     const view = await open([card("a", "backlog")]);
-    const said = view.container.querySelector('[data-testid="board-absences"]')!.textContent ?? "";
+    expect(view.container.querySelector('[data-testid="board-absences"]')).toBeNull();
+    expect(view.container.textContent).not.toContain("Not built yet");
+    const gaps = readFileSync(resolve(uiSrc(), "../../specs/048-redesign-shadcn/gaps.md"), "utf8");
+    const board = gaps.slice(gaps.indexOf("## Board"), gaps.indexOf("## Agents"));
     for (const absent of [
-      "Cost this week, where reported",
-      "Average cycle time",
-      "The role avatar",
-      "The overlap badge",
-      "The orchestration graph and timeline",
+      "New task",
+      "Files changed and test results on a card",
+      "When a card was accepted",
+      "Agents started outside Tervin",
     ]) {
-      expect(said, `${absent} is missing from the board's own list of absences`).toContain(absent);
+      expect(board, `${absent} is missing from gaps.md's Board section`).toContain(absent);
     }
-    expect(said).not.toContain("Moving a card");
   });
 
   it("writes_no_html5_drag_attribute_in_the_board_or_its_gesture_module", async () => {
@@ -205,7 +271,7 @@ describe("what the board says it cannot do", () => {
       .filter((f) => /\.tsx?$/.test(f) && !f.includes(".test."))
       .map((f) => resolve(dir, f));
     expect(shipped.length, "the board folder has no shipped components").toBeGreaterThan(0);
-    shipped.push(resolve(uiSrc(), "lib/boarddrag.ts"));
+    shipped.push(resolve(uiSrc(), "lib/boarddrag.ts"), resolve(uiSrc(), "design/tervin/Board.tsx"));
     const offenders: string[] = [];
     for (const file of shipped) {
       const text = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ");
@@ -239,7 +305,7 @@ describe("the board reads the pointer gesture", () => {
       await open([card("a", "in_progress")]);
       dragBoxes();
       const wrapper = screen.getByTestId("board-card-a");
-      boardPointer("pointerdown", 150, wrapper.querySelector(".glow-card")!, 1, { button, isPrimary });
+      boardPointer("pointerdown", 150, wrapper.querySelector("[data-card-body]")!, 1, { button, isPrimary });
       boardPointer("pointermove", 50);
       expect(wrapper.hasAttribute("data-dragging"), `${press} must not start pickup`).toBe(false);
       boardPointer("pointerup", 50);
@@ -247,58 +313,37 @@ describe("the board reads the pointer gesture", () => {
     });
   }
 
-  it("the_drag_styles_use_the_design_numbers_only_under_the_live_targets", () => {
-    const css = readFileSync(resolve(uiSrc(), "surfaces/board/board.css"), "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, " ");
-    const rules = new Map([...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector!.trim(), body!]));
-    for (const selector of [".board-card", '.board-card[data-dragging="true"]', ".board-column", '.board-column[data-drop-hot="true"]', ".board-drop-refusal"]) {
-      expect(rules.has(selector), `Board drag stylesheet must declare ${selector}`).toBe(true);
-    }
-    expect(rules.get(".board-card")).toContain("cursor: grab");
-    expect(rules.get(".board-card")).toContain("touch-action: none");
-    expect(rules.get('.board-card[data-dragging="true"]')).toContain("opacity: 0.45;");
-    expect(rules.get('.board-card[data-dragging="true"]')).not.toMatch(/\b(transform|position)\s*:/);
-    const hot = rules.get('.board-column[data-drop-hot="true"]');
-    expect(hot).toContain("background-color: color-mix(in srgb, var(--tervin-accent) 6%, transparent)");
-    expect(hot).toContain("box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tervin-accent) 50%, transparent)");
-    expect(rules.get(".board-column")).not.toMatch(/(?:^|;)\s*(?:background-color|box-shadow)\s*:/);
-    expect(rules.get(".board-column")).toContain("background-color 160ms var(--ease), box-shadow 160ms var(--ease)");
-    expect(rules.get(".board-drop-refusal")).toContain("font-size: var(--text-meta)");
-    expect(rules.get(".board-drop-refusal")).toContain("color: var(--tervin-muted)");
+  it("the_drag_styles_mark_only_the_held_card_and_the_live_target", () => {
+    // The styles are utilities on the elements since spec 048, read from the source.
+    const source = readFileSync(resolve(uiSrc(), "design/tervin/Board.tsx"), "utf8");
+    const cardClass = source.match(/"(cursor-grab[^"]*)"/)?.[1] ?? "";
+    expect(cardClass).toContain("touch-none");
+    expect(cardClass).toContain("data-[dragging=true]:opacity-45");
+    expect(cardClass, "a held card must not move out from under the pointer").not.toMatch(/translate|absolute|fixed/);
+    const columnClass = source.match(/"(relative flex min-w-0 flex-col[^"]*)"/)?.[1] ?? "";
+    const tokens = columnClass.split(/\s+/);
+    expect(tokens.filter((t) => /^(bg|ring)-/.test(t)), "a column at rest is painted nothing").toEqual([]);
+    expect(tokens).toContain("data-[drop-hot=true]:ring-primary");
+    expect(tokens).toContain("duration-150");
   });
 
   it("card_text_remains_selectable_at_rest_and_selection_is_suppressed_only_during_pickup", () => {
-    const css = readFileSync(resolve(uiSrc(), "surfaces/board/board.css"), "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, " ");
-    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
-    const suppressors = rules.filter(([, , body]) => /user-select\s*:\s*none/.test(body!));
-    expect(suppressors.map(([, selector]) => selector!.trim()), "only the picked-up card may suppress copying")
-      .toEqual(['.board-card[data-dragging="true"]']);
-    expect(suppressors[0]![2], "WebKit needs the same live selection guard").toContain("-webkit-user-select: none");
+    const source = readFileSync(resolve(uiSrc(), "design/tervin/Board.tsx"), "utf8");
+    const suppressors = [...source.matchAll(/\S*select-none/g)].map((m) => m[0]);
+    expect(suppressors, "only the picked-up card may suppress copying").toEqual(["data-[dragging=true]:select-none"]);
   });
 
-  it("pickup_uses_reserved_refusal_space_so_the_new_header_text_cannot_move_cards", async () => {
+  it("a_refusal_is_drawn_out_of_flow_so_pickup_cannot_move_cards", async () => {
     await open([card("a", "backlog"), card("b", "in_progress"), card("c", "in_review")]);
     dragBoxes();
-    const reservations = screen.getByTestId("board-columns").querySelectorAll(".board-drop-refusal-space > [aria-hidden]");
-    expect(reservations, "each possible refusal needs space before any pickup").toHaveLength(3);
-    const before = [...reservations].map((node) => ({ node, text: node.textContent }));
-    boardPointer("pointerdown", 50, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+    const before = screen.getByTestId("board-card-c");
+    boardPointer("pointerdown", 50, screen.getByTestId("board-card-a").querySelector("[data-card-body]")!);
     boardPointer("pointermove", 60);
-    for (const { node, text } of before) {
-      expect(node.isConnected, "the reservation must survive pickup").toBe(true);
-      expect(node.textContent, "a shorter refusal must not shrink the reserved height").toBe(text);
-      if (node.closest("[data-column-id]")?.getAttribute("data-column-id") === "review") {
-        expect(node.parentElement!.querySelector("[data-drop-refusal]"), "the refusal must use the existing reservation").not.toBeNull();
-      }
-    }
-    // jsdom has no layout. This holds the DOM/CSS contract, not a measured card position:
-    // the placeholder sizes the slot; the changing sentence cannot participate in flow.
-    const css = readFileSync(resolve(uiSrc(), "surfaces/board/board.css"), "utf8");
-    const rule = css.match(/\.board-drop-refusal-space > \[data-drop-refusal\]\s*\{([^}]*)\}/)?.[1];
-    expect(rule, "the changing refusal must have a rule that removes it from layout").toBeDefined();
-    expect(rule).toContain("position: absolute");
-    expect(rule).toContain("inset: 0");
+    const refusal = screen.getByTestId("board-column-review").querySelector("[data-drop-refusal]");
+    expect(refusal, "a backlog card over review must be told why not").not.toBeNull();
+    // jsdom has no layout: this holds the contract, that the sentence takes no room.
+    expect(refusal!.className).toContain("absolute");
+    expect(screen.getByTestId("board-card-c"), "pickup must not remount a card").toBe(before);
     boardPointer("pointerup", 350);
   });
 
@@ -312,7 +357,7 @@ describe("the board reads the pointer gesture", () => {
     dragBoxes();
     const backlog = screen.getByTestId("board-column-backlog");
     expect(backlog.querySelector("[data-task-id]"), "the target must have no card").toBeNull();
-    const source = screen.getByTestId("board-card-a").querySelector<HTMLElement>(".glow-card")!;
+    const source = screen.getByTestId("board-card-a").querySelector<HTMLElement>("[data-card-body]")!;
     source.focus();
     expect(source.hasAttribute("data-task-id"), "the focused node must not own the task id").toBe(false);
     boardPointer("pointerdown", 150, source);
@@ -331,7 +376,7 @@ describe("the board reads the pointer gesture", () => {
         dragBoxes();
         const wrapper = screen.getByTestId("board-card-a");
         const source = screen.getByTestId(`board-column-${column.id}`);
-        boardPointer("pointerdown", index * 100 + 50, wrapper.querySelector(".glow-card")!);
+        boardPointer("pointerdown", index * 100 + 50, wrapper.querySelector("[data-card-body]")!);
         boardPointer("pointermove", index * 100 + 60);
         expect(source.dataset.dropHot, "the source column must accept its own card").toBe("true");
         expect(source.querySelector("[data-drop-refusal]")).toBeNull();
@@ -347,22 +392,29 @@ describe("the board reads the pointer gesture", () => {
     await open([card("a", "in_progress"), card("b", "backlog")]);
     dragBoxes();
     const wrapper = screen.getByTestId("board-card-a");
-    const source = wrapper.querySelector<HTMLElement>(".glow-card")!;
-    const trigger = screen.getByTestId("board-card-b").querySelector<HTMLElement>(".glow-kebab-trigger")!;
+    const source = wrapper.querySelector<HTMLElement>("[data-card-body]")!;
+    const trigger = screen.getByTestId("board-card-b").querySelector<HTMLElement>('[data-slot="row-menu-trigger"]')!;
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     expect(screen.getByRole("menu")).toBeTruthy();
-    expect(screen.getByRole("menu").contains(document.activeElement), "the open menu must own focus before pickup").toBe(true);
+    // Base UI moves focus into the sheet after it has drawn it.
+    await waitFor(() =>
+      expect(screen.getByRole("menu").contains(document.activeElement), "the open menu must own focus before pickup").toBe(true),
+    );
     boardPointer("pointerdown", 150, source);
     boardPointer("pointermove", 153);
     expect(wrapper.hasAttribute("data-dragging")).toBe(false);
-    expect(screen.queryByRole("menu")).not.toBeNull();
+    // The stock menu (spec 048 phase 7) closes on the press outside it, the platform's rule,
+    // where the Glow one waited for the press to become a drag. Either way it is gone by pickup.
+    expect(screen.queryByRole("menu")).toBeNull();
     boardPointer("pointermove", 50);
     expect(wrapper.dataset.dragging).toBe("true");
     expect(screen.queryByRole("menu")).toBeNull();
-    expect(document.activeElement, "closing the focused menu must return focus to its surviving trigger").toBe(trigger);
+    await waitFor(() =>
+      expect(document.activeElement, "closing the focused menu must return focus to its surviving trigger").toBe(trigger),
+    );
     expect(source.tabIndex).toBe(0);
     expect(source.getAttribute("aria-disabled")).toBeNull();
-    expect(wrapper.querySelector(".glow-kebab-trigger")).not.toBeNull();
+    expect(wrapper.querySelector('[data-slot="row-menu-trigger"]')).not.toBeNull();
     expect(wrapper.closest("[data-column-id]")!.getAttribute("data-column-id")).toBe("in_progress");
     expect(screen.getByTestId("board-column-backlog").dataset.dropHot).toBe("true");
     boardPointer("pointermove", 350);
@@ -376,9 +428,9 @@ describe("the board reads the pointer gesture", () => {
       await open([card("a", "in_progress"), card("b", "backlog"), card("c", "backlog")]);
       dragBoxes();
       fireEvent.click(screen.getByTestId("board-card-b").querySelector("button")!);
-      const source = screen.getByTestId("board-card-a").querySelector<HTMLElement>(".glow-card")!;
+      const source = screen.getByTestId("board-card-a").querySelector<HTMLElement>("[data-card-body]")!;
       const focused = focusOn === "card" ? source
-        : screen.getByTestId("board-card-c").querySelector<HTMLElement>(".glow-kebab-trigger")!;
+        : screen.getByTestId("board-card-c").querySelector<HTMLElement>('[data-slot="row-menu-trigger"]')!;
       boardPointer("pointerdown", 150, source);
       focused.focus();
       expect(document.activeElement).toBe(focused);
@@ -395,7 +447,7 @@ describe("the board reads the pointer gesture", () => {
     const notice = vi.spyOn(useWorkspace.getState(), "pushNotice");
     await open([card("a", "backlog")]);
     dragBoxes();
-    boardPointer("pointerdown", 50, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+    boardPointer("pointerdown", 50, screen.getByTestId("board-card-a").querySelector("[data-card-body]")!);
     boardPointer("pointermove", 250);
     const review = screen.getByTestId("board-column-review");
     expect(review.querySelector("[data-drop-refusal]")?.textContent).toBe("work nobody has started has nothing to review");
@@ -403,8 +455,8 @@ describe("the board reads the pointer gesture", () => {
     boardPointer("pointerup", 250);
     expect(move).not.toHaveBeenCalled();
     expect(notice).toHaveBeenCalledWith(
-      "Cannot drop into Review and approval: work nobody has started has nothing to review. " +
-      "You can drop this card into: Backlog, In progress.",
+      "Cannot drop into In review: work nobody has started has nothing to review. " +
+      "You can drop this card into: To do, In progress.",
     );
   });
 
@@ -413,7 +465,7 @@ describe("the board reads the pointer gesture", () => {
     await open([card("a", "in_progress")]);
     dragBoxes();
     const column = screen.getByTestId("board-column-review");
-    boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+    boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector("[data-card-body]")!);
     boardPointer("pointermove", 160);
     boardPointer("pointermove", 250);
     expect(column.hasAttribute("data-drop-hot")).toBe(true);
@@ -426,7 +478,7 @@ describe("the board reads the pointer gesture", () => {
     await open([card("a", "in_progress")]);
     dragBoxes();
     const wrapper = screen.getByTestId("board-card-a");
-    const glyph = wrapper.querySelector(".glow-kebab-trigger")!.firstElementChild;
+    const glyph = wrapper.querySelector('[data-slot="row-menu-trigger"]')!.firstElementChild;
     expect(glyph, "the kebab test must press a child of the button").not.toBeNull();
     boardPointer("pointerdown", 150, glyph!);
     boardPointer("pointermove", 50);
@@ -439,7 +491,7 @@ describe("the board reads the pointer gesture", () => {
     const move = vi.spyOn(api, "taskMove");
     const view = await open([card("a", "in_progress")]);
     dragBoxes();
-    boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+    boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector("[data-card-body]")!);
     boardPointer("pointermove", 50);
     view.unmount();
     boardPointer("pointerup", 50);
@@ -453,9 +505,11 @@ describe("the board reads the pointer gesture", () => {
     const wrapper = screen.getByTestId("board-card-a");
     // A second card's menu can request a refresh while this press is still a click.
     const copy = vi.spyOn(api, "taskCreate").mockResolvedValue(card("copy", "backlog"));
-    fireEvent.click(screen.getByTestId("board-card-b").querySelector("button")!);
     vi.mocked(api.taskList).mockResolvedValue([card("a", "blocked"), card("b", "backlog")]);
-    boardPointer("pointerdown", 150, wrapper.querySelector(".glow-card")!);
+    boardPointer("pointerdown", 150, wrapper.querySelector("[data-card-body]")!);
+    // Opened after the press: a stock menu closes on a press outside it, which the Glow
+    // one did not, and the claim is about a refresh arriving while the press is held.
+    fireEvent.click(screen.getByTestId("board-card-b").querySelector("button")!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
     await waitFor(() => expect(copy).toHaveBeenCalled());
     await waitFor(() => expect(wrapper.dataset.taskStatus).toBe("blocked"));
@@ -468,11 +522,16 @@ describe("the board reads the pointer gesture", () => {
 describe("the two nothings a board can be", () => {
   it("points_an_empty_board_at_the_surface_that_fills_it", async () => {
     const view = await open([]);
-    const empty = view.container.querySelector('[data-testid="board-empty"] .empty')!;
+    const empty = view.container.querySelector('[data-testid="board-empty"] [data-slot="empty"]')!;
     expect(empty.textContent).toContain("Nothing on the board yet");
-    // One route, and it is a real one: approving a plan on the Specs surface is how cards
-    // arrive on this board, which is the only way in that this tree actually has.
-    expect(empty.querySelectorAll("kbd")).toHaveLength(1);
+    // One route, and it is a real one: approving a plan under Specs is how cards arrive
+    // on this board, which is the only way in that this tree actually has. A control and
+    // not a chord since spec 048 made Specs a view of this surface, with no action of its
+    // own for a chord to be bound to.
+    const routes = empty.querySelectorAll("button");
+    expect(routes).toHaveLength(1);
+    fireEvent.click(routes[0]!);
+    expect(useWorkspace.getState().boardView).toBe("specs");
     expect(view.container.querySelector('[data-testid="board-column-backlog"]')).toBeNull();
   });
 
@@ -484,7 +543,7 @@ describe("the two nothings a board can be", () => {
       expect(view.container.querySelector('[data-testid="board-unreadable"]')).not.toBeNull(),
     );
 
-    const empty = view.container.querySelector('[data-testid="board-unreadable"] .empty')!;
+    const empty = view.container.querySelector('[data-testid="board-unreadable"] [data-slot="empty"]')!;
     expect(empty.textContent).toContain("The board could not be read");
     expect(empty.textContent).toContain("board.db is locked");
     expect(view.container.querySelector('[data-testid="board-empty"]')).toBeNull();
@@ -498,14 +557,16 @@ describe("the two nothings a board can be", () => {
 function openMenu(view: ReturnType<typeof render>, cardId: string): void {
   fireEvent.click(
     view.container.querySelector<HTMLButtonElement>(
-      `[data-testid="board-card-${cardId}"] .glow-kebab-trigger`,
+      `[data-testid="board-card-${cardId}"] [data-slot="row-menu-trigger"]`,
     )!,
   );
 }
 
 /** Choose a row in the open menu by the words on it. */
 function pick(view: ReturnType<typeof render>, label: string): void {
-  const row = [...view.container.querySelectorAll<HTMLButtonElement>('[role="menu"] button')]
+  void view;
+  // The menu is portalled to the body by Base UI.
+  const row = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]
     .find((button) => button.textContent === label);
   expect(row, `no menu row reads "${label}"`).toBeDefined();
   fireEvent.click(row!);
@@ -520,7 +581,7 @@ function choose(view: ReturnType<typeof render>, cardId: string, label: string):
 /** The kebab trigger on one card, which is where the keyboard belongs after a removal. */
 function trigger(view: ReturnType<typeof render>, cardId: string): HTMLElement {
   return view.container.querySelector<HTMLElement>(
-    `[data-testid="board-card-${cardId}"] .glow-kebab-trigger`,
+    `[data-testid="board-card-${cardId}"] [data-slot="row-menu-trigger"]`,
   )!;
 }
 
@@ -540,7 +601,7 @@ describe("deleting a card asks first", () => {
 
     choose(view, "a", "Delete");
 
-    const dialog = view.container.querySelector('[role="dialog"]')!;
+    const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("TERV-a");
     expect(dialog.textContent).toContain("2 acceptance criteria");
     expect(dialog.textContent).toContain("Its Ledger rows are sealed and stay.");
@@ -556,7 +617,7 @@ describe("deleting a card asks first", () => {
 
     choose(view, "a", "Delete");
     fireEvent.click(
-      [...view.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
         (button) => button.textContent === "Keep it",
       )!,
     );
@@ -573,12 +634,14 @@ describe("deleting a card asks first", () => {
     const view = await open([card("a", "backlog")]);
     choose(view, "a", "Delete");
 
+    // The dialog is portaled out of the surface, so it is read from the document. The
+    // primary variant is the one that fills with `bg-primary`; the ghost one does not.
     const footer = [
-      ...view.container.querySelectorAll<HTMLButtonElement>(".glow-modal-footer button"),
+      ...document.querySelectorAll<HTMLButtonElement>('[data-slot="dialog-footer"] button'),
     ];
-    const primary = footer.filter((button) => button.className.includes("is-primary"));
-    expect(primary.map((button) => button.textContent)).toEqual(["Keep it"]);
-    expect(view.getByTestId("board-delete-confirm").className).toContain("is-ghost");
+    const filled = (button: HTMLElement) => button.className.split(/\s+/).includes("bg-primary");
+    expect(footer.filter(filled).map((button) => button.textContent)).toEqual(["Keep it"]);
+    expect(filled(view.getByTestId("board-delete-confirm"))).toBe(false);
   });
 
   it("deletes_only_once_the_confirmation_is_answered_yes", async () => {
@@ -693,7 +756,7 @@ describe("focus when a removal and a dialog overlap", () => {
     pick(view, "Archive");
     // The archive is in flight. Now open C's confirmation.
     choose(view, "c", "Delete");
-    expect(view.container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
 
     await act(async () => {
       gate.resolve(card("a", "backlog"));
@@ -703,13 +766,13 @@ describe("focus when a removal and a dialog overlap", () => {
     // A is gone, the dialog is still up, and the keyboard has not been sent to a control
     // behind it.
     expect(view.container.querySelector('[data-testid="board-card-a"]')).toBeNull();
-    expect(view.container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.activeElement).not.toBe(trigger(view, "b"));
 
     // Cancelling gives the request its turn, re-resolved against the board as it is now.
     await act(async () => {
       fireEvent.click(
-        [...view.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+        [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
           (button) => button.textContent === "Keep it",
         )!,
       );
@@ -722,7 +785,7 @@ describe("focus when a removal and a dialog overlap", () => {
     // card this surface had just chosen. Waiting for the dialog to leave the tree is waiting
     // for exactly that timer rather than for a duration guessed here.
     await waitFor(() =>
-      expect(view.container.querySelector('[role="dialog"]')).toBeNull(),
+      expect(document.querySelector('[role="dialog"]')).toBeNull(),
     );
     expect(document.activeElement).toBe(trigger(view, "b"));
   });
@@ -822,7 +885,7 @@ describe("focus when a removal and a dialog overlap", () => {
   });
 
   it("returns_the_keyboard_to_the_trigger_that_opened_a_cancelled_confirmation", async () => {
-    // `Modal` focuses its own card in a passive effect, and React runs a child's effects
+    // The dialog moves focus into itself after it mounts, and React runs a child's effects
     // before its parent's, so reading `document.activeElement` in a parent effect recorded
     // the dialog. Cancelling then returned focus to a node being removed and it landed on
     // `document.body` with the Task still there.
@@ -830,9 +893,11 @@ describe("focus when a removal and a dialog overlap", () => {
     const view = await open([card("a", "backlog"), card("b", "backlog")]);
 
     choose(view, "a", "Delete");
-    const dialog = view.container.querySelector('[role="dialog"]')!;
-    expect(dialog.contains(document.activeElement), "the dialog never took the keyboard")
-      .toBe(true);
+    const dialog = document.querySelector('[role="dialog"]')!;
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement), "the dialog never took the keyboard")
+        .toBe(true),
+    );
 
     await act(async () => {
       fireEvent.click(
@@ -841,8 +906,8 @@ describe("focus when a removal and a dialog overlap", () => {
         )!,
       );
     });
-    // `Modal` returns focus when the exit finishes rather than when `open` flips, so the
-    // wait is the animation it declares rather than a guess.
+    // The dialog returns focus (`finalFocus`) when the exit finishes rather than when
+    // `open` flips, so the wait is for the exit rather than a guess.
     await waitFor(() => expect(document.activeElement).toBe(trigger(view, "a")));
     expect(view.container.querySelector('[data-testid="board-card-a"]')).not.toBeNull();
   });
@@ -856,13 +921,13 @@ describe("launch consent from the Board", () => {
       const launch = vi.spyOn(api, "taskLaunch");
       vi.spyOn(api, "launchPreview").mockReturnValue(new Promise(() => {}));
       const view = await open([card("a", "backlog")]);
-      const source = screen.getByTestId("board-card-a").querySelector<HTMLElement>(".glow-card")!;
+      const source = screen.getByTestId("board-card-a").querySelector<HTMLElement>("[data-card-body]")!;
       const kebab = trigger(view, "a");
       if (triggerKind === "menu") choose(view, "a", "Start agent run");
       else if (triggerKind === "chord" || triggerKind === "ctrl-chord") { source.focus(); fireEvent.keyDown(source, {key: "Enter", metaKey: triggerKind === "chord", ctrlKey: triggerKind === "ctrl-chord"}); }
       else { dragBoxes(); boardPointer("pointerdown", 50, source); boardPointer("pointermove", 150); boardPointer("pointerup", 150); }
-      expect(screen.getByRole("dialog", {name:"Start agent run"})).toBeTruthy();
-      expect(screen.getByTestId("board-surface").textContent).toContain("fetch");
+      // The dialog portals to the body, so its words are read off the dialog itself.
+      expect(screen.getByRole("dialog", {name:"Start agent run"}).textContent).toContain("fetch");
       expect(move).not.toHaveBeenCalled(); expect(launch).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", {name:"Cancel"}));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -876,10 +941,10 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
   const moved = card("a", "in_progress", { thread_id: "thread-new" });
   vi.spyOn(api, "launchPreview").mockResolvedValue({
     preview_id: "preview-a", task_id: "a", task_title: "Task a", task_key: "TERV-a",
-    profiles: [], roles: [], profile_id: "profile-a", model: "model-a", role_id: null,
+    profiles: [], roles: [], profile_id: "profile-a", model: "model-a", effort: null, role_id: null,
     isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
-    mounts: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [],
+    mounts: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [], isolation_detail: null, isolation_note: null,
     prompt: "Implement Task a.", launch_unmet: null, approval_note: "Merge approval required.",
   });
   vi.spyOn(api, "taskLaunch").mockImplementation(async () => {
@@ -893,7 +958,8 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
   await waitFor(() => expect(screen.getByTestId("board-card-a").dataset.taskStatus).toBe("in_progress"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(trigger(view, "a")));
-  expect(screen.getByTestId("board-card-a").querySelector(".glow-pill")?.className).not.toContain("is-live");
+  // The Thread is not in this window, so nothing on the card claims it is running.
+  expect(screen.getByTestId("board-card-a").querySelector("[data-live]")).toBeNull();
 });
 
 it("a_review_card_needs_send_back_rather_than_a_second_launch", async () => {
@@ -901,7 +967,7 @@ it("a_review_card_needs_send_back_rather_than_a_second_launch", async () => {
   const preview = vi.spyOn(api, "launchPreview");
   const move = vi.spyOn(api, "taskMove");
   await open([card("a", "in_review")]); dragBoxes();
-  boardPointer("pointerdown", 250, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+  boardPointer("pointerdown", 250, screen.getByTestId("board-card-a").querySelector("[data-card-body]")!);
   boardPointer("pointermove", 150);
   expect(screen.getByTestId("board-column-in_progress").querySelector("[data-drop-refusal]")?.textContent).toContain("verdict bar");
   boardPointer("pointerup", 150);
@@ -913,9 +979,9 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
   const moved = card("a", "in_progress", {thread_id:"thread-partial"});
   vi.spyOn(api,"launchPreview").mockResolvedValue({
     preview_id:"partial",task_id:"a",task_key:"TERV-a",task_title:"Task a",
-    profiles:[],roles:[],profile_id:"agent",model:"model",role_id:null,isolation:"worktree",
+    profiles:[],roles:[],profile_id:"agent",model:"model",effort:null,role_id:null,isolation:"worktree",
     branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
-    worktree:"/repo/.worktrees/a",mounts:[],cost_basis:"Pricing is phase 4.",isolation_options:[],
+    worktree:"/repo/.worktrees/a",mounts:[],cost_basis:"Pricing is phase 4.",isolation_options:[],isolation_detail:null,isolation_note:null,
     prompt:"Implement Task a.",launch_unmet:null,approval_note:"Merge approval required.",
   });
   vi.spyOn(api,"taskLaunch").mockImplementation(async()=>{
@@ -935,12 +1001,105 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
 it("a_review_task_cannot_be_archived_while_its_verdict_is_pending", async () => {
   const archive = vi.spyOn(api, "taskArchive");
   const view = await open([card("a", "in_review")]);
-  const trigger = view.container.querySelector<HTMLButtonElement>('[data-testid="board-card-a"] .glow-kebab-trigger')!;
+  const trigger = view.container.querySelector<HTMLButtonElement>('[data-testid="board-card-a"] [data-slot="row-menu-trigger"]')!;
   fireEvent.click(trigger);
   const menu = view.getByRole("menu");
-  const row = [...menu.querySelectorAll("button")].find((button) => button.textContent === "Archive")!;
-  expect(row.disabled).toBe(true);
+  const row = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((button) => button.textContent === "Archive")!;
+  expect(row.hasAttribute("data-disabled")).toBe(true);
   expect(menu.textContent).toContain("verdict bar");
   fireEvent.click(row);
   expect(archive).not.toHaveBeenCalled();
+});
+
+/**
+ * A Task has a tab (spec 051, US8): "Open terminal" on the card opens a login shell in the
+ * worktree the launch cut, under the Task's title, and the second press finds it again.
+ * The store is read rather than a pane mounted: what is claimed is the tab and the pane the
+ * press asked for, and the shell's own `pwd` is the real window's (T034).
+ */
+describe("a Task has a tab", () => {
+  beforeEach(() => {
+    useWorkspace.setState({ tabs: [], panes: {}, activeTabId: null, notices: [], surface: "board" });
+  });
+
+  const launched = (id: string, over: Partial<api.Task> = {}) =>
+    card(id, "in_progress", { worktree: `/wt/terv-${id}`, branch: `terv-${id}`, thread_id: `thr_${id}`, ...over });
+
+  function terminalButton(container: HTMLElement, id: string): HTMLElement | null {
+    const own = container.querySelector(`[data-testid="board-card-${id}"]`)!;
+    return [...own.querySelectorAll("button")].find((b) => b.textContent === "Open terminal") ?? null;
+  }
+
+  it("a_tasks_terminal_opens_in_its_worktree_under_its_title", async () => {
+    vi.spyOn(api, "fsListDir").mockResolvedValue([]);
+    const view = await open([launched("a")]);
+
+    fireEvent.click(terminalButton(view.container, "a")!);
+
+    await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
+    const s = useWorkspace.getState();
+    const tab = s.tabs[0]!;
+    expect(tab.title).toBe("Task a");
+    expect(tab.titlePinned).toBe(true);
+    expect(s.activeTabId).toBe(tab.id);
+    expect(tab.root).toEqual({ type: "leaf", id: expect.any(String), paneId: tab.activePaneId });
+    expect(s.panes[tab.activePaneId!]!.cwd).toBe("/wt/terv-a");
+    // A login shell, not the default profile's program: the profile could be an ssh.
+    expect(s.panes[tab.activePaneId!]!.program).toBeUndefined();
+    expect(s.surface).toBe("terminal");
+  });
+
+  it("the_tasks_shell_is_not_bound_to_its_thread", async () => {
+    // A bound pane's Blocks are counted as the agent's (`builder.set_thread`); these are
+    // the person's, run beside the agent's work.
+    vi.spyOn(api, "fsListDir").mockResolvedValue([]);
+    const view = await open([launched("a")]);
+
+    fireEvent.click(terminalButton(view.container, "a")!);
+
+    await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
+    const s = useWorkspace.getState();
+    expect(s.panes[s.tabs[0]!.activePaneId!]!.threadId).toBeNull();
+  });
+
+  it("pressing_it_again_brings_the_open_tab_forward", async () => {
+    vi.spyOn(api, "fsListDir").mockResolvedValue([]);
+    const view = await open([launched("a")]);
+    fireEvent.click(terminalButton(view.container, "a")!);
+    await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
+    const first = useWorkspace.getState().tabs[0]!.id;
+    // Somewhere else in between: another tab in front, and the Board up again.
+    act(() => {
+      const s = useWorkspace.getState();
+      s.addTab();
+      s.setSurface("board");
+    });
+
+    fireEvent.click(terminalButton(view.container, "a")!);
+
+    await waitFor(() => expect(useWorkspace.getState().activeTabId).toBe(first));
+    const s = useWorkspace.getState();
+    expect(s.tabs.filter((t) => t.title === "Task a")).toHaveLength(1);
+    expect(s.surface).toBe("terminal");
+  });
+
+  it("a_task_without_a_worktree_offers_no_terminal_and_says_why", async () => {
+    // Before a launch there is no worktree: no control, and nothing opens in the project
+    // root dressed as one. A worktree that has been removed since is said by its path when
+    // pressed, and nothing opens: a spawn into a missing directory starts in $HOME (T007).
+    vi.spyOn(api, "fsListDir").mockRejectedValue({
+      code: "no_such_path",
+      message: "/wt/terv-b cannot be read: No such file or directory (os error 2)",
+    });
+    const view = await open([card("a", "ready"), launched("b")]);
+    expect(terminalButton(view.container, "a")).toBeNull();
+
+    fireEvent.click(terminalButton(view.container, "b")!);
+
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.some((n) => n.includes("/wt/terv-b"))).toBe(true),
+    );
+    expect(useWorkspace.getState().tabs).toHaveLength(0);
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(0);
+  });
 });

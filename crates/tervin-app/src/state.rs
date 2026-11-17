@@ -968,6 +968,12 @@ pub struct AppState {
     pub launches: crate::work::Launches,
     /// Serializes verdict effects across awaits without holding the Thread registry.
     pub verdicts: tokio::sync::Mutex<()>,
+    /// Owns the cleanup of containers whose removal was not confirmed, and names the
+    /// records directory every release path reads (spec 008, A1).
+    pub containers: Arc<crate::containers::Reaper>,
+    /// The last docker probe and every observation since start, in memory only: a launch
+    /// preview reads them and never asks docker itself (spec 008, T019).
+    pub isolation: RwLock<crate::work::LaunchIsolation>,
     pub git: GitService,
     /// Project file index, backing `@path` completion and file search.
     pub files: FileIndex,
@@ -987,6 +993,9 @@ pub struct AppState {
     pub(crate) index_pending: Mutex<Option<PathBuf>>,
     pub rules: Arc<RulesEngine>,
     pub agents: RwLock<RuntimeRegistry>,
+    /// The discovery the window last asked for, which Model providers draws its endpoints
+    /// from without probing them again. Written only by `agents_discovery`.
+    pub discovery: crate::providers::DiscoveryCache,
     /// Tervin Rules as a permission arbiter, kept so an adapter registered later
     /// gets the same gate as the ones present at startup.
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
@@ -1279,6 +1288,12 @@ impl AppState {
             problems,
         };
 
+        let containers = Arc::new(crate::containers::Reaper::new(
+            agent_runtime::isolation::records_dir(),
+            work.clone(),
+            GitService::new(),
+        ));
+        crate::containers::start(containers.clone());
         let state = Arc::new(Self {
             holds: Arc::default(),
             terminals,
@@ -1291,12 +1306,15 @@ impl AppState {
             work,
             launches: crate::work::Launches::default(),
             verdicts: tokio::sync::Mutex::new(()),
+            containers: containers.clone(),
+            isolation: RwLock::default(),
             git: GitService::new(),
             files: FileIndex::new(),
             index_pending: Mutex::new(None),
             rules: rules.clone(),
             // Populated below, once the arbiter can reference the finished state.
             agents: RwLock::new(RuntimeRegistry::new(None)),
+            discovery: crate::providers::DiscoveryCache::default(),
             arbiter: RwLock::new(None),
             profiles: RwLock::new(profiles),
             terminal_profiles: RwLock::new(terminal_profiles),
@@ -1380,6 +1398,23 @@ impl AppState {
             }),
         });
         *state.agents.write() = RuntimeRegistry::new(Some(arbiter.clone()));
+        // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
+        // construction, so their arguments mean after a restart what they meant before it.
+        // One whose id is a built-in's keeps the built-in, and `resolve_launch` refuses its
+        // profile if it runs another program. `tests/added_acp_agents.rs` builds state over
+        // a saved file to hold this.
+        let saved_profiles = state.profiles.read().profiles.clone();
+        {
+            let mut agents = state.agents.write();
+            for spec in saved_profiles
+                .iter()
+                .filter_map(crate::commands::added_acp_spec)
+            {
+                if agents.get(&spec.runtime_id).is_none() {
+                    agents.add_acp_agent(spec, Some(arbiter.clone()));
+                }
+            }
+        }
         // Endpoints the user added by hand, which `agents.toml` holds the address of.
         // Reading them back here is the half that makes them survive a restart: a
         // registry built without them has never heard of an endpoint the user added.

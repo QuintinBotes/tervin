@@ -42,7 +42,7 @@ import { runAction, SURFACES } from "../App";
 import * as api from "../lib/api";
 import { fromWorkspace } from "../lib/layouts";
 import { leaf } from "../lib/panes";
-import { ACTION_STATUS, DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
+import { ACTION_STATUS, DEFAULT_BINDINGS, formatChord, keymapFor } from "../lib/keymap";
 import { useWorkspace, type Pane } from "../lib/store";
 import { SINGLE_WINDOW } from "./CommandPalette";
 
@@ -108,22 +108,23 @@ function rowLabelled(
 /**
  * The surface the shell says is on screen, by its name alone.
  *
- * The rail, which is the one navigation: it draws the surface you are on whether or not
- * that surface is folded under More. `aria-current` and not `aria-selected`: the rail is a
- * navigation landmark and "current page" is what a screen reader announces for one.
+ * The sidebar, which is the one navigation since spec 048: the landmark named "Places".
+ * Exactly one thing inside it carries `aria-current`. For the four primary places that is
+ * the place's own button. For a place under More, whose row is in a menu that is closed
+ * here, it is the More button, named "More, on History" so the mark is never on nothing.
  *
- * The accessible name rather than the text, because the rail draws its labels only when it
- * is expanded and the name is there either way, and because an item with a badge carries a
- * count in its text that is not part of the surface's name.
+ * The accessible name rather than the text, because the sidebar draws its labels only
+ * when it is not a rail and the name is there either way, and because a row with a count
+ * is named "Review, 2 changed files" and the place's own name is what is being asked for.
  */
 function markedSurface(): string {
   const marked = document.querySelectorAll<HTMLElement>(
-    '.glow-rail-item[aria-current="page"]',
+    '[role="navigation"][aria-label="Places"] [aria-current]',
   );
-  if (marked.length !== 1) throw new Error(`${marked.length} rail entries are marked, not one`);
-  // The label is "Agents, 2 decisions waiting on you" where there is a badge, and the
-  // surface's own name is what is being asked for.
-  return marked[0]!.getAttribute("aria-label")?.split(",")[0] ?? "";
+  if (marked.length !== 1) throw new Error(`${marked.length} places are marked current, not one`);
+  const name = marked[0]!.getAttribute("aria-label") ?? marked[0]!.textContent ?? "";
+  const underMore = /^More, on (.+)$/.exec(name);
+  return underMore ? underMore[1]! : name.split(",")[0]!.trim();
 }
 
 /** What the tab strip calls the tab that is not selected. */
@@ -178,14 +179,24 @@ describe("the palette sources that read state the workspace already holds", () =
     // Derived from `SURFACES`, deliberately. A literal here would pass against the
     // literal the palette used to hold, which is the defect: five surfaces in the nav,
     // four in the palette, and no way to tell from either list which one was missing.
+    //
+    // Every surface, Usage included since spec 011 built it: it was hidden from both lists
+    // while it was not built.
     const view = await mountApp();
+    const keymap = keymapFor({}, []);
 
+    expect(SURFACES.map((s) => s.id)).toContain("usage");
     for (const surface of SURFACES) {
       search(view, `Go to ${surface.label}`);
       expect(paletteRows(view)[0]).toEqual({
         category: "Surface",
         label: `Go to ${surface.label}`,
-        hint: null,
+        // The chord that reaches it, since spec 048: the surface's own, or ⌘, for
+        // Settings, whose own action has no default chord. This was `null` for every
+        // row while the same chords were listed a second time under Keyboard.
+        hint:
+          keymap.keysFor(`surface.${surface.id}`) ??
+          (surface.id === "settings" ? formatChord("mod+,") : null),
       });
 
       fireEvent.click(view.getAllByTestId("palette-result")[0]!);
@@ -195,6 +206,7 @@ describe("the palette sources that read state the workspace already holds", () =
       expect(markedSurface()).toBe(surface.label);
       expect(useWorkspace.getState().paletteOpen).toBe(false);
     }
+
   });
 
   it("a_second_tab_is_found_by_the_name_the_strip_shows_it_under", async () => {
@@ -234,13 +246,16 @@ describe("the palette sources that read state the workspace already holds", () =
     // renames, which are the opposite case — what is in front is the only thing they can
     // act on, and until they existed one was a double-click nothing named and the other
     // was a store setter with no interface at all.
-    search(view, "");
+    //
+    // "tab" is typed, where this used to read the untyped list: with nothing typed each
+    // group shows its first ten rows, and Tab rows are built after the surfaces in the
+    // same group. The category is part of what a query matches, so "tab" finds all three.
+    // Sorted, because a typed list is in ranking order and the claim is which rows exist.
+    search(view, "tab");
     const tabRows = paletteRows(view).filter((row) => row.category === "Tab");
-    expect(tabRows.map((row) => row.label)).toEqual([
-      onTheStrip,
-      "Rename tab",
-      "Rename pane",
-    ]);
+    expect(tabRows.map((row) => row.label).sort()).toEqual(
+      [onTheStrip, "Rename tab", "Rename pane"].sort(),
+    );
 
     // Somewhere else first, because the strip lives on the terminal surface: a tab
     // activated from Review would be a selection nobody can see.
@@ -587,11 +602,14 @@ describe("a route the product refuses", () => {
   });
 
   it("marks_a_reason_as_a_reason_rather_than_drawing_it_like_a_chord", async () => {
-    // Colour is rationed to two in this design and the accent means *this needs you*.
-    // On a palette row it separates the rows that are here to be pressed from the rows
-    // that are here to be read, which is a distinction the eye has to make before the
-    // press rather than after it. The words carry it either way — this is reinforcement,
-    // and the test above is the one that proves the words are there.
+    // A palette row separates the rows that are here to be pressed from the rows that
+    // are here to be read, which is a distinction the eye has to make before the press
+    // rather than after it. The words carry it either way — this is reinforcement, and
+    // the test above is the one that proves the words are there.
+    //
+    // The reason was drawn in the accent until spec 048. It is drawn in the foreground
+    // now, against a row whose other metadata is muted: the accent is kept for what is
+    // live or selected, and a refusal is neither. The distinction is the same one.
     const view = await mountApp();
 
     search(view, "own window");
@@ -600,18 +618,19 @@ describe("a route the product refuses", () => {
     ]!;
     const reason = [...refused.querySelectorAll("span")].at(-1)!;
     expect(reason.textContent).toBe(SINGLE_WINDOW.reason);
-    expect(reason.style.color).toBe("var(--tervin-accent)");
+    expect(reason.style.color).toBe("var(--foreground)");
 
-    // The control: a row that does dispatch draws its chord in the metadata role, with
-    // no colour of its own. Without this the assertion above would pass on a palette
-    // that had simply painted every third column in the accent.
-    search(view, "New pane");
+    // The control: a row that does dispatch draws its chord with no colour of its own,
+    // so it takes the row's muted one. Without this the assertion above would pass on a
+    // palette that had simply painted every third column in the foreground.
+    search(view, "New tab");
     const ordinary = view.getAllByTestId("palette-result")[
-      paletteRows(view).findIndex((r) => r.label === "New pane")
+      paletteRows(view).findIndex((r) => r.label === "New tab")
     ]!;
     const hint = [...ordinary.querySelectorAll("span")].at(-1)!;
     expect(hint.textContent).toBe(formatChord("mod+t"));
-    expect(hint.className).toContain("meta");
+    // The muted colour is the row's, which is where the old `meta` class's role went.
+    expect(ordinary.className).toContain("text-muted-foreground");
     expect(hint.style.color).toBe("");
   });
 });

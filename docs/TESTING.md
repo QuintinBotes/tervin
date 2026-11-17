@@ -37,7 +37,8 @@ snapshot writing the dashboard, which was then opened and read.
 Reading it is what the run was for, and two of the things it showed are worth carrying. The
 agent's one finding was a false positive, the Board's honest absence read as a page that
 does not load content, and the journey had run in a window about 720 CSS pixels wide,
-under the 1280 minimum this product supports, because that WebDriver server reports its
+under the 1280 minimum this product supported then, and under the 900 it has had since
+spec 048 phase 2, because that WebDriver server reports its
 window rect in physical pixels; Warden's engine probes the unit now. And the first
 dashboard was wrong in a way only looking at it could have shown: `ingest` made one
 execution per CTRF file, so "the latest run" was a single e2e spec and the page read 100
@@ -63,7 +64,7 @@ Seven steps, each of them skippable with `--suite`, in this order.
 Three inputs are Tervin's own rather than a tool's output. `.warden/requirements.yaml`
 says which test holds which claim: one requirement per surface, and one per load-bearing
 invariant in `CLAUDE.md` that names a test. `.warden/cuj/surfaces.yaml` is one journey,
-the rail's surfaces whose names do not change with what is waiting, opened in order, with a deterministic action per step rather
+two of the sidebar's places, Settings through the More menu and the palette through Search, opened in order, with a deterministic action per step rather
 than a sentence for a model to interpret. And `warden.config.ts` gains the browser engine,
 the two viewports and the store path beside the change surface it already describes.
 
@@ -122,10 +123,11 @@ comparison of pictures belongs to this repository's own end-to-end lane, which r
 compare at all where the display conditions do not match the ones a stored picture was
 taken under. Two mechanisms photographing the same window and disagreeing about which is
 authoritative is worse than one, so the lane keeps the pictures and Warden gets the pass or
-fail. What the lane keeps is twelve pictures under `tests/e2e/baselines/`, three surfaces
-under two chromes at two widths, recorded on 2026-09-13 against the v3 shell after that
-frame had replaced every band the twelve before them showed. Its README says what each was
-taken on, and what a run does on a machine whose display does not match.
+fail. What the lane keeps is twelve pictures under `tests/e2e/baselines/`: the sidebar, a
+pane header and the keyboard reference's card, under the dark and the light theme at 900 and
+1440, recorded on 2026-11-16 after spec 048 removed the bands and the chromes the twelve
+before them showed, and not yet looked at by the owner. Its README says what each was taken
+on and what each shows, and what a run does on a machine whose display does not match.
 
 **No CUJ health baseline until two runs exist.** A journey's health in Warden is a
 comparison between runs. The first run of `CUJ-surfaces` has nothing to compare against,

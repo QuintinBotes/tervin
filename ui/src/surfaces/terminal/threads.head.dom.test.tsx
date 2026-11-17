@@ -172,7 +172,7 @@ describe("what the card says about tokens when there are none", () => {
 
   it("strokes_the_line_in_the_state_it_is_in_rather_than_in_the_accent_on_every_card", () => {
     // The defect `terminal-change-list` finding 1 names one level down: a running Thread's
-    // own line was drawn in `--tervin-accent`, violet, on every card whatever it was doing.
+    // own line was drawn in one accent on every card whatever it was doing.
     useWorkspace.setState({
       threads: {
         run: thread({ id: "run", state: "executing" }),
@@ -187,8 +187,7 @@ describe("what the card says about tokens when there are none", () => {
     const strokes = [...view.getAllByTestId("threads-sparkline")].map((el) =>
       el.querySelector("path")?.getAttribute("stroke"),
     );
-    expect(strokes).toContain("var(--tervin-role-coder)");
-    expect(strokes).toContain("var(--tervin-red)");
-    expect(strokes).not.toContain("var(--tervin-accent)");
+    expect(strokes).toContain("var(--primary)");
+    expect(strokes).toContain("var(--destructive)");
   });
 });

@@ -301,7 +301,7 @@ describe("exporting to a file", () => {
 
     for (const list of [workflowList(), workflowList({ consent: { state: "unasked" } })]) {
       const view = await openWorkflows(list);
-      seen.push(everythingSaid(view.container));
+      seen.push(everythingSaid(document.body));
       // The review screen, which only opens when the directory has been enabled.
       if (list.consent.state === "given") {
         vi.spyOn(api, "workflowPlan").mockResolvedValue({
@@ -314,7 +314,7 @@ describe("exporting to a file", () => {
         });
         fireEvent.click(view.getByText("Cut a release"));
         await view.findAllByTestId("workflow-plan-step");
-        seen.push(everythingSaid(view.container));
+        seen.push(everythingSaid(document.body));
       }
       cleanup();
     }
@@ -323,23 +323,23 @@ describe("exporting to a file", () => {
     const exported = await openWorkflows();
     fireEvent.click(exported.getByTestId("workflow-export"));
     await exported.findByTestId("workflows-export-result");
-    seen.push(everythingSaid(exported.container));
+    seen.push(everythingSaid(document.body));
     cleanup();
 
     const list = render(<Notebook />);
     await list.findByTestId("notebook-row");
-    seen.push(everythingSaid(list.container));
+    seen.push(everythingSaid(document.body));
     cleanup();
 
     const notebook = await openNotebook();
-    seen.push(everythingSaid(notebook.container));
+    seen.push(everythingSaid(document.body));
     // With output turned on, which is where the longest sentence in either panel is.
     fireEvent.click(notebook.getByTestId("notebook-export-output"));
-    seen.push(everythingSaid(notebook.container));
+    seen.push(everythingSaid(document.body));
     chooseDestination.mockResolvedValue(join(scratch, "words.md"));
     fireEvent.click(notebook.getByTestId("notebook-export"));
     await notebook.findByTestId("notebook-export-result");
-    seen.push(everythingSaid(notebook.container));
+    seen.push(everythingSaid(document.body));
 
     // Guard first: a walk that rendered nothing would pass this vacuously.
     const all = seen.join(" ");

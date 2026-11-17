@@ -12,6 +12,9 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { Pause, TriangleAlert } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 // Named rather than a namespace, for the reason the store import beside it is: the
 // two helpers and the label table are values this file renders, and a `* as api`
 // here would be the only one in the components directory.
@@ -19,10 +22,9 @@ import {
   type BlastRadius,
   leavesTheWorktree,
   REACH_LABEL,
-  riskTone,
   wideningSentence,
 } from "../lib/api";
-import { answerStillReaches, deferralTarget, useWorkspace } from "../lib/store";
+import { answerStillReaches, deferralTarget, sheetRequest, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 
 /**
@@ -56,7 +58,7 @@ import { t } from "../lib/strings";
  * sensor, and the decision the person is in the middle of is about the action. What they
  * need here is what happened to their decision. `commands.rs` logs the rest.
  */
-const NOT_CONFIRMED: Record<string, string> = {
+export const NOT_CONFIRMED: Record<string, string> = {
   re_evaluate: t("approval.notConfirmed.reEvaluate"),
   unknown: t("approval.notConfirmed.unknown"),
   unconfirmed: t("approval.notConfirmed.unconfirmed"),
@@ -72,6 +74,9 @@ const NOT_CONFIRMED: Record<string, string> = {
  * tooltip-naming-a-different-action defect, and the only reliable way to keep the two
  * together is to give them one source for the word.
  */
+/** The definition list every fact on the sheet is drawn in: a word, then what it says. */
+const FACTS = "grid grid-cols-[118px_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs";
+
 const WHERE: Record<"inspector" | "queue", string> = {
   inspector: t("approval.where.inspector"),
   queue: t("approval.where.queue"),
@@ -79,7 +84,8 @@ const WHERE: Record<"inspector" | "queue", string> = {
 
 export function ApprovalSheet() {
   const s = useWorkspace();
-  const request = s.pendingApprovals[0];
+  // The first request no pane is drawing: one whose Thread runs in a pane is answered there.
+  const request = sheetRequest(s) ?? undefined;
   // An edit belongs to the request it was typed on. Held by id, so a request answered
   // somewhere else (the banner, the menu) cannot leave its edit on the one behind it,
   // where it would offer "Run edited command" for a command nobody edited.
@@ -131,7 +137,6 @@ export function ApprovalSheet() {
    * clock.
    */
   const reaches = answerStillReaches(request, Date.now());
-  const tone = riskTone(risk.level);
   /**
    * Where the request goes if the user moves it out of here, when anywhere will take it.
    *
@@ -174,222 +179,140 @@ export function ApprovalSheet() {
   return (
     <div
       ref={dialogRef}
-      className="overlay-scrim"
+      // The scrim and the card are this file's own elements rather than a Base UI Dialog,
+      // which would portal the sheet, take Escape and an outside press as a dismissal, and
+      // move focus on its own terms. This sheet cannot be dismissed, and it takes the
+      // keyboard itself on every new request id; both are the behaviour that keeps Return
+      // from reaching the shell underneath.
+      className="tv fixed inset-0 z-[100] grid place-items-center bg-scrim p-6 outline-none"
       role="dialog"
       aria-modal="true"
       // What is being asked and why, read on arrival rather than found by walking the
-      // sheet. The label is the sheet's own heading — "Action observed" when Tervin
-      // could not have stopped this, which is the one word a screen reader user must
-      // not have to hunt for — and the description is the reason the request carries.
+      // sheet. The label is the sheet's own heading ("Action observed" when Tervin could
+      // not have stopped this, which is the one word a screen reader user must not have
+      // to hunt for) and the description is the reason the request carries.
       aria-labelledby="approval-heading"
       aria-describedby="approval-reason"
       data-testid="approval-sheet"
-      // Focusable so the sheet itself can hold the keyboard; never in the tab
-      // order, so Tab still walks the real controls.
-      //
-      // No `onKeyDown` of its own any more. Containing Tab used to be a handler here,
-      // and it was the only one in the product: nineteen other dialogs wrote
-      // `aria-modal` and let the keyboard walk out from under it. `lib/focustrap.ts` is
-      // that handler, moved to `App`'s window listener where it covers every dialog at
-      // once — including this one, which is now contained by the rule rather than by an
-      // exception it happened to have.
+      // Focusable so the sheet itself can hold the keyboard; never in the tab order, so
+      // Tab still walks the real controls. Containing Tab is `lib/focustrap.ts`, on
+      // `App`'s window listener, which covers every dialog at once.
       tabIndex={-1}
-      style={{ display: "grid", placeItems: "center", padding: "var(--sp-6)", zIndex: 100 }}
     >
+      {/*
+        The inline approval card (`design/tervin/ApprovalCard.tsx`) inside a dialog: the
+        2px attention frame and the attention head are the design's one mark for *this
+        is waiting on you*, and the two renderings of one request wear it the same way.
+        The card does not scroll as one piece: the body between the head and the decisions
+        is the scroll box, so the answers never move off a long request.
+      */}
       <div
-        className="overlay-surface col"
-        style={{
-          width: "min(620px, 100%)",
-          // The one overlay in the product that moves its edge, and it is now the accent
-          // rather than the risk level's colour. Two reasons, and the second is the
-          // stronger. An accent edge is this design's one meaning for that colour —
-          // *this needs you* — and it is the same edge a focused pane wears, so the card
-          // reads as the thing holding the keyboard. And the level was drawn in the edge
-          // *and* in the chip below, so moving it costs nothing: the word, its tone and
-          // the dot are all still there, per the state-word rule.
-          //
-          // 1.5px because it is the sheet: the pinned 1px is what every other card
-          // wears, and the half-pixel is what separates a dialog you may dismiss from
-          // one that is holding an action still. `.overlay-surface` keeps the corner,
-          // the fill and the shadow; only these two declarations are the sheet's.
-          borderColor: "var(--tervin-accent)",
-          borderWidth: 1.5,
-          maxHeight: "80vh",
-          // `.overlay-surface`'s `hidden` stands, and the body below is the scroll box.
-          // The card used to scroll as one piece, and on a request carrying a long
-          // command and every reason behind it that put the decisions past the bottom
-          // edge at 1440x900: the two buttons answering the question were reachable
-          // only by a scroll nothing advertised. This is the surface where a wrong
-          // answer costs the most, so the answers do not move off it.
-        }}
+        data-testid="approval-sheet-card"
+        className="flex max-h-[80vh] w-[620px] max-w-full flex-col overflow-hidden rounded-lg border-2 border-attention bg-popover text-sm text-popover-foreground shadow-lg"
       >
-        {/*
-          The kicker row: the two words a reader has to take in before the command, and
-          who is asking. The two words are `.label` rather than chips because both are
-          terms from Tervin's own vocabulary — a risk level and a gate — and the mono face
-          is what separates machine vocabulary from prose at a glance. The actor is not
-          one of them: "Claude Code" is a name, so it stays in the sentence face.
-
-          The gate word is the only green in the sheet, and it means what green means
-          everywhere in this design: *enforceably gated*. "Cannot be stopped" takes the
-          accent instead, because that is the half the reader has to act on.
-        */}
-        <div
-          className="row"
-          style={{
-            flex: "none",
-            padding: "var(--sp-7) var(--sp-8) var(--sp-3)",
-            gap: "var(--sp-4)",
-            alignItems: "baseline",
-            flexWrap: "wrap",
-          }}
-        >
-          <span className={`dot dot-${tone}`} aria-hidden="true" />
-          {/* The level, still in its own tone. Amber and red are a third and fourth hue
-              in a design that rations colour to two, and they stay: `design/contrast.test.ts`
-              measures both, four levels cannot be told apart in one accent, and the word
-              is beside the colour either way. */}
-          <span className={`label tone-${tone}`} data-testid="approval-risk">
-            {t("approval.risk", { level: risk.level })}
-          </span>
-          <span
-            className="label"
-            data-testid="approval-gate"
-            style={{
-              color: request.interceptable ? "var(--tervin-green)" : "var(--tervin-accent)",
-            }}
-          >
-            {request.interceptable ? t("gate.stoppable") : t("gate.unstoppable")}
-          </span>
-          <div className="grow" />
-          <span className="meta selectable">{request.actor}</span>
+        <div className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 bg-attention px-3.5 py-2 font-semibold text-attention-foreground">
+          <Pause aria-hidden className="size-4" />
+          <strong id="approval-heading" className="min-w-0 flex-1 text-[15px] font-semibold">
+            {request.interceptable
+              ? t("approval.heading.required")
+              : t("approval.heading.observed")}
+          </strong>
+          <span className="font-medium select-text">{request.actor}</span>
           {s.pendingApprovals.length > 1 && (
-            <span className="meta tabular">
+            <span className="font-medium tabular-nums">
               {t("approval.position", { n: s.pendingApprovals.length })}
             </span>
           )}
         </div>
 
-        <div
-          style={{
-            padding: "0 var(--sp-8) var(--sp-7)",
-            // The scroll container the card stopped being. `min-height: 0` is what makes
-            // it one: a flex item's floor is its own content, so without it the body
-            // refuses to shrink and pushes the decisions back off the screen.
-            overflow: "auto",
-            minHeight: 0,
-          }}
-        >
-          {/* The title and the one line under it. `.title` rather than a size written
-              here: `design/overlays.test.ts` pins every dialog heading to that role, and
-              the reason is that the three confirmations used to draw theirs at 14px in
-              the user agent's synthetic bold. */}
-          <strong id="approval-heading" className="title">
-            {request.interceptable
-              ? t("approval.heading.required")
-              : t("approval.heading.observed")}
-          </strong>
-          {/* One sentence, and which one is the whole difference the sheet exists to
-              make visible. Neither is a hedge: a stoppable request really is held, and an
+        <div className="flex min-h-0 flex-col gap-3 overflow-auto p-3.5">
+          {/*
+            The two words a reader takes in before the command: the risk level and the
+            gate. Each is a word with a glyph, never a colour alone. The gate word is the
+            only green on the sheet and means what green means everywhere in this design,
+            *enforceably gated*; "cannot be stopped" carries a warning glyph instead.
+          */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" data-testid="approval-risk">
+              {t("approval.risk", { level: risk.level })}
+            </Badge>
+            <Badge
+              variant="outline"
+              className={request.interceptable ? "text-success" : undefined}
+              data-testid="approval-gate"
+            >
+              {request.interceptable ? t("gate.stoppable") : t("gate.unstoppable")}
+            </Badge>
+          </div>
+          {/* One sentence, and which one is the whole difference the sheet exists to show.
+              Neither is a hedge: a stoppable request really is held, and an
               observation really cannot be taken back. */}
-          <div className="meta" style={{ marginTop: "var(--sp-1)", textWrap: "pretty" }}>
+          <p className="text-xs text-muted-foreground [text-wrap:pretty]">
             {request.interceptable ? t("approval.held") : t("approval.observed")}
-          </div>
+          </p>
 
           {/*
-            The exact action, on the well's own material — `.command-echo`, which is the
-            redesign's `--dark` block and already the one place in this product a command
-            is quoted inside a card. The label above it is the redesign's, word for word,
-            and it is doing real work: this box is *editable*, so what runs is what is in
-            it when a decision is taken rather than what the request arrived carrying.
+            The exact action, on the terminal well's own material, because a command quoted
+            inside a card is terminal text. The caption's two halves are the label and the
+            claim beside it: this box is *editable*, so what runs is what is in it when a
+            decision is taken, and the string is the runtime's own, so a variable is shown
+            as the variable and never as its contents.
 
-            Still a textarea, and deliberately. `steprunner.ts` honours an edited command —
-            it re-gates the new line and loops — so this is a live capability for a
-            workflow or notebook step. It is *not* live for an agent runtime, where the
-            host answers `re_evaluate` and wakes nothing, and that is why `NOT_CONFIRMED`
-            above has an entry for the word: the sheet says the edit was not run rather
-            than closing as though it had been.
+            Still a textarea, and deliberately. `steprunner.ts` honours an edited command
+            (it re-gates the new line and loops), so this is a live capability for a
+            workflow or notebook step. It is *not* live for an agent runtime, where the host
+            answers `re_evaluate` and wakes nothing, and that is why `NOT_CONFIRMED` above
+            has an entry for the word.
           */}
-          {/*
-            The redesign's caption is one string — "the line that will run, as it will
-            run" — and it is drawn here as two. `.label` is the section-label role and
-            `design/columns.test.ts` caps it at what the narrowest panel header can hold,
-            about twenty-seven characters; the whole caption measures 271px against a
-            194px ceiling, and that test's own advice is to name the region in the label
-            and put the qualification in the explanation beside it. Which is the right
-            reading anyway: "as it will run" is a *claim*, and the claim is worth stating
-            outright — the string is the runtime's own, so a variable is shown as the
-            variable and never as its contents. `ContextInspector` holds the same rule
-            over the same component and its comment carries the argument.
-          */}
-          <div
-            className="row"
-            style={{
-              marginTop: "var(--sp-5)",
-              marginBottom: "var(--sp-2)",
-              gap: "var(--sp-3)",
-              alignItems: "baseline",
-            }}
-          >
-            <label className="label" htmlFor="approval-action" style={{ flex: "none" }}>
-              {t("approval.action.label")}
-            </label>
-            {/* "as it will run" is the claim; "nothing here is expanded, so" was the
-                working-out in front of it. What a reader has to know is what they are
-                looking at, not how it got that way. */}
-            <span className="meta" style={{ textWrap: "pretty" }}>
-              {t("approval.action.claim")}
-            </span>
-          </div>
-          <textarea
-            id="approval-action"
-            data-testid="approval-action"
-            className="command-echo mono selectable"
-            value={command}
-            // An agent whose runtime takes Tervin's answer as the decision runs its own
-            // command; an edited one could not be sent back, so the line is read-only.
-            readOnly={request.once_only === true}
-            onChange={(e) => setEdited(e.target.value)}
-            rows={Math.min(6, command.split("\n").length + 1)}
-            // The one thing the call site overrides, and the component's own doc invites
-            // it: `.command-echo` draws at the meta rung, which is right for a command
-            // quoted *beside* something and too small for the one string a decision is
-            // about. The redesign draws it at 13, which is `--text-body`.
-            style={{ width: "100%", resize: "vertical", fontSize: "var(--text-body)" }}
-          />
-
-          {/*
-            The four facts, in the redesign's order: who asked, what it reaches, whether
-            it can be stopped, and what is true afterwards. Every one of them is read off
-            the request — none is a sentence written for a screenshot — and the reach row
-            is the one that can answer "Tervin could not tell", which is a real state and
-            not a gap.
-          */}
-          <dl className="fact-list" style={{ marginTop: "var(--sp-5) " }}>
-            <div>
-              <dt>Who asked</dt>
-              <dd className="selectable">{request.actor}</dd>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <label
+                className="flex-none text-xs font-medium text-muted-foreground"
+                htmlFor="approval-action"
+              >
+                {t("approval.action.label")}
+              </label>
+              <span className="text-xs text-muted-foreground [text-wrap:pretty]">
+                {t("approval.action.claim")}
+              </span>
             </div>
-            <div>
-              <dt>It reaches</dt>
-              <dd className="selectable" data-testid="approval-reaches">
+            <textarea
+              id="approval-action"
+              data-testid="approval-action"
+              className="w-full resize-y rounded-md border border-terminal-border bg-terminal px-3 py-2.5 font-mono text-sm text-terminal-foreground outline-none select-text [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-ring/50"
+              value={command}
+              // An agent whose runtime takes Tervin's answer as the decision runs its own
+              // command; an edited one could not be sent back, so the line is read-only.
+              readOnly={request.once_only === true}
+              onChange={(e) => setEdited(e.target.value)}
+              rows={Math.min(6, command.split("\n").length + 1)}
+            />
+          </div>
+
+          {/*
+            The four facts: who asked, what it reaches, whether it can be stopped, and what
+            is true afterwards. Every one is read off the request, and the reach row is the
+            one that can answer "Tervin could not tell", which is a real state and not a gap.
+          */}
+          <dl className={FACTS}>
+            <div className="contents">
+              <dt className="text-muted-foreground">Who asked</dt>
+              <dd className="select-text">{request.actor}</dd>
+            </div>
+            <div className="contents">
+              <dt className="text-muted-foreground">It reaches</dt>
+              <dd className="select-text" data-testid="approval-reaches">
                 {reachSentence(blast)}
               </dd>
             </div>
-            <div>
-              <dt>Stoppable</dt>
-              <dd
-                style={{
-                  color: request.interceptable
-                    ? "var(--tervin-green)"
-                    : "var(--tervin-accent)",
-                }}
-              >
+            <div className="contents">
+              <dt className="text-muted-foreground">Stoppable</dt>
+              <dd className={request.interceptable ? "text-success" : undefined}>
                 {request.interceptable ? "yes" : "no"}
               </dd>
             </div>
-            <div>
-              <dt>Afterwards</dt>
+            <div className="contents">
+              <dt className="text-muted-foreground">Afterwards</dt>
               <dd>
                 Tervin cannot undo it, and it becomes one sealed row in the Ledger either
                 way.
@@ -398,52 +321,42 @@ export function ApprovalSheet() {
           </dl>
 
           {/*
-            Where it will run, and who asked. A `.fact-list` — spec 20.9's two-column
-            definition row at the one pinned key width — rather than the three bare
-            spans this was, which carried their labels only in a `title`.
-
-            A tooltip is not a label. `docs/INDICATION.md` §5 already records that
-            nobody has checked whether the shipped webview opens one at all, and these
-            three strings are the ones that decide whether an approval is about *this*
-            machine and *this* directory. A path with no word in front of it is a path
-            somebody reads as the project they are in, which is exactly the mistake a
-            gate exists to prevent.
+            Where it will run, each with a word in front of it. A tooltip is not a label:
+            these strings decide whether an approval is about *this* machine and *this*
+            directory, and a path with no word in front of it is a path somebody reads as
+            the project they are in, which is exactly the mistake a gate exists to prevent.
           */}
-          <dl className="fact-list" style={{ marginTop: "var(--sp-3)" }}>
-            <div>
-              <dt>Working directory</dt>
-              <dd className="mono selectable">{request.cwd}</dd>
+          <dl className={FACTS}>
+            <div className="contents">
+              <dt className="text-muted-foreground">Working directory</dt>
+              <dd className="font-mono select-text">{request.cwd}</dd>
             </div>
-            <div>
-              <dt>Host</dt>
-              <dd className="mono selectable">{request.host}</dd>
+            <div className="contents">
+              <dt className="text-muted-foreground">Host</dt>
+              <dd className="font-mono select-text">{request.host}</dd>
             </div>
-            {/* "Requested by" is gone from here and nowhere else: it is the redesign's
-                "Who asked", one list up and beside the three facts it is read with. Two
-                rows carrying the same actor was the drift the four-fact block replaced. */}
           </dl>
 
-          {/* Why it is being asked about. */}
           <Section title={t("approval.section.why")}>
-            <div id="approval-reason" className="selectable">
+            <div id="approval-reason" className="select-text">
               {request.reason}
             </div>
-            {/* The request's own reason is drawn above, and Tervin Rules' first finding
-                is frequently the same string, so the section printed one sentence twice. */}
+            {/* The request's own reason is drawn above, and Tervin Rules' first finding is
+                frequently the same string, so the section printed one sentence twice. */}
             {risk.reasons
               .filter((r) => r !== request.reason)
               .map((r) => (
-                <div key={r} className="meta">· {r}</div>
+                <div key={r} className="text-xs text-muted-foreground">· {r}</div>
               ))}
           </Section>
 
           {risk.categories.length > 0 && (
             <Section title={t("approval.section.affects")}>
-              <div className="row" style={{ gap: "var(--sp-1)", flexWrap: "wrap" }}>
+              <div className="flex flex-wrap gap-1">
                 {risk.categories.map((c) => (
-                  <span key={c} className={`chip tone-${tone}`}>
+                  <Badge key={c} variant="outline">
                     {c.replace(/_/g, " ")}
-                  </span>
+                  </Badge>
                 ))}
               </div>
             </Section>
@@ -452,49 +365,41 @@ export function ApprovalSheet() {
           {risk.side_effects.length > 0 && (
             <Section title={t("approval.section.sideEffects")}>
               {risk.side_effects.map((r) => (
-                <div key={r} className="meta selectable">→ {r}</div>
+                <div key={r} className="text-xs text-muted-foreground select-text">→ {r}</div>
               ))}
             </Section>
           )}
 
           {/*
-            Where the command is pointed, which the risk level cannot say. `rm -rf` in
-            the worktree an agent was handed and the same line two directories up score
+            Where the command is pointed, which the risk level cannot say. `rm -rf` in the
+            worktree an agent was handed and the same line two directories up score
             identically, and they are not the same question.
 
-            The widenings come *first* and are not conditional on there being any paths.
-            That order is the honest one: they are the reasons the list below is a floor
-            rather than a ceiling, and a reader who takes in three rows and then finds
-            out the line also contained a glob has already decided. A radius with
-            widenings and no paths — a line made entirely of substitutions — still draws,
-            because "Tervin could not tell where this points" is the most important thing
-            on the sheet when it is true.
+            The widenings come *first* and are not conditional on there being any paths:
+            they are the reasons the list below is a floor rather than a ceiling. A radius
+            with widenings and no paths still draws, because "Tervin could not tell where
+            this points" is the most important thing on the sheet when it is true.
 
-            No counts anywhere, and none available to add: `BlastRadius` carries no
-            number, because a file count Tervin cannot support from a string is exactly
-            the false precision that makes somebody stop reading.
+            No counts anywhere: `BlastRadius` carries no number, because a file count
+            Tervin cannot support from a string is false precision.
           */}
           {blast && (blast.named.length > 0 || blast.widenings.length > 0) && (
             <Section title={t("approval.section.pointed")}>
-              {/* One sentence, above everything, and only when it is true. This is the
-                  whole finding in the form somebody can act on without reading the rows
-                  — and it is deliberately not drawn for a command that stayed inside the
-                  worktree, because a line that appears on every approval is a line
+              {/* Only when it is true: a line that appears on every approval is a line
                   nobody reads by the third one. */}
               {leavesTheWorktree(blast) && (
-                <div className="meta tone-amber" data-testid="approval-leaves-worktree">
-                  {/* "Its own copy of the repo", not "worktree". A worktree is git's
-                      word for the mechanism; what a reader needs is what it is *for*,
-                      which is that this Thread was given a copy to work in and the line
-                      is pointed outside it. `REACH_LABEL` in `lib/api.ts` still spells it
-                      the other way on the rows below — that table is not this file's. */}
+                <div
+                  className="flex items-start gap-1.5 text-xs"
+                  data-testid="approval-leaves-worktree"
+                >
+                  <TriangleAlert aria-hidden className="mt-px size-3.5 flex-none" />
                   {t("approval.leavesWorktree")}
                 </div>
               )}
               {blast.widenings.map((w, i) => (
                 <div
                   key={`${w.kind}-${i}`}
-                  className="meta"
+                  className="text-xs text-muted-foreground"
                   data-testid={`approval-widening-${w.kind}`}
                 >
                   {wideningSentence(w)}
@@ -502,26 +407,28 @@ export function ApprovalSheet() {
               ))}
               {blast.named.length > 0 && (
                 <dl
-                  className="fact-list"
-                  style={{ marginTop: blast.widenings.length > 0 ? "var(--sp-2)" : 0 }}
+                  className={`${FACTS} ${blast.widenings.length > 0 ? "mt-2" : ""}`}
                   data-testid="approval-blast-paths"
                 >
                   {blast.named.map((path, i) => (
-                    <div key={`${path.resolved}-${i}`}>
-                      {/* As written, because that is the line the person is reading.
-                          The resolved form is the `dd`'s second line: `../thr2` and
-                          where `../thr2` actually is are two different things to know,
-                          and showing only the second answers a question nobody asked. */}
-                      <dt className="mono selectable">{path.text}</dt>
-                      <dd className="selectable">
-                        <span
-                          className={
-                            path.reach === "inside_worktree" ? "meta" : "meta tone-amber"
-                          }
-                        >
-                          {REACH_LABEL[path.reach]}
-                        </span>
-                        <div className="meta mono selectable">{path.resolved}</div>
+                    <div key={`${path.resolved}-${i}`} className="contents">
+                      {/* As written, because that is the line the person is reading; the
+                          resolved form is the second line of the `dd`. */}
+                      <dt className="font-mono text-muted-foreground select-text">{path.text}</dt>
+                      <dd className="select-text">
+                        {/* Outside the worktree is a warning, said with a glyph and the
+                            reach's own words; inside is drawn quietly. */}
+                        {path.reach === "inside_worktree" ? (
+                          <span className="text-muted-foreground">{REACH_LABEL[path.reach]}</span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1" data-reach="outside">
+                            <TriangleAlert aria-hidden className="size-3.5 flex-none" />
+                            {REACH_LABEL[path.reach]}
+                          </span>
+                        )}
+                        <div className="font-mono text-muted-foreground select-text">
+                          {path.resolved}
+                        </div>
                       </dd>
                     </div>
                   ))}
@@ -531,237 +438,140 @@ export function ApprovalSheet() {
           )}
 
           {/* Answering will be recorded and will not reach the attempt that has already
-              gone. Above the `interceptable` disclosure because the two are different
-              facts about the same request and this one is the more immediate: that one
-              says Tervin never could have stopped this, and this says Tervin could and
-              has now let go.
-
-              Not a countdown and not a disabled button. The decision is still worth
-              taking — it is recorded, a standing grant is created if one was asked for,
-              and the agent's retry meets it — so the row states what the answer will and
-              will not do and leaves the buttons alone. */}
+              gone. Not a countdown and not a disabled button: the decision is still worth
+              taking (it is recorded, a standing grant is created if one was asked for, and
+              the agent's retry meets it), so the row states what the answer will and will
+              not do and leaves the buttons alone. */}
           {!reaches && (
-            <div
-              className="meta tone-amber"
-              data-testid="approval-too-late"
-              style={{ marginTop: "var(--sp-3)", maxWidth: "76ch" }}
-            >
-              {/* Both halves of what an answer still does are here; what went was the
-                  arithmetic in front of them — a gate that allows a few seconds, and
-                  seconds that have passed — and a pointer at the Ledger that the sheet's
-                  own last line already makes. */}
+            <p className="max-w-[76ch] text-xs" data-testid="approval-too-late">
               <strong>{t("approval.tooLate.lead")}</strong> {t("approval.tooLate.rest")}
-            </div>
+            </p>
           )}
 
-          {/* The honesty disclosure. */}
+          {/* The honesty disclosure. Every clause is a claim and every clause stays. */}
           {!request.interceptable && (
-            <div
-              style={{
-                marginTop: "var(--sp-3)",
-                padding: "var(--sp-3)",
-                border: "1px solid var(--tervin-amber)",
-                borderRadius: "var(--radius-button)",
-              }}
-            >
-              <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
-                <span className="dot dot-amber" aria-hidden="true" style={{ marginTop: 5 }} />
-                {/* Every clause here is a claim and every clause stays. Two words moved:
-                    "block" is "stop", which is the word the chip above and the Stoppable
-                    row already use, and the sentence no longer names a "Deny" button —
-                    on an observed action the control beside it reads "Record a refusal",
-                    so it was pointing at a control that is not on this sheet. */}
-                <div className="meta selectable">
-                  <strong>{t("approval.cannotStop.lead")}</strong> {t("approval.cannotStop.rest")}
-                </div>
-              </div>
-            </div>
+            <Notice>
+              <strong>{t("approval.cannotStop.lead")}</strong> {t("approval.cannotStop.rest")}
+            </Notice>
           )}
 
           {risk.matched_rule && (
-            <div className="meta" style={{ marginTop: "var(--sp-2)" }}>
+            <p className="text-xs text-muted-foreground">
               {t("approval.matchedRule", { rule: risk.matched_rule })}
-            </div>
+            </p>
           )}
 
-          {/* Nothing was decided, and the button is about to look as though it did
-              nothing at all. In the body rather than beside the buttons because it is a
-              statement about the request — the action has not run and this is still being
-              asked — and because the decisions row is already six controls wide. */}
+          {/* Nothing was decided, and the button is about to look as though it did nothing
+              at all. `alert` rather than `status`: focus stays on the button that was
+              pressed and this is inserted above the footer, so without a live region a
+              screen-reader user would not hear that the action has not run. */}
           {notConfirmed && (
-            <div
-              data-testid="approval-not-confirmed"
-              // `alert` rather than `status`: this reports that a decision the user took
-              // was not taken, and the request is still waiting. Focus stays on the
-              // button that was pressed and this box is inserted above the footer, so
-              // without a live region a screen-reader user hears nothing at all — and
-              // what they would be missing is the sentence saying the action has not
-              // run.
-              role="alert"
-              style={{
-                marginTop: "var(--sp-3)",
-                padding: "var(--sp-3)",
-                border: "1px solid var(--tervin-amber)",
-                borderRadius: "var(--radius-button)",
-              }}
-            >
-              <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
-                <span className="dot dot-amber" aria-hidden="true" style={{ marginTop: 5 }} />
-                <div className="meta selectable">{notConfirmed}</div>
-              </div>
-            </div>
+            <Notice testId="approval-not-confirmed" role="alert">
+              {notConfirmed}
+            </Notice>
           )}
         </div>
 
-        {/* Decisions, at spec 20.9's dialog-footer rung: 30px and radius 6, the only
-            place in the product either applies. `.btn-lg` on the decisions and not on
-            the hand-off below, which is deliberately not one — it is the control that
-            says nothing has been decided, and sizing it with the answers would put it in
-            the row of things that end this question. */}
-        <div
-          className="row"
-          style={{
-            // The body's own 20px inset, so the buttons start on the same x as the
-            // command they are about. The hairline above them stays where the reference
-            // build has none: this sheet carries the evidence the reference build leaves
-            // out — the categories, the side effects, every path the line names — and
-            // without a rule the decisions read as one more section of it.
-            padding: "var(--sp-4) var(--sp-8)",
-            borderTop: "1px solid var(--tervin-line)",
-            gap: "var(--sp-3)",
-            flexWrap: "wrap",
-          }}
-        >
-          {/*
-            The refusal, first and primary — the redesign's arrangement, and the one
-            button on the sheet the accent belongs to. It was `.btn-danger`, which is a
-            red for a destructive control, and refusing is the *safe* answer here: the
-            red was pointed at the thing that stops the action rather than at the thing
-            that lets it through. Exactly one primary per view, which is why "Allow once"
-            beside it is now a plain button.
-
-            "Don't run it" says what the press writes rather than naming the outcome
-            enum, and "Record a refusal" is its twin for an action Tervin only watched go
-            past — a promise not to run something that has already run is the untruth
-            this file exists to refuse. Both words are the Agents inbox's, chosen off the
-            same `interceptable` field rather than as a second opinion about it.
-          */}
-          <button
-            className="btn btn-lg btn-primary"
+        {/*
+          The decisions, outside the scroll box so they never move off a long request. The
+          refusal comes first and is the one primary: refusing is the *safe* answer here, so
+          the keyboard reaches it before any grant. Every grant word branches on
+          `interceptable`: a standing "Allow" over an action Tervin has said it cannot block
+          is the untruth this file exists to refuse.
+        */}
+        <div className="flex flex-none flex-wrap items-center gap-2 border-t px-3.5 py-3">
+          {/* "Don't run it" says what the press writes; "Record a refusal" is its twin for
+              an action Tervin only watched go past, because a promise not to run something
+              that has already run is the untruth this file exists to refuse. */}
+          <Button
+            size="lg"
+            className="px-4"
             data-testid="approval-deny"
             disabled={busy}
             onClick={() => void resolve({ outcome: "deny", reason: "Denied by the user." })}
           >
             {request.interceptable ? t("approval.dontRun") : t("approval.recordRefusal")}
-          </button>
+          </Button>
 
           {/*
-            Not a decision, and the title says so: the request stays pending, the action
-            stays blocked, and the agent goes on waiting. It moves the question to the
-            other surface that can answer it, which is the only way that surface can be a
-            control somebody can reach — this sheet covers the window, so two answering
-            surfaces cannot both be on screen. Closing the inspector, or walking off
-            Agents, brings the sheet straight back, because its visibility is derived
-            rather than stored.
+            Not a decision: the request stays pending, the action stays blocked, and the
+            agent goes on waiting. It moves the question to the other surface that can
+            answer it, because this sheet covers the window and two answering surfaces
+            cannot both be on screen. Closing the inspector, or walking off Agents, brings
+            the sheet straight back, because its visibility is derived rather than stored.
 
-            Two destinations, named by `deferralTarget` rather than decided here: the
-            inspector's thread card, or the queue above the Deck on Agents. Every word
-            below is chosen off that one answer, so the label, the sentence and the writes
-            cannot disagree about where the question went.
-
-            Absent, rather than shown disabled, when the request has nowhere to go — a
-            window too narrow to draw either surface, or a request belonging to no Thread
-            on a surface where the queue is not drawn.
+            The label, the tooltip, the test id and the writes are all chosen off the one
+            answer `deferralTarget` gave, so they cannot disagree about where the question
+            went. Absent, rather than disabled, when the request has nowhere to go.
           */}
           {moveTo && (
-            <button
-              className="btn btn-ghost"
-              // The testid names the destination for the same reason the label does: a
-              // test that presses `approval-to-inspector` must not be able to pass
-              // against a button that hands the request to the queue instead.
+            <Button
+              variant="ghost"
+              size="lg"
               data-testid={moveTo === "queue" ? "approval-to-queue" : "approval-to-inspector"}
               disabled={busy}
-              // "instead of here" is gone from the first arm. The sentence is written on
-              // the sheet it is talking about, so "here" was the one word in it a reader
-              // already had; what the sentence is for is that nothing has been decided and
-              // the action is still held.
               title={
                 request.interceptable
                   ? t("approval.defer.held", { where: WHERE[moveTo] })
                   : t("approval.defer.observed", { where: WHERE[moveTo] })
               }
               onClick={() => {
-                // Two writes for the inspector, and deliberately not a third. The
-                // request's Thread may not be the one in focus, and a card that followed
-                // the focus away would take the question with it — but the fix for that
-                // is in `inspectorSubjectId`, which holds the panel on a deferred
-                // request's Thread for as long as it is pending. This used to press Pin
-                // on the user's behalf, which outlived the request by the rest of the
-                // session.
-                //
                 // One write for the queue, because `setInspectorOpen` persists: opening a
                 // column that is not drawn on Agents would record a preference the user
-                // never expressed, and they would meet it on the next surface they walked
-                // to.
+                // never expressed. `inspectorSubjectId` holds the panel on a deferred
+                // request's Thread, so nothing here pins it.
                 if (moveTo === "inspector") s.setInspectorOpen(true);
                 s.deferApproval(requestId);
               }}
             >
               {t("approval.defer.label", { where: WHERE[moveTo] })}
-            </button>
+            </Button>
           )}
-
           {/* Six controls go dead at once while a decision is on its way to the rules
-              engine, and "Silent disabled controls" is an instant reject. Without this
-              the sheet is indistinguishable from one that has stopped responding — at
-              the moment a person is waiting to learn whether an action they were asked
-              about is going ahead. The wording is what is actually happening: the
-              decision is being written to the audit log and the pending set re-read,
-              which is a round trip, not a spinner. */}
+              engine, and a silent disabled control is an instant reject. `status` and not
+              `alert`: this is progress rather than an outcome. */}
           {busy && (
-            // `status` and not `alert`: this is progress rather than an outcome, so it
-            // waits for a pause in speech instead of interrupting one. Announced at all
-            // because six controls go dead at once while it shows and this is the only
-            // thing that says why.
-            <span className="meta" role="status" data-testid="approval-deciding">
+            <span
+              className="text-xs text-muted-foreground"
+              role="status"
+              data-testid="approval-deciding"
+            >
               {t("approval.deciding")}
             </span>
           )}
 
-          <div className="grow" />
+          <span className="flex-1" />
 
           {edited !== null && edited !== request.action && request.once_only !== true ? (
-            <button
-              className="btn btn-lg"
+            <Button
+              size="lg"
+              variant="outline"
+              className="px-4"
               disabled={busy}
-              // What the press really reaches, said before it is pressed rather than only
-              // afterwards. `steprunner.ts` honours an edit — it re-gates the new line and
-              // loops — and an agent's runtime cannot be handed a different command at all,
-              // so the host answers `re_evaluate` and wakes nothing. `NOT_CONFIRMED` says
-              // that after the fact; this says it while there is still a choice.
+              // What the press really reaches, said before it is pressed: `steprunner.ts`
+              // honours an edit, and an agent's runtime cannot be handed a different
+              // command at all, so the host answers `re_evaluate` and wakes nothing.
               title={t("approval.edit.why")}
               onClick={() => void resolve({ outcome: "edit_and_run", command: edited })}
             >
               {t("approval.edit.label")}
-            </button>
+            </Button>
           ) : (
             <>
-              {/* "Allow once" rather than "Approve once", and a plain button rather than
-                  the primary: the refusal is the primary now. The word matches
-                  `useAgents`, which draws the same decision in the Agents surface's
-                  inbox: three renderings of one request that disagreed about what to call
-                  the answer would be three vocabularies. */}
-              <button
-                className="btn btn-lg"
+              <Button
+                size="lg"
+                variant="outline"
+                className="px-4"
                 data-testid="approval-allow-once"
                 disabled={busy}
                 onClick={() => void resolve({ outcome: "approve", scope: { scope: "once" } })}
               >
                 {request.interceptable ? t("approval.allowOnce") : t("approval.acknowledge")}
-              </button>
+              </Button>
               {request.available_scopes.some((sc) => sc.scope === "task") && (
-                <button
-                  className="btn btn-lg"
+                <Button
+                  size="lg"
+                  variant="outline"
                   disabled={busy}
                   onClick={() => {
                     const scope = request.available_scopes.find((sc) => sc.scope === "task");
@@ -771,58 +581,46 @@ export function ApprovalSheet() {
                   {request.interceptable
                     ? t("approval.allowTask")
                     : t("approval.acknowledgeTask")}
-                </button>
+                </Button>
               )}
               {request.available_scopes.some((sc) => sc.scope === "workspace") && (
-              <button
-                className="btn btn-lg"
-                data-testid="approval-approve-workspace"
-                disabled={busy}
-                title={t("approval.workspace.why")}
-                onClick={() => void resolve({ outcome: "approve", scope: { scope: "workspace" } })}
-              >
-                {/* The widest grant on the sheet, and the last of the three to branch on
-                    `interceptable`. A standing "Allow" over an action Tervin has
-                    already said it cannot block is the untruth this file exists to
-                    refuse, written on the button that repeats it. */}
-                {request.interceptable
-                  ? t("approval.allowWorkspace")
-                  : t("approval.acknowledgeWorkspace")}
-              </button>
-              )}
-              {request.once_only === true && (
-                <span className="meta" data-testid="approval-once-only">
-                  {t("approval.onceOnly")}
-                </span>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  data-testid="approval-approve-workspace"
+                  disabled={busy}
+                  title={t("approval.workspace.why")}
+                  onClick={() =>
+                    void resolve({ outcome: "approve", scope: { scope: "workspace" } })
+                  }
+                >
+                  {request.interceptable
+                    ? t("approval.allowWorkspace")
+                    : t("approval.acknowledgeWorkspace")}
+                </Button>
               )}
             </>
+          )}
+
+          {request.once_only === true && (
+            <span className="text-xs text-muted-foreground" data-testid="approval-once-only">
+              {t("approval.onceOnly")}
+            </span>
           )}
         </div>
 
         {/*
-          The last line on the sheet, and it is the redesign's word for word. Both halves
-          are load-bearing. The first is what a decision *is* here — not a dialog that
-          goes away, a row somebody can read afterwards with a name on it. The second is
-          the thing people get wrong about a standing grant: a rule matched this path, so
-          allowing it does not widen to the program. The `rm -rf /` in it is deliberately
-          the most alarming line anybody could imagine granting, because that is the fear
-          the sentence is answering.
-
-          Outside the decisions row rather than inside it, so it is not one more thing in
-          a row of controls.
+          The last line on the sheet. Both halves are load-bearing: a decision here is a row
+          somebody can read afterwards with a name on it, and a rule matched this path, so
+          allowing it does not widen to the program. The `rm -rf /` is deliberately the most
+          alarming line anybody could imagine granting, because that is the fear the
+          sentence is answering.
         */}
-        <div
-          className="meta"
-          style={{
-            flex: "none",
-            padding: "0 var(--sp-8) var(--sp-7)",
-            textWrap: "pretty",
-          }}
-        >
+        <p className="flex-none px-3.5 pb-3 text-xs text-muted-foreground [text-wrap:pretty]">
           Whatever you choose becomes one row in the Ledger with your name on it. Allowing
-          this never allows <code className="mono">rm -rf /</code>: the rule matched this
+          this never allows <code className="font-mono">rm -rf /</code>: the rule matched this
           path, not the program.
-        </div>
+        </p>
       </div>
     </div>
   );
@@ -849,7 +647,7 @@ export function ApprovalSheet() {
  * somebody stop reading. `leavesTheWorktree` is the same predicate the amber line below
  * uses, so the summary and the detail cannot disagree.
  */
-function reachSentence(blast: BlastRadius | undefined): string {
+export function reachSentence(blast: BlastRadius | undefined): string {
   if (blast === undefined) {
     return "Tervin did not work this out: this request is not a command line.";
   }
@@ -867,11 +665,31 @@ function reachSentence(blast: BlastRadius | undefined): string {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div style={{ marginTop: "var(--sp-3)" }}>
-      <div className="meta" style={{ marginBottom: "var(--sp-1)", color: "var(--tervin-muted)" }}>
-        {title}
-      </div>
+    <div className="flex flex-col gap-1">
+      <div className="text-xs font-medium text-muted-foreground">{title}</div>
       {children}
+    </div>
+  );
+}
+
+/** A statement about the request that is not a decision: the warning glyph and its words. */
+function Notice({
+  children,
+  testId,
+  role,
+}: {
+  children: React.ReactNode;
+  testId?: string;
+  role?: "alert";
+}) {
+  return (
+    <div
+      data-testid={testId}
+      role={role}
+      className="flex items-start gap-2 rounded-lg border p-3 text-xs select-text"
+    >
+      <TriangleAlert aria-hidden className="mt-px size-3.5 flex-none" />
+      <div>{children}</div>
     </div>
   );
 }

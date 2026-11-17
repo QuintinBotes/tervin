@@ -62,15 +62,22 @@ function paneInput(container: HTMLElement): Element {
 
 describe("the context a keystroke is resolved in", () => {
   it("reads the terminal from the element the key came from", async () => {
-    // ⌘K is bound twice: `terminal.clear` in a pane, `palette.open` everywhere
-    // else. Which one fires is decided by `target.closest(".terminal-surface")`,
-    // so this is the assertion that the pane element is what makes the difference.
+    // ⇧⌘K is `terminal.clear`, bound in a pane and nowhere else. Whether it fires is
+    // decided by `target.closest(".terminal-surface")`, so this is the assertion that
+    // the pane element is what makes the difference.
+    //
+    // This was ⌘K, which was bound twice: Clear terminal in a pane and the palette
+    // everywhere else. Spec 048 gave ⌘K to the palette in every context and moved
+    // clearing to ⇧⌘K, so no chord resolves two ways any more and the same decision is
+    // read off one that resolves in a pane and not at all outside it.
     const { container } = await mountApp();
 
-    const { reachedTarget } = pressKey(paneInput(container), "k", { meta: true });
+    const { reachedTarget } = pressKey(paneInput(container), "k", { meta: true, shift: true });
 
     expect(reachedTarget).toBe(false);
     expect(useWorkspace.getState().paletteOpen).toBe(false);
+    // The same chord from outside the pane is nobody's, and is let go of.
+    expect(pressKey(document.body, "k", { meta: true, shift: true }).reachedTarget).toBe(true);
   });
 
   it("resolves a global chord as global when it came from outside a pane", async () => {
@@ -78,11 +85,9 @@ describe("the context a keystroke is resolved in", () => {
     // every key resolved as `terminal`, which would silently disable every global
     // binding.
     //
-    // ⌘P and not ⌘K. This pair used to be one chord resolving two ways, which made the
-    // point compactly; the palette moved off ⌘K because the terminal is the default
-    // surface and ⌘K clears there, so ⌘K outside a pane is now bound to nothing and
-    // cannot show that a global binding resolved. What is under test is the target
-    // decision, which ⌘P asks just as well from the other side.
+    // ⌘P, the palette's previous chord, which is global and has never meant anything
+    // else. ⌘K would not do: it opens the palette from inside a pane as well since spec
+    // 048, so it cannot show which side of the target decision a key landed on.
     const { container } = await mountApp();
     // Prove the pane exists, so this is a decision about the target rather than
     // about a workspace that happens to have no terminal in it.
@@ -97,12 +102,14 @@ describe("the context a keystroke is resolved in", () => {
   it("treats the pane's own textarea as a terminal rather than as a composer", async () => {
     // `inTerminal` is checked before `tagName === "TEXTAREA"`, and it has to be:
     // every keystroke in a terminal arrives at a textarea. Reversed, the terminal
-    // would resolve as `composer` and ⌘K would clear the screen from inside vim.
+    // would resolve as `composer`, where no pane binding applies: ⇧⌘K, which is Clear
+    // terminal since spec 048 moved it off ⌘K, would resolve to nothing and go
+    // unconsumed, which is what this press would then report.
     const { container } = await mountApp();
     const input = paneInput(container);
     expect(input.tagName).toBe("TEXTAREA");
 
-    expect(pressKey(input, "k", { meta: true }).reachedTarget).toBe(false);
+    expect(pressKey(input, "k", { meta: true, shift: true }).reachedTarget).toBe(false);
     expect(useWorkspace.getState().paletteOpen).toBe(false);
   });
 
@@ -140,15 +147,16 @@ describe("keys the workspace refuses to consume", () => {
   });
 
   it("does not fire a binding for a chord carrying an extra modifier", async () => {
-    // ⇧⌘K is bound to nothing. ⌘K is Clear terminal in a pane, and a resolver that
-    // ignored the extra modifier would clear the terminal here — so this is the
-    // ordinary case of a keystroke Tervin has no opinion about, which is most of
-    // them, and every one of them has to reach the program in the pane.
+    // ⌥⌘K is bound to nothing. ⌘K opens the palette, and a resolver that ignored the
+    // extra modifier would open it here, so this is the ordinary case of a keystroke
+    // Tervin has no opinion about, which is most of them, and every one of them has to
+    // reach the program in the pane. It was ⇧⌘K until spec 048 bound that to Clear
+    // terminal; Option is the modifier still free beside ⌘K.
     const { container } = await mountApp();
 
     const { reachedTarget } = pressKey(paneInput(container), "k", {
       meta: true,
-      shift: true,
+      alt: true,
     });
 
     expect(reachedTarget).toBe(true);

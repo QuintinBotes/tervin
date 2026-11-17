@@ -83,7 +83,6 @@ async function openMacos(row: api.MacosRow) {
   vi.spyOn(api, "macosStatus").mockResolvedValue(status(row));
   const view = render(<SettingsSurface />);
   // Two presses: macOS is filed under About since the rail became five pages.
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-macos"));
   await view.findByTestId("macos-row-touch_id");
   return view;
@@ -92,13 +91,13 @@ async function openMacos(row: api.MacosRow) {
 /**
  * The switch itself, and the position it is in.
  *
- * The row carries the test id and Glow's `Toggle` is the control inside it: a
- * `role="switch"` button with `aria-checked`, which is what `checked` on a replaced
+ * The row carries the test id and the stock `Switch` is the control inside it: a
+ * `role="switch"` element with `aria-checked`, which is what `checked` on a replaced
  * element used to be. Every claim below is the claim it was; the element it is read off
  * has moved one level in.
  */
-function box(view: ReturnType<typeof render>): HTMLButtonElement {
-  return within(view.getByTestId("macos-touch-id")).getByRole("switch") as HTMLButtonElement;
+function box(view: ReturnType<typeof render>): HTMLElement {
+  return within(view.getByTestId("macos-touch-id")).getByRole("switch") as HTMLElement;
 }
 
 /** Whether that switch is on. */
@@ -163,7 +162,7 @@ describe("requiring Touch ID for high-risk approvals", () => {
     // Disabled, and never silently: the host's reason is on screen underneath, saying what
     // this Mac reported and what to do about it. Turning the gate on here would not gate a
     // High or Critical approval — it would refuse every one of them.
-    expect(box(view).disabled).toBe(true);
+    expect(box(view).hasAttribute("data-disabled")).toBe(true);
     expect(view.getByTestId("macos-reason-touch_id").textContent).toContain(
       "No identities are enrolled",
     );
@@ -178,7 +177,7 @@ describe("requiring Touch ID for high-risk approvals", () => {
     // The trap this avoids: biometrics that stop working — locked out, or a failed sensor
     // — with the setting on and the switch taken away would leave somebody unable to
     // approve anything high-risk and unable to do anything about it.
-    expect(box(view).disabled).toBe(false);
+    expect(box(view).hasAttribute("data-disabled")).toBe(false);
     expect(view.getByTestId("macos-touch-id-stranded").textContent).toContain(
       "refused, not confirmed",
     );

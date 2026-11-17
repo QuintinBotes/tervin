@@ -59,6 +59,9 @@
  */
 
 import { useEffect, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
@@ -140,13 +143,13 @@ export function Triggers() {
 
   if (unavailable) {
     return (
-      <div className="empty-row" data-testid="trigger-unavailable">
+      <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]" data-testid="trigger-unavailable">
         Your triggers could not be read: {unavailable}
       </div>
     );
   }
   if (!set) {
-    return <div className="empty-row">Reading your triggers…</div>;
+    return <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]">Reading your triggers…</div>;
   }
 
   // Bound once the answer is in hand, so the handlers below read the caps rather than
@@ -252,7 +255,7 @@ export function Triggers() {
   }
 
   return (
-    <div className="col" style={{ gap: "var(--sp-5)" }}>
+    <div className="flex min-w-0 flex-col gap-3">
       <Field
         label={t("triggers.label.yourTriggers")}
         // The safety claim is the whole of what this row is for: a regular expression run
@@ -264,19 +267,19 @@ export function Triggers() {
         hint={t("triggers.own.hint")}
       >
         {set.unreadable && (
-          <div className="tone-amber" data-testid="trigger-unreadable" style={{ textWrap: "pretty" }}>
+          <div className="text-foreground text-pretty" data-testid="trigger-unreadable">
             {set.unreadable}
           </div>
         )}
 
-        <div className="meta" data-testid="trigger-in-force" style={{ textWrap: "pretty" }}>
+        <div className="text-xs text-muted-foreground text-pretty" data-testid="trigger-in-force">
           {set.in_force} matching output now, of {set.triggers.length} stored here and{" "}
           {set.project.length} in this project. Up to {set.max_enabled} switched-on triggers
           compile at once; up to {set.max_stored} are stored.
         </div>
 
         {enabled > set.max_enabled && (
-          <div className="tone-amber" data-testid="trigger-over-cap" style={{ textWrap: "pretty" }}>
+          <div className="text-foreground text-pretty" data-testid="trigger-over-cap">
             {enabled} of these are switched on and {set.max_enabled} compile at once. Saving
             this list leaves the rest named and matching nothing.
           </div>
@@ -286,9 +289,9 @@ export function Triggers() {
             this section renders inside that panel, and spec 20.10.6 swept the other
             twelve. The rule owns the hairline between rows, so the last trigger no
             longer carries one under it with nothing beneath. */}
-        <div className="field-list">
+        <div className="overflow-hidden rounded-lg border divide-y">
           {draft.length === 0 ? (
-            <div className="empty-row" data-testid="triggers-own-empty">
+            <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]" data-testid="triggers-own-empty">
               You have no triggers. <strong>Add a trigger</strong> below writes a pattern
               and nothing else: nothing runs and nothing is sent until an action asks for
               it.
@@ -309,25 +312,25 @@ export function Triggers() {
           )}
         </div>
 
-        <div className="row" style={{ gap: "var(--sp-2)" }}>
-          <button className="btn" data-testid="trigger-add" onClick={add}>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Button variant="outline" data-testid="trigger-add" onClick={add}>
             Add a trigger
-          </button>
+          </Button>
           {/* Never disabled. A control that greys out has to be guessed at, and the one
               thing worth knowing here is *why* a set will not save — which is a sentence,
               not a shade. */}
-          <button className="btn btn-primary" data-testid="trigger-save" onClick={() => void save()}>
+          <Button variant="default" data-testid="trigger-save" onClick={() => void save()}>
             Save
-          </button>
+          </Button>
           {unsaved && (
-            <span className="meta" data-testid="trigger-unsaved">
+            <span className="text-xs text-muted-foreground" data-testid="trigger-unsaved">
               Changes here are not saved, and are matching nothing until they are.
             </span>
           )}
         </div>
 
         {status && (
-          <div data-testid="trigger-status" style={{ textWrap: "pretty" }}>
+          <div className="text-pretty" data-testid="trigger-status">
             {status}
           </div>
         )}
@@ -378,45 +381,44 @@ function TriggerRow({
   const anchor = noBlocksAnywhere ? missingBlockNote(trigger) : null;
   return (
     <div
-      className="col"
+      className="flex min-w-0 flex-col gap-0.5 p-1.5"
       data-testid={`trigger-row-${trigger.id}`}
-      style={{ gap: "var(--sp-0)", padding: "var(--sp-2)" }}
     >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <input
+      <div className="flex min-w-0 gap-1.5 items-baseline">
+        <input className="size-4 flex-none accent-primary"
           type="checkbox"
           checked={trigger.enabled}
           aria-label={`${trigger.name} is switched on`}
           data-testid={`trigger-enabled-${trigger.id}`}
           onChange={(e) => onToggle(e.target.checked)}
         />
-        <span className="truncate" style={{ minWidth: "9rem", maxWidth: "9rem" }}>
+        <span className="overflow-hidden text-ellipsis whitespace-nowrap min-w-[9rem] max-w-[9rem]">
           {trigger.name}
         </span>
-        <code className="mono truncate grow selectable" style={{ minWidth: 0 }}>
+        <code className="font-mono min-w-0 overflow-hidden text-ellipsis whitespace-nowrap min-h-0 flex-1 select-text">
           {trigger.pattern}
         </code>
-        <span className="meta truncate" style={{ maxWidth: "16rem" }}>
+        <span className="text-xs text-muted-foreground min-w-0 overflow-hidden text-ellipsis whitespace-nowrap max-w-[16rem]">
           {describeTriggerActions(trigger)}
         </span>
-        <button className="btn btn-xs" data-testid={`trigger-edit-${trigger.id}`} onClick={onOpen}>
+        <Button variant="outline" size="sm" data-testid={`trigger-edit-${trigger.id}`} onClick={onOpen}>
           {open ? "Close" : "Edit"}
-        </button>
-        <button className="btn btn-xs" data-testid={`trigger-remove-${trigger.id}`} onClick={onRemove}>
+        </Button>
+        <Button variant="outline" size="sm" data-testid={`trigger-remove-${trigger.id}`} onClick={onRemove}>
           Remove
-        </button>
+        </Button>
       </div>
 
       {/* The host's own sentence about a trigger that is stored and not running. Under
           the row rather than in a list of its own, because the thing to do about it is
           on this line. */}
       {problem && (
-        <div className="meta tone-amber" data-testid={`trigger-problem-${trigger.id}`}>
+        <div className="text-xs text-foreground" data-testid={`trigger-problem-${trigger.id}`}>
           {problem}
         </div>
       )}
       {anchor && (
-        <div className="meta tone-amber" data-testid={`trigger-anchor-${trigger.id}`}>
+        <div className="text-xs text-foreground" data-testid={`trigger-anchor-${trigger.id}`}>
           {anchor}
         </div>
       )}
@@ -504,9 +506,9 @@ function TriggerEditor({
       label={`Editing “${trigger.name}”`}
       hint={t("triggers.editing.hint")}
     >
-      <label className="col" style={{ gap: "var(--sp-0)" }}>
-        <span className="meta">Name</span>
-        <input
+      <label className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-xs text-muted-foreground">Name</span>
+        <Input
           value={trigger.name}
           data-testid="trigger-name"
           aria-label={t("triggers.field.triggerName")}
@@ -514,14 +516,14 @@ function TriggerEditor({
         />
       </label>
 
-      <label className="col" style={{ gap: "var(--sp-0)" }}>
-        <span className="meta">
+      <label className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-xs text-muted-foreground">
           Pattern. Matched one line at a time, escape sequences already stripped, so{" "}
-          <code className="mono">^</code> and <code className="mono">$</code> are the ends
+          <code className="font-mono">^</code> and <code className="font-mono">$</code> are the ends
           of the line.
         </span>
-        <input
-          className="mono"
+        <Input
+          className="font-mono"
           value={trigger.pattern}
           data-testid="trigger-pattern"
           aria-label={t("triggers.field.pattern")}
@@ -532,21 +534,20 @@ function TriggerEditor({
 
       {answer?.problem && (
         <div
-          className="tone-red"
+          className="text-destructive text-pretty whitespace-pre-wrap"
           data-testid="trigger-pattern-problem"
-          style={{ textWrap: "pretty", whiteSpace: "pre-wrap" }}
         >
           {answer.problem}
         </div>
       )}
 
-      <label className="col" style={{ gap: "var(--sp-0)" }}>
-        <span className="meta">
+      <label className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-xs text-muted-foreground">
           Sample output. Paste what a pane printed: this text is scanned by the engine a
           pane runs, with no pane, no file and no process behind it.
         </span>
         <textarea
-          className="mono"
+          className="w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 font-mono"
           rows={5}
           value={sample}
           data-testid="trigger-sample"
@@ -559,18 +560,18 @@ function TriggerEditor({
 
       <TestResult probe={answer} sample={sample} />
 
-      <div className="col" style={{ gap: "var(--sp-3)" }}>
+      <div className="flex min-w-0 flex-col gap-2">
         {/* Silence is a legitimate thing to want and a confusing thing to arrive at by
             accident, which is why the state is stated rather than prevented — an
             argument for saying it, not a second sentence a reader needs. */}
-        <span className="meta">
+        <span className="text-xs text-muted-foreground">
           What a match does, chosen here. A trigger that asks for none of it matches in
           silence.
         </span>
 
-        <div className="col" style={{ gap: "var(--sp-0)" }}>
-          <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
-            <input
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <label className="flex min-w-0 items-center gap-1.5 cursor-pointer">
+            <input className="size-4 flex-none accent-primary"
               type="checkbox"
               checked={trigger.actions.some((a) => a.action === "notify")}
               data-testid="trigger-action-notify"
@@ -581,15 +582,15 @@ function TriggerEditor({
           {/* The worked case went and the behaviour stayed: a pattern that fires on every
               warning of a build would otherwise leave a row per warning above the pane
               that printed them, which is why the rail counts on one line instead. */}
-          <span className="meta" style={{ maxWidth: "68ch" }}>
+          <span className="text-xs text-muted-foreground max-w-[68ch]">
             One line naming this trigger and the line it matched, counted up rather than
             repeated while it goes on matching.
           </span>
         </div>
 
-        <div className="col" style={{ gap: "var(--sp-0)" }}>
-          <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
-            <input
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <label className="flex min-w-0 items-center gap-1.5 cursor-pointer">
+            <input className="size-4 flex-none accent-primary"
               type="checkbox"
               checked={trigger.actions.some((a) => a.action === "capture")}
               data-testid="trigger-action-capture"
@@ -601,21 +602,21 @@ function TriggerEditor({
               run, which is a property of the note rather than of the box being ticked.
               What could not go is the limit: matching happens everywhere and this action
               does not, and a row that did not say so would claim it did. */}
-          <span className="meta" style={{ maxWidth: "68ch" }}>
+          <span className="text-xs text-muted-foreground max-w-[68ch]">
             Writes the matched line onto the Block the command ran in. It needs a Block: a
             pane with no shell integration, or one opened straight onto another machine, is
             matched and has nothing to write a note on.
           </span>
           {noBlocksAnywhere && (
-            <span className="meta tone-amber" data-testid="trigger-anchor-warning">
+            <span className="text-xs text-foreground" data-testid="trigger-anchor-warning">
               No open pane is forming Blocks right now, so a note has nothing to land on.
             </span>
           )}
         </div>
 
-        <div className="col" style={{ gap: "var(--sp-0)" }}>
-          <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
-            <input
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <label className="flex min-w-0 items-center gap-1.5 cursor-pointer">
+            <input className="size-4 flex-none accent-primary"
               type="checkbox"
               checked={runs !== undefined}
               data-testid="trigger-action-run"
@@ -629,15 +630,15 @@ function TriggerEditor({
               and not to a prompt — the reason for the wait, which the wait itself is what
               a reader has to know. Every other clause here is a bound on what gets run
               and stays whole. */}
-          <span className="meta" style={{ maxWidth: "68ch" }}>
+          <span className="text-xs text-muted-foreground max-w-[68ch]">
             Waits for the matched command to finish, then puts it to Tervin Rules as an
             unattended actor: typed at the prompt only if a rule or a person allows it. A
             trigger already running something does not start it again, and a match in a
             pane with no command boundaries is refused by name.
           </span>
           {runs?.action === "run" && (
-            <input
-              className="mono"
+            <Input
+              className="font-mono"
               value={runs.command}
               data-testid="trigger-run-command"
               aria-label={t("triggers.field.commandToRun")}
@@ -648,9 +649,9 @@ function TriggerEditor({
           )}
         </div>
 
-        <div className="col" style={{ gap: "var(--sp-0)" }}>
-          <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
-            <input
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <label className="flex min-w-0 items-center gap-1.5 cursor-pointer">
+            <input className="size-4 flex-none accent-primary"
               type="checkbox"
               checked={thread !== undefined}
               data-testid="trigger-action-thread"
@@ -667,13 +668,13 @@ function TriggerEditor({
           </label>
           {/* It waits because the output it attaches does not exist until the command
               ends. That is the reason for the wait rather than a fact about the Thread. */}
-          <span className="meta" style={{ maxWidth: "68ch" }}>
+          <span className="text-xs text-muted-foreground max-w-[68ch]">
             Waits for the matched command to finish, then starts one Thread with your
             prompt and that command's output attached.
           </span>
           {thread?.action === "start_thread" && (
             <>
-              <textarea
+              <textarea className="w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                 rows={2}
                 value={thread.prompt}
                 data-testid="trigger-thread-prompt"
@@ -683,8 +684,8 @@ function TriggerEditor({
                   setAction("start_thread", { ...thread, prompt: e.target.value })
                 }
               />
-              <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
-                <input
+              <label className="flex min-w-0 items-center gap-1.5 cursor-pointer">
+                <input className="size-4 flex-none accent-primary"
                   type="checkbox"
                   checked={thread.attach_output}
                   data-testid="trigger-thread-attach"
@@ -698,7 +699,7 @@ function TriggerEditor({
                   action: a prompt with no failure in it is a different and much smaller
                   thing wearing the same name. The refusal is the half that has to be on
                   screen, beside the consent it belongs to. */}
-              <span className="meta" style={{ maxWidth: "68ch" }}>
+              <span className="text-xs text-muted-foreground max-w-[68ch]">
                 The only thing on this page that sends anything off this machine, and the
                 only consent there is for it. Without it no Thread is started at all.
               </span>
@@ -707,12 +708,12 @@ function TriggerEditor({
         </div>
 
         {kept.length > 0 && (
-          <div className="col" style={{ gap: "var(--sp-0)" }} data-testid="trigger-actions-not-offered">
-            <span className="meta">
+          <div className="flex min-w-0 flex-col gap-0.5" data-testid="trigger-actions-not-offered">
+            <span className="text-xs text-muted-foreground">
               This trigger also asks to {kept.map((a) => TRIGGER_ACTION_LABEL[a.action]).join(" and ")}.
             </span>
             {kept.map((a) => (
-              <span key={a.action} className="meta" style={{ maxWidth: "68ch" }}>
+              <span key={a.action} className="text-xs text-muted-foreground max-w-[68ch]">
                 {NOT_OFFERED[a.action]}
               </span>
             ))}
@@ -728,22 +729,22 @@ function TestResult({ probe, sample }: { probe: api.TriggerTest | null; sample: 
   if (!probe || probe.problem) return null;
   if (sample === "") {
     return (
-      <div className="meta" data-testid="trigger-test-result">
+      <div className="text-xs text-muted-foreground" data-testid="trigger-test-result">
         Paste output above to see which of its lines this pattern matches.
       </div>
     );
   }
   if (probe.matches.length === 0) {
     return (
-      <div className="meta" data-testid="trigger-test-result">
+      <div className="text-xs text-muted-foreground" data-testid="trigger-test-result">
         The pattern compiled and matched no line of this sample, which is a different
         answer from a pattern that could not be compiled.
       </div>
     );
   }
   return (
-    <div className="col" data-testid="trigger-test-result" style={{ gap: "var(--sp-0)" }}>
-      <div className="meta">
+    <div className="flex min-w-0 flex-col gap-0.5" data-testid="trigger-test-result">
+      <div className="text-xs text-muted-foreground">
         {probe.matches.length} matching line{probe.matches.length === 1 ? "" : "s"}. The
         numbers are the ones a Block numbers, counting from the first line of output.
       </div>
@@ -752,32 +753,31 @@ function TestResult({ probe, sample }: { probe: api.TriggerTest | null; sample: 
         return (
           <div
             key={i}
-            className="row"
+            className="flex min-w-0 gap-1.5 items-baseline"
             data-testid="trigger-match"
-            style={{ gap: "var(--sp-2)", alignItems: "baseline" }}
           >
-            <span className="meta tabular" style={{ width: "3rem", textAlign: "right", flex: "none" }}>
+            <span className="text-xs text-muted-foreground tabular-nums w-[3rem] text-right flex-none">
               {hit.line}
             </span>
-            <code className="mono grow selectable truncate" style={{ minWidth: 0 }}>
+            <code className="font-mono min-h-0 min-w-0 flex-1 select-text overflow-hidden text-ellipsis whitespace-nowrap">
               {before}
-              <span data-testid="trigger-match-span" style={{ color: "var(--tervin-accent)" }}>
+              <span data-testid="trigger-match-span" className="font-semibold text-primary underline">
                 {matched}
               </span>
               {after}
             </code>
-            {hit.truncated && <span className="meta">line cut to what the scanner reads</span>}
+            {hit.truncated && <span className="text-xs text-muted-foreground">line cut to what the scanner reads</span>}
           </div>
         );
       })}
       {probe.suppressed > 0 && (
-        <div className="meta tone-amber" data-testid="trigger-suppressed">
+        <div className="text-xs text-foreground" data-testid="trigger-suppressed">
           {probe.suppressed} further matches were found and not listed. A pattern that
           reaches that in a pasted sample reaches it against real output too.
         </div>
       )}
       {probe.sample_truncated && (
-        <div className="meta tone-amber" data-testid="trigger-sample-truncated">
+        <div className="text-xs text-foreground" data-testid="trigger-sample-truncated">
           Only the head of this sample was scanned. The rest is longer than Tervin tests
           in one go, so nothing is claimed about it either way.
         </div>
@@ -806,9 +806,9 @@ function ProjectTriggers({
       label={t("triggers.label.thisProjectSOwn")}
       hint={t("triggers.project.hint")}
     >
-      <div className="field-list">
+      <div className="overflow-hidden rounded-lg border divide-y">
         {triggers.length === 0 ? (
-          <div className="empty-row" data-testid="triggers-project-empty">
+          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground max-w-[62ch]" data-testid="triggers-project-empty">
             This project has no committed triggers. They are a{" "}
             <code>.tervin/triggers.toml</code> in the repository, which Tervin reads and
             never writes. <strong>Open the project directory</strong> shows where it goes.
@@ -825,11 +825,11 @@ function ProjectTriggers({
         )}
       </div>
 
-      <div className="row" style={{ gap: "var(--sp-2)" }}>
-        <button className="btn" data-testid="trigger-open-project-dir" onClick={onOpenDirectory}>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Button variant="outline" data-testid="trigger-open-project-dir" onClick={onOpenDirectory}>
           Open the project directory
-        </button>
-        <span className="meta">{describeConsent(consent)}</span>
+        </Button>
+        <span className="text-xs text-muted-foreground">{describeConsent(consent)}</span>
       </div>
     </Field>
   );
@@ -848,24 +848,23 @@ function ProjectTriggerRow({
   const held = projectHold(trigger, consent);
   return (
     <div
-      className="col"
+      className="flex min-w-0 flex-col gap-0.5 p-1.5"
       data-testid={`trigger-project-row-${trigger.id}`}
-      style={{ gap: "var(--sp-0)", padding: "var(--sp-2)" }}
     >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span className="truncate" style={{ minWidth: "9rem", maxWidth: "9rem" }}>
+      <div className="flex min-w-0 gap-1.5 items-baseline">
+        <span className="overflow-hidden text-ellipsis whitespace-nowrap min-w-[9rem] max-w-[9rem]">
           {trigger.name}
         </span>
-        <code className="mono truncate grow selectable" style={{ minWidth: 0 }}>
+        <code className="font-mono min-w-0 overflow-hidden text-ellipsis whitespace-nowrap min-h-0 flex-1 select-text">
           {trigger.pattern}
         </code>
-        <span className="meta truncate" style={{ maxWidth: "16rem" }}>
+        <span className="text-xs text-muted-foreground min-w-0 overflow-hidden text-ellipsis whitespace-nowrap max-w-[16rem]">
           {describeTriggerActions(trigger)}
         </span>
         {!trigger.enabled && (
-          <span className="chip" title={t("triggers.title.offInFile")}>
+          <Badge variant="outline" title={t("triggers.title.offInFile")}>
             off in the file
-          </span>
+          </Badge>
         )}
       </div>
 
@@ -874,11 +873,11 @@ function ProjectTriggerRow({
           saying "runs a command" would be half a decision. */}
       {trigger.actions.map((action, i) =>
         action.action === "run" ? (
-          <code key={i} className="mono meta selectable" style={{ textWrap: "pretty" }}>
+          <code key={i} className="font-mono text-xs text-muted-foreground select-text text-pretty">
             Runs: {action.command}
           </code>
         ) : action.action === "start_thread" ? (
-          <code key={i} className="mono meta selectable" style={{ textWrap: "pretty" }}>
+          <code key={i} className="font-mono text-xs text-muted-foreground select-text text-pretty">
             Starts a Thread: {action.prompt}
             {/* Marked either way. Without the opt-in this action starts nothing at all —
                 a refusal rather than a smaller version of the same thing — and a row
@@ -891,16 +890,15 @@ function ProjectTriggerRow({
       )}
 
       {problem && (
-        <div className="meta tone-amber" data-testid={`trigger-project-problem-${trigger.id}`}>
+        <div className="text-xs text-foreground" data-testid={`trigger-project-problem-${trigger.id}`}>
           {problem}
         </div>
       )}
 
       {held && (
         <div
-          className="meta tone-amber"
+          className="text-xs text-foreground text-pretty"
           data-testid={`trigger-project-hold-${trigger.id}`}
-          style={{ textWrap: "pretty" }}
         >
           {held}
         </div>
@@ -1030,11 +1028,11 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div className="col" style={{ gap: "var(--sp-2)" }}>
+    <div className="flex min-w-0 flex-col gap-1.5">
       <div>
-        <div className="title">{label}</div>
+        <div className="text-[15px] font-semibold">{label}</div>
         {hint && (
-          <div className="meta" style={{ maxWidth: "68ch", marginTop: 2 }}>
+          <div className="text-xs text-muted-foreground max-w-[68ch] mt-0.5">
             {hint}
           </div>
         )}

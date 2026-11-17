@@ -50,6 +50,18 @@ pub enum RuntimeError {
         reached: Reached,
         cause: Box<RuntimeError>,
     },
+    /// A container launch failed for `cause`, and its container was not observed gone,
+    /// for `removal`. Distinct from every other failure, because what the host does next
+    /// differs: nothing the container has mounted may be retired (008, A1 part 1).
+    #[error(
+        "The launch failed: {cause}. Container {} could not be confirmed removed: {removal}.",
+        container.name
+    )]
+    ContainerUnconfirmed {
+        container: Box<crate::isolation::ContainerIdentity>,
+        cause: String,
+        removal: String,
+    },
 }
 
 /// How far a failed send got.
@@ -144,13 +156,43 @@ pub(crate) async fn wait_for_reaped(observation: &Reaped) -> Result<()> {
 pub struct Discovery {
     pub runtime_id: String,
     pub display_name: String,
+    /// Whether discovery found it ready to start, which each adapter decides its own way.
+    /// Implies `presence == Observed`; the reverse does not hold.
     pub available: bool,
+    /// Which of three answers this is: found, not found, or could not be checked. Never
+    /// derived from `available` or from a note's text. No serde default: nothing in
+    /// production reads a `Discovery` back, and a default would be an observation invented
+    /// for a row that carried none.
+    pub presence: Presence,
+    /// RFC 3339 UTC, to the second, taken when this row's last probe returned. Never cached:
+    /// it dates the observation and does not strengthen it.
+    pub checked_at: String,
     pub version: Option<String>,
     pub path: Option<String>,
     /// Anything the user should know, such as a version too old for structured
     /// events. Shown verbatim in the Bridge panel.
     pub notes: Vec<String>,
     pub capabilities: Capabilities,
+    /// What a model endpoint's probe established beside its presence; `None` for every
+    /// runtime that is not one. Omitted on the wire when `None`, so an agent's row is
+    /// unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<EndpointObservation>,
+}
+
+/// The counts and names a model endpoint's probe produced, for spec 009's Local row.
+///
+/// No address and no reason: `Discovery::path` and `Presence::Unproven` carry those under
+/// spec 007's display rule, and a second copy here would be a second place a key in a
+/// configured URL could leak through. Whether it answered is `Discovery::presence`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndpointObservation {
+    /// How many models the answer listed; 0 unless it answered.
+    pub models: usize,
+    /// The product the endpoint's own reply proved, if any.
+    pub product: Option<String>,
+    /// A key variable the endpoint names that resolved to nothing: its name, never a value.
+    pub unset_key_variable: Option<String>,
 }
 
 /// Which of three answers a probe gave: it is there, it is not, or Tervin could not check.
@@ -170,6 +212,11 @@ pub enum Presence {
     Observed,
     Absent,
     Unproven { reason: String },
+}
+
+/// `Discovery::checked_at` for a probe that has just returned: RFC 3339 UTC, to the second.
+pub(crate) fn checked_now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 impl From<&tervin_core::binaries::Located> for Presence {
@@ -250,6 +297,38 @@ impl Attachment {
     }
 }
 
+/// Whether `value` may reach a runtime as an effort: `^[a-z][a-z0-9_-]{0,31}$`, other than
+/// `true`, `false`, `inf` and `nan`.
+///
+/// Codex reads `-c model_reasoning_effort=<value>` as TOML and falls back to a bare string,
+/// so a value with quotes, a leading digit or one of those four words would be read as
+/// something other than the word sent. A leading letter also keeps a value from reading as a
+/// flag (`-x`). Claude's argv and the app-server's JSON field do not need the grammar on their
+/// own; one contract for every builder means a catalogue's spelling is never trusted past it.
+pub fn is_effort_token(value: &str) -> bool {
+    // Thirty-two: the longest level any catalogue names today is six letters (`xhigh`, `minimal`
+    // is seven), and a bound is what keeps an argument from carrying an essay.
+    const MAX: usize = 32;
+    let bytes = value.as_bytes();
+    matches!(bytes.first(), Some(b'a'..=b'z'))
+        && bytes.len() <= MAX
+        && bytes
+            .iter()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+        && !matches!(value, "true" | "false" | "inf" | "nan")
+}
+
+/// What an argument builder returns for an effort outside [`is_effort_token`]: the rule,
+/// never the value, which came from somewhere that could not be trusted to spell it.
+pub(crate) fn effort_refusal(runtime: &str) -> RuntimeError {
+    RuntimeError::Unsupported {
+        runtime: runtime.into(),
+        feature: "an effort outside the launch-flag syntax (a lower-case letter, then up to \
+                  31 letters, digits, `_` or `-`; never `true`, `false`, `inf` or `nan`)"
+            .into(),
+    }
+}
+
 /// How to start a Thread.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LaunchConfig {
@@ -302,6 +381,10 @@ pub struct LaunchConfig {
     /// bare launch it was.
     #[serde(default)]
     pub isolation: tervin_core::Isolation,
+    /// The container a container launch starts, and its record: what an adapter's
+    /// reaper removes after the docker client is reaped (spec 008, A1 as decided).
+    #[serde(default)]
+    pub container: Option<crate::isolation::ContainerIdentity>,
 }
 
 /// Apply a launch environment to a command, honouring removals.
@@ -337,6 +420,7 @@ impl LaunchConfig {
             task_title: None,
             env: Vec::new(),
             isolation: tervin_core::Isolation::Worktree,
+            container: None,
         }
     }
 
@@ -732,6 +816,11 @@ impl LaunchChoice {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LaunchOptions {
     pub models: Vec<LaunchChoice>,
+    /// The adapter's own sentence for an empty `models`: why there is nothing to choose,
+    /// drawn where the picker would be. `None` beside a non-empty list, and beside a
+    /// declared `Unsupported`, whose reason is the sentence.
+    #[serde(default)]
+    pub models_absent: Option<String>,
     pub efforts: Vec<LaunchChoice>,
     /// Permission modes selectable *before* a Thread starts.
     ///
@@ -758,10 +847,90 @@ impl Default for LaunchOptions {
     fn default() -> Self {
         Self {
             models: Vec::new(),
+            models_absent: None,
             efforts: Vec::new(),
             modes: Vec::new(),
             observed_termination: unobserved_termination(),
         }
+    }
+}
+
+/// What an adapter knows about the model list it reads from a probe, as one value.
+///
+/// One value behind one lock, because a list and the sentence for its absence held apart
+/// let a reader pair the list one refresh cleared with the sentence an earlier refresh
+/// wrote. [`Models::begin`] clears the list and says it is being read in one write.
+#[derive(Debug)]
+pub(crate) enum ModelList<T> {
+    /// No refresh has started.
+    NotRead,
+    /// A refresh has started and not returned.
+    Reading,
+    /// The last refresh's list, which may be empty.
+    Read(Vec<T>),
+    /// The last refresh's sentence for why it has no list.
+    Failed(String),
+}
+
+/// A [`ModelList`] and which refresh may still write it.
+#[derive(Debug)]
+pub(crate) struct Models<T> {
+    generation: u64,
+    pub(crate) list: ModelList<T>,
+}
+
+impl<T> Models<T> {
+    pub(crate) fn new() -> Self {
+        Self {
+            generation: 0,
+            list: ModelList::NotRead,
+        }
+    }
+
+    /// Start a refresh, returning the generation its answer must still hold to be kept.
+    pub(crate) fn begin(&mut self) -> u64 {
+        self.generation += 1;
+        self.list = ModelList::Reading;
+        self.generation
+    }
+
+    /// Keep a refresh's answer only if no refresh started after it: of two that overlap,
+    /// the later-started one is the newer moment, whichever returns last.
+    pub(crate) fn finish(&mut self, generation: u64, list: ModelList<T>) {
+        if self.generation == generation {
+            self.list = list;
+        }
+    }
+}
+
+impl LaunchOptions {
+    /// Why a launch naming `model` and `effort` is not one these options offer, or `None`.
+    ///
+    /// The rule every launch door reads, so the Board's preview, its submit, the composer
+    /// and a handoff cannot disagree about it. A named model needs current membership in
+    /// `models`, or to equal `configured_model`: the profile's own model, which a catalogue
+    /// that does not list it can neither offer nor withdraw. A named effort needs to be in
+    /// the list these options give that model, which is its own row's `efforts` when it is
+    /// a current row with a non-empty list and `efforts` otherwise. `None` for either is
+    /// never refused here, because a launch with no model runs the CLI's own default.
+    /// Nothing is trimmed or case-folded: `"HIGH"` is not `"high"`.
+    pub fn choice_refusal(
+        &self,
+        configured_model: Option<&str>,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Option<&'static str> {
+        let row = model.and_then(|m| self.models.iter().find(|c| c.value == m));
+        if model.is_some() && row.is_none() && model != configured_model {
+            return Some("Choose a model offered by this profile.");
+        }
+        let effort = effort?;
+        let offered = match row {
+            Some(row) if !row.efforts.is_empty() => &row.efforts,
+            _ => &self.efforts,
+        };
+        (!offered.iter().any(|e| e.value == effort))
+            .then_some("Choose an effort offered by this model.")
     }
 }
 
@@ -775,7 +944,9 @@ impl Default for LaunchOptions {
 /// Codex writes tracing to stderr as well as errors, so neither the first line nor the
 /// last is reliably the reason: a clap rejection puts `error:` first and four lines of
 /// usage after it, while a session that logged for a minute before failing puts it last.
-/// The last line that announces itself as an error is the one that is right in both.
+/// The last line that announces itself as an error is the one that is right in both. The
+/// docker client announces its own as `docker: ...` and follows it with a usage hint, so
+/// for a container launch that prefix counts as an error's too.
 pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
     // Long enough for Codex's own error lines, short enough not to flood a timeline row.
     const MAX_REASON: usize = 200;
@@ -785,9 +956,11 @@ pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
         .rev()
         .find(|line| {
             let lowered = line.to_ascii_lowercase();
-            lowered.starts_with("error") || lowered.starts_with("fatal")
+            lowered.starts_with("error")
+                || lowered.starts_with("fatal")
+                || lowered.starts_with("docker:")
         })
-        .or_else(|| lines.last())?;
+        .or_else(|| lines.iter().rev().find(|line| !line.trim().is_empty()))?;
 
     let mut reason = line.trim().to_string();
     if reason.chars().count() > MAX_REASON {
@@ -911,6 +1084,80 @@ pub trait AgentSession: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn efforts(values: &[&str]) -> Vec<LaunchChoice> {
+        values.iter().map(|v| LaunchChoice::new(*v, *v)).collect()
+    }
+
+    #[test]
+    fn a_named_model_must_be_offered_or_configured() {
+        let options = LaunchOptions {
+            models: vec![LaunchChoice::new("listed", "Listed")],
+            ..Default::default()
+        };
+        assert_eq!(options.choice_refusal(None, Some("listed"), None), None);
+        assert_eq!(
+            options.choice_refusal(None, Some("unlisted"), None),
+            Some("Choose a model offered by this profile.")
+        );
+        assert_eq!(
+            options.choice_refusal(Some("unlisted"), Some("unlisted"), None),
+            None,
+            "the profile's own model is authorised without a catalogue row"
+        );
+        assert_eq!(
+            options.choice_refusal(Some("other"), Some("unlisted"), None),
+            Some("Choose a model offered by this profile.")
+        );
+    }
+
+    #[test]
+    fn an_effort_takes_the_models_own_list_before_the_runtimes() {
+        let options = LaunchOptions {
+            models: vec![
+                LaunchChoice::new("own", "Own").with_efforts(efforts(&["", "low"])),
+                LaunchChoice::new("bare", "Bare"),
+            ],
+            efforts: efforts(&["", "high"]),
+            ..Default::default()
+        };
+        let refused = Some("Choose an effort offered by this model.");
+        assert_eq!(options.choice_refusal(None, Some("own"), Some("low")), None);
+        assert_eq!(
+            options.choice_refusal(None, Some("own"), Some("high")),
+            refused,
+            "a model with its own list does not inherit the runtime's"
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("bare"), Some("high")),
+            None
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("bare"), Some("low")),
+            refused
+        );
+        assert_eq!(
+            options.choice_refusal(Some("configured"), Some("configured"), Some("high")),
+            None,
+            "a configured model with no row takes the runtime's list"
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("own"), Some("LOW")),
+            refused
+        );
+        assert_eq!(
+            options.choice_refusal(None, Some("own"), Some(" low ")),
+            refused
+        );
+        assert_eq!(options.choice_refusal(None, None, Some("low")), refused);
+    }
+
+    #[test]
+    fn none_is_never_refused_here() {
+        let options = LaunchOptions::default();
+        assert_eq!(options.choice_refusal(None, None, None), None);
+        assert_eq!(options.choice_refusal(Some("m"), None, None), None);
+    }
 
     #[test]
     fn a_launch_config_written_before_isolation_existed_reads_as_a_worktree_launch() {

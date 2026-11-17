@@ -11,12 +11,18 @@
  * out: `vitest.config.ts` leaves `css` off, so jsdom applies no stylesheet and reports
  * zero for every box; the only browser on the machine is Safari and the only harness that
  * drives a real window is the e2e suite, which needs the app built. So the arithmetic is
- * done here over the values `base.css` actually declares and the row height the appearance
- * default actually produces, and `task-t2-report.md` says plainly that no pixel was
- * photographed.
+ * done here over the values the two sheets that draw the card declare (`design/tervin/app.css`
+ * for the box, `design/tervin/cards.css` for the redesign's restyle, which wins) and the row
+ * height the appearance default actually produces, and `task-t2-report.md` says plainly that
+ * no pixel was photographed.
+ *
+ * Since spec 048 the state is a glyph and a word with no box of its own (`cards.css` zeroes
+ * the pill's margin and border), so the word's room is the row less the header's two
+ * borders. The arithmetic still reads the margin and the border, so a box coming back is a
+ * floor moving here.
  *
  * What makes the derivation sound rather than a guess is `line-height: 1` on the pill.
- * With it the word's line box is exactly `--text-chip` whatever the user's mono face is,
+ * With it the word's line box is exactly its font size whatever the user's mono face is,
  * so the pill's fit stops being a property of the font's ascent and descent and becomes
  * six numbers this file can read. Without it there would be nothing here worth asserting,
  * which is why its absence fails first.
@@ -28,21 +34,26 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_APPEARANCE } from "../lib/store";
 
-const CSS = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), "..", "design", "base.css"),
-  "utf8",
-);
+const DESIGN = join(dirname(fileURLToPath(import.meta.url)), "..", "design", "tervin");
 
-/** One rule's declarations, by the exact selector that carries them. */
+/** The box first and the restyle second, which is the order the cascade layers them in. */
+const CSS = ["app.css", "cards.css"]
+  .map((name) => readFileSync(join(DESIGN, name), "utf8"))
+  .join("\n")
+  .replace(/\/\*[\s\S]*?\*\//g, "");
+
+/** One selector's declarations, every rule that carries it exactly, the later winning. */
 function rule(selector: string): Map<string, string> {
   const escaped = selector.replace(/[.[\]"^$*+?()|{}\\]/g, "\\$&");
-  const found = CSS.match(new RegExp(`(^|[,}])\\s*${escaped}\\s*\\{([^}]*)\\}`, "m"));
-  if (found === null) throw new Error(`no rule for ${selector} in base.css`);
+  const found = [...CSS.matchAll(new RegExp(`(^|[,{}])\\s*${escaped}\\s*\\{([^}]*)\\}`, "gm"))];
+  if (found.length === 0) throw new Error(`no rule for ${selector} in tervin/app.css or cards.css`);
   const out = new Map<string, string>();
-  for (const line of found[2]!.replace(/\/\*[\s\S]*?\*\//g, "").split(";")) {
-    const at = line.indexOf(":");
-    if (at === -1) continue;
-    out.set(line.slice(0, at).trim(), line.slice(at + 1).trim());
+  for (const match of found) {
+    for (const line of match[2]!.split(";")) {
+      const at = line.indexOf(":");
+      if (at === -1) continue;
+      out.set(line.slice(0, at).trim(), line.slice(at + 1).trim());
+    }
   }
   return out;
 }
@@ -66,10 +77,8 @@ function px(declaration: string | undefined, what: string): number {
 
 const HEADER = rule(".block-card-header");
 const PILL = rule(".block-card-state");
-const ROOT = rule(":root");
-
-/** The word's own line box, which `line-height: 1` makes exactly the type rung. */
-const WORD = px(ROOT.get("--text-chip"), "--text-chip");
+/** The word's own line box, which `line-height: 1` makes exactly its font size. */
+const WORD = px(PILL.get("font-size"), "the state word's font size");
 
 /**
  * What the pill's word has to fit inside, at one terminal font size.
@@ -82,8 +91,7 @@ const WORD = px(ROOT.get("--text-chip"), "--text-chip");
 function clearance(fontSize: number): number {
   const row = fontSize * DEFAULT_APPEARANCE.lineHeight;
   const headerEdges =
-    px(HEADER.get("border-top"), "the header's top border") +
-    px(HEADER.get("border-bottom"), "the header's bottom border") +
+    px(HEADER.get("border"), "the header's border") * 2 +
     px(HEADER.get("padding"), "the header's vertical padding") * 2;
   const pillEdges =
     px(PILL.get("margin"), "the pill's vertical margin") * 2 +
@@ -122,10 +130,11 @@ describe("the state pill inside a terminal row", () => {
     // The floor, recorded as a number rather than as a reassurance. Below this the word
     // meets the pill's border, and the honest drawing there is the dot and the word alone.
     // It is asserted so that a change which moves the floor up has to move this line too.
+    // 12 while the pill had a margin and a border; 10 since spec 048 took the box away.
     const floors = [8, 9, 10, 11, 12].filter((size) => clearance(size) >= 0);
     expect(
       floors,
       "the terminal font size at which the pill starts fitting has moved; say so in the sheet",
-    ).toEqual([12]);
+    ).toEqual([10, 11, 12]);
   });
 });

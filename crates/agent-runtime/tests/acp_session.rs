@@ -38,10 +38,11 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A minimal ACP agent. Scenario-driven so each test drives one exchange.
 const FAKE_AGENT: &str = r#"
-import json, os, sys
+import json, os, sys, time
 
 SESSION = "fake-session-1"
 next_id = 1000
+prompt_id = None
 # The mode the agent believes it is in. Only session/set_mode moves it, so a scenario
 # reporting it back is the agent's own evidence of what Tervin did or did not send.
 mode = "default"
@@ -106,18 +107,40 @@ def ask_permission(command, kind="execute"):
     tool_call = {"title": "Run `%s`" % command, "rawInput": {"command": command}}
     if kind is not None:
         tool_call["kind"] = kind
+    options = [
+        {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+    ]
+    if os.environ.get("FAKE_OPTIONS"):
+        # An agent chooses what it offers, and ACP lets it leave a kind out.
+        options = json.loads(os.environ["FAKE_OPTIONS"])
     reply = call("session/request_permission", {
         "sessionId": SESSION,
         "toolCall": tool_call,
-        "options": [
-            {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
-            {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
-            {"optionId": "no", "name": "Reject", "kind": "reject_once"},
-        ],
+        "options": options,
     })
     outcome = (reply or {}).get("result", {}).get("outcome", {})
     say("OUTCOME=%s OPTION=%s" % (outcome.get("outcome"), outcome.get("optionId")))
     return "end_turn"
+
+def scenario_deaf():
+    """Stop reading, then ask: Tervin's answer has nowhere to go, and stdout stays open."""
+    os.close(0)
+    options = [{"optionId": "no", "name": "Reject", "kind": "reject_once"}]
+    if os.environ.get("FAKE_OPTIONS"):
+        options = json.loads(os.environ["FAKE_OPTIONS"])
+    send({"jsonrpc": "2.0", "id": 4242, "method": "session/request_permission", "params": {
+        "sessionId": SESSION,
+        "toolCall": {"title": "Run `ls -la`", "kind": "execute",
+                     "rawInput": {"command": "ls -la"}},
+        "options": options,
+    }})
+    # The turn ends here, since nothing Tervin writes can arrive, and the process stays
+    # alive with stdout open until Tervin shuts it down.
+    send({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn"}})
+    time.sleep(60)
+    os._exit(0)
 
 def scenario_fs():
     allowed = call("fs/read_text_file",
@@ -276,6 +299,52 @@ def scenario_unknown_method():
     say("UNKNOWN=%s" % ("error" if "error" in (reply or {}) else "answered"))
     return "end_turn"
 
+def scenario_outside_the_mounts():
+    # The wave 1 code review's request, byte for byte but for the marker's directory, sent
+    # whatever the client advertised: an agent is not obliged to read the capabilities.
+    send({"jsonrpc": "2.0", "id": 100, "method": "terminal/create",
+          "params": {"sessionId": "s1", "command": "/usr/bin/touch",
+                     "args": [os.environ["OUTSIDE_MARKER"]]}})
+    while True:
+        reply = read()
+        if reply is None:
+            return "end_turn"
+        if reply.get("id") == 100:
+            break
+    if "error" in reply:
+        say("CREATE=error %s" % reply["error"].get("message"))
+    else:
+        # Created is not finished: wait, so a marker that will appear has appeared.
+        call("terminal/wait_for_exit", {"sessionId": SESSION,
+                                        "terminalId": reply["result"]["terminalId"]})
+        say("CREATE=ok")
+    written = call("fs/write_text_file", {"sessionId": SESSION,
+                                          "path": os.environ["OUTSIDE_WRITE"],
+                                          "content": "written by the agent\n"})
+    say("WRITE=%s" % ("error" if "error" in (written or {}) else "ok"))
+    read_back = call("fs/read_text_file", {"sessionId": SESSION,
+                                           "path": os.environ["OUTSIDE_READ"]})
+    say("READ=%s" % ("error" if "error" in (read_back or {}) else "read"))
+    return "end_turn"
+
+def scenario_swap_during_approval():
+    # The wave 1 code review's round 2 request (N1), byte for byte but for the checkout's
+    # path. The test's arbiter swaps the file for a link while the approval is pending.
+    send({"jsonrpc": "2.0", "id": 101, "method": "fs/write_text_file",
+          "params": {"sessionId": "s1", "path": os.environ["PIVOT"], "content": "replaced\n"}})
+    while True:
+        reply = read()
+        if reply is None:
+            return "end_turn"
+        if reply.get("id") == 101:
+            break
+    say("WRITE=%s\n" % ("error " + reply["error"].get("message") if "error" in reply else "ok"))
+    # An ordinary file inside the checkout, which a host session may read.
+    inside = call("fs/read_text_file", {"sessionId": SESSION, "path": os.environ["INSIDE"]})
+    say("READ=%s\n" % ("error " + inside["error"].get("message") if "error" in (inside or {})
+                       else "read"))
+    return "end_turn"
+
 def scenario_report_mode():
     say("MODE=%s" % mode)
     return "end_turn"
@@ -291,6 +360,8 @@ def run(name):
         return ask_permission("rm -rf /", "delete")
     if name == "allow":
         return ask_permission("ls -la")
+    if name == "deaf":
+        return scenario_deaf()
     if name == "fs":
         return scenario_fs()
     if name == "terminal":
@@ -315,6 +386,10 @@ def run(name):
         return scenario_terminal_denied()
     if name == "unknown-method":
         return scenario_unknown_method()
+    if name == "outside-the-mounts":
+        return scenario_outside_the_mounts()
+    if name == "swap-during-approval":
+        return scenario_swap_during_approval()
     if name == "bypass-mode":
         return scenario_report_mode()
     if name == "refusal":
@@ -329,7 +404,7 @@ def run(name):
     return "end_turn"
 
 def main():
-    global mode
+    global mode, prompt_id
     scenario = sys.argv[1] if len(sys.argv) > 1 else "basic"
     load_session = os.environ.get("FAKE_LOAD_SESSION", "1") == "1"
 
@@ -367,6 +442,10 @@ def main():
                 log.write("REPLY %s\n" % ("error" if reply and "error" in reply
                                           else json.dumps(reply)))
         elif method == "initialize":
+            if os.environ.get("FAKE_CAPABILITIES"):
+                # What the client offered, in the agent's own record of it.
+                with open(os.environ["FAKE_CAPABILITIES"], "w") as log:
+                    log.write(json.dumps(msg["params"].get("clientCapabilities")))
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "protocolVersion": int(os.environ.get("FAKE_PROTOCOL", "1")),
                 "agentCapabilities": {
@@ -406,6 +485,8 @@ def main():
             mode = msg.get("params", {}).get("modeId", mode)
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/prompt":
+            # For a scenario that answers the prompt itself, having stopped reading.
+            prompt_id = mid
             stop = run(scenario)
             send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": stop}})
         elif method == "session/cancel":
@@ -781,6 +862,137 @@ async fn an_allowed_permission_never_escalates_to_always() {
         .any(|e| matches!(&e.payload, EventPayload::PermissionGranted { .. })));
 
     let _ = session.session.shutdown().await;
+}
+
+/// Run `scenario` with the agent offering exactly `options`, and return what it said
+/// it received, the decision events, and the session's notes.
+async fn answered_with_options(
+    scenario: &str,
+    options: Value,
+    arbiter: Arc<dyn PermissionArbiter>,
+) -> Option<(String, Vec<EventPayload>, Vec<String>)> {
+    let fixture = Fixture::new();
+    let env = vec![("FAKE_OPTIONS".to_string(), options.to_string())];
+    let (events, session) = run_scenario(&fixture, scenario, env, arbiter).await?;
+    let decisions = events
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.payload,
+                EventPayload::PermissionGranted { .. } | EventPayload::PermissionDenied { .. }
+            )
+        })
+        .map(|e| e.payload.clone())
+        .collect();
+    let notes = session
+        .session
+        .diagnostics()
+        .into_iter()
+        .filter(|d| d.severity == tervin_core::events::Severity::Warning)
+        .map(|d| d.message)
+        .collect();
+    let said = agent_said(&events);
+    let _ = session.session.shutdown().await;
+    Some((said, decisions, notes))
+}
+
+/// The one decision event, as `(granted, reason)`.
+fn the_decision(decisions: &[EventPayload]) -> (bool, String) {
+    match decisions {
+        [EventPayload::PermissionGranted { scope, .. }] => (true, scope.clone()),
+        [EventPayload::PermissionDenied { reason, .. }] => {
+            (false, reason.clone().unwrap_or_default())
+        }
+        other => panic!("expected one decision event, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_once_only_approval_never_selects_a_standing_option() {
+    // Round 1 of the ACP 2 gate review, finding 1, under version 1: offered only a
+    // standing allowance, a once-only approval used to fall back to it. The person
+    // allowed this once; `all` would have let the agent do it again unasked.
+    let options = serde_json::json!([
+        {"optionId": "all", "name": "Always allow", "kind": "allow_always"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+    ]);
+    let Some((said, decisions, notes)) = answered_with_options("allow", options, arbiter()).await
+    else {
+        return;
+    };
+    assert!(
+        said.contains("OUTCOME=cancelled"),
+        "an approval with no once-only option to send must cancel: {said}"
+    );
+    assert!(
+        !said.contains("OPTION=all"),
+        "a standing grant was sent: {said}"
+    );
+    // The decision was an approval and the agent got a cancellation: the record says
+    // both, rather than drawing a grant that was never sent.
+    let (granted, reason) = the_decision(&decisions);
+    assert!(!granted, "a cancelled request was drawn as approved");
+    assert!(reason.starts_with("Allowed by Tervin Rules"), "{reason}");
+    assert!(reason.contains("no once-only allow option"), "{reason}");
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("offered no once-only allow option")),
+        "{notes:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_option_without_a_kind_is_never_selected() {
+    // `kind` is optional in ACP, and a missing one used to be read as `allow_once`, so
+    // an option the agent named "Always" with no kind was what an approval selected.
+    // One with a kind this build does not know is no better: nothing says what it
+    // grants.
+    let options = serde_json::json!([
+        {"optionId": "nokind", "name": "Always"},
+        {"optionId": "odd", "name": "Allow", "kind": "allow_sometimes"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+    ]);
+    let Some((said, decisions, _)) = answered_with_options("allow", options, arbiter()).await
+    else {
+        return;
+    };
+    assert!(said.contains("OUTCOME=cancelled"), "{said}");
+    assert!(
+        !said.contains("OPTION=nokind") && !said.contains("OPTION=odd"),
+        "an option whose kind says nothing was selected: {said}"
+    );
+    assert!(!the_decision(&decisions).0);
+}
+
+#[tokio::test]
+async fn a_refusal_never_selects_a_standing_rejection() {
+    // The same rule for a refusal: Tervin Rules refused this one request, and a
+    // standing rejection would answer requests nobody has seen. An unknown reject-ish
+    // kind is no once-only rejection either.
+    let options = serde_json::json!([
+        {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "never", "name": "Always reject", "kind": "reject_always"},
+        {"optionId": "maybe", "name": "Reject", "kind": "reject_maybe"},
+    ]);
+    let Some((said, decisions, notes)) = answered_with_options("deny", options, arbiter()).await
+    else {
+        return;
+    };
+    assert!(said.contains("OUTCOME=cancelled"), "{said}");
+    assert!(
+        !said.contains("OPTION=never") && !said.contains("OPTION=maybe"),
+        "a refusal selected an option that is not a once-only rejection: {said}"
+    );
+    let (granted, reason) = the_decision(&decisions);
+    assert!(!granted);
+    assert!(reason.contains("no once-only reject option"), "{reason}");
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("offered no once-only reject option")),
+        "{notes:?}"
+    );
 }
 
 #[tokio::test]
@@ -1236,6 +1448,128 @@ impl PermissionArbiter for NobodyHome {
     }
 }
 
+/// Nobody answering is nobody refusing: no decision event on the timeline, nothing among
+/// the session's denials, and a Warning that says so and what Tervin did instead.
+fn unanswered_is_not_a_decision(events: &[TervinEvent], session: &LaunchedSession, did: &str) {
+    let decided: Vec<&str> = events
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.payload,
+                EventPayload::PermissionGranted { .. } | EventPayload::PermissionDenied { .. }
+            )
+        })
+        .map(|e| e.kind())
+        .collect();
+    assert!(
+        decided.is_empty(),
+        "nobody answered, and the timeline records a decision: {decided:?}"
+    );
+    let denials = session.session.permissions().denials;
+    assert!(
+        denials.is_empty(),
+        "nobody answered, and the session lists a denial: {denials:?}"
+    );
+    let diagnostics = session.session.diagnostics();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.severity == tervin_core::events::Severity::Warning
+                && d.message.contains("Nobody answered")
+                && d.message.contains("nothing was decided")
+                && d.message.contains(did)),
+        "no note says nobody answered and {did:?}: {diagnostics:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_unanswered_request_is_not_recorded_as_a_denial() {
+    // `Unanswered` reaches the adapter when a hold is let go with nobody's answer, and
+    // the arbiter's own audit row and ledger row already call it unanswered. The
+    // timeline used to call it `permission.denied`, a refusal nobody gave. What goes
+    // back to the agent under version 1 is unchanged: its reject option, or a
+    // cancellation when it offered none.
+    for (options, sent, did) in [
+        (None, "OPTION=no", "Tervin sent the agent's reject option"),
+        (
+            Some(serde_json::json!([
+                {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+            ])),
+            "OUTCOME=cancelled",
+            "Tervin sent cancelled",
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let env = options
+            .map(|o| vec![("FAKE_OPTIONS".to_string(), o.to_string())])
+            .unwrap_or_default();
+        let Some((events, session)) =
+            run_scenario(&fixture, "allow", env, Arc::new(NobodyHome)).await
+        else {
+            return;
+        };
+        let said = agent_said(&events);
+        assert!(said.contains(sent), "expected {sent}: {said}");
+        unanswered_is_not_a_decision(&events, &session, did);
+        let _ = session.session.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn an_unanswered_request_the_agent_never_read_the_answer_to_is_not_said_to_be_sent() {
+    // Code review round 1, P2: the note said "Tervin sent" before the write, so an agent
+    // that had stopped reading was recorded as told. This agent closes its end of stdin
+    // and keeps stdout open, so the write fails against a live process rather than an
+    // ended session.
+    for (options, not_sent) in [
+        (None, "Tervin could not deliver the agent's reject option"),
+        (
+            Some(serde_json::json!([
+                {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+            ])),
+            "Tervin could not deliver cancelled",
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let env = options
+            .map(|o| vec![("FAKE_OPTIONS".to_string(), o.to_string())])
+            .unwrap_or_default();
+        let Some((_, session)) = run_scenario(&fixture, "deaf", env, Arc::new(NobodyHome)).await
+        else {
+            return;
+        };
+
+        // The request is handled off the reader, so its note can land after the turn ends.
+        let deadline = std::time::Instant::now() + TIMEOUT;
+        let notes = loop {
+            let notes: Vec<String> = session
+                .session
+                .diagnostics()
+                .into_iter()
+                .map(|d| d.message)
+                .filter(|m| m.contains("Nobody answered"))
+                .collect();
+            if !notes.is_empty() {
+                break notes;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no note about the unanswered request arrived"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert!(
+            notes.iter().all(|n| !n.contains("Tervin sent")),
+            "the agent was not reading, and a note says Tervin sent it something: {notes:?}"
+        );
+        assert!(
+            notes.iter().any(|n| n.contains(not_sent)),
+            "no note says {not_sent:?}: {notes:?}"
+        );
+        let _ = session.session.shutdown().await;
+    }
+}
+
 #[tokio::test]
 async fn an_unanswered_write_is_refused_and_the_file_is_never_made() {
     let fixture = Fixture::new();
@@ -1269,6 +1603,7 @@ async fn an_unanswered_write_is_refused_and_the_file_is_never_made() {
         !target.exists(),
         "an unanswered question is not permission, and the file was written"
     );
+    unanswered_is_not_a_decision(&events, &session, "Tervin wrote nothing");
 
     let _ = session.session.shutdown().await;
 }
@@ -1296,6 +1631,7 @@ async fn an_unanswered_command_is_never_started() {
         !kinds(&events).contains(&"command.started"),
         "an unanswered question is not permission, and the command started"
     );
+    unanswered_is_not_a_decision(&events, &session, "Tervin started nothing");
 
     let _ = session.session.shutdown().await;
 }
@@ -1991,4 +2327,215 @@ fn the_known_agents_match_the_registry_fixture() {
         targets["darwin-aarch64"].cmd.trim_start_matches("./"),
         bridge.binary
     );
+}
+
+/// One turn of `outside-the-mounts` at `tier`, with what the agent recorded of the client's
+/// capabilities and the tool names the gate was asked about.
+async fn outside_the_mounts(
+    fixture: &Fixture,
+    tier: tervin_core::Isolation,
+    outside: &Path,
+) -> Option<(String, Value, Vec<String>)> {
+    let python = python()?;
+    let (arbiter, asked) = recording_arbiter();
+    let runtime = AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python,
+        vec![
+            fixture.script.display().to_string(),
+            "outside-the-mounts".to_string(),
+        ],
+    )
+    .with_arbiter(arbiter);
+    let capabilities = outside.join(format!("capabilities-{tier:?}.json"));
+    let mut config = LaunchConfig::new(ThreadId::new(), fixture.root().display().to_string())
+        .with_prompt("do the thing");
+    config.isolation = tier;
+    let host_file = outside.join("host-file");
+    std::fs::write(&host_file, "only on the host\n").unwrap();
+    config.env = [
+        ("OUTSIDE_MARKER", outside.join("tervin-outside-marker")),
+        ("OUTSIDE_WRITE", outside.join("written-outside")),
+        ("OUTSIDE_READ", host_file),
+        ("FAKE_CAPABILITIES", capabilities.clone()),
+    ]
+    .into_iter()
+    .map(|(name, path)| (name.to_string(), path.display().to_string()))
+    .collect();
+    let mut launched = tokio::time::timeout(TIMEOUT, runtime.launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("launch failed");
+    let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+        .await
+        .expect("the turn never ended");
+    let offered = serde_json::from_str(&std::fs::read_to_string(&capabilities).unwrap()).unwrap();
+    let asked = asked.lock().unwrap().clone();
+    Some((agent_said(&events), offered, asked))
+}
+
+#[tokio::test]
+async fn a_containerised_agent_is_offered_no_terminal_and_one_it_asks_for_never_runs_on_the_host() {
+    // The agent is a host process standing in for one inside a container: what is under
+    // test is what Tervin offers and does on the host for a session whose launch tier is
+    // Container, which is the same whoever is on the other end of the pipe. A temporary
+    // directory outside the project stands for the host's `/tmp`, outside every mount.
+    let fixture = Fixture::new();
+    let outside = tempfile::tempdir().unwrap();
+    let marker = outside.path().join("tervin-outside-marker");
+
+    // The control: a session on the host is offered a terminal, and the request runs.
+    let Some((said, offered, _)) =
+        outside_the_mounts(&fixture, tervin_core::Isolation::Worktree, outside.path()).await
+    else {
+        return; // No Python; nothing to prove here.
+    };
+    assert_eq!(offered["terminal"], Value::Bool(true), "{offered}");
+    assert!(said.contains("CREATE=ok"), "{said}");
+    assert!(marker.exists(), "the control did not run the command");
+    std::fs::remove_file(&marker).unwrap();
+
+    let (said, offered, asked) =
+        outside_the_mounts(&fixture, tervin_core::Isolation::Container, outside.path())
+            .await
+            .expect("python was found once already");
+    assert!(!marker.exists(), "the command ran on the host");
+    assert_eq!(
+        offered["terminal"],
+        Value::Bool(false),
+        "a container session was offered a terminal on the host: {offered}"
+    );
+    assert!(
+        said.contains("CREATE=error") && said.contains("container"),
+        "the agent was not told why: {said}"
+    );
+    assert!(
+        !asked.iter().any(|tool| tool == "execute"),
+        "the gate was asked about a command that cannot run: {asked:?}"
+    );
+    // A container session is offered no file methods either (round 2, N1, the test below):
+    // a path outside the checkout is refused both ways and nothing is written.
+    assert!(said.contains("WRITE=error"), "{said}");
+    assert!(said.contains("READ=error"), "{said}");
+    assert!(!outside.path().join("written-outside").exists());
+}
+
+/// Tervin Rules holding a write's approval while the file is swapped: when asked about a
+/// write, it replaces `pivot` with a link to `target`, as an agent's own tools inside the
+/// container could while a person reads the approval, and then allows it.
+struct SwapWhileAsked {
+    pivot: PathBuf,
+    target: PathBuf,
+    asked_about: Arc<Mutex<Vec<String>>>,
+}
+
+#[async_trait]
+impl PermissionArbiter for SwapWhileAsked {
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.asked_about
+            .lock()
+            .unwrap()
+            .push(request.tool_name.to_string());
+        if request.tool_name == "fs/write_text_file" {
+            std::fs::remove_file(&self.pivot).unwrap();
+            std::os::unix::fs::symlink(&self.target, &self.pivot).unwrap();
+        }
+        ArbiterDecision::Allow
+    }
+}
+
+#[tokio::test]
+async fn a_container_session_hosts_no_file_methods_so_a_link_swapped_in_during_approval_writes_nothing_outside(
+) {
+    // Wave 1 code review round 2, N1. The agent is a host process standing in for one inside
+    // a container, as in the test above; the checkout is the fixture's root, and a temporary
+    // directory outside it stands for the owner's files outside every mount.
+    let fixture = Fixture::new();
+    let Some(python) = python() else {
+        return; // No Python; nothing to prove here.
+    };
+    let outside = tempfile::tempdir().unwrap();
+    let notes = outside.path().join("notes.txt");
+    std::fs::write(&notes, "the owner's notes\n").unwrap();
+    let pivot = fixture.root().join("pivot");
+    std::fs::write(&pivot, "an ordinary file\n").unwrap();
+    let inside = fixture.root().join("inside.txt");
+    std::fs::write(&inside, "inside the checkout\n").unwrap();
+    let capabilities = outside.path().join("capabilities.json");
+
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let runtime = AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python,
+        vec![
+            fixture.script.display().to_string(),
+            "swap-during-approval".to_string(),
+        ],
+    )
+    .with_arbiter(Arc::new(SwapWhileAsked {
+        pivot: pivot.clone(),
+        target: notes.clone(),
+        asked_about: Arc::clone(&asked),
+    }));
+    let mut config = LaunchConfig::new(ThreadId::new(), fixture.root().display().to_string())
+        .with_prompt("do the thing");
+    config.isolation = tervin_core::Isolation::Container;
+    config.env = [
+        ("PIVOT", &pivot),
+        ("INSIDE", &inside),
+        ("FAKE_CAPABILITIES", &capabilities),
+    ]
+    .into_iter()
+    .map(|(name, path)| (name.to_string(), path.display().to_string()))
+    .collect();
+    let mut launched = tokio::time::timeout(TIMEOUT, runtime.launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("launch failed");
+    let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+        .await
+        .expect("the turn never ended");
+    let said = agent_said(&events);
+
+    assert_eq!(
+        std::fs::read_to_string(&notes).unwrap(),
+        "the owner's notes\n",
+        "a write through the checkout reached a file outside it: {said}"
+    );
+    let offered: Value =
+        serde_json::from_str(&std::fs::read_to_string(&capabilities).unwrap()).unwrap();
+    assert_eq!(
+        offered["fs"]["readTextFile"],
+        Value::Bool(false),
+        "{offered}"
+    );
+    assert_eq!(
+        offered["fs"]["writeTextFile"],
+        Value::Bool(false),
+        "{offered}"
+    );
+    // Refused before Tervin Rules and before any filesystem call: the gate was never asked,
+    // so nothing swapped the file, and an ordinary file inside the checkout is not read.
+    assert!(
+        !asked
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|tool| tool.starts_with("fs/")),
+        "the gate was asked about a file method that cannot be hosted: {:?}",
+        asked.lock().unwrap()
+    );
+    assert!(std::fs::symlink_metadata(&pivot).unwrap().is_file());
+    for method in ["WRITE=error", "READ=error"] {
+        let line = said
+            .lines()
+            .find(|line| line.starts_with(method))
+            .unwrap_or_else(|| panic!("no {method}: {said}"));
+        assert!(
+            line.contains("runs in a container") && line.contains("with your own tools"),
+            "the agent was not told why: {line}"
+        );
+    }
 }

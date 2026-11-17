@@ -1,11 +1,15 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 
 // The UI lives in ui/ and builds to ui-dist/, which tauri.conf.json points at.
 export default defineConfig({
   root: "ui",
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
+  // `@/` is where the shadcn CLI writes its imports (`components.json`), and it has to be
+  // one answer for the build, for Vitest and for `tsc` (`paths` in `tsconfig.json`).
+  resolve: { alias: { "@": fileURLToPath(new URL("ui/src", import.meta.url)) } },
   clearScreen: false,
   server: {
     port: 5173,

@@ -77,6 +77,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   resetWorkspace();
+  // Closed by default since spec 048 (T054); these claims are about the column itself.
+  useWorkspace.setState({ threadsColumnOpen: true });
   setWindowWidth(1400);
 });
 

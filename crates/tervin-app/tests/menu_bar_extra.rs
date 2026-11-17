@@ -154,8 +154,13 @@ impl Workspace {
     }
 
     /// Put a command to the real rules engine and return the request it held.
+    ///
+    /// Stood in the cwd as the window's project, as `evaluate_action` stands it in the
+    /// window's ground, because "this workspace" is offered only for a request placed in
+    /// one.
     fn hold(&self, command: &str) -> ApprovalRequest {
-        let ctx = ActionContext::user(self.cwd.clone());
+        let ctx =
+            ActionContext::user(self.cwd.clone()).standing_in(None, Some(self.cwd.clone()), None);
         match self
             .state
             .rules
@@ -308,7 +313,7 @@ mod menu_bar_extra {
             window("pane.focus.waiting"),
             window("search.everywhere"),
             window("surface.agents"),
-            window("surface.debug"),
+            window("surface.diagnostics"),
             menu_bar::KEEP_AWAKE.to_string(),
             menu_bar::OPEN.to_string(),
             window("settings.open"),

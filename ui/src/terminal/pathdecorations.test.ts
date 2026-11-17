@@ -17,7 +17,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Terminal } from "@xterm/xterm";
 import { installMeasuredCell } from "../app.harness";
-import { CHROMES, applyChrome } from "../design/themes";
 import { findLinks } from "../lib/links";
 import {
   MAX_PATH_SPANS,
@@ -54,7 +53,9 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  applyChrome(CHROMES[0]!, document.documentElement);
+  // jsdom loads no stylesheet, so `--path` is written inline at the value `design/theme.css`
+  // gives it; the module reads an inline value before the computed one.
+  document.documentElement.style.setProperty("--path", "#22d3ee");
 });
 
 afterEach(() => {
@@ -84,7 +85,7 @@ describe("colouring a path in the well", () => {
     expect(spans[0]!.layer).toBe("bottom");
     // `#RRGGBB`, because that is the only form `IDecorationOptions.foregroundColor` takes.
     expect(spans[0]!.foregroundColor).toBe(
-      document.documentElement.style.getPropertyValue("--tervin-well-path").trim(),
+      document.documentElement.style.getPropertyValue("--path").trim(),
     );
     term.dispose();
   });
@@ -159,8 +160,8 @@ describe("colouring a path in the well", () => {
     term.dispose();
   });
 
-  it("colours_nothing_when_no_chrome_has_written_a_path_colour", async () => {
-    document.documentElement.style.removeProperty("--tervin-well-path");
+  it("colours_nothing_when_no_theme_has_written_a_path_colour", async () => {
+    document.documentElement.style.removeProperty("--path");
     const { term } = terminal();
     await write(term, "./src/lib/store.ts\r\n");
     refreshPaths(term);

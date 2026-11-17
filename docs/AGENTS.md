@@ -268,6 +268,35 @@ would look complete and then fail to authenticate. There is no vault and no Keyc
 behind this: `SECURITY.md` explains why an unsigned application storing Keychain items is
 a worse answer than the environment.
 
+## Model providers
+
+Settings, Model providers draws one row per provider in `agent-runtime/src/models.rs`:
+Anthropic, OpenAI, Google, Meta and Local, each naming the runtimes that reach it. Aider,
+OpenCode, Cursor Agent and Copilot choose a provider in their own configuration, which
+Tervin does not read, so they are named once beneath the rows and inside none. A row says
+whether its key variable is set in Tervin's environment (by name; never its value), which
+profiles name it, and whether its CLI was found. Opening the panel sends nothing and starts
+no process: the Local row is drawn from the discovery the window already ran, dated by it,
+and Look again and Add a model endpoint are under that row.
+
+**Test sends what its button says, and only when you press it.** "Test: GET
+api.anthropic.com/v1/models with ANTHROPIC_API_KEY" sends one bodiless request to that host
+with that variable's value in the provider's own header, read from Tervin's environment or,
+where that lacks it, from your login shell for that one request. No redirect is followed and
+no proxy is used. "Test: claude auth status --json" runs the CLI's own status verb instead,
+with nothing sent by Tervin. What each button may do is decided by the host from the table,
+and the window cannot name a host, header, variable or command.
+
+**Connected and Signed in are different claims.** *Connected* means the provider's host
+answered Tervin's request in this window, and the row says when and how many models the
+reply listed. *Signed in* means the CLI said so in this window; Tervin reached nothing
+itself. Neither survives the window, and a set variable or an installed CLI earns neither:
+until a press, every row reads *Not tested*. A 401, a timeout and a login shell that did not
+answer each read *could not establish* or *could not check* with the reason, never *No
+key*, which is said only when the variable was unset where Tervin looked and the CLI is on
+neither PATH. Not verified from this machine: a request to any real provider host, and
+Gemini CLI's and fish's and nushell's halves (research.md R4 in `specs/009-providers/`).
+
 ## Finding the agent at all
 
 An application opened from Finder, the Dock or Spotlight inherits launchd's PATH —
@@ -301,6 +330,17 @@ sentence to the constant it names is two tests, one in `session-manager` and one
 An agent the probe could not reach a conclusion about is reported as **unknown**, with the
 probe's own sentence, rather than as not installed. An absence Tervin observed and a
 question it could not answer are different facts, and only the first is an observation.
+
+**Settings says which of those answers each discovered runtime holds, and when it was
+checked.** A row's first note is "Checked HH:MM", the full stamp in its title, taken when
+that row's probe returned and never cached. Its dot reads two things together: whether the
+runtime was found (located, spawned, or an endpoint that answered) and whether discovery
+found it ready, so a row is *Found*, *Found, not ready*, *Not found* or *Could not be
+checked*, with the reason in the title of the last. Look again counts found, not found and
+could not be checked separately, so "could not be checked" is never counted as absent
+(`every_discovery_says_when_it_was_checked_and_which_of_three_answers_it_is`,
+`never_labels_a_row_that_could_not_be_checked_as_having_no_binary`,
+`says_how_many_were_found_how_many_were_not_and_how_many_could_not_be_checked`).
 
 ## Where a Thread works
 
@@ -362,6 +402,17 @@ branch name would make the shape of a path the check. Remove one with `git workt
 remove <path>` followed by `git branch -d tervin/<id>`; git refuses both if there is work
 in them, which is the same refusal Tervin relies on.
 
+**A Board launch can also run its agent in a container.** The launch modal offers Container,
+and gVisor where docker lists `runsc`, only where the probe found docker, its socket, its daemon
+and the image; each segment it cannot offer says why. The container mounts the Task's worktree
+at its own path and nothing else, and its preview, the Task, the Thread's band and the Ledger
+row all name the tier the launch ran in. What a container does to the permission gate depends
+on the runtime: an ACP agent asks over stdio, which crosses the container unchanged, so its gate
+holds as it does outside; Claude Code's hook gate is a settings file, a socket and Tervin's own
+executable, host paths that do not reach inside, so Container is not offered for a Claude
+profile until a Claude in a container has been observed asking through Tervin. A container
+limits what the agent's process can reach. It is not an approval, and nothing draws it as one.
+
 ## Choosing a model and an effort before a Thread starts
 
 The composer carries a model picker, a reasoning-effort picker and a start mode, and
@@ -387,6 +438,31 @@ Codex and a local endpoint have no list until discovery has read one. A Thread s
 before that, or after a failed read, runs on the profile's model, or on whatever the
 runtime picks for itself when the profile names none. Switching profile clears whatever
 was selected, because an alias one runtime understands means nothing to another.
+
+**An empty list says why, in the picker's place.** Each adapter that reads its list writes
+its own sentence for an empty one: that discovery has not run yet, that it is being read,
+the failed read's reason, or that an endpoint answered with no model loaded. The composer
+and the Board's launch modal draw it where the picker would be, never nothing
+(`before_discovery_has_run_codex_says_its_catalogue_has_not_been_read`,
+`an_endpoint_nothing_answers_at_says_so_where_its_models_would_be`,
+`states_the_runtimes_own_reason_for_an_empty_model_list_rather_than_nothing`). An endpoint
+is named in those sentences by its origin, `scheme://host[:port]`, because a key can sit in
+a configured path or query.
+
+**A Task launched from the Board chooses an effort too.** The launch modal offers the
+chosen model's own efforts, or the runtime's where the model carries none, and the host
+checks the same rule at the preview, again at submit against the catalogue as it is then,
+and on the composer's and a handoff's launch, refusing before anything starts
+(`the_effort_shown_in_the_preview_is_the_one_the_runtime_receives`,
+`an_effort_withdrawn_from_the_catalogue_after_the_preview_is_refused_and_nothing_starts`,
+`an_effort_the_runtime_does_not_offer_is_refused_before_the_packet_is_taken`). An effort
+reaches a runtime only as a lower-case word
+(`an_effort_outside_the_token_syntax_never_reaches_codex_argv`).
+
+**The top bar names no model for a runtime that cannot be told one.** An ACP agent reads
+its own configuration, so the default-agent chip leaves a profile's model out for it and
+ends its title with the adapter's reason
+(`omits_the_model_for_a_runtime_that_declared_it_cannot_choose_one`).
 
 **They are launch flags, so they apply to the next Thread rather than the one running.**
 The pickers stay visible while a Thread works, with *next Thread* beside them. They were
@@ -589,6 +665,23 @@ the audit row says the request went unanswered and the request stays in the pend
 retry is a new request: answering the old one with a grant for the task or the workspace is what
 lets the retry through without asking again.
 
+### What "for this workspace" covers
+
+An approval **for this workspace** is a standing grant for one exact command line, from one
+runtime, in one place, and it ends when Tervin restarts. The text must match byte for byte:
+approving `rm -rf 'build  cache'` does not answer `rm -rf 'build cache'`, because the two delete
+different directories. The place is the Thread's own worktree, when Tervin gave it one and the
+request stands inside it, or else the project root, whichever holds the directory the request
+stands in once links are resolved. Inside that place the grant is broad, and on purpose: it
+answers every Thread of the same runtime, since Claude Code is one runtime however many Threads
+it has, in every directory under the root, so `rm -rf build` approved in `frontend/` also
+answers `rm -rf build` in `backend/`. It never answers the same text in another project, from
+another runtime, or for a command of your own, and a grant you give for your own command never
+answers an agent. A request whose place Tervin cannot tell — no working directory, a directory
+outside the project the window names, or one reached through a link that lands outside it — is
+not offered "for this workspace" at all: it can be approved once, or, inside a Thread, for the
+task.
+
 ### What the hook gate cannot do
 
 On **Claude Code 2.1.295 or later** the hook gate **fails closed**. Tervin writes
@@ -707,6 +800,27 @@ not change a session already running.
 an edit replaces the profile list while Tervin runs. A file that does not parse is reported
 and the profiles already loaded stay in use — a half-typed line never costs you your
 configuration.
+
+### `tervin mcp`, the other direction
+
+An agent that has `tervin mcp` configured as an MCP server can read what has run on this
+machine and check that the Ledger's seals still agree. It is off until you switch it on in
+Settings › Bridge, by its own switch and not external control's.
+
+The switch is read for every request, not once when the client starts the process, and a
+switch that cannot be read counts as off. While it is off, a request Tervin answers when it
+is on (`initialize`, `ping`, `tools/list`, `server/discover`, `tools/call`) gets Tervin's
+switched-off error, code 1001 with `"switchedOff": true` in its data; a notification gets no
+reply; and a request at a protocol revision Tervin does not speak, or for a method it does
+not implement, gets the same error it gets when the switch is on. None of them reaches a
+tool, and none is recorded: no Ledger row, and not the client's version. A client may keep
+a tool list it already holds, because nothing in Tervin can erase another program's copy,
+but every call it makes with that list is refused. A call already admitted when you switch
+off is not cancelled.
+
+A request line longer than 1 MiB is answered once, as an invalid request, and ends the
+session, because the rest of that line was never read. A line that is not UTF-8 is answered
+as a parse error, and the session carries on.
 
 ## Handing work between agents
 
@@ -862,12 +976,17 @@ the gate cover them:
 
 - `fs/read_text_file` and `fs/write_text_file` are confined to the session's project
   root, enforced **after** symlink resolution: a link inside the project cannot reach
-  outside it.
+  outside it. A session launched in a container is offered neither, and a request it
+  sends is refused with the reason: Tervin opens the path on the host, where a file the
+  agent swaps for a link while the approval is pending would lead outside the mounts. It
+  reads and writes with its own tools inside the container.
 - Credential-shaped files are refused even inside the root: `.env*`, `id_rsa`,
   `id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and
   others. If one is genuinely needed, attach it explicitly: the decision stays yours.
 - `terminal/*` commands go through Tervin Rules first, are spawned directly rather than
-  through a shell, and are killed when the session ends.
+  through a shell, and are killed when the session ends. A session launched in a container
+  is offered none, and a `terminal/create` it sends is refused with the reason: the command
+  would run on the host, outside the container and its mounts.
 
 That argument holds for ACP version 1 only, so version 1 is the only one Tervin will read. An
 agent that answers `initialize` with any other version, or with none, is disconnected before a
@@ -921,11 +1040,11 @@ with exit 1, and no socket at all is exit 3 with a sentence saying how to turn i
 `open-tab` is held to the same containment rule as a `tervin://` link: inside the open
 project or your home, nothing else.
 
-`send-text` fills the prompt and does not run it — the rule every picker in the window
-follows, held one layer down: a text carrying its own return is refused whole, never
+`send-text` types the text at the prompt and sends no Return of its own — the rule every
+picker in the window follows, held one layer down: a text carrying its own return is refused whole, never
 trimmed, and so is one carrying any other control character, because a return is not
 the only byte that runs a line — `0x0F` is accept-line in both bash and zsh.
-`--submit` is the one way outside text runs. The allowed command is written after a
+`--submit` is the one way outside text is sent with a Return. The allowed command is written after a
 kill-line, so what the shell runs is the line the rules read rather than that line
 appended to whatever was sitting at the prompt; and it goes through Tervin Rules
 as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the

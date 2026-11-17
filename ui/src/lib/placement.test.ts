@@ -21,7 +21,7 @@ const WORKTREE: ThreadWorktree = {
   branch: "tervin/abc12345",
 };
 
-const ISOLATED: ThreadPlacement = { kind: "isolated", worktree: WORKTREE };
+const ISOLATED: ThreadPlacement = { kind: "isolated", worktree: WORKTREE, tier: "worktree" };
 
 describe("what Tervin will say about a Thread's checkout", () => {
   it("claims the worktree when the runtime has not said where it is", () => {
@@ -46,6 +46,17 @@ describe("what Tervin will say about a Thread's checkout", () => {
     const note = placementNote(ISOLATED, "/data/tervin/worktrees/thr_abcdef");
     expect(note?.claim).not.toContain("Working in its own worktree");
     expect(note?.marker).toBe("not in its worktree");
+  });
+
+  it("the_tier_word_comes_from_the_placements_own_field", () => {
+    // The same checkout path under every tier: the word is never read off the directory.
+    for (const tier of ["worktree", "container", "gvisor"] as const) {
+      expect(placementNote({ ...ISOLATED, tier }, null)?.tier).toBe(tier);
+    }
+    expect(
+      placementNote({ kind: "shared", path: "/Users/dev/Projects/tervin", reason: "asked" }, null)
+        ?.tier,
+    ).toBeNull();
   });
 
   it("says nothing at all for a Thread with no placement", () => {

@@ -106,9 +106,10 @@ export function chordsPrinted(markdown: string): PrintedChord[] {
  */
 export function boundChords(): Set<string> {
   return new Set(
-    DEFAULT_BINDINGS.filter((binding) => ACTION_STATUS[binding.id]?.where !== "none").map(
-      (binding) => formatChord(binding.keys),
-    ),
+    // An empty default is an action with no chord, so it names no chord to check.
+    DEFAULT_BINDINGS.filter(
+      (binding) => binding.keys !== "" && ACTION_STATUS[binding.id]?.where !== "none",
+    ).map((binding) => formatChord(binding.keys)),
   );
 }
 

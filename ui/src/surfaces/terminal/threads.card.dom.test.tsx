@@ -144,9 +144,9 @@ describe("what the column says about stopping an agent", () => {
     const gate = getByTestId("threads-gate");
     expect(gate.textContent).toBe("cannot be stopped");
     expect(gate.getAttribute("title")).toBe(explanation);
-    // And the colour is reinforcement rather than the whole message: the class is there,
+    // And the colour is reinforcement rather than the whole message: the flag is there,
     // and so is the word, and the assertion above is the one that matters.
-    expect(gate.className).toContain("tone-teal");
+    expect(gate.getAttribute("data-enforceable")).toBe("false");
   });
 
   it("keeps_the_observed_suffix_on_the_state_beside_it", () => {

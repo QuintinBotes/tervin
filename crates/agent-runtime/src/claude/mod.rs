@@ -443,7 +443,7 @@ impl ClaudeCodeRuntime {
         config: &LaunchConfig,
         resume: Option<&str>,
         hook_settings: Option<&std::path::Path>,
-    ) -> Vec<String> {
+    ) -> Result<Vec<String>> {
         // A profile's own arguments go first, so it can select a build or pass a
         // flag Tervin does not model, without displacing the protocol flags below.
         let mut args: Vec<String> = config.extra_args.clone();
@@ -470,6 +470,9 @@ impl ClaudeCodeRuntime {
             args.push(model.clone());
         }
         if let Some(effort) = &config.effort {
+            if !crate::runtime::is_effort_token(effort) {
+                return Err(crate::runtime::effort_refusal("claude-code"));
+            }
             args.push("--effort".into());
             args.push(effort.clone());
         }
@@ -499,7 +502,7 @@ impl ClaudeCodeRuntime {
             args.push(path.display().to_string());
         }
 
-        args
+        Ok(args)
     }
 
     async fn start(&self, config: LaunchConfig, resume: Option<&str>) -> Result<LaunchedSession> {
@@ -580,7 +583,7 @@ impl ClaudeCodeRuntime {
                     .to_string(),
             });
         }
-        let args = self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()));
+        let args = self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()))?;
 
         let mut command = tokio::process::Command::new(&program);
         // Removals must remove. An empty `CLAUDE_CONFIG_DIR` is an empty path, not
@@ -686,8 +689,13 @@ impl ClaudeCodeRuntime {
         // Only the child owner can establish termination for worktree cleanup.
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
         let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+        let pid = child.id();
         {
             let shared = shared.clone();
+            // For a container launch the child is the docker client: `reaped` waits for
+            // the container's removal too. None is reachable while T002 holds Claude back.
+            let container = config.container.clone();
+            let worktree = config.cwd.clone();
             tokio::spawn(async move {
                 let finished = tokio::select! {
                     status = child.wait() => Some(status),
@@ -704,22 +712,21 @@ impl ClaudeCodeRuntime {
                     },
                 };
                 shared.running.store(false, Ordering::SeqCst);
-                let _ =
-                    reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
-                let detail = match status {
-                    Ok(s) if s.success() => "agent process exited".to_string(),
-                    Ok(s) => format!("agent process exited with status {s}"),
-                    Err(e) => format!("could not reap agent process: {e}"),
-                };
+                let (published, detail) =
+                    crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
+                let _ = reaped_tx.send(Some(published));
                 shared.publish(|n| n.disconnected(&detail));
             });
         }
 
+        let armed =
+            crate::isolation::Armed::new(config.container.clone(), pid, stop_tx, reaped_rx.clone())
+                .await?;
         let session = ClaudeSession {
             shared: shared.clone(),
             stdin,
             raw_rx: Mutex::new(Some(raw_rx)),
-            stop: Mutex::new(Some(stop_tx)),
+            stop: Mutex::new(None),
             reaped: reaped_rx,
         };
 
@@ -733,10 +740,12 @@ impl ClaudeCodeRuntime {
             .await;
 
         if let Some(prompt) = config.prompt.clone() {
-            session
-                .send_input(prompt, config.attachments.clone())
-                .await?;
+            // A failed initial delivery before hand-over goes through `armed` (A1 part 1).
+            if let Err(error) = session.send_input(prompt, config.attachments.clone()).await {
+                return Err(armed.fail(error).await);
+            }
         }
+        *session.stop.lock() = armed.hand_over();
 
         Ok(LaunchedSession {
             session: Box::new(session),
@@ -765,6 +774,13 @@ impl AgentRuntime for ClaudeCodeRuntime {
             .arg("--version")
             .output()
             .await;
+        // A binary that ran is found, whatever its exit status and whatever the search
+        // concluded: the same contradiction rule the notes below apply.
+        let presence = match &output {
+            Ok(_) => crate::runtime::Presence::Observed,
+            Err(_) => crate::runtime::Presence::from(&located),
+        };
+        let checked_at = crate::runtime::checked_now();
 
         let (available, version) = match output {
             Ok(o) if o.status.success() => (true, version_in(&o.stdout)),
@@ -791,6 +807,8 @@ impl AgentRuntime for ClaudeCodeRuntime {
         let path = located.path().map(|p| p.display().to_string());
 
         Discovery {
+            presence,
+            checked_at,
             runtime_id: "claude-code".to_string(),
             display_name: "Claude Code".to_string(),
             available,
@@ -798,6 +816,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
             path,
             notes,
             capabilities: Self::static_capabilities(),
+            endpoint: None,
         }
     }
 
@@ -809,6 +828,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
         crate::runtime::LaunchOptions {
             observed_termination: CapabilityLevel::Supported,
             models: model_choices(),
+            models_absent: None,
             efforts: effort_choices(),
             // Built from the same list the live session offers, so the two cannot
             // drift into offering different modes for the same runtime.
@@ -1598,7 +1618,7 @@ cat > /dev/null
     #[test]
     fn launch_args_request_a_persistent_structured_session() {
         let rt = ClaudeCodeRuntime::new();
-        let args = rt.build_args(&config(), None, None);
+        let args = rt.build_args(&config(), None, None).unwrap();
         let joined = args.join(" ");
         // Both directions must be stream-json, or the session is one-shot.
         assert!(joined.contains("--input-format stream-json"));
@@ -1610,7 +1630,7 @@ cat > /dev/null
     #[test]
     fn resume_passes_the_runtime_session_id() {
         let rt = ClaudeCodeRuntime::new();
-        let args = rt.build_args(&config(), Some("abc-123"), None);
+        let args = rt.build_args(&config(), Some("abc-123"), None).unwrap();
         let i = args
             .iter()
             .position(|a| a == "--resume")
@@ -1624,14 +1644,14 @@ cat > /dev/null
 
         // Nothing chosen: neither flag appears, so the CLI's own configuration and
         // the user's defaults decide. Passing an empty value would override them.
-        let bare = rt.build_args(&config(), None, None);
+        let bare = rt.build_args(&config(), None, None).unwrap();
         assert!(!bare.iter().any(|a| a == "--model"));
         assert!(!bare.iter().any(|a| a == "--effort"));
 
         let mut cfg = config();
         cfg.model = Some("opus".into());
         cfg.effort = Some("high".into());
-        let args = rt.build_args(&cfg, None, None);
+        let args = rt.build_args(&cfg, None, None).unwrap();
         let m = args
             .iter()
             .position(|a| a == "--model")
@@ -1642,6 +1662,42 @@ cat > /dev/null
             .position(|a| a == "--effort")
             .expect("no --effort");
         assert_eq!(args[e + 1], "high");
+    }
+
+    #[tokio::test]
+    async fn a_binary_that_ran_is_observed_even_when_its_version_probe_fails() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("claude");
+        std::fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut rt = ClaudeCodeRuntime::new();
+        rt.binary = script.display().to_string();
+        let found = rt.discover().await;
+        assert!(!found.available, "a failed --version is not ready");
+        assert_eq!(found.presence, crate::runtime::Presence::Observed);
+    }
+
+    #[test]
+    fn an_effort_outside_the_token_syntax_never_reaches_claude_argv() {
+        let rt = ClaudeCodeRuntime::new();
+        for effort in ["\"high\"", "true", "-x", "HIGH"] {
+            let mut cfg = config();
+            cfg.effort = Some(effort.into());
+            let refused = rt.build_args(&cfg, None, None);
+            assert!(refused.is_err(), "{effort:?} became argv: {refused:?}");
+        }
+    }
+
+    #[test]
+    fn every_effort_claude_offers_is_a_token() {
+        for effort in effort_choices() {
+            assert!(
+                effort.value.is_empty() || crate::runtime::is_effort_token(&effort.value),
+                "{:?} is offered and would be refused",
+                effort.value
+            );
+        }
     }
 
     #[test]
@@ -1682,7 +1738,7 @@ cat > /dev/null
         let mut cfg = config();
         cfg.allowed_tools = vec!["Bash(git *)".into(), "Read".into()];
         cfg.disallowed_tools = vec!["WebFetch".into()];
-        let args = rt.build_args(&cfg, None, None);
+        let args = rt.build_args(&cfg, None, None).unwrap();
 
         let i = args.iter().position(|a| a == "--allowed-tools").unwrap();
         assert_eq!(args[i + 1], "Bash(git *) Read");
@@ -1701,7 +1757,7 @@ cat > /dev/null
 
         assert_eq!(rt.binary_for(&cfg), "/opt/builds/claude-next");
 
-        let args = rt.build_args(&cfg, None, None);
+        let args = rt.build_args(&cfg, None, None).unwrap();
         assert_eq!(args[0], "--settings");
         assert_eq!(args[1], "/tmp/work.json");
         // The protocol flags must still be there, after the profile's.
@@ -1726,7 +1782,7 @@ cat > /dev/null
         // as much as the file.
         let rt = ClaudeCodeRuntime::new();
         let settings = std::path::Path::new("/run/tervin/hooks-thr_x.json");
-        let args = rt.build_args(&config(), None, Some(settings));
+        let args = rt.build_args(&config(), None, Some(settings)).unwrap();
 
         let i = args
             .iter()
@@ -1742,7 +1798,9 @@ cat > /dev/null
         let rt = ClaudeCodeRuntime::new();
         let mut cfg = config();
         cfg.extra_args = vec!["--settings".into(), "/tmp/mine.json".into()];
-        let args = rt.build_args(&cfg, None, Some(std::path::Path::new("/run/gate.json")));
+        let args = rt
+            .build_args(&cfg, None, Some(std::path::Path::new("/run/gate.json")))
+            .unwrap();
 
         let last = args
             .iter()
@@ -1758,7 +1816,7 @@ cat > /dev/null
     #[test]
     fn no_settings_flag_appears_when_there_is_no_gate() {
         let rt = ClaudeCodeRuntime::new();
-        let args = rt.build_args(&config(), None, None);
+        let args = rt.build_args(&config(), None, None).unwrap();
         assert!(!args.iter().any(|a| a == "--settings"));
     }
 

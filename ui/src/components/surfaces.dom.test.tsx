@@ -318,7 +318,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: WORKTREE.cwd,
         }),
       },
@@ -362,7 +362,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: WORKTREE.cwd,
         }),
       },
@@ -382,7 +382,7 @@ describe("what a Thread says about where it is working", () => {
       activeThreadId: "thr_placed",
       threads: {
         thr_placed: placedThread({
-          placement: { kind: "isolated", worktree: WORKTREE },
+          placement: { kind: "isolated", worktree: WORKTREE, tier: "worktree" },
           cwd: "/Users/dev/Projects/tervin",
         }),
       },
@@ -437,7 +437,7 @@ describe("asking for the project's tree instead of a worktree", () => {
   it("starts a Thread in a worktree of its own unless sharing was asked for", async () => {
     const start = vi
       .spyOn(api, "threadStart")
-      .mockResolvedValue(started({ kind: "isolated", worktree: WORKTREE }));
+      .mockResolvedValue(started({ kind: "isolated", worktree: WORKTREE, tier: "worktree" }));
 
     const { getByTestId } = compose("fix the parser");
     fireEvent.click(getByTestId("thread-send"));
@@ -478,7 +478,7 @@ describe("asking for the project's tree instead of a worktree", () => {
       "`notes/scratch.md` is not in this Thread's worktree, so it was attached from " +
       "the project directory instead.";
     vi.spyOn(api, "threadStart").mockResolvedValue(
-      started({ kind: "isolated", worktree: WORKTREE }, [notice]),
+      started({ kind: "isolated", worktree: WORKTREE, tier: "worktree" }, [notice]),
     );
 
     const { getByTestId } = compose("read @notes/scratch.md");
@@ -682,7 +682,7 @@ describe("the composer's launch pickers", () => {
         ],
         default_profile: "p1",
         launch_options: { "claude-code": { models, efforts, modes } },
-        tiers: {},
+        tiers: {}, model_selection: {},
         profiles_path: "~/.config/tervin/agents.toml",
         mcp_path: "~/.config/tervin/mcp.json",
       },
@@ -1429,6 +1429,8 @@ describe("ConnectionsPanel reachability", () => {
   });
 });
 
+// Both pickers draw on the stock Dialog, which portals out of the render container, so
+// they are read off the document body.
 describe("SavedCommands", () => {
   function view(over: Partial<api.SavedCommandView> = {}): api.SavedCommandView {
     return {
@@ -1447,40 +1449,43 @@ describe("SavedCommands", () => {
 
   it("explains what a saved command is when there are none", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("Nothing saved yet");
-    expect(container.textContent).toContain("{{env:staging}}");
+    expect(document.body.textContent).toContain("Nothing saved yet");
+    expect(document.body.textContent).toContain("{{env:staging}}");
   });
 
   it("says how many parts a command needs filled", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("2 to fill");
+    expect(document.body.textContent).toContain("2 to fill");
   });
 
-  it("states that Enter does not run the command", async () => {
-    // A saved command is often the destructive kind, so which it does has to be explicit.
+  it("states that Enter sends no Return and that the shell's key bindings apply", async () => {
+    // A saved command is often the destructive kind, so what Enter sends has to be explicit,
+    // and no more than that: the text is typed as if by hand (pane-and-file-writes review
+    // round 4), so a person's own binding of a printable key still acts on it.
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("does not run it");
+    expect(document.body.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
+    expect(document.body.textContent).not.toContain("does not run");
   });
 
   it("shows the filled-in line and warns about anything left blank", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
 
-    const row = container.querySelector('[role="button"]') as HTMLElement;
+    const row = document.querySelector('[data-testid="saved-commands-result"]') as HTMLElement;
     row.click();
     await new Promise((r) => setTimeout(r, 20));
 
     // The default is prefilled; `service` is not, so its hole stays visible rather than
     // being emptied. An argument silently missing changes what a command does.
-    expect(container.textContent).toContain("deploy staging --service {{service}}");
-    expect(container.textContent).toContain("not filled in");
+    expect(document.body.textContent).toContain("deploy staging --service {{service}}");
+    expect(document.body.textContent).toContain("not filled in");
   });
 });
 
@@ -1501,33 +1506,34 @@ describe("CommandHistory", () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([
       hit({ command: "cargo test", failed_last_time: true }),
     ]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("failed last time");
+    expect(document.body.textContent).toContain("failed last time");
   });
 
   it("says nothing about a command that succeeded", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("cargo test --workspace");
-    expect(container.textContent).not.toContain("failed last time");
+    expect(document.body.textContent).toContain("cargo test --workspace");
+    expect(document.body.textContent).not.toContain("failed last time");
   });
 
-  it("states that Enter does not run the command", async () => {
+  it("states that Enter sends no Return and that the shell's key bindings apply", async () => {
     // Reusing a command from history is exactly when you want to glance at it: it may name
     // a branch that no longer exists.
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("does not run it");
+    expect(document.body.textContent).toContain("No Return is sent with it; your shell’s key bindings apply.");
+    expect(document.body.textContent).not.toContain("does not run");
   });
 
   it("explains that history fills up by use rather than showing a blank panel", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("as you run them");
+    expect(document.body.textContent).toContain("as you run them");
   });
 
   it("searches every project by default, since that is the point", async () => {
@@ -1730,7 +1736,7 @@ describe("ConnectionsPanel", () => {
     });
     const { container } = render(<ConnectionsPanel />);
 
-    const chip = container.querySelector(".chip");
+    const chip = container.querySelector('[data-slot="badge"]');
     expect(chip).not.toBeNull();
     // Verbatim, not summarised.
     expect(chip?.getAttribute("title")).toBe(note);
@@ -1762,7 +1768,7 @@ describe("ConnectionsPanel", () => {
     });
     const { container } = render(<ConnectionsPanel />);
     expect(container.textContent).toContain("zsh");
-    expect(container.querySelector(".chip")).toBeNull();
+    expect(container.querySelector('[data-slot="badge"]')).toBeNull();
   });
 });
 
@@ -1979,7 +1985,7 @@ describe("agent profiles in Settings", () => {
       profiles,
       default_profile: profiles[0]?.id ?? null,
       launch_options: {},
-      tiers: {},
+      tiers: {}, model_selection: {},
       profiles_path: "~/.config/tervin/agents.toml",
       mcp_path: "~/.config/tervin/mcp.json",
     };
@@ -1996,7 +2002,6 @@ describe("agent profiles in Settings", () => {
     const view = render(<SettingsSurface />);
     // Two presses: the agents' profiles are none of the design's eight sections, so they
     // are a group under Advanced.
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-agents"));
     return view;
   }
@@ -2015,13 +2020,34 @@ describe("agent profiles in Settings", () => {
     expect(container.textContent).not.toContain("ANTHROPIC_API_KEY=sk");
   });
 
-  it("says the endpoint's address is written down and asks for a variable, not a key", () => {
+  it("says the endpoint's address is written down and asks for a variable, not a key", async () => {
     // The form used to say the opposite, truthfully: nothing was persisted, so both
     // fields had to be typed again after a restart. Now the address is written to
     // agents.toml and the key field collects the *name* of an environment variable,
     // so the copy has to make both of those explicit — a form that says "your key is
     // saved here" would be claiming a secret store Tervin deliberately does not have.
-    const { container } = agentsSection([keyed({ secrets_from_env: [] })]);
+    //
+    // Under Model providers' Local row since spec 009 T018, with the endpoints.
+    vi.spyOn(api, "providersStatus").mockResolvedValue({
+      rows: [
+        {
+          provider: "local",
+          name: "Local",
+          runtimes: [],
+          variable: null,
+          cli: null,
+          tests: [],
+          endpoints: [],
+        },
+      ],
+      own_configuration: [],
+      discovered_at: null,
+    });
+    useWorkspace.setState({ agents: overview([keyed({ secrets_from_env: [] })]) });
+    const view = render(<SettingsSurface />);
+    fireEvent.click(view.getByTestId("settings-nav-providers"));
+    await view.findByTestId("provider-row-local");
+    const { container } = view;
 
     expect(container.textContent).toContain("written to agents.toml");
     expect(container.textContent).toContain("survives a restart");
@@ -2062,7 +2088,6 @@ describe("clipboard permissions in Settings", () => {
     const view = render(<SettingsSurface />);
     // One press. Tervin Rules is the body of Policy now rather than a row filed under
     // another section: what an agent may run is the question the section is named for.
-    fireEvent.click(view.getByTestId("settings-nav-policy"));
     return view;
   }
 
@@ -2271,8 +2296,8 @@ describe("the completion menu's three ways of having nothing", () => {
       expect(footer).toContain("/usr/local/bin/mytool --help");
       expect(footer).toContain("No completions came from your shell");
       // The claim that stays true either way, and the one this menu is not allowed to
-      // stop making: reading a program's help is not running the half-typed line.
-      expect(footer).toContain("The command on the prompt was not run");
+      // stop making: reading a program's help writes nothing to the half-typed line.
+      expect(footer).toContain("Asking sent nothing to the prompt");
       expect(footer).not.toContain("Your own shell's completion answered");
     });
   });
@@ -2280,23 +2305,22 @@ describe("the completion menu's three ways of having nothing", () => {
 
 describe("what the menu types when a candidate is accepted", () => {
   it("sends_only_the_characters_that_are_missing", () => {
-    expect(insertionFor("git commit -", "--amend")).toEqual({ erase: 0, text: "-amend" });
-    expect(insertionFor("git ", "commit")).toEqual({ erase: 0, text: "commit" });
-    expect(insertionFor("git chec", "checkout")).toEqual({ erase: 0, text: "kout" });
+    expect(insertionFor("git commit -", "--amend")).toBe("-amend");
+    expect(insertionFor("git ", "commit")).toBe("commit");
+    expect(insertionFor("git chec", "checkout")).toBe("kout");
     // The first word of the line is a word like any other.
-    expect(insertionFor("car", "cargo")).toEqual({ erase: 0, text: "go" });
+    expect(insertionFor("car", "cargo")).toBe("go");
   });
 
-  it("erases_the_word_when_the_candidate_does_not_extend_it", () => {
+  it("gives_nothing_to_type_when_the_candidate_does_not_extend_the_word", () => {
     // fish matches inside a word and a bash completion function may return anything at
     // all, so a candidate that is not a continuation of what was typed is a real case
-    // rather than a defensive one. Appending would leave `git checCheckout` on the line.
-    //
-    // A count, which `writeToPane` writes as DEL ahead of the text: the bytes that reach
-    // the pane are `pane-oneline.dom.test.tsx`'s claim.
-    expect(insertionFor("git chec", "Checkout")).toEqual({ erase: 4, text: "Checkout" });
+    // rather than a defensive one. Appending would leave `git checCheckout` on the line,
+    // and replacing the word would mean erasing it, which is the shell's binding to decide:
+    // the notice the menu gives instead is `pane-oneline.dom.test.tsx`'s claim.
+    expect(insertionFor("git chec", "Checkout")).toBeNull();
     // fish's case-insensitive path matching, which is where this actually arrives from.
-    expect(insertionFor("cd doc", "Documents/")).toEqual({ erase: 3, text: "Documents/" });
+    expect(insertionFor("cd doc", "Documents/")).toBeNull();
   });
 
   it("reads_the_word_as_everything_after_the_last_space", () => {
@@ -2412,13 +2436,13 @@ describe("the project's committed .tervin/ directory", () => {
     }
   });
 
-  it("says of the two members nothing yet uses that being enabled does not adopt them", async () => {
+  it("says that enabling adopts no saved command, and that a layout opens only through its review", async () => {
     // The gap between "enabled" and "usable". Consent covers every line in the directory,
     // so every row gets the green tag — but a committed `commands.toml` does not reach
-    // Saved commands and a committed layout is not offered by Connections, and both
-    // refusals are recorded in a spec document nobody reading this panel is holding.
-    // Without a sentence here, enabling and then not finding the command is the first
-    // time anyone learns it.
+    // Saved commands, and a committed layout is not offered by Connections: since spec 051
+    // (T041) it opens from this panel, through a review, and nowhere else. Without a
+    // sentence here, enabling and then not finding either is the first time anyone learns
+    // where it went.
     vi.spyOn(api, "workspaceDir").mockResolvedValue(
       listing({
         consent: { state: "given", at: "2026-08-12T09:00:00Z" },
@@ -2454,8 +2478,9 @@ describe("the project's committed .tervin/ directory", () => {
     expect(commands).toContain("not adopted");
     expect(commands).toContain("Enabling does not add these to it");
     const layout = notes.find((n) => n?.includes("Launch configurations"));
-    expect(layout).toContain("not adopted");
-    expect(layout).toContain("Enabling does not add this one to it");
+    expect(layout).toContain("Opened from here only, by Review");
+    expect(layout).toContain("nothing opens until you press Open there");
+    expect(layout).toContain("Launch configurations offers only the ones stored on this machine");
   });
 
   it("shows the parser's own message for a file it could not read", async () => {

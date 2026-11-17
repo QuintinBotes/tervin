@@ -119,6 +119,9 @@ async fn discovery_for(located: Located) -> Discovery {
         }
     }
     Discovery {
+        // A `muse` that is not Muse Code is still a binary found: `available` says which.
+        presence: crate::runtime::Presence::from(&located),
+        checked_at: crate::runtime::checked_now(),
         runtime_id: RUNTIME_ID.to_string(),
         display_name: DISPLAY_NAME.to_string(),
         available: version.is_some(),
@@ -126,6 +129,7 @@ async fn discovery_for(located: Located) -> Discovery {
         path,
         notes,
         capabilities: capabilities(),
+        endpoint: None,
     }
 }
 

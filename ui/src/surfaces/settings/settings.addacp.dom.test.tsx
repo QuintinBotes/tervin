@@ -34,6 +34,8 @@ function discovery(over: Partial<api.Discovery> = {}): api.Discovery {
     runtime_id: "acp-gemini",
     display_name: "Gemini",
     available: false,
+    presence: { kind: "absent" },
+    checked_at: "2026-11-16T09:41:07Z",
     version: null,
     path: null,
     notes: [],
@@ -53,7 +55,6 @@ afterEach(cleanup);
 /** Settings, open on Agents, with a command typed and submitted. */
 async function addAgent(command = "gemini --experimental-acp") {
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-agents"));
   await act(async () => {});
 

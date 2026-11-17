@@ -9,7 +9,7 @@
  * `auto` arm would be the merged box it argues against, where a guess about intent either
  * executes prose or ships a command line to an agent.
  *
- * **The terminal route fills and never runs.** `writeToPane` is the one door every picker
+ * **The terminal route types and sends no Return.** `writeToPane` is the one door every picker
  * submits through and nothing here appends a carriage return: the Return is the user's,
  * pressed at a prompt where the line can be read. `lib/steprunner.ts` is the single
  * exception in `ui/src`, and its consent is given over a sequence listed in full first.
@@ -25,7 +25,7 @@
  * live Thread, which is ruling R2's overturned half. The one picker offers both — the
  * Threads that match the typed token first, under the design's own heading, and the file
  * index below them — because a sigil that opens a list of Threads while quietly still
- * meaning a path in the text that is sent is two behaviours and one of them invisible.
+ * meaning a path in the text that is sent is two behaviours and one of them unseen.
  * What makes the Thread half honest is `addressed` below: the prompt is handed to that
  * Thread's session, so the mention is an address rather than a word.
  */
@@ -44,8 +44,7 @@ import { deckGroup, inFlight, threadStatus } from "../../lib/threadstate";
 import { t } from "../../lib/strings";
 import { paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
 import { profileRows, shadowedProfileNote } from "../../lib/profiles";
-import { ROLE_ICONS, type Role } from "../../design/glow/icons";
-import type { SelectGroup } from "../../design/glow/Select";
+import { ROLE_ICONS, type Role } from "../../design/tervin/roles";
 
 /**
  * Where the composer's next send goes.
@@ -54,6 +53,21 @@ import type { SelectGroup } from "../../design/glow/Select";
  * that owns the route now and the old panel is on its way out. The union is the same two
  * members and the reason for having no third is on the docblock above.
  */
+/** One offer in a picker. A row with `unavailable` is listed and cannot be chosen. */
+export interface PickerRow {
+  id: string;
+  label: string;
+  /** The runtime, drawn muted at the right of the row. */
+  note?: string;
+  /** Why this row cannot be chosen. Present means unavailable; the text is the reason. */
+  unavailable?: string;
+}
+
+export interface PickerGroup {
+  label: string;
+  rows: PickerRow[];
+}
+
 export type ComposerRoute = "agent" | "terminal";
 
 /**
@@ -660,11 +674,10 @@ export function useComposer() {
   }
 
   /**
-   * The terminal route's whole send: fill the focused pane's prompt, run nothing.
+   * The terminal route's whole send: send the validated text alone, with no Return.
    *
-   * Several lines are refused whole and never trimmed to fit, because a newline written
-   * to a pane runs the line before it: a multi-line fill would be a run, which is the one
-   * thing this route promises not to do. `tervin ctl send-text` refuses the same bytes.
+   * Several lines are refused whole and never trimmed to fit, because a newline is a
+   * Return, and this route sends none: a multi-line fill would send one. `tervin ctl send-text` refuses the same bytes.
    */
   function fillPane(text: string) {
     const tab = s.tabs.find((candidate) => candidate.id === s.activeTabId);
@@ -816,27 +829,29 @@ export function useComposer() {
   const models = options?.models ?? [];
   const scope = thread?.info?.running ? t("thread.appliesToNext") : "";
   /**
-   * Whether the model picker is drawn at all.
+   * What stands where the model picker would be, of three things.
    *
-   * Two conditions, and they answer different questions: the adapter has to offer models,
-   * and the running runtime has to be one that lets a model be chosen. A runtime that
-   * reported `model_selection: unsupported` gets the reason in place of the control, which
-   * is the capability model doing the job it exists for. No capabilities at all is a
-   * Thread that has not started, where the picker is a launch flag and is offered.
+   * A list is a picker. A refusal is the adapter's reason in the control's place, read from
+   * a started Thread's own capabilities and, before any Thread has started, from the
+   * overview's copy of the adapter's declaration, so a runtime that cannot be told a model
+   * is never offered one. An empty list is the adapter's own sentence for why it is empty,
+   * never nothing. A runtime the overview does not name has declared and offered nothing,
+   * and nothing is drawn for it.
    */
-  const modelUnsupported =
-    caps?.model_selection?.level === "unsupported" ? caps.model_selection.reason : null;
-  const modelGroups: SelectGroup[] = [
+  const selection = caps
+    ? caps.model_selection
+    : profile
+      ? s.agents?.model_selection?.[profile.runtime_id]
+      : undefined;
+  const modelUnsupported = selection?.level === "unsupported" ? selection.reason : null;
+  const modelAbsent =
+    models.length === 0 && modelUnsupported === null ? (options?.models_absent ?? null) : null;
+  const modelGroups: PickerGroup[] = [
     {
       label: t("thread.model.label"),
       rows: models.map((model) => ({
         id: model.value,
         label: model.label,
-        // The first letter of the label, because the adapter reports no provider and a
-        // tile is a mark rather than a claim. The neutral line for the same reason: a
-        // brand hue Tervin has not been told is one it would be inventing.
-        initial: (model.label[0] ?? "?").toUpperCase(),
-        colour: "var(--tervin-line)",
         note: model.note ?? undefined,
       })),
     },
@@ -946,6 +961,17 @@ export function useComposer() {
     onCaret: (value: string, cursor: number) => syncPathQuery(value, cursor),
     onBlur: () => setPathQuery(null),
     label: t("thread.composer.label"),
+    /**
+     * What the one-line composer says at rest (`design/screens/Main.html`'s `Message
+     * claude-1`): who a press reaches, which is the route stated in words while the pair
+     * itself is folded away.
+     */
+    restingPlaceholder:
+      route === "terminal"
+        ? t("thread.composer.restTerminal")
+        : continuesThread && thread
+          ? t("thread.composer.restReply", { handle: threadHandle(thread.title, thread.id) })
+          : t("thread.composer.restStart"),
     placeholder:
       route === "terminal"
         ? t("thread.composer.terminal")
@@ -1057,7 +1083,7 @@ export function useComposer() {
         return "send";
       }
       // The route chord, read here the way the submit chord is: it works exactly where the
-      // pair is visible, and nowhere a text field merely resolves in the composer context.
+      // pair is on screen, and nowhere a text field merely resolves in the composer context.
       if (
         (stroke.key === "i" || stroke.key === "I") &&
         (stroke.meta || stroke.ctrl) &&
@@ -1093,13 +1119,11 @@ export function useComposer() {
           // the product can reach it.
           id: shadowed ? key : p.id,
           label: p.name,
-          initial: (p.name[0] ?? "?").toUpperCase(),
-          colour: "var(--tervin-line)",
           note: shadowed ? undefined : p.runtime_id,
           unavailable: shadowed ? shadowedProfileNote(p.id, s.agents?.profiles_path) : undefined,
         })),
       },
-    ] satisfies SelectGroup[],
+    ] satisfies PickerGroup[],
     onProfile: (id: string) => s.setActiveProfile(id),
 
     modelLabel: t("thread.model.label"),
@@ -1110,6 +1134,8 @@ export function useComposer() {
     onModel: (id: string) => s.setActiveModel(id),
     /** The picker's replacement where the runtime said the model cannot be changed. */
     modelUnsupported,
+    /** The adapter's sentence where its list is empty, in the picker's place. */
+    modelAbsent,
     hasModels: models.length > 0,
 
     shareWorktree,
@@ -1144,7 +1170,7 @@ export function useComposer() {
         : null,
     routeNote:
       route === "terminal"
-        ? "Types this at the focused pane's prompt. Nothing runs until you press Return there."
+        ? "Types this at the focused pane's prompt. No Return is sent with it; your shell's key bindings apply."
         : null,
     /**
      * The absence where a profile picker would be, and it is what is left of `profileLine`.

@@ -799,7 +799,8 @@ pub mod menu_bar {
         ("pane.focus.waiting", "Go to the Pane Waiting on You"),
         ("search.everywhere", "Search Everywhere…"),
         ("surface.agents", "Show Agents"),
-        ("surface.debug", "Debug…"),
+        // Spec 048 renamed the Debug surface Diagnostics, and its keymap id with it.
+        ("surface.diagnostics", "Diagnostics…"),
         ("settings.open", "Settings…"),
     ];
 

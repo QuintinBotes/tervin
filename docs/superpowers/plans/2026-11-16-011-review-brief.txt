@@ -1,0 +1,51 @@
+You are a read-only design and correctness reviewer of the repository in the current directory
+(Tervin, a terminal workspace for people who run coding agents). Change no file. Read CLAUDE.md
+first for the project's rules, in particular the honesty rule ("Tervin never claims a capability
+it does not have"), the interface rule against a progress bar whose denominator is not the
+criteria you wrote, and the rule that nothing leaves the machine unless the person attached it.
+Answer in plain text, findings first, each with a priority (P1 must be settled before code, P2
+should be, P3 may follow), the file and line it rests on, and what would settle it.
+
+The subject is one proposed IPC command, `insights_series`, which does not exist yet. Its design
+is specs/011-overview-insights/review-gate.md. The plan it belongs to is
+specs/011-overview-insights/plan.md, and the surface it would feed is already built without it:
+ui/src/surfaces/usage/ (UsageSurface.tsx, useUsage.ts and their tests). Read those three first.
+
+Review the design against the code it would read, and say whether it is sound:
+
+1. The stores and their shapes. crates/block-engine/src/store.rs (the `events` table and its
+   indexes, `thread_events`, `prune_events`), crates/tervin-work/src/store.rs (`verdicts`,
+   `gate_requests`, `tasks.project_root`), crates/tervin-core/src/events.rs (`CostSnapshot`,
+   `PermissionRequested`, `PermissionGranted`, `PermissionDenied`). Does each of the four reads
+   in the gate's table ask what the design says it asks, through the index it names, and is any
+   of them unbounded or bounded in a way the answer does not report?
+
+2. The figures. For each member of the answer: is every count of a known set, is every share's
+   denominator stored and named, is any figure a rate, an estimate or a projection, and does a
+   runtime that reports tokens and no money ever contribute to a money figure? The delta rule is
+   meant to equal `withCostPoint` in ui/src/lib/store.ts and the token sum `railCost` in
+   ui/src/App.tsx; say where it would not.
+
+3. The day boundaries. The window sends its own local midnights. Is the request validation
+   enough, and is a `ts >= ?` string comparison sound for every timestamp format the event
+   writers store (find the writers), or must each row be parsed before it is bucketed?
+
+4. The pairing of permission requests with answers by `request_id`. Can a request be paired with
+   an answer that is not its own: ids reused across Threads or runtimes, an answer stored before
+   its request, two answers, an answer with no id? Is "the first answer on the same Thread after
+   the request" the right rule?
+
+5. Scope. Events are proposed as this machine's and verdicts and board gates as the open
+   project's. Does any figure mix projects without saying so, and should events be scoped by
+   `events.project` instead, given Threads with no project?
+
+6. What leaves the window. Confirm nothing returned carries payload text, a prompt, a command
+   line, a verdict note or a path, and that the command would not be reachable from
+   crates/tervin-app/src/ctl.rs, mcp_server.rs or disclosure.rs.
+
+7. The seven numbered questions at the end of review-gate.md, each answered.
+
+8. Anything the design leaves out that the honesty rule or the testing standard in CLAUDE.md
+   would require before this command is written.
+
+End with one line: GO, GO WITH CHANGES (list them), or NO-GO (list what blocks).

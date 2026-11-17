@@ -139,8 +139,9 @@ changes not to make.
   attaching contexts only to visible panes would buy that 3% at the price of a blank first
   frame and a more complicated fallback marker.
 - **Fonts are not the cost.** Every family the terminal asks for is local or generic, and
-  `ui/src/design/fonts.css` declares `@font-face` only for the chrome's faces, so nothing
-  the terminal needs is ever fetched. Confirmed behaviourally: exactly one `term.onResize`
+  `ui/src/design/fonts.css` declares `@font-face` for the interface's faces and the
+  terminal's default, JetBrains Mono, all from local files, so nothing the terminal needs is
+  ever fetched from a network. Confirmed behaviourally: exactly one `term.onResize`
   per pane, ever.
 - **Neither is a serial spawn or the restore replay.** At twelve panes the first `ptySpawn`
   request to the last resolve is 139 ms while the durations sum to 932 — they are
@@ -278,7 +279,7 @@ and it is taken in phase 2d's measured run.
 | `SettingsSurface` | `src/surfaces/settings/SettingsSurface.tsx` | 118,880 | 29,765 |
 | `AgentsSurface` | `src/surfaces/agents/AgentsSurface.tsx` | 50,814 | 14,200 |
 | `PlanSurface` | `src/components/PlanSurface.tsx` | 15,893 | 5,514 |
-| `DebugSurface` | `src/surfaces/debug/DebugSurface.tsx` | 14,464 | 4,824 |
+| `DebugSurface` | `src/surfaces/diagnostics/DebugSurface.tsx` | 14,464 | 4,824 |
 | `ReviewSurface` | `src/surfaces/review/ReviewSurface.tsx` | 13,514 | 4,760 |
 | `HistorySurface` | `src/surfaces/history/HistorySurface.tsx` | 11,929 | 4,117 |
 | `LedgerSurface` | `src/surfaces/ledger/LedgerSurface.tsx` | 11,271 | 3,893 |
@@ -286,6 +287,12 @@ and it is taken in phase 2d's measured run.
 
 `HistorySurface` also takes a stylesheet of its own, 1,261 raw and 496 gzip, which is not in
 the CSS row above and arrives with it.
+
+The table is the split as it was measured, and the tree has moved under it since. Spec 048
+phase 2 renamed the Debug surface Diagnostics, which is the path the row above now names,
+and made the Ledger and Runs views of History and Specs a view of Board, so those three
+chunks are fetched by the surface that holds them rather than by the switch. `PlanSurface`
+was retired before that. None of the sizes has been re-measured.
 
 The seven sum to 236,765 while 228,438 left the first load. The 8,327-byte difference is
 the split itself: seven chunks need module wrappers and cross-chunk re-exports that one
@@ -325,6 +332,16 @@ modules to evaluate here, and none of the 177,214 came out of them.
 - **One build, one machine.** As with everything else in this file.
 
 ## The glass well, form A
+
+> **These three sections are dated records, and the design they measured is gone.** "The
+> glass well" was the old design system's name for the terminal's surface. Spec 048 replaced
+> that system with two themes and one `--terminal` token per theme, and phase 8 deleted the
+> old stylesheet and every `--tervin-*` token on 2026-11-15. The command cards are still
+> drawn out of xterm.js decorations by `ui/src/terminal/blockcards.ts`, so the costs below
+> that are about decorations still describe the product; a sentence below that names a
+> token, a stylesheet or a colour of the old system describes the build it was measured on.
+> The headings keep their names because `tests/e2e/well.e2e.ts` names them, and the
+> scenarios in that file have not been re-run since phase 8.
 
 Form A is phase 2d's first prototype of the Block well: every Block drawn as a card out of
 xterm.js decorations, one bottom-layer `backgroundColor` decoration per row of output, a
@@ -443,10 +460,12 @@ is named where it appears.
 ### (1) There is no blur to time
 
 The brief asked for the frame cost of `backdrop-filter` on the glass panel while a build
-streams underneath. Task 2 did not build the panel, and the reason is three refusals already
-in the tree: `app.zones.dom.test.tsx` walks the terminal stack's ancestors for
-`backdrop-filter` by name, and `themes.ts` and `glow.css` both record that blur over a flat
-background is invisible. What is behind the well is `--tervin-bg`, flat.
+streams underneath. Task 2 did not build the panel, and the reason was three refusals in the
+tree at the time: `app.zones.dom.test.tsx` walks the terminal stack's ancestors for
+`backdrop-filter` by name, and two files of the old system recorded that blur over a flat
+background is invisible. What was behind the well was the old page colour, flat. Since spec
+048 nothing in `ui/src` blurs a backdrop at all, which
+`nothing_of_the_old_system_remains` in `design/tailwind-usage.test.ts` holds.
 
 So the row is **not taken**, and the running window was asked to confirm the premise rather
 than the premise being assumed: every one of the 16 ancestors of `[data-testid="pane-well"]`
@@ -941,7 +960,7 @@ them says so.
   elements pushed behind the canvas at `z-index: -1`.
 
 **As shipped, the fill reaches the screen exactly.** A pixel inside a tinted row, at a
-column holding no glyph, reads `#12131A`, which is `--tervin-well-card` to the byte. The
+column holding no glyph, reads `#12131A`, which was the old system's card colour for the well to the byte. The
 override is resolved per cell inside the renderer, under the glyphs, which is what the row
 asked about and the answer is yes.
 
@@ -1123,8 +1142,9 @@ was correct, and the Block was one row tall because of the marker defect (4) rec
 control drawn over a live terminal row could take a click without eating the drag beside it,
 and the answer was yes. The card has no control at all now, so the question has no subject
 and the stronger property holds by construction: `pointer-events: none` on the header slot
-with nothing turning it back on. That is asserted over `base.css` as text in
-`design/terminal-surfaces.test.ts` rather than in a window, and **no e2e run has been taken
+with nothing turning it back on. That was asserted over the old stylesheet as text rather
+than in a window; the rule is `.block-card-header-slot` in `ui/src/design/tervin/app.css`
+now, and **no e2e run has been taken
 against the header since the control went.**
 
 ### The three readings `9f49c92` left unmeasured
@@ -2014,7 +2034,7 @@ So a native selection cannot cross this boundary in either direction, and a copy
 carry the cards' half only. **Form A has no boundary at all**: its rows are the terminal's own
 and its header is `pointer-events: none` over them, which is what row (7) above measures.
 
-**One thing the prototype had to add, and it is worth writing down.** `base.css` sets
+**One thing the prototype had to add, and it is worth writing down.** The page's stylesheet sets
 `user-select: none` on the body — *"selection is enabled per surface, so a stray drag never
 selects chrome"* — so a card is a surface that has to opt in. The first reading of this row
 was taken without that line and reported a selection of nothing; the cause was the
@@ -2130,3 +2150,58 @@ double-hold without form B's renderer cost. **Nothing here measures that variant
 - **Whether `term.clear()` is even the right instrument.** It is the only public call that
   removes scrollback, and it removes all of it. A form C that shipped would need something
   narrower, and nothing here establishes that such a thing exists.
+
+## Usage's board reads (`insights_series`)
+
+Spec 011's one command reads two things from the board with no cap: every verdict on the open
+project's Tasks and every Task that records no project (`Store::verdict_counts`), and every gate
+row on the machine (`Store::gate_waits`, which has no index on `requested_at` or `spec_id` and
+takes no schema change to get one). Both hold the board's connection lock while they run, so
+another board command waits behind them; the command runs on the blocking pool, so the window
+does not. `review-gate.md` said this would be measured or said not to be. It was measured, on
+16 November 2026.
+
+### How it was measured
+
+`times_the_insights_reads_at_one_and_ten_thousand_rows` in `crates/tervin-work/src/store.rs`,
+ignored by default and run by hand:
+
+```sh
+cargo test -p tervin-work --release --lib -- --ignored --nocapture times_the_insights_reads
+```
+
+A real board file in a temporary directory, built by the store's own `open` and migration. One
+Task filed through `create_task`, then, in one SQL transaction on the same connection, N Tasks
+copied from it, one verdict and one gate per Task (a third of the gates open, the rest
+answered between 0 and 59 minutes later), all in the open project and inside the window. Each
+read is taken seven times on the same file and each run asserts that it counted all N rows.
+Release profile, Rust 1.97.1, `rusqlite` 0.40.1 with bundled SQLite, at `da67dd0`. Apple M1
+Max, macOS 27.2.1, two runs a minute apart.
+
+### The readings
+
+Minimum, median and maximum of seven, per read. The two runs agreed on the minimum and the
+median; the maxima are the second run's, and the first run's are in brackets.
+
+| Rows of each | `verdict_counts` | `gate_waits` |
+|---|---|---|
+| 1,000 | 0.52, 0.53, 0.60 ms (1.06) | 0.43, 0.44, 0.46 ms (0.80) |
+| 10,000 | 6.3, 6.4, 117.6 ms (8.8) | 5.3, 5.6, 55.5 ms (63.0) |
+
+Linear in the rows, about 0.6 µs per verdict and 0.55 µs per gate, which is the parse of each
+selected time in Rust rather than the SQL. **The maxima are the machine, not the read**: the
+load average was 96 while these ran, because other agents were building in other checkouts, and
+a single run of seven landing on a busy core is what a 117 ms maximum beside a 6.4 ms median
+looks like. A board a person has filled by hand holds far fewer than 10,000 of either.
+
+### What none of this covers
+
+- **Other projects' rows.** Every row here is the open project's. The gate read scans every gate
+  on the machine and drops other projects' in SQL; how much that costs when most of the file is
+  somebody else's board was not measured.
+- **The window's side.** The time from the click to the figures on screen, the IPC round trip
+  and the render, was not taken. No frame budget is claimed.
+- **Contention.** What a board write waiting behind a 10,000-row read feels like was not
+  measured; the lock is held for the read's duration above, no longer.
+- **An idle machine.** Both runs were on a loaded one, so the medians are an upper estimate of
+  what this read costs alone, and nothing here says by how much.

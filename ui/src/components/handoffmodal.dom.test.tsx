@@ -323,7 +323,8 @@ describe("the handoff window", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 400));
     });
-    expect(dialog()?.classList.contains("is-leaving")).toBe(false);
+    expect(dialog(), "the window is not on screen").not.toBeNull();
+    expect(dialog()?.hasAttribute("data-closed")).toBe(false);
     expect(box()?.value).toBe(`${PACKET}edited`);
   });
 

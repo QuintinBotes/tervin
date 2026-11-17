@@ -26,7 +26,7 @@ beforeEach(() => {
   verification = { result: "intact", checked: 0 };
   calls = [];
   threadEvents = null;
-  useWorkspace.setState({ tabs: [], activeTabId: null, panes: {}, surface: "ledger", notices: [], threads: {}, activeThreadId: null, returnPlace: null });
+  useWorkspace.setState({ tabs: [], activeTabId: null, panes: {}, surface: "history", notices: [], threads: {}, activeThreadId: null, returnPlace: null });
   // Only the transport is fake. The real api wrappers, hook and store handle every answer.
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     invoke: (command: string, args: unknown) => {
@@ -94,7 +94,7 @@ describe("Ledger rules through the Tauri boundary", () => {
   it("distinguishes_all_real_gates_from_watching_and_from_no_question", async () => {
     const gates: LedgerGate[] = ["enforced_allow", "enforced_deny", "enforced_unanswered", "observed", "ungated"];
     const hook = await load(gates.map((gate) => run({ id: gate, gate })));
-    expect(hook.result.current.rows.map((row) => row.gate.word)).toEqual(["yes", "yes", "yes", "no", "not asked"]);
+    expect(hook.result.current.rows.map((row) => row.gate.word)).toEqual(["Allowed", "Refused", "Unanswered", "Observed", "Not asked"]);
     expect(hook.result.current.rows[3]!.gate.why).toContain("recorded, not approved");
     expect(hook.result.current.rows[4]!.gate.why).toMatch(/no rule asked/i);
   });
@@ -216,6 +216,16 @@ describe("Ledger rules through the Tauri boundary", () => {
     expect(calls.map((call) => call.command)).toEqual(["ledger_recent", "ledger_verify"]);
   });
 
+  it("an_empty_ledger_is_called_intact_without_claiming_nothing_has_run", async () => {
+    // Verification walks the rows present. Every row deleted past the trigger also walks
+    // as `{ intact, checked: 0 }`, so "nothing has run" is history the walk cannot know.
+    verification = { result: "intact", checked: 0 };
+    const hook = await load([]);
+    await act(async () => hook.result.current.checkButton.onClick());
+    expect(hook.result.current.result?.text).toContain("No rows are present.");
+    expect(hook.result.current.result?.text).not.toMatch(/nothing has run/i);
+  });
+
   it("reports_the_first_broken_row_and_a_structured_verification_error", async () => {
     verification = { result: "broken", checked: 1, at_seq: 2, run_id: "run_2", detail: "the seal differs" };
     const hook = await load([run()]);
@@ -233,7 +243,7 @@ describe("Ledger rules through the Tauri boundary", () => {
     expect(hook.result.current.rows.slice(1).every((row) => row.onSelect === undefined)).toBe(true);
     act(() => hook.result.current.rows[0]!.onSelect!());
     expect(useWorkspace.getState().notices).toContain("No pane is focused, so there is nowhere to put the command.");
-    expect(useWorkspace.getState().surface).toBe("ledger");
+    expect(useWorkspace.getState().surface).toBe("history");
     expect(calls.map((call) => call.command)).toEqual(["ledger_recent"]);
   });
 
@@ -243,7 +253,7 @@ describe("Ledger rules through the Tauri boundary", () => {
     act(() => hook.result.current.rows[0]!.onSelect!());
     expect(useWorkspace.getState().notices.join(" ")).toMatch(/shell/i);
     expect(useWorkspace.getState().notices.join(" ")).not.toMatch(/No pane is focused/);
-    expect(useWorkspace.getState().surface).toBe("ledger");
+    expect(useWorkspace.getState().surface).toBe("history");
   });
 
   it("follows_the_recorded_thread_and_returns_to_the_ledger_through_the_real_store", async () => {
@@ -257,10 +267,10 @@ describe("Ledger rules through the Tauri boundary", () => {
     await act(async () => hook.result.current.rows[0]!.threadButton!.onClick());
     await waitFor(() => expect(useWorkspace.getState().surface).toBe("agents"));
     expect(useWorkspace.getState().activeThreadId).toBe("thr_7");
-    expect(useWorkspace.getState().returnPlace).toMatchObject({ surface: "ledger", label: "Back to the Ledger" });
+    expect(useWorkspace.getState().returnPlace).toMatchObject({ surface: "history", label: "Back to the Ledger" });
     expect(calls).toContainEqual({ command: "thread_events", args: { threadId: "thr_7", limit: 5000 } });
     act(() => useWorkspace.getState().returnFromReveal());
-    expect(useWorkspace.getState().surface).toBe("ledger");
+    expect(useWorkspace.getState().surface).toBe("history");
     expect(calls.some((call) => call.command === "pty_write")).toBe(false);
   });
 
@@ -268,7 +278,7 @@ describe("Ledger rules through the Tauri boundary", () => {
     const hook = await load([run({ thread_id: "gone" })]);
     await act(async () => hook.result.current.rows[0]!.threadButton!.onClick());
     await waitFor(() => expect(useWorkspace.getState().notices.join(" ")).toContain("no longer in this workspace"));
-    expect(useWorkspace.getState().surface).toBe("ledger");
+    expect(useWorkspace.getState().surface).toBe("history");
     expect(useWorkspace.getState().returnPlace).toBeNull();
   });
 

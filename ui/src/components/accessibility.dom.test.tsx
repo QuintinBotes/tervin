@@ -19,7 +19,7 @@
  * file was written. An assertion that "no element reports a duration above the floor"
  * would therefore pass against a stylesheet with the reduce block deleted, which makes
  * it worse than no test. What is asserted instead is the pair that actually decides the
- * outcome in a browser: the shipped `base.css` declares the floor for every element with
+ * outcome in a browser: the shipped `tervin/app.css` declares the floor for every element with
  * `!important` under the real media query, and nothing in the workspace declares motion
  * that could outrank it — no `!important` motion after that block in any stylesheet the
  * mounted workspace loads, none in an inline style, and no Web Animations call from
@@ -33,13 +33,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { isRedrawn } from "../design/redrawn";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
-import { SURFACES as DOCK_SURFACES } from "../App";
+import { SURFACES as DOCK_SURFACES, runAction } from "../App";
 import type * as api from "../lib/api";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 import { containTab } from "../lib/focustrap";
-import { LIVE_STATE_SELECTORS, stopsAnimationOn } from "../design/live";
-import { Pill } from "../design/glow/Pill";
+import { PAGE_CSS } from "../design/pagesheets.testkit";
+import { StateGlyph } from "../design/tervin/StateGlyph";
 import { CodeEditor } from "./CodeEditor";
 
 /**
@@ -61,41 +62,8 @@ import { CodeEditor } from "./CodeEditor";
 const SURFACES: Surface[] = DOCK_SURFACES.map((s) => s.id);
 
 /**
- * The shipped stylesheet, found from the working directory.
- *
- * The same two candidates `topbar.dom.test.tsx` tries, and for the same reason: jsdom
- * rewrites `import.meta.url`, and vitest's root is `ui/` while the command is normally
- * run from the repository root.
- */
-function baseCss(): string {
-  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`base.css was not found from ${process.cwd()}`);
-}
-
-/**
- * The Glow component sheet, found the same two ways.
- *
- * The keyframe census below reads both sheets. It read `base.css` alone for as long as
- * `base.css` was the only file that declared a keyframe, and that stopped being true with
- * the Glow composites: a modal, a toast and a graph node each declare their own enter, and
- * each has a `prefers-reduced-motion` rule in that same sheet replacing it with `fade-in`.
- * A census over one file would have reported three of `base.css`'s keyframes as read by
- * nothing while the readers sat one directory over, and would never have seen the
- * substitutions at all.
- */
-function glowCss(): string {
-  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`glow.css was not found from ${process.cwd()}`);
-}
-
-/**
- * Every source file a surface is built from, found the same two ways `baseCss` is.
+ * Every source file a surface is built from, found from either working directory vitest
+ * may run in.
  *
  * Test files are excluded, this one included: it names `outline` in prose and in the
  * pattern it matches with, neither of which any browser parses.
@@ -311,12 +279,12 @@ beforeAll(() => {
   // button, and a control that is not drawn cannot be measured.
   setWindowWidth(1400);
   const sheet = document.createElement("style");
-  sheet.textContent = baseCss();
+  sheet.textContent = PAGE_CSS;
   document.head.append(sheet);
 
   // The preference this slice is about, answered the way a Mac with Reduce motion on
   // would answer it. Nothing in the app reads it today — the mechanism is the media
-  // query in `base.css`, not a branch in JavaScript — and that is exactly why it is
+  // query in `tervin/app.css`, not a branch in JavaScript — and that is exactly why it is
   // installed: the claims below are made *under* the preference, so a future component
   // that decided to animate after asking would be measured with the answer it will get.
   const base = window.matchMedia;
@@ -368,24 +336,16 @@ describe("what a screen reader can reach in the workspace", () => {
       // Region by region rather than over the document, so a failure names the part of
       // the shell that grew the nameless control rather than only the control.
       //
-      // **The status bar is on this list only for the Terminal**, and that is the shell's
-      // own change rather than a gap in the sweep. It replaced a status rail that ran along
-      // the bottom of the *window* and was therefore on screen from everywhere, saying
-      // `zsh · proj` about a pane nobody was looking at; it is drawn under the terminal
-      // well now, so on the other eleven surfaces there is no workspace-status region and a
-      // check for one would be asking for a landmark the product deliberately does not
-      // draw.
+      // **There is no command bar on this list since spec 048 phase 2 removed it.** The
+      // sidebar is the one navigation, and every control the bar held is in it, in the
+      // More menu or in the Terminal surface, each swept as part of the region it is in.
       const zones: [string, HTMLElement][] = [
-        ["the command bar", namedRegion("banner", "Command bar")],
-        ["the surface rail", namedRegion("navigation", "Surfaces")],
+        ["the sidebar", namedRegion("navigation", "Places")],
         ["the toast host", namedRegion("log", "Notices")],
         [`the ${surface} surface`, namedRegion("main", "Surface")],
-        ...(surface === "terminal"
-          ? ([["the status bar", namedRegion("contentinfo", "Workspace status")]] as [
-              string,
-              HTMLElement,
-            ][])
-          : []),
+        // The status bar was a fourth zone on the terminal until spec 048's phase 3 moved
+        // its fields into each pane's header and its controls into the tab band, both of
+        // which are inside the surface swept above.
       ];
       for (const [zone, scope] of zones) {
         expect({ surface, zone, nameless: unnamedControls(scope) }).toEqual({
@@ -454,14 +414,13 @@ describe("what a screen reader can reach in the workspace", () => {
     //
     // The table first, which is what the surface opens on.
     act(() => useWorkspace.setState({ activeThreadId: null }));
-    // The surface's own title, which is the heading the rotor lands on for the agents.
-    // The five band headings this used to read moved to the Terminal surface's Threads
-    // column with the grouped list itself: the table here is one list under one default
-    // sort, so what names it is the count at the top rather than a band per state.
-    expect(headings()).toContain("1 of 2 agents needs you");
-    // The decisions above them, which counts questions rather than agents and says which.
-    // Both numbers are on screen at once, so each has to be findable on its own.
-    expect(headings()).toContain("1 decision waiting on you");
+    // The surface's own title, which is the heading the rotor lands on for the agents, and
+    // since spec 048 one heading per group the design draws, each with its count.
+    expect(headings()).toContain("Agents");
+    // Two: the waiting Thread and the request no Thread is behind, as the sidebar's slot
+    // counts them.
+    expect(headings()).toContain("Waiting on you2");
+    expect(headings()).toContain("Running1");
     // Tervin's own work, in a section of its own below the agents rather than as a sixth
     // group inside their list: it is not an agent, and the heading over the list says
     // agent. Still a heading, because it is still a run of rows worth jumping to.
@@ -487,17 +446,17 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(region!.getAttribute("aria-live")).toBe("polite");
     expect(region!.getAttribute("role")).toBe("status");
     expect(region!.textContent).toBe("");
-    // And there is nothing on screen saying otherwise: the bell's badge is absent while
-    // nothing is waiting, which is what makes a badge worth reading when it appears.
-    expect(queryByTestId("bell-badge")).toBeNull();
+    // And what is on screen says the same: the waiting slot is quiet, in words, which is
+    // what makes the block worth reading when it appears. The bell's badge held this
+    // until spec 048 phase 2 replaced the bell with the slot.
+    expect(queryByTestId("waiting-slot")!.textContent).toBe("Nothing is waiting on you");
 
     act(() => useWorkspace.setState({ threads: { thr_waiting: waitingThread() } }));
 
-    // The same count in both, because they are one derivation over one store. The region
-    // says the sentence and the badge says the number: a badge announcing "1 agent
-    // waiting on you" beside a region saying it would be the same claim read twice.
-    expect(queryByTestId("waiting-announcement")!.textContent).toBe("1 agent waiting on you");
-    expect(queryByTestId("bell-badge")!.textContent).toBe("1");
+    // The same sentence in both, because they are one derivation over one store: the
+    // region speaks what the slot draws, word for word.
+    expect(queryByTestId("waiting-announcement")!.textContent).toBe("1 agent is waiting on you");
+    expect(queryByTestId("waiting-sentence")!.textContent).toBe("1 agent is waiting on you");
 
     act(() => useWorkspace.setState({ threads: {} }));
     expect(queryByTestId("waiting-announcement")!.textContent).toBe("");
@@ -744,28 +703,27 @@ describe("what a screen reader can reach in the workspace", () => {
     await mountApp();
     fillTheWorkspace();
 
-    // The surface rail, not the command bar and no longer the footer dock: the v3 shell
-    // draws all twelve surfaces down the left edge and the badges went with them. What is
-    // asserted is unchanged through both moves, which is the point of checking it here
-    // rather than in a snapshot.
+    // The sidebar, which is where the one count left beside a place is drawn. What is
+    // asserted is unchanged through the footer dock, the rail and now the sidebar, which
+    // is the point of checking it here rather than in a snapshot.
     //
-    // The rail draws its labels only when it is expanded, and the accessible name is there
-    // either way: that is what makes a collapsed rail answerable at all, and it is why this
-    // reads names rather than text.
-    const rail = namedRegion("navigation", "Surfaces");
+    // The sidebar draws its labels only at its full width, and the accessible name is
+    // there either way: that is what makes the icon rail answerable at all, and it is why
+    // this reads names rather than text.
+    const rail = namedRegion("navigation", "Places");
     const named = (name: string) => within(rail).queryAllByRole("button", { name });
     // "Review, 3 changed files" rather than "Review 3", which is a number next to a
     // word and could be anything. The tooltip and the name come from one derivation,
     // so a pointer and a screen reader are told the same thing.
     expect(named("Review, 3 changed files")).toHaveLength(1);
-    // Agents rather than questions, because the badge sits beside the surface's name and
-    // that surface's table has one row per agent. One of the two Threads here is waiting
-    // and one is working, and the one decision they hold between them is counted in the
-    // inbox's own heading instead, which says decisions in as many words.
-    expect(named("Agents, 1 agent waiting on you")).toHaveLength(1);
-    // And a surface with nothing to count is named by its label alone: no Thread here
-    // has proposed a plan, so the Specs button carries no number to explain.
-    expect(named("Specs")).toHaveLength(1);
+    // Agents carries no count of its own since spec 048 phase 2: one of the two Threads
+    // here is waiting, and the waiting slot above the places says so in a sentence, as
+    // agents and not as questions. A second count beside the label would be two answers
+    // to one question.
+    expect(named("Agents")).toHaveLength(1);
+    expect(within(rail).getByTestId("waiting-sentence").textContent).toBe("1 agent is waiting on you");
+    // And a place with nothing to count is named by its label alone.
+    expect(named("Board")).toHaveLength(1);
   });
 });
 
@@ -782,6 +740,17 @@ describe("what a screen reader can reach in the workspace", () => {
  * them. Those are the two halves of `aria-modal`, and a list that covered one and not
  * the other would be the same defect this file exists to catch, one attribute along.
  */
+/**
+ * The card an overlay draws: the old shared surface, the stock dialog, the command
+ * dialog the pickers are built on, and the two anchored popups that are not dialogs (the
+ * find bar and the completion menu), each found by what it is.
+ */
+const OVERLAY_CARD =
+  '.overlay-surface, [data-slot="dialog-content"], [data-slot="command-dialog"], ' +
+  '[role="search"], [data-testid="completion-menu"], ' +
+  // The approval sheet keeps its own scrim (it takes no Escape) around the new card.
+  '[data-testid="approval-sheet-card"]';
+
 const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["CommandPalette", "the command palette", () => useWorkspace.setState({ paletteOpen: true })],
   ["UniversalSearch", "universal search", () => useWorkspace.setState({ universalSearchOpen: true })],
@@ -885,7 +854,7 @@ describe("what a screen reader can reach in an overlay", () => {
       // The dialog itself, before anything is claimed about what is inside it. Without
       // this a flag that stopped opening anything would sweep an empty node list and
       // report a clean surface.
-      const cards = document.querySelectorAll<HTMLElement>(".overlay-surface");
+      const cards = document.querySelectorAll<HTMLElement>(OVERLAY_CARD);
       expect(cards.length, `${name} drew no overlay surface`).toBeGreaterThan(0);
 
       for (const card of cards) {
@@ -954,10 +923,21 @@ describe("what a screen reader can reach in an overlay", () => {
     // `.overlay-surface` in a comment explaining that it is *not* one, and a substring
     // search reads that as a dialog — which is the whole panel column swept as an
     // overlay, and a claim about names that quietly became a claim about somewhere else.
+    //
+    // Or the stock dialog, which the command palette is drawn on since spec 048 phase 2:
+    // it wears neither class and is a dialog all the same. A phase 7 overlay that kept its
+    // own elements draws the new scrim, `bg-scrim`, in place of `.overlay-scrim`.
     const drawsACard = (source: string) =>
-      /className="[^"]*overlay-(?:scrim|surface)/.test(source);
+      /className="[^"]*(?:overlay-(?:scrim|surface)|\bbg-scrim\b)|<CommandDialog\b|<Dialog\b|role="search"\s+className="tv absolute|data-testid="completion-menu"|data-testid="approval-sheet"/.test(source);
 
-    const dialogs = new Set(rendered.filter((c) => drawsACard(sourceOf(c))));
+    // Surfaces that own a dialog of their own, opened from inside the surface and not by a
+    // workspace flag, so there is no store state for a row of this list to set. The Board's
+    // delete confirmation is the one: `surfaces/board/board.dom.test.tsx` drives it, and
+    // Escape, Tab containment and the focus return are the stock dialog's.
+    const SURFACE_LOCAL = new Set(["BoardSurface"]);
+    const dialogs = new Set(
+      rendered.filter((c) => !SURFACE_LOCAL.has(c) && drawsACard(sourceOf(c))),
+    );
     const covered = new Set(OVERLAYS.map(([component]) => component));
 
     expect([...dialogs].filter((d) => !covered.has(d)).sort()).toEqual([]);
@@ -1168,7 +1148,7 @@ describe("the keyboard inside an overlay", () => {
     it(`${name.replace(/[^a-z]+/gi, "_")}_says_which_kind_of_overlay_it_is_instead`, async () => {
       await openOnly(open);
       expect(modals(), `${name} is in the not-a-dialog table and drew a modal dialog`).toEqual([]);
-      const card = document.querySelector<HTMLElement>(".overlay-surface");
+      const card = document.querySelector<HTMLElement>(OVERLAY_CARD);
       expect(card, `${name} drew no overlay surface`).not.toBeNull();
       // The card's own role, or the first one inside it. The completion menu is the
       // case that argues for reading the card first: it is a `group` holding a
@@ -1303,7 +1283,7 @@ describe("the approval sheet under the keyboard", () => {
  * Where the keyboard is, and whether the workspace says so.
  *
  * Spec 20.12 pins the ring at `outline: 2px solid var(--acc)` at `offset: 2px`, "always
- * visible, never suppressed", and names the exemption that has to go: `base.css` used to
+ * visible, never suppressed", and names the exemption that has to go: the old sheet used to
  * carry `.terminal-surface :focus-visible { outline: none }`, whose *descendant* half
  * killed the ring on everything inside the well rather than on the terminal itself.
  *
@@ -1320,9 +1300,8 @@ describe("the approval sheet under the keyboard", () => {
  * cascade for the `outline` shorthand — the winning declaration comes back as its own
  * text — and it resolves a longhand written separately, which is how the well's
  * recolour is read. It does not resolve `var()`, so the assertions below name the token
- * rather than a colour; that the token holds a value legible on the well is
- * `design/chrome.test.ts`'s and `design/well.test.ts`'s claim, measured there against
- * every value `applyChrome` writes.
+ * rather than a colour; that the token holds a legible value is `design/theme.test.ts`'s
+ * contrast claim.
  *
  * **`:focus-visible` is the real pseudo-class here, not a stand-in for `:focus`**, which
  * is why `tabTo` below presses a key rather than calling `focus()` on its own. jsdom's
@@ -1419,7 +1398,7 @@ describe("the focus ring", () => {
       // 2px at 2px, and the failure this catches by name: with the descendant exemption
       // restored the shorthand comes back as `none` and every button below goes with it.
       expect(ring(button).outline, `${name} has no focus ring`).toBe(
-        "2px solid var(--tervin-accent)",
+        "2px solid var(--ring)",
       );
       expect(ring(button).offset, `${name}'s ring sits on its own border`).toBe("2px");
     }
@@ -1433,13 +1412,12 @@ describe("the focus ring", () => {
     expect(reconnect.closest(".well-strip")).not.toBeNull();
     tabTo(reconnect);
 
-    // The whole point of the recolour. `--tervin-accent` is the chrome's, and under
-    // Paper that is a dark teal on a near-black well; the bar's own hover and its top
-    // border already use the well's accent, and the ring has to be read against the
-    // same material they are.
-    expect(ring(reconnect).color).toBe("var(--tervin-well-accent)");
+    // The whole point of the recolour. `--ring` is the chrome's; the bar's own hover
+    // already uses `--primary` on the terminal's surface, and the ring has to be read
+    // against the same material it is.
+    expect(ring(reconnect).color).toBe("var(--primary)");
     // The geometry is the product's one ring and did not fork to carry the colour.
-    expect(ring(reconnect).outline).toBe("2px solid var(--tervin-accent)");
+    expect(ring(reconnect).outline).toBe("2px solid var(--ring)");
     expect(ring(reconnect).offset).toBe("2px");
   });
 
@@ -1472,12 +1450,12 @@ describe("the focus ring", () => {
     expect(deny.closest(".terminal-surface")).toBeNull();
     tabTo(deny);
 
-    expect(ring(deny).outline).toBe("2px solid var(--tervin-accent)");
+    expect(ring(deny).outline).toBe("2px solid var(--ring)");
     expect(ring(deny).offset).toBe("2px");
     // Nothing recolours it, so the token in the shorthand is the one that paints. The
     // longhand is empty rather than expanded — jsdom does not decompose a shorthand —
     // which is exactly what distinguishes this from the recoloured case above.
-    expect(ring(deny).color).not.toBe("var(--tervin-well-accent)");
+    expect(ring(deny).color).not.toBe("var(--primary)");
   });
 
   it("somewhere_for_the_keyboard_to_land_is_not_ringed_like_a_control", async () => {
@@ -1499,7 +1477,7 @@ describe("the focus ring", () => {
     // focus holders instead of a second exemption.
     const deny = control("Don't run it");
     tabTo(deny);
-    expect(ring(deny).outline).toBe("2px solid var(--tervin-accent)");
+    expect(ring(deny).outline).toBe("2px solid var(--ring)");
   });
 
   it("a_text_field_is_ringed_too_and_not_only_re_bordered", async () => {
@@ -1516,16 +1494,16 @@ describe("the focus ring", () => {
     // The accent border it substitutes is kept and is the pointer's answer; this is the
     // keyboard's, and the field this happens to be is the one carrying the command a
     // press of Approve would run.
-    expect(ring(field).outline).toBe("2px solid var(--tervin-accent)");
+    expect(ring(field).outline).toBe("2px solid var(--ring)");
     expect(ring(field).offset).toBe("2px");
 
     // The border half, read out of the shipped sheet rather than off the element: jsdom
     // reports `rgba(0, 0, 0, 0)` for a `border-color` written as a `var()`, in the
     // shorthand and in every longhand, so the element cannot answer this one. The claim
     // is that the accent border stayed and only the suppression left.
-    const rule = /input:focus,\s*textarea:focus,\s*select:focus\s*\{([^}]*)\}/.exec(baseCss());
-    if (!rule) throw new Error("base.css no longer has a rule for a focused field");
-    expect(rule[1]).toContain("border-color: var(--tervin-accent)");
+    const rule = /input:focus,\s*textarea:focus,\s*select:focus\s*\{([^}]*)\}/.exec(PAGE_CSS);
+    if (!rule) throw new Error("tervin/app.css no longer has a rule for a focused field");
+    expect(rule[1]).toContain("border-color: var(--ring)");
     expect(rule[1]).not.toContain("outline");
   });
 
@@ -1535,6 +1513,11 @@ describe("the focus ring", () => {
     // it would fail the product against its own explanation of the fix.
     const written: string[] = [];
     for (const { path, text } of sources()) {
+      // The folders spec 048 has redrawn are not read. A shadcn component draws its ring
+      // from `--ring` with `focus-visible:` classes, which is that system's one answer
+      // rather than a component's own, and what this scan finds there is a button variant
+      // *named* `outline`, not a declaration.
+      if (isRedrawn(path)) continue;
       text.split("\n").forEach((line, i) => {
         const code = line.trim();
         if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return;
@@ -1549,12 +1532,12 @@ describe("the focus ring", () => {
     // Nothing may write one: `CompletionMenu`'s panel and `TerminalPane`'s scrollback
     // field each carried an `outline: "none"` of their own, and a component that answers
     // this question locally is how an exemption survives a sweep of the stylesheet. The
-    // rule lives in `base.css` for every focus holder at once.
+    // rule lives in `tervin/app.css` for every focus holder at once.
     //
     // The two that remained were `PaneTree`'s focused-pane marker, and they were an
     // exemption a test had to enumerate by file *and line number* to keep honest — the
     // assertion moved every time something above it in the file did. The marker is now
-    // `[data-pane][data-focused]` in `base.css`, where the argument for it lives beside
+    // `[data-pane][data-focused]` in `tervin/app.css`, where the argument for it lives beside
     // the rule: 1.5px at `outline-offset: -1`, not the focus ring's 2px at `+2`, because
     // it says which pane has the keyboard rather than which control a press acts on. The
     // box carried `--radius-well` so the ring followed the well's corner instead of cutting
@@ -1563,15 +1546,15 @@ describe("the focus ring", () => {
     expect(
       written,
       `A component is writing an outline. The focus ring and the focused-pane marker are ` +
-        `both rules in base.css, and a component may not answer either question for itself.`,
+        `both rules in tervin/app.css, and a component may not answer either question for itself.`,
     ).toEqual([]);
 
     // And the marker did not simply vanish, which is what an empty list above would
     // otherwise be indistinguishable from: the rule that replaced those two lines, and
     // the component still saying which pane is focused.
-    const marker = /\[data-pane\]\[data-focused\]\s*\{([^}]*)\}/.exec(baseCss());
-    if (!marker) throw new Error("base.css no longer marks the focused pane");
-    expect(marker[1]).toContain("outline: 1.5px solid var(--tervin-well-accent)");
+    const marker = /\[data-pane\]\[data-focused\]\s*\{([^}]*)\}/.exec(PAGE_CSS);
+    if (!marker) throw new Error("tervin/app.css no longer marks the focused pane");
+    expect(marker[1]).toContain("outline: 1.5px solid var(--primary)");
     expect(marker[1]).toContain("outline-offset: -1px");
     const paneTree = sources().find((s) => s.path === "components/PaneTree.tsx")!;
     expect(paneTree.text).toContain("data-focused={active || undefined}");
@@ -1617,6 +1600,11 @@ describe("a state that was drawn only as a colour", () => {
       }),
     );
 
+    // On the tab in front the pane header already says Running, and the tab draws nothing
+    // (spec 048, the design's tabs); the marker is for a tab somebody is not looking at.
+    expect(within(document.body).queryAllByRole("img", { name: /running/ })).toEqual([]);
+    act(() => useWorkspace.getState().addTab());
+
     // The sentence the tooltip has always carried, now as the name as well — one string
     // read twice rather than a second one written for the screen reader.
     const marker = within(document.body).getByRole("img", {
@@ -1654,6 +1642,11 @@ describe("a state that was drawn only as a colour", () => {
         activeProfileId: "p1",
       }),
     );
+
+    // The chip draws in the composer while its menu is open (spec 048), which ⇧⌘P does.
+    act(() => {
+      runAction("agent.profile", null);
+    });
 
     // Teal against amber was the whole of this state, and the chip beside it says the
     // runtime and the profile's name — neither of which moves when the mark is set.
@@ -1694,7 +1687,7 @@ describe("a control that is dim", () => {
 
 describe("motion under the system setting", () => {
   /** Every rule in a shipped sheet, paired with the media query it sits under. */
-  function rules(css: string = baseCss()): { media: string; rule: CSSStyleRule; index: number }[] {
+  function rules(css: string = PAGE_CSS): { media: string; rule: CSSStyleRule; index: number }[] {
     const style = document.createElement("style");
     style.textContent = css;
     document.head.append(style);
@@ -1768,7 +1761,7 @@ describe("motion under the system setting", () => {
 
     // The bell is the one animation declared under the *opposite* preference rather than
     // left to be shortened to nothing: an animation that fades a border out in 0.01ms
-    // would leave the mark timed by its attribute alone, which is what `base.css` says it
+    // would leave the mark timed by its attribute alone, which is what `tervin/app.css`
     // wants. It is the only one that may be, and the census below is what says so.
     const pulses = all.filter((r) => r.rule.style.getPropertyValue("animation").includes("bell"));
     expect(pulses.length).toBeGreaterThan(0);
@@ -1777,51 +1770,27 @@ describe("motion under the system setting", () => {
     }
   });
 
-  it("every_keyframe_is_named_with_the_rule_that_reads_it_and_the_rule_that_stops_it", () => {
-    // The v3 table allows three looping animations, on the three states where the loop is
-    // the statement, and the whole of what keeps that from becoming ambient motion is a
-    // pair of rules per loop: the selector it is read from says the element is live, and
-    // the reduced-motion block stops that selector. `design/motion.test.ts` holds both
-    // over the stylesheet as text. What is added here is the mounted cascade: the sheet is
-    // parsed by a real CSSOM, so a keyframe that no rule reaches, or a stop rule that
-    // parsed into nothing, shows up as a census line that no longer matches.
-    //
-    // Written as one enumeration rather than as a filter with a name in it, because the
-    // thing that goes wrong is a keyframe *arriving* without its pair of rules, and a
-    // filter cannot fail on an addition it does not know about.
-    // Both shipped sheets, in the order the app imports them. `base.css` owns the loops and
-    // `fade-in`; `glow.css` owns the composites' one-shot enters and the reduced-motion
-    // rules that replace them. Reading one and not the other reported three of `base.css`'s
-    // keyframes as read by nothing while the readers sat one directory over.
-    const all = [...rules(), ...rules(glowCss())];
-    const stopped = all
+  /** The selectors the reduced-motion block stops, through the CSSOM. */
+  function stopping(): string[] {
+    return rules()
       .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
-      .filter((r) => r.rule.style.getPropertyValue("animation") === "none")
+      .filter(
+        (r) =>
+          r.rule.style.getPropertyValue("animation") === "none" ||
+          r.rule.style.getPropertyValue("animation-iteration-count") === "1",
+      )
       .flatMap((r) => r.rule.selectorText.split(",").map((s) => s.trim()));
+  }
 
-    /**
-     * The rule that answers `prefers-reduced-motion` for this selector by swapping the
-     * animation for another, or null where none does.
-     *
-     * `animation-name` rather than the shorthand, and that is what makes the substitution
-     * visible at all: a rule that restated the whole shorthand would also restate the
-     * duration and the easing, which would be two more copies of a value written above.
-     */
-    const substitute = (selector: string): string | null => {
-      const found = all
-        .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
-        .filter((r) => r.rule.selectorText.split(",").some((s) => s.trim() === selector))
-        .map((r) => r.rule.style.getPropertyValue("animation-name"))
-        .filter(Boolean);
-      return found[0] ?? null;
-    };
-
-    // The names come from the text and the readers from the CSSOM, because jsdom exposes
-    // no `CSSKeyframesRule` through the walk above: a keyframe declared and read by
-    // nothing would otherwise be invisible from both sides at once.
-    const declared = [
-      ...`${baseCss()}\n${glowCss()}`.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)/g),
-    ]
+  it("every_keyframe_is_named_with_the_rule_that_reads_it_and_the_rule_that_stops_it", () => {
+    // `design/motion.test.ts` holds the sheets as text. What is added here is the mounted
+    // cascade: the sheets are parsed by a real CSSOM, so a keyframe no rule reaches, or a
+    // stop rule that parsed into nothing, shows up as a census line that no longer matches.
+    // One enumeration rather than a filter with a name in it, because what goes wrong is a
+    // keyframe *arriving* without its pair of rules.
+    const all = rules();
+    const stops = stopping();
+    const declared = [...PAGE_CSS.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)/g)]
       .map((match) => match[1]!)
       .sort();
 
@@ -1832,154 +1801,50 @@ describe("motion under the system setting", () => {
       if (readers.length === 0) return `${name}: read by no rule`;
       return readers
         .map((r) => {
-          const value = r.rule.style.getPropertyValue("animation");
-          const loops = value.split(/\s+/).includes("infinite");
-          // `stopsAnimationOn` and not `includes`: `.glow-pill[data-live] .glow-pill-dot`
-          // contains `[data-live]`, and a rule on `[data-live]` stops the pill rather than
-          // the dot inside it. The census printed "stopped by [data-live]" for a loop
-          // nothing in the reduce block reached. `design/live.ts` argues the matcher.
-          const stop = stopped.find((selector) =>
-            stopsAnimationOn(r.rule.selectorText, selector),
-          );
+          const loops = r.rule.style.getPropertyValue("animation").split(/\s+/).includes("infinite");
           const under = r.media ? ` under ${r.media}` : "";
-          if (loops) {
-            return `${name}: loops on ${r.rule.selectorText}${under}, stopped by ${stop ?? "nothing"}`;
-          }
-          const swap = substitute(r.rule.selectorText);
-          const instead = swap === null ? "" : `, reduced to ${swap}`;
-          return `${name}: once on ${r.rule.selectorText}${under}${instead}`;
+          // The universal rule reaches every element, a loop's child included; a rule on
+          // the loop's own selector reaches only that element.
+          const stop = stops.includes("*") ? "*" : stops.find((s) => s === r.rule.selectorText);
+          if (loops) return `${name}: loops on ${r.rule.selectorText}${under}, stopped by ${stop ?? "nothing"}`;
+          return `${name}: once on ${r.rule.selectorText}${under}`;
         })
         .join("; ");
     });
 
-    expect(
-      census,
-      `The animations the two shipped stylesheets declare, or what stops them, changed. ` +
-        `Every keyframe needs a line here: a loop names the reduced-motion rule that stops ` +
-        `it, a one-shot that moves names the animation it is reduced to, and one that only ` +
-        `fades is collapsed by the blanket rule.`,
-    ).toEqual([
-      // **One keyframe is still read by nothing, and it is the only one.** `accent-pulse`
-      // is the running Block's 3px accent bar, which is phase 2c's. It stays declared
-      // because `base.css` argues the two pulses apart: they are the same curve at two
-      // periods, specified for two roles, and retiming one must not silently retime the
-      // other.
-      "accent-pulse: read by no rule",
+    expect(census).toEqual([
       "bell-pulse: once on .terminal-surface[data-bell] under (prefers-reduced-motion: no-preference)",
-      // The two loops that now have readers, each on a selector that says the element is
-      // doing something and each stopped by `[data-live]` in the reduce block. That is the
-      // whole of what keeps "no ambient animation" true: a handoff still in flight, and a
-      // status dot on a Thread that is working or waiting.
-      "edge-flow: loops on .glow-graph-edge[data-live], stopped by [data-live]",
-      // The fade two surfaces use as their own enter, because appearing is all they do.
-      // It is also what the five that move are reduced to, which is why it has no
-      // "reduced to" clause of its own: reducing a fade is the same fade with no time in it.
-      "fade-in: once on .glow-kebab; fade-in: once on .glow-select-list",
-      // The five that move, each naming the animation it becomes for somebody who asked for
-      // less motion. A missing "reduced to" here is a transform that still runs under the
-      // query, which is the one failure the blanket duration rule hides rather than fixes.
-      "glow-modal-in: once on .glow-modal, reduced to fade-in",
-      "glow-modal-out: once on .glow-modal.is-leaving, reduced to fade-in",
-      "glow-node-in: once on .glow-graph-node, reduced to fade-in",
-      // The descendant form, and it is the line that changed when the pairing stopped
-      // being a substring match: the attribute is on the pill and the loop is on the dot
-      // inside it, so `[data-live] *` is the rule that reaches it and `[data-live]` alone
-      // never did.
-      "glow-pulse: loops on .glow-pill[data-live] .glow-pill-dot, stopped by [data-live] *",
-      "glow-toast-in: once on .glow-toast, reduced to fade-in",
-      "glow-toast-out: once on .glow-toast.is-leaving, reduced to fade-in",
+      // The graph edge's flow, which a class starts (`data-[live]:animate-[edge-flow_…]` in
+      // `design/tervin/Graph.tsx`) and no rule does; `design/motion.test.ts` holds the class.
+      "edge-flow: read by no rule",
       "overlay-scrim-in: once on .overlay-scrim",
     ]);
   });
 
-  it("the_stop_rule_reaches_the_dot_inside_a_live_pill_and_not_only_the_pill", () => {
-    // The census above is a pairing of two rules by their selectors. This is the element
-    // the pairing is about, mounted: a live pill, whose loop is on the dot inside it and
-    // whose `data-live` is on the pill. A rule naming `[data-live]` alone stops the pill
-    // and leaves the dot pulsing, which is what the sheet said for the whole of Task 4 and
-    // what both text scans reported as stopped.
-    const { container } = render(<Pill state="running" label="running" />);
-    const dot = container.querySelector<HTMLElement>(".glow-pill-dot")!;
-    expect(dot, "the pill drew no dot, so there is nothing to stop").not.toBeNull();
-    expect(container.querySelector("[data-live]"), "the pill is not live").not.toBeNull();
+  it("the_stop_rules_reach_an_element_a_class_animates_and_every_element_under_it", () => {
+    // A live glyph turns through `data-[live]:animate-spin`, a utility no jsdom sheet holds,
+    // so what is read is whether a stop rule in the block *selects* the element: the theme's
+    // unlayered `[class*="animate-"]` for the class, and the universal rule, which reaches
+    // the element and every child of it. The child is the case the old sheet had to write
+    // a descendant form of every live state for.
+    const { container } = render(<StateGlyph state="running" />);
+    const live = container.querySelector<HTMLElement>("[data-live]");
+    expect(live, "the running glyph is not live").not.toBeNull();
+    expect(live!.getAttribute("class")).toContain("animate-");
 
-    // **Whether the computed reading means anything is established rather than assumed.**
-    // `glow.css` alone starts the loop on this element with no media query around it, so an
-    // engine applying the cascade answers `glow-pulse` here. jsdom answers `none`: it
-    // implements no expansion of the `animation` shorthand into `animation-name`, quite
-    // apart from evaluating a media query only when its text is `all` or `screen`
-    // (`MediaList-impl.js:128`). Reading `none` off the dot in this environment is therefore
-    // not evidence that anything stopped it, which is the trap the header of this file
-    // describes: an assertion that passes against a stylesheet with the reduce block
-    // deleted is worse than no test.
-    const unguarded = document.createElement("style");
-    unguarded.textContent = glowCss();
-    document.head.append(unguarded);
-    const started = getComputedStyle(dot).animationName;
-    unguarded.remove();
-
-    const style = document.createElement("style");
-    style.textContent = baseCss() + glowCss();
-    document.head.append(style);
-
-    if (started === "glow-pulse") {
-      // The engine resolves the loop, so the computed reading is the real claim: with
-      // `base.css` in the document the reduce block has to take it back to `none`. This
-      // branch is dead under today's jsdom and is what the test becomes when that changes.
-      expect(getComputedStyle(dot).animationName).toBe("none");
-    } else {
-      // The fallback, and it is a claim about the same rule one level up: the reduce block
-      // names a selector that *selects the dot*, which is what the browser would use. Read
-      // through the CSSOM rather than the text, so a rule that parsed into nothing fails
-      // here rather than passing as a string in a file.
-      const stopping = rules()
-        .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
-        .filter((r) => r.rule.style.getPropertyValue("animation") === "none")
-        .flatMap((r) => r.rule.selectorText.split(",").map((s) => s.trim()))
-        // `matches` throws on a selector this engine cannot parse, and `:focus-visible` is
-        // the one in that list old engines refuse. A selector nothing can evaluate is not
-        // the selector this test is about, so it is skipped rather than allowed to fail the
-        // run for a reason unrelated to the claim.
-        .filter((selector) => {
-          try {
-            return dot.matches(selector);
-          } catch {
-            return false;
-          }
-        });
-
-      expect(
-        stopping,
-        `No selector in the reduced-motion block matches the dot inside a live pill, so ` +
-          `the loop on it keeps running for somebody who asked for less motion. The pill ` +
-          `carries data-live and the dot is a child of it: the block needs the descendant ` +
-          `form, [data-live] *, and not only [data-live].`,
-      ).toContain("[data-live] *");
-    }
-
-    style.remove();
-  });
-
-  it("every_live_state_stops_a_loop_on_a_child_as_well_as_on_the_element", () => {
-    // The general form of the pill's case, over `design/live.ts`'s whole list rather than
-    // over the one component that found it. Every state is written twice in the block, as
-    // itself and as a descendant, and a state that lost its second form would take every
-    // future loop on a child with it, silently, since the substring pairing the text scans
-    // used to do would go on calling it stopped.
-    const stopping = new Set(
-      rules()
-        .filter((r) => r.media === "(prefers-reduced-motion: reduce)")
-        .filter((r) => r.rule.style.getPropertyValue("animation") === "none")
-        .flatMap((r) => r.rule.selectorText.split(",").map((s) => s.trim())),
-    );
-
-    expect(
-      [...LIVE_STATE_SELECTORS]
-        .flatMap((state) => [state, `${state} *`])
-        .filter((form) => !stopping.has(form)),
-      `A live state is missing one of its two forms from the reduced-motion block, read ` +
-        `through the CSSOM rather than out of the file.`,
-    ).toEqual([]);
+    const reaching = (el: Element) =>
+      stopping().filter((selector) => {
+        // `matches` throws on a selector this engine cannot parse; one nothing can evaluate
+        // is not the selector this test is about.
+        try {
+          return el.matches(selector);
+        } catch {
+          return false;
+        }
+      });
+    expect(reaching(live!)).toEqual(expect.arrayContaining(['[class*="animate-"]', "*"]));
+    const child = live!.firstElementChild ?? live!;
+    expect(reaching(child)).toContain("*");
   });
 
   it("no_stylesheet_shouts_a_motion_declaration_the_setting_cannot_overrule", async () => {

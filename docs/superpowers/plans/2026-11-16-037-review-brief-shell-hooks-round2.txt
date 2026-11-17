@@ -1,0 +1,93 @@
+You are reviewing, read-only, an amended design in the repository in the current directory. Change
+no file. Tervin is a terminal workspace for the owner's own machine. Its shell hooks report the
+working directory, prompt marks and each finished command's exit status to the terminal as OSC
+sequences, and Tervin builds its Blocks from them. CLAUDE.md lists the shell-integration hooks as a
+surface that needs a plan and a review before code. This is round 2 of a design and correctness
+review before any code is written. Round 1 said NO-GO; its record is
+specs/037-boundary-hardening/reviews/shell-hooks-review-round1.md.
+
+Read, in order: CLAUDE.md; the round 1 record; specs/037-boundary-hardening/spec.md, User Story 8,
+scenario 1; specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for
+review", part 4, which is the amended design, and entry D7 under "Deferred"; and tasks T072 to
+T076 in specs/037-boundary-hardening/tasks.md. Read the code at the head of branch
+wave-3-boundary-hardening. No code has changed since round 1 (only documents), so every line round
+1 cited still holds. The hooks are in crates/shell-integration/assets/.
+
+The wire format, stated first because the hooks are protected: OSC 7 stays
+`ESC ] 7 ; file://<host><path> BEL`. The path is percent-encoded, which `parse_osc7` already
+decodes (crates/terminal-core/src/signals.rs:311-326); the host is the shell's name or the literal
+`localhost` the hooks already write when it is unset. No sequence is added or renamed, OSC 133 and
+OSC 7373 are untouched, and neither the parser nor `remote_host` (signals.rs:342) changes. An
+older hook still reads as it does today. What changes is which bytes the four hooks put between
+`file://` and BEL.
+
+The amended design, in short:
+
+1. Path. tervin.zsh:24, tervin.bash:30, tervin.fish:23 and tervin.ps1:27-33 percent-encode every
+   byte outside `A-Za-z0-9/._~-`, with builtins only and no subshell or subprocess anywhere in the
+   cwd report.
+   zsh and bash: `__tervin_url_encode`, a separate `local LC_ALL=C` before any length, slice or
+   ordinal operation; an all-safe path returned at once; maximal safe runs copied whole; each
+   unsafe byte formatted with `printf -v` after masking its ordinal `& 255`; the result returned
+   in `__tervin_encoded`, never through `$(...)`.
+   fish: `string escape --style=url -- $PWD`, and `$hostname` in place of the `hostname` command
+   it runs every prompt today.
+   PowerShell: `[Text.Encoding]::UTF8.GetBytes($p)` once, then `%XX` for each byte outside the
+   ASCII safe set.
+2. Host. Written only when non-empty and every byte is in `A-Za-z0-9._-`; anything else is written
+   as `localhost`. No `%` can then reach `remote_host`. The stated limit: a remote shell whose host
+   name is outside the set reports its directory as local, as a remote shell with the variable
+   unset does today.
+3. Exact round trips are claimed for UTF-8 paths only. `percent_decode` decodes with
+   `String::from_utf8_lossy` (signals.rs:914) and `ShellSignal::Cwd` holds a String (:47), so a
+   non-UTF-8 byte is recorded as U+FFFD, as today. SECURITY.md and the hook headers say so, and a
+   signals.rs unit test pins it.
+4. Not closed, and said by name in SECURITY.md: a program or prompt theme that writes the
+   directory raw (a window title, for instance); PowerShell's `$LASTEXITCODE`, copied into OSC 133 D
+   unchecked (tervin.ps1:46, :54), which the hook and SECURITY.md no longer call necessarily
+   numeric; and nushell, whose OSC 7 is its own (tervin.nu:25). T076 records the installed
+   nushell's whole stream, title included, for a BEL-and-mark directory and for `%41`, and
+   SECURITY.md states what it saw with the version. Tervin neither takes over nushell's OSC 7 nor
+   turns its title off (D7).
+5. Tests. The real_shells.rs helper collects through the prompt drawn after the command and its
+   trailing signals, not stopping at the first completion (real_shells.rs:353). Names are made with
+   escaped shell expressions under a controlled prompt. Cases: BEL and two marks in a directory
+   name; `a b`, `%41`, `é`, `😀` round-tripping exactly; round 1's host value in zsh's `HOST` and
+   bash's `HOSTNAME`. Tests are named for the signal they observe; no sentence claims that a forged
+   `D;0` after `cd` overwrites a Block's status. A static test fails on `$PWD`, `ProviderPath` or a
+   host variable reaching the OSC writer outside the encode and check functions, on `$(` in the
+   zsh and bash cwd report, and on `(hostname)` in fish.
+
+Round 1's findings, as this review numbers them:
+
+S1 (P2) The host name can carry BEL and prompt marks into OSC 7; a path encoder keeps `/`.
+S2 (P2) "Every path byte round-trips without a parser change" is false for non-UTF-8 bytes.
+S3 (P3) Shell-specific constraints: `LC_ALL=C` placement, bash's signed ordinal, fish's
+   `string escape --style=url`, PowerShell's byte encoding, and the `é` and `😀` inputs.
+S4 (P3) A cheap common path and no command substitution in bash; what "no subprocess per prompt"
+   covers, given fish's `hostname`.
+S5 (P3) Base64 values are safe; PowerShell's exit status is not necessarily numeric.
+S6 (P3) nushell: record the full stream, the literal-percent behaviour and the title.
+S7 (P3) The tests must observe the whole resulting prompt, use escaped expressions, carry `%41`,
+   the UTF-8 cases and the host, and claim signals rather than an overwritten Block status.
+
+Questions:
+
+1. For each of S1 to S7: CLOSED or OPEN. For OPEN, say exactly what the amended design still
+   lacks.
+2. Does anything in the design change the hooks' wire format in a way the statement above does not
+   say: a byte the parser now reads differently, a host the parser would now treat as remote or as
+   local where it did not before, or anything a hook from before the change would now be misread
+   for?
+3. The host's safe set `A-Za-z0-9._-` and the `localhost` fallback: is there a host name a real
+   macOS or Linux machine reports that falls outside it and would now read as local, and is the
+   fallback the right documented choice over writing no OSC 7 at all for that prompt?
+4. Does every shell's encoder, as specified, produce `%C3%A9` for `é`, `%F0%9F%98%80` for `😀`,
+   `%25` for `%`, `%07` for BEL and `%1B` for ESC, with no subshell in zsh 5.9 or bash 3.2.57?
+5. Anything else the amended design leaves Tervin recording, or SECURITY.md saying, that is not
+   true.
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a directory
+name, a shell and version, a host name, with what is written to the terminal and what Tervin then
+records. Anything without a concrete input is a P3. Give file:line for each. End with GO or NO-GO
+for starting code on T072 to T076, and for a NO-GO exactly what must change in the design.

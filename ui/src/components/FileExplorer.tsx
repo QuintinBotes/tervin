@@ -107,6 +107,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Shortcut } from "./Shortcut";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
@@ -117,6 +119,26 @@ interface Node {
 }
 
 /** Which surface this tree is drawn on. See "Drawn on two surfaces" above. */
+/**
+ * A tree row: a disclosure column, a mark and a name on one line. The left edge is a 2px
+ * border reserved in `transparent` so selecting a row moves no text; the call site owns
+ * `paddingLeft`, because it is the indent and changes per row.
+ */
+const TREE_ROW =
+  "flex w-full min-w-0 cursor-pointer items-center gap-1 border-l-2 border-transparent py-0.5 pr-4 text-left outline-none hover:bg-accent focus-visible:bg-accent aria-selected:border-primary aria-selected:bg-accent";
+
+/** The one-line-of-mono face every name in the tree is drawn in. */
+const NAME = "min-h-0 min-w-0 flex-1 overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap";
+
+/** A note line inside the panel, at the panel inset. */
+const NOTE = "text-xs text-muted-foreground";
+
+/** Each level in, in pixels; the reasoning is at the row below. */
+const INDENT_STEP = 10;
+
+/** The panel inset (16, `px-4`) less the tree row's reserved 2px edge, so names start under the label. */
+const ROW_INSET = 14;
+
 export type ExplorerSurface = "terminal" | "agents";
 
 /**
@@ -623,30 +645,33 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
   walk(ROOT, 0);
 
   return (
-    <div className="col" style={{ minHeight: 0, height: "100%", width: "100%" }}>
-      <div className="panel-header">
-        <span className="label">{t("explorer.label")}</span>
+    <div className="tv flex h-full min-h-0 w-full min-w-0 flex-col bg-background text-foreground">
+      <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
+        <span className="text-xs font-medium text-muted-foreground">{t("explorer.label")}</span>
         {/* Named rather than left to the rows: the tree below is a listing of the open
             project, and which project that is now moves with the focused pane. */}
-        <span className="meta truncate grow" data-testid="explorer-root" title={root ?? undefined}>
+        <span className={`${NOTE} min-h-0 min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap`} data-testid="explorer-root" title={root ?? undefined}>
           {displayRoot(root, s.environment?.home ?? null)}
         </span>
-        <button
-          className="btn btn-xs btn-ghost"
+        <Button
+          variant="ghost"
+          size="xs"
           title={t(showHidden ? "explorer.dotfiles.hide.why" : "explorer.dotfiles.show.why")}
           onClick={() => s.setAppearance({ explorerShowHidden: !showHidden })}
         >
           {t(showHidden ? "explorer.dotfiles.hide" : "explorer.dotfiles.show")}
-        </button>
-        <button
-          className="btn btn-xs btn-ghost"
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
           title={t(showIgnored ? "explorer.ignored.hide.why" : "explorer.ignored.show.why")}
           onClick={() => s.setAppearance({ explorerShowIgnored: !showIgnored })}
         >
           {t(showIgnored ? "explorer.ignored.hide" : "explorer.ignored.show")}
-        </button>
-        <button
-          className="btn btn-xs btn-ghost"
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
           title={t("explorer.refresh.why")}
           onClick={() => {
             // Nothing is cleared first. Collapsing the tree and listing the root was the
@@ -664,22 +689,14 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
           }}
         >
           {t("explorer.refresh")}
-        </button>
+        </Button>
       </div>
 
       {/* Its own row rather than a control in the header. The header is already five
           items wide at a column that floors at 180px, and a field that shares a line with
           four buttons is a field nobody can type a path into. */}
-      <div
-        className="row"
-        style={{
-          gap: "var(--sp-3)",
-          padding: "var(--sp-3) var(--sp-6)",
-          borderBottom: "1px solid var(--tervin-line)",
-          flex: "none",
-        }}
-      >
-        <input
+      <div className="flex min-w-0 flex-none items-center gap-2 border-b px-4 py-2">
+        <Input
           data-testid={`explorer-search-${where}`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -698,29 +715,22 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
           placeholder={t("explorer.search.placeholder")}
           aria-label={t("explorer.search.label")}
           spellCheck={false}
-          className="grow mono"
-          style={{
-            border: "none",
-            borderRadius: 0,
-            padding: 0,
-            minWidth: 0,
-            fontSize: "var(--text-meta)",
-            background: "transparent",
-          }}
+          className="min-h-0 min-w-0 flex-1 font-mono text-xs"
         />
         {isSearch && (
-          <button
-            className="btn btn-xs btn-ghost"
+          <Button
+            variant="ghost"
+            size="xs"
             data-testid={`explorer-search-clear-${where}`}
             title={t("explorer.search.clear.why")}
             onClick={() => setQuery("")}
           >
             {t("explorer.search.clear")}
-          </button>
+          </Button>
         )}
       </div>
 
-      <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         {isSearch ? (
           <SearchResults
             failure={failure}
@@ -737,11 +747,11 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
             root={root}
           />
         ) : loading.has(ROOT) && rows.length === 0 ? (
-          <div className="meta" style={{ padding: "var(--sp-5) var(--sp-6)" }}>
+          <div className={`${NOTE} px-4 py-3`}>
             {t("explorer.reading")}
           </div>
         ) : rows.length === 0 ? (
-          <div className="empty">
+          <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
             {/* Both halves of an empty state, in one clause each: what is not here, and
                 every way out that applies. The clauses are what shortened — "This
                 directory may hold only dot-files, and Dotfiles above lists them" was a
@@ -765,7 +775,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                 them.{" "}
               </>
             )}
-            <Shortcut action="pane.new" otherwise="New pane in the command palette" />{" "}
+            <Shortcut action="tab.new" otherwise="New tab in the command palette" />{" "}
             opens a shell here.
           </div>
         ) : (
@@ -776,7 +786,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
               aria-expanded={entry.is_dir ? expanded.has(entry.path) : undefined}
               aria-selected={selected === entry.path}
               tabIndex={0}
-              className="tree-row"
+              className={TREE_ROW}
               onClick={() => toggle(entry)}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -796,57 +806,44 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                 }
               }}
               title={entry.symlink ? t("explorer.symlink", { path: entry.path }) : entry.path}
-              style={{
-                // Indent by depth, with the disclosure column reserved so names line up
-                // whether or not a row has one.
-                //
-                // The root row starts at the panel inset less the 2px `.tree-row`
-                // reserves on its left for the selection marker — a border sits outside
-                // the padding box, so the subtraction is what puts a top-level name
-                // under the `Files` label in the header rather than two pixels right of
-                // it. Same arithmetic as `.block-line`.
-                //
-                // Each level in is `--sp-4` and not another panel inset. The indent is
-                // the only thing carrying the hierarchy now that no rule runs under the
-                // rows, and it has to survive a column the user has dragged narrow: at
-                // 13px a step, six levels of a real repository spend 78px of a 220px
-                // column on nothing. Ten is the smallest step at which the eye still
-                // reads two adjacent depths as different.
-                //
-                // The redesign asks for thirteen, and this deliberately does not follow
-                // it there. Thirteen is the right number for the fixed 214px panel the
-                // redesign draws; this column is dragged, floors at 180px, and the
-                // measurement above was taken against that. The two agree on the tree's
-                // own inset — `--sp-6` — and differ only in the step.
-                paddingLeft: `calc(var(--sp-6) - 2px + ${depth} * var(--sp-4))`,
-                cursor: "pointer",
-              }}
+              // Indent by depth, with the disclosure column reserved so names line up
+              // whether or not a row has one.
+              //
+              // The root row starts at the panel inset less the 2px edge the row reserves
+              // on its left for the selection marker: a border sits outside the padding
+              // box, so the subtraction is what puts a top-level name under the `Files`
+              // label in the header rather than two pixels right of it.
+              //
+              // Each level in is 10px. The indent is the only thing carrying the hierarchy
+              // now that no rule runs under the rows, and it has to survive a column the
+              // user has dragged narrow: at 13px a step, six levels of a real repository
+              // spend 78px of a 220px column on nothing. Ten is the smallest step at which
+              // the eye still reads two adjacent depths as different. The column is dragged
+              // and floors at 180px, which is why the design's 13 is not followed here.
+              style={{ paddingLeft: ROW_INSET + depth * INDENT_STEP }}
             >
               <span
                 // The column is fixed rather than fitted so that a file's row and a
                 // directory's row start their names at the same x. It stays 10px wide
                 // now that the chevron fills it, which it did not when a fallback glyph
                 // occupied half of it.
-                style={{ width: 10, flex: "0 0 10px", display: "flex" }}
+                className="flex w-2.5 flex-none"
               >
                 {entry.is_dir ? <Chevron open={expanded.has(entry.path)} /> : null}
               </span>
               <TreeMark isDir={entry.is_dir} open={expanded.has(entry.path)} />
               <span
-                className="mono truncate grow"
-                style={{
-                  fontSize: "var(--text-meta)",
-                  // Directories read first; files are the quieter half of a tree.
-                  // An ignored entry is quieter than either, directory or not: it is
-                  // on screen because it was asked for, and the ink says "git forgets
-                  // this" without a badge saying it louder.
-                  color: entry.ignored
-                    ? "var(--tervin-muted)"
+                // Directories read first; files are the quieter half of a tree.
+                // An ignored entry is quieter than either, directory or not: it is
+                // on screen because it was asked for, and the ink says "git forgets
+                // this" alongside the word that follows it.
+                className={`${NAME} ${
+                  entry.ignored
+                    ? "text-muted-foreground"
                     : entry.is_dir
-                      ? "var(--tervin-ink)"
-                      : "var(--tervin-ink-2)",
-                  fontStyle: entry.symlink ? "italic" : undefined,
-                }}
+                      ? "text-foreground"
+                      : "text-foreground/80"
+                }${entry.symlink ? " italic" : ""}`}
               >
                 {entry.name}
               </span>
@@ -861,21 +858,13 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
                 // A suffix rather than a prefix, so a column of names still starts on one
                 // left edge and the tree can be scanned by name.
                 <span
-                  className="mono"
+                  className="flex-none font-mono text-xs text-muted-foreground"
                   data-testid="tree-ignored"
-                  style={{
-                    flex: "none",
-                    fontSize: "var(--text-chip)",
-                    // One step below the name it follows, which is already one step below
-                    // a tracked file's. It is a footnote on a row that is on screen only
-                    // because it was asked for.
-                    color: "var(--tervin-dim)",
-                  }}
                 >
                   {t("explorer.ignored.mark")}
                 </span>
               )}
-              {loading.has(entry.path) && <span className="meta">…</span>}
+              {loading.has(entry.path) && <span className={NOTE}>…</span>}
             </div>
           ))
         )}
@@ -894,16 +883,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
         />
       )}
 
-      <div
-        className="meta"
-        style={{
-          flex: "none",
-          // The panel inset, so the sentence starts under the names above it.
-          padding: "var(--sp-3) var(--sp-6)",
-          borderTop: "1px solid var(--tervin-line)",
-          textWrap: "pretty",
-        }}
-      >
+      <div className={`${NOTE} flex-none border-t px-4 py-2 text-pretty`}>
         {/* Says what a click does, because the two controls on a row do two different
             things and the larger target is the one nobody reads a label for. The order
             is the order of consequence: opening a panel is undone by closing it, and a
@@ -926,13 +906,16 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
             "beside the name" is gone from the second sentence. It located a control that
             is on every file row on screen, which is the one kind of clause a reader stops
             needing after the first visit; the sentence's claims — which path, where it
-            goes, and that nothing runs — are untouched.
+            goes, and that no Return goes with it — are untouched.
 
-            "and runs nothing" survives the swap and had to. It is the picker rule stated
+            "with no Return" survives the swap and had to. It is the picker rule stated
             where the picking happens, and it is now attached to the control that does the
             writing rather than to the click that no longer does — which is the whole
             edit: the promise moved with the behaviour instead of being left standing over
-            a press that stopped keeping it.
+            a press that stopped keeping it. It was "and runs nothing" until
+            pane-and-file-writes review round 4: the path is typed as if by hand, so a
+            person's own binding of a printable key still acts on it, and the sentence
+            claims only what Tervin sends.
 
             Drawn from `where` on the Agents surface, where the pane is not on screen. A
             control that wrote a line somewhere the reader cannot see would be the silent
@@ -959,7 +942,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
  * something in it; an empty one shows no triangle at all, and it is exactly there that
  * the folder is the only mark that a row is a directory.
  *
- * Inline SVG rather than a font character, for the reason `.tree-mark` records: the
+ * Inline SVG rather than a font character, for the reason the tree mark records: the
  * bundled faces do not carry these, and a fallback glyph's advance is the platform's to
  * change.
  */
@@ -967,7 +950,7 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
  * The disclosure chevron: pointing right when the directory is closed, down when it is
  * open.
  *
- * Inline SVG rather than ▸ and ▾, which is the same argument `.tree-mark` in `base.css`
+ * Inline SVG rather than ▸ and ▾, which is the same argument the tree mark
  * already makes about the file-type mark one column to the right, and it applied here
  * the whole time. Neither bundled face carries these two characters, so both fell
  * through to the system face and measured 5.05px inside a reserved 10px column — half
@@ -1017,7 +1000,8 @@ function RowMenu({
   where: ExplorerSurface;
 }) {
   const s = useWorkspace();
-  const items: { label: string; testid: string; run: () => void }[] = [];
+  // `false` from `run` is a refusal it has already said, and the menu stays up for it.
+  const items: { label: string; testid: string; run: () => boolean | void }[] = [];
 
   // Directories are not opened in the panel, since there is nothing to render, so the row
   // that would do nothing is absent rather than present and dim. Expanding one is what
@@ -1049,14 +1033,14 @@ function RowMenu({
         const pane = st.tabs.find((tab) => tab.id === st.activeTabId)?.activePaneId ?? null;
         if (pane === null) {
           s.pushNotice(t("explorer.menu.insert.nopane"));
-          return;
+          return false;
         }
-        // No carriage return, and nothing runs. The picker rule: a path arrives at the
-        // prompt where it can be read before it is submitted.
+        // No carriage return, and nothing but the path. The picker rule: a path arrives at
+        // the prompt where it can be read before it is submitted.
         const wrote = writeToPane(pane, quoteForShell(state.path));
         if (wrote !== "written") {
           s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
-          return;
+          return false;
         }
         if (where === "agents") s.setSurface("terminal");
       },
@@ -1070,7 +1054,7 @@ function RowMenu({
 
   return (
     <div
-      className="overlay-surface"
+      className="fixed z-[300] min-w-[200px] rounded-lg border bg-popover py-1 text-popover-foreground shadow-md"
       role="menu"
       aria-label={t("explorer.menu.label", { name: state.name })}
       data-testid="explorer-menu"
@@ -1078,14 +1062,10 @@ function RowMenu({
       // press inside the menu would close it before the button's own click ran.
       onMouseDown={(e) => e.stopPropagation()}
       style={{
-        position: "fixed",
         // Nudged inside the viewport so a menu summoned near an edge stays reachable.
         // Same arithmetic as the terminal's menu, against this one's own width and rows.
         left: Math.min(state.x, window.innerWidth - 220),
         top: Math.min(state.y, window.innerHeight - items.length * 26 - 16),
-        minWidth: 200,
-        padding: "var(--sp-1) 0",
-        zIndex: 300,
       }}
     >
       {items.map((item) => (
@@ -1094,23 +1074,12 @@ function RowMenu({
           role="menuitem"
           data-testid={item.testid}
           onClick={() => {
-            item.run();
+            if (item.run() === false) return;
             onClose();
           }}
-          className="row truncate"
-          style={{
-            width: "100%",
-            // The default rung, read rather than written: `design/components.test.ts`
-            // fails on a literal in this range.
-            height: "var(--h-32)",
-            padding: "0 var(--sp-6)",
-            gap: "var(--sp-2)",
-            fontSize: "var(--text-control)",
-            color: "var(--tervin-ink)",
-            textAlign: "left",
-          }}
+          className="flex h-8 w-full min-w-0 items-center gap-2 px-4 text-left text-sm text-foreground outline-none hover:bg-accent focus-visible:bg-accent"
         >
-          <span className="grow truncate">{item.label}</span>
+          <span className="min-h-0 min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{item.label}</span>
         </button>
       ))}
     </div>
@@ -1135,7 +1104,7 @@ function Highlight({ text, positions }: { text: string; positions: number[] }) {
     if (isMarked !== runMarked && run !== "") {
       parts.push(
         runMarked ? (
-          <strong key={parts.length} style={{ color: "var(--tervin-ink)" }}>
+          <strong key={parts.length} className="text-foreground">
             {run}
           </strong>
         ) : (
@@ -1150,7 +1119,7 @@ function Highlight({ text, positions }: { text: string; positions: number[] }) {
   if (run !== "") {
     parts.push(
       runMarked ? (
-        <strong key={parts.length} style={{ color: "var(--tervin-ink)" }}>
+        <strong key={parts.length} className="text-foreground">
           {run}
         </strong>
       ) : (
@@ -1170,15 +1139,7 @@ function relativise(path: string, root: string | null): string {
 /** A section heading inside the results. */
 function ResultHeading({ label }: { label: string }) {
   return (
-    <div
-      className="meta"
-      style={{
-        padding: "var(--sp-4) var(--sp-6) var(--sp-2)",
-        textTransform: "uppercase",
-        letterSpacing: "0.06em",
-        color: "var(--tervin-dim)",
-      }}
-    >
+    <div className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground">
       {label}
     </div>
   );
@@ -1222,7 +1183,7 @@ function SearchResults({
 }) {
   if (failure !== null) {
     return (
-      <div className="empty" data-testid="explorer-search-failed">
+      <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground" data-testid="explorer-search-failed">
         {failure}
       </div>
     );
@@ -1232,7 +1193,7 @@ function SearchResults({
   // characters is unreadable, and the answer it replaces is nearly always still right.
   if (searching && pathHits.length === 0 && fileHits.length === 0 && index === null) {
     return (
-      <div className="meta" style={{ padding: "var(--sp-5) var(--sp-6)" }}>
+      <div className={`${NOTE} px-4 py-3`}>
         {t("explorer.search.searching")}
       </div>
     );
@@ -1242,7 +1203,7 @@ function SearchResults({
     <div data-testid="explorer-search-results">
       <ResultHeading label={t("explorer.search.paths")} />
       {pathHits.length === 0 ? (
-        <div className="meta" style={{ padding: "0 var(--sp-6) var(--sp-4)" }}>
+        <div className={`${NOTE} px-4 pb-2`}>
           {index === null
             ? t("explorer.search.paths.unindexed")
             : t("explorer.search.paths.none", {
@@ -1257,7 +1218,7 @@ function SearchResults({
             role="option"
             aria-selected={selected === hit.path}
             tabIndex={0}
-            className="tree-row"
+            className={TREE_ROW}
             data-testid="explorer-search-path"
             onClick={() => onOpen(hit.path)}
             onContextMenu={(e) => {
@@ -1278,16 +1239,10 @@ function SearchResults({
               }
             }}
             title={hit.path}
-            style={{ paddingLeft: "calc(var(--sp-6) - 2px)", cursor: "pointer" }}
+            style={{ paddingLeft: ROW_INSET }}
           >
             <TreeMark isDir={hit.is_dir} open={false} />
-            <span
-              className="mono truncate grow"
-              style={{
-                fontSize: "var(--text-meta)",
-                color: hit.is_dir ? "var(--tervin-ink)" : "var(--tervin-ink-2)",
-              }}
-            >
+            <span className={`${NAME} ${hit.is_dir ? "text-foreground" : "text-foreground/80"}`}>
               <Highlight
                 text={relativise(hit.path, root)}
                 // The scores index the absolute path the host matched on; the row draws
@@ -1303,11 +1258,7 @@ function SearchResults({
       {/* Drawn whether or not anything matched: a capped walk qualifies every answer
           above it, including a full-looking list of forty. */}
       {index?.truncated === true && (
-        <div
-          className="meta"
-          data-testid="explorer-search-truncated"
-          style={{ padding: "0 var(--sp-6) var(--sp-4)", color: "var(--tervin-dim)" }}
-        >
+        <div className={`${NOTE} px-4 pb-2`} data-testid="explorer-search-truncated">
           {t("explorer.search.truncated", {
             count: (index.files + index.directories).toLocaleString(),
           })}
@@ -1316,18 +1267,18 @@ function SearchResults({
 
       <ResultHeading label={t("explorer.search.content")} />
       {openCount === 0 ? (
-        <div className="meta" style={{ padding: "0 var(--sp-6) var(--sp-4)" }}>
+        <div className={`${NOTE} px-4 pb-2`}>
           {t("explorer.search.content.empty")}
         </div>
       ) : fileHits.length === 0 ? (
-        <div className="meta" style={{ padding: "0 var(--sp-6) var(--sp-4)" }}>
+        <div className={`${NOTE} px-4 pb-2`}>
           {t("explorer.search.content.none", { n: openCount })}
         </div>
       ) : (
         fileHits.map((file) => (
           <div key={file.path} data-testid="explorer-search-file">
             <div
-              className="tree-row"
+              className={TREE_ROW}
               role="option"
               aria-selected={selected === file.path}
               tabIndex={0}
@@ -1350,13 +1301,10 @@ function SearchResults({
                 }
               }}
               title={file.path}
-              style={{ paddingLeft: "calc(var(--sp-6) - 2px)", cursor: "pointer" }}
+              style={{ paddingLeft: ROW_INSET }}
             >
               <TreeMark isDir={false} open={false} />
-              <span
-                className="mono truncate grow"
-                style={{ fontSize: "var(--text-meta)", color: "var(--tervin-ink)" }}
-              >
+              <span className={`${NAME} text-foreground`}>
                 {relativise(file.path, root)}
               </span>
             </div>
@@ -1364,40 +1312,25 @@ function SearchResults({
               <div
                 key={hit.line}
                 data-testid="explorer-search-line"
-                className="row"
-                style={{
-                  gap: "var(--sp-3)",
-                  padding: "0 var(--sp-6) 0 calc(var(--sp-6) + var(--sp-4))",
-                  alignItems: "baseline",
-                }}
+                className="flex min-w-0 items-baseline gap-2 pr-4"
+                style={{ paddingLeft: ROW_INSET + INDENT_STEP }}
               >
                 <span
-                  className="mono"
-                  style={{
-                    fontSize: "var(--text-meta)",
-                    color: "var(--tervin-dim)",
-                    flex: "none",
-                  }}
+                  className="flex-none font-mono text-xs text-muted-foreground"
                   aria-label={t("explorer.search.content.line", { line: hit.line })}
                 >
                   {hit.line}
                 </span>
-                <span
-                  className="mono truncate grow"
-                  style={{ fontSize: "var(--text-meta)", color: "var(--tervin-ink-2)" }}
-                >
+                <span className={`${NAME} text-foreground/80`}>
                   {hit.text}
                 </span>
               </div>
             ))}
             {file.total > file.hits.length && (
               <div
-                className="meta"
+                className={`${NOTE} pr-4 pb-2`}
                 data-testid="explorer-search-more"
-                style={{
-                  padding: "0 var(--sp-6) var(--sp-3) calc(var(--sp-6) + var(--sp-4))",
-                  color: "var(--tervin-dim)",
-                }}
+                style={{ paddingLeft: ROW_INSET + INDENT_STEP }}
               >
                 {t("explorer.search.content.more", { n: file.total - file.hits.length })}
               </div>
@@ -1408,12 +1341,7 @@ function SearchResults({
       {/* Named, never dropped. A content search that skipped the one file the answer was
           in, and said nothing, would be claiming a scope it did not have. */}
       {refusals.map((refusal) => (
-        <div
-          key={refusal.path}
-          className="meta"
-          data-testid="explorer-search-refused"
-          style={{ padding: "0 var(--sp-6) var(--sp-3)", color: "var(--tervin-dim)" }}
-        >
+        <div key={refusal.path} className={`${NOTE} px-4 pb-2`} data-testid="explorer-search-refused">
           {t("explorer.search.content.refused", {
             name: relativise(refusal.path, root),
             reason: refusal.reason,
@@ -1427,7 +1355,8 @@ function SearchResults({
 function Chevron({ open }: { open: boolean }) {
   return (
     <svg
-      className="tree-chevron"
+      className="m-auto block size-2.5 flex-none text-muted-foreground"
+      data-slot="tree-chevron"
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
@@ -1456,7 +1385,8 @@ function TreeMark({ isDir, open }: { isDir: boolean; open: boolean }) {
 
   return (
     <svg
-      className="tree-mark"
+      className="block size-[13px] flex-none opacity-75"
+      data-slot="tree-mark"
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
@@ -1515,8 +1445,8 @@ function basename(path: string): string {
  * strength of this must not do it on a `false` — the interface would be agreeing with a
  * claim nothing carried out.
  *
- * Nothing runs. No carriage return is appended here or anywhere on this path; the line
- * sits at the prompt to be read, edited or abandoned.
+ * No carriage return is appended here or anywhere on this path, and nothing is sent but
+ * the path; what the line editor does with it is the person's own key bindings'.
  *
  * **It brings the reader to the pane.** Both callers can be pressed from somewhere the
  * panes are not on screen — the explorer is drawn on Agents as well as on the terminal,

@@ -2,10 +2,13 @@
 
 **Feature Branch**: `037-boundary-hardening`
 **Created**: 2026-11-14 (written against `c1a352a`)
-**Status**: Draft. Part built on 2026-11-14, uncommitted and unreviewed; the foot of this file says which stories
+**Status**: Draft, converged with the code on 2026-11-16 at `e5e12e4`. US1 (but US1.2's policy half), US2, US3, US4.1, US6.1, US7, US8.2, US9.3, US9.5 and US9.4's selectors have landed; "State on 2026-11-16" at the foot says where, and plan.md says what each open story waits on. Review round 1 of the seven open designs is on record (`b0b8d36`); the five that said NO-GO were narrowed or amended for round 2 the same day, and plan.md "Deferred" lists what was taken out and why. Round 2 is on record (`b9de217`): the shell hooks, approvals part A, the MCP server, the stores' parts A and B and the narrowed US5.2 are built on its answers (`0e92d3c`, `16ff66f`, `2cbef79`, `f6e8b53`, `7a2073f`, `6cba94a`) and wait on one code review; US9.4's newest page is deferred (plan.md D8); US4.2 is amended for round 3. "Not claimed", below the success criteria, lists what this spec leaves as it is
 **Input**: A whole-repository audit on 2026-11-14 (five parallel readers over the IPC boundary, the rules engine and agent gates, `terminal-core` and the shell hooks, the stores and file writes, and the UI), each top finding re-read on its lines. Findings 3 to 5 below were proven by calling `rules_engine::classify` with `default_rules()`; the daemon write block was measured on a real PTY; the rest are read from the code and not reproduced.
 
 ## Context
+
+The line numbers in this section are `c1a352a`'s, where the audit read them. The scenarios below
+cite `e5e12e4`'s for every story still open.
 
 Tervin's claim is a gate that holds and a product that stays inside the project and on this machine. Each story is a place where the tree does less than that.
 
@@ -38,7 +41,7 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 
 1. **Given** a repository commits `src/main.tervin-tmp -> <outside file>` and the person saves `src/main.rs`, **Then** the outside file is byte-identical and `main.rs` holds the new text.
 2. **Given** `.tervin/notebooks/setup.md` is a symlink, or `.tervin` or `notebooks` is a directory symlink, **Then** saving a notebook there is refused, says why, and writes nothing.
-3. **Given** `tervin://project/Users/<name>`, **Then** the project root does not change and the refusal says to open it from the palette.
+3. **Given** `tervin://project/Users/<name>`, **Then** the project root does not change and the refusal says to open it from the palette. (A link's refusal is logged and never drawn, by design: `crates/tervin-app/src/lib.rs:625-643`.)
 
 ### User Story 3 - Filling a pane never presses Return (Priority: P1)
 
@@ -58,23 +61,23 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 **Acceptance Scenarios**:
 
 1. **Given** the arbiter returns `Unanswered` for `fs/write_text_file` or `terminal/create`, **Then** the agent is told it was not answered, nothing is written or spawned, and the audit row says unanswered, not approved.
-2. **Given** "edit and run" on an agent's held request (`commands.rs:2964`), **Then** the held request is released as denied with "edited and re-run by the user" rather than left waiting forever.
+2. **Given** "edit and run" on an agent's held request (`commands.rs:3029-3031`, the `ReEvaluate` arm of `resolve_request`), **Then** the held request is released as denied with "Original request denied because the user edited the command." rather than left waiting forever, the audit records `denied` for the original, and the approval sheet says, for that request and no other, that the original was denied and that the edited command was not run or sent to the agent; its button reads "Deny original request" rather than "Run edited command", and once answered the request offers no decision and claims no hold, even when the list could not be read again. Only a running workflow, notebook or trigger can run an edited line, and it must pass Tervin Rules first; nothing re-gates or runs an agent's. *Amended after review round 1 (plan.md part 1): the first wording, "edited and re-run by the user", claimed a run that does not happen. Amended after review round 2: the settled sentence is bound to the answered request, the answered request draws no live control, and the button names a denial.*
 
 ### User Story 5 - An approval covers what was looked at (Priority: P2)
 
 **Acceptance Scenarios**:
 
-1. **Given** `rm -rf build` approved "for this workspace" for agent A in repository X, **When** agent B in repository Y sends the same string, **Then** it is classified and asked about (`policy.rs:745-761`; a `Grant` carries its directory and actor).
-2. **Given** the newest ledger rows are deleted (`DELETE FROM runs WHERE seq > 40`), **Then** verification does not say intact (`block-engine/src/run.rs:646-708`; the head `(seq, hash)` is anchored outside the SQLite file), or the result names the head it checked to.
-3. **Given** a reverted or staged hunk, **Then** it is the hunk that was shown: selection travels as header and content, and a diff that changed since it was drawn is refused (`commands.rs:2174-2202`, `git-service/src/model.rs:197`).
+1. **Given** `rm -rf build` approved "for this workspace" for agent A in repository X, **When** agent B in repository Y sends the same string, **Then** it is classified and asked about (`find_grant`, `policy.rs:791-807`; a `Grant` carries its place, host and actor). **And** the same runtime asking from a directory outside X while the window still names X, or with no working directory, inherits nothing and is not offered "this workspace"; and a grant covers its exact text only, so `rm -rf 'build cache'` is asked about after `rm -rf 'build  cache'` was approved. *Widened after review round 1 (plan.md part 2, A).*
+2. **Given** the newest ledger rows are deleted (`DELETE FROM runs WHERE seq > 40`, after dropping the `runs_refuse_delete` trigger that otherwise refuses it, `block-engine/src/store.rs:562-566`), **Then** verification still reports a shorter, intact ledger, and every place that describes verification (`docs/ARCHITECTURE.md`, the Settings seal hint, the MCP `tervin_verify_ledger` answer) says that rows removed from the end are not detected; nothing that describes verification implies otherwise, and the Ledger's line for an empty ledger says no rows are present rather than that nothing has run. *Round 2 asked for the last two.* *Narrowed after review round 1: the first wording anchored the head outside the SQLite file so that verification would not say intact; that is deferred (plan.md D1), and this keeps the half that changes no seal code.*
+3. ~~**Given** a reverted or staged hunk, **Then** it is the hunk that was shown: selection travels as header and content, and a diff that changed since it was drawn is refused (`git_apply_hunks`, `commands.rs:2239-2271`; `git-service/src/model.rs:197-230`).~~ *Deferred after review round 1 (plan.md D2): binding a hunk to what was shown needs a byte-preserving diff parser and an apply that cannot move a hunk, which is a new write path.*
 
 ### User Story 6 - What leaves this machine is listed, and a switch that is off is off (Priority: P2)
 
 **Acceptance Scenarios**:
 
 1. **Given** a launch preview, **Then** no `git fetch` runs (`work.rs:3545`); the fetch belongs to the launch, and `nothing_leaves_this_machine.rs`'s constructs include git's network verbs.
-2. **Given** the MCP server is switched off while a `tervin mcp` process is running, **Then** its next `tools/call` is refused (`mcp_server.rs:443`, `:328`).
-3. **Given** an MCP client writes with no newline, **Then** the read is bounded as `ctl`'s is (`mcp_server.rs:388`; `ctl.rs:127`).
+2. **Given** the MCP server is switched off while a `tervin mcp` process is running, **Then** its next `tools/call` is refused (`mcp_server.rs:454`, and the switch read once at `:562`), and so are `initialize`, a legacy `ping`, `tools/list` and `server/discover`, each with Tervin's application-defined switched-off code, 1001; a notification gets no reply, and a revision or method error keeps its own answer; a refused request writes nothing to the database, not a Ledger row and not the protocol-seen record, and a switch that cannot be read is off. *Widened after review round 1 (plan.md part 3).*
+3. **Given** an MCP client writes with no newline, **Then** the read is bounded as `ctl`'s is (`mcp_server.rs:507`; `ctl.rs:127`, `:531-555`): one error, and the session ends. A line that is not UTF-8 is answered with a parse error and the session carries on.
 
 ### User Story 7 - One pane cannot stop the others (Priority: P2)
 
@@ -89,22 +92,22 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 
 **Acceptance Scenarios**:
 
-1. **Given** a directory named with a BEL and an OSC 133 sequence, **Then** `cd` into it emits no forged marker: the four hooks percent-encode `$PWD` (`tervin.zsh:24`, `tervin.bash:30`, `tervin.fish:23`, `tervin.ps1:33`). This changes the shell-integration hooks: plan and review first.
+1. **Given** a directory named with a BEL and an OSC 133 sequence, **Then** `cd` into it emits no forged marker: the four hooks percent-encode `$PWD` (`tervin.zsh:24`, `tervin.bash:30`, `tervin.fish:23`, `tervin.ps1:33`). **Given** a host name holding the same bytes (`HOST` in zsh, `HOSTNAME` in bash), **Then** no marker either: a host outside `A-Za-z0-9._-` is written as `localhost`. A UTF-8 path round-trips exactly through the zsh, bash and fish hooks; the PowerShell hook keeps the normalization it already had, writing every `\` in its provider path as `/` before encoding (`tervin.ps1:57`), so there a name holding a literal backslash is recorded with a slash in its place (code review round 1, P3). A byte that is not UTF-8 is recorded as U+FFFD, which is what the existing decoder makes of the encoded byte (today's hook writes the raw byte, the parser rejects it, and no directory is recorded at all; corrected after review round 2). This changes the shell-integration hooks but not the OSC 7 format: plan and review first. *Widened after review round 1 (plan.md part 4).*
 2. **Given** `SECURITY.md`, **Then** it says a Block's exit status is read from the pane's stream and that a program writing to that stream can forge one.
 
 ### User Story 9 - The stores stay the size and the shape they claim (Priority: P3)
 
 **Acceptance Scenarios**:
 
-1. **Given** the retention setting, **Then** it prunes `blocks`, their `blocks_fts` rows and spill files in one transaction, and ages `audit` (`block-engine/src/store.rs`; the only `DELETE FROM blocks` today is in a test). Schema-adjacent: plan and review first.
-2. **Given** the app and a `tervin mcp` process open a database stamped one version behind, **Then** both succeed (`tervin-work/src/store.rs:668-711`: an immediate transaction, the version re-read inside it; `block-engine/src/store.rs:627-633`, `:651-690` likewise).
+1. ~~**Given** the retention setting, **Then** it prunes `blocks`, their `blocks_fts` rows and spill files in one transaction, and ages `audit` (`block-engine/src/store.rs`; the only `DELETE FROM blocks` today is in a test). Schema-adjacent: plan and review first.~~ **Given** the retention setting, **Then** it prunes agent transcripts and saved pane output and never a Block, and every place that describes a Block's or a notebook output's lifetime says so: `docs/ARCHITECTURE.md` (corrected in `809d0a1`) and the notebook's unresolved-run copy (`Notebook.tsx:910-913`), which stops offering retention as a reason. *Rewritten after review round 1: keeping Blocks is the code's stated policy and the document was the defect (plan.md D3); aging `audit` is deferred (D4).*
+2. **Given** the app and a `tervin mcp` process open a database stamped one version behind, **Then** neither half-migrates, runs a step twice, indexes an annotation twice or stamps a newer file back; the second waits for the first under one lock and then opens the migrated file, or, if the lock outlasts its wait, fails with an error that names the update in progress and changes nothing (`tervin-work/src/store.rs:668`: an immediate transaction, the version re-read and a future version refused inside it; `block-engine/src/store.rs:251-599`, with `reindex_annotations` at `:627-634`, likewise, its maintenance kept on a current file). *Narrowed after review round 1: "both succeed" cannot be promised against a migration of unbounded length (plan.md D5).*
 3. **Given** `agents.toml`, a terminal profile or a notebook is saved and the process dies mid-write, **Then** the old file or the new one is on disk, never an empty one (`paths.rs:202-219`).
-4. **Given** a Thread streaming for hours, **Then** its in-memory events are capped and older ones load on demand (`ui/src/lib/store.ts:7230`), and one agent event does not re-render every pane twice (`App.tsx:507`, `TerminalSurface.tsx:57`).
-5. **Given** two `plan.proposed` events, **Then** the notice appears once (`store.ts:7208-7211`).
+4. **Given** a Thread streaming for hours, **Then** ~~its in-memory events are capped and older ones load on demand (`ui/src/lib/store.ts:7277-7326`), and~~ one agent event does not re-render every pane twice (`App.tsx:502`, `TerminalSurface.tsx:57`; landed in `6af8118`, where it measured once, not twice). ~~**Given** a recorded Thread with more events than one read returns, **Then** it opens on its newest events, in order, with its state, title and pane taken correctly, and the Thread panel says how many of the stored events it shows and how many could not be read.~~ *Narrowed after review round 1: the cap and loading older events need the 45 readers of a Thread's events decided first, and are deferred with T087 (plan.md D6). Deferred after review round 2 (plan.md D8): the newest page changes what six readers say and needs one snapshot across processes, so a recorded Thread still opens on its oldest 5000 events ("Not claimed").*
+5. **Given** two `plan.proposed` events, **Then** the notice appears once (`store.ts:7300-7304`; landed in `5a8bd6d`).
 
 ### Edge Cases
 
-- A classifier change that raises a level changes what a stored "this workspace" grant was given for: a grant made before the change is honoured for the same normalised text only.
+- A classifier change that raises a level changes what a stored "this workspace" grant was given for: a grant made before the change is honoured for the same normalised text only. *After review round 1: the same exact text only (US5 AS1); and grants end at restart while the classifier changes only with the binary, so no grant outlives a classifier change.*
 - `explain.rs`'s Guided sentence stays `None` for any form the table cannot describe; a wrapper does not get a sentence written for the bare command unless it is true of the wrapped one.
 - Lowercasing the program name must not lowercase arguments or paths.
 
@@ -118,7 +121,7 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 - **FR-004**: The home directory is never a project root by way of a link.
 - **FR-005**: The refusal of a line break lives in `writeToPane`; the two writers that submit use a second, named write.
 - **FR-006**: `Unanswered` is a refusal on every agent route.
-- **FR-007**: Principle IV applies to US1's `policy.rs` regex, US5 (grants, the ledger's seal), US6 (the MCP surface), US8 (the hooks) and US9.1 (the schema): each has a written plan and an adversarial review before code.
+- **FR-007**: Principle IV applies to US1's `policy.rs` regex, US5 (grants, the ledger's seal), US6 (the MCP surface), US8 (the hooks) and US9.1 (the schema): each has a written plan and an adversarial review before code. *After review round 1, US5's seal work is the narrowed US5.2, which changes no seal code but is still reviewed. US9.1 deletes nothing now; US9.2's migration lock and US9.4's `thread_events` answer are reviewed with the stores.*
 - **FR-008**: Each fix lands with a test that fails without it, named as the claim, against the real thing.
 
 ## Success Criteria
@@ -127,6 +130,32 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 - **SC-002**: The three planted-symlink tests leave the outside file byte-identical.
 - **SC-003**: `grep` finds one test of `/[\r\n]/` on the path into `writeToPane`.
 - **SC-004**: `SECURITY.md`, `docs/AGENTS.md` and `docs/ARCHITECTURE.md` say what changed, in the commit that changes it.
+
+## Not claimed
+
+What this spec leaves as it is, each with the entry that says why. Nothing here is a defect this spec
+introduced; each is today's behaviour, said so that no document implies otherwise.
+
+- **A recorded Thread opens on its oldest 5000 events.** A Thread with more stored events opens
+  without its newest, and its state, latest plan and cost are read from that prefix (plan.md D8,
+  after review round 2). The plan save's lookup reads the same oldest-first page and can pick an older
+  plan: issue #211.
+- **Verification does not detect rows removed from the end of the ledger.** A ledger cut at its tail
+  verifies as a shorter, intact one, and every place that describes verification says so (US5 AS2;
+  plan.md D1).
+- **A reverted or staged hunk is not bound to the hunk that was shown.** Selection stays positional
+  (plan.md D2). Staging a hunk of a CRLF working copy can write LF into the index, and a mode change
+  made after the diff was drawn travels with the hunk: issue #209.
+- **"Run edited command" on an agent's held request settles nothing**: the request leaves the
+  pending list with no audit row, the edit is neither run nor sent to the agent, and the hold is
+  never answered, so a hook with a deadline is let go as unanswered when it passes and an agent with
+  none (an ACP permission request, a Claude Code control-bridge request) keeps waiting (plan.md D9).
+- **The `audit` table and the Blocks store are not pruned** (plan.md D3, D4).
+- **A second opener of a database one version behind can fail**, by name and having changed nothing,
+  when the first holds the lock past five seconds (plan.md D5).
+- **nushell's own OSC 7 and its window title are nushell's** (plan.md D7).
+- **The fish and PowerShell hooks were not run.** Their encoding and host check are read, not
+  observed: the machine they were built on has neither shell, and their tests return early there.
 
 ## State on 2026-11-14
 
@@ -156,3 +185,31 @@ Built, uncommitted, each with a test that was seen failing before its fix. On th
 - None of it was run in the real application.
 
 US1.2's policy half, US4.2, US5, US6.2, US6.3, US8 and the rest of US9 are open. US6.1, US7.1 and US7.3 were built and committed on 2026-11-15; US7.4 did not reproduce on macOS and changed no code (AS4 says why).
+
+## State on 2026-11-16
+
+Converged with the code at `e5e12e4` on branch `wave-3-boundary-hardening`, cut from
+`origin/v3-p4-models`, which holds all of `wave-0-land-what-exists`. plan.md "State on 2026-11-16"
+lists every commit; this is the summary.
+
+| Story | State on 2026-11-16 |
+|---|---|
+| US1.1, US1.3, US1.2's classifier half, H24 | Landed (`f9dfd89`, `e9fb098`, `cf0388c`, `446ac4b`, and six commits after round 5). Rounds 3 to 6 said NO-GO; rounds 5 and 6 found nothing rated lower than at `c1a352a`. The owner merged it on that evidence on 2026-11-16 and moved the classifier's completeness for git to spec 054 (`docs/superpowers/plans/2026-11-16-r1-review-round7.md`) |
+| US1.2's policy half | The policy plan's revision 4 is GO (round 4). Waits on spec 054, which replaces the git reading the new rules would call |
+| US2.1 to US2.3 | Landed (`5a8bd6d` and the answers to rounds 3 to 6); GO in round 7 (`d6a043a`). The spec save is a fourth save the rounds did not cover; it is T034, under review |
+| US3 | Landed (`5a8bd6d`, `baa2418`, `359965c`). One copy of the newline test is left in `useLedger.ts` (T101, under review) |
+| US4.1 | Landed (`d9d6ec7`) |
+| US4.2 | Rounds 1 and 2 NO-GO (`b0b8d36`, `b9de217`); amended for round 3, documents only: `docs/superpowers/plans/2026-11-16-037-review-brief-edit-and-run-round3.txt` |
+| US5 | Round 1 NO-GO on all three parts (`b0b8d36`). Round 2 (`b9de217`): part A GO, landed (`16ff66f`); part B's three P3 applied as worded, landed (`6cba94a`, the narrowed US5.2); part C's promise removed. US5.3 and the anchored head deferred (plan.md D1, D2; issue #209) |
+| US6.1 | Landed (`b76503c`) |
+| US6.2, US6.3 | Round 2 NO-GO on two P3 (`b9de217`), applied as worded (the code 1001, one sentence); landed (`2cbef79`) |
+| US7 | Landed (`20e96e6`, `a0feb9a`, `98a3d27`); US7.4 did not reproduce on macOS (`8d1fb38`) |
+| US8.1 | Round 2 GO (`b9de217`); landed (`7a2073f`). zsh and bash observed on a real PTY; fish, PowerShell and nushell are not installed where it was built, so their tests return early and the fish and PowerShell hooks are checked by reading only |
+| US8.2 | Landed (`e3fb4a1`) |
+| US9.1, US9.2, US9.4's cap and cursor | Round 1 NO-GO on all three parts (`b0b8d36`); round 2 (`b9de217`) GO on parts A and B. US9.1: Blocks are kept, `docs/ARCHITECTURE.md` corrected (`809d0a1`), the notebook copy landed (`0e92d3c`), audit aging deferred (plan.md D3, D4). US9.2: landed (`f6e8b53`), "both succeed" narrowed (D5). US9.4: the newest page deferred after round 2 (D8), with the cap and cursor (D6) |
+| US9.3, US9.5 | Landed (`1cc632c`; `5a8bd6d`) |
+| US9.4's selectors | Landed (`6af8118`) |
+
+Three owner questions are open (plan.md Q2 to Q4), and the `CLAUDE.md` half of T026. Nothing that
+landed in this pass was run in the real application. *After review round 1: Q2 and Q3 went with the
+parts that asked them (plan.md D1, D4), so Q4 and T026's half are what the owner is asked.*

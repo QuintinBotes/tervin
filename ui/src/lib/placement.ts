@@ -20,7 +20,7 @@
  * statements, and only the first is Tervin's to make on its own.
  */
 
-import type { ThreadPlacement, ThreadWorktree } from "./api";
+import type { Isolation, ThreadPlacement, ThreadWorktree } from "./api";
 
 /** What one surface needs to say where a Thread is working, in the space it has. */
 export interface PlacementNote {
@@ -36,6 +36,11 @@ export interface PlacementNote {
    * which a fourth fixed column would take out of the summary beside it.
    */
   marker: string;
+  /**
+   * The placement's own tier, read from its field and never from the directory's shape:
+   * `null` for the shared arm, which Tervin did not isolate.
+   */
+  tier: Isolation | null;
 }
 
 /**
@@ -80,6 +85,7 @@ export function placementNote(
       // commits, or because git refused — and those want four different sentences.
       detail: placement.reason,
       marker: "shared tree",
+      tier: null,
     };
   }
 
@@ -90,6 +96,7 @@ export function placementNote(
       detail:
         "Those disagree, so Tervin does not claim this Thread's edits are isolated from your own tree.",
       marker: "not in its worktree",
+      tier: placement.tier,
     };
   }
 
@@ -100,5 +107,6 @@ export function placementNote(
     // they are looking at is not in the tree the agent is reading.
     detail: "It was checked out at HEAD, so work you have not committed is not in it.",
     marker: worktree.branch,
+    tier: placement.tier,
   };
 }

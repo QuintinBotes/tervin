@@ -1,0 +1,69 @@
+You are reviewing, read-only, a written plan in the repository in the current directory. Change no
+file and run nothing that reaches the network. Tervin is a terminal workspace for its owner's own
+machine; it launches coding agents and answers their permission requests with Tervin Rules. Its
+first rule is that it never claims a capability it does not have: a gate it cannot enforce is drawn
+as observed. Read CLAUDE.md first ("The honesty rule", "Repository-specific agent policy"), then
+docs/AGENTS.md "What an agent can reach" (lines 858-878) and "How long an agent waits for you".
+
+This is a design and correctness review of spec 033's plan for ACP version 2, before any of its code
+is written. Under ACP 1 Tervin hosts the agent's file and command work, so the permission request is
+one of two checks; under ACP 2 the agent does that work itself and the request is the only one. The
+plan is specs/033-protocol-currency/reviews/us2-gate.md, decisions D1 to D12. Background:
+specs/033-protocol-currency/spec.md (User Story 2, FR-001 to FR-006, Decisions), research.md R1 to
+R8, contracts/acp-version-handling.md, and plan.md "Re-read, 2026-11-16", which lists what specs 027,
+003 and 029 changed after the plan was first written. The ACP 2 field names come from the draft's
+migration page as read on 2026-11-04 and are not re-verified (D12); review the decisions, not the
+spelling.
+
+Read the code the plan changes or relies on:
+  crates/agent-runtime/src/acp/mod.rs           handshake (450-537), decide (1104-1132), send_input
+                                                (1187-1267), capabilities (1395-1413), the reader's
+                                                guard (1541-1558), handle_request (1605-1621),
+                                                handle_permission (1626-1737), the terminal gate
+                                                (2023, 2071)
+  crates/agent-runtime/src/acp/protocol.rs      parse_permission_request (440-487), StopReason (489-527)
+  crates/agent-runtime/src/acp/normalize.rs     turn_ended (620), decided (458), awaiting_permission (602)
+  crates/agent-runtime/src/runtime.rs           ArbiterRequest (583-608), ArbiterDecision (620-)
+  crates/tervin-app/src/state.rs                TervinArbiter::decide (2568-2795)
+  crates/rules-engine/src/policy.rs             evaluate_with, evaluate_subject, decide (516-660)
+  crates/rules-engine/src/classify.rs           Subject and classify_subject (2556-)
+  crates/tervin-core/src/risk.rs                unclassifiable and Answering (124-155)
+  crates/agent-runtime/src/codex/app_server.rs  gate_capabilities (1295-1330), for comparison
+  crates/agent-runtime/src/muse/mod.rs          capabilities (1490-1505), for comparison
+  crates/tervin-app/tests/capability_surface.rs every_capability_a_runtime_declares_absent_says_why (797)
+
+Questions:
+
+1. For each decision D1 to D12, answer GO, GO with changes, or NO-GO, and say why in terms of the
+   code.
+2. Under ACP 2, can any request the plan describes be allowed without a person, when no standing
+   grant or allow rule the person made covers it? Trace TervinArbiter::decide for a `command`
+   subject, a `tool_call` subject for an edit, and an unplaced request, with D5's two proposals and
+   without them. Is HumanOnce the right answer rule for every version 2 request, or does it ask a
+   person about actions a policy could answer safely?
+3. Is any request Tervin cannot place rated or recorded as harmless anywhere: in the event the
+   timeline draws, in the audit row, in the ledger, or in the decision itself?
+4. Can a version 2 session, or one that asked for 2 and was answered 1, ever be handled by the
+   other version's branches: fs/* or terminal/* served, the params fallback in
+   parse_permission_request, the prompt response ending a turn, the mid-turn refusal? Name the input.
+5. D6: is "a person's Stop picks the reject option; cancelled only when nobody could answer or no
+   option matches" correct under version 2, given what the draft says `cancelled` means? Or should
+   every refusal under 2 reply cancelled?
+6. D10: is "an update for the asked id agrees with the answer" sound evidence that the gate is on
+   the agent's path, and is "no update before idle" enough to count? What should a denied request
+   whose id later reports `completed` do to the level and to the timeline?
+7. D8: can an action the agent reports without asking ever be drawn as approved by Tervin, or the
+   echo of a denial be drawn as a second action?
+8. Is every capability level and sentence the plan would write (D5's outside-root reason, D10, D11)
+   true for both versions, for an agent that never asks, and before any session has run?
+9. D1: can a version this build does not implement reach `initialize` from agents.toml, a Settings
+   save or a Task launch?
+
+Severity: P1 when Tervin would allow or run something a person did not approve, or draw a gate it
+does not have; P2 when a claim, a record or a decision is wrong in a way a person would act on; P3
+for everything else. A P1 or P2 must name a concrete input (the bytes an agent sends, a profile, or
+a sequence of answers) and what Tervin then does at a file:line.
+
+Report: one line per decision with its verdict; each finding with its severity, file:line where it
+is in code or the decision and sentence where it is in the plan, and the concrete input; then GO or
+NO-GO for starting the code, and for a NO-GO exactly what must change in the plan first.

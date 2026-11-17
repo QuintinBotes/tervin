@@ -27,13 +27,7 @@ import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { useWorkspace } from "./lib/store";
 import { paneRenderedColours } from "./components/TerminalPane";
-import {
-  DEFAULT_CHROME_ID,
-  GLOW_CHROME_ID,
-  findChrome,
-  findPalette,
-  registerCustomPalettes,
-} from "./design/themes";
+import { findPalette, registerCustomPalettes } from "./design/themes";
 import { draftFrom, paletteFromDraft } from "./design/theme-file";
 import type { TerminalPalette } from "./design/themes";
 
@@ -79,9 +73,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** The chrome's own accent, read off the element every panel inherits it from. */
-function chromeAccent(): string {
-  return document.documentElement.style.getPropertyValue("--tervin-accent");
+/** The window's theme as the root carries it: its classes and its appearance. */
+function windowTheme(): string {
+  const root = document.documentElement;
+  return `${root.className}|${root.dataset.appearance}`;
 }
 
 /**
@@ -116,11 +111,13 @@ describe("saving a palette while the workspace follows the system", () => {
     await mountApp();
     act(() => {
       useWorkspace.setState({ customPalettes: [mine], systemAppearance: "dark" });
-      useWorkspace.getState().setAppearance({ themeSync: true, themeId: "mine" });
+      useWorkspace.getState().setAppearance({ theme: "system", themeId: "mine" });
     });
     const paneId = onlyPaneId();
-    await waitFor(() => expect(paneRenderedColours(paneId)!.foreground).toBe("#c8d4d2"));
-    const accentBefore = chromeAccent();
+    // An ANSI slot rather than the foreground: since spec 048 the terminal's ink is the
+    // theme's `--terminal-foreground`, and a palette supplies the sixteen colours only.
+    await waitFor(() => expect(paneRenderedColours(paneId)!.magenta).toBe("#a06fc0"));
+    const themeBefore = windowTheme();
 
     await act(async () => {
       useWorkspace.setState({ surface: "settings" });
@@ -136,9 +133,6 @@ describe("saving a palette while the workspace follows the system", () => {
     const viewport = await waitFor(() => required(".xterm-scrollable-element"));
 
     act(() => {
-      fireEvent.change(required('[data-testid="theme-colour-foreground"]'), {
-        target: { value: "#e8d8b0" },
-      });
       fireEvent.change(required('[data-testid="theme-colour-magenta"]'), {
         target: { value: "#c2703a" },
       });
@@ -150,17 +144,15 @@ describe("saving a palette while the workspace follows the system", () => {
     // effect that did not name the registry as an input would leave the terminal on the
     // old colours with Save looking like it had done nothing.
     expect(findPalette("mine").ansi.magenta).toBe("#c2703a");
-    await waitFor(() => expect(paneRenderedColours(paneId)!.foreground).toBe("#e8d8b0"));
-    expect(paneRenderedColours(paneId)!.magenta).toBe("#c2703a");
+    await waitFor(() => expect(paneRenderedColours(paneId)!.magenta).toBe("#c2703a"));
     // The same element throughout: repainted in place, not rebuilt, because rebuilding
     // it would kill the shell.
     expect(document.querySelector(".xterm-scrollable-element")).toBe(viewport);
 
-    // And the chrome did not move, which since 20.4 is half of what a palette *is*. The
-    // furniture is Glow's under a dark system whatever the sixteen colours do, Glow being
-    // the chrome "follow the system" resolves dark to.
-    expect(chromeAccent()).toBe(accentBefore);
-    expect(chromeAccent()).toBe(findChrome(GLOW_CHROME_ID).tokens.acc);
+    // And the theme did not move, which since 20.4 is half of what a palette *is*: the
+    // window is dark under a dark system whatever the sixteen colours do.
+    expect(windowTheme()).toBe(themeBefore);
+    expect(windowTheme()).toBe("dark|dark");
     // Nothing else moved either. An edit is not an apply.
     expect(useWorkspace.getState().appearance.themeId).toBe("mine");
   });
@@ -169,7 +161,7 @@ describe("saving a palette while the workspace follows the system", () => {
     await mountApp();
     act(() => {
       useWorkspace.setState({ systemAppearance: "dark" });
-      useWorkspace.getState().setAppearance({ themeSync: true, themeId: "ember" });
+      useWorkspace.getState().setAppearance({ theme: "system", themeId: "ember" });
     });
     const paneId = onlyPaneId();
 
@@ -187,7 +179,7 @@ describe("saving a palette while the workspace follows the system", () => {
     expect(document.querySelector('[data-testid="theme-apply-target"]')).toBeNull();
 
     act(() => {
-      fireEvent.change(required('[data-testid="theme-colour-foreground"]'), {
+      fireEvent.change(required('[data-testid="theme-colour-magenta"]'), {
         target: { value: "#7fd4c8" },
       });
     });
@@ -200,11 +192,10 @@ describe("saving a palette while the workspace follows the system", () => {
     // there is no second answer to what "the palette in force" means under sync.
     expect(s.customPalettes.map((p) => p.id)).toEqual(["ember-copy"]);
     expect(s.appearance.themeId).toBe("ember-copy");
-    await waitFor(() => expect(paneRenderedColours(paneId)!.foreground).toBe("#7fd4c8"));
+    await waitFor(() => expect(paneRenderedColours(paneId)!.magenta).toBe("#7fd4c8"));
 
-    // Sync is still on and is still about the chrome alone. Applying a palette says
-    // nothing about what to show after the OS flips.
-    expect(s.appearance.themeSync).toBe(true);
-    expect(s.appearance.chromeId).toBe(DEFAULT_CHROME_ID);
+    // System is still the theme and is still about the window alone. Applying a palette
+    // says nothing about what to show after the OS flips.
+    expect(s.appearance.theme).toBe("system");
   });
 });

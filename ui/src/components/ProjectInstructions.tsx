@@ -14,6 +14,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 
@@ -75,6 +76,12 @@ const RUNTIMES: { id: string; label: string }[] = [
   { id: "local-11434", label: "A local model" },
 ];
 
+const HEADER = "flex h-10 flex-none items-center gap-2.5 border-b px-4";
+const HEADER_NOTE =
+  "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground";
+const DETAIL =
+  "min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground";
+
 export function ProjectInstructions() {
   const s = useWorkspace();
   const [data, setData] = useState<api.ProjectInstructions | null>(null);
@@ -112,29 +119,28 @@ export function ProjectInstructions() {
   }, [data, runtime]);
 
   if (error) {
-    return <div className="empty-row">Could not read the project: {error}</div>;
+    return <div data-slot="empty-row" className="tv px-4 py-1 text-xs text-muted-foreground">Could not read the project: {error}</div>;
   }
   if (!data) {
-    return <div className="empty-row">Looking for instruction files…</div>;
+    return <div data-slot="empty-row" className="tv px-4 py-1 text-xs text-muted-foreground">Looking for instruction files…</div>;
   }
 
   const { discovered, adoptable } = data;
   const known = RUNTIMES.some((r) => r.id === runtime);
 
   return (
-    <div className="col" style={{ minHeight: 0, gap: "var(--sp-4)" }}>
-      <div className="panel-header">
-        <span className="label">Instructions in force</span>
-        <span className="meta truncate">{data.project_root}</span>
+    <div className="tv flex min-h-0 min-w-0 flex-col gap-4">
+      <div className={HEADER}>
+        <span className="text-xs font-medium text-muted-foreground">Instructions in force</span>
+        <span className={HEADER_NOTE}>{data.project_root}</span>
       </div>
 
-      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        <span className="meta">Reading as</span>
-        {/* No `className` at all: this wore `input input-sm`, and `base.css` defines
-            neither — the control has always been drawn by the `input, textarea, select`
-            element rule, at the form size every other control in this dialog uses. A
-            class naming a size the stylesheet does not have is a size nobody chose. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="text-xs text-muted-foreground">Reading as</span>
+        {/* Native: the choice is a handful of runtimes, and a native select keeps the
+            keyboard and the accessible name the panel already had. */}
         <select
+          className="h-8 rounded-lg border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           value={runtime}
           onChange={(e) => setRuntime(e.target.value)}
           aria-label="Runtime to report readership for"
@@ -151,37 +157,20 @@ export function ProjectInstructions() {
       </div>
 
       {discovered.files.length === 0 ? (
-        // `.empty-row` rather than `.empty`: this list is one `Field` inside the
-        // Settings dialog, and the surface rung's 26px inset would set it apart from
-        // the forty fields around it.
-        <div className="empty-row" data-testid="instructions-empty">
+        <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="instructions-empty">
           No instruction files here.{" "}
           {discovered.truncated
             ? "The nested search was capped; there may be others deeper in the tree. Most agents read an AGENTS.md at the project root."
             : "An AGENTS.md you commit at the project root is read by most agents, including Claude Code and Codex; Tervin lists what is there and writes none of it."}
         </div>
       ) : (
-        <div className="col">
+        <div className="flex min-w-0 flex-col">
           {paired.map(({ file, readership }) => (
-            /* The inset is the panel padding, not a rung of its own. These rows sit
-               under a `.panel-header`, whose label starts at `--sp-6`; at `--sp-2` they
-               began seven pixels left of the word naming them, which is the same
-               misalignment spec 20.10.2 took off the Block row and 20.10.4 off the file
-               explorer. Vertical stays at `--sp-1`: this is a dense list inside a
-               settings field rather than a `.list-row`. */
-            <div
-              key={file.path}
-              className="row"
-              style={{
-                gap: "var(--sp-2)",
-                padding: "var(--sp-1) var(--sp-6)",
-                alignItems: "baseline",
-              }}
-            >
-              <span className="mono" style={{ minWidth: KIND_COLUMN }}>
+            <div key={file.path} className="flex min-w-0 items-baseline gap-2 px-4 py-1">
+              <span className="font-mono" style={{ minWidth: KIND_COLUMN }}>
                 {KIND_LABEL[file.kind]}
               </span>
-              <span className="meta truncate" style={{ flex: 1, minWidth: 0 }}>
+              <span className={DETAIL}>
                 {/* The directory, not just the filename: three nested CLAUDE.md
                     files are otherwise three identical rows. */}
                 {scopeLabel(file.scope)} · {formatBytes(file.bytes)}
@@ -191,7 +180,7 @@ export function ProjectInstructions() {
             </div>
           ))}
           {discovered.truncated && (
-            <div className="meta" style={{ padding: "var(--sp-1) var(--sp-6)" }}>
+            <div className="px-4 py-1 text-xs text-muted-foreground">
               The nested search was capped, so there may be more than this.
             </div>
           )}
@@ -199,28 +188,22 @@ export function ProjectInstructions() {
       )}
 
       {discovered.mcp.length > 0 && (
-        <div className="col">
-          {/* "MCP servers configured elsewhere" was the label, and spec 20.6's `.label`
-              is 10.5px uppercase mono — 228px of tracked caps for a heading. The
-              qualification moved into the explanation beside it, which is what a panel
-              header's second half is for; no fact was dropped to shorten it. */}
-          <div className="panel-header">
-            <span className="label">MCP servers</span>
-            <span className="meta truncate">
+        <div className="flex min-w-0 flex-col">
+          {/* The qualification lives in the explanation beside the heading, which is what
+              a header's second half is for; no fact was dropped to shorten it. */}
+          <div className={HEADER}>
+            <span className="text-xs font-medium text-muted-foreground">MCP servers</span>
+            <span className={HEADER_NOTE}>
               Configured in other tools' files. Names only: Tervin does not read a
               server's command or environment.
             </span>
           </div>
           {discovered.mcp.map((cfg) => (
-            <div
-              key={cfg.path}
-              className="row"
-              style={{ gap: "var(--sp-2)", padding: "var(--sp-1) var(--sp-6)" }}
-            >
-              <span className="mono" style={{ minWidth: KIND_COLUMN }}>
+            <div key={cfg.path} className="flex min-w-0 items-center gap-2 px-4 py-1">
+              <span className="font-mono" style={{ minWidth: KIND_COLUMN }}>
                 {MCP_LABEL[cfg.kind]}
               </span>
-              <span className="meta truncate" style={{ flex: 1, minWidth: 0 }}>
+              <span className={DETAIL}>
                 {cfg.error
                   ? // Surfaced rather than hidden: a runtime that silently ignores its
                     // own broken config leaves a user with nothing to go on.
@@ -235,25 +218,21 @@ export function ProjectInstructions() {
       )}
 
       {adoptable.length > 0 && (
-        <div className="col" style={{ gap: "var(--sp-1)" }}>
-          <div className="panel-header">
-            <span className="label">Could be adopted</span>
-            <span className="meta truncate">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className={HEADER}>
+            <span className="text-xs font-medium text-muted-foreground">Could be adopted</span>
+            <span className={HEADER_NOTE}>
               Tervin supplies MCP servers to ACP agents, which have no config of their
               own. Copying one here adds tools to an agent, so nothing is adopted
               automatically.
             </span>
           </div>
           {adoptable.map((c) => (
-            <div
-              key={c.name}
-              className="row"
-              style={{ gap: "var(--sp-2)", padding: "0 var(--sp-6)" }}
-            >
+            <div key={c.name} className="flex min-w-0 items-center gap-2 px-4">
               {/* No floor here: a server's name is the user's own string, so a column
                   measured against Tervin's vocabulary would say nothing about it. */}
-              <span className="mono">{c.name}</span>
-              <span className="meta truncate" style={{ flex: 1, minWidth: 0 }}>
+              <span className="font-mono">{c.name}</span>
+              <span className={DETAIL}>
                 from {c.source}
                 {c.conflicts && " · Tervin already has this name, so adopting replaces it"}
               </span>
@@ -275,33 +254,37 @@ function ReadershipTag({ readership }: { readership: api.Readership }) {
   switch (readership.readership) {
     case "native":
       return (
-        <span className="tag tone-green" title={readership.evidence}>
+        <Badge variant="outline" className="text-success" title={readership.evidence}>
           in force
-        </span>
+        </Badge>
       );
     case "ignored":
       return (
-        <span className="tag tone-muted" title="This runtime does not read this file.">
+        <Badge
+          variant="outline"
+          className="text-muted-foreground"
+          title="This runtime does not read this file."
+        >
           not read
-        </span>
+        </Badge>
       );
     case "injectable":
       return (
-        <span
-          className="tag"
+        <Badge
+          variant="outline"
           title="This runtime reads no instruction files, so Tervin can pass the text in. Not automatic: it changes what the agent was told."
         >
           Tervin can pass in
-        </span>
+        </Badge>
       );
     case "unknown":
       return (
-        <span
-          className="tag tone-amber"
+        <Badge
+          variant="outline"
           title="Tervin has no verified entry for this runtime. It may read this file or ignore it, and guessing would be worse than saying so."
         >
           unknown
-        </span>
+        </Badge>
       );
   }
 }

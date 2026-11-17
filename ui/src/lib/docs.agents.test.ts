@@ -265,12 +265,12 @@ describe("docs/AGENTS.md describes the runtimes the source describes", () => {
     // to the rest reported as pointing at nothing.
     const panel = source("ui/src/surfaces/settings/useSettings.ts");
     const tables = [
-      ...panel.matchAll(/const \w+: Settings(?:Section|Group)\[\] = \[([\s\S]*?)\n\];/g),
+      ...panel.matchAll(
+        /const \w+: (?:SettingsSection\[\]|Record<SettingsSectionId, SettingsGroup\[\]>) = [[{]([\s\S]*?)\n[\]}];/g,
+      ),
     ];
-    expect(
-      tables.length,
-      "useSettings.ts no longer declares the section and group tables",
-    ).toBeGreaterThan(3);
+    // The sections, and the groups each files, since spec 048 phase 6 made Settings one page.
+    expect(tables.length, "useSettings.ts no longer declares the section and group tables").toBe(2);
     const labels = tables.flatMap((table) =>
       [...table[1]!.matchAll(/name: (?:t\("([^"]+)"\)|"([^"]+)")/g)].map((m) =>
         m[1] !== undefined ? t(m[1] as StringKey) : m[2]!,

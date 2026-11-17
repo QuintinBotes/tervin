@@ -17,9 +17,9 @@
  *
  * ## What is not kept, and why
  *
- * Not the run. `StepRecord` carries a Block id per step, and the history retention task
- * deletes Blocks — so a stored run would slowly become a list of references to nothing,
- * which is worse than not having it. What survives is what a reader needs in order to
+ * Not the run. `StepRecord` carries a Block id per step, and a Block id is a reference
+ * into this one database: a replaced database turns a stored run into a list of references
+ * to nothing, which is worse than not having it. What survives is what a reader needs in order to
  * decide whether to run the thing again: when it ended, how it ended, how long it took,
  * and how many steps it had at the time.
  *

@@ -643,6 +643,30 @@ mod tests {
     }
 
     #[test]
+    fn a_wrapped_git_command_gets_no_sentence_written_for_the_bare_one() {
+        // The bare line's clause says "this project". Each wrapper below points the same
+        // subcommand at another repository, so the clause would be false of the line as
+        // typed: a wrapper is how a line reaches the table without being the line the
+        // table describes (spec 037, Edge Cases).
+        let bare = sentence("git status").expect("the bare line is described");
+        for line in [
+            "git -C ../other status",
+            "git --git-dir=../other/.git status",
+            "GIT_DIR=../other/.git git status",
+            "env GIT_DIR=../other/.git git status",
+            "(cd ../other && git status)",
+            "{ cd ../other; git status; }",
+            "cd ../other; git status",
+        ] {
+            assert_ne!(
+                sentence(line).as_deref(),
+                Some(bare.as_str()),
+                "`{line}` was given the sentence written for `git status`"
+            );
+        }
+    }
+
+    #[test]
     fn a_recognised_program_is_described_by_the_table_and_an_unrecognised_one_is_not() {
         assert_eq!(
             sentence("git status").as_deref(),

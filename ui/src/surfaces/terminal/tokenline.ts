@@ -3,7 +3,7 @@
  * the count of turns.
  *
  * **This exists because of ruling R8, and it is one term of the design's own arithmetic.**
- * `design/glow/sparkline-path.ts` is the design's `path()` ported unchanged, and its
+ * `design/tervin/sparkline-path.ts` is the design's `path()` ported unchanged, and its
  * horizontal step is `i * (w / (n - 1))` — every reading the same distance from the last.
  * That is the right picture for a series sampled on a timer, which is what the design file
  * draws: 22 points, one per second. It is the wrong picture for ours. A `cost.updated`

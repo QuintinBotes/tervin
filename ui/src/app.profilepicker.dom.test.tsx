@@ -17,8 +17,9 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent } from "@testing-library/react";
+import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
+import { runAction } from "./App";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 
 function profile(over: Partial<api.AgentProfile> = {}): api.AgentProfile {
@@ -60,7 +61,7 @@ function backend(): void {
     launch_options: {},
     // Both, from the registry: `LocalModelRuntime` declares `Tier::Conversational` and
     // `ClaudeCodeRuntime` declares `Tier::Structured`.
-    tiers: { "claude-code": "structured", "my-endpoint-model": "conversational" },
+    tiers: { "claude-code": "structured", "my-endpoint-model": "conversational" }, model_selection: {},
     profiles_path: "~/.config/tervin/agents.toml",
     mcp_path: "~/.config/tervin/mcp.json",
   } as api.AgentsOverview);
@@ -87,13 +88,16 @@ function backend(): void {
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
 }
 
-/** The picker, opened the way a user opens it. */
+/**
+ * The picker, opened the way a user opens it: its chord, ⇧⌘P, which is the only route to it
+ * since the chip left the tab band (spec 048). The composer opens and the chip draws there.
+ */
 async function openPicker(container: HTMLElement): Promise<HTMLElement> {
+  await act(async () => {
+    runAction("agent.profile", null);
+  });
   const button = container.querySelector('[data-testid="default-agent-chip"]');
   expect(button, "the composer has no profile button").not.toBeNull();
-  await act(async () => {
-    fireEvent.click(button!);
-  });
   const menu = container.querySelector<HTMLElement>('[data-testid="agent-profile-menu"]');
   expect(menu, "the picker did not open").not.toBeNull();
   return menu!;
@@ -154,7 +158,7 @@ describe("the composer's agent profile picker", () => {
       profiles: [profile({ id: "ghost", name: "Ghost", runtime_id: "not-registered" })],
       default_profile: "ghost",
       launch_options: {},
-      tiers: {},
+      tiers: {}, model_selection: {},
       profiles_path: "~/.config/tervin/agents.toml",
       mcp_path: "~/.config/tervin/mcp.json",
     } as api.AgentsOverview);
@@ -191,7 +195,7 @@ describe("two profiles saved under one id", () => {
       ],
       default_profile: "codex",
       launch_options: {},
-      tiers: {},
+      tiers: {}, model_selection: {},
       profiles_path: "~/.config/tervin/agents.toml",
       mcp_path: "~/.config/tervin/mcp.json",
     } as api.AgentsOverview);

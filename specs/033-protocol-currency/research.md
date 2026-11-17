@@ -8,8 +8,8 @@ spec quotes them and are **unverified by this plan**).
 
 - **Decision**: `LaunchConfig` gains `acp_protocol: Option<u32>` (serde default `None`, meaning 1). The handshake requests it;
   the answer is accepted when it equals the request, or is lower and implemented (`1` or `2`); otherwise the connection is
-  closed as US1.1 already does. The accepted version is stored once on `Shared` (an `AtomicU32` beside `load_session`,
-  `crates/agent-runtime/src/acp/mod.rs:753`) and every v2 branch reads it.
+  closed as US1.1 already does. The accepted version is stored once on `Shared` (an `AtomicU32` beside `negotiated`,
+  `crates/agent-runtime/src/acp/mod.rs:794`) and every v2 branch reads it.
 - **Rationale**: the uncommitted change already refuses anything but `PROTOCOL_VERSION` (`acp/mod.rs` handshake after
   `dispatch_request(agent_method::INITIALIZE, ...)`). Generalising "equals 1" to "is in {requested} or a lower implemented
   version" is the smallest step to FR-002.
@@ -19,7 +19,7 @@ spec quotes them and are **unverified by this plan**).
 ## R2. What v2 removes from the client side
 
 - **Decision**: under v2, `initialize` sends `clientCapabilities` with no `fs` and no `terminal` (a v2 constructor beside
-  `ClientCapabilities::default()`, `protocol.rs:192-207`). `handle_request` (`acp/mod.rs:1549-1565`) answers any `fs/*` or
+  `ClientCapabilities::default()`, `protocol.rs:192-207`). `handle_request` (`acp/mod.rs:1605-1621`) answers any `fs/*` or
   `terminal/*` call `-32601` under v2 through its existing `other =>` arm.
 - **Rationale**: US2.1; v1 behaviour is untouched.
 - **Alternatives**: keep serving `fs/*` under v2 (rejected: the migration page removes them; a v2 agent would not call them).
@@ -29,43 +29,48 @@ spec quotes them and are **unverified by this plan**).
 - **Decision**: `PermissionRequest` (`protocol.rs:411-421`) gains `cwd: Option<String>` and a `placed: bool`.
   `parse_permission_request` reads, in order: `subject.type == "command"` (command into `raw_input.command`, `cwd` kept);
   `subject.type == "tool_call"` (title, kind, rawInput from `subject.toolCall`); v1 `params.toolCall`; otherwise
-  `placed = false`. `handle_permission` (`acp/mod.rs:1570`) uses `rules_engine::classify(command, subject_cwd_or_session_cwd)`
+  `placed = false`. `handle_permission` (`acp/mod.rs:1626`) uses `rules_engine::classify(command, subject_cwd_or_session_cwd)`
   and, for `placed = false`, `RiskAssessment::unclassifiable` (`crates/tervin-core/src/risk.rs:126`) plus a
   `runtime.unclassified` event carrying the raw params (the normalizer already emits `EventPayload::RuntimeUnclassified`,
-  `acp/normalize.rs:253`). Under v1 the fallback to `params` (`protocol.rs:441`) stays, so nothing v1 changes.
-- **Rationale**: today an unplaceable request becomes `benign()` (`acp/mod.rs:1588`), which is FR-003's defect.
+  `acp/normalize.rs:286`). Under v1 the fallback to `params` (`protocol.rs:441`) stays, so nothing v1 changes.
+- **Rationale**: today an unplaceable request becomes `benign()` (`acp/mod.rs:1644`), which is FR-003's defect.
+- **Re-read 2026-11-16**: that is the timeline's copy of the risk. The decision is the arbiter's, which rates
+  `"<kind> <summary>"` as a shell line (`crates/tervin-app/src/state.rs:2584-2625`) unless the runtime is Muse; see
+  `reviews/us2-gate.md` D5.
 - **Alternatives**: refuse unplaceable requests outright (rejected: the agent waits; refusing hides what it asked).
 
 ## R4. `cancelled` under v2
 
 - **Decision**: under v2, `ArbiterDecision::Unanswered` and the existing "no matching option" path reply
   `{outcome: {outcome: "cancelled"}}`; `Deny` keeps picking the reject option. Under v1 nothing changes
-  (`acp/mod.rs:1630-1673`). Whether the sheet's Stop arrives as `Deny` is unverified (plan open question 4).
+  (`acp/mod.rs:1672-1728`). Whether the sheet's Stop arrives as `Deny` is unverified (plan open question 4). Settled 2026-11-16: it does
+  (`ApprovalSheet.tsx:651-653`, `commands.rs:3023`, `state.rs:2749`), and under ACP's `wait: None` `Unanswered` is
+  rare, so this rule sends a person's Stop as the reject option; `reviews/us2-gate.md` D6.
 - **Rationale**: v2 defines `cancelled` as "do not proceed"; v1 already uses it only when no option matches.
 
 ## R5. `native_permission_bridge` per observation
 
 - **Decision**: one pure function in `acp/mod.rs`, `bridge_level(protocol: Option<u32>, answered: bool) -> CapabilityLevel`:
   `None` (no session observed) is `Partial` with US3.1's note; `Some(1)` is `Supported`; `Some(2)` is `Partial` with US2.5's
-  note until `answered`, then `Supported`. `AcpRuntime::discover` (`acp/mod.rs:615`) returns `bridge_level(None, false)`;
-  `AcpSession::capabilities` (`:1327`) returns the session's level; `agents_discovery` (`crates/tervin-app/src/commands.rs:3316`)
+  note until `answered`, then `Supported`. `AcpRuntime::discover` (`acp/mod.rs:645`) returns `bridge_level(None, false)`;
+  `AcpSession::capabilities` (`:1395`) returns the session's level; `agents_discovery` (`crates/tervin-app/src/commands.rs:3458`)
   lifts a discovery whose `protocol.seen.<runtime_id>` record has `family == acp` and `first_answer_at` to the level for that
   record. `static_capabilities` keeps `Supported` for the registry walk only if the review accepts that; default is to have
   `static_capabilities` return the `None` level too, so nothing pre-session claims a gate.
 - **Rationale**: the downgrade lives in `agent-runtime`, so the honest answer does not depend on the app remembering to
-  overlay; the app only ever raises on a record. `capability_surface.rs:689` walks the three outputs of `bridge_level`.
+  overlay; the app only ever raises on a record. `capability_surface.rs:797` walks the three outputs of `bridge_level`.
 - **Alternatives**: the app overlays `Partial` (the spec's wording, US3.1). Rejected as the default because the app would
   need to know which runtime ids are ACP; the registry knows this only by the `-acp` suffix rule
-  (`crates/agent-runtime/src/registry.rs:238`). The observable result is the same.
+  (`crates/agent-runtime/src/registry.rs:240`). The observable result is the same.
 
 ## R6. Where the observation is recorded
 
-- **Decision**: `SessionMetadata` (`crates/agent-runtime/src/runtime.rs:271`) gains `protocol: Option<ProtocolSeen>`, set by the
+- **Decision**: `SessionMetadata` (`crates/agent-runtime/src/runtime.rs:384`) gains `protocol: Option<ProtocolSeen>`, set by the
   ACP handshake (and `first_answer_at` set in `handle_permission` on the first answered request). `register_launched_thread`
-  (`commands.rs:4618`), which both `thread_start` (`:4594`) and the Task launch (`crates/tervin-app/src/work.rs:4081`) call,
+  (`commands.rs:4971`), which both `thread_start` (`:4799`) and the Task launch (`crates/tervin-app/src/work.rs:4121`) call,
   writes `protocol.seen.<runtime_id>` as JSON through `Store::kv_set` after launch; its event-drain loop rewrites the record
   when the first `permission.granted` or `permission.denied` with `authority: tervin` arrives for that Thread. Claude Code's
-  record comes from `runtime_version` (`crates/agent-runtime/src/claude/normalize.rs:255-258`); `tervin mcp` writes its own
+  record comes from `runtime_version` (`crates/agent-runtime/src/claude/normalize.rs:396`); `tervin mcp` writes its own
   `protocol.seen.tervin-mcp` from the client's requested version.
 - **Rationale**: `kv` needs no schema change; one writer per family.
 - **Alternatives**: a `protocol_seen` table (rejected: schema change and a review for no gain).
@@ -75,9 +80,9 @@ spec quotes them and are **unverified by this plan**).
 - **Decision**: `parse_session_update` (`protocol.rs:297`) gains `state_update` (`running`, `requires_action`, `idle` with
   `stopReason`, which gains `error` in `StopReason::parse`, `protocol.rs:501`). Under v2: `running` sets `turn_active` and the
   Thread to a working state; `requires_action` to `WaitingForPermission`; `idle` calls `Normalizer::turn_ended`
-  (`acp/normalize.rs:555`) and clears `turn_active`. The `session/prompt` response under v2 only records the `messageId`
-  acknowledgement; it does not call `turn_ended` (today it does, in the task spawned at `acp/mod.rs:1171`). `send_input` (`:1134`) does not
-  refuse under v2 (`:1139-1148`, the refusal, stays for v1).
+  (`acp/normalize.rs:620`) and clears `turn_active`. The `session/prompt` response under v2 only records the `messageId`
+  acknowledgement; it does not call `turn_ended` (today it does, in the task spawned at `acp/mod.rs:1236`). `send_input` (`:1187`) does not
+  refuse under v2 (`:1197-1205`, the refusal, stays for v1).
 - **Rationale**: US2.6 and the edge case "idle is never inferred from the prompt response".
 
 ## R8. v2 tool calls and observed actions
@@ -100,9 +105,9 @@ spec quotes them and are **unverified by this plan**).
 
 - **Decision**: `crates/agent-runtime/src/acp/registry.rs` holds `REGISTRY_URL`, `parse_index(&str)` and
   `read_index() -> Result<RegistryRead>` using the crate's `reqwest` with a timeout. It joins `OUTBOUND`
-  (`crates/tervin-app/tests/nothing_leaves_this_machine.rs:168`) with `constructs: &["reqwest"]`, and `SECURITY.md`'s count
-  moves from "Six" to "Seven" (`SECURITY.md:127`; the test's `NUMERAL` array ends at "Seven", so an eighth site from another
-  spec must extend it).
+  (`crates/tervin-app/tests/nothing_leaves_this_machine.rs:189`) with `constructs: &["reqwest"]`, and `SECURITY.md`'s count
+  moves from "Nine" to "Ten" (`SECURITY.md:140`; the test's `NUMERAL` array, `:689`, ends at "Nine", so this site extends
+  it). Corrected 2026-11-16: the plan counted six sites; other specs had added three by then.
 - **Rationale**: one site, one file, no new dependency.
 - **Note**: the filename `registry.rs` already exists as `crates/agent-runtime/src/registry.rs` (the `RuntimeRegistry`).
   `docs.cratemap.test.ts:224-255` matches by file name, and `docs/ARCHITECTURE.md` does not contain `registry.rs` today, so

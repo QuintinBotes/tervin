@@ -248,6 +248,25 @@ describe("the cost walk", () => {
 });
 
 describe("the three columns that are an absence first", () => {
+  it("the_isolation_column_reads_the_threads_own_tier_and_not_recorded_without_one", () => {
+    const placed = (id: string, tier: string) =>
+      thread({
+        id,
+        placement: {
+          kind: "isolated",
+          tier,
+          worktree: { path: `/repo/wt/${id}`, cwd: `/repo/wt/${id}`, repo: "/repo", branch: id },
+        } as unknown as ThreadView["placement"],
+      });
+    seed([placed("boxed", "container"), placed("sandboxed", "gvisor"), placed("plain", "worktree"), thread({ id: "unplaced", state: "idle" })]);
+    const { result } = renderHook(() => useAgents());
+    const by = new Map(result.current.rows.map((row) => [row.id, row]));
+    expect(by.get("boxed")!.isolation).toBe("Container");
+    expect(by.get("sandboxed")!.isolation).toBe("gVisor");
+    expect(by.get("plain")!.isolation).toBe("Worktree");
+    expect(by.get("unplaced")!.isolation).toBe("not recorded");
+  });
+
   it("names_the_isolation_tervin_placed_and_refuses_to_guess_one_it_did_not", () => {
     seed([
       thread({

@@ -1,0 +1,66 @@
+You are a read-only design and correctness reviewer of the repository in the current directory
+(Tervin, a terminal workspace for people who run coding agents). Change no file. Read CLAUDE.md
+first for the project's rules, in particular the honesty rule ("Tervin never claims a capability
+it does not have"), "Never imply certainty an agent does not have", and the rule that nothing
+leaves the machine unless the person attached it. The surface this command feeds, Usage, says on
+its face "Recorded and reported figures only. Nothing here is estimated." (ui/src/lib/strings.ts:2334),
+so every figure the command returns must be exact, or say plainly that it is incomplete.
+Answer in plain text.
+
+This is round 2. Round 1 reviewed one proposed IPC command, `insights_series`, which does not
+exist yet, and is recorded unedited in specs/011-overview-insights/review-round1.md: NO-GO on five
+P1 and four P2. The design was narrowed and corrected in answer. Read
+specs/011-overview-insights/review-gate.md in full; its table "Round 1 findings and answers" says
+how each finding was answered and where the answer is held. The plan and tasks are plan.md and
+tasks.md (T013 to T021) in the same directory. Review the design against the code it reads.
+
+The narrowing, in brief: the command now reads only the board (crates/tervin-work/src/store.rs:
+`verdicts`, `gate_requests`, `tasks.project_root`, `specs.project_root`) for the open project,
+over one window [since, now) where `since` comes from the window and `now` is the host's.
+Approval wait from Thread events, and cost and tokens per day, are not computed; the gate's
+section "What this command does not compute" gives the reasons and a per-runtime table, and two
+follow-up notes describe what would bring each back.
+
+1. Round 1's nine findings. For each, CLOSED or OPEN. OPEN needs a concrete input (rows, times,
+   a request) and the wrong figure or text it would produce.
+
+2. The two withdrawals. Check their reasons against the code: that no current writer of
+   `permission.granted` or `permission.denied` records the request's id; that Codex's `codex exec`
+   and app-server usage reports are stored as rows that cannot be told apart; what Claude Code's
+   stored token fields and `total_cost_usd` are, as the normalizer writes them, and what the one
+   captured session in crates/agent-runtime/tests/fixtures/claude_stream_sample.jsonl does and
+   does not show; and that a local endpoint's report is its latest response's. If any runtime's
+   stored reports can be shown to be a running total by code or a fixture already in the tree,
+   cite it: that would mean a withdrawal went further than the evidence requires. Say whether the
+   Usage sentences that replace them (plan.md, "What Usage says it cannot show") are true as
+   written.
+
+3. The two reads. Is the gate query's scope precedence (a Task's own project; a Spec's for a gate
+   with no Task; neither is unscoped) what the schema allows, and is each gate counted once? Is
+   the ordered classification of each row (unscoped, unreadable, outside the window, then the
+   figure) exhaustive and exclusive for both reads? Are the even-count median rule and the
+   negative-duration rule exact? Do the reads stay clear of the board's existing decoders, and can
+   any text from a row reach the answer?
+
+4. The window. Is one `since` from the window, parsed, converted to UTC and compared as an instant
+   against the host's own `now`, with a 31-day span bound, sound? Is the 721-hour arithmetic for
+   30 local days right? Does the window's generator of `since` (T018) have the tests it needs?
+
+5. The error path and what leaves the window: fixed sentences, a `&'static str` per member,
+   nothing logged, sentinel tests on a success and on a failure, and no route from
+   crates/tervin-app/src/ctl.rs, mcp_server.rs or disclosure.rs.
+
+6. Placement. The command is in crates/tervin-app/src/work.rs, whose registrations
+   ui/src/lib/ipc.registered.test.ts:51 already reads. Is that sound, and must any other
+   consistency test in CLAUDE.md's list move with it?
+
+7. Cost. The reads are uncapped and not measured, and the gate says so. Is its statement of their
+   cost and consequences accurate (indexes, the board's connection lock, the blocking pool)?
+
+8. The tasks T015 to T018 and their named tests: is a case missing that a defect in this design
+   would need in order to be caught?
+
+Report findings first. Raise a new P1 or P2 only with a concrete input and the figure or text it
+makes wrong; anything else is P3 or a note. Each finding: its priority, the file and line it rests
+on, and what would settle it. Then list each round 1 finding as CLOSED or OPEN. End with one line:
+GO, or NO-GO and what blocks.

@@ -24,13 +24,16 @@
 
 pub mod agent_blocks;
 pub mod cli;
+pub mod code_map;
 pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
+pub mod containers;
 pub mod ctl;
 pub mod disclosure;
 pub mod handoff_snapshots;
 pub mod hotkey;
+pub mod isolation_defaults;
 pub mod ledger;
 pub mod macos;
 pub mod mcp_server;
@@ -39,6 +42,7 @@ pub mod origin;
 pub mod pane_agents;
 pub mod ports;
 pub mod preview;
+pub mod providers;
 pub mod quick;
 pub mod state;
 pub mod system_load;
@@ -1169,6 +1173,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_unstage,
             commands::git_apply_hunks,
             commands::review_attribution,
+            commands::code_map_read,
             // universal search
             commands::search_all,
             // rules
@@ -1184,6 +1189,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::agents_overview,
             commands::runtime_read_models,
             commands::agents_discovery,
+            commands::providers_status,
+            commands::provider_test,
             commands::agents_unclassified,
             commands::event_raw_payload,
             commands::project_instructions,
@@ -1236,6 +1243,8 @@ pub fn run() -> anyhow::Result<()> {
             work::task_list,
             work::launch_preview,
             work::task_launch,
+            work::isolation_probe,
+            work::isolation_defaults_save,
             work::task_create,
             work::task_update,
             work::task_move,
@@ -1250,6 +1259,8 @@ pub fn run() -> anyhow::Result<()> {
             work::role_list,
             work::role_save,
             work::role_delete,
+            // Usage: verdict outcomes and board gate waits over a window (spec 011)
+            work::insights_series,
             // environment and settings
             commands::path_complete,
             commands::shell_complete,
@@ -1295,6 +1306,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::triggers_test,
             commands::workflows,
             commands::workflow_plan,
+            commands::workspace_layout_read,
+            commands::workspace_layout_dirs,
             commands::notebooks,
             commands::notebook_open,
             commands::notebook_save,

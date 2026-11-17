@@ -732,6 +732,7 @@ function withRefusals(...events: unknown[]): ThreadView {
   };
   (view as unknown as Record<string, unknown>).placement = {
     kind: "isolated",
+    tier: "worktree" as const,
     worktree: {
       path: "/w",
       cwd: "/w",
@@ -756,7 +757,7 @@ describe("the header names who is working and where its edits land", () => {
     // is what that costs them, and "it cannot see your uncommitted work" is that.
     show(withRefusals());
     const { container } = render(<SpecsSurface />);
-    const line = container.querySelector(".surface-line")!;
+    const line = container.querySelector('[data-testid="specs-line"]')!;
 
     expect(line.textContent).toBe(
       "Claude Code · tervin/pty-reflow · its own copy of the repo; it cannot " +
@@ -773,7 +774,7 @@ describe("the header names who is working and where its edits land", () => {
     show(documentPlan(true));
     const { container } = render(<SpecsSurface />);
 
-    expect(container.querySelector(".surface-line")!.textContent).toContain("claude · ");
+    expect(container.querySelector('[data-testid="specs-line"]')!.textContent).toContain("claude · ");
   });
 
   it("does_not_claim_a_checkout_nobody_watched_being_made", () => {
@@ -785,7 +786,7 @@ describe("the header names who is working and where its edits land", () => {
     // resolved to the safer-sounding of the two.
     show(documentPlan(true));
     const { container } = render(<SpecsSurface />);
-    const line = container.querySelector(".surface-line")!;
+    const line = container.querySelector('[data-testid="specs-line"]')!;
 
     expect(line.textContent).toContain("where its edits land was not recorded");
     expect(line.textContent).not.toContain("its own copy of the repo");
@@ -793,13 +794,13 @@ describe("the header names who is working and where its edits land", () => {
   });
 
   it("keeps_the_one_line_one_line", () => {
-    // The redesign's rule for this slot, and `SurfaceHeader` takes `line` as a `string`
+    // The redesign's rule for this slot, and the header takes `line` as a `string`
     // so that a call site cannot break it with a second paragraph. Asserted here as well
     // because the constraint is only as good as what this surface hands it: a sentence
     // built by joining clauses is exactly the shape that grows a second one.
     show(withRefusals());
     const { container } = render(<SpecsSurface />);
-    const lines = container.querySelectorAll(".surface-line");
+    const lines = container.querySelectorAll('[data-testid="specs-line"]');
 
     expect(lines.length).toBe(1);
     expect(lines[0]!.querySelectorAll("*").length, "the line grew a structure").toBe(0);
@@ -876,10 +877,10 @@ describe("a refusal kept on the record", () => {
     );
     const { container } = render(<SpecsSurface />);
 
-    const words = Array.from(container.querySelectorAll(".run-word"));
+    const words = Array.from(container.querySelectorAll('[data-testid="plan-refusal-state"]'));
     expect(words.map((w) => w.textContent)).toEqual(["stopped", "stopped"]);
-    expect(words[0]!.classList.contains("tone-green")).toBe(true);
-    expect(words[1]!.classList.contains("tone-green")).toBe(false);
+    expect(words[0]!.classList.contains("text-success")).toBe(true);
+    expect(words[1]!.classList.contains("text-success")).toBe(false);
   });
 
   it("reports_an_authority_it_does_not_know_rather_than_guessing_one", () => {
@@ -936,7 +937,7 @@ describe("a refusal kept on the record", () => {
     );
     const { container } = render(<SpecsSurface />);
 
-    expect(container.querySelectorAll(".run-row").length).toBe(0);
+    expect(container.querySelectorAll('[data-testid="plan-refusal"]').length).toBe(0);
     expect(container.textContent).not.toContain("stays on the record");
   });
 });
@@ -956,7 +957,7 @@ describe("a step's state is a word", () => {
     });
 
     const words = () =>
-      Array.from(container.querySelectorAll(".run-word")).map((w) => w.textContent);
+      Array.from(container.querySelectorAll('[data-testid="plan-step-state"]')).map((w) => w.textContent);
     expect(words()).toEqual(["included", "included", "included"]);
 
     act(() => {
@@ -982,7 +983,7 @@ describe("a step's state is a word", () => {
 
     for (const invented of ["done", "running", "in progress", "needs you"]) {
       expect(
-        Array.from(container.querySelectorAll(".run-word")).map((w) => w.textContent),
+        Array.from(container.querySelectorAll('[data-testid="plan-step-state"]')).map((w) => w.textContent),
       ).not.toContain(invented);
     }
   });
@@ -1000,7 +1001,7 @@ describe("a step's state is a word", () => {
     });
 
     expect(
-      Array.from(container.querySelectorAll(".meta.dim.tabular")).map((o) => o.textContent),
+      Array.from(container.querySelectorAll('[data-testid="plan-step-ordinal"]')).map((o) => o.textContent),
     ).toEqual(["01", "02", "03"]);
   });
 });

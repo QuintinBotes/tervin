@@ -1,0 +1,79 @@
+You are reviewing, read-only, an amended design in the repository in the current directory. Change
+no file. Tervin is a terminal workspace for the owner's own machine. Its rules engine holds an
+agent's request until a person answers it, and every answer is recorded. This is round 2 of a
+design and correctness review of one change before any code is written. Round 1 said NO-GO; its
+record is specs/037-boundary-hardening/reviews/edit-and-run-review-round1.md.
+
+Read, in order: CLAUDE.md; the round 1 record; specs/037-boundary-hardening/spec.md, User Story 4,
+scenario 2; specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for
+review", part 1, which is the amended design; and tasks T043, T044, T110 and T045 in
+specs/037-boundary-hardening/tasks.md. Read the code at the head of branch
+wave-3-boundary-hardening. No code has changed since round 1 (only documents), so every line round
+1 cited still holds.
+
+The amended design, in short:
+
+1. Host. In `resolve_request` (crates/tervin-app/src/commands.rs:2953) the `ReEvaluate` arm
+   (:3029-3031) appends one audit row for the original action in the `Denied` arm's shape
+   (:3009-3027: actor "user", "decided", outcome "denied") and releases the hold as
+   `HeldAnswer::Denied`, both with the reason "Original request denied because the user edited
+   the command." The wire answer stays `{ "result": "re_evaluate", "command": <edited text> }`.
+   The edited text is never put in what the agent receives.
+2. Re-evaluation is stated as what it is: only the step runner consumes `re_evaluate`, for its
+   own request ids, and re-gates the edited line (ui/src/lib/steprunner.ts:1056). For an agent's
+   request nothing re-gates or runs the edit. The design no longer says or implies otherwise.
+3. Renderer. `re_evaluate` leaves `NOT_CONFIRMED` (ui/src/components/ApprovalSheet.tsx:59-65).
+   The sheet answers it with a settled sentence chosen by the request's `thread_id`:
+   with one (an agent's request): "The original request was denied. The edited command was not
+   run, and it was not sent to the agent."
+   without one: "The original request was denied. If a workflow, notebook or trigger is running
+   this step, it re-checks the edited line against Tervin Rules before anything runs; nothing
+   else runs it."
+   Neither says the agent was told. The tooltip `approval.edit.why` (ui/src/lib/strings.ts:706)
+   says the same split before the press. The edit box is cleared, since its request is settled.
+4. docs/AGENTS.md says per adapter what the agent receives: a Claude Code hook gets `deny` with
+   the reason (crates/agent-runtime/src/claude/hooks.rs:512); an ACP `session/request_permission`
+   gets a reject option or a cancellation and no reason (crates/agent-runtime/src/acp/mod.rs:1685-1700);
+   an ACP `fs/write_text_file` or `terminal/create` refusal carries the reason (acp/mod.rs:1973,
+   :2080); Codex and Muse are `once_only` and are not offered an edit.
+5. Tests: three in crates/tervin-app/src/state.rs's mod tests against a real RulesEngine, real
+   Holds and a real SQLite file, the first named for the hold it proves rather than for any
+   agent protocol; crates/tervin-app/tests/approval_decision_path.rs:443-479 rewritten to assert
+   one denial for the original, no decision for the edit and no inherited approval, and renamed;
+   three DOM tests for the sheet, one of them after `rulesPending` fails.
+6. Unchanged: the word "denied", the wire answer, the `once_only` refusal (policy.rs:699-705),
+   policy.rs and the step runner. A held request the person denies writes no refusal Run
+   (state.rs:2749); that is every human denial today, is outside this change, and is listed for
+   the open-work file (tasks.md T108).
+
+Round 1's findings, as this review numbers them:
+
+E1 (P2) The reason "edited and re-run by the user" asserted an execution that does not happen.
+E2 (P2) The sheet's `NOT_CONFIRMED` sentence for `re_evaluate` ("Nothing was decided about the
+   original either, and the agent is still waiting.", strings.ts:657-658) becomes false, and is
+   still drawn when the refresh after the answer fails.
+E3 (P3) Reason delivery is adapter-specific; the hold's receiver test proves delivery to the
+   arbiter only.
+E4 (P3) approval_decision_path.rs:461 asserts the behaviour being replaced.
+E5 (P3, from round 1's remaining answers) A held denial writes no refusal Run.
+
+Questions:
+
+1. For each of E1 to E5: CLOSED or OPEN. For OPEN, say exactly what the amended design still
+   lacks.
+2. Are the two settled sentences true in every state the sheet can be in after the answer: the
+   refresh succeeded and the sheet moved to another request or closed; the refresh failed and the
+   old request is still drawn; the request was a step's and the step runner turned the edit into a
+   new pending request; the hook had already timed out before the person answered?
+3. Is `thread_id` a sound switch between the two sentences? Is there a request with a `thread_id`
+   that the step runner owns, or a request without one that an agent waits on?
+4. Does writing a `denied` row for a step's original line change what any reader shows for that
+   step: the Settings audit list, the Runs gate read from the audit table, a step's own origin
+   (`PendingOrigins::gated_for_a_step`)?
+5. Anything else the amended design leaves the agent, the audit table or the person believing
+   that is not true.
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a sequence of
+answers, a request, a session state, with what the code then does. Anything without a concrete
+input is a P3. Give file:line for each. End with GO or NO-GO for starting code on T043, T044,
+T110 and T045, and for a NO-GO exactly what must change in the design.
