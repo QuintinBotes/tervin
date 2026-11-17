@@ -100,6 +100,7 @@ export const STRINGS = {
   "pane.waiting": "waiting on you",
   "app.tabProgramBlocked": "A program in this tab says it is waiting for input",
   "pane.programWaiting": "a program here says it is waiting for input",
+  "pane.zoomed": "zoomed, {n, plural, one {# other pane} other {# other panes}} hidden",
   // OSC 7501. Each word is the protocol's own name for the state, and none of them is
   // drawn without `program.reportedBy` beside it: the claim is the program's.
   "program.status.idle": "idle",
@@ -171,6 +172,7 @@ export const STRINGS = {
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",
   "app.notice.noPaneWaiting": "No other pane is waiting on you.",
+  "app.notice.nothingToArrange": "Nothing to arrange: this tab has one pane.",
   // Tervin's words first, so a program's text on the rail never reads as Tervin's own.
   "app.notice.programNotification": "A program in a pane: {text}",
   "app.notice.programNotificationEmpty": "A program in a pane sent a notification.",
@@ -333,7 +335,8 @@ export const STRINGS = {
   "workspace.reach.savedCommands":
     "Listed here, and not adopted: Saved commands offers the ones you saved on this machine. Enabling does not add these to it.",
   "workspace.reach.layout":
-    "Listed here, and not adopted: Connections → Launch configurations offers the ones stored on this machine. Enabling does not add this one to it.",
+    "Opened from here only, by Review: it lists every pane's directory and command, and drops anything the file names to run, before anything opens, and nothing opens until you press Open there. Reading it needs this directory enabled. Connections → Launch configurations offers only the ones stored on this machine.",
+  "workspace.layout.review": "Review",
   "workspace.reach.triggers":
     "These are matching this project's output now. Enabling covers only the two actions that leave the pane: running a command, and starting a Thread with the matched command's output attached. A command a trigger runs still goes to Tervin Rules, like one you typed.",
 
@@ -860,6 +863,8 @@ export const STRINGS = {
   "agents.stop.why": "Stop the turn in flight. The session stays open.",
   "agents.reviewChanges": "Review changes",
   "agents.reviewChanges.why": "Tervin gave this agent a worktree of its own; Review reads it.",
+  "agents.terminal": "Open terminal",
+  "agents.terminal.why": "A shell of your own in this agent's worktree. What you run there is yours and is not counted against the agent.",
   "agents.outside": "Not started by Tervin",
   "agents.outside.note": "Tervin can see this agent's commands but cannot pause or stop them.",
   "agents.observedAt": "observed {time}",
@@ -1242,8 +1247,11 @@ export const STRINGS = {
   "palette.workflows": "Workflows: committed sequences of commands",
   "palette.notebooks": "Notebooks: committed prose and commands",
   "palette.pasteHistory": "Paste history: copied and pasted in Tervin",
-  "palette.broadcast.start": "Broadcast input to every pane in this tab",
+  // Not "every pane": a pane running an agent or a full-screen program is left out and
+  // named when it is switched on (spec 051, US9).
+  "palette.broadcast.start": "Broadcast input to this tab's panes",
   "palette.broadcast.stop": "Stop broadcasting input",
+  "palette.broadcast.add": "Add this pane to the broadcast",
   "palette.fill.noPane": "There is no focused pane to put “{text}” in.",
   "palette.fill.noShell":
     "The focused pane has no shell this window can reach, so “{text}” was not sent.",
@@ -2241,11 +2249,16 @@ export const STRINGS = {
   "paneHead.close": "Close pane",
   "paneHead.broadcast": "Broadcast",
   "paneHead.broadcast.why":
-    "Keystrokes typed in any pane of this tab go to all of its panes. Panes in other tabs are unaffected.",
+    "Keystrokes typed in a member pane go to every member. A pane left out when it was switched on, or opened since, is not one. Panes in other tabs are unaffected.",
   "paneHead.keyPrefix": "{chord} pending",
   "paneHead.keyPrefix.why":
     "{chord} starts a two-chord sequence. The next chord completes it; Escape cancels. Any other key goes to the pane.",
   "paneHead.focused": "focused",
+  // A zoom is never silent (spec 051, US4): what it hides, and what of that wants you.
+  "paneHead.zoomed": "Zoomed · {n} hidden",
+  "paneHead.zoomed.waiting": "{n} waiting",
+  "paneHead.zoomed.why":
+    "This pane fills its tab. {n, plural, one {The other pane is} other {The other # panes are}} hidden and still running; Zoom pane again shows them.",
   "paneHead.rename": "Double-click to rename this pane.",
   "paneHead.branchOutside": "No branch is drawn: this directory is outside the open project, and Tervin reads git only inside it.",
 

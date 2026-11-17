@@ -537,7 +537,7 @@ export function BlocksPanel({
           ) : (
             <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
               No Blocks yet.{" "}
-              <Shortcut action="pane.new" otherwise="New pane in the command palette" />{" "}
+              <Shortcut action="tab.new" otherwise="New tab in the command palette" />{" "}
               opens a shell, and each command you run in it becomes a Block. That needs
               shell integration: Settings → Shell integration shows the one line it adds.
             </div>

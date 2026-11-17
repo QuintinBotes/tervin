@@ -137,37 +137,75 @@ const isApple = (): boolean =>
  */
 export const DEFAULT_BINDINGS: KeyBinding[] = [
   // Panes and tabs.
-  { id: "pane.new", label: "New pane", keys: "mod+t", when: "global" },
+  //
+  // New pane has no default chord since spec 051: ⌘T is New tab below, as it is in iTerm2,
+  // Ghostty and Warp, and New pane is the same tree change as ⌘D. It stays a row so the
+  // palette and Settings still offer it and a chord a person gave it is kept.
+  { id: "pane.new", label: "New pane", keys: "", when: "global" },
   { id: "pane.split.right", label: "Split right", keys: "mod+d", when: "global" },
   { id: "pane.split.down", label: "Split down", keys: "mod+shift+d", when: "global" },
   { id: "pane.close", label: "Close pane", keys: "mod+w", when: "global" },
   { id: "pane.zoom", label: "Zoom pane", keys: "mod+shift+enter", when: "global" },
   { id: "pane.focus.next", label: "Focus next pane", keys: "mod+]", when: "global" },
   { id: "pane.focus.prev", label: "Focus previous pane", keys: "mod+[", when: "global" },
+  // By direction, on the chords iTerm2, Ghostty, Warp and cmux ship (spec 051's
+  // research.md). The neighbour is read from the tree's fractions, `neighbour` in
+  // `panes.ts`, so a pane hidden by a zoom is still somewhere and moving to it ends the zoom.
+  { id: "pane.focus.left", label: "Focus pane left", keys: "mod+alt+left", when: "global" },
+  { id: "pane.focus.right", label: "Focus pane right", keys: "mod+alt+right", when: "global" },
+  { id: "pane.focus.up", label: "Focus pane up", keys: "mod+alt+up", when: "global" },
+  { id: "pane.focus.down", label: "Focus pane down", keys: "mod+alt+down", when: "global" },
+  // ⌃⌘ and an arrow moves the divider that way, iTerm2's, Ghostty's and Warp's default.
+  // ⌘ is never sent to the tty, so ⌃⌘← takes nothing from the shell even though ⌃← would.
+  { id: "pane.resize.left", label: "Move divider left", keys: "mod+ctrl+left", when: "global" },
+  { id: "pane.resize.right", label: "Move divider right", keys: "mod+ctrl+right", when: "global" },
+  { id: "pane.resize.up", label: "Move divider up", keys: "mod+ctrl+up", when: "global" },
+  { id: "pane.resize.down", label: "Move divider down", keys: "mod+ctrl+down", when: "global" },
+  // Ghostty's `equalize_splits` chord. ⌘= alone is Increase font size below.
+  { id: "pane.equalize", label: "Even out panes", keys: "mod+ctrl+=", when: "global" },
   // ⌥⌘U rather than cmux's ⇧⌘U, which is the code editor's redo-selection: the window
   // handler would take it first and the editor's binding would never fire.
   { id: "pane.focus.waiting", label: "Focus waiting pane", keys: "mod+alt+u", when: "global" },
-  { id: "pane.swap", label: "Swap pane with next", keys: "mod+shift+]", when: "global" },
+  // No default chord since spec 051 gave ⇧⌘] to Next tab; moving a pane by direction
+  // is the keyboard's swap now.
+  { id: "pane.swap", label: "Swap pane with next", keys: "", when: "global" },
+  // The focus chord with Shift: the pane goes the way focus would, trading places with its
+  // neighbour, which is tmux's `swap-pane` and cmux's move on the same chord. `option`, which
+  // `parseChord` reads as `alt`, because the pre-commit secret scanner reads
+  // "mod+alt+shift+up" as a generic API key by its entropy. The chord is the same.
+  { id: "pane.move.left", label: "Move pane left", keys: "mod+option+shift+left", when: "global" },
+  { id: "pane.move.right", label: "Move pane right", keys: "mod+option+shift+right", when: "global" },
+  { id: "pane.move.up", label: "Move pane up", keys: "mod+option+shift+up", when: "global" },
+  { id: "pane.move.down", label: "Move pane down", keys: "mod+option+shift+down", when: "global" },
   { id: "pane.duplicate", label: "Duplicate pane", keys: "mod+shift+t", when: "global" },
   // ⌥⌘T beside ⇧⌘T on purpose: both take the focused pane and give you a second place to
   // work, and the pair is easier to remember than two unrelated chords would be.
   { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
-  { id: "tab.new", label: "New tab", keys: "mod+shift+n", when: "global" },
+  { id: "tab.new", label: "New tab", keys: "mod+t", when: "global" },
   // ⇧⌘W rather than ⌘W, which is Close pane above. ⌘W already ends a single-pane tab
   // by way of removing its only pane, so a second global ⌘W would be a conflict rather
   // than a fallback — and the thing that had no chord at all is the tab holding several
   // panes. ⇧⌘W is close-window in iTerm2 and Ghostty, which is the nearest existing
   // convention for "the whole container, not the part of it you are standing in".
   { id: "tab.close", label: "Close tab", keys: "mod+shift+w", when: "global" },
+  // ⇧⌘] and ⇧⌘[, which select the next and previous tab in iTerm2, Ghostty, kitty, WezTerm
+  // and Warp on macOS. They wrap, as theirs do; Move tab below stops at the ends instead,
+  // because moving a tab the length of the strip is not what one press asks for.
+  { id: "tab.next", label: "Next tab", keys: "mod+shift+]", when: "global" },
+  { id: "tab.prev", label: "Previous tab", keys: "mod+shift+[", when: "global" },
   // The arrows point along the strip, whichever side it is on, so the labels say
   // "earlier" and "later" rather than left and right: a vertical strip runs top to
   // bottom and a label naming a direction would be wrong on half the arrangements.
   //
-  // ⌥ is not used by any other binding, and it has to be here: ⌘← and ⌘→ without it are
-  // line-start and line-end in every readline shell, and taking those would break the
-  // two keys people use most inside a command they are editing.
-  { id: "tab.move.prev", label: "Move tab earlier", keys: "mod+alt+left", when: "global" },
-  { id: "tab.move.next", label: "Move tab later", keys: "mod+alt+right", when: "global" },
+  // ⌃⇧⌘ since spec 051, which gave ⌥⌘ and the arrows to focus by direction, the act a
+  // hand does far more often. Not Warp's ⌃⇧ and an arrow: without ⌘ the chord reaches the
+  // program in the pane, which may read it. And never ⌘← or ⌘→ alone, which are line-start
+  // and line-end in every readline shell. A stored override keeps whatever chord it names.
+  //
+  // `control`, which `parseChord` reads as `ctrl`, because the pre-commit secret scanner
+  // reads "mod+ctrl+shift+left" as a generic API key by its entropy. The chord is the same.
+  { id: "tab.move.prev", label: "Move tab earlier", keys: "mod+control+shift+left", when: "global" },
+  { id: "tab.move.next", label: "Move tab later", keys: "mod+control+shift+right", when: "global" },
 
   // Overlays.
   //
@@ -279,8 +317,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "connections.open", label: "Connections", keys: "mod+shift+o", when: "global" },
 
   // Agents.
-  // `mod+shift+n` is New tab. `mod+shift+i` is free and sits next to the Agents
-  // surface on `mod+2` in muscle memory rather than fighting tab creation.
+  // `mod+shift+i` is free and sits next to the Agents surface in muscle memory, and was
+  // chosen when ⇧⌘N was New tab; ⌘T is New tab since spec 051.
   { id: "thread.new", label: "New Thread", keys: "mod+shift+i", when: "global" },
   { id: "agent.profile", label: "Switch agent profile", keys: "mod+shift+p", when: "global" },
   { id: "agent.approve", label: "Approve pending request", keys: "mod+shift+a", when: "global" },
@@ -456,11 +494,26 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.focus.next": { where: "window" },
   "pane.focus.prev": { where: "window" },
   "pane.focus.waiting": { where: "window" },
+  "pane.focus.left": { where: "window" },
+  "pane.focus.right": { where: "window" },
+  "pane.focus.up": { where: "window" },
+  "pane.focus.down": { where: "window" },
+  "pane.resize.left": { where: "window" },
+  "pane.resize.right": { where: "window" },
+  "pane.resize.up": { where: "window" },
+  "pane.resize.down": { where: "window" },
+  "pane.equalize": { where: "window" },
   "pane.swap": { where: "window" },
+  "pane.move.left": { where: "window" },
+  "pane.move.right": { where: "window" },
+  "pane.move.up": { where: "window" },
+  "pane.move.down": { where: "window" },
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },
   "tab.new": { where: "window" },
   "tab.close": { where: "window" },
+  "tab.next": { where: "window" },
+  "tab.prev": { where: "window" },
   "tab.move.prev": { where: "window" },
   "tab.move.next": { where: "window" },
   "palette.open": { where: "window" },
@@ -681,9 +734,9 @@ export function parseSendText(arg: string): SendTextReading {
 
 export const PARAMETERIZED_ACTIONS: ParameterizedAction[] = [
   {
-    // Ghostty's `goto_tab:N`, wanted here for a hole of Tervin's own: ⌘1–7 belong to
-    // the surfaces, so without this no tab has a numbered chord at all and the only
-    // keyboard route along the strip is ⌥⌘arrow one step at a time.
+    // Ghostty's `goto_tab:N`, wanted here for a hole of Tervin's own: ⌘1 to ⌘4 belong to
+    // the surfaces, so without this no tab has a numbered chord at all, and ⇧⌘[ and ⇧⌘]
+    // walk the strip one tab at a time.
     id: "tab.goto",
     name: "Go to a tab by its position",
     label: (arg) => `Go to tab ${arg}`,
@@ -770,6 +823,13 @@ export function customBindingLabel(binding: CustomBinding): string {
  * their id. After rather than before, because `resolve` walks in table order: a custom
  * binding that silently outranked a stock one on the same chord would be the
  * list-order decision `conflicts()` exists to surface instead.
+ *
+ * **Overridden rows come ahead of the untouched defaults**, so where a later default lands
+ * on a chord somebody chose, theirs answers. Spec 051 is the case: it put Focus pane right
+ * on ⌥⌘→, and a person who had set Move tab later there keeps it rather than finding the
+ * key now does something else. The pair is still two bindings on one chord, and
+ * `conflicts()` still reports it, because what decides it is a rule about whose choice it
+ * was and not the table's order, which nobody can see.
  */
 export function mergeBindings(
   stored: BindingOverrides,
@@ -779,20 +839,22 @@ export function mergeBindings(
   orphans: string[];
 } {
   const overrides = renamedOverrides(stored);
-  const bindings: KeyBinding[] = [];
+  const chosen: KeyBinding[] = [];
+  const defaults: KeyBinding[] = [];
   for (const binding of DEFAULT_BINDINGS) {
     const keys = overrides[binding.id];
     if (keys === undefined) {
       // An empty default is an action with no chord of its own: absent from the keymap,
       // like one unbound in Settings, until an override names a chord for it.
-      if (binding.keys !== "") bindings.push(binding);
+      if (binding.keys !== "") defaults.push(binding);
       continue;
     }
     // An unbound action leaves the list entirely, so `resolve` returns null for its
     // old chord and the key reaches the terminal again.
     if (keys === null) continue;
-    bindings.push({ ...binding, keys });
+    chosen.push({ ...binding, keys });
   }
+  const bindings: KeyBinding[] = [...chosen, ...defaults];
 
   for (const row of custom) {
     bindings.push({

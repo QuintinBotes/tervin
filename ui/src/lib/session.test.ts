@@ -296,6 +296,30 @@ describe("parseSnapshot", () => {
     expect(plan.tabs[1]!.titlePinned).toBe(false);
   });
 
+  it("a_zoom_is_saved_and_comes_back_on_the_same_pane", () => {
+    // Spec 051, Q8's default: a zoom is part of an arrangement, so a relaunch keeps it,
+    // on the pane that stands in for the one that was zoomed.
+    const state = twoTabs();
+    state.tabs[0]!.zoomedPaneId = "p2";
+
+    const written = JSON.stringify(buildSnapshot(state, WHEN));
+    // Written only when set, so a workspace nobody zoomed adds nothing to the file.
+    expect(JSON.parse(written).tabs[1]!.zoomedPaneId).toBeUndefined();
+
+    const plan = planRestore(parseSnapshot(written)!, fresh);
+    const p2 = plan.panes.find((p) => p.restoreKey === "p2")!;
+    expect(plan.tabs[0]!.zoomedPaneId).toBe(p2.newId);
+    expect(plan.tabs[1]!.zoomedPaneId).toBeNull();
+
+    // A zoom on a pane that is not coming back is not a zoom: the agent's pane is left
+    // out of the snapshot, so its zoom is too.
+    const agent = twoTabs();
+    agent.panes.p2 = pane("p2", { threadId: "thr_1" });
+    agent.tabs[0]!.zoomedPaneId = "p2";
+    expect(JSON.parse(JSON.stringify(buildSnapshot(agent, WHEN))).tabs[0]!.zoomedPaneId)
+      .toBeUndefined();
+  });
+
   it("brings an out-of-range active index back into range", () => {
     const snapshot = {
       version: 1,

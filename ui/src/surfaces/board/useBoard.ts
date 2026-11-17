@@ -98,6 +98,12 @@ export interface BoardCardView {
   assign: (() => void) | null;
   /** Open Review, for a card waiting on a verdict. */
   openReview: (() => void) | null;
+  /**
+   * Open a terminal in the worktree the launch cut, or bring its tab forward (spec 051,
+   * US8). Null before a launch has cut one: nothing opens in the project root as though it
+   * were the worktree.
+   */
+  openTerminal: (() => void) | null;
   /** Whether the card can be picked up. A finished card is moved by nothing on this board. */
   movable: boolean;
   kebab: KebabItem[];
@@ -761,6 +767,10 @@ export function useBoard(): BoardView {
               if (stillThisProject()) useWorkspace.getState().setSurface("review");
             }
           : null,
+      openTerminal:
+        task.worktree === null
+          ? null
+          : () => void useWorkspace.getState().openTaskTab({ title: task.title, worktree: task.worktree! }),
       movable: ended === null,
       kebab: menuFor(entry),
       kebabReason: task.status === "in_review"

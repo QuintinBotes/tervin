@@ -1314,7 +1314,10 @@ cannot express; `notebook.rs` parses a markdown document in which a fence is a c
 info string carries the token `tervin`, because a repository's markdown is full of fences that are
 examples. None of the three has a write path or a process route, and
 `no_route_here_writes_or_runs_anything` scans the shipped half of all three and fails the build if
-one appears.
+one appears. The scan is a tripwire rather than a capability boundary, because it matches
+spellings; its positive half is the stronger one: every open in `workspace_dir.rs` goes through
+`open_read_only`, whose flags are fixed read-only and non-blocking, and an opening call or a flag
+set anywhere else in the shipped file fails the test (spec 051, T039).
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
@@ -1343,7 +1346,8 @@ because "never asked" and "taken back" have to lead to the same place. An unread
 `stale`.
 
 **The gate is on submission, not on reading.** `workflow_plan` and `notebook_plan`, the routes that turn
-a committed file into the exact lines a run would submit, refuse with `workspace_not_enabled` until
+a committed file into the exact lines a run would submit, and `workspace_layout_read`, the route that
+hands a committed layout to the window, refuse with `workspace_not_enabled` until
 consent is on record for the directory *as it is now*. `notebook_open` and both export commands are
 ungated: consent gates a committed command line reaching a prompt, and reading a document is not
 that.
@@ -1371,6 +1375,32 @@ read the discovery listing rather than search results. And a layout there is JSO
 because a launch configuration *is* a `SessionSnapshot` and re-encoding it would need a second Rust
 implementation of the pane tree; Rust reads only the identifying header, so `block-engine` never
 acquires an opinion about what a pane is.
+
+**A committed layout opens through a review, and only what the review drew** (spec 051, T039 and
+T041). `workspace_layout_read` is gated like `workflow_plan`, matches its path against the listing,
+and returns the bytes discovery hashed into the digest consent was given over, read through one
+handle reached from `.tervin/` with no link followed; it never reads the file a second time.
+`workspace_layout_dirs` answers where each relative directory leads on disk, resolved inside the
+repository or refused as missing, not a directory, outside (naming where a link led), not
+relative or too long. Rust still parses no pane: the window sends strings. `fromCommitted` in
+`ui/src/lib/layouts.ts` is the only reader of a committed file's panes. It refuses the file whole
+past 32 pane definitions, 128 tree nodes or 16 levels, walked with a stack before anything
+recurses, and for one id defined twice; it drops `program`, `args`, `env`, `profileId`, `remote`
+and `backendId` whatever their values and names each, by a table typed over `SavedPane`'s keys so
+a new field does not compile unclassified; it refuses a command holding a control character, a
+bidirectional formatting character, a line or paragraph separator or a lone surrogate; and it
+opens a directory only where the host resolved it, else at the root, said. Its configuration
+carries no project root and only absolute directories, so the window's project at Open cannot
+move one. The review draws every text from the file or the host through `visibleRuns`, with every
+control, format, separator, non-ASCII space, unassigned and default-ignorable code point (and
+U+2800 and U+FFFC, which draw blank) as a visible `U+XXXX`, each in an isolate of its own, every
+space of a command or directory kept, and the code points of any command or directory outside
+printable ASCII listed in order. Open asks both routes again and opens only when nothing it
+compares has changed and the window is still in the project it was drawn in. **What it promises
+about a directory stops at that check**: `pty_spawn` changes directory by path, so a link swapped in
+afterwards is followed and a directory removed afterwards starts the shell in `$HOME`; closing that
+needs the spawn to consume a host-held handle, which is a follow-up spec of its own (SECURITY.md
+says the same).
 
 **A Spec's own file is a fifth thing under `.tervin/`, read by a fifth module under the same
 guard.** `.tervin/specs/<slug>.md` is board vocabulary (phase 3, spec section 8.2), not a
@@ -2860,6 +2890,51 @@ vi-mode scrollback. `handles.marks` is unchanged and is still what Command-Up an
 the card registry is a second reader of the same markers, keyed by Block id, kept apart so that a
 change to how a Block is drawn does not take the chord's index with it, which is what let the losing
 prototype be deleted as a directory.
+
+### Pane layouts are tree functions
+
+Spec 051 added directional focus, resize and move, four arrangement presets, a pane carried by
+its header onto another pane or tab, and a zoom that says what it hides. Every one of them is a
+pure function over the pane tree in `ui/src/lib/panes.ts`, and the store applies its answer.
+
+**The geometry is read from the tree's fractions, never measured from the DOM.** `paneRects`
+walks the tree with the unit square, dividing it by each split's shares along its direction, and
+`neighbour` answers which pane lies beyond one in a direction: wholly past its edge within
+`EPSILON` (fractions are sums of floats), overlapping it on the other axis, nearest first, then
+the one crossing its centre line, then the most overlap, then the top-left. One function answers
+focus (⌥⌘ arrows), move (⇧⌥⌘ arrows, a swap with that neighbour) and the keyboard twin of a drop.
+Measuring the DOM was rejected because a pane hidden by a zoom measures zero and jsdom lays out
+nothing, so the answer would depend on what is drawn rather than on the tree, and the tests would
+assert a stub. `resizeToward` moves the nearest split along the axis by `RESIZE_STEP`, the divider's
+own 2%, clamped as a drag is; `evenSizes` is the even-out.
+
+**Arranging and moving rebuild the tree, and the shells survive because the tab is marked
+first.** `arrange` builds side by side, stacked, a grid or main and stack from `listPanes` in
+focus order, `ARRANGE_PRESETS` is the one table the palette and the pane menu read, and `movePane`
+splits a target on an edge or swaps on its centre. Each goes through `normalise`, so no
+single-child split or same-direction nesting survives, and each rebuilds leaves under new node
+ids, which React remounts. The store calls `markReshape` before applying any of them, the same
+marking a split, a swap and a detach already relied on, and that is what keeps the terminal
+object, its scrollback and its backend pane id (`no_arrangement_ends_or_restarts_a_shell`, and in
+the real window `no_arrangement_or_move_ends_a_shell_or_loses_what_it_printed`).
+
+**A drag is the tab strip's gesture, and its position is never React state.** A press on an
+empty stretch of a pane header starts `reorder.ts`' `beginPointerDrag`, the threshold, capture
+and capture-phase Escape the strip already had; the zone is one fixed element written from the
+pointer handler, a quarter-deep band per edge (`DROP_EDGE`) and the centre half for a swap, and
+only the drop changes the store. HTML5 drag and drop does not reach the page while the window
+takes the operating system's drag handler, below.
+
+**A zoom ends whenever focus moves to a pane it hides.** The rule is in `setActivePane`, and
+directional focus, ⌘], ⌥⌘U, a tab marker and a notification click all pass through it, so the
+keyboard is never in a pane that is `display: none`. The zoomed pane's header and its tab say so
+in words, with how many panes are hidden and how many of those want the person.
+
+**A launch configuration is a snapshot with a project.** `planRestore`, through which a restored
+session, a layout saved here and a committed layout all open, gives a pane to the first tab whose
+tree names it, because a pane drawn in two tabs is one terminal mounted twice; every split's
+shares pass through `rebalance`, so none is drawn zero, negative or infinite whatever the file
+wrote. A committed layout's own path is in the `.tervin/` section above.
 
 ### The keyboard on a pane, and what a picker is allowed to send
 

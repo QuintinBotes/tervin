@@ -39,6 +39,7 @@ import {
   describeHost,
   inspectorVisible,
   keyContextFor,
+  newPaneCwd,
   profileAppearance,
   runningInPanes,
   tabDisplayTitle,
@@ -47,19 +48,22 @@ import {
   nextPaneWantingYou,
   useKeymap,
   useWorkspace,
+  zoomHides,
   type Appearance,
   type ClipboardRequest,
   type FinishedBlock,
   type Pane,
   type Surface,
   type PendingClose,
+  type Tab,
   type ThreadView,
 } from "./lib/store";
+import type { LaunchConfiguration } from "./lib/layouts";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import { programStatusLabel, t } from "./lib/strings";
 import { lineFromEvent } from "./lib/logfeed";
-import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
+import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
 import {
   ACTION_STATUS,
   formatChord,
@@ -1313,10 +1317,22 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           }}
         >
           <span className="dot dot-amber" aria-hidden="true" />
-          <strong className="title">Close “{pending.title}”?</strong>
+          <strong className="title">
+            {pending.replaceWith
+              ? `Replace “${pending.title}” with “${pending.replaceWith.config.name}”?`
+              : `Close “${pending.title}”?`}
+          </strong>
         </div>
 
         <div style={{ padding: "16px", overflow: "auto" }}>
+          {/* A replacement ends every shell in the tab, so each is named before anything
+              running in them is (spec 051, US7 AS4). */}
+          {pending.replaceWith && (
+            <p className="meta" style={{ margin: "0 0 12px", textWrap: "pretty" }}>
+              {pending.replaceWith.shells.length === 1 ? "This shell ends: " : "These shells end: "}
+              {pending.replaceWith.shells.join(", ")}.
+            </p>
+          )}
           {pending.running.length > 0 && (
             <>
               <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
@@ -1388,13 +1404,14 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           <button
             className="btn btn-danger"
             data-testid="close-confirm"
-            onClick={() =>
-              pending.scope === "pane" && pending.paneId
-                ? s.removePane(pending.paneId)
-                : s.closeTab(pending.tabId)
-            }
+            onClick={() => {
+              if (pending.scope === "pane" && pending.paneId) return s.removePane(pending.paneId);
+              // The layout first, so the window is never left with no tab in between.
+              if (pending.replaceWith) s.openLayout(pending.replaceWith.config);
+              s.closeTab(pending.tabId);
+            }}
           >
-            {pending.scope === "pane" ? "Close pane" : "Close tab"}
+            {pending.scope === "pane" ? "Close pane" : pending.replaceWith ? "Replace tab" : "Close tab"}
           </button>
         </div>
       </div>
@@ -2016,8 +2033,9 @@ export function TabStrip({
       return;
     }
     // A tab, and a pane inside it — a tab with no pane is not a usable thing.
+    const fresh = makePane();
     store.addTab();
-    store.addPane(makePane());
+    store.addPane(fresh);
   }
 
   return (
@@ -2415,6 +2433,9 @@ export function TabStrip({
               {/* Said in words beside the glyph, because the glyph's colour is not allowed to
                   carry the state alone (`design/screens/Approval.html`'s tab). */}
               {anyThreadWaiting && " · waiting"}
+              {/* One pane fills this tab and the others are hidden; the pane's header says
+                  how many and whether any wants you (spec 051, US4). */}
+              {tab.zoomedPaneId && zoomHides(s, tab.zoomedPaneId) && " · zoomed"}
             </span>
             {/* A name somebody typed, said on the tab rather than only in its tooltip.
                 The difference it marks is real and invisible otherwise: every other tab
@@ -3185,15 +3206,16 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
 // ------------------------------------------------------------------ actions
 
 /**
- * A fresh pane, in the given directory or the project root.
+ * A fresh pane, in the given directory or where `newPaneCwd` says.
  *
  * "Fresh shell" until terminal profiles existed, and it is still that when no default
  * profile is set. With one set it is that profile: its program, arguments, environment
  * and appearance, so `⌘T` and the `+` open the terminal the user said they wanted
  * rather than a bare login shell they then have to change.
  *
- * The directory is decided here rather than by the profile whenever the caller named
- * one: splitting a pane in `~/src` means there.
+ * The directory is the caller's when it named one, and otherwise the focused pane's:
+ * splitting a pane in `~/src` means there. So a route that makes a tab builds its pane
+ * before `addTab`, while the pane it came from is still the focused one.
  */
 function makePane(cwd?: string): Pane {
   const state = useWorkspace.getState();
@@ -3202,7 +3224,7 @@ function makePane(cwd?: string): Pane {
     id: crypto.randomUUID(),
     title: "Shell",
     ...profile,
-    cwd: cwd ?? profile.cwd ?? state.environment?.project_root ?? ".",
+    cwd: cwd ?? newPaneCwd(state),
     threadId: null,
     exited: false,
     exitCode: null,
@@ -3272,17 +3294,7 @@ function requestCloseTab(tabId: string): void {
   const tab = s.tabs.find((t) => t.id === tabId);
   if (!tab) return;
 
-  const paneIds = tab.root ? listPanes(tab.root) : [];
-  const running = runningInPanes(s, paneIds).map((r) => r.command);
-  // Deduplicated: four panes on the same hookless shell is one fact about the tab, and
-  // saying it four times makes the dialog look like it found four problems.
-  const unobserved = [
-    ...new Set(
-      paneIds
-        .map(paneObservability)
-        .flatMap((o) => (o.kind === "unobserved" ? [o.reason] : [])),
-    ),
-  ];
+  const { running, unobserved } = whatEndsWith(tab);
 
   if (running.length === 0 && unobserved.length === 0) {
     s.closeTab(tabId);
@@ -3297,6 +3309,57 @@ function requestCloseTab(tabId: string): void {
     title: tabDisplayTitle(tab, s.panes),
     running,
     unobserved,
+  });
+}
+
+/** What closing a tab would end that Tervin saw running, and why it could not see the rest. */
+function whatEndsWith(tab: Tab): { running: string[]; unobserved: string[] } {
+  const s = useWorkspace.getState();
+  const paneIds = tab.root ? listPanes(tab.root) : [];
+  return {
+    running: runningInPanes(s, paneIds).map((r) => r.command),
+    // Deduplicated: four panes on the same hookless shell is one fact about the tab, and
+    // saying it four times makes the dialog look like it found four problems.
+    unobserved: [
+      ...new Set(
+        paneIds
+          .map(paneObservability)
+          .flatMap((o) => (o.kind === "unobserved" ? [o.reason] : [])),
+      ),
+    ],
+  };
+}
+
+/**
+ * Open a layout in place of the tab in front (spec 051, US7 AS4; Q4), asking first.
+ *
+ * Always asks, unlike `requestCloseTab`: the person chose a layout, not to end the shells
+ * in front of them, and the question is the only place that says which shells those are.
+ * It is `requestCloseTab`'s question with the layout named and every shell listed, and
+ * nothing ends until it is answered. With no tab in front there is nothing to replace, and
+ * the layout opens as it would beside.
+ */
+export function requestReplaceTab(config: LaunchConfiguration): void {
+  const s = useWorkspace.getState();
+  const tab = s.tabs.find((t) => t.id === s.activeTabId);
+  if (!tab?.root) {
+    s.openLayout(config);
+    return;
+  }
+  s.setPendingClose({
+    scope: "tab",
+    tabId: tab.id,
+    paneId: null,
+    title: tabDisplayTitle(tab, s.panes),
+    ...whatEndsWith(tab),
+    replaceWith: {
+      config,
+      // Named as `requestClosePane` names a pane, so the two questions agree.
+      shells: listPanes(tab.root).map((id) => {
+        const pane = s.panes[id];
+        return pane?.name ?? pane?.oscTitle ?? pane?.title ?? "a shell";
+      }),
+    },
   });
 }
 
@@ -3425,13 +3488,17 @@ export function dispatchAction(
       // that was already open, and the one action in the keymap that could produce a tab
       // never did. `addTab` had no caller in `runAction` at all while `tab.close` closed
       // a real tab, so the pair was asymmetric in the direction that loses work: ⌘⇧N put
-      // a second pane beside yours and ⌘⇧W closed both.
+      // a second pane beside yours and ⌘⇧W closed both. ⌘T since spec 051, where it was
+      // New pane's.
       //
       // The `+` button already branched correctly on `newButtonAction`, and does not
       // branch here: this is the binding named "New tab" rather than a preference about
       // what a button means, so it makes a tab whatever that preference says.
-      s.addTab();
-      s.addPane(makePane());
+      {
+        const fresh = makePane();
+        s.addTab();
+        s.addPane(fresh);
+      }
       return "done";
     case "pane.split.right":
       s.setSurface("terminal");
@@ -3482,6 +3549,20 @@ export function dispatchAction(
       const target = index + (action === "tab.move.next" ? 1 : -1);
       if (index < 0 || target < 0 || target >= s.tabs.length) return "held";
       s.moveTab(s.tabs[index]!.id, target);
+      return "done";
+    }
+    // The tab beside the selected one, wrapping at either end as iTerm2's, Ghostty's and
+    // Warp's ⇧⌘] and ⇧⌘[ do. Selected, not moved; on the terminal surface, because the
+    // strip lives there and `tab.goto` below switches for the same reason.
+    case "tab.next":
+    case "tab.prev": {
+      const count = s.tabs.length;
+      if (count === 0) return "done";
+      const index = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      const step = action === "tab.next" ? 1 : -1;
+      const from = index < 0 ? (step > 0 ? -1 : 0) : index;
+      s.setSurface("terminal");
+      s.setActiveTab(s.tabs[(from + step + count) % count]!.id);
       return "done";
     }
     // The tab at a position on the strip, counted from 1 in strip order — the argument
@@ -3540,6 +3621,32 @@ export function dispatchAction(
       return "done";
     case "pane.focus.prev":
       s.focusAdjacentPane(false);
+      return "done";
+    // By direction. Consumed at the edge of the tab as well, for the reason Move tab is
+    // consumed at the end of the strip: a program has no use for ⌥⌘ and an arrow, and the
+    // focus line staying where it is, is the answer.
+    case "pane.focus.left":
+    case "pane.focus.right":
+    case "pane.focus.up":
+    case "pane.focus.down":
+      s.focusPaneToward(action.slice("pane.focus.".length) as PaneDirection);
+      return "done";
+    // Consumed when no divider runs that way too, and for the same reason.
+    case "pane.resize.left":
+    case "pane.resize.right":
+    case "pane.resize.up":
+    case "pane.resize.down":
+      s.resizeFocusedToward(action.slice("pane.resize.".length) as PaneDirection);
+      return "done";
+    case "pane.equalize":
+      s.equalizeTab();
+      return "done";
+    // A swap with the neighbour, consumed at the edge as focus by direction is.
+    case "pane.move.left":
+    case "pane.move.right":
+    case "pane.move.up":
+    case "pane.move.down":
+      s.movePaneToward(action.slice("pane.move.".length) as PaneDirection);
       return "done";
     case "pane.focus.waiting": {
       const next = nextPaneWantingYou(s);

@@ -45,12 +45,20 @@
  * claim and the false one.
  */
 
-import { useEffect } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import {
+  codePoints,
+  fromCommitted,
+  visibleRuns,
+  type CommittedPaneReview,
+  type CommittedReview,
+  type ReviewText,
+} from "../lib/layouts";
+import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { formatBytes } from "./BlocksPanel";
 
@@ -76,6 +84,8 @@ export function WorkspaceDirectory() {
   }, []);
 
   const enabled = dir?.consent.state === "given";
+  // The committed layout being reviewed, by its path in the listing (spec 051, US10).
+  const [reviewing, setReviewing] = useState<string | null>(null);
 
   return (
     <Dialog
@@ -105,8 +115,17 @@ export function WorkspaceDirectory() {
           </Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-auto">
-          {!dir ? (
+        <div className={reviewing !== null ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-auto"}>
+          {reviewing !== null ? (
+            <LayoutReview
+              path={reviewing}
+              onBack={() => setReviewing(null)}
+              onOpened={() => {
+                close();
+                s.setSurface("terminal");
+              }}
+            />
+          ) : !dir ? (
             <div data-slot="empty" className={NOTE}>Reading this project's .tervin/ directory…</div>
           ) : !dir.present ? (
             <div data-slot="empty" className={NOTE}>
@@ -128,7 +147,7 @@ export function WorkspaceDirectory() {
           ) : (
             <>
               {dir.entries.map((entry) => (
-                <Entry key={entry.path} entry={entry} enabled={enabled} />
+                <Entry key={entry.path} entry={entry} enabled={enabled} onReview={setReviewing} />
               ))}
               {dir.problems.map((problem) => (
                 <Problem key={problem.path} problem={problem} />
@@ -163,7 +182,7 @@ export function WorkspaceDirectory() {
           )}
         </div>
 
-        {dir?.present && (dir.entries.length > 0 || dir.problems.length > 0) && (
+        {reviewing === null && dir?.present && (dir.entries.length > 0 || dir.problems.length > 0) && (
           <Decision dir={dir} onAnswer={(granted) => void s.answerWorkspaceDir(granted)} />
         )}
       </DialogContent>
@@ -198,7 +217,15 @@ function Tag({ tone = "plain", title, children }: { tone?: Tone; title: string; 
 }
 
 /** One file, with the exact lines it would run under it. */
-function Entry({ entry, enabled }: { entry: api.WorkspaceEntry; enabled: boolean }) {
+function Entry({
+  entry,
+  enabled,
+  onReview,
+}: {
+  entry: api.WorkspaceEntry;
+  enabled: boolean;
+  onReview: (path: string) => void;
+}) {
   const note = reach(entry);
   return (
     <div
@@ -214,6 +241,18 @@ function Entry({ entry, enabled }: { entry: api.WorkspaceEntry; enabled: boolean
           {entry.panes !== null && t("workspace.entry.panes", { n: entry.panes })}
         </span>
         <StatusTag enabled={enabled} member={entry.member} />
+        {/* Offered whatever the answer is: without consent the host refuses the read, and the
+            review says so, which is the panel asking (US10 AS1). */}
+        {entry.member === "layout" && (
+          <Button
+            variant="outline"
+            size="xs"
+            data-testid="workspace-layout-review"
+            onClick={() => onReview(entry.path)}
+          >
+            {t("workspace.layout.review")}
+          </Button>
+        )}
       </div>
       {entry.description && <div className="text-xs text-muted-foreground">{entry.description}</div>}
       {entry.commands.map((command, i) => (
@@ -542,4 +581,459 @@ function Decision({
 function formatWhen(at: string): string {
   const when = new Date(at);
   return Number.isNaN(when.getTime()) ? at : when.toLocaleString();
+}
+
+// ---------------------------------------------------------------- a committed layout's review
+
+/**
+ * Every space a command or a directory holds, drawn: a leading, a trailing and a run of them
+ * each keep their advance and none hangs past the edge (review rounds 4 and 5). Inline rather
+ * than a utility class, so jsdom computes the value the window does.
+ */
+const KEEP_SPACES = { whiteSpace: "break-spaces" } as const;
+
+/** One code point drawn as its name in a bordered mark: a shape, never only a colour. */
+function Escape({ code }: { code: string }) {
+  return (
+    <span role="img" aria-label={`code point ${code}`} className="mx-px rounded-sm border px-0.5 font-mono text-xs">
+      {code}
+    </span>
+  );
+}
+
+/** Text from the file or the host, as {@link visibleRuns} says to draw it, as React text. */
+function Runs({ text }: { text: string }) {
+  return (
+    <>
+      {visibleRuns(text).map((run, i) =>
+        typeof run === "string" ? <Fragment key={i}>{run}</Fragment> : <Escape key={i} code={run.escape} />,
+      )}
+    </>
+  );
+}
+
+/**
+ * A directory, a command or a host's sentence: an isolate of its own, left to right, every
+ * space kept. Nothing from the file can reorder the review's words outside it.
+ */
+function Literal({ text, testId, mono = true }: { text: string; testId?: string; mono?: boolean }) {
+  return (
+    <bdi dir="ltr" data-testid={testId} className={mono ? "min-w-0 select-text font-mono" : undefined} style={KEEP_SPACES}>
+      <Runs text={text} />
+    </bdi>
+  );
+}
+
+/** A sentence of the review: the window's words, and every quoted part in an isolate of its own. */
+function Said({ text }: { text: ReviewText }) {
+  return (
+    <>
+      {text.map((part, i) =>
+        typeof part === "string" ? (
+          <Fragment key={i}>{part}</Fragment>
+        ) : part.ltr ? (
+          <Literal key={i} text={part.untrusted} mono={false} />
+        ) : (
+          <bdi key={i}>
+            <Runs text={part.untrusted} />
+          </bdi>
+        ),
+      )}
+    </>
+  );
+}
+
+/** A root as a sentence quotes it, or what to say when the window has none. */
+function rootPart(root: string | null): ReviewText[number] {
+  return root === null ? "no project" : { untrusted: root, ltr: true };
+}
+
+/**
+ * The marks and the list for a command or a directory holding anything outside printable
+ * ASCII: drawn order can differ from typed order, and a font can draw a character as nothing,
+ * so each code point is named in the order it is typed or used (review rounds 3 and 5).
+ */
+function CodePointList({ text, kind }: { text: string; kind: "command" | "directory" }) {
+  const list = codePoints(text);
+  if (!list) return null;
+  return (
+    <div className={SENTENCE}>
+      <span data-testid="layout-review-nonascii">
+        {kind === "command"
+          ? "Holds characters outside printable ASCII; drawn order can differ from typed order."
+          : "Holds characters outside printable ASCII; drawn order can differ from the order the path is used in."}
+      </span>
+      <details data-testid="layout-review-codepoints">
+        <summary>Its code points, in order</summary>
+        <ol className="flex flex-wrap gap-x-2 font-mono">
+          {list.map((code, i) => (
+            <li key={i}>{code}</li>
+          ))}
+        </ol>
+      </details>
+    </div>
+  );
+}
+
+/** One pane as the review draws it: where it opens and why, what is typed, what was dropped. */
+function ReviewPane({ pane }: { pane: CommittedPaneReview }) {
+  const typed = pane.command !== null && pane.commandRefused === null;
+  const escapes = (text: string) => visibleRuns(text).some((run) => typeof run !== "string");
+  return (
+    <div data-testid="layout-review-pane" className={ROW}>
+      <div className={LINE}>
+        <span className={NAME}>
+          <bdi>
+            <Runs text={pane.name ?? pane.title} />
+          </bdi>
+        </span>
+        <span className={SUB}>
+          pane{" "}
+          <bdi>
+            <Runs text={pane.id} />
+          </bdi>
+        </span>
+      </div>
+      {pane.renamed && (
+        <div className={SENTENCE} data-testid="layout-review-renamed">
+          <Said text={pane.renamed} />
+        </div>
+      )}
+      {pane.cwd !== "" && (
+        <div className={LINE}>
+          <span className={SUBNAME}>Written as</span>
+          <Literal text={pane.cwd} testId="layout-review-cwd" />
+        </div>
+      )}
+      {pane.cwd !== "" && <CodePointList text={pane.cwd} kind="directory" />}
+      <div className={LINE}>
+        <span className={SUBNAME}>Opens in</span>
+        {pane.opensAt === null ? (
+          <span className={SENTENCE}>Waiting for the host to say where this directory leads.</span>
+        ) : (
+          <Literal text={pane.opensAt} testId="layout-review-opens" />
+        )}
+      </div>
+      {pane.opensAt !== null && <CodePointList text={pane.opensAt} kind="directory" />}
+      {pane.fallback && (
+        <div className={SENTENCE} data-testid="layout-review-fallback">
+          <Said text={pane.fallback} />
+        </div>
+      )}
+      {/* What "resolved" promises, and no more (review-gate.md (a′)2): the check is the window
+          asking again when Open is pressed, not one the spawn makes. */}
+      {pane.cwd !== "" && pane.opensAt !== null && (
+        <div className={SENTENCE} data-testid="layout-review-checked">
+          {pane.fallback === null
+            ? "Resolved inside the repository at the last check before the shell starts, which is this window asking the host again when Open is pressed. A directory moved, replaced or removed after that check is not checked again."
+            : "Not resolved at that check, so this pane is started at the repository root instead, a path likewise not checked again after Open's check."}
+        </div>
+      )}
+      {pane.command !== null && (
+        <div className={LINE}>
+          <span className={SUBNAME}>{typed ? "Typed, not run" : "Not typed"}</span>
+          <Literal text={pane.command} testId="layout-review-command" />
+        </div>
+      )}
+      {pane.commandRefused && (
+        <div className={SENTENCE} data-testid="layout-review-refused-command">
+          <Said text={pane.commandRefused} />
+        </div>
+      )}
+      {typed && escapes(pane.command!) && (
+        <div className={SENTENCE} data-testid="layout-review-typed-as-written">
+          Each code point drawn as U+XXXX here is typed as the character itself.
+        </div>
+      )}
+      {pane.command !== null && <CodePointList text={pane.command} kind="command" />}
+      {pane.dropped.length > 0 && (
+        <div className={SENTENCE} data-testid="layout-review-dropped">
+          Dropped from the file: {pane.dropped.join(", ")}. A committed layout may not choose what
+          runs or what it runs with, so this pane opens as a login shell.
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What the review was drawn from: both routes' answers, and the project the window was in. */
+interface Drawn {
+  /** The window's project root when the review was read (`environment.project_root`). */
+  w: string | null;
+  read: api.CommittedLayout;
+  dirs: api.DirectoryAnswers;
+  /** The directories asked about, in order; Open asks about the same ones again. */
+  sent: string[];
+  review: CommittedReview;
+}
+
+type Reading =
+  | { state: "reading" }
+  | { state: "failed"; failure: ReviewText }
+  | ({ state: "drawn" } & Drawn);
+
+function windowRoot(): string | null {
+  return useWorkspace.getState().environment?.project_root ?? null;
+}
+
+/** A route's refusal, its sentence drawn whole as the host's. */
+function routeFailure(route: "read" | "dirs", error: unknown): ReviewText {
+  return [
+    route === "read" ? "Reading the layout was refused: " : "Asking where its directories lead was refused: ",
+    { untrusted: describeError(error), ltr: true },
+    " Nothing was opened.",
+  ];
+}
+
+/** Read the layout and ask where its directories lead: what the review is drawn from. */
+async function readLayout(path: string): Promise<Reading> {
+  const w = windowRoot();
+  let read: api.CommittedLayout;
+  try {
+    read = await api.workspaceLayoutRead(path);
+  } catch (error) {
+    return { state: "failed", failure: routeFailure("read", error) };
+  }
+  const sent = fromCommitted(read.text, read.root).unresolved;
+  let dirs: api.DirectoryAnswers;
+  try {
+    dirs = await api.workspaceLayoutDirs(sent);
+  } catch (error) {
+    return { state: "failed", failure: routeFailure("dirs", error) };
+  }
+  return { state: "drawn", w, read, dirs, sent, review: fromCommitted(read.text, read.root, dirs.answers) };
+}
+
+function sameAnswer(a: api.DirectoryAnswer, b: api.DirectoryAnswer): boolean {
+  if (a.written !== b.written) return false;
+  if ("resolved" in a || "resolved" in b) return "resolved" in a && "resolved" in b && a.resolved === b.resolved;
+  return a.refused === b.refused && a.sentence === b.sentence;
+}
+
+/**
+ * What differs between the reading the review was drawn from and Open's, structurally
+ * (review-gate.md (b)8): every root, the text and its digest, and each answer by variant,
+ * `written`, `resolved`, `refused` and `sentence`. It compares answers: two disk states that
+ * give one answer are the same to it.
+ */
+function whatChanged(drawn: Drawn, read: api.CommittedLayout, dirs: api.DirectoryAnswers): string[] {
+  const root = drawn.read.root;
+  const changed: string[] = [];
+  if (read.text !== drawn.read.text || read.digest !== drawn.read.digest) changed.push("the layout file changed");
+  if (read.root !== root || dirs.root !== root || drawn.dirs.root !== root) changed.push("the repository root changed");
+  if (
+    dirs.answers.length !== drawn.dirs.answers.length ||
+    dirs.answers.some((answer, i) => !sameAnswer(answer, drawn.dirs.answers[i]!))
+  ) {
+    changed.push("where a directory leads changed");
+  }
+  return changed;
+}
+
+/**
+ * The review of one committed layout, and Open, the only control that opens it (spec 051,
+ * US10; review-gate.md (b)7 and (b)8).
+ *
+ * Open asks both routes again and opens the configuration this review drew only when nothing
+ * it was drawn from has changed and the window is still in the project it was drawn in, with a
+ * last check of that in the same task as the call to `openLayout`. A change of project while
+ * the answers are pending, there and back again included, cancels it. A route failure, a
+ * change and a cancelled Open each open nothing and say why; a refused command and a reviewed
+ * root fallback are not reasons to stop, because each opens as the review said.
+ */
+function LayoutReview({
+  path,
+  onBack,
+  onOpened,
+}: {
+  path: string;
+  onBack: () => void;
+  onOpened: () => void;
+}) {
+  const [reading, setReading] = useState<Reading>({ state: "reading" });
+  const [said, setSaid] = useState<ReviewText | null>(null);
+  const [checking, setChecking] = useState(false);
+  const live = useRef(true);
+
+  async function load() {
+    setReading({ state: "reading" });
+    const next = await readLayout(path);
+    if (live.current) setReading(next);
+  }
+
+  useEffect(() => {
+    live.current = true;
+    void load();
+    return () => {
+      live.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path]);
+
+  async function open(drawn: Drawn) {
+    setSaid(null);
+    const before = windowRoot();
+    if (before !== drawn.w) {
+      setSaid([
+        "The project changed from ",
+        rootPart(drawn.w),
+        " to ",
+        rootPart(before),
+        " since this review was drawn, so nothing was opened. The review below is read again for the project the window is in.",
+      ]);
+      await load();
+      return;
+    }
+    // Subscribed before either route is asked, so a change and its reversal while they are
+    // pending are both seen: the answers were asked for across a change either way.
+    let moved: { to: string | null } | null = null;
+    const stop = useWorkspace.subscribe((s) => {
+      const root = s.environment?.project_root ?? null;
+      if (moved === null && root !== drawn.w) moved = { to: root };
+    });
+    setChecking(true);
+    let failure: ReviewText | null = null;
+    let read: api.CommittedLayout | null = null;
+    let dirs: api.DirectoryAnswers | null = null;
+    try {
+      try {
+        read = await api.workspaceLayoutRead(path);
+      } catch (error) {
+        failure = routeFailure("read", error);
+      }
+      if (!failure) {
+        try {
+          dirs = await api.workspaceLayoutDirs(drawn.sent);
+        } catch (error) {
+          failure = routeFailure("dirs", error);
+        }
+      }
+    } finally {
+      stop();
+    }
+    if (!live.current) return;
+    setChecking(false);
+    const cancelled = moved as { to: string | null } | null;
+    if (cancelled) {
+      setSaid([
+        "The project changed from ",
+        rootPart(drawn.w),
+        " to ",
+        rootPart(cancelled.to),
+        " while Open was checking, so nothing was opened. The review below is read again for the project the window is in.",
+      ]);
+      await load();
+      return;
+    }
+    if (failure) {
+      setReading({ state: "failed", failure });
+      return;
+    }
+    const changed = whatChanged(drawn, read!, dirs!);
+    if (changed.length > 0) {
+      setSaid([
+        `Nothing was opened: since this review was drawn, ${changed.join(", and ")}. The review below is read again from what is there now.`,
+      ]);
+      await load();
+      return;
+    }
+    // The last check, in the same task as the call that opens.
+    const config = drawn.review.config;
+    if (windowRoot() !== drawn.w || config === null) {
+      await load();
+      return;
+    }
+    useWorkspace.getState().openLayout(config);
+    onOpened();
+  }
+
+  const drawn = reading.state === "drawn" ? reading : null;
+  const review = drawn?.review ?? null;
+  const rootsAgree = drawn !== null && drawn.dirs.root === drawn.read.root;
+  const canOpen = review !== null && review.config !== null && rootsAgree && !checking;
+
+  return (
+    <div
+      role="region"
+      aria-label="Review of a committed layout"
+      data-testid="layout-review"
+      data-state={reading.state}
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+    >
+      <div className={`${ROW} flex-none`}>
+        <div className={LINE}>
+          <span className={SUBNAME}>Layout</span>
+          <Literal text={path} />
+        </div>
+        {drawn && (
+          <div className={LINE}>
+            <span className={SUBNAME}>Repository root</span>
+            <Literal text={drawn.read.root} />
+          </div>
+        )}
+        <div role="status" className="text-xs text-foreground">
+          {said && (
+            <span data-testid="layout-review-said">
+              <Said text={said} />
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Only the panes scroll: Open and Back sit below in a footer that does not. */}
+      <div data-testid="layout-review-scroll" className="min-h-0 flex-1 overflow-auto">
+      {reading.state === "reading" && (
+        <div className={NOTE}>Reading the layout and asking the host where its directories lead…</div>
+      )}
+      {reading.state === "failed" && (
+        <div className={ROW}>
+          <div className={SENTENCE} data-testid="layout-review-failure">
+            <Said text={reading.failure} />
+          </div>
+        </div>
+      )}
+      {review && (
+        <>
+          {review.refused.map((text, i) => (
+            <div key={`refused-${i}`} className={ROW}>
+              <div className="text-xs text-foreground" data-testid="layout-review-refusal">
+                <Said text={text} />
+              </div>
+            </div>
+          ))}
+          {review.notes.map((text, i) => (
+            <div key={`note-${i}`} className={ROW}>
+              <div className={SENTENCE} data-testid="layout-review-note">
+                <Said text={text} />
+              </div>
+            </div>
+          ))}
+          {review.panes.map((pane) => (
+            <ReviewPane key={pane.id} pane={pane} />
+          ))}
+        </>
+      )}
+      </div>
+
+      <div data-testid="layout-review-footer" className="flex min-w-0 flex-none items-center gap-3 border-t px-6 py-3">
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+          {canOpen
+            ? "Open asks the host again, and opens these panes only if nothing above has changed. Commands are typed and wait for Return."
+            : checking
+              ? "Asking the host again…"
+              : review && review.config === null && review.refused.length === 0
+                ? "The host did not say where every directory leads, so nothing can open."
+                : drawn && !rootsAgree
+                  ? "The two answers named different repository roots, so nothing can open."
+                  : review
+                    ? "Nothing in this layout can open."
+                    : null}
+        </span>
+        <Button variant="outline" onClick={onBack}>
+          Back
+        </Button>
+        {canOpen && <Button onClick={() => void open(drawn!)}>Open</Button>}
+      </div>
+    </div>
+  );
 }

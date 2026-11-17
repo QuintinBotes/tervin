@@ -83,7 +83,12 @@ The interface is shadcn/ui on Base UI with Tailwind v4, in a light theme and a d
 | ⇧⌘F | Search Blocks, prompts, files, commits and live panes at once |
 | ⌘J | Jump to a directory |
 | ⌘B | Toggle the context inspector |
+| ⌘T | New tab, its shell in the focused pane's directory |
+| ⇧⌘[ ⇧⌘] | Previous and next tab |
 | ⌘D | Split right |
+| ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ | Focus the pane in that direction |
+| ⌃⌘← ⌃⌘→ ⌃⌘↑ ⌃⌘↓ | Move the divider that way; ⌃⌘= evens the panes out |
+| ⌥⇧⌘← ⌥⇧⌘→ ⌥⇧⌘↑ ⌥⇧⌘↓ | Move the pane that way, trading places with its neighbour |
 | ⌘/ | Every binding, with the reason where a key answers nothing |
 
 Every binding is editable in Settings.

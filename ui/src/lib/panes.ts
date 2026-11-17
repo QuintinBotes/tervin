@@ -280,6 +280,50 @@ export function resizeSplit(
   return setDividerPosition(root, splitId, dividerIndex, at + delta);
 }
 
+/**
+ * How far one keyboard step moves a divider, as a fraction of its split: 2%, which is
+ * fifty presses across the whole extent, small enough to place a divider within a few
+ * columns and large enough that holding the key crosses a pane in about a second at the
+ * platform's repeat rate. The divider's own arrow keys and the resize chords share it.
+ */
+export const RESIZE_STEP = 0.02;
+
+/**
+ * Move the divider nearest a pane, one step the way an arrow points.
+ *
+ * The nearest split running along the arrow's axis: a row for left and right, a column
+ * for up and down, so a pane inside a column still resizes left and right through the row
+ * above it. The divider on the pane's side facing the arrow moves when there is one, and
+ * the opposite one when the pane is at that end of its split, so the divider always goes
+ * where the arrow points. That is tmux's `resize-pane`, and iTerm2's and Ghostty's.
+ *
+ * The tree it was given when there is no such split, which a caller can tell apart.
+ */
+export function resizeToward(root: PaneNode, paneId: string, dir: PaneDirection): PaneNode {
+  const axis: SplitDirection = dir === "left" || dir === "right" ? "row" : "column";
+  const forward = dir === "right" || dir === "down";
+  // The splits from the root down to the pane, each with the child the pane is under.
+  const pathTo = (
+    node: PaneNode,
+    path: { split: Extract<PaneNode, { type: "split" }>; index: number }[],
+  ): typeof path | null => {
+    if (node.type === "leaf") return node.paneId === paneId ? path : null;
+    for (const [index, child] of node.children.entries()) {
+      const found = pathTo(child, [...path, { split: node, index }]);
+      if (found) return found;
+    }
+    return null;
+  };
+  const nearest = pathTo(root, [])
+    ?.filter((step) => step.split.direction === axis)
+    .at(-1);
+  if (!nearest) return root;
+  const { split, index } = nearest;
+  const last = split.children.length - 1;
+  const divider = forward ? (index < last ? index : index - 1) : index > 0 ? index - 1 : index;
+  return resizeSplit(root, split.id, divider, forward ? RESIZE_STEP : -RESIZE_STEP);
+}
+
 /** The split carrying `splitId`, or null when the tree does not hold one. */
 function findSplit(node: PaneNode, splitId: string): PaneNode | null {
   if (node.type === "leaf") return null;
@@ -301,17 +345,185 @@ export function evenSizes(root: PaneNode): PaneNode {
   };
 }
 
-/** The split that owns a pane, for directional focus movement. */
-export function parentOf(root: PaneNode, paneId: string): PaneNode | null {
-  if (root.type === "leaf") return null;
-  if (root.children.some((c) => c.type === "leaf" && c.paneId === paneId)) {
-    return root;
+/** A pane's place in its tab, as a rectangle in the unit square the tab is. */
+export interface PaneRect {
+  paneId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type PaneDirection = "left" | "right" | "up" | "down";
+
+/**
+ * Two edges closer than this are the same edge. Every coordinate is a sum of products of
+ * floating-point fractions, so a pane's right edge and its neighbour's left edge can differ
+ * in the sixteenth digit while being one line on screen.
+ */
+const EPSILON = 1e-9;
+
+/**
+ * Every pane's rectangle, from the tree's fractions rather than from the DOM.
+ *
+ * Measured boxes would make the answer depend on layout jsdom does not perform, and a pane
+ * behind a zoom is `display: none` and measures zero. The fractions are the arrangement
+ * itself, so they give the same rectangles in a test, in the window, and behind a zoom.
+ */
+export function paneRects(root: PaneNode): PaneRect[] {
+  const out: PaneRect[] = [];
+  const walk = (node: PaneNode, x: number, y: number, w: number, h: number): void => {
+    if (node.type === "leaf") {
+      out.push({ paneId: node.paneId, x, y, w, h });
+      return;
+    }
+    let offset = 0;
+    node.children.forEach((child, index) => {
+      const share = node.sizes[index] ?? 1 / node.children.length;
+      if (node.direction === "row") walk(child, x + offset * w, y, share * w, h);
+      else walk(child, x, y + offset * h, w, share * h);
+      offset += share;
+    });
+  };
+  walk(root, 0, 0, 1, 1);
+  return out;
+}
+
+/**
+ * The pane next to `from` in a direction, or null at the edge of the tab.
+ *
+ * A candidate lies wholly beyond `from`'s edge and overlaps it across the direction of
+ * travel. The nearest wins; among those touching, the one `from`'s centre line crosses,
+ * which is where the eye already is; then the most overlap; then the top-left, so a tie
+ * has one answer whatever order the rectangles arrive in.
+ */
+export function neighbour(rects: PaneRect[], from: string, dir: PaneDirection): string | null {
+  const origin = rects.find((r) => r.paneId === from);
+  if (!origin) return null;
+  const sideways = dir === "left" || dir === "right";
+  const along = (r: PaneRect): [number, number] =>
+    sideways ? [r.x, r.x + r.w] : [r.y, r.y + r.h];
+  const across = (r: PaneRect): [number, number] =>
+    sideways ? [r.y, r.y + r.h] : [r.x, r.x + r.w];
+  const [start, end] = along(origin);
+  const [low, high] = across(origin);
+  const centre = (low + high) / 2;
+  const forward = dir === "right" || dir === "down";
+
+  const candidates = rects
+    .filter((r) => r.paneId !== from)
+    .map((r) => {
+      const [near, far] = along(r);
+      const [from0, to0] = across(r);
+      return {
+        r,
+        gap: forward ? near - end : start - far,
+        overlap: Math.min(high, to0) - Math.max(low, from0),
+        crosses: from0 <= centre + EPSILON && to0 >= centre - EPSILON,
+      };
+    })
+    .filter((c) => c.gap > -EPSILON && c.overlap > EPSILON);
+
+  const differ = (a: number, b: number) => Math.abs(a - b) > EPSILON;
+  candidates.sort((p, q) => {
+    if (differ(p.gap, q.gap)) return p.gap - q.gap;
+    if (p.crosses !== q.crosses) return p.crosses ? -1 : 1;
+    if (differ(p.overlap, q.overlap)) return q.overlap - p.overlap;
+    if (differ(p.r.y, q.r.y)) return p.r.y - q.r.y;
+    return p.r.x - q.r.x;
+  });
+  return candidates[0]?.r.paneId ?? null;
+}
+
+/** A shape a tab's panes can be put in at once. */
+export type ArrangePreset = "side-by-side" | "stacked" | "grid" | "main-and-stack";
+
+/**
+ * The presets, in the order they are offered: the one table the palette's rows and the
+ * pane menu read, so the two cannot offer different shapes under the same words.
+ */
+export const ARRANGE_PRESETS: { id: ArrangePreset; label: string }[] = [
+  { id: "side-by-side", label: "side by side" },
+  { id: "stacked", label: "stacked" },
+  { id: "grid", label: "grid" },
+  { id: "main-and-stack", label: "main and stack" },
+];
+
+/**
+ * The same panes in a preset's shape, in focus order, every share equal.
+ *
+ * A tree operation over the panes the tab has, never a respawn: the leaves are the leaves
+ * that were there, carried across, and only the splits are new. A grid is `ceil(sqrt(n))`
+ * columns with the remainder in the last row at equal shares; main and stack is the
+ * focused pane on the left half and the rest stacked on the right. One pane is already
+ * every shape, so it comes back as it was given.
+ */
+export function arrange(root: PaneNode, preset: ArrangePreset, focused: string): PaneNode {
+  const leaves = leavesOf(root);
+  if (leaves.length < 2) return root;
+  const split = (direction: SplitDirection, children: PaneNode[]): PaneNode => ({
+    type: "split",
+    id: nextId("split"),
+    direction,
+    children,
+    sizes: children.map(() => 1 / children.length),
+  });
+  switch (preset) {
+    case "side-by-side":
+      return normalise(split("row", leaves));
+    case "stacked":
+      return normalise(split("column", leaves));
+    case "grid": {
+      const columns = Math.ceil(Math.sqrt(leaves.length));
+      const rows: PaneNode[] = [];
+      for (let i = 0; i < leaves.length; i += columns) {
+        rows.push(split("row", leaves.slice(i, i + columns)));
+      }
+      return normalise(split("column", rows));
+    }
+    case "main-and-stack": {
+      const main = leaves.find((l) => l.type === "leaf" && l.paneId === focused) ?? leaves[0]!;
+      return normalise(split("row", [main, split("column", leaves.filter((l) => l !== main))]));
+    }
   }
-  for (const child of root.children) {
-    const found = parentOf(child, paneId);
-    if (found) return found;
-  }
-  return null;
+}
+
+/** Where a pane goes relative to the one it is moved onto: beside it on a side, or into its place. */
+export type DropEdge = "left" | "right" | "top" | "bottom" | "centre";
+
+/**
+ * Move a pane beside another, or into its place.
+ *
+ * `centre` is a swap: the layout keeps its shape and the two panes trade places. Any other
+ * edge takes the pane out with `detachPane` and splits the target that way, the moved pane
+ * first for `left` and `top`, so a drop beside a pane in its own row joins the row. A move
+ * onto itself, or naming a pane the tree does not hold, is the tree it was given.
+ */
+export function movePane(
+  root: PaneNode,
+  paneId: string,
+  targetId: string,
+  edge: DropEdge,
+): PaneNode {
+  if (paneId === targetId || !findLeaf(root, targetId) || !findLeaf(root, paneId)) return root;
+  if (edge === "centre") return swapPanes(root, paneId, targetId);
+  const moved = detachPane(root, paneId);
+  if (!moved?.remaining) return root;
+  const first = edge === "left" || edge === "top";
+  return normalise(
+    replaceLeaf(moved.remaining, targetId, (target) => ({
+      type: "split",
+      id: nextId("split"),
+      direction: edge === "left" || edge === "right" ? "row" : "column",
+      children: first ? [moved.detached, target] : [target, moved.detached],
+      sizes: [0.5, 0.5],
+    })),
+  );
+}
+
+/** Every leaf, in focus order: the nodes themselves, so an arrangement carries them across. */
+function leavesOf(node: PaneNode): PaneNode[] {
+  return node.type === "leaf" ? [node] : node.children.flatMap(leavesOf);
 }
 
 /** The leaf holding `paneId`, or null when the tree does not contain it. */
@@ -379,13 +591,26 @@ function normalise(node: PaneNode): PaneNode {
   return { ...node, children, sizes: rebalance(sizes) };
 }
 
-/** Scale fractions so they sum to 1. */
+/**
+ * Scale shares so they sum to 1, every one finite and strictly positive.
+ *
+ * Shares past 1 are divided by the largest before they are summed: two near
+ * `Number.MAX_VALUE` sum to Infinity, and dividing by that made `[1e308, 1e308]` into
+ * `[0, 0]` (spec 051 review round 2, finding 30). Shares of 1 or less are summed as they
+ * are, so an ordinary tree's fractions keep their exact values. Any result that is not
+ * finite and positive (a negative, zero, NaN or infinite input, or a share too small to
+ * survive the division, as `[5e-324, 1e308]` is) lays the split out in equal shares rather
+ * than drawing a pane at zero width. `MIN_FRACTION` is not applied: it is a drag's clamp,
+ * and a small share from a file is drawn small rather than wrong.
+ */
 function rebalance(sizes: number[]): number[] {
-  const total = sizes.reduce((a, b) => a + b, 0);
-  if (total <= 0 || sizes.length === 0) {
-    return sizes.map(() => 1 / Math.max(sizes.length, 1));
-  }
-  return sizes.map((s) => s / total);
+  const equal = sizes.map(() => 1 / Math.max(sizes.length, 1));
+  const largest = sizes.reduce((max, s) => Math.max(max, s), -Infinity);
+  if (!(Number.isFinite(largest) && largest > 0)) return equal;
+  const scaled = largest > 1 ? sizes.map((s) => s / largest) : sizes;
+  const total = scaled.reduce((a, b) => a + b, 0);
+  const out = scaled.map((s) => s / total);
+  return out.every((s) => Number.isFinite(s) && s > 0) ? out : equal;
 }
 
 /** Serialise a tree for session restore. */
@@ -452,7 +677,9 @@ function fromShape(
         const built = rebuild(child);
         if (built) {
           children.push(built);
-          sizes.push(typeof rawSizes[index] === "number" ? rawSizes[index]! : 0.5);
+          // A share that is missing or not a number is NaN here, which `rebalance` answers
+          // by laying the whole split out equally, as it does a negative or infinite one.
+          sizes.push(typeof rawSizes[index] === "number" ? rawSizes[index]! : NaN);
         }
       });
 

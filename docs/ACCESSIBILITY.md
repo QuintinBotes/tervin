@@ -312,6 +312,20 @@ to the grid. Observed in `historycolumn.dom.test.tsx`, `commandcard.dom.test.tsx
 `app.blocknav.dom.test.tsx`. **Nobody has listened to it with VoiceOver**, and a feed's
 announcement as new cards arrive at each prompt is unheard.
 
+### Pane layouts (spec 051)
+
+A zoomed pane's name, which the pane region is labelled by, includes "zoomed, 2 other panes
+hidden" (`a_screen_reader_hears_that_other_panes_are_hidden` in `app.zoom.dom.test.tsx`), and
+the badge says the same in words, with "· 1 waiting" when a hidden pane wants you. Focus by
+direction, resize, even out and move each have a chord, and every pointer drop has a keyboard
+twin: an edge or the centre of a neighbour is ⇧⌥⌘ and an arrow, and another tab is the palette's
+and the pane menu's "Move pane to tab" rows (`app.panedrag.dom.test.tsx`,
+`pane-contextmenu.dom.test.tsx`). The review of a committed layout draws each code point it
+escapes as a bordered mark with the role `img` and the name "code point U+XXXX", and lists a
+command's or a directory's code points in an ordered list behind a `details` summary
+(`workspace-layouts.dom.test.tsx`). **Nobody has listened to any of these with VoiceOver**: the
+names are asserted on the DOM, and how a zoom, a move or a mark is announced is unheard.
+
 ### Missing
 
 - **General Board card moves still have no keyboard pickup or move action.** Task 9 adds

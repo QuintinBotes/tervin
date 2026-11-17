@@ -41,7 +41,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../../lib/api";
@@ -786,6 +786,37 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     expect(offered.map((row) => row.querySelector('[data-testid="agents-title"]')!.textContent)).toEqual(["task of placed"]);
     fireEvent.click(offered[0]!.querySelector('[data-testid="agents-review"]')!);
     expect(useWorkspace.getState().surface).toBe("review");
+  });
+
+  it("a_tasks_terminal_opens_in_its_worktree_under_its_title", async () => {
+    // The Agents row's door to the tab the Board card opens (spec 051, US8): offered where
+    // Tervin placed the agent in a worktree of its own, a login shell there under the
+    // Thread's title, which is the task it was given, and not bound to the Thread.
+    vi.spyOn(api, "fsListDir").mockResolvedValue([]);
+    useWorkspace.setState({ tabs: [], panes: {}, activeTabId: null });
+    const view = show([
+      agent("placed", {
+        state: "editing",
+        placement: {
+          kind: "isolated",
+          worktree: { path: "/wt/placed", cwd: "/wt/placed", repo: "/repo", branch: "terv-placed" },
+        },
+      }),
+      agent("shared", { state: "editing", placement: { kind: "shared", path: "/repo", reason: "no commits" } }),
+    ]);
+    const rows = [...view.querySelectorAll('[data-testid="agents-row"]')];
+    const offered = rows.filter((row) => row.querySelector('[data-testid="agents-terminal"]'));
+    expect(offered.map((row) => row.querySelector('[data-testid="agents-title"]')!.textContent)).toEqual(["task of placed"]);
+
+    fireEvent.click(offered[0]!.querySelector('[data-testid="agents-terminal"]')!);
+
+    await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
+    const s = useWorkspace.getState();
+    const tab = s.tabs[0]!;
+    expect([tab.title, tab.titlePinned]).toEqual(["task of placed", true]);
+    expect(s.panes[tab.activePaneId!]!.cwd).toBe("/wt/placed");
+    expect(s.panes[tab.activePaneId!]!.threadId).toBeNull();
+    expect(s.surface).toBe("terminal");
   });
 
   it("background_tasks_are_a_count_with_no_total", () => {

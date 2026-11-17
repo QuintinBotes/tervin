@@ -2412,13 +2412,13 @@ describe("the project's committed .tervin/ directory", () => {
     }
   });
 
-  it("says of the two members nothing yet uses that being enabled does not adopt them", async () => {
+  it("says that enabling adopts no saved command, and that a layout opens only through its review", async () => {
     // The gap between "enabled" and "usable". Consent covers every line in the directory,
     // so every row gets the green tag — but a committed `commands.toml` does not reach
-    // Saved commands and a committed layout is not offered by Connections, and both
-    // refusals are recorded in a spec document nobody reading this panel is holding.
-    // Without a sentence here, enabling and then not finding the command is the first
-    // time anyone learns it.
+    // Saved commands, and a committed layout is not offered by Connections: since spec 051
+    // (T041) it opens from this panel, through a review, and nowhere else. Without a
+    // sentence here, enabling and then not finding either is the first time anyone learns
+    // where it went.
     vi.spyOn(api, "workspaceDir").mockResolvedValue(
       listing({
         consent: { state: "given", at: "2026-08-12T09:00:00Z" },
@@ -2454,8 +2454,9 @@ describe("the project's committed .tervin/ directory", () => {
     expect(commands).toContain("not adopted");
     expect(commands).toContain("Enabling does not add these to it");
     const layout = notes.find((n) => n?.includes("Launch configurations"));
-    expect(layout).toContain("not adopted");
-    expect(layout).toContain("Enabling does not add this one to it");
+    expect(layout).toContain("Opened from here only, by Review");
+    expect(layout).toContain("nothing opens until you press Open there");
+    expect(layout).toContain("Launch configurations offers only the ones stored on this machine");
   });
 
   it("shows the parser's own message for a file it could not read", async () => {

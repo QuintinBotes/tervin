@@ -109,6 +109,16 @@
 //! - [`workflow_export`] and [`notebook_export`] — their `path` is the same handle under
 //!   the same rule, matched against the listing and never joined. Their `destination` is
 //!   the other half and is unconfined; it is argued for below.
+//! - [`workspace_layout_read`] — `path` is matched against the layouts the request's own
+//!   discovery listed, and never joined. Nothing is opened at all: the text returned is
+//!   the text that discovery read, through a handle with no link followed below
+//!   `.tervin/`, and hashed into the digest consent is checked against (spec 051).
+//! - [`workspace_layout_dirs`] — each of `dirs` is refused without touching the disk when
+//!   it is absolute, empty, holds a NUL or is past 4096 bytes; otherwise it is joined onto
+//!   the project root, canonicalised, and answered as resolved only inside the canonical
+//!   root, else named as outside with where it led. It reads no file. The shell a layout
+//!   opens is started later, by path, so this is the last check before it starts and not
+//!   containment through it.
 //! - [`notebook_save`] — the one path here that cannot be matched against a listing,
 //!   because a notebook saved for the first time is in none. So it is checked
 //!   syntactically instead, by [`notebook_file`]: first component `notebooks`, at most
@@ -9297,6 +9307,28 @@ fn workflow_list(store: &block_engine::Store, root: &Path) -> WorkflowList {
     }
 }
 
+/// Refuse unless an answer is on record for `.tervin/` as `digest` describes it.
+///
+/// Shared by [`plan_workflow`] and [`committed_layout`], so the two routes by which a
+/// committed file's text reaches something that acts on it ask the same question in the
+/// same words. A stale answer is refused exactly like none, and worded differently.
+fn require_enabled(store: &block_engine::Store, root: &Path, digest: &str) -> Result<()> {
+    match crate::state::read_consent(store, root, digest) {
+        crate::state::Consent::Given { .. } => Ok(()),
+        crate::state::Consent::Stale { .. } => Err(CommandError::new(
+            "workspace_not_enabled",
+            "This project's .tervin/ has changed since it was enabled, so the answer \
+             given then does not cover these commands. Open “Project directory” in \
+             the command palette to read what is there now.",
+        )),
+        crate::state::Consent::Unasked => Err(CommandError::new(
+            "workspace_not_enabled",
+            "This project's .tervin/ is not enabled. Open “Project directory” in the \
+             command palette to read the command lines it holds, and enable them there.",
+        )),
+    }
+}
+
 /// Fill a workflow's holes and return the lines a run would submit.
 ///
 /// This is the gate on `.tervin/`, and it is the only route by which a committed file
@@ -9332,25 +9364,7 @@ fn plan_workflow(
     values: &[(String, String)],
 ) -> Result<WorkflowPlan> {
     let found = block_engine::workspace_dir::discover(root);
-    let consent = crate::state::read_consent(store, root, &found.digest);
-    match consent {
-        crate::state::Consent::Given { .. } => {}
-        crate::state::Consent::Stale { .. } => {
-            return Err(CommandError::new(
-                "workspace_not_enabled",
-                "This project's .tervin/ has changed since it was enabled, so the answer \
-                 given then does not cover these commands. Open “Project directory” in \
-                 the command palette to read what is there now.",
-            ));
-        }
-        crate::state::Consent::Unasked => {
-            return Err(CommandError::new(
-                "workspace_not_enabled",
-                "This project's .tervin/ is not enabled. Open “Project directory” in the \
-                 command palette to read the command lines it holds, and enable them there.",
-            ));
-        }
-    }
+    require_enabled(store, root, &found.digest)?;
 
     // Matched against what discovery found, never joined onto the filesystem. A path
     // this listing does not contain is not a traversal to catch — it is a file this
@@ -10546,6 +10560,256 @@ fn workflow_in<'a>(
                 format!(".tervin/ has no workflow at {path}."),
             )
         })
+}
+
+// ============================================================ committed layouts
+
+/// A committed layout's text, as `workspace_layout_read` hands it to the window.
+///
+/// Rust parses no pane: the window's `fromCommitted` is the one reader of a committed
+/// layout's panes, for the reason `workspace_dir.rs`'s `LayoutHeader` gives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CommittedLayout {
+    /// The bytes discovery hashed into `digest`, from the same read.
+    pub text: String,
+    /// The canonical repository root the read was made under.
+    pub root: PathBuf,
+    /// The digest consent was checked against, so a second read can be compared.
+    pub digest: String,
+}
+
+/// The core of [`workspace_layout_read`]: the text of a listed layout, if consent covers it.
+///
+/// `found` is the one discovery this request made, and it is taken as an argument so the
+/// text returned is the text that discovery hashed: consent is checked against
+/// `found.digest`, `path` is matched against `found`'s own layouts and never joined onto
+/// the filesystem, and the text comes from the `Found` that read produced. Nothing here
+/// opens the file, so a rewrite, a growth or a link swapped in after discovery cannot
+/// reach the answer (spec 051 review round 1, (a)2).
+pub fn committed_layout(
+    store: &block_engine::Store,
+    root: &Path,
+    found: &block_engine::Workspace,
+    path: &str,
+) -> std::result::Result<CommittedLayout, CommandError> {
+    require_enabled(store, root, &found.digest)?;
+    let relative = |p: &Path| {
+        p.strip_prefix(&found.root)
+            .unwrap_or(p)
+            .to_string_lossy()
+            .to_string()
+    };
+    if let Some(problem) = found
+        .problems
+        .iter()
+        .find(|p| p.member == block_engine::Member::Layout && relative(&p.path) == path)
+    {
+        return Err(CommandError::new("layout_unusable", problem.sentence()));
+    }
+    let header = found
+        .of(block_engine::Member::Layout)
+        .find(|e| relative(&e.path) == path)
+        .and_then(|e| match &e.document {
+            block_engine::Document::Layout(header) => Some(header),
+            _ => None,
+        })
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_such_layout",
+                format!(".tervin/ has no layout at {path}."),
+            )
+        })?;
+    Ok(CommittedLayout {
+        text: header.text.clone(),
+        root: root.canonicalize().map_err(|e| {
+            CommandError::new(
+                "no_such_path",
+                format!("{} cannot be read: {e}", root.display()),
+            )
+        })?,
+        digest: found.digest.clone(),
+    })
+}
+
+/// Return the text of `.tervin/layouts/<path>` as discovery read it, behind the
+/// directory's consent.
+///
+/// Discovery and then [`committed_layout`], with nothing between: the file is read once,
+/// by discovery, and what consent was checked against is what comes back. Opens no pane
+/// and types nothing; the window reviews the text and opens only what its review drew.
+#[tauri::command]
+pub async fn workspace_layout_read(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+) -> Result<CommittedLayout> {
+    let root = state.project_root();
+    let store = state.store.clone();
+    blocking(move || {
+        let found = block_engine::workspace_dir::discover(&root);
+        committed_layout(&store, &root, &found, &path)
+    })
+    .await
+}
+
+/// Most directories one `workspace_layout_dirs` request may ask about.
+///
+/// The window sends one per pane, and T041's design (not built yet) refuses a committed
+/// layout opening more than 32 panes whole before anything is asked, so a longer list is
+/// not one its reader will send. Bounded here as well, because the host does not take
+/// that on trust.
+pub const MAX_LAYOUT_DIRS: usize = 32;
+
+/// Longest directory string answered, in bytes.
+///
+/// `PATH_MAX` on Linux; macOS's is 1024. A longer string cannot name a directory on either,
+/// so it is refused before it is joined or looked up.
+pub const MAX_LAYOUT_DIR_BYTES: usize = 4096;
+
+/// Why a directory a committed layout names does not open where it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectoryRefusal {
+    /// Absolute, empty or holding a NUL: refused without touching the disk.
+    NotRelative,
+    /// Past [`MAX_LAYOUT_DIR_BYTES`]: refused without touching the disk.
+    TooLong,
+    /// Nothing is there, or it could not be resolved.
+    Missing,
+    /// It resolves to something that is not a directory.
+    NotADirectory,
+    /// It resolves outside the repository; the sentence names where.
+    Outside,
+}
+
+/// Where one directory a committed layout names would open.
+///
+/// Untagged, so the window reads `{ written, resolved }` or `{ written, refused,
+/// sentence }`, the shape `fromCommitted` takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum DirectoryAnswer {
+    /// A directory inside the repository, canonicalised.
+    Resolved { written: String, resolved: PathBuf },
+    /// Anything else, with the review's sentence.
+    Refused {
+        written: String,
+        refused: DirectoryRefusal,
+        sentence: String,
+    },
+}
+
+/// The answers to one `workspace_layout_dirs` request, and the root they were made against.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DirectoryAnswers {
+    pub root: PathBuf,
+    pub answers: Vec<DirectoryAnswer>,
+}
+
+/// The core of [`workspace_layout_dirs`]: where each of `dirs` leads under `root`.
+///
+/// One answer per string, in order. Joined onto the root and canonicalised, so `..` and a
+/// link out of the repository are one case and not one caught and one waved through;
+/// answered `resolved` only for a directory inside the canonical root. A bounded
+/// observation, not a capability: the spawn that follows changes directory by path, so a
+/// link swapped in after this answer is followed, and the review says the directory was
+/// "resolved and contained at the last check before the shell starts", no more.
+pub fn committed_directories(
+    root: &Path,
+    dirs: &[String],
+) -> std::result::Result<Vec<DirectoryAnswer>, CommandError> {
+    if dirs.len() > MAX_LAYOUT_DIRS {
+        return Err(CommandError::new(
+            "too_many_directories",
+            format!(
+                "A committed layout names at most {MAX_LAYOUT_DIRS} directories, one per pane; \
+                 this asked about {}.",
+                dirs.len()
+            ),
+        ));
+    }
+    let canonical_root = root.canonicalize().map_err(|e| {
+        CommandError::new(
+            "no_such_path",
+            format!("{} cannot be read: {e}", root.display()),
+        )
+    })?;
+    Ok(dirs
+        .iter()
+        .map(|written| answer_directory(&canonical_root, written))
+        .collect())
+}
+
+/// One answer of [`committed_directories`], against a root already canonicalised.
+fn answer_directory(root: &Path, written: &str) -> DirectoryAnswer {
+    let refuse = |refused: DirectoryRefusal, sentence: String| DirectoryAnswer::Refused {
+        written: written.to_string(),
+        refused,
+        sentence,
+    };
+    if written.len() > MAX_LAYOUT_DIR_BYTES {
+        return refuse(
+            DirectoryRefusal::TooLong,
+            format!(
+                "A directory of {} bytes is longer than any path can be, so it was not looked up.",
+                written.len()
+            ),
+        );
+    }
+    if written.is_empty() || written.contains('\0') || Path::new(written).is_absolute() {
+        return refuse(
+            DirectoryRefusal::NotRelative,
+            format!("{written:?} is not a directory relative to the repository, so it was not looked up."),
+        );
+    }
+    let resolved = match root.join(written).canonicalize() {
+        Ok(resolved) => resolved,
+        Err(e) => {
+            return refuse(
+                DirectoryRefusal::Missing,
+                format!("{written} is not in this checkout: {e}."),
+            )
+        }
+    };
+    if !resolved.starts_with(root) {
+        return refuse(
+            DirectoryRefusal::Outside,
+            format!(
+                "{written} leads to {}, which is outside the repository.",
+                resolved.display()
+            ),
+        );
+    }
+    if !resolved.is_dir() {
+        return refuse(
+            DirectoryRefusal::NotADirectory,
+            format!("{written} is not a directory."),
+        );
+    }
+    DirectoryAnswer::Resolved {
+        written: written.to_string(),
+        resolved,
+    }
+}
+
+/// Say where each directory a committed layout names leads, in the open project.
+///
+/// Not behind consent: it says where a directory in the open project leads, which
+/// `fs_list_dir` already says, destination included; it returns no file contents, opens no
+/// pane and types nothing (review round 2, question c).
+#[tauri::command]
+pub async fn workspace_layout_dirs(
+    state: State<'_, Arc<AppState>>,
+    dirs: Vec<String>,
+) -> Result<DirectoryAnswers> {
+    let root = state.project_root();
+    blocking(move || {
+        let answers = committed_directories(&root, &dirs)?;
+        Ok(DirectoryAnswers {
+            root: root.canonicalize()?,
+            answers,
+        })
+    })
+    .await
 }
 
 /// The section an export with output appends, and how many runs each half of it holds.
@@ -15394,6 +15658,8 @@ mod tests {
         // that takes only a destination cannot slip past the audit — the two export
         // commands happen to take both, which would have hidden the gap.
         "destination",
+        // The directories a committed layout names (spec 051, `workspace_layout_dirs`).
+        "dirs",
     ];
 
     /// (type, the field that is a path, where it is declared, relative to the

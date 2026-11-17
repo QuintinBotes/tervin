@@ -23,7 +23,7 @@ export function RunsSurface() {
         <div data-testid="runs-empty">
           <Empty absent="No runs match this page" route={runs.hasFilter
             ? { kind: "control", label: "Show newest runs", onPress: runs.reset }
-            : { kind: "chord", action: "pane.new", otherwise: "New pane in the command palette", does: "opens a shell; its finished commands appear here." }} />
+            : { kind: "chord", action: "tab.new", otherwise: "New tab in the command palette", does: "opens a shell; its finished commands appear here." }} />
         </div>
       )}
       traceProblem={runs.traceProblem && (

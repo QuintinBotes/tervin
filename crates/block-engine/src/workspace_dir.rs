@@ -26,9 +26,15 @@
 //! That guarantee is made by construction rather than by discipline: this module takes
 //! a path, reads bytes, and returns values. It starts no process, opens no pipe and
 //! alters no file — there is no code path here that could, which is a claim a reviewer
-//! can check by reading it and which `no_route_here_writes_or_runs_anything` checks on
-//! every build. Consent is then a decision the surfaces above make with something
-//! concrete in hand: the name, the description, and the exact command lines.
+//! can check by reading it. Every file it opens goes through one function,
+//! `open_read_only`, whose flags are fixed read-only and non-blocking.
+//! `no_route_here_writes_or_runs_anything` holds that on every build in two halves: a
+//! positive check that the opener is the only place a flag set is written, and a list of
+//! spellings that write or start a process. The list is a tripwire, not a capability boundary — it
+//! matches text, and a writing call spelled some way it does not know would pass it — so
+//! the reading is still a reviewer's job. Consent is then a decision the surfaces above
+//! make with something concrete in hand: the name, the description, and the exact command
+//! lines.
 //!
 //! It also does not write. A committed file is edited in an editor and reviewed in a
 //! diff; a product that also edits it behind the user's back turns a reviewable
@@ -74,6 +80,7 @@ use crate::trigger::{self, Trigger, TriggerAction, TriggerSource};
 use crate::workflow::{self, Workflow};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 /// The directory, at the project root.
@@ -407,7 +414,7 @@ pub struct FileCommand {
 /// own header: a second parser for a pane tree is a second chance to disagree about
 /// what a pane is. So this reads the identifying fields and counts the panes without
 /// knowing what one contains, and the tree stays the one implementation there is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayoutHeader {
     /// The id the configuration carries, when it carries one.
     pub id: Option<String>,
@@ -417,6 +424,32 @@ pub struct LayoutHeader {
     pub saved_at: Option<String>,
     /// How many panes it would open. Counted, not interpreted.
     pub panes: usize,
+    /// The file's whole text, exactly the bytes hashed into the digest (spec 051, T039).
+    ///
+    /// Kept so `workspace_layout_read` can return what consent was checked against
+    /// without opening the file a second time: a second read returns whatever the file
+    /// holds by then, which is bytes nobody consented to (review round 1, (a)2). Skipped by
+    /// serde, so it never reaches the listing; the read route is its one reader.
+    #[serde(skip)]
+    pub text: String,
+}
+
+/// The header, with the kept text's length in place of the text.
+///
+/// The text is held for the read route and is not part of the listing, and a log line or
+/// a test that renders a listing should not carry a stranger's file into its output
+/// (`hostile_workspace_dir.rs` renders one and checks that nothing out of a layout's panes
+/// is in it).
+impl std::fmt::Debug for LayoutHeader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LayoutHeader")
+            .field("id", &self.id)
+            .field("version", &self.version)
+            .field("saved_at", &self.saved_at)
+            .field("panes", &self.panes)
+            .field("text_bytes", &self.text.len())
+            .finish()
+    }
 }
 
 /// A file that is in `.tervin/` and could not be used.
@@ -446,6 +479,10 @@ impl Problem {
                  resolve inside .tervin/, because that is the directory you opened this project \
                  to be shown."
             ),
+            Trouble::Linked => format!(
+                "{name} is reached through a link, so it was not read. A layout opens panes, \
+                 so it is read only from a file reached with no link below .tervin/."
+            ),
         }
     }
 }
@@ -472,6 +509,10 @@ pub enum Trouble {
     /// consent decision is recorded against. The file names itself; `ls -l` says where it
     /// went.
     OutsideDirectory,
+    /// A layout reached through a link at any component below `.tervin/`, its own file
+    /// included, even one that stays inside `.tervin/` (spec 051 review round 1, (a)3).
+    /// Named rather than dropped, so the listing still says the file is there.
+    Linked,
 }
 
 /// Read `.tervin/` under `project_root`.
@@ -706,11 +747,24 @@ fn read_member(
 
     let bytes = admit(path, member, directory_root, project_root)?;
 
-    let text = std::fs::read_to_string(path).map_err(|e| {
+    // A layout's text is the one member text that leaves discovery for a route that opens
+    // panes (`workspace_layout_read`), so it is reached from `.tervin/` one component at a
+    // time with no link followed at any of them (spec 051, T039). Every other member keeps
+    // the link admission above — a link that resolves inside `.tervin/` — and the race on
+    // an ancestor that comes with opening by path, which this spec does not close.
+    let opened = match member {
+        Member::Layout => open_without_links(directory_root, path),
+        _ => {
+            open_read_only(None, path, Kind::File, Link::Follow).map_err(|e| Trouble::Unreadable {
+                detail: e.to_string(),
+            })
+        }
+    };
+    let raw = opened.and_then(read_bounded).map_err(trouble)?;
+    let text = String::from_utf8(raw).map_err(|_| {
         trouble(Trouble::Unreadable {
-            // The common cause is a file that is not UTF-8, and `io::Error` says so in
-            // words the author can act on.
-            detail: e.to_string(),
+            // The words `read_to_string` used, which the author can act on.
+            detail: "stream did not contain valid UTF-8".to_string(),
         })
     })?;
 
@@ -820,6 +874,8 @@ fn read_member(
                     version: raw.version,
                     saved_at: raw.saved_at,
                     panes: raw.panes.len(),
+                    // The bytes hashed below, kept for the read route.
+                    text: text.clone(),
                 }),
             )
         }
@@ -907,6 +963,137 @@ fn admit(
     Ok(bytes)
 }
 
+/// Whether [`open_read_only`] opens a directory or a file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Directory,
+    File,
+}
+
+/// Whether [`open_read_only`] follows a link at the component it opens.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Link {
+    Refuse,
+    Follow,
+}
+
+/// Open one path for reading, and nothing else.
+///
+/// **The only opener in this module, and its flags are written here once**: read-only,
+/// close-on-exec and non-blocking, for every caller. A caller chooses only whether it
+/// wants a directory and whether a link is refused, and both of those narrow what opens.
+/// Non-blocking so a FIFO swapped in for a member is answered rather than waited on: the
+/// open of a FIFO's read end otherwise blocks until something writes.
+///
+/// `no_route_here_writes_or_runs_anything` checks this positively: every opening call and
+/// every flag set in the shipped part of this file has to sit inside this function's body,
+/// so a second opener with flags of its own fails the build rather than relying on the
+/// needle list catching how it was spelled (spec 051 review round 2, question b).
+fn open_read_only(
+    at: Option<BorrowedFd<'_>>,
+    name: &Path,
+    kind: Kind,
+    link: Link,
+) -> std::io::Result<OwnedFd> {
+    use rustix::fs::{openat, Mode, OFlags, CWD};
+    let mut flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    if kind == Kind::Directory {
+        flags |= OFlags::DIRECTORY;
+    }
+    if link == Link::Refuse {
+        flags |= OFlags::NOFOLLOW;
+    }
+    Ok(openat(at.unwrap_or(CWD), name, flags, Mode::empty())?)
+}
+
+/// Open a layout from `.tervin/` held open, one component at a time, following no link.
+///
+/// `O_NOFOLLOW` covers only the last component of a path, so a path opened in one call
+/// would still follow a link in place of `layouts/` or a directory under it. Opened a
+/// component at a time from the directory before it, each with `O_NOFOLLOW`, no component
+/// below the project root is a link, and none can be swapped for one between the checks
+/// because each is reached from a handle already held (spec 051 review round 1, (a)3).
+fn open_without_links(directory_root: &Path, path: &Path) -> Result<OwnedFd, Trouble> {
+    use rustix::fs::{statat, AtFlags, FileType, CWD};
+    use std::path::Component;
+    // A refused open says it met a link only by asking the entry without following it:
+    // `O_NOFOLLOW` answers a file link with `ELOOP` and, on macOS, a directory link with
+    // `ENOTDIR`, so the error alone does not tell a link from anything else.
+    let refused = |at: Option<BorrowedFd<'_>>, name: &Path, e: std::io::Error| match statat(
+        at.unwrap_or(CWD),
+        name,
+        AtFlags::SYMLINK_NOFOLLOW,
+    ) {
+        Ok(entry) if FileType::from_raw_mode(entry.st_mode) == FileType::Symlink => Trouble::Linked,
+        _ => Trouble::Unreadable {
+            detail: e.to_string(),
+        },
+    };
+    let malformed = |detail: &str| Trouble::Unreadable {
+        detail: detail.to_string(),
+    };
+    let relative = path
+        .strip_prefix(directory_root)
+        .map_err(|_| malformed("it is not under .tervin/"))?;
+    let mut dir = open_read_only(None, directory_root, Kind::Directory, Link::Refuse)
+        .map_err(|e| refused(None, directory_root, e))?;
+    let mut components = relative.components().peekable();
+    while let Some(component) = components.next() {
+        let Component::Normal(name) = component else {
+            return Err(malformed("its path holds a component that is not a name"));
+        };
+        let name = Path::new(name);
+        let kind = if components.peek().is_none() {
+            Kind::File
+        } else {
+            Kind::Directory
+        };
+        let next = open_read_only(Some(dir.as_fd()), name, kind, Link::Refuse)
+            .map_err(|e| refused(Some(dir.as_fd()), name, e))?;
+        if kind == Kind::File {
+            return Ok(next);
+        }
+        dir = next;
+    }
+    Err(malformed("it names no file"))
+}
+
+/// Read an opened member, refusing anything that is not a regular file, and never more
+/// than one byte past [`MAX_MEMBER_BYTES`].
+///
+/// The type is read from the handle, not the path, so it is the type of what was opened.
+/// The bound is on the read itself: a file that grew after `fstat` is refused rather than
+/// read to its end (spec 051 review round 1, finding 5).
+fn read_bounded(handle: OwnedFd) -> Result<Vec<u8>, Trouble> {
+    use std::io::Read;
+    let unreadable = |detail: String| Trouble::Unreadable { detail };
+    let stat =
+        rustix::fs::fstat(&handle).map_err(|e| unreadable(std::io::Error::from(e).to_string()))?;
+    if rustix::fs::FileType::from_raw_mode(stat.st_mode) != rustix::fs::FileType::RegularFile {
+        return Err(unreadable(
+            "it is not a regular file, so nothing was read from it".to_string(),
+        ));
+    }
+    let size = u64::try_from(stat.st_size).unwrap_or(u64::MAX);
+    if size > MAX_MEMBER_BYTES {
+        return Err(Trouble::TooLarge {
+            bytes: size,
+            limit: MAX_MEMBER_BYTES,
+        });
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::from(handle)
+        .take(MAX_MEMBER_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| unreadable(e.to_string()))?;
+    if bytes.len() as u64 > MAX_MEMBER_BYTES {
+        return Err(unreadable(format!(
+            "it grew past {MAX_MEMBER_BYTES} bytes while it was being read, so it was not used"
+        )));
+    }
+    Ok(bytes)
+}
+
 /// `.tervin/Dockerfile` as it was read: where, how large, and what its bytes hash to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dockerfile {
@@ -933,13 +1120,20 @@ pub fn dockerfile(project_root: &Path) -> Option<Result<Dockerfile, Problem>> {
     }
     Some(
         admit(&path, Member::Dockerfile, &root, project_root).and_then(|bytes| {
-            let read = std::fs::read(&path).map_err(|e| Problem {
+            let problem = |trouble| Problem {
                 path: path.clone(),
                 member: Member::Dockerfile,
-                trouble: Trouble::Unreadable {
-                    detail: e.to_string(),
-                },
-            })?;
+                trouble,
+            };
+            // Through the same handle and bound as every member, so a FIFO is answered
+            // rather than waited on and a file that grows is not read to its end.
+            let read = open_read_only(None, &path, Kind::File, Link::Follow)
+                .map_err(|e| {
+                    problem(Trouble::Unreadable {
+                        detail: e.to_string(),
+                    })
+                })
+                .and_then(|handle| read_bounded(handle).map_err(problem))?;
             Ok(Dockerfile {
                 path: path.clone(),
                 bytes,
@@ -1892,6 +2086,120 @@ highlight = true
         assert_eq!(first, second);
     }
 
+    /// Make a FIFO at `at`, or `None` where `mkfifo` cannot be run, which says nothing.
+    fn fifo(at: &Path) -> Option<()> {
+        fs::create_dir_all(at.parent()?).ok()?;
+        std::process::Command::new("mkfifo")
+            .arg(at)
+            .status()
+            .ok()
+            .filter(|s| s.success())
+            .map(|_| ())
+    }
+
+    /// `read_member` on another thread, failing rather than hanging if it waits.
+    fn read_within_seconds(
+        path: PathBuf,
+        member: Member,
+        project: &Path,
+    ) -> Result<(Found, [u8; 32]), Problem> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let project = project.to_path_buf();
+        std::thread::spawn(move || {
+            let root = project.join(DIR_NAME);
+            let _ = tx.send(read_member(&path, member, &root, &project));
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the read waited on the FIFO for a writer")
+    }
+
+    #[test]
+    fn a_fifo_in_place_of_a_member_is_answered_without_waiting() {
+        // Collection skips a FIFO; one swapped in after collection reached the reader, whose
+        // open blocked until something wrote (spec 051 review round 1, finding 6). Handed to
+        // the reader directly, which is where that race lands.
+        let p = Project::new();
+        for (rel, member) in [
+            (".tervin/layouts/pipe.json", Member::Layout),
+            (".tervin/workflows/pipe.yaml", Member::Workflow),
+        ] {
+            let at = p.root().join(rel);
+            if fifo(&at).is_none() {
+                return;
+            }
+            let problem = read_within_seconds(at, member, p.root())
+                .expect_err("a FIFO is not a member's file");
+            assert!(
+                problem.sentence().contains("not a regular file"),
+                "{rel}: {}",
+                problem.sentence()
+            );
+        }
+    }
+
+    #[test]
+    fn a_layout_reached_through_a_link_at_any_component_is_refused_and_named() {
+        // Both ends inside `.tervin/`, which the admission rule accepts for other members:
+        // a layout is read only from a file reached with no link at all.
+        let p = Project::new();
+        p.write(".tervin/layouts/real.json", r#"{"name":"real","panes":[]}"#);
+        let at = p.root().join(".tervin/layouts/alias.json");
+        if std::os::unix::fs::symlink("real.json", &at).is_err() {
+            return;
+        }
+        let found = discover(p.root());
+        let linked: Vec<&Problem> = found
+            .problems
+            .iter()
+            .filter(|problem| problem.trouble == Trouble::Linked)
+            .collect();
+        assert_eq!(linked.len(), 1, "{:?}", found.problems);
+        assert_eq!(linked[0].path, at);
+        assert!(linked[0].sentence().contains("reached through a link"));
+        // The file the link pointed at is a layout in its own right, and is read.
+        assert_eq!(
+            found
+                .of(Member::Layout)
+                .map(|e| e.name.as_str())
+                .collect::<Vec<_>>(),
+            ["real"]
+        );
+
+        // A directory component: `layouts/` itself a link to a directory inside `.tervin/`.
+        // The walk reads through it, as `read_dir` follows the directory it is handed; the
+        // reader, reaching the file from `.tervin/` a component at a time, does not.
+        let q = Project::new();
+        q.write(".tervin/kept/kept.json", r#"{"name":"kept","panes":[]}"#);
+        if std::os::unix::fs::symlink("kept", q.root().join(".tervin/layouts")).is_err() {
+            return;
+        }
+        let found = discover(q.root());
+        assert_eq!(found.of(Member::Layout).count(), 0);
+        assert!(
+            found
+                .problems
+                .iter()
+                .any(|problem| problem.trouble == Trouble::Linked),
+            "{:?}",
+            found.problems
+        );
+    }
+
+    #[test]
+    fn a_layout_keeps_exactly_the_text_its_digest_was_taken_over() {
+        let p = Project::new();
+        let written = "{\"name\":\"api\",\"panes\":[{\"id\":\"p\"}]}\n";
+        p.write(".tervin/layouts/api.json", written);
+        let found = discover(p.root());
+        let Document::Layout(header) = &found.of(Member::Layout).next().unwrap().document else {
+            panic!("not a layout");
+        };
+        assert_eq!(header.text, written);
+        // Kept out of the listing: what serialises is the header without it.
+        let listed = serde_json::to_string(header).expect("serialises");
+        assert!(!listed.contains("\"text\""), "{listed}");
+    }
+
     /// The claim this module makes about itself, checked rather than asserted in prose.
     ///
     /// A `.tervin/` arrives with `git clone` and every file in it is a command line, so
@@ -1899,6 +2207,17 @@ highlight = true
     /// and spec 13.3 has to be able to verify it by reading one file. Scanning the
     /// source is a blunt instrument and deliberately so: it fails on the *introduction*
     /// of a route, which is when someone can still be asked why.
+    ///
+    /// **A tripwire, not a capability boundary** (spec 051 review round 2, question b).
+    /// The needle list matches spellings: `use rustix::fs::OFlags as F` and then `F::RDWR
+    /// | F::TRUNC` would pass every needle and truncate a file on open. So the opener is
+    /// checked the other way round as well: every `openat` and `OFlags` in the shipped
+    /// part of `workspace_dir.rs` must sit inside `open_read_only`, whose flags are written
+    /// once and read-only, and that body must name no writing flag. An alias or a second
+    /// opener then fails the build by being *outside* the one function rather than by
+    /// being spelled a known way. What neither half can see — a writing call through an
+    /// API this file does not use today — is a reviewer's to catch, which is why the
+    /// module stays short enough to read.
     #[test]
     fn no_route_here_writes_or_runs_anything() {
         // Everything before the test module — the test fixtures below legitimately
@@ -1934,6 +2253,23 @@ highlight = true
             "std::process",
             "spawn",
             "unsafe",
+            // rustix's writing flags and calls (spec 051, T039), which `open_read_only`
+            // brought into reach.
+            "OFlags::WRONLY",
+            "OFlags::RDWR",
+            "OFlags::CREATE",
+            "OFlags::TRUNC",
+            "OFlags::APPEND",
+            "unlinkat",
+            "renameat",
+            "mkdirat",
+            "symlinkat",
+            "linkat",
+            "ftruncate",
+            "fchmod",
+            "fchown",
+            "io::write",
+            "pwrite",
         ];
         for (name, source) in sources {
             let shipped = source
@@ -1948,5 +2284,36 @@ highlight = true
                 );
             }
         }
+
+        // The positive half: the one opener, and nothing that sets flags outside it.
+        let shipped = include_str!("workspace_dir.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .expect("split always yields a first part");
+        let start = shipped
+            .find("fn open_read_only(")
+            .expect("workspace_dir.rs has its one opener");
+        let end = start
+            + shipped[start..]
+                .find("\n}\n")
+                .expect("the opener's body closes");
+        for needle in ["openat", "OFlags"] {
+            let outside: Vec<usize> = shipped
+                .match_indices(needle)
+                .map(|(at, _)| at)
+                .filter(|at| !(start..end).contains(at))
+                .collect();
+            assert!(
+                outside.is_empty(),
+                "workspace_dir.rs names `{needle}` outside `open_read_only` (byte offsets \
+                 {outside:?}); every open goes through that function, whose flags are fixed \
+                 read-only, so a second opener cannot choose flags of its own"
+            );
+        }
+        let body = &shipped[start..end];
+        assert!(
+            body.contains("OFlags::RDONLY"),
+            "the opener's flags are not read-only"
+        );
     }
 }

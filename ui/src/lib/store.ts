@@ -19,16 +19,25 @@ import {
 } from "../design/themes";
 import type { TerminalPalette } from "../design/themes";
 import {
+  arrange,
   closePane as closePaneNode,
   detachPane as detachPaneNode,
+  evenSizes,
   leaf,
   listPanes,
+  movePane,
+  neighbour,
   nextPane as nextPaneOf,
+  paneRects,
   prevPane as prevPaneOf,
   resizeSplit,
+  resizeToward,
   setDividerPosition,
   splitPane,
   swapPanes,
+  type ArrangePreset,
+  type DropEdge,
+  type PaneDirection,
   type PaneNode,
   type SplitDirection,
 } from "./panes";
@@ -64,6 +73,9 @@ import {
   type LaunchConfiguration,
   type SavedLayouts,
 } from "./layouts";
+// Broadcast leaves a full-screen pane out, and that is xterm's fact, published there by
+// `TerminalPane`; the set lives in a library module so the store imports no component.
+import { isOnAltScreen } from "./altscreen";
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
 import { deckGroup, threadStatus } from "./threadstate";
@@ -500,6 +512,14 @@ export interface Tab {
    * `%window-renamed` can find it and a `%window-close` can end it.
    */
   tmuxCc?: { connectionId: string; window: string };
+  /**
+   * Set on a Task's tab (spec 051, US8): the worktree it was opened in, which is how the
+   * control on the Board card and on the Agents row finds it again. The worktree rather
+   * than the Task id because the Agents row is a Thread and holds the worktree Tervin
+   * placed it in, not the Task. Not saved: after a relaunch it comes back as an ordinary
+   * pinned tab in the same directory, which is true.
+   */
+  worktree?: string;
 }
 
 /**
@@ -604,11 +624,17 @@ function tabPaneTitles(
 /**
  * The panes one keystroke goes to while broadcast is on.
  *
- * The membership is fixed at the moment it is switched on and only ever shrinks. A pane
- * that closes leaves the set; a pane opened afterwards does **not** join it, because a
+ * The membership is fixed at the moment it is switched on and never grows by itself. A
+ * pane that closes leaves the set; a pane opened afterwards does **not** join it, because a
  * pane joining a broadcast nobody re-confirmed is exactly the surprise this mode has to
  * avoid — you split a shell to watch a log and it starts receiving what you type at a
- * production prompt.
+ * production prompt. It grows only by `addToBroadcast`, the palette's "Add this pane to the
+ * broadcast" row, one pane of this tab at a time (spec 051, US9).
+ *
+ * Switching it on leaves out a pane bound to a Thread and a pane on the alternate screen:
+ * a broadcast `y` and Return answers an agent's own prompt in every member showing one,
+ * and a full-screen program reads keys as commands. A member that starts an agent
+ * afterwards stays a member (Q5's default).
  *
  * Scoped to one tab, which is also what makes the indicator possible: the members are on
  * screen together, so each of them can carry its own mark. A set spanning tabs would be
@@ -627,6 +653,11 @@ export interface Broadcast {
   tabId: string;
   /** Every member, including the pane focus happens to be in. */
   paneIds: string[];
+  /**
+   * The second sentence switching it on said, about the panes it left out or the one a
+   * row added since, kept so it is taken back with {@link BROADCAST_NOTICE} by text.
+   */
+  leftOut?: string;
 }
 
 /**
@@ -705,11 +736,57 @@ export const BROADCAST_SECURE_INPUT_NOTICE =
   "prompt is answered.";
 
 /**
+ * What switching broadcast on says about the panes it left out, or null when it left none.
+ *
+ * Each pane is named, under why: an agent's pane and a full-screen program's are left out
+ * for different reasons, and the person deciding whether to add one back needs to know
+ * which it is. A pane that is both is counted once, as an agent's. A literal at its call
+ * site, as {@link BROADCAST_NOTICE} is.
+ */
+function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]): string | null {
+  const named = (ids: string[]) =>
+    ids
+      .map((id) => panes.find((p) => p.id === id))
+      .map((p) => `“${p?.name ?? p?.oscTitle ?? p?.title ?? "a shell"}”`)
+      .join(", ");
+  const parts: string[] = [];
+  if (agents.length > 0) {
+    parts.push(
+      agents.length === 1
+        ? `1 pane running an agent was left out: ${named(agents)}.`
+        : `${agents.length} panes running an agent were left out: ${named(agents)}.`,
+    );
+  }
+  if (fullScreen.length > 0) {
+    parts.push(
+      fullScreen.length === 1
+        ? `1 pane on the alternate screen was left out: ${named(fullScreen)}.`
+        : `${fullScreen.length} panes on the alternate screen were left out: ${named(fullScreen)}.`,
+    );
+  }
+  return parts.length > 0 ? parts.join(" ") : null;
+}
+
+/**
+ * Take back what switching broadcast on said, once `before`, the broadcast that said it,
+ * has ended. Every route that can end one calls this after its `set`.
+ */
+function withdrawBroadcastNotices(
+  state: { broadcast: Broadcast | null; clearNotice: (message: string) => void },
+  before: Broadcast | null,
+): void {
+  if (state.broadcast) return;
+  state.clearNotice(BROADCAST_NOTICE);
+  if (before?.leftOut) state.clearNotice(before.leftOut);
+}
+
+/**
  * The broadcast that survives a change to the pane tree.
  *
- * Only shrinks, never grows: this is what a pane closing does to the set, and the panes
- * it names are filtered against the tree rather than the pane records, so a pane detached
- * into a tab of its own leaves too.
+ * Only shrinks, never grows by itself: this is what a pane closing does to the set, and
+ * the panes it names are filtered against the tree rather than the pane records, so a
+ * pane detached into a tab of its own leaves too. An explicit `addToBroadcast` is the one
+ * way in after it is switched on.
  *
  * Null when one member is left, because a broadcast to one pane is ordinary typing with a
  * mark over it, and a mark that means nothing is worse than no mark.
@@ -896,6 +973,11 @@ export interface PendingClose {
   running: string[];
   /** Once per distinct reason a pane here cannot be observed, in that pane's own words. */
   unobserved: string[];
+  /**
+   * Set when the question is "Replace this tab" (spec 051, US7 AS4): the layout that opens
+   * once the tab has gone, and every shell in the tab by name, since all of them end.
+   */
+  replaceWith?: { config: LaunchConfiguration; shells: string[] };
 }
 
 /**
@@ -3227,6 +3309,42 @@ interface WorkspaceActions {
    */
   moveFocusedDivider: (splitId: string, dividerIndex: number, position: number) => void;
   focusAdjacentPane: (forward: boolean) => void;
+  /**
+   * Move the keyboard to the pane beside the focused one, by the tab's geometry rather
+   * than by focus order. Nothing moves at the edge of the tab.
+   */
+  focusPaneToward: (dir: PaneDirection) => void;
+  /** Move the divider nearest the focused pane one step the way `dir` points. */
+  resizeFocusedToward: (dir: PaneDirection) => void;
+  /** Give every split in the active tab equal shares. */
+  equalizeTab: () => void;
+  /**
+   * Put the active tab's panes in a preset's shape, keeping every shell. Says so rather
+   * than doing nothing when the tab has one pane.
+   */
+  arrangeTab: (preset: ArrangePreset) => void;
+  /**
+   * Swap the focused pane with its neighbour in a direction; the keyboard goes with it.
+   * Nothing moves at the edge of the tab.
+   */
+  movePaneToward: (dir: PaneDirection) => void;
+  /**
+   * A pane carried onto another pane of its tab: beside it on `edge`, or into its place on
+   * `centre`. The pane carried takes the keyboard. Nothing moves onto itself.
+   */
+  dropPane: (paneId: string, targetId: string, edge: DropEdge) => void;
+  /**
+   * A pane carried into another tab, split right of that tab's focused pane, and that tab
+   * brought forward. The tab it left goes when it held nothing else; the pane's record does
+   * not, because its shell has only moved.
+   */
+  movePaneToTab: (paneId: string, tabId: string) => void;
+  /**
+   * The tab of a Task's worktree (spec 051, US8): brought forward when it is open, or a
+   * new one, pinned under the Task's title, holding one login shell there and bound to no
+   * Thread. Says so and opens nothing when the worktree is not on disk any more.
+   */
+  openTaskTab: (task: { title: string; worktree: string }) => Promise<void>;
   swapFocusedPane: () => void;
   /**
    * Move a pane out of its split and into a tab of its own.
@@ -3244,16 +3362,23 @@ interface WorkspaceActions {
   /**
    * Switch broadcast on over the active tab's panes, or off.
    *
-   * Switching on takes the tab's panes as they are now; see {@link Broadcast} for why the
-   * set never grows afterwards. Declined when there is only one pane, because a broadcast
-   * to one pane is typing — and it says why on the rail rather than doing nothing, since
-   * the chord and the palette row both promise something happens.
+   * Switching on takes the tab's panes as they are now, less any bound to a Thread or on
+   * the alternate screen, each named on the rail with why; see {@link Broadcast} for why
+   * the set never grows by itself afterwards. Declined when fewer than two are left in,
+   * because a broadcast to one pane is typing — and it says why on the rail rather than
+   * doing nothing, since the chord and the palette row both promise something happens.
    *
    * Both routes to it — the chord and the palette — call this rather than repeating the
-   * sentence, so a mode with this much consequence cannot end up disclosed on one path
-   * and silent on the other.
+   * sentence or the exclusions, so a mode with this much consequence cannot end up
+   * disclosed, or scoped, differently on one path than on the other.
    */
   toggleBroadcast: () => void;
+  /**
+   * Add one pane to the broadcast in force: only while one is on, only a pane in the
+   * broadcast's own tab as it is now, and nothing for a pane already a member. The
+   * palette's "Add this pane to the broadcast" row is its one caller.
+   */
+  addToBroadcast: (paneId: string) => void;
   markPaneExited: (paneId: string, exitCode: number | null) => void;
   /**
    * A spawn for this pane is in flight, or is not any more.
@@ -3809,8 +3934,11 @@ interface WorkspaceActions {
    * `commands` is keyed by *current* pane id — the ids the form displayed — and holds
    * the optional command line to type into each pane when the configuration is opened.
    * Resolves to whether it was written; a refusal is already in the notice rail.
+   *
+   * Saved under the window's project root (spec 051, US7), and of one tab only when
+   * `tabId` names it ("Save this tab as a layout").
    */
-  saveLayout: (name: string, commands: Record<string, string>) => Promise<boolean>;
+  saveLayout: (name: string, commands: Record<string, string>, tabId?: string) => Promise<boolean>;
   forgetLayout: (id: string) => Promise<void>;
   /**
    * Open a saved arrangement: its tabs are added beside the ones already open.
@@ -4436,6 +4564,7 @@ function paneFromSaved(
   return {
     id: crypto.randomUUID(),
     title: saved.title,
+    ...(saved.name ? { name: saved.name } : {}),
     cwd: saved.cwd || fallbackCwd,
     threadId: null,
     exited: false,
@@ -4486,9 +4615,7 @@ function connectionPane(
  * What a new pane takes from the default terminal profile, when one is set.
  *
  * Everything except the id and the running state, so `makePane` can spread it and keep
- * deciding the directory itself — the caller's directory wins, because "+ Pane" from a
- * pane in `~/src` means there and the profile's own directory is only the answer for
- * when nobody said.
+ * deciding the directory itself, through {@link newPaneCwd}.
  *
  * Empty when no default is set, which is the same shape a pane had before profiles
  * existed: no program, so `pty_spawn` opens the login shell.
@@ -4508,6 +4635,28 @@ export function defaultPaneFields(
     profileId: profile.id,
     ...paneOverrides(profile),
   };
+}
+
+/**
+ * Where a new pane's shell starts when its caller named no directory (spec 051, US1).
+ *
+ * The one rule for every route that opens a terminal beside or instead of the focused one.
+ * The default profile's directory first, because the person chose it for every new
+ * terminal. Then the focused pane's, which OSC 7 keeps current, so splitting a pane in
+ * `~/src/checkout` means there and not the repository it is in. Not a remote pane's, whose
+ * path is on another machine, and not `.`, the placeholder a pane made before the
+ * environment answered carries. Then the project root.
+ */
+export function newPaneCwd(
+  state: Pick<
+    WorkspaceState,
+    "terminalProfiles" | "defaultTerminalLaunch" | "tabs" | "activeTabId" | "panes" | "environment"
+  >,
+): string {
+  const focusedId = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId;
+  const focused = focusedId ? state.panes[focusedId] : undefined;
+  const here = focused && !focused.remote && focused.cwd !== "." ? focused.cwd : undefined;
+  return defaultPaneFields(state).cwd ?? (here || state.environment?.project_root) ?? ".";
 }
 
 /**
@@ -5434,7 +5583,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       titlePinned: tab.titlePinned,
       root: tab.root,
       activePaneId: tab.activePaneId,
-      zoomedPaneId: null,
+      // A zoom is part of the arrangement, so it comes back (spec 051, Q8's default).
+      zoomedPaneId: tab.zoomedPaneId,
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
@@ -5509,6 +5659,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   removePane: (paneId) => {
+    const before = get().broadcast;
     // Removing one side of a two-way split collapses it, and the pane that survives ends
     // up one level higher in the tree than it was — a new component, and a dead shell
     // without this. The pane being removed is marked too and is unaffected: its record
@@ -5573,14 +5724,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     });
     // The mode can end here — one pane left is not a broadcast — and the sentence on the
     // rail describes a thing that is now off.
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), before);
   },
 
   setActivePane: (paneId) => {
     set((s) => ({
       tabs: s.tabs.map((tab) =>
         tab.root && listPanes(tab.root).includes(paneId)
-          ? { ...tab, activePaneId: paneId }
+          ? {
+              ...tab,
+              activePaneId: paneId,
+              // The keyboard is never in a pane a zoom hides: moving it to one ends the
+              // zoom, so the pane typed into is the pane on screen. Every route that moves
+              // focus comes through here: a chord, ⌥⌘U, a click, a banner click.
+              zoomedPaneId: tab.zoomedPaneId === paneId ? paneId : null,
+            }
           : tab,
       ),
       activeTabId:
@@ -5615,6 +5773,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   closeTab: (tabId) => {
+    const before = get().broadcast;
     set((s) => {
       const tab = s.tabs.find((t) => t.id === tabId);
       if (!tab) return {};
@@ -5647,7 +5806,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           : (tabs[0]?.id ?? null),
       };
     });
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), before);
   },
 
   moveTab: (tabId, toIndex) =>
@@ -5738,18 +5897,204 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       ),
     })),
 
-  focusAdjacentPane: (forward) =>
-    set((s) => {
-      const tab = s.tabs.find((t) => t.id === s.activeTabId);
-      if (!tab?.root || !tab.activePaneId) return {};
-      const next = forward
-        ? nextPaneOf(tab.root, tab.activePaneId)
-        : prevPaneOf(tab.root, tab.activePaneId);
-      if (!next) return {};
-      return {
-        tabs: s.tabs.map((t) => (t.id === tab.id ? { ...t, activePaneId: next } : t)),
-      };
-    }),
+  focusAdjacentPane: (forward) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    const next = forward
+      ? nextPaneOf(tab.root, tab.activePaneId)
+      : prevPaneOf(tab.root, tab.activePaneId);
+    // Through `setActivePane`, so a zoom ends here as it does on every other route.
+    if (next) s.setActivePane(next);
+  },
+
+  focusPaneToward: (dir) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    // From the fractions, so a pane behind a zoom has a place, and through
+    // `setActivePane`, so arriving there ends the zoom.
+    const next = neighbour(paneRects(tab.root), tab.activePaneId, dir);
+    if (next) s.setActivePane(next);
+  },
+
+  // Sizes only: every node keeps its id, so no pane is rebuilt and nothing needs marking.
+  resizeFocusedToward: (dir) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) =>
+        tab.id === s.activeTabId && tab.root && tab.activePaneId
+          ? { ...tab, root: resizeToward(tab.root, tab.activePaneId, dir) }
+          : tab,
+      ),
+    })),
+
+  equalizeTab: () =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) =>
+        tab.id === s.activeTabId && tab.root ? { ...tab, root: evenSizes(tab.root) } : tab,
+      ),
+    })),
+
+  arrangeTab: (preset) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root) return;
+    if (listPanes(tab.root).length < 2) {
+      s.pushNotice(t("app.notice.nothingToArrange"));
+      return;
+    }
+    // Every pane changes place in the element tree, so every one is marked before the
+    // state change that remounts it, or its teardown would close the shell.
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? {
+              ...x,
+              root: arrange(x.root, preset, x.activePaneId ?? ""),
+              // An arrangement is asked for to be seen; a zoom would hide it.
+              zoomedPaneId: null,
+            }
+          : x,
+      ),
+    }));
+  },
+
+  movePaneToward: (dir) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    const target = neighbour(paneRects(tab.root), tab.activePaneId, dir);
+    if (!target) return;
+    // A swap rebuilds both components, as `swapFocusedPane` below says.
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? { ...x, root: movePane(x.root, tab.activePaneId!, target, "centre") }
+          : x,
+      ),
+    }));
+  },
+
+  dropPane: (paneId, targetId, edge) => {
+    const tab = get().tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    if (!tab?.root || paneId === targetId || !listPanes(tab.root).includes(targetId)) return;
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? {
+              ...x,
+              root: movePane(x.root, paneId, targetId, edge),
+              activePaneId: paneId,
+              // The drop is asked for to be seen; a zoom would hide where it landed.
+              zoomedPaneId: null,
+            }
+          : x,
+      ),
+    }));
+  },
+
+  movePaneToTab: (paneId, tabId) => {
+    const s = get();
+    const from = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    const to = s.tabs.find((t) => t.id === tabId);
+    if (!from?.root || !to?.root || from.id === to.id) return;
+    const moved = detachPaneNode(from.root, paneId);
+    if (!moved) return;
+    // Both trees reshape: the split the pane leaves collapses behind it, and the pane it
+    // lands beside becomes one half of a split.
+    markReshape(from.root);
+    markReshape(to.root);
+    const remaining = moved.remaining ? listPanes(moved.remaining) : [];
+    const tabs = s.tabs.flatMap((t): Tab[] => {
+      if (t.id === from.id) {
+        // `closeTab` is not reused: it deletes the records of the panes it held.
+        if (!moved.remaining) return [];
+        return [
+          {
+            ...t,
+            root: moved.remaining,
+            activePaneId: t.activePaneId === paneId ? (remaining[0] ?? null) : t.activePaneId,
+            zoomedPaneId: t.zoomedPaneId === paneId ? null : t.zoomedPaneId,
+          },
+        ];
+      }
+      if (t.id === to.id && t.root) {
+        const beside = t.activePaneId ?? listPanes(t.root)[0]!;
+        return [
+          {
+            ...t,
+            root: splitPane(t.root, beside, "row", paneId),
+            activePaneId: paneId,
+            zoomedPaneId: null,
+          },
+        ];
+      }
+      return [t];
+    });
+    // The pane leaves the broadcast of the tab it left and joins none in the tab it went
+    // to, whose membership was fixed when it was switched on.
+    set({ tabs, activeTabId: to.id, broadcast: survivingBroadcast(s.broadcast, tabs) });
+    withdrawBroadcastNotices(get(), s.broadcast);
+    // As `detachPane` does: a tab nothing has drawn yet mounts only on the Terminal surface.
+    get().setSurface("terminal");
+  },
+
+  openTaskTab: async ({ title, worktree }) => {
+    const open = get().tabs.find((t) => t.worktree === worktree);
+    if (open) {
+      get().setActiveTab(open.id);
+      get().setSurface("terminal");
+      return;
+    }
+    // Asked first, because a spawn into a directory that has gone succeeds and starts the
+    // shell in $HOME with nothing said (T007), under a header claiming the worktree. Only
+    // `no_such_path` is evidence of absence: a worktree this process did not cut is refused
+    // as outside the project, which says it exists.
+    try {
+      await api.fsListDir(worktree);
+    } catch (e) {
+      if (errorCode(e) === "no_such_path") {
+        get().pushNotice(
+          `${title}'s worktree, ${worktree}, is not on disk any more, so no terminal was ` +
+            `opened there. ${describeError(e)}`,
+        );
+        return;
+      }
+    }
+    // A login shell and not the default profile: a profile can name a program, and an
+    // ssh session would not be this worktree. No Thread: a bound pane's Blocks are counted
+    // as the agent's (`builder.set_thread`), and these are the person's.
+    const pane: Pane = {
+      id: crypto.randomUUID(),
+      title: "Shell",
+      cwd: worktree,
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+    };
+    const id = nextTabId();
+    set((s) => ({
+      tabs: [
+        ...s.tabs,
+        {
+          id,
+          title,
+          titlePinned: true,
+          root: leaf(pane.id),
+          activePaneId: pane.id,
+          zoomedPaneId: null,
+          worktree,
+        },
+      ],
+      panes: { ...s.panes, [pane.id]: pane },
+      activeTabId: id,
+    }));
+    get().setSurface("terminal");
+  },
 
   swapFocusedPane: () => {
     // A swap exchanges two leaves' pane ids, so each of the two components keeps its
@@ -5838,7 +6183,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       activeTabId: tabs[index + 1]!.id,
       broadcast: survivingBroadcast(s.broadcast, tabs),
     });
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), s.broadcast);
     // Through the action rather than by setting the field, so the markers a hidden
     // pane collected are answered the same way they are on every other route back
     // to the panes.
@@ -5853,13 +6198,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // The sentence on the rail was about a mode that is now off, and a warning about
       // something that has stopped being true is the kind of stale copy that teaches
       // people to ignore the rail.
-      get().clearNotice(BROADCAST_NOTICE);
+      withdrawBroadcastNotices(get(), s.broadcast);
       return;
     }
 
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
-    const paneIds = tab?.root ? listPanes(tab.root) : [];
-    if (!tab || paneIds.length < 2) {
+    const inTab = tab?.root ? listPanes(tab.root) : [];
+    if (!tab || inTab.length < 2) {
       s.pushNotice(
         "Broadcast needs a second pane in this tab: it covers the panes that are open " +
           "when you switch it on, and panes opened afterwards do not join.",
@@ -5867,8 +6212,52 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
-    set({ broadcast: { tabId: tab.id, paneIds } });
+    // Decided here, the one action the chord and the palette row both call with nothing
+    // to pass, so neither entry point can let in what the other leaves out (spec 051
+    // review round 1, run B).
+    const agents = inTab.filter((id) => s.panes[id]?.threadId);
+    const fullScreen = inTab.filter((id) => !agents.includes(id) && isOnAltScreen(id));
+    const paneIds = inTab.filter((id) => !agents.includes(id) && !fullScreen.includes(id));
+    const named = inTab.flatMap((id) => (s.panes[id] ? [s.panes[id]] : []));
+    const leftOut = leftOutSentence(named, agents, fullScreen);
+    if (paneIds.length < 2) {
+      // A broadcast of one member is ordinary typing with a mark over it, and of none a
+      // mark over nothing. Whether the members it would have can be reached is a separate
+      // fact, which each member's mark discloses (`describeBroadcast`).
+      s.pushNotice(
+        "Broadcast was not switched on: it needs at least two panes it does not leave " +
+          `out, and this tab has ${paneIds.length}. ${leftOut}`,
+      );
+      return;
+    }
+
+    // `broadcastTargets` fans out only from a member, so a focused pane left out is the
+    // one place typing does not go where the marks suggest.
+    const focusedOut = tab.activePaneId !== null && !paneIds.includes(tab.activePaneId);
+    const second =
+      leftOut === null
+        ? undefined
+        : `${leftOut}${focusedOut ? " What you type in this pane reaches only it." : ""} ` +
+          `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`;
+    set({ broadcast: { tabId: tab.id, paneIds, leftOut: second } });
     s.pushNotice(BROADCAST_NOTICE);
+    if (second) s.pushNotice(second);
+  },
+
+  addToBroadcast: (paneId) => {
+    const s = get();
+    const before = s.broadcast;
+    // Only while one is on, only a pane of its own tab as that tab is now, and only once.
+    if (!before || before.paneIds.includes(paneId)) return;
+    const tab = s.tabs.find((t) => t.id === before.tabId);
+    if (!tab?.root || !listPanes(tab.root).includes(paneId)) return;
+    const pane = s.panes[paneId];
+    const name = pane?.name ?? pane?.oscTitle ?? pane?.title ?? "This pane";
+    // Replaces the left-out sentence rather than sitting beside it: that sentence named
+    // this pane as out, and a rail saying both would be saying something no longer true.
+    const sentence = `“${name}” was added to the broadcast: what you type in any member reaches it too.`;
+    set({ broadcast: { ...before, paneIds: [...before.paneIds, paneId], leftOut: sentence } });
+    s.replaceNotice(before.leftOut ?? null, sentence);
   },
 
   toggleZoom: () =>
@@ -7043,7 +7432,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({ layouts: { configurations, unreadable } });
   },
 
-  saveLayout: async (name, commands) => {
+  saveLayout: async (name, commands, tabId) => {
     const trimmed = name.trim();
     if (!trimmed) {
       get().pushNotice("A launch configuration needs a name.");
@@ -7055,6 +7444,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       name: trimmed,
       savedAt: new Date().toISOString(),
       commands,
+      projectRoot: get().environment?.project_root ?? null,
+      tabId,
     });
     // `buildSnapshot` keeps only the panes a fresh shell can be started in, so a
     // workspace of nothing but agent panes produces an empty document. Saving it would
@@ -7104,11 +7495,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const known = get().terminalProfiles?.profiles.map((p) => p.id) ?? null;
     const fallbackCwd = get().environment?.project_root ?? ".";
     const created: Pane[] = [];
-    const plan = toTabs(config, known, (saved) => {
-      const pane = paneFromSaved(saved, get().terminalProfiles, fallbackCwd);
-      created.push(pane);
-      return pane.id;
-    });
+    // Against the project the window is in now, so a layout saved in one clone opens in
+    // this one's directories (spec 051, US7).
+    const plan = toTabs(
+      config,
+      known,
+      (saved) => {
+        const pane = paneFromSaved(saved, get().terminalProfiles, fallbackCwd);
+        created.push(pane);
+        return pane.id;
+      },
+      get().environment?.project_root ?? null,
+    );
 
     if (plan.tabs.length === 0) {
       get().pushNotice(
@@ -8369,6 +8767,23 @@ export function paneWantsYou(state: WorkspaceState, paneId: string): boolean {
   if (state.panes[paneId]?.bell) return true;
   if (state.panes[paneId]?.programStatus?.state === "blocked") return true;
   return threadsNeedingUser(state).some((t) => t.windowPaneId === paneId);
+}
+
+/**
+ * What a zoom on this pane hides: how many other panes, and how many of those want you.
+ *
+ * Null for a pane that is not zoomed, and for a zoom that hides nothing (a tab of one
+ * pane), which has nothing to say. One derivation for the header's badge, the pane's
+ * spoken name and the tab's word, so the three cannot disagree about a count.
+ */
+export function zoomHides(
+  state: WorkspaceState,
+  paneId: string,
+): { hidden: number; waiting: number } | null {
+  const tab = state.tabs.find((t) => t.zoomedPaneId === paneId);
+  const hidden = tab?.root ? listPanes(tab.root).filter((id) => id !== paneId) : [];
+  if (hidden.length === 0) return null;
+  return { hidden: hidden.length, waiting: hidden.filter((id) => paneWantsYou(state, id)).length };
 }
 
 /**

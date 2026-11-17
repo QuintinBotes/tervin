@@ -81,7 +81,8 @@ describe("the palette's four groups", () => {
     ]);
     expect(labels(dialog).join("\n")).not.toContain("Usage");
     // Three Terminal rows, the design's first three that this build has, so Show is in view.
-    expect(labels(groups[2]!)).toEqual(["New pane", "Split right", "New Thread"]);
+    // New tab first, as the design draws it, since spec 051 put New tab on ⌘T.
+    expect(labels(groups[2]!)).toEqual(["New tab", "Split right", "New Thread"]);
     expect(labels(groups[3]!).slice(0, 3)).toEqual([
       "Token use for this pane", "Cost reported in this window", "Machine load",
     ]);

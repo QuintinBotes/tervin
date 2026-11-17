@@ -72,11 +72,12 @@
 
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { isOnAltScreen, publishAltScreen, subscribeAltScreen } from "../lib/altscreen";
 import { nextMarkLine } from "../lib/blocknav";
 import { writeClipboard } from "../lib/clipboard";
 import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
 import { programStatusLabel, t } from "../lib/strings";
-import { formatChord } from "../lib/keymap";
+import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
 import { describeBehind, linesBehind } from "../lib/viewport";
 import {
@@ -123,7 +124,10 @@ import {
   paneAppearance,
   paneHoldsApproval,
   runningInPanes,
+  tabDisplayTitle,
+  useKeymap,
   useWorkspace,
+  zoomHides,
   type Appearance,
 } from "../lib/store";
 import {
@@ -137,7 +141,7 @@ import {
 import { endPaneMove, paneIsMoving } from "../lib/panemove";
 import { lineFromPaneExit, lineFromPairingReset, lineFromSupervisorLost } from "../lib/logfeed";
 // The same walk the keyboard uses to step between panes, so the number the well's
-// header draws is the position ⌥⌘→ counts to rather than a second ordering of its own.
+// header draws is the position ⌘] counts to rather than a second ordering of its own.
 import { listPanes, paneNameId } from "../lib/panes";
 // A type, and it has to stay a type: `steprunner` reads the store, and the store's own
 // import of it is type-only for the same reason. Nothing about a pane is imported *from*
@@ -2486,42 +2490,14 @@ export function paneUsesAltScreen(paneId: string): boolean {
 }
 
 /**
- * The panes currently on the alternate screen, and the readers watching that set.
+ * Whether a pane is showing a full-screen program, as a subscription.
  *
  * `paneUsesAltScreen` above answers for one pane at the moment it is asked, which is
  * everything an action handler needs and nothing a rendered sentence can use: the tab
  * strip says whether Tervin is recording, and that sentence has to change when `vim`
- * starts rather than when something else happens to re-render the strip.
- *
- * A module-level set with its own listeners rather than a field in the workspace store,
- * for the reason the store's own pane records give: this is a property of the *terminal*
- * — xterm's buffer type — and the store is the record of what the workspace was asked
- * for. `handlesByPane` is already the registry for that half, and this is one bit of it
- * published so React can subscribe.
- *
- * It is not per-frame state. `onBufferChange` fires when a program claims the grid and
- * again when it gives it back, which is twice per full-screen program — nothing like the
- * per-line events `scheduleBehind` coalesces a frame at a time.
- */
-const altScreenPanes = new Set<string>();
-/** Everything that wants telling when the set above changes. */
-const altScreenListeners = new Set<() => void>();
-
-/** Record the buffer a pane is on, and tell the readers only when it actually moved. */
-function publishAltScreen(paneId: string, alternate: boolean): void {
-  if (altScreenPanes.has(paneId) === alternate) return;
-  if (alternate) altScreenPanes.add(paneId);
-  else altScreenPanes.delete(paneId);
-  for (const listener of altScreenListeners) listener();
-}
-
-function subscribeAltScreen(listener: () => void): () => void {
-  altScreenListeners.add(listener);
-  return () => altScreenListeners.delete(listener);
-}
-
-/**
- * Whether a pane is showing a full-screen program, as a subscription.
+ * starts rather than when something else happens to re-render the strip. The set it
+ * reads is `lib/altscreen.ts`', which this file publishes into, so the store can ask the
+ * same question without importing a component (broadcast's exclusions, spec 051 T036).
  *
  * `null` for "no pane", which is a real answer here rather than a missing one: the tab
  * strip asks about the focused pane and a tab can be between panes.
@@ -2533,7 +2509,7 @@ function subscribeAltScreen(listener: () => void): () => void {
 export function useAltScreen(paneId: string | null): boolean {
   return useSyncExternalStore(
     subscribeAltScreen,
-    () => (paneId !== null && altScreenPanes.has(paneId)),
+    () => (paneId !== null && isOnAltScreen(paneId)),
     // The server snapshot, which this app never renders — it is required by the hook's
     // signature and returning the same constant keeps it from being a second source of
     // truth that could disagree with the one above.
@@ -6141,6 +6117,10 @@ function PaneHead({
   const thread = useWorkspace((s) => (threadId ? (s.threads[threadId] ?? null) : null));
   const pending = useWorkspace((s) => s.pendingApprovals);
   const broadcast = useWorkspace((s) => s.broadcast?.paneIds.includes(paneId) ?? false);
+  // Two numbers rather than the object, so the selector's answer compares equal between
+  // renders that changed nothing.
+  const zoomHidden = useWorkspace((s) => zoomHides(s, paneId)?.hidden ?? 0);
+  const zoomWaiting = useWorkspace((s) => zoomHides(s, paneId)?.waiting ?? 0);
   // The held first half of a two-chord sequence belongs to the pane with the keyboard.
   const keyPrefix = useWorkspace((s) => (active ? s.pendingKeyPrefix : null));
   const readoutsOn = useWorkspace((s) => anyReadout(s.appearance.readouts));
@@ -6323,6 +6303,7 @@ function PaneHead({
       waiting={approvalsForThread(pending, threadId).some((r) => r.interceptable)}
       agent={agent}
       broadcast={broadcast}
+      zoom={zoomHidden > 0 ? { hidden: zoomHidden, waiting: zoomWaiting } : null}
       keyPrefix={keyPrefix ? formatChord(keyPrefix) : null}
       split={split}
       focused={active}
@@ -6331,6 +6312,7 @@ function PaneHead({
       // readouts.
       onSplit={chrome ? () => chrome.split(paneId) : null}
       onClose={chrome && split ? () => chrome.close(paneId) : null}
+      onDragStart={chrome ? (event) => chrome.beginDrag(paneId, event, event.currentTarget) : null}
       // Off by default, each under its own switch. Drawn in the pane with the keyboard, because every
       // readout is about the session in front of you.
       readouts={chrome && active && readoutsOn ? chrome.readouts(paneId) : null}
@@ -6950,6 +6932,19 @@ function newSessionClause(command: string): string {
         "above is restored.";
 }
 
+/**
+ * What the pane's menu offers to do to the layout, each through `runAction` and under the
+ * keymap's own label. Only where a Terminal surface handed down its chrome: the quick
+ * window's pane has no tab to split, zoom, move or close in.
+ */
+const PANE_MENU_ACTIONS = [
+  "pane.split.right",
+  "pane.split.down",
+  "pane.zoom",
+  "pane.detach",
+  "pane.close",
+];
+
 function ContextMenu({
   state,
   paneId,
@@ -6962,6 +6957,8 @@ function ContextMenu({
   onClose: () => void;
 }) {
   const s = useWorkspace();
+  const chrome = useContext(PaneChromeContext);
+  const keymap = useKeymap();
   const items: {
     label: string;
     run: () => void;
@@ -7086,6 +7083,28 @@ function ContextMenu({
     { label: "Rename pane", run: () => s.setRenamingPane(paneId) },
     { label: "Clear terminal", run: () => clearPane(paneId) },
   );
+
+  if (chrome) {
+    for (const id of PANE_MENU_ACTIONS) {
+      items.push({
+        label: DEFAULT_BINDINGS.find((b) => b.id === id)!.label,
+        // The chord in force, read here because these rows are in the keymap, unlike Copy
+        // and Paste above. Unbound, the row carries no key cap rather than a stale one.
+        chord: keymap.keysFor(id) ?? undefined,
+        run: () => void chrome.act(paneId, id),
+      });
+    }
+    // The keyboard and pointer twin of dropping this pane on a tab in the strip (spec 051,
+    // US5 AS4 and US6): one row per other tab, under the name the strip shows it by.
+    const home = s.tabs.find((tab) => tab.root && listPanes(tab.root).includes(paneId));
+    for (const tab of s.tabs) {
+      if (tab.id === home?.id || !tab.root) continue;
+      items.push({
+        label: `Move pane to tab: ${tabDisplayTitle(tab, s.panes)}`,
+        run: () => s.movePaneToTab(paneId, tab.id),
+      });
+    }
+  }
 
   return (
     <div

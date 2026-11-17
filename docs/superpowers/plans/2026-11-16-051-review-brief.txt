@@ -1,0 +1,21 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no file.
+Tervin is a terminal workspace for the owner's own machine. Spec 051 adds pane layouts that can be
+saved per project, including layout files committed to a repository's `.tervin/layouts/`. Such a
+file arrives with `git clone` from whoever wrote it, so it must never choose what runs on the
+owner's machine, and opening one must go through the existing consent for that directory. This is
+a design and correctness review written by the project's owner, before the parts that change the
+IPC command surface are built. Read CLAUDE.md first.
+
+Read specs/051-pane-layouts/review-gate.md, which is the brief: sections (a) to (d), each with
+numbered claims to check, and the files it lists (spec.md, plan.md, docs/ARCHITECTURE.md's
+sections on `.tervin/` and on what a picker may send to a pane, crates/block-engine/src/
+workspace_dir.rs, ui/src/lib/session.ts, ui/src/lib/layouts.ts, ui/src/lib/store.ts). Slices 1 to
+3 of the spec are built on branch spec-051-pane-layouts; the reviewed tasks (T036, T038 to T043)
+are not. Read the code as it is on this branch.
+
+For each numbered claim in the gate: HOLDS (with the line that shows it) or DOES NOT HOLD (with a
+concrete input: a layout file's bytes, a path value, a sequence of edits to the directory, a
+broadcast membership). Then any finding the gate missed, ranked P1 to P3 with file:line and an
+example; then GO or NO-GO for each of T036, T038 to T042, and T043, and for each NO-GO exactly
+what must change. T043 (`tervin ctl split`) is not built unless the owner says yes; review its
+design only.

@@ -41,7 +41,7 @@
 
 import { useRef } from "react";
 import { ExplorerColumn, runAction, TabStrip } from "../../App";
-import { PaneTree } from "../../components/PaneTree";
+import { beginPaneDrag, PaneTree } from "../../components/PaneTree";
 import { PaneChromeContext, type PaneChrome } from "../../components/panechrome";
 import { SearchOverlay } from "../../components/SearchOverlay";
 import { Shortcut } from "../../components/Shortcut";
@@ -62,6 +62,13 @@ const PANE_CHROME: PaneChrome = {
   },
   close: (paneId) => runAction("pane.close", paneId),
   readouts: (paneId) => <Readouts paneId={paneId} />,
+  // Focused first, because a split, a zoom and a detach act on the focused pane, and a
+  // menu opened on a pane is about that pane whichever one has the keyboard.
+  act: (paneId, action) => {
+    useWorkspace.getState().setActivePane(paneId);
+    return runAction(action, paneId);
+  },
+  beginDrag: beginPaneDrag,
 };
 
 export function TerminalSurface(props: TerminalSurfaceProps) {
@@ -97,7 +104,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
               rather than written here. Unbound, the sentence says where the action still
               is instead of naming a key that does nothing. */}
           No panes open.{" "}
-          <Shortcut action="pane.new" otherwise="New pane in the command palette" /> opens
+          <Shortcut action="tab.new" otherwise="New tab in the command palette" /> opens
           one.
         </div>
       )}

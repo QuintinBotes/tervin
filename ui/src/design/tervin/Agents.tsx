@@ -244,6 +244,11 @@ export function AgentRowView({ row }: { row: AgentRow }) {
             {t("agents.reviewChanges")}
           </Button>
         )}
+        {row.terminal && (
+          <Button variant="outline" size="sm" onClick={row.terminal} title={t("agents.terminal.why")} data-testid="agents-terminal">
+            {t("agents.terminal")}
+          </Button>
+        )}
         {/* The design draws no menu on a row: shown under the pointer, the keyboard, or open. */}
         <span className="opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[aria-expanded=true]]:opacity-100">
           <RowMenu items={row.kebab} />

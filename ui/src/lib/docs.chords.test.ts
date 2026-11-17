@@ -159,6 +159,9 @@ const NOTHING_DISPATCHES_IT: Record<string, Record<string, string>> = {
       "a view of History and History went under More with no default chord.",
   },
   "docs/specs/UI-UX-2026-08.md": {
+    "⇧⌘N":
+      "the dated finding that ⇧⌘N, labelled New tab, made a pane. Fixed then, and unbound by " +
+      "spec 051, which put New tab on ⌘T; the passage is the record of the defect.",
     "⌘6":
       "an implementation spec dated 2026-08-29 recording that ⌘6 was a hole in the run " +
       "and offering two ways to close it. Phase 2b bound it to Overview and spec 048 " +

@@ -1292,6 +1292,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::triggers_test,
             commands::workflows,
             commands::workflow_plan,
+            commands::workspace_layout_read,
+            commands::workspace_layout_dirs,
             commands::notebooks,
             commands::notebook_open,
             commands::notebook_save,

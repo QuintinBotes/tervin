@@ -283,13 +283,21 @@ function pendingRequest(): api.ApprovalRequest {
 }
 
 /**
- * The three places under More in the sidebar, which have an action and no default chord.
+ * The actions with an action and no default chord.
  *
- * `keys: ""` in `DEFAULT_BINDINGS` since spec 048: the digits stop at the four primary
- * places, and these three are bound by whoever wants them bound. Written out so that a
- * fourth action losing its chord is a failure here rather than one fewer press.
+ * `keys: ""` in `DEFAULT_BINDINGS`: the three places under More since spec 048, where the
+ * digits stop at the four primary places, and New pane and Swap pane with next since spec
+ * 051, whose chords went to New tab and Next tab. Each is bound by whoever wants it bound.
+ * Written out so that a sixth action losing its chord is a failure here rather than one
+ * fewer press.
  */
-const NO_DEFAULT_CHORD = ["surface.diagnostics", "surface.history", "surface.settings"];
+const NO_DEFAULT_CHORD = [
+  "pane.new",
+  "pane.swap",
+  "surface.diagnostics",
+  "surface.history",
+  "surface.settings",
+];
 
 /**
  * The chords spec 048 took away from surfaces and gave to nothing: ⌘5 to ⌘0, ⇧⌘8, ⇧⌘9.
@@ -320,7 +328,7 @@ describe("which bindings actually do something", () => {
       if (!status) throw new Error(`${binding.id} has no ACTION_STATUS entry`);
       // A row with no default chord has nothing to press. It is counted, not skipped, and
       // `a_place_with_no_default_chord_answers_the_chord_a_user_gives_it` presses each of
-      // them under an override, so "marked window" is still held for all three.
+      // them under an override, so "marked window" is still held for all five.
       if (binding.keys === "") {
         noChord.push(binding.id);
         continue;
@@ -366,10 +374,17 @@ describe("which bindings actually do something", () => {
       ["surface.diagnostics", "6", "diagnostics"],
       ["surface.settings", "7", "settings"],
     ];
-    expect(given.map(([id]) => id).sort()).toEqual(NO_DEFAULT_CHORD);
-    for (const [id] of given) expect(ACTION_STATUS[id]?.where, id).toBe("window");
+    // And the two pane actions, each answered by its own change to the tab.
+    const panes: [string, string][] = [
+      ["pane.new", "8"],
+      ["pane.swap", "9"],
+    ];
+    expect([...given, ...panes].map(([id]) => id).sort()).toEqual(NO_DEFAULT_CHORD);
+    for (const [id] of [...given, ...panes]) expect(ACTION_STATUS[id]?.where, id).toBe("window");
 
-    withBindings(Object.fromEntries(given.map(([id, key]) => [id, `mod+${key}`])));
+    withBindings(
+      Object.fromEntries([...given, ...panes].map(([id, key]) => [id, `mod+${key}`])),
+    );
     await mountApp();
     for (const [id, key, surface] of given) {
       const { reachedTarget } = pressKey(document.body, key, { meta: true });
@@ -379,6 +394,14 @@ describe("which bindings actually do something", () => {
         reachedTarget: false,
       });
     }
+
+    const tab = () => useWorkspace.getState().tabs[0]!;
+    expect(pressKey(document.body, "8", { meta: true }).reachedTarget).toBe(false);
+    const root = tab().root;
+    expect(root?.type === "split" ? root.children.map((c) => c.type) : []).toEqual(["leaf", "leaf"]);
+    const before = JSON.stringify(tab().root);
+    expect(pressKey(document.body, "9", { meta: true }).reachedTarget).toBe(false);
+    expect(JSON.stringify(tab().root)).not.toBe(before);
   });
 
   // Was `mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces`. What it
@@ -945,11 +968,11 @@ describe("the bar that names the bindings in force", () => {
     // what makes it work and would go on being drawn after somebody moved it.
     //
     // A wide window, and that is load-bearing rather than incidental: the bar draws as
-    // many hints as it estimates will fit, and Find in terminal is the seventeenth global
-    // in the table, having been the sixteenth until the palette's previous chord took a
-    // row of its own. At the 1400px this file otherwise runs at the bar stops long before it,
-    // and every absence asserted below would hold because the row ran out of room.
-    setWindowWidth(2600);
+    // many hints as it estimates will fit, and Find in terminal comes after every pane and
+    // tab row in the table, which since spec 051's directional rows is near thirty of
+    // them. At the 1400px this file otherwise runs at the bar stops long before it, and
+    // every absence asserted below would hold because the row ran out of room.
+    setWindowWidth(5000);
     withHintBar();
     useWorkspace.setState({ surface: "agents" });
     const { container } = await mountApp();

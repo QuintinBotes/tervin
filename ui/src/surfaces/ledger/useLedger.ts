@@ -256,7 +256,7 @@ export function useLedger() {
     disabledReason: t("ledger.seal.exportRefused"),
   };
   const emptyRoute: EmptyRoute = {
-    kind: "chord", action: "pane.new", otherwise: "New pane in the command palette",
+    kind: "chord", action: "tab.new", otherwise: "New tab in the command palette",
     does: "opens a shell; commands and refusals appear here as they finish.",
   };
   const noMatchRoute: EmptyRoute = {

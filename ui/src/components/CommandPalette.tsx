@@ -80,17 +80,19 @@ import {
   CommandList,
 } from "./ui/command";
 import { ACTION_STATUS, DEFAULT_BINDINGS, keymapFor } from "../lib/keymap";
-import { listPanes } from "../lib/panes";
+import { currentProjectFirst, projectName } from "../lib/layouts";
+import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { t } from "../lib/strings";
 import {
   defaultPaneFields,
   LAYOUT_MODES,
+  newPaneCwd,
   tabDisplayTitle,
   threadsNeedingUser,
   useWorkspace,
   waitingItems,
 } from "../lib/store";
-import { chooseProject, formatTokens, formatUsd, railCost, runAction, SURFACES } from "../App";
+import { chooseProject, formatTokens, formatUsd, railCost, requestReplaceTab, runAction, SURFACES } from "../App";
 import { toggleTerminalColumn } from "../surfaces/terminal/useTerminalSurface";
 import { sshDetail } from "./ConnectionsPanel";
 import { paneWriteRefusal, writeToPane } from "./TerminalPane";
@@ -149,7 +151,7 @@ const UNTYPED_ROWS_PER_GROUP = 10;
  * away. The Terminal group leads with these three, in this order.
  */
 const UNTYPED_SHORT_GROUP = 3;
-const UNTYPED_TERMINAL_FIRST = ["pane.new", "split.h", "thread.new"];
+const UNTYPED_TERMINAL_FIRST = ["tab.new", "split.h", "thread.new"];
 
 /** The four places the sidebar names; the rest live under More and wear its glyph. */
 const SIDEBAR_PLACES = new Set(["terminal", "board", "agents", "review"]);
@@ -282,11 +284,6 @@ const NOT_A_PALETTE_ROW = new Set([
   "palette.open",
   // Closing an overlay is what activating a row already does.
   "overlay.close",
-  // `runAction` answers ⇧⌘N with the same case as ⌘T — a pane beside the focused one,
-  // in the tab that is already open — so a row reading "New tab" would promise a tab
-  // and produce the New pane row above it. The chord's label belongs to `keymap.ts`;
-  // what this file may decide is that the palette does not repeat it.
-  "tab.new",
 ]);
 
 /**
@@ -599,6 +596,16 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       },
     });
 
+    // Its own row rather than the generic keyboard one, for the glyph: it leads the untyped
+    // Terminal group, and the design draws the `+` there.
+    out.push({
+      id: "tab.new",
+      label: "New tab",
+      category: "Workspace",
+      icon: Plus,
+      hint: chord("tab.new"),
+      run: () => void runAction("tab.new", focusedPane()),
+    });
     out.push({
       id: "pane.new",
       label: "New pane",
@@ -609,14 +616,15 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     });
     // The same pane `⌘D` produces, down to the default terminal profile: a split from
     // the palette and a split from the keyboard opening different terminals would be
-    // one feature with two answers.
+    // one feature with two answers. Read when the row runs rather than when the list was
+    // built, so the directory is the focused pane's as it is now.
     const freshPane = () => {
-      const profile = defaultPaneFields(s);
+      const now = useWorkspace.getState();
       return {
         id: crypto.randomUUID(),
         title: "Shell",
-        ...profile,
-        cwd: profile.cwd ?? s.environment?.project_root ?? ".",
+        ...defaultPaneFields(now),
+        cwd: newPaneCwd(now),
         threadId: null,
         exited: false,
         exitCode: null,
@@ -821,6 +829,23 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         s.toggleBroadcast();
       },
     });
+    // The one way into a broadcast after it is switched on (spec 051, US9): offered on a
+    // pane of the broadcast's own tab that is not a member, while that tab is in front, so
+    // the row cannot name a pane the person is not looking at.
+    const addable = focusedPaneOf(s);
+    if (
+      s.broadcast &&
+      s.broadcast.tabId === s.activeTabId &&
+      addable !== null &&
+      !s.broadcast.paneIds.includes(addable)
+    ) {
+      out.push({
+        id: "input.broadcast.add",
+        label: t("palette.broadcast.add"),
+        category: "Workspace",
+        run: () => s.addToBroadcast(addable),
+      });
+    }
     // Labelled for what it does next, like Broadcast above it, and it runs the store's
     // rule rather than flipping the flag here — so the surface where the inspector
     // cannot act says so from this row exactly as it does from the chord.
@@ -832,6 +857,34 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: chord("inspector.toggle"),
       run: () => s.toggleInspector(),
     });
+    // The presets, from the one table the pane menu reads too. "Panes" rather than the
+    // "Layout" rows below, which are saved arrangements opened beside the tabs: these
+    // rearrange the panes already open, and every shell in them keeps running.
+    for (const preset of ARRANGE_PRESETS) {
+      out.push({
+        id: `arrange.${preset.id}`,
+        label: `Arrange panes: ${preset.label}`,
+        category: "Panes",
+        run: () => {
+          s.setSurface("terminal");
+          s.arrangeTab(preset.id);
+        },
+      });
+    }
+    // The keyboard's way to do what dropping the focused pane on a tab in the strip does:
+    // one row per other tab, under the name the strip shows it by.
+    {
+      const paneId = focusedPane();
+      for (const tab of s.tabs) {
+        if (paneId === null || tab.id === s.activeTabId || !tab.root) continue;
+        out.push({
+          id: `pane.totab.${tab.id}`,
+          label: `Move pane to tab: ${tabDisplayTitle(tab, s.panes)}`,
+          category: "Panes",
+          run: () => s.movePaneToTab(paneId, tab.id),
+        });
+      }
+    }
     out.push({
       id: "pane.swap",
       label: "Swap pane with next",
@@ -1086,15 +1139,51 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // A row `refreshLayouts` could not read is deliberately absent: the panel is where
     // those are named and where the offer to save the arrangement again is, and a
     // palette row for one could only fail after it had been pressed.
-    for (const config of s.layouts?.configurations ?? []) {
+    //
+    // The project the window is in lists its own first, and each row says whose it is
+    // (spec 051, US7). Each opens beside the tabs; "Replace this tab with" is the second
+    // row Q4 asked for, offered only to a search so the list is not doubled, and it asks
+    // before anything ends.
+    const projectRoot = s.environment?.project_root ?? null;
+    for (const config of currentProjectFirst(s.layouts?.configurations ?? [], projectRoot)) {
+      // The count, and the project. The panel says "3 panes in 2 tabs", and that sentence
+      // is the panel's — a second copy of it here is a second thing to keep true.
+      const hint = [projectName(config.projectRoot), plural(config.panes.length, "pane")]
+        .filter(Boolean)
+        .join(" · ");
       out.push({
         id: `arrangement.${config.id}`,
         label: config.name,
         category: "Arrangement",
-        // The count alone. The panel says "3 panes in 2 tabs", and that sentence is the
-        // panel's — a second copy of it here is a second thing to keep true.
-        hint: plural(config.panes.length, "pane"),
+        hint,
         run: () => s.openLayout(config),
+      });
+      out.push({
+        id: `arrangement.replace.${config.id}`,
+        label: `Replace this tab with ${config.name}`,
+        category: "Arrangement",
+        hint,
+        typedOnly: true,
+        run: () => {
+          s.setSurface("terminal");
+          requestReplaceTab(config);
+        },
+      });
+    }
+    // The tab in front as a layout of its own, under the project the window is in. The
+    // commands a pane types are the Connections panel's form; this saves the shape.
+    if (activeTab?.root) {
+      out.push({
+        id: "arrangement.savetab",
+        label: "Save this tab as a layout",
+        category: "Arrangement",
+        hint: tabDisplayTitle(activeTab, s.panes),
+        run: () => {},
+        ask: {
+          prompt: "The tabs and panes of this tab, saved under a name. Return saves; Escape closes without saving.",
+          placeholder: "Name for this layout",
+          answered: (name) => void s.saveLayout(name, {}, activeTab.id),
+        },
       });
     }
     // Background work, mirrored from the host's registry.

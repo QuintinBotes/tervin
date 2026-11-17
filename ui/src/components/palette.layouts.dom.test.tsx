@@ -15,10 +15,14 @@
  * was the missing half, so Debug Bench is a row now and that test counts four.
  */
 
-import { beforeAll, beforeEach, afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, fireEvent, type RenderResult } from "@testing-library/react";
+import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, waitFor, type RenderResult } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
+import * as api from "../lib/api";
+import { fromWorkspace, type LaunchConfiguration } from "../lib/layouts";
+import { leaf, listPanes, splitPane } from "../lib/panes";
 import { LAYOUT_MODES, useWorkspace, type Surface } from "../lib/store";
+import { paneObservability } from "./TerminalPane";
 
 /**
  * What the nav calls each surface.
@@ -164,7 +168,11 @@ describe("layout modes in the palette", () => {
 
     // Sorted, because the order is the ranker's — it promotes the shorter label on a tie
     // — and this is a claim about which rows exist, not about which of them is first.
-    const rows = paletteRows(view).map((row) => `${row.category}: ${row.label}`);
+    // Modes only: "Save this tab as a layout" (spec 051, US7) answers the same word and is
+    // an Arrangement, a saved set of tabs rather than a mode of the window.
+    const rows = paletteRows(view)
+      .filter((row) => row.category === "Layout")
+      .map((row) => `${row.category}: ${row.label}`);
     expect(rows.sort()).toEqual(
       [
         "Layout: Terminal First",
@@ -190,5 +198,166 @@ describe("layout modes in the palette", () => {
     fireEvent.click(view.getAllByTestId("palette-result")[0]!);
     expect(markedSurface()).toBe("Review");
     expect(inspectorDrawn()).toBe(true);
+  });
+});
+
+/**
+ * Layouts that belong to a project (spec 051, US7), from the palette: the mounted app, with
+ * the PTY boundary stubbed as `app.panemove.dom.test.tsx` stubs it.
+ */
+describe("layouts that belong to a project", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
+    vi.spyOn(api, "ptyResize").mockResolvedValue(undefined);
+    vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);
+    vi.spyOn(api, "uiLog").mockResolvedValue(undefined);
+    let spawned = 0;
+    vi.spyOn(api, "ptySpawn").mockImplementation(
+      async () =>
+        ({
+          pane_id: `backend_${++spawned}`,
+          shell: "zsh",
+          integration_installed: true,
+          integration_note: null,
+        }) as Awaited<ReturnType<typeof api.ptySpawn>>,
+    );
+  });
+
+  /** `edit | build`, saved under `root` as the store would save it. */
+  function savedLayout(id: string, name: string, root: string): LaunchConfiguration {
+    return fromWorkspace(
+      {
+        activeTabId: "t",
+        tabs: [
+          {
+            id: "t",
+            title: name,
+            titlePinned: false,
+            root: splitPane(leaf("edit"), "edit", "row", "build"),
+            activePaneId: "edit",
+          },
+        ],
+        panes: {
+          edit: { id: "edit", title: "edit", cwd: `${root}/edit`, threadId: null },
+          build: { id: "build", title: "build", cwd: `${root}/build`, threadId: null },
+        },
+      },
+      { id, name, savedAt: "2026-11-16T09:00:00.000Z", projectRoot: root },
+    );
+  }
+
+  /** The window's project, as `environment` reports it; the rest of it as it was, or empty. */
+  function inProject(root: string) {
+    act(() =>
+      useWorkspace.setState((s) => ({
+        environment: {
+          ...(s.environment ?? ({ aliases: {} } as unknown as NonNullable<typeof s.environment>)),
+          project_root: root,
+        },
+      })),
+    );
+  }
+
+  it("this_projects_layouts_are_listed_first_under_its_name", async () => {
+    const view = await mountApp();
+    inProject("/code/shop-api");
+    act(() =>
+      useWorkspace.setState({
+        layouts: {
+          configurations: [
+            savedLayout("layout:web", "Web dev", "/code/shop-web"),
+            savedLayout("layout:api", "API dev", "/code/shop-api"),
+          ],
+          unreadable: [],
+        },
+      }),
+    );
+
+    search(view, "dev");
+    // The opening rows; a search also offers each as "Replace this tab with …".
+    const rows = paletteRows(view).filter(
+      (row) => row.category === "Arrangement" && !row.label.startsWith("Replace"),
+    );
+
+    expect(rows.map((row) => [row.label, row.hint])).toEqual([
+      ["API dev", "shop-api · 2 panes"],
+      ["Web dev", "shop-web · 2 panes"],
+    ]);
+  });
+
+  it("save_this_tab_as_a_layout_is_a_palette_row", async () => {
+    // The tab in front and nothing else, under the project the window is in.
+    const view = await mountApp();
+    inProject("/code/shop-api");
+    const save = vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
+    const first = useWorkspace.getState().tabs[0]!;
+    act(() => {
+      const s = useWorkspace.getState();
+      const second = s.addTab();
+      s.addPane({ id: "logs", title: "logs", cwd: "/code/shop-api/logs", threadId: null, exited: false, exitCode: null, bell: false }, second);
+    });
+    const keep = useWorkspace.getState().activeTabId;
+    expect(keep).not.toBe(first.id);
+
+    search(view, "Save this tab as a layout");
+    fireEvent.click(view.getAllByTestId("palette-result")[0]!);
+    expect(view.getByTestId("palette-ask")).toBeTruthy();
+    const input = view.getByTestId("palette-input");
+    fireEvent.change(input, { target: { value: "Logs" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const [, name, json] = save.mock.calls[0]!;
+    const doc = JSON.parse(json) as LaunchConfiguration;
+    expect(name).toBe("Logs");
+    expect(doc.projectRoot).toBe("/code/shop-api");
+    expect(doc.tabs).toHaveLength(1);
+    expect(doc.panes.map((p) => p.id)).toEqual(["logs"]);
+  });
+
+  it("replace_this_tab_asks_first_and_names_what_would_end", async () => {
+    // Q4: a layout opens beside the tabs, and "Replace this tab" is a second row that asks
+    // before anything ends, naming the shells that would.
+    const view = await mountApp();
+    inProject("/code/shop-api");
+    const old = useWorkspace.getState().tabs[0]!;
+    const shell = old.activePaneId!;
+    await waitFor(() => expect(paneObservability(shell)).toEqual({ kind: "observed" }));
+    act(() => useWorkspace.getState().renamePane(shell, "deploy watch"));
+    act(() =>
+      useWorkspace.setState({
+        layouts: { configurations: [savedLayout("layout:api", "API dev", "/code/shop-api")], unreadable: [] },
+      }),
+    );
+
+    search(view, "Replace this tab with API dev");
+    fireEvent.click(view.getAllByTestId("palette-result")[0]!);
+
+    // Asked, and nothing has changed yet.
+    const dialog = view.getByRole("dialog", { name: "Confirm closing a tab" });
+    expect(dialog.textContent).toContain("Replace");
+    expect(dialog.textContent).toContain("API dev");
+    expect(dialog.textContent).toContain("deploy watch");
+    expect(useWorkspace.getState().tabs.map((t) => t.id)).toEqual([old.id]);
+    expect(api.ptyClose).not.toHaveBeenCalled();
+
+    // Cancel leaves it all where it was.
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    expect(useWorkspace.getState().tabs.map((t) => t.id)).toEqual([old.id]);
+
+    search(view, "Replace this tab with API dev");
+    fireEvent.click(view.getAllByTestId("palette-result")[0]!);
+    fireEvent.click(view.getByTestId("close-confirm"));
+
+    const after = useWorkspace.getState();
+    expect(after.tabs.some((t) => t.id === old.id)).toBe(false);
+    expect(after.tabs).toHaveLength(1);
+    const opened = after.tabs[0]!;
+    expect(after.activeTabId).toBe(opened.id);
+    expect(listPanes(opened.root!).map((id) => after.panes[id]!.cwd)).toEqual([
+      "/code/shop-api/edit",
+      "/code/shop-api/build",
+    ]);
+    expect(after.panes[shell]).toBeUndefined();
   });
 });

@@ -214,6 +214,51 @@ function paneInput(container: HTMLElement): Element {
   return input;
 }
 
+describe("a default that moves under a chord somebody chose", () => {
+  it("a_stored_override_of_a_moved_action_is_kept", async () => {
+    // Spec 051 moved Move tab later from ⌥⌘→ to ⌃⇧⌘→ and gave ⌥⌘→ to Focus pane right, and
+    // moved ⌘T from New pane to New tab. This person had set Move tab later on ⌥⌘→ and New
+    // pane on ⌘T themselves, so the new table puts a default on each of their chords. Their
+    // choice answers: a chord that changed meaning under someone who chose it is a
+    // keystroke doing something they never asked for.
+    stored.keybindings = '{"tab.move.next":"mod+alt+right","pane.new":"mod+t"}';
+    const { container } = await mountApp();
+    await secondTab();
+    await secondTab();
+    const input = paneInput(container);
+    const [a, b, c] = useWorkspace.getState().tabs.map((t) => t.id);
+
+    // Their Move tab later, not Focus pane right.
+    expect(pressKey(input, "ArrowRight", { meta: true, alt: true }).reachedTarget).toBe(false);
+    expect(useWorkspace.getState().tabs.map((t) => t.id)).toEqual([b, a, c]);
+
+    // An override replaces a default rather than joining it: the new default chord does not
+    // move the tab as well, and reaches the program because nothing else holds it.
+    expect(
+      pressKey(input, "ArrowRight", { meta: true, ctrl: true, shift: true }).reachedTarget,
+    ).toBe(true);
+    expect(useWorkspace.getState().tabs.map((t) => t.id)).toEqual([b, a, c]);
+
+    // Their New pane, not New tab: a pane in the tab that is open.
+    const panes = Object.keys(useWorkspace.getState().panes).length;
+    expect(pressKey(input, "t", { meta: true }).reachedTarget).toBe(false);
+    expect(useWorkspace.getState().tabs).toHaveLength(3);
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(panes + 1);
+
+    // And the collisions are still reported rather than hidden by the rule that settled
+    // them, so the recorder in Settings names the rival as it would for any other.
+    const ids = keymapFor(useWorkspace.getState().keybindings)
+      .conflicts()
+      .map((c) => c.ids.sort());
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        ["pane.focus.right", "tab.move.next"],
+        ["pane.new", "tab.new"],
+      ]),
+    );
+  });
+});
+
 describe("two-chord sequences at the window handler", () => {
   const sequence = JSON.stringify([
     { id: "c-seq", action: "palette.open", keys: "mod+y mod+p", when: "global" },
@@ -380,14 +425,16 @@ describe("per-binding fall-through", () => {
 
   it("a_stock_no_op_still_consumes_its_chord_rather_than_leaking_it_to_the_pane", async () => {
     // The other half of the flag's meaning: nothing changed for the stock table. One
-    // tab, so moving it later has nothing to do — and ⌥⌘→ stays consumed, because a
+    // tab, so moving it later has nothing to do — and ⌃⇧⌘→ stays consumed, because a
     // bound chord that sometimes reached the shell would send an arrow into whatever
     // is running there.
     const { container } = await mountApp();
     const input = paneInput(container);
 
     expect(useWorkspace.getState().tabs).toHaveLength(1);
-    expect(pressKey(input, "ArrowRight", { meta: true, alt: true }).reachedTarget).toBe(false);
+    expect(
+      pressKey(input, "ArrowRight", { meta: true, ctrl: true, shift: true }).reachedTarget,
+    ).toBe(false);
   });
 });
 
@@ -452,6 +499,6 @@ describe("the keymap the overrides are compiled into", () => {
     // The rest of the table came along, which is the whole reason only overrides are
     // stored. Asserted on the keymap the app actually resolves against, not on the
     // merge in isolation.
-    expect(moved.all().find((b) => b.id === "pane.new")?.keys).toBe("mod+t");
+    expect(moved.all().find((b) => b.id === "tab.new")?.keys).toBe("mod+t");
   });
 });

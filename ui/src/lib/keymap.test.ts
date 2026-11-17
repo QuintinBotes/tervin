@@ -50,8 +50,18 @@ function chorded(): KeyBinding[] {
   return DEFAULT_BINDINGS.filter((b) => b.keys !== "");
 }
 
-/** The three places under More in the sidebar, which spec 048 left without a digit. */
-const NO_DEFAULT_CHORD = ["surface.diagnostics", "surface.history", "surface.settings"];
+/**
+ * The actions with no default chord: the three places under More, which spec 048 left
+ * without a digit, and New pane and Swap pane with next, whose chords spec 051 gave to New
+ * tab and Next tab.
+ */
+const NO_DEFAULT_CHORD = [
+  "pane.new",
+  "pane.swap",
+  "surface.diagnostics",
+  "surface.history",
+  "surface.settings",
+];
 
 describe("parseChord", () => {
   it("parses modifiers and a key", () => {
@@ -203,7 +213,7 @@ describe("Keymap", () => {
 
   // Was `mod_k_is_the_one_chord_bound_twice_and_every_other_one_is_bound_once`. The sweep
   // and the enumerated exceptions are the same; what changed is that the list is empty.
-  it("no_chord_is_bound_twice_and_three_actions_have_no_default_chord", () => {
+  it("no_chord_is_bound_twice_and_five_actions_have_no_default_chord", () => {
     // The fact the test above stopped depending on, asserted on its own so that it is
     // recorded rather than merely true. A chord that does one thing in a pane and
     // another everywhere else is a decision worth making deliberately, so the whole
@@ -217,8 +227,8 @@ describe("Keymap", () => {
     const byChord = new Map<string, string[]>();
     const unbound: string[] = [];
     for (const binding of DEFAULT_BINDINGS) {
-      // An empty `keys` is not a chord, so three rows sharing it share nothing. They are
-      // enumerated rather than skipped, because a fourth is a place nobody can reach
+      // An empty `keys` is not a chord, so five rows sharing it share nothing. They are
+      // enumerated rather than skipped, because a sixth is an action nobody can reach
       // from the keyboard and should be a decision too.
       if (binding.keys === "") {
         unbound.push(binding.id);
@@ -294,23 +304,26 @@ describe("Keymap", () => {
     expect(map.conflicts()).toEqual([]);
   });
 
-  it("moves a tab on the option arrows and leaves the bare ones to the shell", () => {
+  it("moves a tab on the control-shift arrows and leaves the bare ones to the shell", () => {
     // ⌘← and ⌘→ are line-start and line-end in every readline shell, which is why the
-    // move chords carry ⌥: taking the bare pair would break the two keys most used
-    // inside a command being edited, and the resolver would swallow them silently.
+    // move chords carry more than ⌘: taking the bare pair would break the two keys most
+    // used inside a command being edited, and the resolver would swallow them silently.
+    // ⌥⌘ and the arrows were the move until spec 051 gave them to focus by direction.
     onApple();
     const map = new Keymap();
-    expect(map.keysFor("tab.move.prev")).toBe("⌥⌘←");
-    expect(map.keysFor("tab.move.next")).toBe("⌥⌘→");
+    expect(map.keysFor("tab.move.prev")).toBe("⌃⇧⌘←");
+    expect(map.keysFor("tab.move.next")).toBe("⌃⇧⌘→");
 
     const bare = key("ArrowLeft", { meta: true, code: "ArrowLeft" });
     expect(map.resolve(bare, "terminal")).toBeNull();
     expect(map.resolve(bare, "global")).toBeNull();
 
-    expect(
-      map.resolve(key("ArrowRight", { meta: true, alt: true, code: "ArrowRight" }), "terminal"),
-    ).toBe("tab.move.next");
-    // ⌥ is used by nothing else, so this is the claim that adding it took nothing away.
+    const arrow = (mods: { alt?: boolean; ctrl?: boolean; shift?: boolean }) =>
+      map.resolve(key("ArrowRight", { meta: true, code: "ArrowRight", ...mods }), "terminal");
+    expect(arrow({ ctrl: true, shift: true })).toBe("tab.move.next");
+    // The three ⌘-arrow families are three actions, told apart by the second modifier.
+    expect(arrow({ alt: true })).toBe("pane.focus.right");
+    expect(arrow({ ctrl: true })).toBe("pane.resize.right");
     expect(map.conflicts()).toEqual([]);
   });
 
@@ -392,7 +405,7 @@ describe("Keymap", () => {
 
     // The globals that nothing in the pane has taken are still there, which is what
     // makes the absence above a shadow rather than the whole global list being dropped.
-    expect(ids).toContain("pane.new");
+    expect(ids).toContain("pane.split.right");
     // Scoped first, then globals, each in table order: the pane's own four come before
     // anything global, so the bar's truncation cuts the general before the specific.
     const firstGlobal = inPane.findIndex((b) => b.when === "global");

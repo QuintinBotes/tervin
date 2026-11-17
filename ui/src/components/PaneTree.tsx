@@ -30,11 +30,14 @@ import { cn } from "@/lib/utils";
 import {
   listPanes,
   paneNameId,
+  RESIZE_STEP,
+  type DropEdge,
   type PaneNode,
   type SplitDirection,
 } from "../lib/panes";
 import { beginAxisDrag } from "../lib/drag";
-import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace } from "../lib/store";
+import { beginPointerDrag } from "../lib/reorder";
+import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace, zoomHides } from "../lib/store";
 import { programStatusWords, t } from "../lib/strings";
 import { TerminalPane } from "./TerminalPane";
 
@@ -164,6 +167,8 @@ function PaneLeaf({
   // What the program here says about itself (OSC 7501). Part of the pane's name whether
   // or not it has the keyboard: it is what the pane is, not a call for someone.
   const programStatus = useWorkspace((s) => s.panes[paneId]?.programStatus?.state);
+  // How many panes a zoom on this one hides, said in its name as the header says it.
+  const zoomHidden = useWorkspace((s) => zoomHides(s, paneId)?.hidden ?? 0);
   // Null once the action has been unbound, and the notice then stops at "Process
   // exited." A pane carries no close control of its own, so with the chord gone the
   // only route left is closing the tab — which is a worse sentence to write than none,
@@ -191,6 +196,7 @@ function PaneLeaf({
         paneNameId(paneId),
         programStatus && `${paneNameId(paneId)}-status`,
         wantsYou && `${paneNameId(paneId)}-waiting`,
+        zoomHidden > 0 && `${paneNameId(paneId)}-zoom`,
       ]
         .filter(Boolean)
         .join(" ")}
@@ -221,6 +227,11 @@ function PaneLeaf({
       {programStatus && (
         <span id={`${paneNameId(paneId)}-status`} hidden>
           {programStatusWords(programStatus)}
+        </span>
+      )}
+      {zoomHidden > 0 && (
+        <span id={`${paneNameId(paneId)}-zoom`} hidden>
+          {t("pane.zoomed", { n: zoomHidden })}
         </span>
       )}
       {remote && (
@@ -368,7 +379,8 @@ function Divider({
       tabIndex={0}
       // Keyboard resizing, so the divider is not mouse-only.
       onKeyDown={(e) => {
-        const step = 0.02;
+        // The resize chords' step, so a focused divider and ⌃⌘arrow move it alike.
+        const step = RESIZE_STEP;
         if (direction === "row") {
           if (e.key === "ArrowLeft") onNudge(-step);
           else if (e.key === "ArrowRight") onNudge(step);
@@ -382,4 +394,156 @@ function Divider({
       }}
     />
   );
+}
+
+/**
+ * How deep a pane's edge zone is, as a fraction of the pane (spec 051, US6).
+ *
+ * A quarter on each side leaves the centre half the pane's area, so a swap is the easy
+ * drop and a split beside it the deliberate one: the band nearest the pointer wins, and a
+ * pointer a quarter or more from every edge is in the centre.
+ */
+export const DROP_EDGE = 0.25;
+
+/** Where a carried pane would land, and the box the zone is drawn over. */
+type PaneDropTarget = { box: DOMRect } & ({ paneId: string; edge: DropEdge } | { tabId: string });
+
+/** Half-open, as `itemUnderPointer` is, so two boxes sharing an edge cannot both claim it. */
+function inside(box: DOMRect, x: number, y: number): boolean {
+  return x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+}
+
+/** Which of a pane's five zones a point is in. */
+function edgeAt(box: DOMRect, x: number, y: number): DropEdge {
+  const fx = (x - box.left) / box.width;
+  const fy = (y - box.top) / box.height;
+  const nearest = (
+    [
+      ["left", fx],
+      ["right", 1 - fx],
+      ["top", fy],
+      ["bottom", 1 - fy],
+    ] as [DropEdge, number][]
+  ).reduce((a, b) => (b[1] < a[1] ? b : a));
+  return nearest[1] < DROP_EDGE ? nearest[0] : "centre";
+}
+
+/**
+ * What is under the pointer: a tab in the strip, or a pane of the carried pane's own tab.
+ *
+ * Boxes rather than `elementFromPoint`, for the reason `lib/reorder.ts` gives. A pane in a
+ * tab nobody is looking at, or behind a zoom, is `display: none` and measures zero, so it
+ * never contains the pointer. The carried pane and its own tab are where it already is.
+ */
+function dropTargetAt(paneId: string, x: number, y: number): PaneDropTarget | null {
+  const home = useWorkspace
+    .getState()
+    .tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+  for (const el of document.querySelectorAll("[data-tab]")) {
+    const box = el.getBoundingClientRect();
+    if (!inside(box, x, y)) continue;
+    const tabId = el.getAttribute("data-tab")!;
+    return tabId === home?.id ? null : { tabId, box };
+  }
+  const panes = home?.root ? listPanes(home.root) : [];
+  for (const el of document.querySelectorAll("[data-pane]")) {
+    const id = el.getAttribute("data-pane")!;
+    if (!panes.includes(id)) continue;
+    const box = el.getBoundingClientRect();
+    if (!inside(box, x, y)) continue;
+    return id === paneId ? null : { paneId: id, edge: edgeAt(box, x, y), box };
+  }
+  return null;
+}
+
+/** The zone's own rectangle: the band on that edge, the centre half, or the tab. */
+function zoneBox({ box: b, ...target }: PaneDropTarget) {
+  const d = DROP_EDGE;
+  if (!("edge" in target)) return { left: b.left, top: b.top, width: b.width, height: b.height };
+  switch (target.edge) {
+    case "left":
+      return { left: b.left, top: b.top, width: b.width * d, height: b.height };
+    case "right":
+      return { left: b.right - b.width * d, top: b.top, width: b.width * d, height: b.height };
+    case "top":
+      return { left: b.left, top: b.top, width: b.width, height: b.height * d };
+    case "bottom":
+      return { left: b.left, top: b.bottom - b.height * d, width: b.width, height: b.height * d };
+    case "centre":
+      return {
+        left: b.left + b.width * d,
+        top: b.top + b.height * d,
+        width: b.width * (1 - 2 * d),
+        height: b.height * (1 - 2 * d),
+      };
+  }
+}
+
+/** The drag in progress, so a second press cannot leave the first one's listeners behind. */
+let liveDrag: (() => void) | null = null;
+
+/**
+ * Carry a pane by its header onto another pane or a tab (spec 051, US6).
+ *
+ * The gesture is the strip's (`beginPointerDrag`: its threshold, its capture, its Escape).
+ * The zone is one element made when the drag begins and removed when it ends, positioned
+ * from the pointer handler and never through React state, as `Divider` writes its drag
+ * (FR-014): the store changes once, on the drop. A 2px `--primary` border over the target,
+ * no glow and no ghost. Fixed to the viewport, so one element can stand over a pane or a
+ * tab in the strip; nothing above the panes has a transform to move it off.
+ */
+export function beginPaneDrag(
+  paneId: string,
+  press: { clientX: number; clientY: number; pointerId: number },
+  handle: Element,
+): void {
+  liveDrag?.();
+  let zone: HTMLDivElement | null = null;
+  const body = document.body;
+  const previousSelect = body.style.userSelect;
+  const end = () => {
+    zone?.remove();
+    zone = null;
+    body.style.userSelect = previousSelect;
+    liveDrag = null;
+  };
+  liveDrag = beginPointerDrag<PaneDropTarget>({
+    origin: press,
+    handle,
+    locate: (x, y) => dropTargetAt(paneId, x, y),
+    same: (a, b) =>
+      "edge" in a && "edge" in b
+        ? a.paneId === b.paneId && a.edge === b.edge
+        : "tabId" in a && "tabId" in b && a.tabId === b.tabId,
+    onStart: () => {
+      // A drag that selects the header text it passes over reads as a page, not a window.
+      body.style.userSelect = "none";
+      zone = document.createElement("div");
+      zone.setAttribute("data-testid", "pane-drop-zone");
+      zone.setAttribute("aria-hidden", "true");
+      zone.className = "pointer-events-none fixed z-50 rounded-md border-2 border-primary";
+      zone.hidden = true;
+      body.append(zone);
+    },
+    onOver: (target) => {
+      if (!zone) return;
+      zone.hidden = target === null;
+      if (!target) return;
+      zone.dataset.zone = "edge" in target ? target.edge : "tab";
+      const { left, top, width, height } = zoneBox(target);
+      Object.assign(zone.style, {
+        left: `${left}px`,
+        top: `${top}px`,
+        width: `${width}px`,
+        height: `${height}px`,
+      });
+    },
+    onDrop: (target) => {
+      end();
+      const store = useWorkspace.getState();
+      if ("edge" in target) store.dropPane(paneId, target.paneId, target.edge);
+      else store.movePaneToTab(paneId, target.tabId);
+    },
+    onCancel: end,
+  });
 }
