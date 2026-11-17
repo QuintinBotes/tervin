@@ -1,0 +1,112 @@
+You are reviewing, read-only, one amended design in the repository in the current directory. Change
+no file. Tervin is a terminal workspace for the owner's own machine. It keeps two SQLite files: the
+workspace database (crates/block-engine/src/store.rs) and the board database
+(crates/tervin-work/src/store.rs, SCHEMA_VERSION 5 at :53). CLAUDE.md lists the block-engine schema
+as a surface that needs a plan and a review before code, and spec 031 treats the board's the same
+way (its task T002). This is round 3 of a design and correctness review before any code is written,
+and it is the last round: the owner and the coordinating session capped this surface at three.
+Rounds 1 and 2 said NO-GO; their records are specs/031-arena/reviews/board-schema-review-round1.md
+and board-schema-review-round2.md.
+
+Read, in order: CLAUDE.md; the round 2 record, then the round 1 record for the names it uses;
+specs/031-arena/plan.md, section "Round 2 of the two design reviews, and what round 3 asks" (the
+coordinating session's decisions recorded there govern this round, the paragraph after them says
+what the plan added on its own reasoning, and its table says where each finding went), section
+"Protected surfaces", part A, which is the amended design, and section "Deferred", D4;
+specs/031-arena/data-model.md; specs/031-arena/research.md, R5; and tasks T002, T004 to T007 and
+T054 in specs/031-arena/tasks.md. Part B of the plan and specs/031-arena/contracts/ipc.md are the
+companion IPC design, under a round 3 brief of its own. Take them as given here, except where part A
+relies on them, which is these four points:
+
+  (a) give_arena_verdict refuses every verdict, before stopping or writing anything, while the
+      picked lane's claim is open and this window does not hold that lane's Thread registration;
+  (b) arena_pick refuses, before pick_arena_lane, a lane whose claim is open and whose Thread this
+      window does not hold;
+  (c) give_arena_verdict mints a fresh attempt id per invocation, calls arm_arena_verdict with it
+      before stopping anything, and reads "this invocation recorded the verdict" as the arena
+      closed with verdict_attempt equal to its own id;
+  (d) task_delete and task_archive read git's own worktree list once and settle each ended lane's
+      present or unknown checkout by it through set_lane_checkout.
+
+Read the code at the head of branch wave-4-031-arena. No code has changed since round 1 (3756c587);
+every code line rounds 1 and 2 cited still holds.
+
+Names used here, as plan.md uses them. BR2-1 to BR2-4 are round 2's four numbered P2 findings in its
+own order. BR2-5 is its P3 on rule 3's audit wording (under question 4), BR2-6 its P3 on the
+exhaustion sentence (under question 6), and BR2-7 its note under question 5 that the comment at
+store.rs:2437-2439 says the answered gate records the reviewed Thread. B1 to B12, B4a and B6a are
+round 1's findings; round 2 left B3, B4a, B6a and B7 OPEN. IR2-1 to IR2-6 are the IPC review's round
+2 findings; IR2-1 is BR2-1 seen from the host, IR2-2 is BR2-3, and IR2-3 is the one behind (c).
+
+What changed since round 2 (plan.md, "Round 2 of the two design reviews"):
+
+1. The picked lane (BR2-1). The verdict ends the picked lane's claim in decide_verdict's
+   transaction, as before, but only (a) lets a verdict reach decide_verdict with that claim open,
+   and only with its registration in this window, so give_verdict (work.rs:1428-1443) either
+   confirms its stop first or finds it live and keeps it as tasks.thread_id. (b) keeps a person from
+   picking a lane no window holds. D4 now states the cost: a picked lane that becomes unobserved
+   (only a quit or a crash between the pick and the verdict does that) leaves its Task in Review
+   with its Pr gate pending, refusing every verdict, a move out of Review, archive and delete.
+2. Checkout (BR2-3). A lane's checkout is unknown, absent, present or task. reserve_arena writes
+   unknown, so a finish write that fails or is refused leaves unknown, never absent. fail_arena_lane
+   records absent only when the attempt returned before asking git for a checkout or git accepted
+   a non-force removal, present when git refused, unknown otherwise. end_arena_lane changes no
+   checkout. set_lane_checkout runs only on an ended claim and permits only present to absent,
+   unknown to absent, unknown to present, and present kept with git's words: never out of absent or
+   task, never into unknown or task. delete_task refuses unless every lane's claim has ended and
+   its checkout is absent or task.
+3. Ports (BR2-4, BR2-6). taken counts tasks.port and every lane whose claim is open or whose
+   checkout is present or unknown. No operation clears a lane's port; fail_arena_lane no longer
+   releases anything, so a failed attempt whose checkout git kept still holds its number. The
+   exhaustion sentence is rewritten (data-model.md, "Ports").
+4. The pick (BR2-2). pick_arena_lane additionally requires the lane to be running or stopped, its
+   checkout present, and its port not NULL, held by the taken rule, and on no Task row.
+5. The attempt (IR2-3). arenas gains verdict_attempt. arm_arena_verdict writes it while the arena
+   is not closed. decide_verdict refuses to close an arena no attempt armed and closes it with that
+   id on the row; once closed, an arm is refused. give_verdict, decide_verdict's one caller
+   (work.rs:1467), is frozen by spec SC-004, which is why the id travels on the row. On an arena
+   that is already closed, a later verdict on its reopened Task writes nothing of 031's.
+6. Wording. Rule 3 of data-model.md, "The schema number", covers a fresh file and a kept file
+   upgraded from versions 1 to 4 (BR2-5). T007 rewrites the comment at store.rs:2437-2439 (BR2-7).
+
+Round 2's findings, by its own summary: BR2-1 (P2) a verdict, through the unchanged give_verdict,
+ends an unobserved picked lane's claim and, on a Send back, clears tasks.thread_id, after which the
+Task can be launched again or deleted while the agent may still run; BR2-2 (P2) the pick can copy a
+port another Task was given after the lane released it, and admits a failed lane; BR2-3 (P2) a
+refused finish leaves a real checkout recorded absent, so Stop followed by delete_task removes the
+only record of it; BR2-4 (P2) fail_arena_lane releases the number while git keeps the checkout;
+BR2-5 (P3) rule 3 named only a fresh file; BR2-6 (P3) the exhaustion sentence ignored open claims;
+BR2-7 (P3) the comment on the answered gate.
+
+Questions:
+
+1. For each of BR2-1 to BR2-7, and for B3, B4a, B6a and B7: CLOSED or OPEN. A finding is CLOSED if
+   the amended design meets the change round 2 required, or if the part it was about is deferred
+   and nothing kept claims it. For OPEN, say what is still missing.
+2. Checkout. Is there a sequence of part A's operations, each in its own immediate transaction, on
+   one connection or several, together with (d), under which a lane's checkout is recorded absent
+   while git holds a checkout at its path, a checkout leaves absent, or delete_task succeeds while
+   git holds a lane's checkout? Consider a refused or failed finish, a failure record that could not
+   be written, an interrupted launch, a stop, and a removal git refused.
+3. Ports. With taken as now defined, can two Tasks, or a Task and a lane, or two lanes, record one
+   number as held at the same time? Can pick_arena_lane copy a number its lane no longer holds?
+4. The picked lane. Taking (a) and (b) as given, is there a sequence, including Send back followed
+   by recover_ended_return (store.rs:2507-2571), that ends the picked lane's claim, or clears
+   tasks.thread_id after it, without a stop this window confirmed or a live Thread that continues?
+5. The attempt. Taking (c) as given, is there an input on which the arena is closed with
+   verdict_attempt X although invocation X recorded no verdict, or invocation X recorded a verdict
+   and the row does not say so? Consider an Approve whose squash fails in before_commit, a Reject, a
+   Send back with and without a live Thread, a second invocation after a first that recorded
+   nothing, and a Task whose arena closed, reopened (status.rs:209-210) and reviewed again.
+6. D4 as now stated in part A, "What a claim nobody holds costs", and in "Deferred": is the
+   consequence accurate for an unpicked lane and for the picked lane, and is there any route in the
+   table by which a claim no window holds ends without an observation that its agent stopped or
+   never started?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input: a database
+state and a sequence of store calls, with what the code would then do. Anything without a concrete
+input is a P3. Give file:line for each. This is the last round for this surface: a finding left at
+P3 becomes a task in tasks.md, and a finding left at P2 is deferred out of spec 031 with that finding
+as its reason, so for each P2 say which part of the arena a deferral would have to take out. End with
+GO or NO-GO for starting code on tasks T004 to T007 (T054 waits on the first of specs 012, 030 and
+031 to land, whatever this review says), and for a NO-GO say exactly what must change in the design.

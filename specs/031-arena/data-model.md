@@ -8,6 +8,13 @@ into `arenas` because an arena takes one pick (plan.md D3); `arena_lane_criteria
 `kind` column are deferred (D1, D2). plan.md, "Round 1 of the two design reviews", maps every
 finding to the change that meets it; part A has the store methods that write these rows.
 
+**Amended again 2026-11-17** after round 2 (NO-GO, `reviews/board-schema-review-round2.md`): a lane's
+checkout gains `unknown`, which reservation writes and only an observation replaces, and deletion and
+port release need a confirmed `absent` (BR2-3, BR2-4); the pick needs a lane that still holds its
+checkout and its number (BR2-2); `arenas` gains `verdict_attempt`, so a verdict attempt can tell its
+own closing from an earlier one (IPC IR2-3); rule 3 and the exhaustion sentence are reworded (BR2-5,
+BR2-6). plan.md, "Round 2 of the two design reviews", has the table.
+
 All tables live in the board database (`crates/tervin-work/src/store.rs`). Two new tables are a
 change the `CREATE TABLE IF NOT EXISTS` batch can express, so by the file's own rule (`:71-85`)
 they go into the batch beside `verdicts` (`:964-973`) and need no `Upgrade` entry of their own;
@@ -28,9 +35,10 @@ one return early under the other, and its tables are never created (board review
 2. The commit that lands 031 is rebased onto whichever of 012 and 030 landed before it, and raises
    `SCHEMA_VERSION` to the number free at that moment, with its reason in the comment. CLAUDE.md's
    "is at schema N" moves in the same commit (`ui/src/design/docs-consistency.test.ts:1021-1038`).
-3. A fresh board file opened by a development build of this branch runs the batch and gets the
-   arena tables stamped 5. Before landing, T006 records whether any such file is one somebody keeps
-   and whether the tables' shape changed after it was made. If both, the landing step is a shaped
+3. Any board file a development build of this branch opens below version 5 runs the batch and gets
+   the arena tables stamped 5: a fresh file, and a kept file it upgrades from any of versions 1 to 4
+   (BR2-5). Before landing, T006 records whether any such file is one somebody keeps and whether the
+   tables' shape changed after it was made. If both, the landing step is a shaped
    repair that brings either shape to the landed one, with a fixture for each; otherwise none is
    needed. No arena code exists as of this amendment, so no such file does yet.
 4. A step may not depend on a table the batch creates in the same commit (`:759-762`). The arena
@@ -50,6 +58,7 @@ one return early under the other, and its tables are never created (board review
 | `picked_actor_kind` | TEXT | `MoveActor` columns, the shape `verdicts` stores (`model.rs:203-205`); only `person` is written (FR-006) |
 | `picked_actor_name` | TEXT | |
 | `verdict_id` | TEXT | the `verdicts` row whose transaction closed the arena; NULL otherwise |
+| `verdict_attempt` | TEXT | the id `give_arena_verdict` minted for the invocation now giving a verdict, written by `arm_arena_verdict` while the arena is not `closed`; `decide_verdict` closes only an armed arena, and nothing writes this once it is `closed`, so on a closed arena it names the attempt that recorded the verdict (IPC IR2-3) |
 | `closed_at` | TEXT | |
 
 `picked_lane_id` has no foreign key: the store writes it only for a lane whose `arena_id` is this
@@ -65,7 +74,9 @@ launching --decide_verdict, Reject only (an interrupted launch)--> closed
 ```
 
 `launching` is launch preparation: the lanes are claimed and their attempts run. `open` is picking.
-`closed` is a recorded verdict (`verdict_id` set) or a launch in which no lane started. While the
+`closed` is a recorded verdict (`verdict_id` set, beside the `verdict_attempt` that recorded it) or
+a launch in which no lane started. A closed arena is history: a later verdict on its reopened Task
+writes nothing of 031's (plan.md part A, "Which attempt closed the arena"). While the
 arena guard (plan.md part B) is held, an arena in `launching` that no `arena_launch` holds is one
 whose launch was interrupted; it cannot be picked, so Reject is its only verdict.
 
@@ -83,19 +94,19 @@ whose launch was interrupted; it cannot be picked, so Reject is its only verdict
 | `effort` | TEXT | per lane (plan.md design note 9) |
 | `branch` | TEXT NOT NULL | `task/<key>-<letter>`, written at reservation, before git creates it |
 | `worktree` | TEXT NOT NULL | `<worktrees>/<thread_id>`, written at reservation |
-| `port` | INTEGER | allocated in the lane's attempt |
+| `port` | INTEGER | allocated in the lane's attempt and never cleared; whether the number is still held is the `taken` rule's (below) |
 | `prompt_sha256` | TEXT NOT NULL | lowercase hex over the exact bytes sent; equal on every lane of an arena (FR-003) |
 | `claimed_at` | TEXT NOT NULL | RFC 3339 |
 | `ended_at` | TEXT | NULL exactly while the lane's claim is open |
 | `outcome` | TEXT NOT NULL | see below |
-| `checkout` | TEXT NOT NULL | `absent`, `present` or `task` |
+| `checkout` | TEXT NOT NULL | `unknown`, `absent`, `present` or `task` |
 | `note` | TEXT | the host's failure sentence, or git's refusal words |
 
 Indexes: `UNIQUE(arena_id, letter)`; `INDEX(thread_id)`, by which Stop Thread finds a lane.
 
 The branch and worktree are written at reservation from the preview, so a lane whose launch
 completion was never written is still found by its Thread or its path (IPC review I4); `checkout`
-says whether git holds a checkout there.
+says what the board has observed about a checkout there.
 
 ### Outcome and claim
 
@@ -103,18 +114,25 @@ says whether git holds a checkout there.
 claimed --finish_arena_lane--> running
 claimed --fail_arena_lane (the attempt returned before its agent started)--> failed (ended)
 claimed | running --end_arena_lane (a stop this window confirmed)--> stopped (ended)
-claimed | running | stopped --decide_verdict, the picked lane only--> won (ended)
+running | stopped --decide_verdict, the picked lane only--> won (ended)
 ```
+
+Only a `running` or `stopped` lane can be picked (BR2-2), so `won` is reached from no other
+outcome: a `failed` lane never started, and a `claimed` lane's start was never recorded.
 
 A lane's claim is open exactly while `ended_at IS NULL`, that is while it is `claimed` or
 `running`. `running` is the host's record that a process started; whether it is still working is
 the window's observation (US2) and is never written here. A lane whose agent started and whose
-finish write failed stays `claimed` with its claim open: the start is reported in `ArenaLaunched`
-(contracts/ipc.md), and no claim ends because a write failed.
+finish write failed or was refused stays `claimed` with its claim open and its checkout `unknown`:
+the start is reported in `ArenaLaunched` (contracts/ipc.md), no claim ends because a write failed,
+and no write failure is read as the checkout's absence (BR2-3).
 
 No transition ends a claim on a window's missing observation. A lane no window holds, after a
 restart, a crash or an interrupted launch, keeps its claim until a window that holds it stops it
-(plan.md part A, "What a claim nobody holds costs"; D4).
+(plan.md part A, "What a claim nobody holds costs"; D4). That includes the picked lane: `won` ends
+its claim only in a verdict that followed a stop `give_verdict` confirmed, or that keeps its live
+Thread as `tasks.thread_id`, because the host refuses a verdict while the picked lane's claim is open
+and this window does not hold its Thread (plan.md part A, "Who owns the Task", BR2-1).
 
 `won` hands the lane's ownership to the Task's own columns in the verdict's transaction: from then
 on `tasks.thread_id` is the claim, exactly as after a single launch.
@@ -122,48 +140,75 @@ on `tasks.thread_id` is the claim, exactly as after a single launch.
 ### Checkout
 
 ```text
-absent --finish_arena_lane, or a failed attempt whose removal git refused--> present
-present --a non-force removal git accepted, or git's own worktree list not naming the path--> absent
+(reserve_arena) --> unknown
+unknown --finish_arena_lane--> present
+unknown --fail_arena_lane--> absent | present | unknown   (as the host observed git; below)
+unknown --set_lane_checkout, git's own worktree list naming the path--> present
+unknown --set_lane_checkout, git's own worktree list not naming the path--> absent
+present --set_lane_checkout, a non-force removal git accepted or the list not naming the path--> absent
 present --decide_verdict, the picked lane only--> task
 ```
 
-`task` means the Task's own `worktree` column owns the checkout from the verdict on, and the
-existing verdict and archive paths treat it as a single launch's.
+Three values are observations and one is not (BR2-3):
+
+- `unknown`: the board has not observed whether git holds a checkout at the lane's path. Reservation
+  writes it, because the attempt that cuts the checkout runs outside the board's transaction, so a
+  finish write that fails or is refused leaves `unknown` and never `absent`. An interrupted launch
+  leaves it too.
+- `present`: a finish wrote it, git refused a non-force removal, or git's own worktree list names the
+  path.
+- `absent`, which is confirmed: the attempt returned before asking git for a checkout, git accepted a
+  non-force removal, or git's own worktree list does not name the path. Nothing moves a checkout out
+  of `absent`, so a lane that is ended and `absent` never holds its number again (BR2-2).
+- `task`, not an observation: the Task's own `worktree` column owns the checkout from the verdict on,
+  and the existing verdict and archive paths treat it as a single launch's.
+
+A stop (`end_arena_lane`) changes no checkout: it is evidence about a process, not a directory.
+`set_lane_checkout` runs only on a lane whose claim has ended, so no attempt is cutting the checkout
+while git's list is read.
 
 ## Ports
 
 `taken`, in every allocation's immediate transaction, is `tasks.port` together with the `port` of
-every lane whose claim is open or whose checkout is `present`. A lane that is ended with its
-checkout `absent` no longer holds its number: nothing it ran is still running and nothing it wrote
-is still on disk under the board's record. `fail_arena_lane` releases a number its own attempt
-allocated, as `release_task_launch` does (`store.rs:1818-1831`). After the pick the winner's number
-is also `tasks.port`.
+every lane whose claim is open or whose checkout is `present` or `unknown`. A lane that is ended with
+its checkout a confirmed `absent` no longer holds its number: nothing it ran is still running and
+nothing it wrote is still on disk under the board's record. That is the only release. No operation
+clears a lane's `port`, so `fail_arena_lane` keeps the number its attempt allocated while git keeps
+the checkout (`present`) or the host could not tell (`unknown`), unlike `release_task_launch`
+(`store.rs:1818-1831`), which clears a Task's (BR2-4). After the pick the winner's number is also
+`tasks.port`; the pick copies it only while the lane still holds it by this rule and no Task row
+holds it (BR2-2), and from the verdict on the lane's checkout is `task` and its number is the
+Task's.
 
 `tasks.port` is NULL from reservation until the pick writes the winner's (FR-004), because an arena
 is reserved only on a Task whose four launch columns are NULL (D3).
 
 Exhaustion is `WorkError::PortRangeExhausted` (`store.rs:375-376`), whose sentence today names only
-Tasks. It becomes: "Every port number in {start}..={end} is recorded against a Task or an arena
-lane. A lane's number is released when its checkout is removed, which archiving its Task attempts;
-a Task's is released when the Task is deleted."
+Tasks. It becomes (BR2-6): "Every port number in {start}..={end} is recorded against a Task or an
+arena lane. A lane's number is released once its agent has been seen to stop, or never to start,
+and git no longer has its checkout; archiving its Task removes those lanes' checkouts, and cannot
+release a lane whose agent no window has seen stop. A Task's number is released when the Task is
+deleted."
 
 ## Deletion
 
-`delete_task` refuses, in an immediate transaction, while any lane of the Task's arena has its
-claim open or its checkout `present`, naming the lane and what holds it. Once neither holds, the
-cascades remove the arena and its lanes with the Task. A lane's branch never blocks deletion: the
+`delete_task` refuses, in an immediate transaction, unless every lane of the Task's arena has its
+claim ended and its checkout `absent` or `task`, naming the first lane that holds it and what holds
+it: an open claim, or a checkout `present` or `unknown` (BR2-3). Once none holds, the cascades remove
+the arena and its lanes with the Task. A lane's branch never blocks deletion: the
 branches are kept on purpose (Q1).
 
 ## Rust types (`crates/tervin-work/src/model.rs`)
 
 - `Arena { id, task_id, phase: ArenaPhase, reserved_at, pick: Option<ArenaPick>, verdict_id,
-  closed_at }`
+  verdict_attempt, closed_at }`
 - `ArenaPhase { Launching, Open, Closed }`
 - `ArenaPick { lane_id, actor: MoveActor, picked_at }`, a value on `Arena`, not a table
 - `ArenaLane { id, arena_id, letter, thread_id, profile_id, runtime_id, model, effort, branch,
   worktree, port, prompt_sha256, claimed_at, ended_at, outcome: LaneOutcome, checkout:
   LaneCheckout, note }`
-- `LaneOutcome { Claimed, Running, Failed, Stopped, Won }`; `LaneCheckout { Absent, Present, Task }`;
+- `LaneOutcome { Claimed, Running, Failed, Stopped, Won }`; `LaneCheckout { Unknown, Absent,
+  Present, Task }`;
   each stored as snake_case text.
 
 ## Wire types (`crates/tervin-app/src/work.rs`, mirrored in `ui/src/lib/api.ts`)

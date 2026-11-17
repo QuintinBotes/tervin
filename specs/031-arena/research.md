@@ -78,14 +78,17 @@ not (`work.rs:4011`, `a_launch_preview_runs_no_fetch`).*
 
 ## R5. Ports
 
-*Amended 2026-11-17 after the board-schema review's round 1 (B6, B6a).*
+*Amended 2026-11-17 after the board-schema review's round 1 (B6, B6a), and again after its round 2
+(BR2-2, BR2-4).*
 
 - **Decision**: `allocate_arena_lane_port` allocates a lane's number in the immediate transaction
   from `TASK_PORT_RANGE` (`crates/tervin-app/src/ports.rs:20`), with `taken` = `tasks.port` union the
-  `port` of every lane whose claim is open or whose checkout is `present`. The existing
+  `port` of every lane whose claim is open or whose checkout is `present` or `unknown`. The existing
   `allocate_task_port_for_claim` (`store.rs:1683-1736`) takes the same union, so a single launch
-  never receives a number a lane holds. A failed attempt releases the number it allocated; a lane
-  ended with its checkout removed holds none. `tasks.port` is NULL while lanes run because an arena
+  never receives a number a lane holds. A lane's `port` is never cleared: a failed attempt keeps its
+  number while git keeps its checkout or the host could not tell, and a lane holds none only once
+  its claim has ended and its checkout is a confirmed `absent`. The pick copies a lane's number only
+  while the lane still holds it (data-model.md, "Ports"). `tasks.port` is NULL while lanes run because an arena
   is reserved only on a Task with no launch record; the pick writes the winner's.
 - **Rationale**: FR-004 as written covers only the lane side. `ended_at` alone is not evidence that
   a number is free (B6a): a stopped loser's checkout may still be on disk with its server's
