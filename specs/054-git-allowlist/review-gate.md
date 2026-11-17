@@ -899,3 +899,36 @@ documents in the commit that opens the build:
    into branch 'refs/heads/main' checked out at …", exit 128, `other` not updated). spec.md's
    promise paragraph and FR-027 say so; R23's successful case stands, its branch checked out being
    outside the fetched destinations.
+
+## Code review round 1 answers
+
+`code-review-round1.md` ran against `fe24437c` and was NO-GO on seven P2s and one P3. In each P2,
+the code rated a line Low where revision 9 requires asking. **The decisions below are the
+coordinating session's**, which holds the architecture and security decisions (`CLAUDE.md`). They
+were recorded after the code review and not put to the owner. Each closes a class rather than one
+input, because this specification converged by removing surface. Each test is named as a claim, and
+each was seen failing on the review's own input before its fix.
+
+| # | Code review round 1 | The coordinating session's decision | Commit, test |
+|---|---|---|---|
+| 1 | P2: `git stash-list` was Low. Internal mode tables were on the same array as the subcommands, so `table()` found them as the first word | Top-level dispatch and mode-table lookup are separate. No internal name (`stash-list`, `remote-prune`, `worktree-remove` and the rest) ever qualifies a top-level command. The sixteen move to `MODES`, which only `mode_walk` reads | `3a8d12cc`; `no_mode_table_s_name_is_read_as_a_top_level_subcommand`, each of the sixteen alone and with an operand |
+| 2 | P2: `env '-Sgit push origin HEAD'` was Low. An attached `-S` value was not read | Any `env` with `-S` or `--split-string` in any form asks with a not-read reason. That covers separate, attached and clustered `-S`, long with `=`, and an abbreviation. Tervin does not read split strings. The separate form is still expanded so that a finding inside keeps its level, and no line is lowered | `cda2d2cc`; `env_given_a_split_string_asks_however_the_string_is_given` |
+| 3 and 4 | P2: `env '-Stervin ctl send-text --pane 1 --submit x'` and `echo tervin; tervin ctl list-panes` were Low. The `ctl` scan needed a plain boundary before `tervin`, and counted one read against an occurrence that was not one | The read exception holds only when the whole line is one simple command `tervin ctl <read verb> …` in command position, with no other segment and no other `tervin` anywhere in either text form. Any other line where `tervin` appears with `ctl` after it asks, matched with D40's attached-value reading as the seven names are, so `-Stervin` counts. `env tervin ctl list-panes` and `bash -c 'tervin ctl list-panes'`, which FR-037 kept Low, now ask; so does an assignment before the command, and a path to the binary holding `Tervin.app` | `76077787`; `a_ctl_read_verb_is_excepted_only_as_the_whole_line`, which keeps `tervin ctl list-panes` Low |
+| 5 and 6 | P2: `typeset 'options[globsubst]=on'` and `print -rv 'options[globsubst]' on` were Low, and zsh 5.9 set the option from each | In any segment whose program is one of `typeset`, `declare`, `local`, `export`, `readonly`, `integer`, `float`, `print`, `printf`, `read` or `getopts`, any `[` in any word asks, whatever the options or their clustering | `de8eeb7a`; `a_bracket_in_any_word_of_a_builtin_that_can_assign_through_one_asks`, both inputs, `export 'a[x]=1'` and eight more |
+| 7 | P2: with `.git/refs/heads/feature -> /outside` and `/outside/topic` holding a commit id, `git checkout feature/topic` was confirmed Low. `lstat` and the `O_NOFOLLOW` open followed every intermediate component | Walk the components of every path the lookup opens, and refuse when any intermediate component is a symlink. The supported gitdir and commondir resolution stays. Descriptor-relative opens were used, because `libc` was already the crate's dependency: from `/`, each directory is opened `O_DIRECTORY \| O_NOFOLLOW` relative to the one before, then the leaf is read by `fstatat` with `AT_SYMLINK_NOFOLLOW` or opened `O_NOFOLLOW`. The races that remain are named in `parent_without_links` and research R14: the steps walk at separate moments, and a directory moved after it was opened is read through its descriptor | `6dd3556c`; `a_link_anywhere_on_the_way_to_a_ref_or_a_path_is_not_followed`, with real links, the review's state plus a link in the work tree |
+| 8 | P3: Guided described `git rm -n -- f` as a deletion | A dry-run removal is not described as a deletion, abbreviated dry-run options included, or no sentence is given (None is an answer). `rm` joins the dry-run dispatch. A listed `--no-dry-run` ends the dry run. A word that may abbreviate `--dry-run` or `--no-dry-run` adds "Tervin did not read whether this is a dry run.", under which Guided gives no sentence. No level changes | `296dff7e`; `a_dry_run_removal_is_not_described_as_a_deletion_however_its_dry_run_is_spelled` |
+
+**Found while answering, not one of the eight, and recorded for the coordinating session.** `expand`
+did not follow zsh's precommand modifiers `noglob`, `nocorrect` and `-`, so the command after one was
+never a segment. `noglob git push origin main`, `nocorrect git reset --hard` and `noglob typeset
+'options[globsubst]=on'` were each Low, and so was the reading at `c1a352a`. They are now followed as
+`builtin` is, which only raises (`f20e0921`; `zsh_s_precommand_modifiers_are_looked_through`). The
+same shape through programs that are not the shell's (`setsid`, `unbuffer`, `taskset`, or any
+unknown program given `git …` as arguments) stays Low, as `foo git push origin main` is. Under
+reading (i) that is a program's own behaviour, outside 054's claim and #166's to track; it is named
+here so that round 2 can say whether it agrees.
+
+**T016 after the fixes.** The changed-level list was regenerated to the same scratch path against
+`296dff7e` and is byte-for-byte the list round 1 reviewed: 759 changed, 748 raised and 11 lowered,
+each of the eleven one revision 9 names. No corpus line holds any of the inputs above, so none moved,
+and no line became Low.
