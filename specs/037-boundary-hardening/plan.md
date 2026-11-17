@@ -777,7 +777,10 @@ raw `0xFF`, `parse_osc7` rejects the payload at its UTF-8 check, and no `Cwd` is
 after encoding, `/tmp/x%FF` passes that check and is recorded with U+FFFD. Recording the byte itself
 is a representation change across every reader of a working directory, which this story does not
 make. `SECURITY.md` and the hook comments say it, and
-a unit test in `signals.rs` pins it so the sentence has evidence.
+a unit test in `signals.rs` pins it so the sentence has evidence. **PowerShell's is narrower still
+(code review round 1, P3).** Its hook writes every `\` in the provider path as `/` before encoding
+(`tervin.ps1:57`), a normalization this story keeps, so a path holding a literal U+005C is recorded
+with `/` in its place; the exact round trip holds there only for a path with no backslash.
 
 **What this closes and what it does not.** It closes the four hooks' own OSC 7 as a route for a
 directory name or a host name to write a mark. It does not close: a program in the pane writing the
