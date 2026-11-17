@@ -168,6 +168,27 @@ describe("what a control is allowed to call itself", () => {
     }
   });
 
+  it("promises no outcome in the shell, on any drawn string or the CLI's usage text", () => {
+    // Pane-writes review round 6's phrases. Drawn text only (comments blanked), plus the
+    // `cli.rs` sentences, which are the live usage, manual and completion descriptions.
+    const outcome =
+      /\b(?:run nothing|rather than (?:runs?|executes?)|typed rather than run|(?:fill|it|sentence)s? (?:never|does not|doesn't) runs?|fills and does not run|before (?:it|anything) runs|without ever running)\b/i;
+    const cli = readFileSync(
+      resolve(SRC, "../../crates/tervin-app/src/cli.rs"),
+      "utf8",
+    ).replace(/^\s*\/\/.*$/gm, "")
+      // A Rust string continuation is a space to the reader and to the usage text.
+      .replace(/\\\n\s*/g, "");
+    const hits = [
+      ...SOURCES.map(({ name, text }) => [name, spoken(code(text))] as const),
+      ["cli.rs", cli] as const,
+    ].flatMap(([name, body]) => {
+      const m = body.match(outcome);
+      return m ? [`${name} — ${m[0]}`] : [];
+    });
+    expect(hits, "A drawn string or usage sentence promises what the shell will do.").toEqual([]);
+  });
+
   it("keeps the invariant quotable in the prose that explains it", () => {
     // The counterpart to the first rule, so a later sweep does not "fix" the comments
     // and take the argument with them. `CLAUDE.md` states it and the code cites it.
