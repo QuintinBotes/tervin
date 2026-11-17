@@ -5263,6 +5263,28 @@ mod tests {
     }
 
     #[test]
+    fn a_subscript_after_zsh_s_unbraced_flags_is_arithmetic_as_a_name_s_is() {
+        // Found while answering code review round 3, outside its four decisions: zsh 5.9 reads
+        // `$#a`, `$+a`, `$^a`, `$=a` and `$~a` as `a` with a flag, evaluated each subscript below
+        // as arithmetic and set the command hash, and each was Low, because the scan opened a
+        // subscript only where the name or special parameter began straight after the `$`.
+        for line in [
+            "echo $#a[commands[git]=1]",
+            "echo $+a[commands[git]=1]",
+            "echo $^a[commands[git]=1]",
+            "echo $=a[commands[git]=1]",
+            "echo $~a[commands[git]=1]",
+            "echo $^^a[commands[git]=1]",
+            "echo $#?[commands[git]=1]",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::EXPANSION_REASON);
+        }
+        for line in ["echo $#a[1]", "echo $+a[x]", "echo $# [x=1]"] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
     fn a_bracket_inside_a_nested_expansion_does_not_end_the_body_around_it() {
         // Code review round 3 finding 4: zsh 5.9 finishes `${x:+]}` before the `$[…]` around
         // it, so the assignment after it is arithmetic and set the command hash, and the line

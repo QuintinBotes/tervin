@@ -1051,8 +1051,9 @@ fn reason_inside_an_opener(form: &[u8]) -> Option<&'static str> {
     // How many of them open a `${…}`, inside which `==` assigns.
     let mut braces = 0usize;
     let mut name_start = 0;
-    // Just after the last `$`: a `[` there is `$[`, and one after a name or a special
-    // parameter that begins there is a subscript.
+    // Just after the last `$` and any of zsh's unbraced flags after it (`$#a`, `$+a`, `$^a`,
+    // `$=a`, `$~a`): a `[` there is `$[`, and one after a name or a special parameter that
+    // begins there is a subscript.
     let mut sigil = usize::MAX;
     let at = |i: Option<usize>| i.and_then(|i| form.get(i)).copied();
     for (i, &c) in form.iter().enumerate() {
@@ -1071,7 +1072,7 @@ fn reason_inside_an_opener(form: &[u8]) -> Option<&'static str> {
         if !(c.is_ascii_alphanumeric() || c == b'_') {
             name_start = i + 1;
         }
-        if c == b'$' {
+        if c == b'$' || (sigil == i && b"#+^=~".contains(&c)) {
             sigil = i + 1;
         }
         match c {
