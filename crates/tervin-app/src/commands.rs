@@ -3668,6 +3668,61 @@ pub async fn agents_add_acp(
     binary: String,
     args: Vec<String>,
 ) -> Result<agent_runtime::Discovery> {
+    let runtime_id = add_acp_agent(&state, &display_name, &binary, args)?;
+    let discovery = state
+        .agents
+        .read()
+        .get(&runtime_id)
+        .ok_or_else(|| CommandError::new("no_adapter", "The agent was not registered."))?;
+    Ok(discovery.discover().await)
+}
+
+/// What [`agents_add_acp`] does to the running app: register the adapter and save the
+/// profile. Apart from the command, which a test cannot call without a window, so a test
+/// can add an agent the way Settings does. Returns the runtime id.
+pub fn add_acp_agent(
+    state: &AppState,
+    display_name: &str,
+    binary: &str,
+    args: Vec<String>,
+) -> Result<String> {
+    let (spec, profile) = added_acp_agent(display_name, binary, args)?;
+    let runtime_id = profile.runtime_id.clone();
+    // Registering it would replace the built-in for this session, and the profile saved
+    // would resolve to the built-in after a restart, which `resolve_launch` then refuses.
+    if let Some(built_in) = built_in_named(&runtime_id) {
+        return Err(CommandError::new(
+            "invalid_agent",
+            format!(
+                "`{}` would be added under the id `{runtime_id}`, which is Tervin's own \
+                 {built_in} adapter, and after a restart the two could not be told apart. \
+                 Add it under another name.",
+                profile.name
+            ),
+        ));
+    }
+
+    {
+        let arbiter = state.arbiter();
+        state.agents.write().add_acp_agent(spec, arbiter);
+    }
+
+    let mut config = state.profiles.read().clone();
+    config.profiles.retain(|p| p.id != profile.id);
+    config.profiles.push(profile);
+    config
+        .save()
+        .map_err(|e| CommandError::new("save_profiles", e))?;
+    *state.profiles.write() = config;
+    Ok(runtime_id)
+}
+
+/// The adapter spec and the profile [`add_acp_agent`] registers.
+fn added_acp_agent(
+    display_name: &str,
+    binary: &str,
+    args: Vec<String>,
+) -> Result<(agent_runtime::AcpAgentSpec, AgentProfile)> {
     let display_name = display_name.trim().to_string();
     let binary = binary.trim().to_string();
     if display_name.is_empty() || binary.is_empty() {
@@ -3686,23 +3741,19 @@ pub async fn agents_add_acp(
         runtime_id: runtime_id.clone(),
         display_name: display_name.clone(),
         binary: binary.clone(),
-        args: args.clone(),
+        // None here: the profile below holds them all, every launch copies the profile's
+        // (`thread_start`, the Task launch), and the adapter appends the spec's after
+        // those, so arguments on both were passed twice.
+        args: Vec::new(),
         note: "A user-configured agent speaking the Agent Client Protocol. Tervin Rules \
                gate every action it asks about."
             .to_string(),
         install_hint: String::new(),
     };
-
-    {
-        let arbiter = state.arbiter();
-        state.agents.write().add_acp_agent(spec, arbiter);
-    }
-
-    let mut config = state.profiles.read().clone();
     let profile = AgentProfile {
         id: runtime_id.clone(),
         name: display_name,
-        runtime_id: runtime_id.clone(),
+        runtime_id,
         binary,
         // An ACP agent is a process, so there is no endpoint to name.
         endpoint: None,
@@ -3716,19 +3767,61 @@ pub async fn agents_add_acp(
         badge: None,
         sensitive: false,
     };
-    config.profiles.retain(|p| p.id != profile.id);
-    config.profiles.push(profile);
-    config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    *state.profiles.write() = config;
+    Ok((spec, profile))
+}
 
-    let discovery = state
-        .agents
-        .read()
-        .get(&runtime_id)
-        .ok_or_else(|| CommandError::new("no_adapter", "The agent was not registered."))?;
-    Ok(discovery.discover().await)
+/// The spec Add builds for a saved profile whose id and runtime id are the ones Add mints from
+/// its current name. A profile is all Add saves, so this is what a restart rebuilds an added
+/// agent from. It recognises a shape, not an origin: a hand-written profile of that shape is
+/// taken too, and an added one renamed in the file to a name with another slug is missed.
+pub(crate) fn added_acp_spec(profile: &AgentProfile) -> Option<agent_runtime::AcpAgentSpec> {
+    let (spec, added) =
+        added_acp_agent(&profile.name, &profile.binary, profile.args.clone()).ok()?;
+    (added.id == profile.id && added.runtime_id == profile.runtime_id).then_some(spec)
+}
+
+/// The name of the adapter Tervin itself ships under an id, if it ships one.
+fn built_in_named(runtime_id: &str) -> Option<String> {
+    agent_runtime::RuntimeRegistry::new(None)
+        .get(runtime_id)
+        .map(|runtime| runtime.identity().display_name)
+}
+
+/// Refuse a profile on a built-in ACP adapter's id that runs a program the adapter does not.
+///
+/// The adapter appends its own arguments to whatever the profile runs, so `python3 agent.py`
+/// on `gemini-acp` starts as `python3 agent.py --acp`. Decided by the profile's shape and not
+/// its name, which says nothing about who wrote the file or what they meant. The built-in's
+/// own program, by name or by a path ending in it, launches; so does a profile naming none,
+/// which `ProfileConfig` gives the built-in's own when it reads the profile. Claude Code and
+/// Codex are not ACP specs: a profile pointing them at another install is how two installs are
+/// driven, and is left alone.
+pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Result<()> {
+    // As it is: `ProfileConfig` read it trimmed and never blank here, the value every launch spawns.
+    let binary = profile.binary.as_str();
+    let Some(built_in) = agent_runtime::known_acp_agents()
+        .into_iter()
+        .find(|spec| spec.runtime_id == profile.runtime_id)
+    else {
+        return Ok(());
+    };
+    if Path::new(binary).file_name() == Some(built_in.binary.as_ref()) {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "ambiguous_agent",
+        format!(
+            "Profile `{}` uses Tervin's built-in {} adapter but runs `{binary}`, which that \
+             adapter does not launch, so Tervin starts nothing. If it is an agent of its own, \
+             add it in Settings under its own name and delete this profile from {}; if it is \
+             meant to be {}, set its binary to `{}`.",
+            profile.name,
+            built_in.display_name,
+            tervin_core::paths::abbreviate(&ProfileConfig::path()),
+            built_in.display_name,
+            built_in.binary,
+        ),
+    ))
 }
 
 /// Register a user-configured model endpoint, and write down both records it needs.
@@ -4899,7 +4992,7 @@ pub struct ResolvedLaunch {
 /// a blank model is the profile's own, a blank effort is none. A model or effort the runtime
 /// does not offer is refused here, by the rule the Board's launch reads, rather than reaching
 /// the runtime's argv. The window filters the same way; this is the check that holds.
-pub(crate) fn resolve_launch(
+pub fn resolve_launch(
     state: &AppState,
     profile_id: Option<&str>,
     model: Option<&str>,
@@ -4933,6 +5026,7 @@ pub(crate) fn resolve_launch(
             ),
         ));
     }
+    refuse_another_program_on_a_built_in(&profile)?;
 
     let runtime = state
         .agents
@@ -4970,14 +5064,61 @@ pub(crate) async fn launch_thread(
     state: &Arc<AppState>,
     app: &AppHandle,
     resolved: ResolvedLaunch,
-    request: ThreadStartRequest,
+    mut request: ThreadStartRequest,
     prompt: Option<String>,
     announce: bool,
 ) -> Result<ThreadStartResponse> {
     let ResolvedLaunch { profile, runtime } = resolved;
+    let started = start_thread_agent(
+        state,
+        &profile,
+        runtime.as_ref(),
+        &mut request,
+        prompt.clone(),
+    )
+    .await?;
+    // After the launch only because registration needs the window's `AppHandle`.
+    let mut response = register_launched_thread(
+        state,
+        app,
+        profile,
+        runtime.identity(),
+        started.thread_id,
+        request
+            .task_title
+            .unwrap_or_else(|| first_line(prompt.as_deref().unwrap_or_default())),
+        started.placement,
+        started.launched,
+        announce,
+    )
+    .await?;
+    response.attachment_notices = started.attachment_notices;
+    Ok(response)
+}
+
+/// A Thread's agent, started and not yet registered.
+pub struct StartedThread {
+    pub thread_id: ThreadId,
+    pub placement: ThreadPlacement,
+    pub launched: agent_runtime::runtime::LaunchedSession,
+    pub attachment_notices: Vec<String>,
+}
+
+/// [`launch_thread`] up to registration: placement, the launch assembled from the profile and
+/// the request, the adapter's launch or resume, and a failed launch's worktree retired. Apart
+/// from it because registration needs a window, so a test starts a real agent through exactly
+/// the code a Thread starts one with.
+pub async fn start_thread_agent(
+    state: &AppState,
+    profile: &AgentProfile,
+    runtime: &dyn agent_runtime::runtime::AgentRuntime,
+    request: &mut ThreadStartRequest,
+    prompt: Option<String>,
+) -> Result<StartedThread> {
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
+        .take()
         .unwrap_or_else(|| state.project_root().display().to_string());
 
     // A checkout and up to three git subprocesses, so it does not run on the async
@@ -5001,34 +5142,20 @@ pub(crate) async fn launch_thread(
         .await?
     };
     let cwd = placement.cwd().display().to_string();
-    let (attachments, attachment_notices) =
-        rebase_attachments(request.attachments, placement.worktree());
+    let (attachments, attachment_notices) = rebase_attachments(
+        std::mem::take(&mut request.attachments),
+        placement.worktree(),
+    );
 
-    let mut config = LaunchConfig::new(thread_id.clone(), cwd.clone());
-    // Named here rather than left to the adapter, which can only see `cwd` — and `cwd`
-    // is the worktree by this point. See [`thread_project`].
-    config.project = thread_project(Path::new(&requested_cwd));
-    config.prompt = prompt.clone();
-    config.attachments = attachments;
-    // An empty selection means "whatever the profile or the CLI already chooses",
-    // which is not the same as passing an empty flag value.
-    config.model = request
-        .model
-        .filter(|m| !m.trim().is_empty())
-        .or_else(|| profile.model.clone());
-    config.effort = request.effort.filter(|e| !e.trim().is_empty());
-    config.permission_mode = request
-        .permission_mode
-        .or_else(|| profile.permission_mode.clone());
-    config.task_title = request.task_title.clone();
-    // The profile fully determines identity: ambient account variables are
-    // cleared, then the profile's own applied.
-    config.env = profile.resolved_env();
-    // And which executable runs, so two profiles can drive one adapter against
-    // different installs.
-    config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
-    config.extra_args = profile.args.clone();
-
+    let config = thread_launch_config(
+        profile,
+        request,
+        thread_id.clone(),
+        cwd,
+        &requested_cwd,
+        prompt,
+        attachments,
+    );
     let launched = match match &request.resume_id {
         Some(id) => runtime.resume(id, config).await,
         None => runtime.launch(config).await,
@@ -5046,23 +5173,51 @@ pub(crate) async fn launch_thread(
             return Err(CommandError::new("launch", e));
         }
     };
-
-    let mut response = register_launched_thread(
-        state,
-        app,
-        profile,
-        runtime.identity(),
+    Ok(StartedThread {
         thread_id,
-        request
-            .task_title
-            .unwrap_or_else(|| first_line(prompt.as_deref().unwrap_or_default())),
         placement,
         launched,
-        announce,
-    )
-    .await?;
-    response.attachment_notices = attachment_notices;
-    Ok(response)
+        attachment_notices,
+    })
+}
+
+/// What a Thread is launched with, from its profile and its request.
+fn thread_launch_config(
+    profile: &AgentProfile,
+    request: &ThreadStartRequest,
+    thread_id: ThreadId,
+    cwd: String,
+    requested_cwd: &str,
+    prompt: Option<String>,
+    attachments: Vec<Attachment>,
+) -> LaunchConfig {
+    let mut config = LaunchConfig::new(thread_id, cwd);
+    // Named here rather than left to the adapter, which can only see `cwd` — and `cwd`
+    // is the worktree by this point. See [`thread_project`].
+    config.project = thread_project(Path::new(requested_cwd));
+    config.prompt = prompt;
+    config.attachments = attachments;
+    // An empty selection means "whatever the profile or the CLI already chooses",
+    // which is not the same as passing an empty flag value.
+    config.model = request
+        .model
+        .clone()
+        .filter(|m| !m.trim().is_empty())
+        .or_else(|| profile.model.clone());
+    config.effort = request.effort.clone().filter(|e| !e.trim().is_empty());
+    config.permission_mode = request
+        .permission_mode
+        .clone()
+        .or_else(|| profile.permission_mode.clone());
+    config.task_title = request.task_title.clone();
+    // The profile fully determines identity: ambient account variables are
+    // cleared, then the profile's own applied.
+    config.env = profile.resolved_env();
+    // And which executable runs, so two profiles can drive one adapter against
+    // different installs.
+    config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
+    config.extra_args = profile.args.clone();
+    config
 }
 
 /// The common owner of a launched session: confinement, persistence, raw bodies,

@@ -1,0 +1,111 @@
+You are reviewing, read-only, a change in the repository in the current directory. Change no file
+and run nothing that reaches the network. Tervin is a terminal workspace for its owner's own machine.
+Read CLAUDE.md first, "The honesty rule" and "The testing standard": Tervin never claims a capability
+it does not have, and never records a decision nobody took.
+
+This is a design and correctness review of the code spec 033 builds after its design reviews, the
+diff `git diff dc53b498..HEAD` on branch wave-3-protocol-currency-2. Run `git log --oneline
+dc53b498..HEAD` to see it as commits. Four of them change code, each one concern:
+
+  T068  an ACP 1 permission answer selects only the exact once-only option
+  T069  an ACP 1 request nobody answered is not recorded as a denial
+  T066  an ACP agent added in Settings launches with its arguments once
+  T066  a follow-up that drops an import its test does not use
+
+The others change documents only: the coordinating session's decision to defer ACP 2 and the
+version-2 switch out of spec 033, the registry plan's corrections for spec 048, and the task and TODO
+records. Review those only for whether they describe the code accurately.
+
+Background, in this order:
+  specs/033-protocol-currency/plan.md, "Deferred out of 033": what 033 keeps and why.
+  specs/033-protocol-currency/reviews/us2-gate.md, "Deferred out of 033" and then D4's option bullet,
+  D5's last paragraph and D6: the design T068 and T069 build for ACP version 1, and the two
+  departures from D6 the section records (the Warning note drops "so <agent> does not proceed", and
+  the rule covers the hosted write and terminal gates as well as the permission request).
+  specs/033-protocol-currency/reviews/acp-v2-gate-review-round1.md finding 1 and finding 6, and
+  acp-v2-gate-review-round2.md's two tables on the option repair and on D6's records: the review
+  rounds that accepted both as fixes.
+  specs/033-protocol-currency/reviews/us5-registry.md F10, and registry-review-round2.md's last
+  paragraph: T066 and the condition on its test.
+  specs/033-protocol-currency/tasks.md, Phase 3b (T068, T069) and T066.
+
+Read the code:
+  crates/agent-runtime/src/acp/protocol.rs     PermissionOption and parse_permission_request
+                                               (420-490); an_option_without_a_kind_is_never_an_allowance
+  crates/agent-runtime/src/acp/mod.rs          Shared::note_unanswered (850-860); AcpRuntime::start's
+                                               argument assembly (280-305); Conn::decide (1110-1140);
+                                               permissions() (1373-1400); handle_permission
+                                               (1636-1765); handle_write's gate (1963-2020); the
+                                               terminal/create gate in handle_terminal_create
+                                               (2096-2135)
+  crates/agent-runtime/src/acp/normalize.rs    Normalizer::decided (453-485), the one place a
+                                               decision event and a session denial are made
+  crates/tervin-app/src/state.rs               TervinArbiter::decide's held branch (2686-2790): the
+                                               audit and ledger rows written for Unanswered
+  crates/tervin-app/src/commands.rs            agents_add_acp (3616-3645), added_acp_agent
+                                               (3648-3698), thread_start's profile copy (4925-4945),
+                                               an_added_acp_agent_launches_with_its_arguments_once
+                                               (12046-12120)
+  crates/tervin-app/src/work.rs                the Task launch's profile copy (3975-3990)
+  crates/agent-runtime/src/registry.rs         RuntimeRegistry::add_acp_agent (215-230)
+  crates/agent-runtime/tests/acp_session.rs    FAKE_AGENT's ask_permission and FAKE_OPTIONS (103-125);
+                                               answered_with_options and the three option tests
+                                               (790-917); NobodyHome, unanswered_is_not_a_decision
+                                               and the three unanswered tests (1360-1506)
+
+Questions:
+
+1. Option selection. After T068, can any reply to session/request_permission select an option whose
+   kind is missing, unknown, allow_always or reject_always, for any decision the arbiter returns
+   (Allow, Deny, Unanswered)? In particular, can any approval option still be selected without a
+   kind? Trace parse_permission_request's kind field to the selection in handle_permission, and name
+   any other reader of PermissionOption.kind in the tree.
+2. The record of an option that could not be sent. When the decision is Allow or Deny and no
+   once-only option of that kind was offered, the agent receives cancelled and the timeline records
+   permission.denied with a reason naming the decision. Is that record true to what happened, and
+   does it stay distinct from the audit row the arbiter wrote for the same request (a person's
+   approval, for instance)? Is the Warning note true?
+3. Unanswered. Is an unanswered request ever recorded as denied, or as allowed, anywhere: the
+   timeline's events, the session's denials list (permissions()), the Warning notes, the audit rows,
+   the ledger rows, or the reply the agent receives? Trace ArbiterDecision::Unanswered from
+   state.rs's held branch through each of the adapter's three gates (handle_permission, handle_write,
+   terminal/create). Is the note "Nobody answered `<action>`, so nothing was decided; <what Tervin
+   sent or did not do>." true in each case, and does any sentence promise that the agent did not go
+   on to act? Is the comment above the decision match in handle_permission accurate about when
+   Unanswered can arrive while wait is None?
+4. The wire under ACP 1. Is what reaches the agent unchanged by T069: the agent's reject option for
+   an unanswered permission request, cancelled when it offered none, and the existing refusal errors
+   from the two hosted gates? Does T068 change the wire for any input other than the ones its tests
+   name?
+5. T066. Does an_added_acp_agent_launches_with_its_arguments_once catch the original defect: would it
+   fail if added_acp_agent put the arguments on the spec again, or if agents_add_acp built its spec
+   or profile any other way than through added_acp_agent? The test copies the profile onto the
+   launch with the same two assignments thread_start makes (binary, extra_args) rather than calling
+   thread_start: does that leave any way for the doubled arguments to reach a real launch while the
+   test passes? Does the Task launch in work.rs, or a profile saved before this change and launched
+   after a restart, still pass any argument twice?
+6. Tests. Is each new or extended test named as a claim, run against the fake agent (or, for T066, a
+   real ACP agent process) over a real pipe, and able to fail for the reason its name gives? Does any
+   assertion pass for a reason other than the one stated?
+7. Documents. Do plan.md, us2-gate.md, us3-switch.md, us5-registry.md, the version contract,
+   tasks.md and docs/superpowers/TODO.md, as changed, say anything about this code that it does not
+   do, or mark a task done that is not?
+
+Known and left as they are, for you to weigh rather than to rediscover:
+  - The reply to an unanswered request still sets SessionMetadata.protocol.first_answer_at when it is
+    written to the pipe, as every delivered reply does. That field records delivery, not a decision
+    (us3-switch.md E1), and the record that would store it is deferred with US3.
+  - permissions() still says "this agent has asked <n> time(s) and honoured the answer" (mod.rs
+    1393), a sentence round 1 of the ACP 2 gate review cited. Its replacement is D10, deferred with
+    US2; this change does not touch it.
+  - Normalizer::decided's doc says the agent "honours" Tervin's answer; also unchanged here.
+
+Severity: P1 when an approval or a refusal reaches the agent wider than it was given, an unanswered
+request is recorded as a decision anywhere, or an added agent runs with arguments it was not given;
+P2 when a test, a note, a record or a document says something untrue about this code, or a test
+would pass with the defect it names restored; P3 for everything else. A P1 or P2 must name a
+concrete input (a permission request and its options, an arbiter decision, a sequence of calls, a
+profile) and what Tervin then does at a file:line; a finding without one is P3.
+
+Report: an answer to each question; each finding with its severity, its location and its concrete
+input; then GO or NO-GO for merging this diff, and for a NO-GO exactly what must change first.
