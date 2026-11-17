@@ -4,6 +4,12 @@
 
 **Amended 2026-11-17 after review round 1** (plan.md, "Round 1 of the three reviews"): each task under a review names its round 2 brief, and each task taken out is marked deferred with its reason.
 
+**After review round 2, 2026-11-17** (plan.md, "Round 2 of the three reviews"): `origin/v3-p4-models`
+is merged at `67a3e7d6`, bringing spec 048's redesign (#193): 048 T060 (the Board card) and T091
+(Settings, Advanced) have landed, and T061 (the Specs view) and T067 (`LaunchModal`) have not.
+Board schema part B was GO and T031 and T032 are built (`406345ef`). Every task still under a
+review names its round 3 brief, the last round.
+
 **Converged 2026-11-17** with the tree at `9b06f82f` (branch `wave-4-012-coordinator`, cut from
 `v3-p4-models` at `74c3a12a`: waves 0, 1 and 3). Every task is ticked with the commit that built it,
 or open with what it waits on, in one of four forms, or open with nothing blocking it (T046, T048):
@@ -103,16 +109,16 @@ that will draw the field.
 
 ## Phase 8: User Story 6 - Board automation with the loop guard (Priority: P2)
 
-- [ ] T031 [US6] [BLOCKED: review owed, briefs `docs/superpowers/plans/2026-11-17-012-review-brief-board-schema-round2.txt` (round 2) part B and `docs/superpowers/plans/2026-11-17-012-review-brief-ipc-round2.txt` (round 2) part B5; the coordinating session runs them] Failing tests in `crates/tervin-work` against a real board file, the list in plan.md part A2 "Tests first", and `a_cascade_writes_only_moves_and_the_rules_own_row` (no gate requested or answered, no verdict, no launch claim or `thread_id` change; IPC B5) (SC-005). The tests first named here in `crates/tervin-app/tests/board_automation.rs` move to the crate the rules run in; the source scan becomes the supplementary check IPC B5 describes.
-- [ ] T032 [US6] [BLOCKED: as T031] Implement plan.md part A2: the `board_rules` table in the batch at the next free `SCHEMA_VERSION`; `MoveActor::Automation { rule_id }` (`model.rs:210-230`); `crates/tervin-work/src/board_rules.rs`; the cascade in `move_task`, `decide_verdict` and `recover_ended_return` through one transaction-scoped move helper; `RULE_MOVES_PER_CHANGE = 10` with D:1449's number as its reason. Same commit: CLAUDE.md's schema sentence, and `board_rules.rs` and the table named in `docs/ARCHITECTURE.md` (`docs.cratemap.test.ts`). No longer coordinated with spec 030: the table is 012's own (D7). The two commands land with their surface in T033. T031 passes.
-- [ ] T033 [US6] [BLOCKED: spec 048 phase 6 (048 T091); the redesign session. Also T032, and review owed, brief `docs/superpowers/plans/2026-11-17-012-review-brief-ipc-round2.txt` (round 2) part B5] Board rules in Settings, Advanced, and the two commands they call, in one commit: `board_rule_save` and `board_rule_list` registered in `lib.rs` with their `api.ts` wrappers, whose only callers are this surface, so they cannot land before it (`ipc.registered.test.ts`, `exports.reachable.test.ts:26`). A row per rule tagged `board`, the guard's composed sentence "At most 10 moves per rule after one change. A rule that trips it turns itself off and says so here.", a tripped rule off with its sub, and turning it on only from a row that shows the trip (IPC B5). Tests: `crates/tervin-app/tests/board_rules.rs` for the commands (plan.md part B5), and a new per-topic file, `ui/src/surfaces/settings/settings.boardrules.dom.test.tsx` (there is no `settings.dom.test.tsx`): `a_tripped_rule_is_off_and_its_row_says_when_and_why`.
+- [x] T031 [US6] Failing tests in `crates/tervin-work` against a real board file (`406345ef`), in `crates/tervin-work/tests/board_rule_cascade.rs`, watched failing on a no-op cascade (8 of 12) before T032: the list in plan.md part A2 "Tests first", the two-handle test with its second handle in a second process (the test binary run again), and `a_cascade_writes_only_moves_and_the_rules_own_row` (no gate requested or answered, no verdict, no launch claim or `thread_id` change; IPC B5) (SC-005), with the supplementary source scan IPC B5 describes, `the_rules_and_their_cascade_name_no_gate_verdict_or_launch_function`. Added for round 2's P3 and the development stamp: `each_status_writer_returns_the_task_as_its_cascade_left_it`, `the_first_rule_to_move_a_card_ends_the_turn_of_the_rules_after_it`, `a_board_file_stamped_before_board_rules_still_moves_its_cards`, `a_tripped_rule_turns_on_again_only_from_a_draft_that_saw_its_trip`; in `board_rules.rs`, `only_a_move_between_two_statuses_nothing_else_decides_may_be_a_rule` and `rules_saved_in_one_instant_act_in_id_order`.
+- [x] T032 [US6] Implement plan.md part A2 (`406345ef`): the `board_rules` table in the batch at the development stamp, 5, because the number is fixed when the first of 012, 030 and 031 lands (plan.md A2, item 1), with `holds_board_rules` reading a file an earlier build stamped 5 as a board with no rules (a `shortcut:` to remove then); `MoveActor::Automation { rule_id }`; `crates/tervin-work/src/board_rules.rs`; the cascade in `move_task`, `decide_verdict` and `recover_ended_return` through one transaction-scoped move, drained before each commit (before `before_commit` for a verdict), each returning the Task as the cascade left it (round 2's P3); `RULE_MOVES_PER_CHANGE = 10` with D:1449's number as its reason; `Store::save_board_rule`, with the host-owned fields and the re-arm IPC B5 describes inside its transaction, and `Store::board_rules`. Same commit: `board_rules.rs` and the table named in `docs/ARCHITECTURE.md` (`docs.cratemap.test.ts`). CLAUDE.md's "is at schema 5" does not move, because the stamp does not. No longer coordinated with spec 030: the table is 012's own (D7). The two commands land with their surface in T033. T031 passes.
+- [ ] T033 [US6] [Unblocked 2026-11-17: 048 T091 landed with #193, T032 is built, and IPC round 2 said GO on part B5. Not started in the pass that built T032, whose protected changes were limited to board schema part B] Board rules in Settings, Advanced, and the two commands they call, in one commit: `board_rule_save` and `board_rule_list` registered in `lib.rs` with their `api.ts` wrappers, whose only callers are this surface, so they cannot land before it (`ipc.registered.test.ts`, `exports.reachable.test.ts:26`). A row per rule tagged `board`, the guard's composed sentence "At most 10 moves per rule after one change. A rule that trips it turns itself off and says so here.", a tripped rule off with its sub, and turning it on only from a row that shows the trip (IPC B5). Tests: `crates/tervin-app/tests/board_rules.rs` for the commands (plan.md part B5), and a new per-topic file, `ui/src/surfaces/settings/settings.boardrules.dom.test.tsx` (there is no `settings.dom.test.tsx`): `a_tripped_rule_is_off_and_its_row_says_when_and_why`.
 
 ---
 
 ## Phase 9: User Story 7 - Ports and shared resources on the card (Priority: P3)
 
-- [ ] T034 [US7] [BLOCKED: spec 048 phase 4, the card redrawn by 048 T060; the redesign session] Failing tests in `ui/src/surfaces/board/board.dom.test.tsx`: `the_card_draws_its_recorded_port_on_its_own_line`; `two_live_tasks_whose_threads_changed_one_file_each_draw_the_overlap_with_the_others_key`; `two_tasks_recorded_on_one_port_each_say_recorded_and_never_in_use`; `a_port_mentioned_in_another_tasks_block_says_mentioned_and_names_the_block`; `a_task_alone_draws_neither_warning`.
-- [ ] T035 [US7] [BLOCKED: as T034; the Role on the overlap waits on spec 005 T008, and the runtime name stands in until then] Implement in `ui/src/surfaces/board/useBoard.ts` and the 048 card: the port line (today only the meta item `Port N`, `useBoard.ts:811`); the overlap box from `review_attribution(<worktree>)` (`commands.rs:2288-2425`; `api.ts:2215-2252`) per live Task's worktree; the port warnings from `task.port` duplicates and from `ParsedOutput.ports` of Blocks on other Tasks' Threads. The "overlap badge" absence row (`useBoard.ts:284-288`) goes. T034 passes.
+- [ ] T034 [US7] [Unblocked 2026-11-17: 048 T060 landed with #193, so the card these tests draw on is the redrawn one] Failing tests in `ui/src/surfaces/board/board.dom.test.tsx`: `the_card_draws_its_recorded_port_on_its_own_line`; `two_live_tasks_whose_threads_changed_one_file_each_draw_the_overlap_with_the_others_key`; `two_tasks_recorded_on_one_port_each_say_recorded_and_never_in_use`; `a_port_mentioned_in_another_tasks_block_says_mentioned_and_names_the_block`; `a_task_alone_draws_neither_warning`.
+- [ ] T035 [US7] [After T034; the Role on the overlap waits on spec 005 T008, and the runtime name stands in until then] Implement in `ui/src/surfaces/board/useBoard.ts` and the 048 card: the port line (today only the meta item `Port N`, `useBoard.ts:811`); the overlap box from `review_attribution(<worktree>)` (`commands.rs:2288-2425`; `api.ts:2215-2252`) per live Task's worktree; the port warnings from `task.port` duplicates and from `ParsedOutput.ports` of Blocks on other Tasks' Threads. The "overlap badge" absence row (`useBoard.ts:284-288`) goes. T034 passes.
 
 ---
 
@@ -141,15 +147,15 @@ that will draw the field.
 
 ## Dependencies and execution order
 
-- Done: T001, T003, T004, T007, T008. Decided by the owner on 2026-11-17: T037 to T041, T045.
+- Done: T001, T003, T004, T007, T008, T031, T032. Decided by the owner on 2026-11-17: T037 to T041, T045.
 - T046 builds T045's answer; nothing blocks it. T048 is documents only; nothing blocks it.
 - T002's round 2 briefs before every task that names one.
 - US1: T005, T006 after IPC round 2 part B1; T009, T010 after 048 phase 4, spec 005 T018 and T006. T008's refusal is reachable once T046 is built.
 - US2: T047 after IPC round 2 parts B2 and B4; T011, T012 after IPC round 2 part B2, T047 and (T012) T016; T013 after 048 phase 4, T012 and 002's route line; T014 after 048 phase 6 and 005 T026.
 - US3: T015, T016 after board schema round 2 part A and IPC round 2 part B5; T017 deferred (D1); T018 after approvals round 2 part C1 and T016; T019, T020 after approvals round 2 part C1 and T018; T021 after IPC round 2 part B3 and T016; T022 after 048 phases 4 and 6.
 - US4: T025, T026 after IPC round 2 part B4 and T047; T027, T028 after 028 T033 and T020; T029 after 048 phase 4.
-- US6: T031, T032 after board schema round 2 part B and IPC round 2 part B5; T033 after T032 and 048 phase 6.
-- US7: after 048 phase 4 (and 005 T008 for the Role's name).
+- US6: T031 and T032 built (`406345ef`); T033 has nothing blocking it (T032 built, 048 T091 landed, IPC B5 GO).
+- US7: T034 has nothing blocking it since 048 T060 landed; T035 after T034 (and 005 T008 for the Role's name).
 
 ## Parallel opportunities
 

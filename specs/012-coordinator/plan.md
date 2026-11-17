@@ -4,6 +4,48 @@
 
 **Input**: `specs/012-coordinator/spec.md`, checked against the tree at `baa2418` (`wave-3-gate-reach`), and again at `9b06f82f` on `wave-4-012-coordinator` (cut from `v3-p4-models` at `74c3a12a`, waves 0, 1 and 3) on 2026-11-17.
 
+## Round 2 of the three reviews, and what round 3 asks (2026-11-17)
+
+Round 2 ran on 2026-11-17 against `5aee66c7` and is on record in
+`specs/012-coordinator/reviews/<surface>-review-round2.md` (`e4d4a37c`). Board schema part B was
+GO and is built (T031, T032, `406345ef`, after `origin/v3-p4-models` was merged at `67a3e7d6`),
+with round 2's P3 in it: each status writer returns the Task as its cascade left it. What stood
+after round 2: board schema part A's P2, an already-open older window past the vocabulary
+boundary; approvals' two P2s, a TypeScript reader that calls a Role refusal a Rules refusal, and a
+Claude hook whose answer can be lost after the arbiter received the request; IPC B1.2, a replay
+notice with no carrier, and B3.2, a capability note promising a person an answer the arbiter
+removes. IPC B4 was NO-GO too, with a P2 inside B4.4: an errored test run does not withdraw an
+older pass.
+
+**Round 3 is the last** (rule 2). Each surface has a round 3 brief,
+`docs/superpowers/plans/2026-11-17-012-review-brief-<surface>-round3.txt`, which asks CLOSED or OPEN
+for every round 2 finding and GO or NO-GO per part. A part still NO-GO after round 3 is deferred
+whole, a P2 still open after it is deferred out of 012 with its finding, and a P3 goes to
+tasks.md. Board schema part B is not reviewed again.
+
+**The coordinating session's decisions for round 3, recorded as its own**, numbered on from the
+rules below and read with rule 1 (converge by narrowing):
+
+8. *Board schema part A, an older window.* The stamp is checked in the same transaction as each
+   Role read and write, so a handle opened before a later build migrated the file refuses rather
+   than reading or writing past the vocabulary boundary, tested with two real connections (part
+   A1, item 4).
+9. *Approvals, the TypeScript reader.* The Specs view reads the Role refusal's own source; the
+   plan names that reader and every other, so none maps a Role refusal to Rules (part C1, item 5).
+10. *Approvals, a lost answer.* An answer to a request the arbiter received that cannot be
+    delivered (the hook timed out, or the host's version fails open) is recorded as undelivered,
+    never as enforced, and the preview's recording claim says only what is recorded (parts C1,
+    C2 and B3).
+11. *IPC B3.2.* Every runtime's note on the tool line says only what that adapter does under a
+    Role; where a note promises an answer opportunity the arbiter removes, the line says so
+    instead of quoting it (part B3).
+12. *IPC B1.2.* The replay notice needs a carrier. If the unchanged contract has none, the notice
+    is dropped and "Deferred" says a replay says nothing, rather than a field being added. It has
+    one (part B1, item 2).
+
+B4's P2 was not among these. It is met under rules 1 and 6, by narrowing the evidence to what can
+see the failure (part B4, item 2), and B4's P3s with it where the narrowing settles them.
+
 ## Round 1 of the three reviews, and what round 2 asks (2026-11-17)
 
 Round 1 ran on 2026-11-17 against `20a01240` and is on record in
@@ -143,10 +185,12 @@ a second launch; `TriggerAction::StartThread`; `SHELL_TOOLS` and the arbiter's `
   Thread.
 - **Built on this branch, 2026-11-17**: `crates/tervin-work/src/coordinator.rs` (`ad3326a4`, T003 and
   T004), with `ToolKind` in `tervin-core`; the refusal of a launch under a supervised Spec while its
-  Plan gate is open, in the preview and inside the claim's transaction (`9b06f82f`, T007 and T008).
+  Plan gate is open, in the preview and inside the claim's transaction (`9b06f82f`, T007 and T008);
+  board rules' table, cascade and guard in `tervin-work` (`406345ef`, T031 and T032).
 - Not built: no `roleId` on a proposed row, no `Role.tools`, no pattern or tool line on the preview,
-  no handoff proposal, no dispatch action, no board rules, no overlap box. Nothing calls the
-  coordinator yet.
+  no handoff proposal, no dispatch action, no board rule commands or Settings rows (T033), no
+  overlap box. Nothing calls the coordinator yet, and nothing outside `tervin-work`'s tests saves a
+  board rule.
 
 ### Where the spec is wrong or stale
 
