@@ -66,8 +66,9 @@ its own `tasks.md`:
   agent from its saved profile through Add's construction; a profile on a built-in ACP adapter's id
   that runs a program other than that adapter's own is refused before anything starts, whatever
   its name; one that runs the built-in's own program (`binary = "gemini"`) launches through it; and
-  Add refuses a built-in's name. The check compares the exact string the launch spawns, so a
-  name with a trailing space is another program (code review round 3). Real `AppState` over a saved
+  Add refuses a built-in's name. A profile's binary is read once, trimmed, when the profile is
+  read or saved from Settings, and a blank one on a built-in ACP id is that built-in's own program,
+  so the check, the Thread and the Task read one value (code review rounds 3 to 5). Real `AppState` over a saved
   `agents.toml` and a real ACP agent over pipes. A profile added to the file while Tervin runs
   still needs a restart.
 - [ ] 033's remaining tasks, in `specs/033-protocol-currency/tasks.md`. On 2026-11-16, after two design
