@@ -1803,6 +1803,13 @@ impl Store {
                     "The Spec approval changed after preview. Review it before launching.".into(),
                 ));
             }
+            // Here as well as in the preview, because a gate opened after the preview was
+            // read is only seen by a check inside the claim's own transaction.
+            if spec.execution_mode == ExecutionMode::SupervisedMultiAgent
+                && plan_gate_open(&tx, id)?
+            {
+                return Err(WorkError::Invalid(PLAN_GATE_OPEN.into()));
+            }
         }
         tx.execute(
             "UPDATE tasks SET thread_id = ?2, updated_at = ?3 WHERE id = ?1",
@@ -2636,6 +2643,12 @@ impl Store {
         .transpose()
     }
 
+    /// Whether a Spec's Plan gate is waiting on somebody: the task list it asks about has
+    /// not been approved, so nothing under a supervised Spec may launch (spec 012 US1).
+    pub fn plan_gate_open(&self, spec: &SpecId) -> Result<bool> {
+        plan_gate_open(&self.conn.lock(), spec)
+    }
+
     /// Everything still waiting on somebody, oldest first.
     ///
     /// Oldest first and not by deadline kind. Sorting by how long a row can wait would
@@ -2685,6 +2698,19 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// The refusal a launch under a supervised Spec meets while its Plan gate is open, in the
+/// preview and in the claim alike.
+pub const PLAN_GATE_OPEN: &str = "Approve the plan for this Spec first.";
+
+fn plan_gate_open(conn: &Connection, spec: &SpecId) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT count(*) > 0 FROM gate_requests
+          WHERE spec_id = ?1 AND kind = ?2 AND answered_at IS NULL",
+        params![spec.as_str(), wire(GateKind::Plan)?],
+        |row| row.get(0),
+    )?)
 }
 
 /// A board move and both launch phases can leave Review, so all three ask this

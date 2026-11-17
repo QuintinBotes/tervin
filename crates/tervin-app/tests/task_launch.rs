@@ -531,6 +531,14 @@ fn a_stale_task_cannot_start_and_an_unmet_tier_says_what_the_probe_observed() {
 }
 
 fn approved_spec(f: &Fixture, draft: &LaunchDraft) -> tervin_core::SpecId {
+    approved_spec_in(f, draft, tervin_work::ExecutionMode::SingleAgent)
+}
+
+fn approved_spec_in(
+    f: &Fixture,
+    draft: &LaunchDraft,
+    execution_mode: tervin_work::ExecutionMode,
+) -> tervin_core::SpecId {
     let hash = block_engine::run::spec_hash("the document the user approved");
     let now = chrono::Utc::now();
     let spec = tervin_work::Spec {
@@ -541,7 +549,7 @@ fn approved_spec(f: &Fixture, draft: &LaunchDraft) -> tervin_core::SpecId {
         title: "Approved".into(),
         status: tervin_work::SpecStatus::Approved,
         repos: vec![],
-        execution_mode: tervin_work::ExecutionMode::SingleAgent,
+        execution_mode,
         skill_profile: None,
         spec_hash: Some(hash),
         created_at: now,
@@ -557,6 +565,141 @@ fn approved_spec(f: &Fixture, draft: &LaunchDraft) -> tervin_core::SpecId {
     task.spec_id = Some(spec.id.clone());
     f.board.update_task(&task).unwrap();
     spec.id
+}
+
+/// An open Plan gate on a Spec, the question "approve this task list".
+fn open_plan_gate(f: &Fixture, spec: &tervin_core::SpecId) {
+    f.board
+        .request_gate(&tervin_work::GateRequest {
+            id: tervin_work::mint_id("gate"),
+            kind: tervin_work::GateKind::Plan,
+            task_id: None,
+            spec_id: Some(spec.clone()),
+            thread_id: None,
+            summary: "Approve this task list".into(),
+            deadline_kind: tervin_work::DeadlineKind::NothingWaiting,
+            requested_at: chrono::Utc::now(),
+            answered_at: None,
+            answer: None,
+        })
+        .unwrap();
+}
+
+/// A launch whose runtime must not be reached.
+fn refused_launch(f: &Fixture, prepared: &tervin_app::work::PreparedLaunch) -> String {
+    let result = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("a Task started while its Spec's plan was unanswered")
+        },
+    );
+    result.err().expect("the launch was refused").message
+}
+
+const PLAN_FIRST: &str = "Approve the plan for this Spec first.";
+
+#[test]
+fn a_task_under_a_supervised_spec_does_not_launch_while_its_plan_gate_is_open() {
+    // SC-002. The two-step plan this Spec's gate is asking about, filed only by the
+    // approval that answers it, which is the order spec 012 US1 requires.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let spec = approved_spec_in(&f, &draft, tervin_work::ExecutionMode::SupervisedMultiAgent);
+
+    // A preview read before the question was asked, then the question: the claim is
+    // where the refusal has to hold, because nothing reads the gate between the two.
+    let before = f.preview(&draft);
+    assert_eq!(before.view.launch_unmet, None);
+    open_plan_gate(&f, &spec);
+    assert!(
+        refused_launch(&f, &before).contains(PLAN_FIRST),
+        "a preview from before the gate opened launched past it"
+    );
+
+    let during = f.preview(&draft);
+    assert_eq!(during.view.launch_unmet.as_deref(), Some(PLAN_FIRST));
+    assert_eq!(refused_launch(&f, &during), PLAN_FIRST);
+    assert!(
+        f.ledger.all_runs().unwrap().is_empty(),
+        "a refused claim recorded a Run"
+    );
+
+    tervin_app::work::approve_plan_gate(
+        &f.board,
+        &f.root().display().to_string(),
+        "thr_planner@1",
+        Some(&spec),
+        &[
+            tervin_app::work::ProposedTask {
+                title: "Mirror the transition table".into(),
+                body: String::new(),
+            },
+            tervin_app::work::ProposedTask {
+                title: "Write the drag".into(),
+                body: String::new(),
+            },
+        ],
+    )
+    .unwrap();
+    let after = f.preview(&draft);
+    assert_eq!(after.view.launch_unmet, None);
+    let mut started = false;
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &after,
+        &fixture_options(),
+        &Default::default(),
+        |_| {
+            started = true;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(started, "the answered gate still held the launch");
+}
+
+#[test]
+fn a_single_agent_spec_requests_no_plan_gate_and_is_not_guarded_by_one() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let spec = approved_spec(&f, &draft);
+    let prepared = f.preview(&draft);
+    assert_eq!(prepared.view.launch_unmet, None);
+    assert!(
+        f.board.open_gates().unwrap().is_empty(),
+        "a preview under a single-agent Spec asked a question"
+    );
+    // A Plan gate row on a single-agent Spec is not the supervised flow's question, and
+    // the guard is the mode's: holding the launch here would be a gate nobody asked for.
+    open_plan_gate(&f, &spec);
+    let mut started = false;
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| {
+            started = true;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(started);
 }
 
 #[test]

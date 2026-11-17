@@ -4119,6 +4119,12 @@ pub fn preview_launch(
         )
     };
     let plan = (isolation != Isolation::Worktree).then(|| plan_for(isolation));
+    let plan_unanswered = match &spec {
+        Some(s) if s.execution_mode == ExecutionMode::SupervisedMultiAgent => {
+            board.plan_gate_open(&s.id)?
+        }
+        _ => false,
+    };
     let mut unmet = None;
     if task.archived_at.is_some() {
         unmet = Some("Restore this archived Task before launching.".into());
@@ -4132,6 +4138,8 @@ pub fn preview_launch(
             || !matches!(s.status, SpecStatus::Approved | SpecStatus::Executing)
     }) {
         unmet = Some("Approve the Spec before launching this Task.".into());
+    } else if plan_unanswered {
+        unmet = Some(tervin_work::store::PLAN_GATE_OPEN.into());
     } else if let Some(why) = decided.unmet.clone() {
         unmet = Some(why);
     } else if let Some(why) = plan
