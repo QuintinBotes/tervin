@@ -706,8 +706,6 @@ enum StateWhen {
     Always,
     AnyOption,
     AnyArgument,
-    OperandWithBracket,
-    VWithBracket,
     NotControlFlow,
 }
 
@@ -719,7 +717,7 @@ struct StateBuiltin {
 /// FR-035's builtins that set what the shell does with later commands, each with the
 /// condition under which it does. `every_state_builtin_is_a_builtin_of_zsh_or_bash` holds
 /// every name against the captured lists.
-const STATE_BUILTINS: [StateBuiltin; 21] = [
+const STATE_BUILTINS: [StateBuiltin; 18] = [
     // Turn on an option that changes what a plain word becomes (`globsubst`, `extglob`).
     StateBuiltin {
         name: "setopt",
@@ -802,25 +800,17 @@ const STATE_BUILTINS: [StateBuiltin; 21] = [
         name: "zmodload",
         when: StateWhen::AnyArgument,
     },
-    // Into zsh's special arrays: `read 'options[globsubst]'` sets the option (R23).
-    StateBuiltin {
-        name: "read",
-        when: StateWhen::OperandWithBracket,
-    },
-    StateBuiltin {
-        name: "getopts",
-        when: StateWhen::OperandWithBracket,
-    },
-    // `printf -v 'options[globsubst]' on` and zsh's `print -v` the same way (R23).
-    StateBuiltin {
-        name: "printf",
-        when: StateWhen::VWithBracket,
-    },
 ];
 
-/// zsh's `print -v`, which shares `printf`'s condition; kept beside the table because the
-/// table's names are each one program.
-const PRINT_LIKE_PRINTF: &str = "print";
+/// The builtins that can assign through a subscript, into an array element or one of zsh's
+/// special arrays: as an operand (`typeset 'options[globsubst]=on'`, `read 'options[…]'`,
+/// R23) or as the value of an option however it is clustered (`print -rv 'options[…]' on`).
+/// In their segments a `[` in any word asks, whatever the options (FR-035; code review round
+/// 1 findings 5 and 6). `every_state_builtin_is_a_builtin_of_zsh_or_bash` holds each name.
+const SUBSCRIPT_BUILTINS: [&str; 11] = [
+    "typeset", "declare", "local", "export", "readonly", "integer", "float", "print", "printf",
+    "read", "getopts",
+];
 
 /// FR-035: whether `seg` sets something in the shell that runs later commands, other than a
 /// variable's value: an option, an attribute, a function, an alias or the command hash.
@@ -828,16 +818,14 @@ pub(crate) fn sets_shell_state(seg: &Segment) -> bool {
     if assigns_through_a_subscript(seg) {
         return true;
     }
-    let name = if seg.name == PRINT_LIKE_PRINTF {
-        "printf"
-    } else {
-        seg.name.as_str()
-    };
+    let name = seg.name.as_str();
+    let args = &seg.args;
+    if SUBSCRIPT_BUILTINS.contains(&name) && args.iter().any(|a| a.contains('[')) {
+        return true;
+    }
     let Some(builtin) = STATE_BUILTINS.iter().find(|b| b.name == name) else {
         return false;
     };
-    let args = &seg.args;
-    let bracket = || args.iter().any(|a| a.contains('['));
     match builtin.when {
         StateWhen::Always => true,
         StateWhen::NotControlFlow => !set_keeps_only_control_flow(args),
@@ -845,8 +833,6 @@ pub(crate) fn sets_shell_state(seg: &Segment) -> bool {
             .iter()
             .any(|a| a.starts_with('-') || a.starts_with('+')),
         StateWhen::AnyArgument => !args.is_empty(),
-        StateWhen::OperandWithBracket => bracket(),
-        StateWhen::VWithBracket => args.iter().any(|a| a.starts_with("-v")) && bracket(),
     }
 }
 
@@ -4125,7 +4111,7 @@ mod tests {
         for builtin in STATE_BUILTINS
             .iter()
             .map(|b| b.name)
-            .chain([PRINT_LIKE_PRINTF])
+            .chain(SUBSCRIPT_BUILTINS)
         {
             assert!(
                 shell_words().contains(builtin),

@@ -4944,6 +4944,29 @@ mod tests {
     }
 
     #[test]
+    fn a_bracket_in_any_word_of_a_builtin_that_can_assign_through_one_asks() {
+        // Code review round 1 findings 5 and 6: zsh 5.9 set `globsubst` from each of the
+        // first two, whose `[` stood in an assignment builtin's operand and behind a
+        // clustered `-v`. The coordinating session's rule: in these builtins' segments a `[`
+        // in any word asks, whatever the options or their clustering.
+        for line in [
+            "typeset 'options[globsubst]=on'",
+            "print -rv 'options[globsubst]' on",
+            "export 'a[x]=1'",
+            "declare 'BASH_CMDS[git]=/tmp/x'",
+            "local 'commands[git]=/tmp/x'",
+            "printf -zv 'options[globsubst]' on",
+            "print -v -- 'options[globsubst]' on",
+            "read -r 'options[globsubst]'",
+            "getopts -- a 'functions[git]'",
+            "builtin typeset 'options[globsubst]=on'",
+            "command export 'a[x]=1'",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::STATE_REASON);
+        }
+    }
+
+    #[test]
     fn env_given_a_split_string_asks_however_the_string_is_given() {
         // Code review round 1 finding 2: `env '-Sgit push origin HEAD'` was Low, its value
         // attached where only a separate one was read. Tervin reads no split string.
