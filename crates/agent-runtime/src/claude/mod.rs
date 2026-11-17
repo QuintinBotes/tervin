@@ -220,7 +220,26 @@ pub struct ClaudeCodeRuntime {
     executable: Option<std::path::PathBuf>,
     /// The channel relay as the last discovery read it from `--help`: kept so the
     /// declaration and the discovery row give one answer between two discoveries.
-    relay: Mutex<CapabilityLevel>,
+    relay: Mutex<RelayReading>,
+}
+
+/// The relay reading and how many discoveries have started, under one lock.
+///
+/// Of two overlapping discoveries only the one started last may store its reading, which is
+/// the rule the app's `DiscoveryCache` keeps for the rows: an older `--help` that answers late
+/// would otherwise leave this runtime's declaration disagreeing with the row the window draws.
+struct RelayReading {
+    started: u64,
+    level: CapabilityLevel,
+}
+
+impl RelayReading {
+    fn unread() -> Mutex<Self> {
+        Mutex::new(Self {
+            started: 0,
+            level: relay_from_help(None),
+        })
+    }
 }
 
 impl Default for ClaudeCodeRuntime {
@@ -338,7 +357,7 @@ impl ClaudeCodeRuntime {
             binary: std::env::var("TERVIN_CLAUDE_BINARY").unwrap_or_else(|_| "claude".to_string()),
             arbiter: None,
             executable: std::env::current_exe().ok(),
-            relay: Mutex::new(relay_from_help(None)),
+            relay: RelayReading::unread(),
         }
     }
 
@@ -840,6 +859,11 @@ impl AgentRuntime for ClaudeCodeRuntime {
     }
 
     async fn discover(&self) -> Discovery {
+        let generation = {
+            let mut relay = self.relay.lock();
+            relay.started += 1;
+            relay.started
+        };
         let mut notes = Vec::new();
         let located = crate::path::locate(&self.binary);
         // The resolved path when there is one, and the bare name when there is not:
@@ -876,7 +900,12 @@ impl AgentRuntime for ClaudeCodeRuntime {
         } else {
             None
         };
-        *self.relay.lock() = relay_from_help(help.as_deref());
+        {
+            let mut relay = self.relay.lock();
+            if relay.started == generation {
+                relay.level = relay_from_help(help.as_deref());
+            }
+        }
 
         // First, because it says whether the rest of the notes are about an absent
         // install or about Tervin's own PATH being short. Withheld when the version
@@ -905,7 +934,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
 
     fn capabilities(&self) -> Capabilities {
         let mut caps = Self::static_capabilities();
-        caps.channel_relay = self.relay.lock().clone();
+        caps.channel_relay = self.relay.lock().level.clone();
         caps
     }
 
@@ -1837,6 +1866,42 @@ HELP",
     }
 
     #[tokio::test]
+    async fn an_older_discovery_that_finishes_last_never_replaces_a_newer_reading() {
+        // The first `--help` is slow and lists the flag; every later one fails. The first
+        // discovery starts first and finishes last, which is the order the app's own cache
+        // discards, so the runtime has to keep the second's reading as well.
+        let (dir, rt) = claude_answering_help(
+            "if [ ! -e \"$0.asked\" ]; then touch \"$0.asked\"; sleep 1; \
+             echo '  --channels <servers...>'; else exit 1; fi",
+        );
+        let rt = Arc::new(rt);
+        let older = tokio::spawn({
+            let rt = Arc::clone(&rt);
+            async move { rt.discover().await }
+        });
+        let asked = dir.path().join("claude.asked");
+        while !asked.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let newer = rt.discover().await;
+        assert_eq!(
+            relay_reason(&newer.capabilities.channel_relay),
+            RELAY_NOT_PASSED
+        );
+        let older = older.await.unwrap();
+        assert_eq!(
+            relay_reason(&rt.capabilities().channel_relay),
+            RELAY_NOT_PASSED,
+            "the slower, older reading replaced the newer one"
+        );
+        // And the late result itself does not carry the reading it lost to.
+        assert_eq!(
+            relay_reason(&older.capabilities.channel_relay),
+            RELAY_NOT_PASSED
+        );
+    }
+
+    #[tokio::test]
     async fn a_claude_session_is_started_without_channels_and_says_so() {
         let dir = tempfile::tempdir().unwrap();
         let (config, log) = wrapped_launch(dir.path(), false);
@@ -2029,7 +2094,7 @@ HELP",
             binary: "claude".to_string(),
             arbiter: Some(Arc::new(Yes)),
             executable: None,
-            relay: Mutex::new(relay_from_help(None)),
+            relay: RelayReading::unread(),
         };
         let (tx, _rx) = mpsc::unbounded_channel();
         let (gate, notes) = rt
@@ -2353,7 +2418,7 @@ HELP",
             binary: "definitely-not-a-real-binary-xyz".to_string(),
             arbiter: None,
             executable: None,
-            relay: Mutex::new(relay_from_help(None)),
+            relay: RelayReading::unread(),
         };
         let d = rt.discover().await;
         assert!(!d.available);
