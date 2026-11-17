@@ -2961,9 +2961,9 @@ is the whole of what this rule claims, and the pickers' footers say it in those 
 typed at the prompt, no Return is sent with it, and the shell's key bindings apply. The two
 writers that may send a carriage return go through `submitToPane`: this one, and a
 `terminal.sendText` binding whose author wrote the carriage return into it. Paste History recalls
-through the pane's own paste rather than `writeToPane`, framed or not exactly as ⌘V would be, and
-holds an entry to the same test of the text first (`paneTextRefusal`), because a paste's gate
-counts line feeds and nothing else.
+through the pane's own paste rather than `writeToPane`, framed or not exactly as the platform's
+paste would be, and holds an entry to the same test of the text first (`paneTextRefusal`),
+because a paste's gate counts line feeds and nothing else.
 A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
 with the installer; judge a new surface by the argument above rather than by precedent.
 
