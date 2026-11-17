@@ -988,10 +988,20 @@ with typed text, their key bindings included, is their configuration, exactly as
 it, which round 4 accepted as the reading of the person's bindings. The completion menu still never
 erases: no DEL, a suffix only, or nothing. `writeToPane` loses the frame; `paneFramesPaste` stays,
 because `lib/steprunner.ts`'s consented multi-line submit reads it. Every picker footer and comment
-that promised that nothing runs states the limited contract instead: the text is typed at the
+that promised that nothing runs is to state the limited contract instead: the text is typed at the
 prompt, no Return is sent with it, and the shell's key bindings apply. `CLAUDE.md`'s "Enter
 fills the pane and does not run" stays as written, since it is about the bytes Tervin sends. Round
 5 asks D and the P3.
+**Round 5 (2026-11-17).** D CLOSED. The P3 stayed open as finding 2: round 4's sweep was not
+complete. Saved Commands' parameter form still said "It will be typed into the pane, not run.", and
+comments in the pickers and their tests, five test names, the External control hint, `ctl.rs`'s `send-text`
+documentation and audit row, and the `--submit` sentences in `docs/AGENTS.md` and `SECURITY.md`
+still promised an outcome.
+Each now says what Tervin sends, and `ui/src/design/wording.test.ts` refuses "not run", "unrun" and
+round 5's other phrases in drawn text and holds the parameter form's footer as a row of its own.
+Finding 1, a P2, is in `lib/steprunner.ts` rather than on this path: a stale paste mode changes a
+consented multi-line submission. It is tracked in #223 and does not hold this branch. Round 6 asks
+only whether finding 2 is closed.
 
 ### 7. file-writes: the fourth save goes through the held directory (FR-002; T034)
 

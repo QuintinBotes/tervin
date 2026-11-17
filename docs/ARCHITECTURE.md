@@ -2957,8 +2957,14 @@ beyond the text could act as a key in one of them. So a fill sends the validated
 nothing else: no frame, no ESC, no Return, no control character. The text is what the person chose
 to fill, and what their line editor then does with typed text, their key bindings included, is
 their configuration, exactly as if they had typed it, which Tervin neither reads nor overrides. That
-is the whole of what this rule claims, and the pickers' footers say it in those terms: the text is
-typed at the prompt, no Return is sent with it, and the shell's key bindings apply. The two
+is the whole of what this rule claims, and each surface that types into a shell says it in those
+terms, Saved Commands' parameter form included: the text is typed at the prompt, no Return is sent
+with it, and the shell's key bindings apply. `ui/src/design/wording.test.ts` holds that sentence in
+each surface's drawn text and refuses the outcome phrases there ("not run", "nothing runs", "unrun"
+and the rest). Comments and test names on the path are held to the same contract by review, not by
+that test, because a comment is also where `CLAUDE.md`'s shorthand is quoted. The first sweep, in
+the pane-writes review's fourth round, missed the parameter form and some comments, test names and
+`send-text`'s own sentences, which the fifth round found. The two
 writers that may send a carriage return go through `submitToPane`: this one, and a
 `terminal.sendText` binding whose author wrote the carriage return into it. Paste History recalls
 through the pane's own paste rather than `writeToPane`, framed or not exactly as the platform's
