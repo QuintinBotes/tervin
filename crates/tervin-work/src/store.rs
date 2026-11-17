@@ -556,7 +556,12 @@ impl Store {
     ///
     /// Fails with [`WorkError::FutureSchema`] when the file was written by a newer
     /// Tervin, and with [`WorkError::Busy`] when another connection held its write lock
-    /// past the busy timeout, and writes nothing to it in either case.
+    /// past the busy timeout. Either way the migration wrote nothing: no step, no table,
+    /// index or column, no stamp. That is the migration's guarantee and not the whole
+    /// open's: `configure` runs before the lock is taken and can switch the file to WAL,
+    /// which persists, so a `Busy`, or a newer stamp found after `configure`, can follow a
+    /// journal-mode change. Only a newer stamp seen before `configure` leaves the file
+    /// untouched.
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
