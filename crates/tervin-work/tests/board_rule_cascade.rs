@@ -708,3 +708,39 @@ fn two_changes_from_two_handles_on_one_file_each_count_their_own_cascade() {
         );
     }
 }
+
+#[test]
+fn an_open_handle_refuses_a_move_once_a_later_build_has_stamped_the_file() {
+    // A window keeps its handle open; a later build migrates the shared file under it. The
+    // cascade reads rule rows whose meaning that build may have changed, so the change is
+    // refused in its own transaction rather than acted on by this build's reading.
+    let (dir, store) = board();
+    a_rule(&store, TaskStatus::Ready, TaskStatus::Blocked);
+    let task = a_task(&store, "T-1", TaskStatus::Backlog);
+    let later = Connection::open(file_of(&dir)).expect("the later build's connection");
+    let stamp: i64 = later
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .expect("the stamp");
+    later
+        .pragma_update(None, "user_version", stamp + 1)
+        .expect("the later build's step");
+
+    match store.move_task(
+        &task.id,
+        TaskStatus::Ready,
+        &MoveActor::Person,
+        None,
+        tervin_core::now(),
+    ) {
+        Err(WorkError::FutureSchema { found, .. }) => assert_eq!(found, stamp + 1),
+        other => panic!("the move was not refused: {other:?}"),
+    }
+    let stored: String = later
+        .query_row(
+            "SELECT status FROM tasks WHERE id = ?1",
+            [task.id.as_str()],
+            |row| row.get(0),
+        )
+        .expect("the card");
+    assert_eq!(stored, "backlog", "nothing was written");
+}

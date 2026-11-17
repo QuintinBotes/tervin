@@ -3248,6 +3248,10 @@ fn move_in(
 /// rule is turned off in this same transaction. Every rule moves only this Task, and
 /// each successful move is bounded, so with R rules the cascade ends within 10R moves.
 fn fire_board_rules(conn: &Connection, id: &TaskId, into: TaskStatus, at: Timestamp) -> Result<()> {
+    // A window keeps its handle, and the stamp was checked when it opened. A later build may
+    // have migrated the file since and changed what a rule row means, so the change is
+    // refused here, in its own transaction, before this build reads a rule by its own lights.
+    Store::refuse_a_future_schema(conn, conn.path().filter(|p| !p.is_empty()).map(Path::new))?;
     let project = task_row(conn, id)?.project_root;
     let mut rules = rules_of(conn, &project, true)?;
     if rules.is_empty() {
