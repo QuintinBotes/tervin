@@ -1521,6 +1521,17 @@ const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/;
  * receiving editor's binding and mode, which Tervin cannot see, so the completion menu
  * types only the rest of a word and never replaces one (pane-writes review round 2).
  *
+ * **A printable character is a key too**, read through the person's own bindings: under
+ * `bindkey k accept-line` a fill holding `k` ran the line (pane-and-file-writes review
+ * round 3). So while the pane's program has turned bracketed paste on, the text goes inside
+ * `ESC[200~ … ESC[201~` and zsh, bash 5.1 and later and fish insert it as one paste rather
+ * than reading it as keys. The refusal above keeps ESC, and with it the closing marker, out
+ * of the text, so nothing in a fill can end the frame early. With the mode off, as in bash
+ * 3.2, there is no frame to offer and the text is typed as if the person typed it, with no
+ * Return and no control character, and their own key bindings apply to it: a person's key
+ * bindings are their configuration, which Tervin neither reads nor overrides. Refusing
+ * there instead would take every picker away from bash 3.2.
+ *
  * The answer says which refusal it was, so a caller's notice can say the right one:
  * `noShell` is a pane with no reachable shell, knowable here and now.
  * {@link paneWriteRefusal} is the sentence for each.
@@ -1528,7 +1539,8 @@ const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/;
 export function writeToPane(paneId: string, text: string): PaneWrite {
   const refused = paneTextRefusal(text);
   if (refused !== null) return refused;
-  return submitToPane(paneId, text) ? "written" : "noShell";
+  const framed = paneFramesPaste(paneId) ? `\x1b[200~${text}\x1b[201~` : text;
+  return submitToPane(paneId, framed) ? "written" : "noShell";
 }
 
 /**

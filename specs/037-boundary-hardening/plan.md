@@ -406,6 +406,18 @@ make it erase more. So completion never erases: the menu writes no DEL, types on
 candidate that begins with the typed word and refuses any other with a notice (`254d4e8`). A
 Paste History recall into a pane whose supervisor is lost is a failed delivery, answered with
 `writeToPane`'s `noShell` and said with the picker left open (`d90a6e3`). Round 3 asks both.
+**Round 3 (2026-11-17), and the coordinating session's decisions on it.** Finding 2 closed; D
+stayed open: a printable character is read through the person's own bindings as well, so under
+`bindkey k accept-line` a suffix `k` ran the line and under `bindkey k backward-kill-word` a suffix
+`kkX` erased the command. So at the shared picker boundary, `writeToPane` frames every fill in
+`ESC[200~ … ESC[201~` while the pane's program has turned bracketed paste on (xterm's reading of
+DECSET 2004), which zsh, bash 5.1 and later and fish insert literally without reading bindings; the
+guard already refuses ESC and every other control character, so a fill cannot close the frame
+early, and a test holds that. With the mode off, as in bash 3.2, the fill is typed as text, and
+fills are not refused there, because that would take every picker away from bash 3.2. The reason,
+in the picker rule's terms: the text is typed as if the person typed it, with no Return and no
+control character, and the person's own key bindings apply to it. A person's key bindings are
+their configuration, which Tervin neither reads nor overrides. Round 4 asks D again.
 
 ### 7. file-writes: the fourth save goes through the held directory (FR-002; T034)
 

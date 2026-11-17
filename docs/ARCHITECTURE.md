@@ -2876,7 +2876,21 @@ one that does not with a notice rather than erase the word first. Every count of
 wrong somewhere in a real zsh: UTF-16 units took the space before an emoji and the screen counted
 `^A` as two cells for one character, both measured in the same file, and under `bindkey '^?'
 backward-kill-word` the DELs for a word of plain ASCII took the command before it, which the
-pane-writes review's second round measured. The two writers
+pane-writes review's second round measured. A printable character is a key too, read through the
+same bindings: under `bindkey k backward-kill-word` the suffix `kkX` erased the word and the
+command before it, and under `bindkey k accept-line` the suffix `k` ran the line, which the
+review's third round measured in real zsh. So while the pane's program has turned bracketed paste
+on, which is xterm's reading of `CSI ? 2004 h`, `writeToPane` puts every fill inside
+`ESC[200~ … ESC[201~`, and the line editor inserts it as one paste rather than reading it as keys:
+measured for zsh under both bindings in the same file, and what bash 5.1 and later and fish do with
+the same frame by their own documentation, not observed here. The refusal of control characters keeps ESC, and with it the closing marker, out of the
+text, so a fill cannot end its frame early. With the mode off, as in bash 3.2, the macOS default,
+there is no frame to offer, and the fill is typed as if the person typed it, with no Return and no
+control character, and the person's own key bindings apply to it. A person's key bindings are their
+configuration, which Tervin neither reads nor overrides: a picker fills the pane with what could
+have been typed and sends nothing of its own that submits it, and that is the whole of what this
+rule claims. Refusing fills where the mode is off would take every picker away from bash 3.2. The
+completion menu's footer says the same. The two writers
 that may send a carriage return go through `submitToPane`: this one, and a `terminal.sendText`
 binding whose author wrote the carriage return into it. Paste History recalls through the pane's
 own paste rather than `writeToPane`, and holds an entry to the same test of the text first

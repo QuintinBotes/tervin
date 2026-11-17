@@ -404,6 +404,86 @@ fn a_completion_suffix_lands_after_the_typed_word_in_a_real_zsh() {
     );
 }
 
+/// `typed`, then `fill` inside the bracketed-paste frame `writeToPane` puts around a fill
+/// while the pane's program has turned the mode on, then Return, written to a real zsh
+/// under `binding`; and whether zsh turned the mode on, which is the frame's precondition.
+fn line_after_a_framed_fill(binding: &str, typed: &str, fill: &str, done: &str) -> (bool, String) {
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &[
+            "bindkey -e\n",
+            binding,
+            typed,
+            &format!("\x1b[200~{fill}\x1b[201~"),
+            "\r",
+        ],
+        |text| plain(text).contains(done),
+    );
+    (
+        collected.saw_mode(PrivateMode::BracketedPaste, true),
+        collected.plain(),
+    )
+}
+
+#[test]
+fn a_framed_suffix_is_inserted_whole_under_a_printable_key_bound_to_backward_kill_word_in_a_real_zsh(
+) {
+    if !shell_present("zsh") {
+        return;
+    }
+    // Pane-and-file-writes review round 3, finding 1, first input: `echo abc` completed to
+    // `abckkX`, whose suffix `kkX`, typed as keys under the person's own
+    // `bindkey k backward-kill-word`, erased `abc` and then `echo` and left `X`. Inside the
+    // frame zsh reads it as one paste and not as keys. Held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_suffix_is_framed_as_a_paste_while_the_program_has_bracketed_paste_on`.
+    // No lowercase `k` is typed after the binding but the fill's.
+    let (framed, text) = line_after_a_framed_fill(
+        "bindkey k backward-kill-word\n",
+        "print -r -- ER''ASED abc",
+        "kkX",
+        "ERASED abckkX",
+    );
+    // zsh's default, `zle_bracketed_paste`, stated rather than assumed: without it there is
+    // no frame and this would be a different claim.
+    assert!(framed, "zsh did not turn bracketed paste on:\n{text}");
+    // The echo reads `ER''ASED abckkX`; only running the line joins the halves.
+    assert!(
+        text.contains("ERASED abckkX"),
+        "the framed suffix was not inserted whole after the typed word:\n{text}"
+    );
+}
+
+#[test]
+fn a_framed_suffix_does_not_run_the_line_under_a_printable_key_bound_to_accept_line_in_a_real_zsh()
+{
+    if !shell_present("zsh") {
+        return;
+    }
+    // The same finding's second input: `echo abc` completed to `abck`, whose suffix `k`,
+    // typed as a key under `bindkey k accept-line`, ran `echo abc` with no Return. Framed,
+    // the `k` is inserted and the line runs once, on the Return written after it, which is
+    // the person's.
+    let (framed, text) = line_after_a_framed_fill(
+        "bindkey k accept-line\n",
+        "print -r -- RAN''-abc",
+        "k",
+        "RAN-abck",
+    );
+    assert!(framed, "zsh did not turn bracketed paste on:\n{text}");
+    assert!(
+        text.contains("RAN-abck"),
+        "the framed `k` was not inserted into the line:\n{text}"
+    );
+    // A run at the `k` would print the line without it.
+    assert!(
+        !text.replace("RAN-abck", "").contains("RAN-abc"),
+        "the line ran before the Return:\n{text}"
+    );
+}
+
 #[test]
 fn bracketed_paste_switched_on_mid_session_is_seen_in_a_later_read() {
     // Half of the paste-safety answer. The other half is not here, and saying which

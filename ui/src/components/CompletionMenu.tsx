@@ -18,8 +18,9 @@
  *
  * Accepting writes the missing characters into the pane and stops. Same route as Saved
  * Commands, the directory picker and the palette — `writeToPane`, which is `pty_write`
- * with no newline — because running a command because someone pressed Return in a picker
- * is a different and more surprising thing than filling one in for them.
+ * with no newline, framed as a paste while the pane's program has bracketed paste on —
+ * because running a command because someone pressed Return in a picker is a different and
+ * more surprising thing than filling one in for them.
  *
  * ## Three answers, three sentences
  *
@@ -411,10 +412,14 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           {/* What accepting one does, which is the redesign's footer and the picker
               invariant said as an outcome rather than as a rule. The keys stay with it
               because this is the only row left that is about the keyboard, and a menu
-              whose arrows are undocumented is a list somebody scrolls with a mouse. */}
+              whose arrows are undocumented is a list somebody scrolls with a mouse. The
+              second half is `writeToPane`'s rule: framed as a paste where the program
+              asked for one, and typed otherwise, through the person's own bindings, which
+              are theirs and which Tervin neither reads nor overrides. */}
           <span className="meta grow" style={{ textWrap: "pretty" }}>
-            ↑↓ to move, ↵ to insert. Accepting one types the missing characters and runs
-            nothing.
+            ↑↓ to move, ↵ to insert. Accepting one adds the missing characters with no
+            Return. Where your shell takes a paste they arrive as one; where it does not,
+            they are typed, and your own key bindings apply to them.
           </span>
           <button className="btn btn-xs" data-testid="completion-close" onClick={close}>
             Close

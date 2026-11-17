@@ -31,7 +31,7 @@ import { DirectoryJump } from "./DirectoryJump";
 import { FileExplorer } from "./FileExplorer";
 import { PasteHistory } from "./PasteHistory";
 import { SavedCommands } from "./SavedCommands";
-import { TerminalPane, paneObservability, writeToPane } from "./TerminalPane";
+import { TerminalPane, paneFramesPaste, paneObservability, writeToPane } from "./TerminalPane";
 import { UniversalSearch } from "./UniversalSearch";
 
 const PANE = "pane_oneline";
@@ -540,6 +540,83 @@ describe("a completion never erases", () => {
     expect(written()).toEqual([]);
     expect(useWorkspace.getState().notices).toContain(t("app.notice.completionDoesNotExtend"));
     expect(useWorkspace.getState().completionMenu).toEqual(subject);
+  });
+});
+
+/**
+ * `PANE` mounted with its PTY output reachable, and a way to write to it, so a test can turn
+ * bracketed paste on and off the only way a program does: `CSI ? 2004 h` and `l` read by
+ * xterm out of the output. Each write is waited on until xterm's mode says it was read.
+ */
+async function mountPaneWithOutput() {
+  let feed: ((bytes: Uint8Array) => void) | null = null;
+  vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
+    feed = onOutput;
+    return {
+      pane_id: BACKEND_PANE,
+      shell: "zsh",
+      integration_installed: true,
+      integration_note: null,
+    } as Awaited<ReturnType<typeof api.ptySpawn>>;
+  });
+  focusOnPane();
+  await mountPane();
+  return async (on: boolean) => {
+    act(() => feed!(new TextEncoder().encode(on ? "\x1b[?2004h" : "\x1b[?2004l")));
+    await waitFor(() => expect(paneFramesPaste(PANE)).toBe(on));
+  };
+}
+
+/**
+ * Pane-and-file-writes review round 3, finding 1: a printable character is a key too.
+ *
+ * Under a person's own `bindkey k backward-kill-word` the suffix `kkX` that completes `abc`
+ * to `abckkX` erased `abc` and then `echo`, and under `bindkey k accept-line` the suffix `k`
+ * ran `echo abc` with no Return. No test of the characters can see a binding, so
+ * `writeToPane` frames every fill as a paste while the pane's program has bracketed paste on,
+ * and the line editor inserts it without reading it through the key bindings. What zsh does
+ * with these bytes under both bindings is
+ * `a_framed_suffix_is_inserted_whole_under_a_printable_key_bound_to_backward_kill_word_in_a_real_zsh`
+ * and `a_framed_suffix_does_not_run_the_line_under_a_printable_key_bound_to_accept_line_in_a_real_zsh`
+ * in `crates/terminal-core/tests/pty_roundtrip.rs`.
+ */
+describe("a fill is framed as a paste while the program asks for one", () => {
+  it("a_completion_suffix_is_framed_as_a_paste_while_the_program_has_bracketed_paste_on", async () => {
+    const bracketedPaste = await mountPaneWithOutput();
+    await bracketedPaste(true);
+
+    // Round 3's two inputs: U+0061 U+0062 U+0063 U+006B U+006B U+0058 and U+0061 U+0062
+    // U+0063 U+006B, each completing the U+0061 U+0062 U+0063 of `echo abc`.
+    for (const value of ["abckkX", "abck"]) (await acceptCompletion("echo abc", value)).menu.unmount();
+
+    expect(written()).toEqual(["\x1b[200~kkX\x1b[201~", "\x1b[200~k\x1b[201~"]);
+  });
+
+  it("a_fill_is_framed_only_while_the_program_has_bracketed_paste_on", async () => {
+    const bracketedPaste = await mountPaneWithOutput();
+
+    // bash 3.2, the macOS default, never turns the mode on: there the text is typed.
+    expect(writeToPane(PANE, "abck")).toBe("written");
+    await bracketedPaste(true);
+    expect(writeToPane(PANE, "abck")).toBe("written");
+    // zsh turns it off while a command runs, and a fill then is typed again.
+    await bracketedPaste(false);
+    expect(writeToPane(PANE, "abck")).toBe("written");
+
+    expect(written()).toEqual(["abck", "\x1b[200~abck\x1b[201~", "abck"]);
+  });
+
+  it("a_fill_holding_the_end_of_paste_marker_is_refused_before_it_is_framed", async () => {
+    const bracketedPaste = await mountPaneWithOutput();
+    await bracketedPaste(true);
+
+    // `ESC [ 2 0 1 ~` inside the text would close the frame early, and what followed it
+    // would be read as keys again: here, the `k` that runs the line under round 3's binding.
+    // U+009B is the one-character form of `ESC [`.
+    expect(writeToPane(PANE, "abc\x1b[201~k")).toBe("controlCharacter");
+    expect(writeToPane(PANE, "abc\u009b201~k")).toBe("controlCharacter");
+
+    expect(written()).toEqual([]);
   });
 });
 
