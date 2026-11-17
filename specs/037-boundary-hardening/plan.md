@@ -400,6 +400,12 @@ become one exported pure function that answers the refusal a text would get; `wr
 `useLedger.ts`'s `typeable` (`:307`) both call it, so a Ledger row offers "fill" exactly when the
 write would accept the text, and no caller keeps a copy. **Also asked.** `baa2418` and `359965c`
 changed the callers with no review on record; the brief has the reviewer read both.
+**Round 2 (2026-11-17), and the coordinating session's decisions on it.** D stayed open: printable
+ASCII does not establish what DEL does in the receiving editor, since a person's own binding can
+make it erase more. So completion never erases: the menu writes no DEL, types only the rest of a
+candidate that begins with the typed word and refuses any other with a notice (`254d4e8`). A
+Paste History recall into a pane whose supervisor is lost is a failed delivery, answered with
+`writeToPane`'s `noShell` and said with the picker left open (`d90a6e3`). Round 3 asks both.
 
 ### 7. file-writes: the fourth save goes through the held directory (FR-002; T034)
 
@@ -409,6 +415,12 @@ through the notebook walk (`commands.rs:9908-9961`, made general over the direct
 (`commands.rs:7190-7233`), with `inside` true only for that directory. `work::replace_file`
 (`work.rs:2380-2406`) goes. `SECURITY.md` names four saves. **Why it is reviewed.** It changes
 confinement code rounds 1 to 7 reviewed, and it is the one save they did not cover (finding 18).
+**The code review (2026-11-17), and the coordinating session's decisions on it.** NO-GO on item 2:
+the directory was compared by spelling, so a case-insensitive volume refused `.tervin/Specs`. It is
+compared by identity now, device and inode against the directory reached from the resolved root
+through `.tervin` and `specs` with a link refused at each (`8e64744`). Item 4, the read-back
+following an ancestor link after the write, is a separate task: GitHub issue #216. Round 3 asks
+item 2 again.
 
 ## Project Structure
 
