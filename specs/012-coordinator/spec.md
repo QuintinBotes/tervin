@@ -24,7 +24,7 @@ Every sentence was true of the tree at `4a5c3a9`. Line numbers are re-read at `9
 - **Board card** D:130-154: the port line D:147 ("Port 3001", mono 11px `.06em`, fixture D:571, D:813), drawn as well as the meta item D:803 composes, as the design does; the overlap box D:146 (amber border, 11.5px) in the fixture's form "3 files also changed by Reviewer on AUTH-107" (D:571); meta D:143 composed at D:802-803. A handoff that is ready is drawn in the deadline slot D:145's style (11.5px `--am`) because the design has no row for it: a design gap.
 - **Runs trace** D:1346-1354: tag `handoff`, main "Coder to Reviewer", meta the time (D:1353). **Graph**: the handoff edge D:949 is inferred from list order in the design; here it is drawn only from the event in FR-006, by spec 010.
 - **Settings, Unattended runs** D:1444-1450: rows tagged `schedule` and `webhook` are spec 030's routines (030 US2, stored as `automations` rows of `kind` `schedule | event`, with 015 supplying the GitHub poll); a board rule is a row tagged `board` in the same shape and table, and the "Loop guard" row's sub is the design's sentence verbatim (D:1449) with the trip recorded in that row's `sub`.
-- **Merge queue** D:1380-1385 is 013 US2's, and so are the fan-out set's trial merge and the `stopped` pill (a design gap 013 and 001 both name); this spec hands the set over (FR-011). **Dispatch** has no pixels (D:797 is a toast, D:1386 one Launchpad row): "Make a Task" opens 001's sheet. *(2026-11-17)* Not from the Block header, which holds no control and draws under `pointer-events: none` (`ui/src/terminal/BlockHeader.tsx:11, 19-20`); where it lives is owner question Q5 (tasks T041).
+- **Merge queue** D:1380-1385 is 013 US2's, and so are the fan-out set's trial merge and the `stopped` pill (a design gap 013 and 001 both name); this spec hands the set over (FR-011). **Dispatch** has no pixels (D:797 is a toast, D:1386 one Launchpad row): "Make a Task" opens 001's sheet. *(2026-11-17)* Not from the Block header, which holds no control and draws under `pointer-events: none` (`ui/src/terminal/BlockHeader.tsx:11, 19-20`); where it lives was owner question Q5, answered (f): a palette row and the trigger notice's action (tasks T041).
 
 ## User Scenarios & Testing
 
@@ -36,6 +36,7 @@ Each proposed row offers a `Select` over `roleList()` (the primitive `LaunchModa
 
 1. **Given** a plan already filed, **When** approved again with different Roles, **Then** the answer is `replayed`, the first filing's Roles stand and the notice says so.
 2. **Given** a single-agent Spec, **Then** no Plan gate is requested and `task_launch` is not guarded by one.
+3. *(2026-11-17, owner answer (a))* **Given** a Thread launched for a Task under a supervised Spec, **When** it emits `plan.proposed`, **Then** the host requests one Plan gate for that Spec unless one is open; every other Task of the Spec is refused at launch until `plan_gate_approve` answers it, the proposing Thread's own Task is not, and a later plan reopens the gate over Tasks already filed (plan T046).
 
 ### User Story 2 - The pattern is a pure function, and the modal says it (Priority: P1)
 
@@ -68,9 +69,9 @@ A rule line is `to <Role name> when tests pass`, `to <Role name> when the Thread
 
 ### User Story 5 - Dispatch sources prefill the sheet and launch nothing (Priority: P2)
 
-"Make a Task" on a Block header opens 001 US6's sheet prefilled: from a Block with `TestSummary.failed > 0`, title "Fix: <command>", body the runner, the counts, the exit code and the Block's diagnostics up to `MAX_ITEMS`; from a selection in the well, body the selected text; from a fired trigger, the notice offers the same action on the Block it fired on. The body's first line is `From Block <id>` so the trace can be found; no column is added. Issues are 001 US3's Launchpad.
+"Make a Task" opens 001 US6's sheet prefilled. *(2026-11-17, owner answer (f))* It is a palette row acting on the focused pane's last finished Block, and an action on a fired trigger's notice acting on the Block it fired on; the Block header keeps holding no control, and (f) places no action on a selection, so a selection is not a source here. From a Block with `TestSummary.failed > 0`, title "Fix: <command>", body the runner, the counts, the exit code and the Block's diagnostics up to `MAX_ITEMS`. The body's first line is `From Block <id>` so the trace can be found; no column is added. Issues are 001 US3's Launchpad.
 
-**Independent Test** (`blockheader.dom.test.tsx`, `board.dom.test.tsx`): a failing-test Block's action opens the sheet with that title and body; filing creates one Task in Backlog or `ready_for_agent` per 001's rule; `task_launch` is never invoked; a trigger notice carries the action only when the match has a Block (`triggers.ts:695`). **Given** a Block whose `TestSummary.failed` is 2, **When** Make a Task is pressed, **Then** the sheet opens titled "Fix: <command>" and nothing launches.
+**Independent Test** (the palette's and the trigger notice's dom tests, `board.dom.test.tsx`): a failing-test Block's action opens the sheet with that title and body; filing creates one Task in Backlog or `ready_for_agent` per 001's rule; `task_launch` is never invoked; a trigger notice carries the action only when the match has a Block (`triggers.ts:695`). **Given** a Block whose `TestSummary.failed` is 2, **When** Make a Task is pressed, **Then** the sheet opens titled "Fix: <command>" and nothing launches.
 
 ### User Story 6 - Board automation with the loop guard (Priority: P2)
 
@@ -101,7 +102,7 @@ The card draws "Port N" from `Task.port` (D:147). The overlap box (D:146) reads 
 - **FR-005**: The Claude adapter maps the complement to `--disallowed-tools` after the profile's arguments; the hook denies the same kinds; Codex, Muse and ACP enforcement is each adapter's declared gate (027, 003, existing ACP) and the line says "observed" where none exists.
 - **FR-006**: `handoff.sent` is 028's event in 028's shape (028 FR-006 enters it in `events.rs` and `kind()` once); this spec emits it on every handoff launch, whose Run `intent` carries `kind`, `from_thread`, `bundle_sha256`; the bundle shown is the bundle sent, byte for byte, and the press binds to its digest (028 FR-006); the receiver takes the Task's claim per US4.
 - **FR-007**: A handoff is proposed only from an observed condition and launched only by a person's press through the modal; no automation rule launches one (US6 may propose).
-- **FR-008**: "Make a Task" prefills 001's sheet from a Block, a selection or a trigger notice and invokes `task_launch` never.
+- **FR-008**: "Make a Task" prefills 001's sheet from the palette row (the focused pane's last finished Block) or a trigger notice, and invokes `task_launch` never.
 - **FR-009**: `automations` table with a `kind` column (`board`, and 030's `schedule | event`) and `automation_save`, `automation_list` IPC (an IPC change: plan and adversarial review first, Constitution IV) with `invoke()` callers (`ipc.registered.test.ts`); the guard's constant `LOOP_GUARD_PER_MINUTE = 10` carries D:1449 as its reason; a tripped rule is off and says so in its row.
 - **FR-010**: The card draws port and overlap from recorded or mentioned facts only, with those words; 013 US1's `overlap_report` replaces the attribution read when it lands, and the box's words do not change.
 - **FR-011**: Fan-out siblings are handed to 013 US2 as one set with the trial-merge rule above; this spec adds no merge code.
@@ -137,7 +138,11 @@ None. SCF is read, not modified, and none of its files are copied.
 
 ## Decisions for the owner
 
-1. Whether an automation rule may ever launch a proposed handoff unattended (D:1446 "Headless. Verdicts wait for you in the morning"). Default here: no; a rule proposes and a person presses, because the bundle is sent to a host and the consent is to its bytes. [NEEDS CLARIFICATION: if yes, the consent moves to the rule's save and the rule's row must show the bundle format it will send]
-2. Three design gaps to draw in Claude Design or accept as composed: the pattern and tool lines in the launch modal, the "Handoff ready" line on the card, and the `board`-tagged row in Unattended runs.
-3. `tools` on the Role versus a Rules policy per Role: this spec puts the set on the Role and checks it in the arbiter before Rules, leaving `PolicyRule` untouched; a per-Role policy file is the alternative and is spec 006's shape.
-4. Whether a handoff may stop a live maker. Default here: no; the press is refused until the maker's Thread ends (US4), because a Task holds one launch (`crates/tervin-work/src/store.rs:1760-1761`) and stopping an agent mid-turn is the person's act. [NEEDS CLARIFICATION: if yes, the press stops the maker the way Approve stops a Thread (`crates/tervin-app/src/work.rs:1428-1443`) and the modal says so before consent]
+*(2026-11-17)* All answered by the owner, "Accept all six", each taking this spec's default; plan.md, "Round 1 of the three reviews", records them as (a) to (f).
+
+1. Whether an automation rule may ever launch a proposed handoff unattended (D:1446 "Headless. Verdicts wait for you in the morning"). **No** (b): a person presses, because the bundle is sent to a host and the consent is to its bytes.
+2. Three design gaps to draw in Claude Design or accept as composed: the pattern and tool lines in the launch modal, the "Handoff ready" line on the card, and the `board`-tagged row in Unattended runs. **Composed in the existing style** (e), listed in 048's `seen.md`.
+3. `tools` on the Role versus a Rules policy per Role. **On the Role, checked in the arbiter before Rules** (c), leaving `PolicyRule` untouched.
+4. Whether a handoff may stop a live maker. **No** (d): the press is refused until the maker's Thread ends (US4), because a Task holds one launch (`crates/tervin-work/src/store.rs:1760-1761`) and stopping an agent mid-turn is the person's act.
+5. *(new, 2026-11-17)* Where "Make a Task" lives, since the Block header holds no control. **A palette row acting on the focused pane's last finished Block, and the action on a trigger's notice** (f).
+6. *(new, 2026-11-17)* When a Plan gate is requested. **When a Thread launched for a Task under a supervised Spec with no filed plan emits `plan.proposed`** (a); the Planner's own Task is not held by it, and a later plan reopens the gate over Tasks already filed.

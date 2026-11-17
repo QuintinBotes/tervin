@@ -4,6 +4,58 @@
 
 **Input**: `specs/012-coordinator/spec.md`, checked against the tree at `baa2418` (`wave-3-gate-reach`), and again at `9b06f82f` on `wave-4-012-coordinator` (cut from `v3-p4-models` at `74c3a12a`, waves 0, 1 and 3) on 2026-11-17.
 
+## Round 1 of the three reviews, and what round 2 asks (2026-11-17)
+
+Round 1 ran on 2026-11-17 against `20a01240` and is on record in
+`specs/012-coordinator/reviews/<surface>-review-round1.md` (`5d4c6c84`): approvals C1, C2 and C3,
+board schema parts A and B, and IPC B1 to B5, every part NO-GO. What the owner and the coordinating
+session decided before round 2 is below. Each surface's amended design is its part of "Protected
+changes, exactly", documents only, with a round 2 brief,
+`docs/superpowers/plans/2026-11-17-012-review-brief-<surface>-round2.txt`, which asks CLOSED or OPEN
+for every round 1 finding and GO or NO-GO per part. Where a part, or a piece of one, was taken out,
+the finding that took it out is its reason under "Deferred".
+
+**The owner's answers, 2026-11-17**, in the owner's words "Accept all six": each was this plan's
+default for Q1 to Q6 (section "Open questions", now answered).
+
+- (a) Q6, T045. A Plan gate opens when a Planner Thread under a supervised Spec with no filed plan
+  emits `plan.proposed`. The Planner's own Task is not held by it, and a later plan reopens the gate
+  over Tasks already filed. "Planner Thread" is the default's "a Thread launched for a Task under a
+  supervised Spec": no Role name is required. Built by T046.
+- (b) Q1, T037. An automation rule may not launch a proposed handoff unattended.
+- (c) Q2, T038. Tools live on the Role and are checked before Rules; `PolicyRule` is unchanged.
+- (d) Q3, T039. A handoff press may not stop a live maker; it is refused until the maker's Thread
+  ends.
+- (e) Q4, T040. The pattern, tool and "Handoff ready" lines are composed in the existing style,
+  listed in 048's `seen.md`. The board rule row, which the same question named, is composed the
+  same way.
+- (f) Q5, T041. "Make a Task" is a palette row, acting on the focused pane's last finished Block,
+  plus an action on the trigger notice.
+- On spec 027 T036, which T023 waits on: a read-only Reviewer stays read-only, reports its notes in
+  its final message, and Tervin saves them to the notes file. The owner chose this; 027's session
+  builds it.
+
+**The coordinating session's rules, recorded as its own.** An agent's instruction does not make an
+architecture decision; these were made by the session that holds them, and are written here so a
+reader can tell them from this plan's own reasoning.
+
+1. **Converge by narrowing.** Where a finding can be met either by more mechanism or by taking a
+   feature out of 012, it is taken out, unless that leaves a story with nothing. Each removal is in
+   "Deferred" with the finding as its reason, and nothing kept claims more than round 1 accepts.
+2. **At most three review rounds per surface**, agreed by the owner and the coordinating session on
+   2026-11-17. This plan is written for round 2 to close each surface. A part still NO-GO after
+   round 3 is deferred whole.
+3. **Approvals C2.** Real CLI verification of `--disallowed-tools` is not in hand, so the flag is not
+   passed. C1's arbiter check before Rules is the Role restriction on every host, Claude included,
+   and the plan says so plainly. Tools on the Role stay the one authority (board schema part A).
+4. **Approvals C3.** Recording a call the host never asks about is deferred rather than given a new
+   Ledger moment: the Ledger is the seal's surface. SC-004 is changed to say what is recorded.
+5. **Board schema part B.** With (b), a board rule never launches. Fire accounting that exists only
+   to guard launches is narrowed to what a non-launching rule needs.
+6. **IPC B2 and B4.** Fan-out and handoff evidence are taken only from what the reviews accept, and
+   what they do not accept is dropped.
+7. Every other finding is met as its review states it.
+
 ## Summary
 
 The coordinator is a set of pure functions in a new `crates/tervin-work/src/coordinator.rs`: a parser
@@ -98,7 +150,8 @@ a second launch; `TriggerAction::StartThread`; `SHELL_TOOLS` and the arbiter's `
 2. **`CARRIED_BRIEFING 4000` is now `MAX_CARRIED_BRIEFING = 8_000`** in `agent-runtime/src/handoff.rs`.
 3. **"Make a Task is an action in the Block header's existing row" contradicts the header's own rule.**
    `BlockHeader.tsx` holds no control and draws under `pointer-events: none` (R17); there is no row to
-   add an action to. Owner question Q5.
+   add an action to. Owner question Q5, answered on 2026-11-17 (f): a palette row and the trigger
+   notice's action.
 4. **The approval note grew**: "Merge requires a separate approval. This launch does not merge; a
    configurable merge-approval policy is not built yet." The handoff modal reuses it as it is.
 5. **`MoveActor` has no rule arm**; it is `Person | SpecApproval | Verdict | Agent | <unknown kind>`.
@@ -126,8 +179,8 @@ Found at `74c3a12a` on 2026-11-17 (spec.md is corrected in place, each marked *(
     "`observed` with the same words" for a call the host never asks about has no slot without a
     third moment; that is review part C3.
 12. **Nothing requests a Plan gate.** Only `Pr` rows are written (`store.rs:2065`); `request_gate`
-    has no caller in `crates/tervin-app/src`. T008's refusal holds once something requests one, and
-    when that is is new owner question Q6 (T045).
+    has no caller in `crates/tervin-app/src`. T008's refusal holds once something requests one; when
+    that is was owner question Q6, answered on 2026-11-17 (a) and built by T046.
 13. **A trigger's Thread already has a rate guard**, `TRIGGER_THREAD_COOLDOWN_MS` (`triggers.ts:681`);
     the spec said none existed.
 14. **`ToolKind` is in `tervin-core`**, not in the coordinator: the Claude name table (T018) is in
@@ -230,23 +283,24 @@ Run's `intent`, and gets its own brief when 028 T033 lands.
 
 ## Open questions
 
-Spec decisions, each with this plan's default:
+None open. Each was answered by the owner on 2026-11-17, "Accept all six", taking this plan's
+default (section "Round 1 of the three reviews", answers (a) to (f)):
 
-- **Q1 (Decision 1)** May an automation rule launch a proposed handoff unattended? Default: no. T037.
+- **Q1 (Decision 1)** May an automation rule launch a proposed handoff unattended? **No** (b). T037.
 - **Q2 (Decision 3)** Tools on the Role, checked before Rules, or a per-Role Rules policy (spec 006's
-  shape)? Default: on the Role. T038.
-- **Q3 (Decision 4)** May a handoff stop a live maker? Default: no; the press is refused until the
-  maker's Thread ends. T039.
-- **Q4 (Decision 2)** The pattern and tool lines, "Handoff ready" and the board rule row are composed,
-  not drawn. Default: composed, listed in 048's `seen.md`. T040.
-- **Q5 (new)** Where "Make a Task" lives, since the Block header holds no control. Default: a palette
-  row acting on the focused pane's last finished Block, and the action on a trigger's notice. T041.
-- **Q6 (new, 2026-11-17)** When is a Plan gate requested? Nothing requests one today. Default: when a
-  Thread launched for a Task under a supervised Spec with no filed plan emits `plan.proposed`, the
-  host requests one Plan gate for that Spec if none is open; `plan_gate_approve` already answers it
-  (`store.rs:1566-1581`). Two sub-questions ride on it: whether the Planner's own Task is held by
-  the gate it opened (default: no, it has already launched), and whether a later plan reopens the
-  gate over Tasks already filed (default: yes, the refusal is per Spec). T045.
+  shape)? **On the Role, before Rules** (c). T038.
+- **Q3 (Decision 4)** May a handoff stop a live maker? **No**; the press is refused until the
+  maker's Thread ends (d). T039.
+- **Q4 (Decision 2)** The pattern and tool lines, "Handoff ready" and the board rule row: **composed
+  in the existing style**, listed in 048's `seen.md` (e). T040.
+- **Q5 (new)** Where "Make a Task" lives, since the Block header holds no control: **a palette row
+  acting on the focused pane's last finished Block, and the action on a trigger's notice** (f).
+  T041.
+- **Q6 (new)** When is a Plan gate requested? **When a Thread launched for a Task under a supervised
+  Spec with no filed plan emits `plan.proposed`**, the host requests one Plan gate for that Spec if
+  none is open; `plan_gate_approve` already answers it (`store.rs:1566-1581`). The Planner's own
+  Task is not held by the gate it opened, and a later plan reopens the gate over Tasks already filed
+  (a). T045, built by T046.
 
 ## Project Structure
 
