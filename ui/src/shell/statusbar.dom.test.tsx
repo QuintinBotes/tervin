@@ -106,6 +106,7 @@ function capabilities(cost: api.CapabilityLevel): api.Capabilities {
     multi_turn: unknown,
     concurrent_turns: unknown,
     steer: unknown,
+    channel_relay: unknown,
     interrupt: unknown,
   };
 }

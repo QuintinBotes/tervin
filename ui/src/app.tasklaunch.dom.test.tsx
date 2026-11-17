@@ -46,6 +46,7 @@ function launched(): api.ThreadLaunched {
       multi_turn: { level: "supported" },
       concurrent_turns: { level: "supported" },
       steer: { level: "unknown" },
+      channel_relay: { level: "unknown" },
       interrupt: { level: "supported" },
     },
     permissions: {

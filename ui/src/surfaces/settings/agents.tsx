@@ -420,39 +420,52 @@ export function BridgeSection() {
             {discovery!.discovered.map((d, index) => (
               <div
                 key={discoveryKey(d, index)}
-                className="row"
                 data-testid="bridge-adapter"
                 data-runtime-id={d.runtime_id}
-                style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
+                style={{ padding: "var(--sp-2)" }}
               >
-                {/* The same dot and the same four answers the Agents section's list
-                    carries, read from the same pair, because nothing else on this row says
-                    whether the runtime was found. The row's chip reports the adapter's MCP
-                    level, which is a different fact: an adapter can declare `supported`
-                    and not be found. */}
-                <span
-                  className={`dot ${d.available ? "dot-green" : "dot-muted"}`}
-                  role="img"
-                  aria-label={dotLabel(d)}
-                />
-                {/* Truncated for the reason every name column in this panel is: the list
-                    holds an ACP agent registered from the Agents section, whose display
-                    name is whatever the user typed. */}
-                <span
-                  className="truncate"
-                  title={d.display_name}
-                  style={{ width: NAME_COLUMN, flex: "none" }}
-                >
-                  {d.display_name}
-                </span>
-                <span className="chip" style={{ flex: "none" }}>
-                  MCP {d.capabilities.mcp.level}
-                </span>
-                {/* The adapter's own sentence, never one composed here. `partial` carries
-                    a note and `unsupported` a reason (the type will not let either exist
-                    without one) and `supported` and `unknown` carry neither, so the
-                    column is empty rather than filled with a sentence Tervin invented. */}
-                <span className="meta grow selectable">{capabilityNote(d.capabilities.mcp)}</span>
+                <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
+                  {/* The same dot and the same four answers the Agents section's list
+                      carries, read from the same pair, because nothing else on this row says
+                      whether the runtime was found. The row's chip reports the adapter's MCP
+                      level, which is a different fact: an adapter can declare `supported`
+                      and not be found. */}
+                  <span
+                    className={`dot ${d.available ? "dot-green" : "dot-muted"}`}
+                    role="img"
+                    aria-label={dotLabel(d)}
+                  />
+                  {/* Truncated for the reason every name column in this panel is: the list
+                      holds an ACP agent registered from the Agents section, whose display
+                      name is whatever the user typed. */}
+                  <span
+                    className="truncate"
+                    title={d.display_name}
+                    style={{ width: NAME_COLUMN, flex: "none" }}
+                  >
+                    {d.display_name}
+                  </span>
+                  <span className="chip" style={{ flex: "none" }}>
+                    MCP {d.capabilities.mcp.level}
+                  </span>
+                  {/* The adapter's own sentence, never one composed here. `partial` carries
+                      a note and `unsupported` a reason (the type will not let either exist
+                      without one) and `supported` and `unknown` carry neither, so the
+                      column is empty rather than filled with a sentence Tervin invented. */}
+                  <span className="meta grow selectable">{capabilityNote(d.capabilities.mcp)}</span>
+                </div>
+                {/* Whether a held prompt can be answered from a channel outside this window, in
+                    the adapter's words (spec 030 US3.4). Drawn under the row as the Agents
+                    section draws a note, and only where the adapter wrote a sentence. */}
+                {capabilityNote(d.capabilities.channel_relay) && (
+                  <div
+                    className="meta selectable"
+                    style={{ paddingLeft: "var(--field-detail-indent)", marginTop: "var(--sp-0)" }}
+                  >
+                    Channel relay {d.capabilities.channel_relay.level}:{" "}
+                    {capabilityNote(d.capabilities.channel_relay)}
+                  </div>
+                )}
               </div>
             ))}
           </div>

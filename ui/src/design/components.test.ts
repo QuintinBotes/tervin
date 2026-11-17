@@ -1243,15 +1243,16 @@ describe("where a line written about a settings row starts", () => {
     // the sum true when one of the terms moves.
     expect(declaration(root, "--field-detail-indent")).toMatch(/^calc\(/);
 
-    // All three readers take the token — a discovered runtime's note, a stored message's
-    // body, and the Bridge tab's MCP servers under the session that reported them, each
-    // of which is a detail line under a row led by a status dot. The two rows led by a
+    // All four readers take the token — a discovered runtime's note, a stored message's
+    // body, the Bridge tab's MCP servers under the session that reported them, and an
+    // adapter's channel relay under its Bridge row (spec 030), each of which is a detail
+    // line under a row led by a status dot. The two rows led by a
     // native radio deliberately do not: a radio's box is the user agent's and no
     // declaration here can read it, which is the one indent in the panel written as a
     // number.
     expect(
       [...SETTINGS_TEXT.matchAll(/paddingLeft: "var\(--field-detail-indent\)"/g)].length,
-    ).toBe(3);
+    ).toBe(4);
     expect(
       [...SETTINGS_TEXT.matchAll(/paddingLeft: (\d+)/g)].map((m) => m[1]),
       "a settings detail line is indented by a bare number again",

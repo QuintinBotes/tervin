@@ -109,6 +109,7 @@ function capabilities(mcp: api.CapabilityLevel): api.Capabilities {
     multi_turn: unknown,
     concurrent_turns: unknown,
     steer: unknown,
+    channel_relay: unknown,
     interrupt: unknown,
   };
 }
@@ -455,6 +456,29 @@ describe("the adapters and what they carry", () => {
 
     expect(rows[2]!.textContent).toContain("MCP unsupported");
     expect(rows[2]!.textContent).toContain("reports no MCP at all");
+  });
+
+  it("draws_each_adapters_channel_relay_reason_in_the_adapters_own_words", async () => {
+    // Spec 030 US3.4: where a binary's help lacks the flag, the relay's row says so in the
+    // adapter's sentence. A level with no sentence (`unknown`) draws no line at all, rather
+    // than one this component wrote on the adapter's behalf.
+    const claude = discovered("claude-code", "Claude Code", { level: "supported" });
+    claude.capabilities.channel_relay = {
+      level: "unsupported",
+      reason: "This `claude` lists no `--channels` in its `--help`.",
+    };
+    useWorkspace.setState({
+      agentsDiscovery: {
+        discovered: [claude, discovered("codex", "Codex", { level: "supported" })],
+        import_candidates: [],
+      },
+    });
+
+    const view = await section("bridge");
+    const rows = view.getAllByTestId("bridge-adapter");
+    expect(rows[0]!.textContent).toContain("Channel relay unsupported");
+    expect(rows[0]!.textContent).toContain("lists no `--channels` in its `--help`");
+    expect(rows[1]!.textContent).not.toContain("Channel relay");
   });
 
   it("lists_a_mcp_server_a_session_reported_and_none_that_only_a_file_names", async () => {

@@ -288,6 +288,11 @@ pub fn codex_capabilities() -> Capabilities {
         steer: CapabilityLevel::unsupported(
             "`codex exec` is one non-interactive turn with no channel to send more into it. Interrupt the turn and send the prompt as the next one.",
         ),
+        // Shared by the app-server's set, which starts from this one: worded to be true of
+        // both, the one that asks Tervin and the one that asks nothing.
+        channel_relay: CapabilityLevel::unsupported(
+            "Tervin relays nothing Codex asks to another channel. A request Codex sends Tervin is answered in this window.",
+        ),
         interrupt: CapabilityLevel::Partial {
             note: "Tervin kills the running turn. Codex is not asked to wind down first, because a one-shot invocation has nothing to ask.".to_string(),
         },

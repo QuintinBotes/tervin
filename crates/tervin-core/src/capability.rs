@@ -145,6 +145,13 @@ pub struct Capabilities {
     /// that read "accepted" as "steered" would offer a control that only queues. Raised
     /// per session only on the host's own word that a steer landed.
     pub steer: CapabilityLevel,
+    /// Whether a held permission prompt can be relayed to a channel outside this window and
+    /// answered there (Claude Code's `--channels`).
+    ///
+    /// A row of its own rather than a launch option because a capability row is where Tervin
+    /// says what it cannot do: no build passes `--channels` yet, so every adapter declares it
+    /// absent, and the reason says whether that is the binary's absence or Tervin's.
+    pub channel_relay: CapabilityLevel,
     pub interrupt: CapabilityLevel,
 }
 
@@ -169,6 +176,7 @@ impl Capabilities {
             multi_turn: CapabilityLevel::Unknown,
             concurrent_turns: CapabilityLevel::Unknown,
             steer: CapabilityLevel::Unknown,
+            channel_relay: CapabilityLevel::Unknown,
             interrupt: CapabilityLevel::Unknown,
         }
     }
@@ -207,6 +215,10 @@ impl Capabilities {
                 "No adapter for this command: what you type goes to the process as typed. To \
                  redirect it, interrupt it in the pane and type the new instruction.",
             ),
+            channel_relay: CapabilityLevel::unsupported(
+                "No adapter for this command, so nothing it asks reaches Tervin to be relayed. \
+                 Answer it in the pane.",
+            ),
             interrupt: CapabilityLevel::partial("Signals the process; the agent may not exit cleanly."),
         }
     }
@@ -233,6 +245,7 @@ impl Capabilities {
             ("Multi-turn session", &self.multi_turn),
             ("Concurrent turns", &self.concurrent_turns),
             ("Steer a running turn", &self.steer),
+            ("Channel relay", &self.channel_relay),
             ("Interrupt", &self.interrupt),
         ]
     }
@@ -279,6 +292,12 @@ mod tests {
             reason.contains("interrupt"),
             "the reason should say what to do instead: {reason}"
         );
+    }
+
+    #[test]
+    fn a_baseline_capability_set_claims_nothing_about_a_relay() {
+        let caps = Capabilities::unknown(Tier::Structured);
+        assert_eq!(caps.channel_relay, CapabilityLevel::Unknown);
     }
 
     #[test]

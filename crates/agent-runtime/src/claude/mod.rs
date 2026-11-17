@@ -218,6 +218,9 @@ pub struct ClaudeCodeRuntime {
     /// a failure to determine it disables the gate loudly instead of silently
     /// registering a hook that cannot run.
     executable: Option<std::path::PathBuf>,
+    /// The channel relay as the last discovery read it from `--help`: kept so the
+    /// declaration and the discovery row give one answer between two discoveries.
+    relay: Mutex<CapabilityLevel>,
 }
 
 impl Default for ClaudeCodeRuntime {
@@ -267,12 +270,75 @@ async fn launched_version(
     }
 }
 
+/// How long discovery waits for `claude --help`. 2.1.326 answered in 0.3 s on 2026-11-17;
+/// three seconds covers a loaded machine, and a binary that never answers costs discovery no
+/// more than that.
+const HELP_PROBE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The most of `claude --help` that is read. 2.1.326 prints 22,193 bytes; 256 KiB is more than
+/// eleven times that, and a binary that prints more is not answering `--help`.
+const HELP_PROBE_BYTES: u64 = 256 * 1024;
+
+/// Tervin's own absence, which is true of every session and of a `claude` whose help was not
+/// read: it claims nothing about the binary.
+const RELAY_NOT_PASSED: &str = "Tervin starts Claude Code without `--channels`, so its \
+    permission prompts are not relayed to any channel. Answer them in this window.";
+
+/// `program --help`, run once with no input and bounded in time and bytes. `None` when it did
+/// not answer in full and successfully, which says nothing about what it lists.
+async fn read_help(program: &str) -> Option<String> {
+    use tokio::io::AsyncReadExt;
+    let mut child = tokio::process::Command::new(program)
+        .arg("--help")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    let mut out = child.stdout.take()?.take(HELP_PROBE_BYTES + 1);
+    let mut text = Vec::new();
+    let answered = async {
+        out.read_to_end(&mut text).await.ok()?;
+        // Closed before the wait, so a binary still writing past the bound is not waited on.
+        drop(out);
+        child.wait().await.ok()
+    };
+    let status = tokio::time::timeout(HELP_PROBE, answered).await.ok()??;
+    (status.success() && text.len() as u64 <= HELP_PROBE_BYTES)
+        .then(|| String::from_utf8_lossy(&text).into_owned())
+}
+
+/// The relay as Tervin can state it: never usable while nothing passes `--channels` (spec 030
+/// T043), with the reason saying whether that is the binary's absence or Tervin's.
+fn relay_from_help(help: Option<&str>) -> CapabilityLevel {
+    // A flag of its own, word for word: `--remote-control-session-name-prefix` is not
+    // `--remote-control`, and `--channels-x` would not be `--channels`.
+    let listed = |text: &str| {
+        text.split(|c: char| c.is_whitespace() || c == ',' || c == '=')
+            .any(|word| word == "--channels")
+    };
+    CapabilityLevel::unsupported(match help {
+        None => RELAY_NOT_PASSED,
+        Some(text) if listed(text) => {
+            "This `claude` lists `--channels` in its `--help`, and Tervin starts it without \
+             that flag: relaying its permission prompts to a channel is not built. Answer them \
+             in this window."
+        }
+        Some(_) => {
+            "This `claude` lists no `--channels` in its `--help`, so it has no channel relay \
+             to offer. Answer its permission prompts in this window."
+        }
+    })
+}
+
 impl ClaudeCodeRuntime {
     pub fn new() -> Self {
         Self {
             binary: std::env::var("TERVIN_CLAUDE_BINARY").unwrap_or_else(|_| "claude".to_string()),
             arbiter: None,
             executable: std::env::current_exe().ok(),
+            relay: Mutex::new(relay_from_help(None)),
         }
     }
 
@@ -357,6 +423,7 @@ impl ClaudeCodeRuntime {
                  observed one redirect the running turn. To redirect it, interrupt the turn \
                  and send the prompt.",
             ),
+            channel_relay: relay_from_help(None),
             interrupt: CapabilityLevel::Supported,
         }
     }
@@ -802,6 +869,14 @@ impl AgentRuntime for ClaudeCodeRuntime {
         if !available {
             notes.push("Install Claude Code to use it here. Tervin runs without it.".to_string());
         }
+        // Only a binary that answered `--version` is asked, and a fresh reading replaces the
+        // last, unread included, so an upgrade or a removal is reflected at the next look.
+        let help = if available {
+            read_help(&program).await
+        } else {
+            None
+        };
+        *self.relay.lock() = relay_from_help(help.as_deref());
 
         // First, because it says whether the rest of the notes are about an absent
         // install or about Tervin's own PATH being short. Withheld when the version
@@ -823,13 +898,15 @@ impl AgentRuntime for ClaudeCodeRuntime {
             version,
             path,
             notes,
-            capabilities: Self::static_capabilities(),
+            capabilities: self.capabilities(),
             endpoint: None,
         }
     }
 
     fn capabilities(&self) -> Capabilities {
-        Self::static_capabilities()
+        let mut caps = Self::static_capabilities();
+        caps.channel_relay = self.relay.lock().clone();
+        caps
     }
 
     fn launch_options(&self) -> crate::runtime::LaunchOptions {
@@ -1686,6 +1763,93 @@ cat > /dev/null
         assert_eq!(found.presence, crate::runtime::Presence::Observed);
     }
 
+    /// A `claude` that answers `--version` as 2.1.326 does and `--help` with `help`, which
+    /// is shell: a heredoc's body, or commands that print and exit as they choose.
+    fn claude_answering_help(help: &str) -> (tempfile::TempDir, ClaudeCodeRuntime) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("claude");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n--version) echo '2.1.326 (Claude Code)' ;;\n--help)\n{help}\n;;\nesac\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut rt = ClaudeCodeRuntime::new();
+        rt.binary = script.display().to_string();
+        (dir, rt)
+    }
+
+    /// The lines of 2.1.326's `--help` (read 2026-11-17) nearest the flag that is not there.
+    const HELP_WITHOUT_CHANNELS: &str = "cat <<'HELP'
+Usage: claude [options] [command] [prompt]
+  --permission-prompts <target>         Who answers permission prompts
+  --remote-control [name]               Start an interactive session with Remote Control
+  --remote-control-session-name-prefix <prefix>
+HELP";
+
+    fn relay_reason(level: &CapabilityLevel) -> &str {
+        match level {
+            CapabilityLevel::Unsupported { reason } => reason,
+            other => panic!("the relay must be a stated absence, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_claude_whose_help_lists_no_channels_says_so_as_the_relays_reason() {
+        let (_dir, rt) = claude_answering_help(HELP_WITHOUT_CHANNELS);
+        let found = rt.discover().await;
+        assert!(found.available, "{:?}", found.notes);
+        let reason = relay_reason(&found.capabilities.channel_relay);
+        assert!(reason.contains("lists no `--channels`"), "{reason}");
+        // Read once and kept: the adapter's own declaration says the same after discovery.
+        assert_eq!(relay_reason(&rt.capabilities().channel_relay), reason);
+    }
+
+    #[tokio::test]
+    async fn a_claude_whose_help_lists_channels_is_still_not_relayed_while_tervin_passes_no_flag() {
+        let (_dir, rt) = claude_answering_help(
+            "cat <<'HELP'
+Usage: claude [options] [command] [prompt]
+  --channels <servers...>               Opt in to channel servers for this session
+HELP",
+        );
+        let found = rt.discover().await;
+        let reason = relay_reason(&found.capabilities.channel_relay);
+        assert!(reason.contains("lists `--channels`"), "{reason}");
+        assert!(reason.contains("without"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn a_claude_whose_help_cannot_be_read_never_says_it_lists_no_channels() {
+        // A failed help, and one longer than the probe reads: neither is an observation of
+        // the flag's absence, so neither may be reported as one.
+        for help in ["exit 1", "head -c 300000 /dev/zero | tr '\\0' x"] {
+            let (_dir, rt) = claude_answering_help(help);
+            let found = rt.discover().await;
+            assert!(found.available, "{help}: {:?}", found.notes);
+            let reason = relay_reason(&found.capabilities.channel_relay);
+            assert!(!reason.contains("lists"), "{help}: {reason}");
+            assert_eq!(reason, RELAY_NOT_PASSED, "{help}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_claude_session_is_started_without_channels_and_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, log) = wrapped_launch(dir.path(), false);
+        let launched = gating_runtime().launch(config).await.unwrap();
+        let invocations = std::fs::read_to_string(&log).unwrap();
+        assert!(!invocations.contains("--channels"), "{invocations}");
+        assert_eq!(
+            relay_reason(&launched.session.capabilities().channel_relay),
+            RELAY_NOT_PASSED
+        );
+        let _ = launched.session.shutdown().await;
+    }
+
     #[test]
     fn an_effort_outside_the_token_syntax_never_reaches_claude_argv() {
         let rt = ClaudeCodeRuntime::new();
@@ -1865,6 +2029,7 @@ cat > /dev/null
             binary: "claude".to_string(),
             arbiter: Some(Arc::new(Yes)),
             executable: None,
+            relay: Mutex::new(relay_from_help(None)),
         };
         let (tx, _rx) = mpsc::unbounded_channel();
         let (gate, notes) = rt
@@ -2188,6 +2353,7 @@ cat > /dev/null
             binary: "definitely-not-a-real-binary-xyz".to_string(),
             arbiter: None,
             executable: None,
+            relay: Mutex::new(relay_from_help(None)),
         };
         let d = rt.discover().await;
         assert!(!d.available);

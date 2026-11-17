@@ -185,6 +185,9 @@ pub fn capabilities() -> Capabilities {
              `turn/steer`, naming the turn. Raised for the session once Muse reports the \
              prompt as steered.",
         ),
+        channel_relay: CapabilityLevel::unsupported(
+            "Tervin relays no Muse approval request to another channel. Answer it in this window.",
+        ),
         interrupt: unobserved("MSP has `turn/interrupt`."),
     }
 }

@@ -580,6 +580,8 @@ export interface Capabilities {
   concurrent_turns: CapabilityLevel;
   /** Whether a prompt can be put into the running turn; what the composer's steer reads. */
   steer: CapabilityLevel;
+  /** Whether a held prompt can be relayed to a channel and answered there; drawn in Bridge. */
+  channel_relay: CapabilityLevel;
   interrupt: CapabilityLevel;
 }
 

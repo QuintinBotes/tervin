@@ -177,6 +177,7 @@ function capabilities(): api.Capabilities {
     multi_turn: supported,
     concurrent_turns: { level: "unsupported", reason: "One turn at a time per session." },
     steer: { level: "unknown" },
+    channel_relay: { level: "unknown" },
     interrupt: supported,
   };
 }
