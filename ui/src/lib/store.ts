@@ -62,6 +62,7 @@ import {
   parseSnapshot,
   planRestore,
   SESSION_ID,
+  type AgentSession,
   type SavedPane,
 } from "./session";
 import {
@@ -417,6 +418,15 @@ export interface Pane {
    * file, and `backendId` names a session this process has been told is running.
    */
   attachId?: string;
+  /**
+   * The agent session seen in the pane this one replaces, before Tervin restarted.
+   *
+   * Set only while restoring, as {@link Pane.restoreKey} is, and read once by
+   * `TerminalPane` on the path where no supervisor handed the pane back, to say which
+   * session was not continued and what continues it (spec 055, US6). Never saved: it is
+   * about the pane before the restart, and this pane's own shell is not that session.
+   */
+  restoredAgent?: AgentSession;
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
@@ -2972,6 +2982,11 @@ export interface ThreadView {
    * one.
    */
   windowPaneId?: string | null;
+  /**
+   * The agent's own session id, for a session observed in a pane: what `claude --resume`
+   * takes. Kept so a session snapshot can name it on the pane it ran in (spec 055).
+   */
+  resumeId?: string | null;
   /**
    * Set when this row is the memory of a Thread rather than a Thread.
    *
@@ -5675,6 +5690,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         ...pane,
         restoreKey: planned.restoreKey,
         ...(planned.backendId ? { attachId: planned.backendId } : {}),
+        ...(planned.agentSession ? { restoredAgent: planned.agentSession } : {}),
       };
     }
 
@@ -7938,6 +7954,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             // — a pane mid-remount, a handle not yet registered — must not retract a
             // route that was already established for the same session.
             windowPaneId: windowPaneId ?? existing?.windowPaneId ?? null,
+            // Kept from the last observation that carried one, for the reason the pane is.
+            resumeId: thread.resume_id ?? existing?.resumeId ?? null,
           },
         },
         heldThreadEvents: withoutHeld(s.heldThreadEvents, thread.id),

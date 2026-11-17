@@ -138,7 +138,9 @@ export function fromWorkspace(
   const scoped = meta.tabId
     ? { ...source, tabs: source.tabs.filter((t) => t.id === meta.tabId), activeTabId: meta.tabId }
     : source;
-  const snapshot = buildSnapshot(scoped, meta.savedAt);
+  // Without the Threads: which agent session was seen in a pane is about the pane before a
+  // restart (spec 055), and a layout opened next week has no such pane to say it about.
+  const snapshot = buildSnapshot({ ...scoped, threads: undefined }, meta.savedAt);
   return {
     ...snapshot,
     id: meta.id,
@@ -353,6 +355,9 @@ export const COMMITTED_PANE_FIELDS = {
   profileId: "dropped",
   remote: "dropped",
   backendId: "dropped",
+  // A record of an agent seen in a pane before a restart (spec 055), which only a session
+  // snapshot writes. A file has no business carrying one, so it is named and not opened.
+  agentSession: "dropped",
 } as const satisfies Record<keyof SavedPane, "kept" | "dropped" | "directory">;
 
 const DROPPED_FIELDS = Object.keys(COMMITTED_PANE_FIELDS).filter(

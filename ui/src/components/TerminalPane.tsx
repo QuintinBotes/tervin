@@ -199,6 +199,8 @@ import {
   usePaneRepo,
 } from "../surfaces/terminal/panefacts";
 import { PaneChromeContext } from "./panechrome";
+import { formatClock } from "../lib/time";
+import type { AgentSession } from "../lib/session";
 
 interface Props {
   paneId: string;
@@ -2180,6 +2182,60 @@ export function replayedBanner(): string {
 }
 
 /**
+ * Restored output, drawn faint so it reads as old (spec 055, US4).
+ *
+ * Dim is written in front of it and appended to every SGR inside it, because the output
+ * resets its own attributes and a dim written once would end at the first `ESC[0m`. SGR
+ * parameters apply in order, so dim is the last word of each and the colours before it are
+ * kept. Only `ESC[` digits, `;` and `:` then `m` is SGR: `ESC[>4;2m` is a private sequence and
+ * is left as it is. A row trimmed from the front can begin inside a sequence; a fragment has
+ * no `ESC[` in front of it, so it is not matched and is drawn as the text it is.
+ */
+function faintRestored(saved: string): string {
+  const faint = saved.replace(/\x1b\[([0-9;:]*)m/g, (_, params: string) =>
+    params === "" ? "\x1b[0;2m" : `\x1b[${params};2m`,
+  );
+  return `\x1b[2m${faint}\x1b[0m`;
+}
+
+/**
+ * The line under a restored pane's old output that says what the prompt below it is.
+ *
+ * A new process, started at the time on the line, never the one that wrote the output above:
+ * the line `replayedBanner` draws says that output is over, and this one says what replaced it.
+ * "After Tervin restarted" is true whether or not the Mac did; saying the Mac restarted needs
+ * its boot time, which the host does not yet send (spec 055, FR-008).
+ */
+function newShellBanner(startedAt: string, program: string | null): string {
+  const at = formatClock(startedAt);
+  return paneNote(
+    program
+      ? `started again at ${at} after Tervin restarted, as a new process`
+      : `a new shell, started ${at} after Tervin restarted`,
+  );
+}
+
+/**
+ * What a restored pane says about an agent session that was seen in it (spec 055, US6).
+ *
+ * Named and never typed: nothing is written to the new shell's input. The command is named only
+ * for Claude Code, whose `--resume` takes the session id its transcript is named by; for any other
+ * agent no command has been observed here, so none is named. Both strings were checked as short
+ * tokens when they were saved and read (`session.ts`), so neither can carry an escape sequence.
+ */
+function restoredAgentBanner(agent: AgentSession): string {
+  if (agent.runtimeId === "claude-code") {
+    return (
+      paneNote("a Claude Code session was seen in this pane before Tervin restarted; it was not continued") +
+      paneNote(`claude --resume ${agent.sessionId} continues it`)
+    );
+  }
+  return paneNote(
+    `a ${agent.runtimeId} session (${agent.sessionId}) was seen in this pane before Tervin restarted; it was not continued`,
+  );
+}
+
+/**
  * The lines under output a supervisor replayed into a pane that took its session back.
  *
  * The opposite claim from `replayedBanner`, so it shares none of its words: the process
@@ -3895,16 +3951,24 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // The backend refuses to return output saved against a different program, so a
         // local shell's history cannot reappear inside an SSH session.
         const saved = await api.scrollbackLoad(restoreKey, program ?? null);
-        if (!saved || handles.disposed) return;
-        // One card at the first prompt, named for where it came from (spec 049, Q2's default).
-        handles.history.markSource("restore");
-        term.write(saved);
-        // Said plainly, because a restored screen is indistinguishable from a live one
-        // and someone could otherwise believe a command is still running.
-        term.write(replayedBanner());
+        if (saved && !handles.disposed) {
+          // One card at the first prompt, named for where it came from (spec 049, Q2's default).
+          handles.history.markSource("restore");
+          // Faint, so the rows themselves read as old and not only the line under them.
+          term.write(faintRestored(saved));
+          // Said plainly, because a restored screen is indistinguishable from a live one
+          // and someone could otherwise believe a command is still running.
+          term.write(replayedBanner());
+        }
       } catch {
         // A pane with no history is the normal case, not a failure worth a notice.
       }
+      if (handles.disposed) return;
+      // Whether or not anything was saved: this path is only reached when no supervisor
+      // handed the pane back, so what starts below is new, and the pane says so.
+      const restoredAgent = useWorkspace.getState().panes[paneId]?.restoredAgent;
+      if (restoredAgent) term.write(restoredAgentBanner(restoredAgent));
+      term.write(newShellBanner(new Date().toISOString(), program));
     };
 
     /**

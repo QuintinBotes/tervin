@@ -67,6 +67,8 @@ let attaches: string[];
 let closed: string[];
 /** The directory each spawn was asked for, which is how a spawn is attributed to a pane. */
 let spawnedIn: Array<string | null>;
+/** The output channel of each spawn, by the directory it was asked for: the new shell's voice. */
+let shellOutput: Map<string, (bytes: Uint8Array) => void>;
 
 beforeAll(() => {
   // jsdom gaps, not product behaviour: both exist in the WebView Tervin ships.
@@ -112,6 +114,7 @@ beforeEach(() => {
   attaches = [];
   closed = [];
   spawnedIn = [];
+  shellOutput = new Map();
   // jsdom has no GPU and no 2D canvas; pinning the renderer keeps this about what the
   // pane wrote rather than about which addon threw first.
   window.localStorage.setItem("tervin.renderer.force", "dom");
@@ -126,8 +129,9 @@ beforeEach(() => {
   vi.spyOn(api, "scrollbackLoad").mockImplementation(async (key) =>
     key === `old_${LIVE}` ? SAVED_LIVE : key === `old_${GONE}` ? SAVED_GONE : null,
   );
-  vi.spyOn(api, "ptySpawn").mockImplementation(async (config) => {
+  vi.spyOn(api, "ptySpawn").mockImplementation(async (config, onOutput) => {
     spawnedIn.push(config.cwd ?? null);
+    shellOutput.set(config.cwd ?? "", onOutput);
     return {
       pane_id: NEW_SESSION,
       shell: "zsh",
@@ -313,3 +317,170 @@ describe("A window on its way out", () => {
     expect(closed).toEqual([]);
   });
 });
+
+/**
+ * Spec 055: what a pane that got a new shell says, and how its old output reads.
+ *
+ * The clock is not faked: a faked `Date` stops jsdom's animation frames, and a pane that
+ * never lays itself out never starts. The time on the line is checked against the real clock
+ * instead, as the minute the test began or the minute it was read in, written out with the
+ * same 24-hour format History uses rather than imported from it. The sentences are written
+ * out for the reason given at the top.
+ */
+describe("A pane restored with a new shell after a restart", () => {
+  const SESSION = "0f3c9a2e-5b1d-4e7a-9c11-2b6f8d0e4a77";
+  /**
+   * Ids of this block's own. The last test above leaves `pane_gone` marked as moving, and a
+   * moving pane keeps its terminal, so mounting that id again would reuse it and start nothing.
+   */
+  const FRESH = "pane_fresh";
+  const HELD = "pane_held";
+  let began: Date;
+
+  const clock = (at: Date) =>
+    at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  /** Either sentence a pane started in this test could truthfully carry. */
+  const atEitherMinute = (sentence: (time: string) => string) =>
+    [clock(began), clock(new Date())].map(sentence);
+  const NEW_SHELL = (time: string) => `a new shell, started ${time} after Tervin restarted`;
+  const NEW_PROCESS = (time: string) =>
+    `started again at ${time} after Tervin restarted, as a new process`;
+  /** Whether the screen carries one of the sentences. */
+  const carries = (screen: string, sentence: (time: string) => string) =>
+    atEitherMinute(sentence).some((line) => screen.includes(line));
+
+  beforeEach(() => {
+    began = new Date();
+    vi.spyOn(api, "scrollbackLoad").mockImplementation(async (key) =>
+      key === `old_${FRESH}` ? SAVED_GONE : null,
+    );
+    useWorkspace.setState({
+      panes: {
+        [FRESH]: restoredPane(FRESH, { attachId: GONE_SESSION }),
+        [HELD]: restoredPane(HELD, { attachId: LIVE_SESSION }),
+      },
+    });
+  });
+
+  /** Mount one pane in its own element and hand back the element. */
+  async function mount(id: string) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(<TerminalPane paneId={id} active={false} onFocus={() => {}} />, { container: host });
+    await waitFor(() => expect(attaches.length + spawnedIn.length).toBeGreaterThan(0));
+    return host;
+  }
+
+  /** Every drawn run of cells whose text contains `word`, with the classes xterm gave it. */
+  function runsHolding(host: HTMLElement, word: string): HTMLElement[] {
+    return [...host.querySelectorAll<HTMLElement>(".xterm-rows span")].filter((span) =>
+      (span.textContent ?? "").includes(word),
+    );
+  }
+
+  it("says_it_is_a_new_shell_with_the_time_it_started_under_the_unchanged_line", async () => {
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_SHELL)).toBe(true));
+    // Below the old line, which is kept word for word.
+    const at = Math.max(...atEitherMinute(NEW_SHELL).map((line) => screenOf(gone).indexOf(line)));
+    expect(screenOf(gone).indexOf(REPLAYED)).toBeLessThan(at);
+  });
+
+  it("says_it_is_a_new_shell_even_when_nothing_was_saved_for_it", async () => {
+    vi.spyOn(api, "scrollbackLoad").mockResolvedValue(null);
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_SHELL)).toBe(true));
+    // Nothing is above it, so nothing above it is described.
+    expect(screenOf(gone)).not.toContain(REPLAYED);
+  });
+
+  it("says_a_program_was_started_again_rather_than_calling_it_a_shell", async () => {
+    useWorkspace.setState({
+      panes: { [FRESH]: restoredPane(FRESH, { program: "ssh", args: ["build-box"] }) },
+    });
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_PROCESS)).toBe(true));
+    expect(screenOf(gone)).not.toContain("a new shell");
+  });
+
+  it("draws_no_new_shell_line_on_a_pane_a_supervisor_handed_back", async () => {
+    const held = await mount(HELD);
+    const fresh = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(fresh), NEW_SHELL)).toBe(true));
+    await waitFor(() => expect(screenOf(held)).toContain(REATTACHED));
+    expect(screenOf(held)).not.toContain("a new shell");
+  });
+
+  it("draws_restored_output_faint_even_where_it_reset_its_own_colours", async () => {
+    // Red, then a full reset, then bold and its own end: each would end a dim that was
+    // only written once in front of the output.
+    vi.spyOn(api, "scrollbackLoad").mockResolvedValue(
+      "\x1b[31mREDWORD\x1b[0m PLAINWORD \x1b[1mBOLDWORD\x1b[22m AFTERWORD\r\n",
+    );
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_SHELL)).toBe(true));
+    for (const word of ["REDWORD", "PLAINWORD", "BOLDWORD", "AFTERWORD"]) {
+      const runs = runsHolding(gone, word);
+      expect(runs.length, word).toBeGreaterThan(0);
+      for (const run of runs) expect(run.classList.contains("xterm-dim"), word).toBe(true);
+    }
+    // The colour is kept under the dim: the red word is still drawn in palette colour 1.
+    expect(runsHolding(gone, "REDWORD").some((run) => run.classList.contains("xterm-fg-1"))).toBe(true);
+
+    // And the new shell's own output is not faint.
+    await waitFor(() => expect(shellOutput.has(`/fixture/${FRESH}`)).toBe(true));
+    act(() => shellOutput.get(`/fixture/${FRESH}`)!(new TextEncoder().encode("FRESHPROMPT $ ")));
+    await waitFor(() => expect(screenOf(gone)).toContain("FRESHPROMPT"));
+    for (const run of runsHolding(gone, "FRESHPROMPT")) {
+      expect(run.classList.contains("xterm-dim")).toBe(false);
+    }
+  });
+
+  it("names_the_claude_code_session_seen_in_the_pane_and_the_command_that_continues_it", async () => {
+    useWorkspace.setState({
+      panes: {
+        [FRESH]: restoredPane(FRESH, {
+          restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+        }),
+      },
+    });
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_SHELL)).toBe(true));
+    expect(screenOf(gone)).toContain(
+      "a Claude Code session was seen in this pane before Tervin restarted; it was not continued",
+    );
+    expect(screenOf(gone)).toContain(`claude --resume ${SESSION} continues it`);
+    // Named, never typed: nothing reaches the new shell's input.
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+  });
+
+  it("names_another_agents_session_without_a_command_nobody_has_observed", async () => {
+    useWorkspace.setState({
+      panes: {
+        [FRESH]: restoredPane(FRESH, { restoredAgent: { runtimeId: "codex", sessionId: SESSION } }),
+      },
+    });
+    const gone = await mount(FRESH);
+    await waitFor(() => expect(carries(screenOf(gone), NEW_SHELL)).toBe(true));
+    expect(screenOf(gone)).toContain(
+      `a codex session (${SESSION}) was seen in this pane before Tervin restarted; it was not continued`,
+    );
+    expect(screenOf(gone)).not.toContain("--resume");
+  });
+
+  it("says_nothing_about_an_agent_in_a_pane_a_supervisor_handed_back", async () => {
+    // The agent may still be running there, so "was not continued" would be invented.
+    useWorkspace.setState({
+      panes: {
+        [HELD]: restoredPane(HELD, {
+          attachId: LIVE_SESSION,
+          restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+        }),
+      },
+    });
+    const live = await mount(HELD);
+    await waitFor(() => expect(screenOf(live)).toContain(REATTACHED));
+    expect(screenOf(live)).not.toContain("was not continued");
+  });
+});
+
