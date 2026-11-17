@@ -934,6 +934,44 @@ const INTERPRETERS: [&str; 12] = [
     "lua",
 ];
 
+/// `env -S` in any spelling (code review round 1 finding 2): Tervin reads no split string.
+pub(crate) const ENV_SPLIT_REASON: &str =
+    "Tervin did not read the command `env` splits from a string.";
+
+/// `env`'s options that take the next word as their value, BSD's and GNU's.
+const ENV_WITH_VALUE: [&str; 9] = [
+    "-u", "--unset", "-C", "--chdir", "-P", "-a", "--argv0", "-L", "-U",
+];
+
+/// Whether `env`'s own options give it a split string: an `S` anywhere in a cluster, its
+/// value separate or attached, or `--split-string` or any abbreviation GNU's `getopt_long`
+/// takes for it (no other `env` long option begins with `s`). A cluster such as `-uS`,
+/// which unsets `S`, counts too: which letters take a value is a reading this does not make.
+fn env_splits(args: &[String]) -> bool {
+    let mut i = 0;
+    while let Some(a) = args.get(i) {
+        if a == "--" || !a.starts_with('-') {
+            return false;
+        }
+        let splits = match a.strip_prefix("--") {
+            Some(long) => {
+                let name = long.split('=').next().unwrap_or_default();
+                !name.is_empty() && "split-string".starts_with(name)
+            }
+            None => a.contains('S'),
+        };
+        if splits {
+            return true;
+        }
+        i += if ENV_WITH_VALUE.contains(&a.as_str()) {
+            2
+        } else {
+            1
+        };
+    }
+    false
+}
+
 fn expand_one(
     seg: Segment,
     depth: usize,
@@ -1080,9 +1118,15 @@ fn expand_one(
             }
         }
         "env" => {
-            if let Some(i) = args.iter().position(|a| {
+            let split = args.iter().position(|a| {
                 a == "-S" || a == "--split-string" || a.starts_with("--split-string=")
-            }) {
+            });
+            if split.is_some() || env_splits(&args) {
+                unread(out, ENV_SPLIT_REASON.to_string());
+            }
+            // Still expanded where the string is a word of its own, so that a finding in it
+            // keeps its level; the reason above is what keeps the line from Low.
+            if let Some(i) = split {
                 // `env -S STRING ARG…` splits STRING and appends ARG…: the arguments are
                 // part of the command that runs.
                 let (string, rest) = match args[i].split_once('=') {
@@ -4897,6 +4941,27 @@ mod tests {
                 both.reasons
             );
         }
+    }
+
+    #[test]
+    fn env_given_a_split_string_asks_however_the_string_is_given() {
+        // Code review round 1 finding 2: `env '-Sgit push origin HEAD'` was Low, its value
+        // attached where only a separate one was read. Tervin reads no split string.
+        for line in [
+            "env '-Sgit push origin HEAD'",
+            "env -S 'git status'",
+            "env -S'git status'",
+            "env -iS 'git status'",
+            "env -i -S 'git status'",
+            "env -u HOME -S 'git status'",
+            "env --split-string 'git status'",
+            "env --split-string='git status'",
+            "env --split='git status'",
+        ] {
+            asks_with_and_covers_nothing(line, ENV_SPLIT_REASON);
+        }
+        // The next word is `-u`'s value, and the command after it is read as it was.
+        assert_eq!(assess("env -u S git status").level, RiskLevel::Low);
     }
 
     #[test]
