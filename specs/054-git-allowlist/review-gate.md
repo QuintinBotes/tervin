@@ -1050,3 +1050,16 @@ value as written. A value built by expansion on the same line names no listed pa
 `a=comm; n="${a}ands[git]=1"; echo $((n))` set zsh 5.9's command hash and is Low, as is an expression
 read from input, `read n < f; echo $((n))` with `f` holding `commands[git]=1` (R25). Under the cap
 above, if round 3 places either in the general classifier it goes to #166 as an issue.
+
+**Found during the gates, and fixed.** The expansion rule's first scan (`bfeccc79`) read each body
+from its opener to the balancing bracket, or to the end of an unbalanced text. That is quadratic: on
+the 10^6 `(` of `opening_subshells_is_linear_in_the_line` it took some 10^12 steps, and the
+coordinating session stopped the crate's unit tests after two hours, CPU-bound. `29ac658d` reads each
+byte once. Each bracket kind keeps its depth and a stack of the depths its open bodies began at. The
+per-parameter parse goes, because the operator scan already covers `=`, `:=` and `::=` anywhere in a
+`${…}`. Its one form of its own, `${x==v}`, is kept by counting `==` while a `${…}` is open. That adds
+a cost FR-035 now states: `==` anywhere inside a `${…}` asks, and no corpus line holds one.
+`the_expansion_scan_returns_on_a_million_openers` bounds the classifier at 300 s on 10^6 of each
+opener. It was seen failing against the quadratic scan and passes in about 4 s. A probe (not
+committed) ran every one of the 22,248 corpus lines and added cases through `classify` within a 10 s
+limit per line; the slowest took 2.7 ms.
