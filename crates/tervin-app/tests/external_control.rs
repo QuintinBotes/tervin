@@ -68,6 +68,9 @@ struct Workspace {
     /// `HOME` still names it until then.
     home: tempfile::TempDir,
     state: Arc<AppState>,
+    /// Every `(request id, via)` the socket told the window was refused, in order: the
+    /// recorder standing where `approval_resolved_emitter` emits at a real window.
+    resolved: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl Workspace {
@@ -75,7 +78,28 @@ impl Workspace {
         let home = tempfile::tempdir().expect("could not make a temporary home");
         std::env::set_var("HOME", home.path());
         let state = AppState::new().expect("could not build application state");
-        Self { home, state }
+        Self {
+            home,
+            state,
+            resolved: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn resolved_recorder(&self) -> ctl::Resolved {
+        let resolved = Arc::clone(&self.resolved);
+        Arc::new(move |request_id: &str, via: &str| {
+            resolved
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((request_id.to_string(), via.to_string()))
+        })
+    }
+
+    fn told_the_window(&self) -> Vec<(String, String)> {
+        self.resolved
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// The home the CLI tests hand to the real binary, so the client computes the
@@ -88,7 +112,7 @@ impl Workspace {
         // The production wiring minus the one dependency that needs a window; the
         // stand-in records nothing because most tests here assert through the pane
         // or the audit table instead.
-        ctl::CtlDeps::for_state(&self.state, Arc::new(|_| {}))
+        ctl::CtlDeps::for_state(&self.state, Arc::new(|_| {}), self.resolved_recorder())
     }
 
     /// Turn the socket on through the same path the Settings toggle runs.
@@ -99,7 +123,7 @@ impl Workspace {
     /// The same, with a caller-supplied `open_tab` — the seam the window plugs into,
     /// and therefore the seam a test records through.
     fn serve_with(&self, open_tab: ctl::OpenTab) -> Client {
-        let deps = ctl::CtlDeps::for_state(&self.state, open_tab);
+        let deps = ctl::CtlDeps::for_state(&self.state, open_tab, self.resolved_recorder());
         let status = ctl::apply(&self.state, deps, true).expect("could not serve ctl.sock");
         assert!(status.listening, "apply(true) did not report a listener");
         Client::connect()
@@ -1254,6 +1278,7 @@ fn what_settings_draws_is_the_switch_the_apple_verbs_consult() {
                 .unwrap_or_else(|e| e.into_inner())
                 .push(cwd.map(|p| p.to_path_buf()))
         }),
+        ws.resolved_recorder(),
     );
     tervin_app::scripting_new_tab(&deps, None).expect("a script was refused while the row said on");
     assert_eq!(
@@ -1988,5 +2013,330 @@ fn a_command_the_socket_submitted_reports_the_gate_that_let_it_through() {
             .gate,
         block_engine::run::Gate::Ungated,
         "a command the user typed inherited the gate the socket's submit had passed"
+    );
+}
+
+// ------------------------------------------------- held requests over the socket (spec 030)
+//
+// `list-approvals` and `answer`, deny-only by the owner's decision of 2026-11-07. The claims
+// are about what another process can do to a request a Thread is holding: read it without
+// the Thread's contents, refuse it in a way the audit and the agent attribute to the tool,
+// and never grant it.
+
+/// Recursive deletion of a build directory: `High`, destructive, and not the cwd, so the
+/// rules hold it for a person rather than refusing or allowing it.
+const HELD: &str = "rm -rf build/";
+
+/// Hold [`HELD`] for one Thread through the real rules engine, as the arbiter asks for an
+/// agent Tervin can stop.
+fn hold_for(ws: &Workspace, thread: &tervin_core::ThreadId) -> rules_engine::ApprovalRequest {
+    let ctx = rules_engine::ActionContext::agent(
+        "test-acp",
+        ws.home().display().to_string(),
+        thread.clone(),
+        true,
+    );
+    match ws
+        .state
+        .rules
+        .evaluate(HELD, rules_engine::ActionKind::Command, &ctx)
+    {
+        rules_engine::Decision::RequireApproval { request } => *request,
+        other => panic!("`{HELD}` was not held: {other:?}"),
+    }
+}
+
+/// Every `decided` audit row for [`HELD`], newest first.
+fn decided_rows(ws: &Workspace) -> Vec<block_engine::AuditRecord> {
+    ws.state
+        .store
+        .recent_audit(1000)
+        .expect("could not read the audit table")
+        .into_iter()
+        .filter(|row| row.phase == "decided" && row.action == HELD)
+        .collect()
+}
+
+/// The actor a socket answer from `telegram-bridge` is filed under, quotes and all.
+const BRIDGE_ACTOR: &str = "external tool \u{201c}telegram-bridge\u{201d}";
+
+/// An ACP agent that, on its first prompt, asks Tervin to run [`HELD`] through
+/// `terminal/create` and writes the whole reply it got to the path in `argv[1]`.
+///
+/// `terminal/create` rather than `session/request_permission`, because ACP's permission
+/// reply carries only the option the client chose: a refusal's prose reaches an ACP agent
+/// only on a request whose error Tervin writes, and this is the one that runs a command.
+const ASKING_AGENT: &str = r#"
+import json, sys
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+def read():
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            return None
+        if line.strip():
+            return json.loads(line)
+
+while True:
+    msg = read()
+    if msg is None:
+        break
+    method, mid = msg.get("method"), msg.get("id")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": mid, "result": {
+            "protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}})
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s1"}})
+    elif method == "session/prompt":
+        send({"jsonrpc": "2.0", "id": 7, "method": "terminal/create", "params": {
+            "sessionId": "s1", "command": "rm", "args": ["-rf", "build/"]}})
+        while True:
+            reply = read()
+            if reply is None or reply.get("id") == 7:
+                break
+        with open(sys.argv[1], "w") as out:
+            out.write(json.dumps(reply))
+        send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+    elif mid is not None:
+        send({"jsonrpc": "2.0", "id": mid, "result": {}})
+"#;
+
+#[test]
+fn a_denial_over_the_socket_stops_the_command_and_the_audit_and_the_agent_name_the_tool() {
+    use agent_runtime::runtime::{AgentRuntime, LaunchConfig};
+
+    let _lock = one_at_a_time();
+    let Some(python) = tervin_core::binaries::locate("python3")
+        .path()
+        .map(|p| p.to_path_buf())
+    else {
+        return;
+    };
+    let ws = Workspace::open();
+    let project = tempfile::tempdir().expect("could not make a project");
+    let script = project.path().join("agent.py");
+    std::fs::write(&script, ASKING_AGENT).expect("could not write the agent");
+    let reply_file = project.path().join("reply.json");
+    // What the command would delete, so a command that ran would be seen to have run.
+    let build = project.path().join("build");
+    std::fs::create_dir(&build).expect("could not make build/");
+
+    let runtime = agent_runtime::acp::AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python.display().to_string(),
+        vec![
+            script.display().to_string(),
+            reply_file.display().to_string(),
+        ],
+    )
+    .with_arbiter(ws.state.arbiter().expect("the state wired no arbiter"));
+    let thread = tervin_core::ThreadId::new();
+    let config = LaunchConfig::new(thread.clone(), project.path().display().to_string())
+        .with_prompt("clean the build");
+    let agents = tokio::runtime::Runtime::new().expect("could not start a runtime");
+    let launched = agents
+        .block_on(runtime.launch(config))
+        .expect("the agent did not start");
+
+    let mut client = ws.serve();
+    let deadline = Instant::now() + TIMEOUT;
+    let request_id = loop {
+        let listed = client.call(json!({ "verb": "list-approvals" }));
+        assert_eq!(listed["ok"], json!(true), "{listed}");
+        let held = listed["approvals"]
+            .as_array()
+            .expect("approvals is not an array")
+            .iter()
+            .find(|row| row["thread_id"] == json!(thread.as_str()))
+            .map(|row| row["id"].as_str().expect("a row with no id").to_string());
+        if let Some(id) = held {
+            break id;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the agent's command was never held"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+
+    let answer = client.call(json!({
+        "verb": "answer",
+        "request_id": request_id,
+        "outcome": "deny",
+        "tool": "telegram-bridge",
+    }));
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+    assert_eq!(answer["result"], json!("denied"), "{answer}");
+
+    let deadline = Instant::now() + TIMEOUT;
+    let reply = loop {
+        if let Ok(text) = std::fs::read_to_string(&reply_file) {
+            if !text.is_empty() {
+                break serde_json::from_str::<Value>(&text).expect("the agent wrote no JSON");
+            }
+        }
+        assert!(Instant::now() < deadline, "the agent was never answered");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let told = reply["error"]["message"].as_str().unwrap_or_default();
+    let reason = format!("Refused by {BRIDGE_ACTOR} over Tervin's control socket.");
+    assert!(told.contains(&reason), "the agent was told: {reply}");
+    assert!(!told.contains("the user"), "the agent was told: {reply}");
+    assert!(build.is_dir(), "the refused command ran");
+
+    let rows = decided_rows(&ws);
+    let denied: Vec<_> = rows
+        .iter()
+        .filter(|row| row.decision.as_deref() == Some("denied"))
+        .collect();
+    assert_eq!(denied.len(), 1, "{rows:?}");
+    assert_eq!(denied[0].actor, BRIDGE_ACTOR, "{rows:?}");
+    assert_eq!(
+        denied[0].detail.as_deref(),
+        Some(reason.as_str()),
+        "{rows:?}"
+    );
+    assert_eq!(
+        ws.told_the_window(),
+        vec![(request_id, "telegram-bridge".to_string())]
+    );
+
+    let _ = agents.block_on(launched.session.shutdown());
+}
+
+#[test]
+fn an_allow_from_the_socket_is_refused_and_nothing_runs() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let request = hold_for(&ws, &tervin_core::ThreadId::new());
+    let mut client = ws.serve();
+
+    for outcome in ["allow_once", "approve"] {
+        let answer = client.call(json!({
+            "verb": "answer",
+            "request_id": request.id.as_str(),
+            "outcome": outcome,
+            "tool": "telegram-bridge",
+        }));
+        assert_eq!(answer["ok"], json!(false), "{outcome}: {answer}");
+        assert!(
+            answer["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("deny"),
+            "{outcome}: {answer}"
+        );
+        // No command handed back to run, which is what a grant would have carried.
+        assert!(answer.get("command").is_none(), "{outcome}: {answer}");
+    }
+
+    assert!(
+        decided_rows(&ws).is_empty(),
+        "a refused answer was recorded as a decision"
+    );
+    assert!(
+        ws.state
+            .rules
+            .pending_requests()
+            .iter()
+            .any(|held| held.id == request.id),
+        "a refused answer took the request out of the pending set"
+    );
+    assert!(ws.told_the_window().is_empty());
+}
+
+#[test]
+fn list_approvals_serves_the_sheets_text_and_thread_and_no_scrollback_file_or_environment() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let first = tervin_core::ThreadId::new();
+    let second = tervin_core::ThreadId::new();
+    let a = hold_for(&ws, &first);
+    let b = hold_for(&ws, &second);
+    let mut client = ws.serve();
+
+    let listed = client.call(json!({ "verb": "list-approvals" }));
+    assert_eq!(listed["ok"], json!(true), "{listed}");
+    let rows = listed["approvals"]
+        .as_array()
+        .expect("approvals is not an array");
+    assert_eq!(rows.len(), 2, "{listed}");
+
+    let expected: std::collections::BTreeSet<&str> = [
+        "id",
+        "thread_id",
+        "action",
+        "kind",
+        "risk",
+        "reason",
+        "deadline",
+        "created_at",
+        "interceptable",
+        "digest",
+    ]
+    .into_iter()
+    .collect();
+    for (request, thread) in [(&a, &first), (&b, &second)] {
+        let row = rows
+            .iter()
+            .find(|row| row["id"] == json!(request.id.as_str()))
+            .unwrap_or_else(|| panic!("{} is not listed: {listed}", request.id.as_str()));
+        let keys: std::collections::BTreeSet<&str> = row
+            .as_object()
+            .expect("a row is not an object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        // Exactly these: a field nobody chose for an outside reader cannot ride along.
+        assert_eq!(keys, expected, "{row}");
+        // The same command twice, told apart by the Thread holding it.
+        assert_eq!(row["thread_id"], json!(thread.as_str()), "{row}");
+        assert_eq!(row["action"], json!(HELD), "{row}");
+        assert_eq!(row["reason"], json!(request.reason), "{row}");
+        assert_eq!(row["kind"], json!("command"), "{row}");
+        assert_eq!(row["risk"], json!("high"), "{row}");
+        assert_eq!(row["deadline"], json!("waits"), "{row}");
+        assert_eq!(row["interceptable"], json!(true), "{row}");
+        assert_eq!(
+            row["digest"],
+            json!(tervin_app::handoff_snapshots::sha256_hex(HELD)),
+            "{row}"
+        );
+    }
+    // A read decides nothing and records nothing.
+    assert!(decided_rows(&ws).is_empty());
+}
+
+#[test]
+fn an_answer_to_a_request_already_answered_writes_nothing_and_tells_the_window_nothing() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let request = hold_for(&ws, &tervin_core::ThreadId::new());
+    let mut client = ws.serve();
+    let deny = json!({
+        "verb": "answer",
+        "request_id": request.id.as_str(),
+        "outcome": "deny",
+        "tool": "telegram-bridge",
+    });
+
+    let first = client.call(deny.clone());
+    assert_eq!(first["result"], json!("denied"), "{first}");
+    assert_eq!(decided_rows(&ws).len(), 1);
+    assert_eq!(ws.told_the_window().len(), 1);
+
+    let again = client.call(deny);
+    assert_eq!(again["ok"], json!(true), "{again}");
+    assert_eq!(again["result"], json!("unknown"), "{again}");
+    assert_eq!(decided_rows(&ws).len(), 1, "a second answer wrote a row");
+    assert_eq!(
+        ws.told_the_window().len(),
+        1,
+        "the window was told about an answer that decided nothing"
     );
 }

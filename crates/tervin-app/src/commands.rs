@@ -7982,7 +7982,11 @@ pub async fn ctl_set(
 ) -> Result<crate::ctl::CtlStatus> {
     let state = Arc::clone(&state);
     blocking(move || {
-        let deps = crate::ctl::CtlDeps::for_state(&state, crate::ctl::open_tab_emitter(app));
+        let deps = crate::ctl::CtlDeps::for_state(
+            &state,
+            crate::ctl::open_tab_emitter(app.clone()),
+            crate::ctl::approval_resolved_emitter(app),
+        );
         crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
     })
     .await

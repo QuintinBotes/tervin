@@ -128,7 +128,7 @@ the action text already holds.
 | Written | Value |
 |---|---|
 | audit `decided` row, actor | `external tool “<tool>”` (`ActionContext::external`) |
-| audit `decided` row, reason, and the reason the agent receives | `Refused by external tool “<tool>” over Tervin's control socket.` |
+| audit `decided` row, reason, and the reason the arbiter hands the runtime | `Refused by external tool “<tool>” over Tervin's control socket.` (Claude Code is handed it as written by its permission prompt, and after "Denied by Tervin Rules:" by its hook; an ACP agent reads it on a refused `terminal/create` or file write; an ACP permission reply carries no prose) |
 | `ApprovalResolved.via` | `<tool>` for a socket denial; `null` from every other producer |
 
 ## `decided_via` (Ledger seal, block-engine)

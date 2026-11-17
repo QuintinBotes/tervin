@@ -182,9 +182,12 @@ Amended on 2026-11-17; each round 1 finding and where it is met is listed after 
    `actor = ActionContext::external(tool, project_root).actor` (`policy.rs:337`), which composes
    `external tool “<tool>”`, and `reason = "Refused by <actor> over Tervin's control socket."`.
    The reason is built inside the closure, never left to the engine's default "Denied by the
-   user." (`policy.rs:771`), so the sentence the waiting agent receives and the audit `decided`
-   row's `reason` name the tool and never a person (round 1 P2, item 1). The `CtlDeps`
-   (`ctl.rs:224`) closure that reaches it takes a request id and an actor and no outcome, so a
+   user." (`policy.rs:771`), so the audit `decided` row's `reason` and the sentence the arbiter
+   hands the runtime name the tool and never a person (round 1 P2, item 1). Whether the agent
+   reads it is per host (round 2, P3): Claude Code is handed it as written by its permission
+   prompt, and after "Denied by Tervin Rules:" by its hook; an ACP agent reads it on a refused
+   `terminal/create` or file write, and an ACP permission reply carries only the option
+   chosen, so T036 asserts it on `terminal/create`. The `CtlDeps` (`ctl.rs:224`) closure that reaches it takes a request id and an actor and no outcome, so a
    grant cannot be expressed on the socket at all, and its body can construct only a denial.
    `CtlDeps::for_state` (`:251`) gains the emitter that tells the window the request is gone, and
    `ApprovalResolved` (`api.ts:2334`) gains `via: string | null`. The emitter fires only for a

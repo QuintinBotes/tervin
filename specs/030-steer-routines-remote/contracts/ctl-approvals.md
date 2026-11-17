@@ -42,9 +42,13 @@ left pending:
    `resolve_request(state, request_id, Deny { reason: Some(reason) }, actor)` with
    - `actor = ActionContext::external(tool, cwd).actor`, i.e. `external tool “<tool>”`
      (typographic quotes), or `an unnamed external tool` for an empty or blank `tool`;
-   - `reason = "Refused by <actor> over Tervin's control socket."`, the sentence the waiting
-     agent receives and the audit `decided` row stores, never the engine's default "Denied by the
-     user.".
+   - `reason = "Refused by <actor> over Tervin's control socket."`, the sentence the audit
+     `decided` row stores and the arbiter hands the waiting runtime, never the engine's default
+     "Denied by the user.". What reaches the agent is its host's (approvals round 2, P3): Claude
+     Code is handed it as written by its permission prompt, and after "Denied by Tervin
+     Rules:" by its hook; an ACP agent reads it on a refused
+     `terminal/create` or file write ("Tervin Rules declined: …"), and an ACP
+     `session/request_permission` reply carries only the option chosen, so no prose.
 
 No digest is taken: a refusal of an altered request still refuses.
 

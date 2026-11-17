@@ -431,6 +431,29 @@ every external verb leaves whether it was allowed or refused
 rules evaluation, because the classifier reads command lines and this one has a directory. That is
 a weaker claim than a submitted command earns, and it is written down rather than smoothed over.
 
+**`list-approvals` and `answer` put a held request where a bridge can read it, and take back a
+refusal and nothing else** (spec 030). `list-approvals` is read like the other read verbs, ungated
+and without an audit row, and serves each request Tervin is holding projected onto ten fields by
+`disclosure::approval_row`: the id, the Thread holding it, the action as the approval sheet shows
+it, its kind, risk level, reason, deadline, when it was asked, whether Tervin can stop it, and the
+action's SHA-256. Tervin reads no file and no environment to build it, but the action is a command
+line kept verbatim or a tool's summarised input, so a path, an inline secret or a file's lines can
+already be in it; the `requested` audit row on disk holds the same text, while the id, the deadline
+and the Thread are live state the socket serves to any process it admits. Nothing of it leaves the
+machine through Tervin; a bridge you run may forward it. `answer` takes `deny` and refuses any
+other outcome before a request is read, the owner's decision of 2026-11-07: a grant over the socket
+waits on a confirmation an agent cannot give. A refusal runs the same `resolve_request` every
+surface in the window runs, and the `decided` audit row names `external tool “<tool>”` and the
+reason "Refused by external tool “<tool>” over Tervin's control socket.", never a person. Whether
+the waiting agent reads that sentence is its host's: Claude Code is handed it as written by its
+permission prompt, and after "Denied by Tervin Rules:" by its hook; an ACP agent reads it on a
+refused `terminal/create` or file write, and an ACP permission reply carries only the option chosen. Two limits are stated rather than closed: **any
+process the socket admits can refuse any Thread's held request**, one after another, which stops
+work and can never start it; and **the `tool` name is the caller's own claim**, stored as sent with
+any control or bidirectional characters in it, so it is a label and not an identity
+(`a_denial_over_the_socket_stops_the_command_and_the_audit_and_the_agent_name_the_tool`,
+`an_allow_from_the_socket_is_refused_and_nothing_runs`).
+
 **The dictionary declares two verbs and three read-only properties, and deliberately no
 `do script`.** `new tab`, `run workflow`, `pane count`, `project root` and `version` are the whole
 surface, and `each_registered_class_is_one_the_dictionary_names_and_vice_versa` holds

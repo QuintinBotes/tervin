@@ -1025,7 +1025,7 @@ shortcut tempting.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: nine verbs over a local socket that a running
+`tervin ctl` is the scripting surface: eleven verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1045,13 +1045,18 @@ tervin ctl read-thread <thread-id>
 tervin ctl read-plan <thread-id>
 tervin ctl list-runs [--thread <thread-id>]
 tervin ctl disclosure
+
+tervin ctl list-approvals
+tervin ctl answer <request-id> deny
 ```
 
 The break in that list is the surface's one structural decision: **reading is free and
 acting is gated.** The four above it reach a pane or a window, so `--submit` goes through
 Tervin Rules and the rest are held to the picker rule. The five below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
-the gate but what they are allowed to contain.
+the gate but what they are allowed to contain. The last two are about permission requests a
+Thread is holding: `list-approvals` reads them like the five above, and `answer` refuses
+one, and can do nothing else (below).
 
 Each success prints the server's one JSON line on stdout; a refusal goes to stderr
 with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
@@ -1127,8 +1132,9 @@ reporting them as "off" would be a switch claiming a capability Tervin has decli
 ### What a CLI cannot do to a Thread
 
 Reading a Thread is not driving one. **There is no verb that continues a Thread,
-redirects it, or answers a permission request it is holding**, and nothing in this build
-does any of those from outside. That is a gap rather than a refusal — it is meant to
+redirects it, or grants a permission request it is holding**, and nothing in this build
+does any of those from outside. Refusing a held request is the one exception, and it is
+its own section below. That is a gap rather than a refusal — it is meant to
 exist, and the shape it has to take is already decided:
 
 - A CLI would ask, Tervin Rules would classify the ask as its own action, and the request
@@ -1146,6 +1152,32 @@ exist, and the shape it has to take is already decided:
 
 Until that exists, the honest thing a script can do is put the command at a prompt with
 `send-text` and let the gate decide, which is the surface that has been here since 32.1.
+
+### Refusing a held request from outside
+
+`tervin ctl list-approvals` prints every permission request Tervin is holding: its id, the
+Thread holding it, the action as the approval sheet shows it, its kind, risk, reason and
+deadline (`waits`, or the moment the agent stops waiting), when it was asked, whether
+Tervin can stop it, and the action's SHA-256. Two Threads holding the same command are
+told apart by the Thread id, which joins to `list-threads`. Nothing is read to build a row,
+but the action is the request's own text: a command line is kept verbatim and a tool's
+input is summarised, so whatever the agent put in it is in it.
+
+`tervin ctl answer <request-id> deny` refuses one, through the same decision the sheet's
+Deny button takes. **`deny` is the only outcome taken over the socket**: a grant from
+outside waits on a confirmation an agent cannot give, which is not built, and any other
+word is refused before the request is read. The audit row records the refusal as
+`external tool “tervin ctl”`, or the name a bridge speaking the socket gives itself, with
+the reason "Refused by external tool “…” over Tervin's control socket." — never as you.
+What the agent reads depends on its host: Claude Code is handed that sentence as written
+by its permission prompt, and after "Denied by Tervin Rules:" by its hook; an ACP agent reads it on a refused `terminal/create` or file
+write, and an ACP permission reply carries only the option chosen, so the agent learns it
+was refused and not by whom.
+
+Two things this does not do, said rather than left to be found. Any process the socket
+admits can refuse any Thread's held request: refusing stops work and never starts any, and
+it is real authority over every running Thread all the same. And the tool's name is
+whatever the caller says it is, stored as sent: a label, not an identity.
 
 One field is worth naming because it sits on the line. A Thread's **title** is served,
 and Tervin derives a title from the opening words of the first prompt. It is a field of
