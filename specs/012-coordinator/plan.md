@@ -2,7 +2,7 @@
 
 **Branch**: `012-coordinator` | **Date**: 2026-11-15 | **Spec**: [spec.md](spec.md)
 
-**Input**: `specs/012-coordinator/spec.md`, checked against the tree at `baa2418` (`wave-3-gate-reach`).
+**Input**: `specs/012-coordinator/spec.md`, checked against the tree at `baa2418` (`wave-3-gate-reach`), and again at `9b06f82f` on `wave-4-012-coordinator` (cut from `v3-p4-models` at `74c3a12a`, waves 0, 1 and 3) on 2026-11-17.
 
 ## Summary
 
@@ -21,10 +21,11 @@ table, 001's New task sheet, 013's merge queue, 005's Thread role record, 002's 
 Reviewer sandbox, 003's Muse. This plan builds what stands alone, orders the rest behind its
 dependency, and marks each blocked task with the spec it waits on.
 
-Protected, each covered by one `review-gate.md` (T002): the board schema step for `Role.tools` and the
-one for `automations`; the IPC reshapes (`ProposedTask.role_id`, `LaunchPreview.pattern` and `.tools`,
-a handoff proposal on `task_list`) and two new commands (`automation_save`, `automation_list`); the
-arbiter's tool-set check before Rules and the Claude hook's denial of a Role's excluded kinds.
+Protected, each covered by one review brief (T002, section "Protected changes, exactly" below): the
+board schema step for `Role.tools` and the one for `automations`; the IPC reshapes
+(`ProposedTask.role_id`, `LaunchPreview.pattern` and `.tools`, a handoff proposal on `task_list`,
+`RoleDraft.tools`) and two new commands (`automation_save`, `automation_list`); the arbiter's tool-set
+check before Rules, which is also the Claude hook's denial, and Claude's `--disallowed-tools`.
 
 ## Technical Context
 
@@ -59,7 +60,7 @@ the bundle bytes shown before consent equal to the bytes sent; nothing on the ca
 | I Honesty | Pass | Every tool subtraction names its source; enforcement is named per host and "observed" where none exists; "recorded" and "mentioned" for ports, never "in use"; an unreadable rule is quoted back. |
 | II Real-thing testing | Pass | ACP fixture peer over a real pipe for a refused write; real worktrees and repository for the plan gate and the handoff; a real board file for the loop guard. |
 | III Consent | Pass | A handoff's bundle is shown in full before the press; a `.tervin/` file naming a Role or tools is data until consented and can only subtract. |
-| IV Gate integrity | Pass with required review | Arbiter tool-set check, hook denial, two schema steps, IPC reshapes and two commands: T002 before every `[REVIEW]` task. Claude's hook still answers only `deny` or `defer`. |
+| IV Gate integrity | Pass with required review | Arbiter tool-set check, hook denial, two schema steps, IPC reshapes and two commands: three briefs (T002) before every task they name. Claude's hook answers only `deny` or nothing (`hooks.rs:24-37`). |
 | VII One list | Pass | `ToolKind` is one enum; each adapter holds its own name table beside its normaliser. |
 | VIII Smallest change | Pass | The plan gate, ports, handoff bundle, `claim_task_launch` and `review_attribution` are reused as they are. |
 
@@ -82,9 +83,12 @@ a second launch; `TriggerAction::StartThread`; `SHELL_TOOLS` and the arbiter's `
 - **A handoff's packet and send** exist in part from spec 028: `thread_handoff`, `thread_handoff_send`
   with a `HandoffTarget` of `Launch` or `Thread`, and `EventPayload::HandoffReceived` on the receiving
   Thread.
-- None of US1 to US7's own work is built: no `coordinator.rs`, no `roleId` on a proposed row, no launch
-  refusal under an open Plan gate, no `Role.tools`, no handoff proposal, no dispatch action, no
-  `automations`, no overlap box.
+- **Built on this branch, 2026-11-17**: `crates/tervin-work/src/coordinator.rs` (`ad3326a4`, T003 and
+  T004), with `ToolKind` in `tervin-core`; the refusal of a launch under a supervised Spec while its
+  Plan gate is open, in the preview and inside the claim's transaction (`9b06f82f`, T007 and T008).
+- Not built: no `roleId` on a proposed row, no `Role.tools`, no pattern or tool line on the preview,
+  no handoff proposal, no dispatch action, no `automations`, no overlap box. Nothing calls the
+  coordinator yet.
 
 ### Where the spec is wrong or stale
 
@@ -107,6 +111,32 @@ a second launch; `TriggerAction::StartThread`; `SHELL_TOOLS` and the arbiter's `
    in the Terminal and opened from the palette, and Settings is one page; the design's "Unattended
    runs" panel (D:1444) is not in 048's seven sections, so the board rule row is composed in Advanced.
 
+Found at `74c3a12a` on 2026-11-17 (spec.md is corrected in place, each marked *(2026-11-17)*):
+
+8. **Claude's hook no longer answers `defer`.** It denies with exit 2 or says nothing with exit 0
+   (`claude/hooks.rs:24-37, 724-740`), and from Claude Code 2.1.295 a failed hook is a denial
+   (`"onFailure": "block"`, `:41-47, 115-124`).
+9. **The hook needs no change for US3.** It asks the same `PermissionArbiter` as ACP, Codex's
+   app-server and Muse (`hooks.rs:498`; `acp/mod.rs:1219`; `codex/app_server.rs:1117`;
+   `muse/mod.rs:1106`), so the arbiter's tool-set check (T020) is the hook's denial. T017's hook
+   test moves to T019, where the same claim is already named.
+10. **`mcp__*` is not a name the normaliser classifies** (no arm; `claude --help` documents only
+    `Bash`, `Edit`, `Read`). As a `--disallowed-tools` value it is unverified.
+11. **The Ledger writes at two moments only** (`crates/tervin-app/src/ledger.rs:9-21`), so the spec's
+    "`observed` with the same words" for a call the host never asks about has no slot without a
+    third moment; that is review part C3.
+12. **Nothing requests a Plan gate.** Only `Pr` rows are written (`store.rs:2065`); `request_gate`
+    has no caller in `crates/tervin-app/src`. T008's refusal holds once something requests one, and
+    when that is is new owner question Q6 (T045).
+13. **A trigger's Thread already has a rate guard**, `TRIGGER_THREAD_COOLDOWN_MS` (`triggers.ts:681`);
+    the spec said none existed.
+14. **`ToolKind` is in `tervin-core`**, not in the coordinator: the Claude name table (T018) is in
+    `agent-runtime`, which cannot see `tervin-work`. `CoordinationPlan` has no `steps` (no reader).
+15. **`ui/src/surfaces/settings/settings.dom.test.tsx` does not exist**; Settings tests are per topic
+    (`settings.roles.dom.test.tsx`). T033's test goes in a new per-topic file.
+16. **Muse is built and not registered** (spec 003 T012 waits on 003 T002, a session on the owner's
+    own Muse configuration).
+
 ## Where each interface task lands after spec 048
 
 | Slot | 048 screen | 048 phase |
@@ -116,6 +146,87 @@ a second launch; `TriggerAction::StartThread`; `SHELL_TOOLS` and the arbiter's `
 | "Handoff ready" line, port line, overlap and port warnings | Board card (048 T060) | 4 |
 | Role tools as six switches; unreadable rule words | Settings, Advanced, Roles (048 T091; spec 005 T026) | 6 |
 | Board rule rows with the loop guard | Settings, Advanced (048 T091) | 6 |
+
+## Protected changes, exactly
+
+Three decision surfaces, one brief each under `docs/superpowers/plans/`, run by the coordinating
+session. Each part lists what changes and what does not; a task that touches a part is marked
+`[BLOCKED: review owed, ...]` in tasks.md until its brief comes back GO. Findings and their
+resolutions are recorded under the part they belong to, here.
+
+### A. The board schema (`2026-11-17-012-review-brief-board-schema.txt`)
+
+**A1. `roles.tools`** (T015, T016). Step N, the next free `SCHEMA_VERSION` when it lands (6 if
+first; 002, 030, 031 and 032 also plan board steps), `Upgrade::Shaped`: repeat `CREATE TABLE IF NOT
+EXISTS roles` at its schema-5 shape, then `add_column_if_missing(conn, "roles", "tools", "TEXT NOT
+NULL DEFAULT '[\"read\",\"edit\",\"shell\",\"web\",\"mcp\",\"subagent\"]'")` (`store.rs:299-325`). The
+batch's `roles` (`store.rs:930-960`) gains the same column. Every existing Role holds all six, so no
+launch narrows on upgrade. `Role.tools: BTreeSet<ToolKind>` (`model.rs:344-389`), read from the JSON
+array and written by `save_role`'s `ON CONFLICT(id) DO UPDATE` (`store.rs:2197-2240`); the words are
+checked in Rust, with no CHECK, as `glyph` is. `subagent_policy` keeps its column and its text. Same
+commit: CLAUDE.md's "is at schema N" (`docs-consistency.test.ts:1023`) and ARCHITECTURE.md's board
+paragraph. Unchanged: every other table, every other column, `INSERT OR REPLACE` still unused.
+
+**A2. `automations`** (T031, T032; shared with 030). The batch gains `automations (id, project_root,
+kind, when_status, action, enabled, sub, tripped_at, tripped_count, created_at, updated_at)` and an
+index on `project_root`; `SCHEMA_VERSION` becomes M with no `Upgrade` entry. `kind` is `board` here;
+030 adds its kinds and columns in its own step. `action` is JSON, one of move, set Role, notify,
+propose handoff. A rule's move is a transition with `actor_kind` `automation` and `actor_name` the
+rule's id (`MoveActor::Automation`), through the unchanged transition table; no `task_transitions`
+column changes. Open in the brief: where the loop guard's count lives when two windows share the
+file.
+
+### B. The IPC command surface (`2026-11-17-012-review-brief-ipc.txt`)
+
+Every reshaped command lands with its `api.ts` caller in the same commit; for a reshape of an
+existing command the `api.ts` type is that caller, so none waits on a 048 surface to commit.
+
+- **B1** (T005, T006). `ProposedTask.role_id: Option<String>` (`work.rs:752-756`; `api.ts:5178`);
+  `approve_plan_gate` (`work.rs:3262-3320`) refuses the whole filing when a row names a Role not in
+  the project, and passes the rest into `NewCard.role_id`, which `Store::file` already writes
+  (`store.rs:1534`). The digest stays titles and bodies (`store.rs:2811`), so a replay keeps the
+  first Roles.
+- **B2** (T011, T012). `LaunchPreview.pattern: { kind, sentence, warnings }` (`work.rs:3837-3866`;
+  `api.ts:5536`) from `coordinator::pattern`, fed by `preview_launch`'s existing reads plus one
+  `plan_approvals` read and one count of Tasks sharing `plan_id`. Until T026 and T028 exist, a
+  maker-checker or handoff sentence ends "This build does not yet propose or launch a handoff."
+- **B3** (T021). `LaunchPreview.tools: { kinds, removed: [{ kind, source }], enforcement }` from
+  `coordinator::thread_tools` and the enabled deny rules judged to cover a whole kind; one
+  enforcement sentence per runtime, read from its declared capabilities.
+- **B4** (T025, T026). `TaskCard.handoff: { toRole, because, blockId } | null` (`work.rs:554-558`;
+  `api.ts:5114`), computed in `task_list` from the Task's Thread, its Role's first readable rule,
+  and the newest Block with `TestSummary.failed == 0`, `test.completed` or `thread.completed`.
+  `task_list` then reads the workspace database as well as the board.
+- **B5** (T016's IPC half, T032). `RoleDraft.tools` and `RoleView.tools` (`work.rs:709-741`,
+  `:1287`; `api.ts:5039`); new `automation_save` and `automation_list`, registered in `lib.rs` with
+  `api.ts` callers; `automation_save` refuses a move to `in_progress`; the evaluator is
+  `crates/tervin-app/src/automation.rs`, named in ARCHITECTURE.md, and a source scan fails if it
+  names `task_launch`, `gate_answer`, `task_verdict` or `attempt_launch`.
+
+Unchanged: every other command's name, arguments and reply; `task_move` still takes no actor.
+
+### C. Approvals and audit (`2026-11-17-012-review-brief-approvals.txt`)
+
+- **C1** (T019, T020). In `TervinArbiter::decide` (`state.rs:2602-`), before `rules.evaluate*`: map
+  the request to a `ToolKind` (Claude names, `mcp__` prefix, `SHELL_TOOLS` at `state.rs:2368`, Muse's
+  subject, an ACP tool call's `kind`); if the Thread's recorded set lacks it, write the audit pair
+  with "outside the Reviewer role's tools: edit", `record_refusal` with `Gate::EnforcedDeny`
+  (`ledger.rs:267`), and answer `Deny` without consulting Rules. The set is snapshotted at launch on
+  spec 005's `ThreadRole` (005 T008), extended with `tools`. A Thread with no recorded set is not
+  checked. The hook needs no change (finding 9 above).
+- **C2** (T017, T018). `task_launch` fills `LaunchConfig.disallowed_tools` with the Claude names of
+  every kind outside the set, after the profile's own arguments (`claude/mod.rs:447-449, 488-495`).
+- **C3** (T019's second test). A call the host never asks about: default is no third Ledger moment;
+  an audit row "observed: outside ..." that a Block of the call reads back as `Gate::Observed`
+  through `gate_of` (`ledger.rs:161-175`), and a `diagnostic.detected` on the Thread for a call that
+  makes no Block.
+
+Unchanged: `PolicyRule` (no scope added), `evaluate`, the hook's two answers, the seal, `Gate`'s
+five arms.
+
+Not in any brief: T028's claim transfer (the receiver takes `tasks.thread_id`, `branch` and
+`worktree` in the claim's transaction). It waits on 028's `handoff.sent`, whose shape decides the
+Run's `intent`, and gets its own brief when 028 T033 lands.
 
 ## Open questions
 
@@ -130,6 +241,12 @@ Spec decisions, each with this plan's default:
   not drawn. Default: composed, listed in 048's `seen.md`. T040.
 - **Q5 (new)** Where "Make a Task" lives, since the Block header holds no control. Default: a palette
   row acting on the focused pane's last finished Block, and the action on a trigger's notice. T041.
+- **Q6 (new, 2026-11-17)** When is a Plan gate requested? Nothing requests one today. Default: when a
+  Thread launched for a Task under a supervised Spec with no filed plan emits `plan.proposed`, the
+  host requests one Plan gate for that Spec if none is open; `plan_gate_approve` already answers it
+  (`store.rs:1566-1581`). Two sub-questions ride on it: whether the Planner's own Task is held by
+  the gate it opened (default: no, it has already launched), and whether a later plan reopens the
+  gate over Tasks already filed (default: yes, the refusal is per Spec). T045.
 
 ## Project Structure
 
@@ -139,14 +256,14 @@ Spec decisions, each with this plan's default:
 specs/012-coordinator/
 ├── spec.md
 ├── plan.md          # this file
-├── review-gate.md   # written by T002
 └── tasks.md
 ```
 
 ### Source Code (repository root)
 
 ```text
-crates/tervin-work/src/coordinator.rs   # NEW: pattern, rule parser, ToolKind, intersection
+crates/tervin-work/src/coordinator.rs   # built (ad3326a4): pattern, rule parser, intersection
+crates/tervin-core/src/work.rs          # built (ad3326a4): ToolKind
 crates/tervin-work/src/{lib,model,store}.rs   # Role.tools, MoveActor::Automation, automations
 crates/tervin-app/src/work.rs           # ProposedTask.role_id, plan-gate refusal, LaunchPreview.pattern/tools, handoff proposal
 crates/tervin-app/src/state.rs          # arbiter: tool-set check before Rules
@@ -161,4 +278,4 @@ docs/ARCHITECTURE.md, docs/AGENTS.md
 
 | Departure | Why | Simpler alternative rejected because |
 |---|---|---|
-| Six of 44 tasks blocked on other specs | The spec composes 001, 002, 003, 005, 013, 027, 028 and 030 | Building their pieces here would be a second copy of each, which `CLAUDE.md`'s one-list rule forbids |
+| Most of the 45 tasks wait on another spec, a review or the owner (tasks.md, 2026-11-17) | The spec composes 001, 002, 003, 005, 013, 027, 028 and 030 | Building their pieces here would be a second copy of each, which `CLAUDE.md`'s one-list rule forbids |
