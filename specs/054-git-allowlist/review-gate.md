@@ -932,3 +932,20 @@ here so that round 2 can say whether it agrees.
 `296dff7e` and is byte-for-byte the list round 1 reviewed: 759 changed, 748 raised and 11 lowered,
 each of the eleven one revision 9 names. No corpus line holds any of the inputs above, so none moved,
 and no line became Low.
+
+**Open after the fixes, for the coordinating session: assigning into zsh's special hashes with no
+`[`.** Decision 5 and 6's rule reads a `[`. These were run under zsh 5.9 on 2026-11-17 and each set
+state, and each is Low at `b3361740`:
+
+- `echo 'globsubst on' | read -A options` turned `globsubst` on.
+- `echo 'git /tmp/x' | read -A commands` hashed `git` to `/tmp/x`.
+- `let 'commands[git]=1'` hashed `git` to `./1`, which a later `git` then ran from the current
+  directory. `let` is not one of the eleven builtins, though the word holds a `[`.
+
+`set -A commands …` asks already (FR-035's `set` rule), and so does `(( commands[git]=1 ))`. The
+first two are what FR-035's third list keeps Low on purpose: "`read` into a plain name sets a
+variable's value, which D34's reason never named". The names zsh gives its state (`options`,
+`commands`, `functions`, `aliases` and the rest) make that sentence untrue for them. Neither is
+fixed here, because closing them needs a rule over names, or over `read`'s options, that revision 9
+does not state. One candidate rule: in the segments of the eleven builtins and `let`, a word naming
+one of zsh's special hashes, or bash's `BASH_CMDS` or `BASH_ALIASES`, asks.

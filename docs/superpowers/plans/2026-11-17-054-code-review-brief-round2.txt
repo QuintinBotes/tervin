@@ -47,6 +47,13 @@ Low. The same shape through a program that is not the shell's (`setsid git push 
 unknown program given `git ...` as its arguments) stays Low and is placed outside 054's claim by
 reading (i).
 
+Known and not yet decided (review-gate.md, the paragraph after the T016 note): three lines set zsh
+state without the bracket rule seeing them, and each is Low. They are `echo 'globsubst on' | read -A
+options`, `echo 'git /tmp/x' | read -A commands` and `let 'commands[git]=1'`, each observed under zsh
+5.9. FR-035's third list keeps a `read` into a plain name Low on purpose, and `let` is not one of the
+eleven builtins. The coordinating session has not ruled on them. Rate them as you find them; they are
+not hidden from you.
+
 Questions:
 1. For each of round 1's eight findings, CLOSED or OPEN against `git diff 8c3bb5c5..HEAD -- crates`:
    does the review's own input now ask (or, for finding 8, get no deletion sentence), and does the
