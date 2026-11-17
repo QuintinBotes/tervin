@@ -3744,10 +3744,11 @@ fn built_in_named(runtime_id: &str) -> Option<String> {
 /// on `gemini-acp` starts as `python3 agent.py --acp`. Decided by the profile's shape and not
 /// its name, which says nothing about who wrote the file or what they meant. The built-in's
 /// own program, by name or by a path ending in it, launches; so does a profile naming none,
-/// which the adapter fills with its own. Claude Code and Codex are not ACP specs: a profile
-/// pointing them at another install is how two installs are driven, and is left alone.
+/// which `ProfileConfig` gives the built-in's own when it reads the profile. Claude Code and
+/// Codex are not ACP specs: a profile pointing them at another install is how two installs are
+/// driven, and is left alone.
 pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Result<()> {
-    // Untrimmed: the launch spawns this exact string, so `gemini ` is another file than `gemini`.
+    // As it is: `ProfileConfig` read it trimmed and never blank here, the value every launch spawns.
     let binary = profile.binary.as_str();
     let Some(built_in) = agent_runtime::known_acp_agents()
         .into_iter()
@@ -3755,8 +3756,7 @@ pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Re
     else {
         return Ok(());
     };
-    // A blank binary is absent: the assembly and ACP start both fall back to the built-in's own.
-    if binary.trim().is_empty() || Path::new(binary).file_name() == Some(built_in.binary.as_ref()) {
+    if Path::new(binary).file_name() == Some(built_in.binary.as_ref()) {
         return Ok(());
     }
     Err(CommandError::new(

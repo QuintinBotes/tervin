@@ -3,11 +3,14 @@
 //! Drives the production halves a test can reach without a window: `add_acp_agent`, which is
 //! `agents_add_acp`'s body; `AppState::new`, which is what a restart is; `resolve_launch`,
 //! which `thread_start` and a handoff resolve a profile with; and `start_thread_agent`, which
-//! is all of `launch_thread` from the resolved profile to the adapter's launch. The agent is a
-//! small Python ACP agent over real pipes that records the argv it was started with. What is
-//! not driven is registration, `launch_thread`'s one step after the launch, which needs an
-//! `AppHandle`.
+//! is all of `launch_thread` from the resolved profile to the adapter's launch. For a Task,
+//! `preview_launch`, which `launch_preview` builds its profile views with, and `attempt_launch`,
+//! `task_launch`'s assembly and launch. The agent is a small Python ACP agent over real pipes
+//! that records the argv it was started with. What is not driven is registration, the one step
+//! after the launch in both `launch_thread` and `task_launch`, which needs an `AppHandle`, and
+//! `task_launch`'s own call of the built-in check, which is the one `resolve_launch` makes.
 
+use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -16,6 +19,7 @@ use tervin_app::commands::{
     add_acp_agent, resolve_launch, start_thread_agent, CommandError, ThreadStartRequest,
 };
 use tervin_app::state::AppState;
+use tervin_app::work::{attempt_launch, create_task, preview_launch, LaunchDraft, TaskDraft};
 
 /// `AppState::new` and the profile save in Add read `HOME`, which is one value per process:
 /// tests take turns at whatever reads it.
@@ -119,25 +123,37 @@ binary = "gemini"
 PATH = "BIN"
 "#;
 
-/// Code review round 3's input: the built-in's id on a program whose file name is the
-/// built-in's own with one trailing space. It is another file, so it is another program.
+/// Code review round 3's input with no arguments of its own: the built-in's program by a path
+/// with one trailing space, beside a file whose name has that space.
 const TRAILING_SPACE_ON_GEMINI: &str = r#"
 [[profile]]
 id = "gemini-acp"
 name = "Gemini work"
 runtime_id = "gemini-acp"
 binary = "BIN/gemini "
-args = ["--acp", "--model=x"]
 "#;
 
-/// Code review round 4's input: a blank binary, which the assembly and ACP start read as absent,
-/// so the built-in runs its own `gemini`, found on the profile's `PATH`.
+/// Code review round 4's input: a blank binary, which is read as the built-in's own `gemini`,
+/// found on the profile's `PATH`.
 const BLANK_BINARY_ON_GEMINI: &str = r#"
 [[profile]]
 id = "gemini-acp"
 name = "Gemini work"
 runtime_id = "gemini-acp"
 binary = " "
+
+[profile.env]
+PATH = "BIN"
+"#;
+
+/// Code review round 5's input, exactly: round 4's with a model, which a Task needs.
+const ROUND_5_TASK_ON_GEMINI: &str = r#"
+[[profile]]
+id = "gemini-acp"
+name = "Gemini work"
+runtime_id = "gemini-acp"
+binary = " "
+model = "fixture"
 
 [profile.env]
 PATH = "BIN"
@@ -169,11 +185,14 @@ impl World {
         let gemini = bin.join("gemini");
         std::fs::write(&gemini, format!("#!{PYTHON}\n{ARGV_AGENT}")).unwrap();
         std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // The same agent under a name one trailing space longer: a different file, which the
-        // built-in does not launch however the name is trimmed.
-        let spaced = bin.join("gemini ");
-        std::fs::write(&spaced, format!("#!{PYTHON}\n{ARGV_AGENT}")).unwrap();
-        std::fs::set_permissions(&spaced, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Files the built-in does not launch, by names it reads trimmed: each records its own
+        // name ahead of its arguments, so a test can tell which program started.
+        for name in ["gemini ", " "] {
+            let other = bin.join(name);
+            let agent = ARGV_AGENT.replace("sys.argv[1:]", &format!("[{name:?}] + sys.argv[1:]"));
+            std::fs::write(&other, format!("#!{PYTHON}\n{agent}")).unwrap();
+            std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let state = {
             let _turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
             std::env::set_var("HOME", home.path());
@@ -268,6 +287,111 @@ impl World {
             "a refused launch started the agent"
         );
     }
+
+    /// Preview a Task on `profile_id` and launch it, as `launch_preview` and `task_launch` do,
+    /// over this world's state, a real repository in its project and `BIN` first on Tervin's
+    /// own PATH. Returns what the preview located and the argv the agent was started with.
+    fn launch_task(&self, profile_id: &str) -> (Option<PathBuf>, Vec<String>) {
+        let root = self.project.canonicalize().unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(&root)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .args([
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@localhost",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        git(&["init", "-b", "main"]);
+        git(&["commit", "--allow-empty", "--no-gpg-sign", "-m", "first"]);
+
+        let _turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
+        std::env::set_var("HOME", self.home.path());
+        // First, so a `gemini` installed on this machine is never the one found. `BIN` holds
+        // only fixtures, so no other test's lookup resolves differently while it is there.
+        let inherited = std::env::var_os("PATH").unwrap_or_default();
+        let bin = self.home.path().join("bin");
+        let searched = std::iter::once(bin).chain(std::env::split_paths(&inherited));
+        std::env::set_var("PATH", std::env::join_paths(searched).unwrap());
+
+        let task = create_task(
+            &self.state.work,
+            root.to_str().unwrap(),
+            &TaskDraft {
+                spec_id: None,
+                title: "Round 5".into(),
+                body: String::new(),
+                role_id: None,
+                execution_mode: None,
+                isolation: None,
+            },
+        )
+        .unwrap()
+        .task;
+        // `launch_preview`'s body, with this repository as the project.
+        let profiles = self.state.profiles.read().profiles.clone();
+        let runtime = self.state.agents.read().get(profile_id).unwrap();
+        let options = HashMap::from([(profile_id.to_string(), runtime.launch_options())]);
+        let prepared = preview_launch(
+            &self.state.work,
+            &self.state.git,
+            &root,
+            &self.home.path().join("trees"),
+            &profiles,
+            &options,
+            &LaunchDraft {
+                task_id: task.id.to_string(),
+                profile_id: Some(profile_id.to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("the preview failed");
+        let located = prepared
+            .view
+            .profiles
+            .iter()
+            .find(|p| p.id == profile_id)
+            .and_then(|p| p.located.as_ref())
+            .and_then(|l| l.path())
+            .map(Path::to_path_buf);
+
+        let executor = tokio::runtime::Runtime::new().unwrap();
+        let mut cwd = None;
+        let attempt = attempt_launch(
+            &self.state.work,
+            &self.state.store,
+            &self.state.git,
+            &prepared,
+            |config| {
+                cwd = Some(PathBuf::from(&config.cwd));
+                executor
+                    .block_on(async { tokio::time::timeout(LAUNCH, runtime.launch(config)).await })
+                    .expect("the launch timed out")
+                    .map_err(|e| CommandError {
+                        code: "launch".into(),
+                        message: e.to_string(),
+                    })
+            },
+        )
+        .unwrap_or_else(|e| panic!("the Task did not start: {e:?} (preview located {located:?})"));
+        executor
+            .block_on(attempt.launched.session.shutdown())
+            .unwrap();
+        std::env::set_var("PATH", inherited);
+        let argv = std::fs::read(cwd.unwrap().join("argv.json")).unwrap();
+        (located, serde_json::from_slice(&argv).unwrap())
+    }
 }
 
 #[tokio::test]
@@ -342,31 +466,52 @@ async fn a_renamed_profile_on_a_built_in_id_running_another_program_is_refused_a
 }
 
 #[tokio::test]
-async fn a_program_named_the_built_ins_own_with_a_trailing_space_is_another_program_and_is_refused()
-{
-    // Code review round 3, P1: the check trimmed the binary and saw `gemini`, while the launch
-    // kept the space and started the file `gemini ` with the built-in's `--acp` appended.
+async fn a_binary_is_read_trimmed_once_so_the_thread_starts_the_program_the_check_compared() {
+    // Code review rounds 3 to 5 each found one more spelling the check and a launch read
+    // differently. The binary is read trimmed once, with the profile, so `BIN/gemini ` is
+    // `BIN/gemini` to the check and the launch alike, and the file `gemini ` beside it, which
+    // records its own name, does not start.
     let Some(world) = World::start(TRAILING_SPACE_ON_GEMINI) else {
         return;
     };
-    match world.launch("gemini-acp").await {
-        Ok(argv) => panic!("a program the built-in does not launch started with {argv:?}"),
-        Err(refusal) => assert!(
-            refusal.message.contains("gemini ") && refusal.message.contains("its own name"),
-            "the refusal does not name the program it refused: {}",
-            refusal.message
-        ),
+    let argv = world
+        .launch("gemini-acp")
+        .await
+        .unwrap_or_else(|e| panic!("the built-in's own program was refused: {e:?}"));
+    assert_eq!(
+        argv,
+        ["--acp"],
+        "the Thread did not start the built-in's own program with its flag, once"
+    );
+}
+
+#[test]
+fn a_task_on_a_blank_binary_starts_the_built_ins_own_program_and_not_a_file_named_blank() {
+    // Code review round 5, P1: the Task preview located the raw " " on Tervin's PATH, and the
+    // Task launch started that file, where a Thread on the same profile starts `gemini`.
+    if !git_service::GitService::new().is_available() {
+        return;
     }
-    assert!(
-        !world.project.join("argv.json").exists(),
-        "a refused launch started the agent"
+    let Some(world) = World::start(ROUND_5_TASK_ON_GEMINI) else {
+        return;
+    };
+    let (located, argv) = world.launch_task("gemini-acp");
+    assert_eq!(
+        argv,
+        ["--acp"],
+        "the Task did not start the built-in's own program with its flag, once"
+    );
+    assert_eq!(
+        located,
+        Some(world.home.path().join("bin").join("gemini")),
+        "the Task preview located another program than the built-in's own"
     );
 }
 
 #[tokio::test]
 async fn a_blank_binary_on_a_built_in_id_falls_back_to_the_built_ins_own_program() {
-    // Code review round 4, P2: the check took only an empty string as absent, so `binary = " "`
-    // was refused as another program, though the launch reads it as absent and runs `gemini`.
+    // Code review round 4, P2: `binary = " "` was refused as another program, though the launch
+    // ran `gemini`. A blank binary on a built-in id is now read as that built-in's own program.
     let Some(world) = World::start(BLANK_BINARY_ON_GEMINI) else {
         return;
     };
