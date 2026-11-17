@@ -3755,7 +3755,8 @@ pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Re
     else {
         return Ok(());
     };
-    if binary.is_empty() || Path::new(binary).file_name() == Some(built_in.binary.as_ref()) {
+    // A blank binary is absent: the assembly and ACP start both fall back to the built-in's own.
+    if binary.trim().is_empty() || Path::new(binary).file_name() == Some(built_in.binary.as_ref()) {
         return Ok(());
     }
     Err(CommandError::new(

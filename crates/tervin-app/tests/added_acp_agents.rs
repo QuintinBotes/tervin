@@ -130,6 +130,19 @@ binary = "BIN/gemini "
 args = ["--acp", "--model=x"]
 "#;
 
+/// Code review round 4's input: a blank binary, which the assembly and ACP start read as absent,
+/// so the built-in runs its own `gemini`, found on the profile's `PATH`.
+const BLANK_BINARY_ON_GEMINI: &str = r#"
+[[profile]]
+id = "gemini-acp"
+name = "Gemini work"
+runtime_id = "gemini-acp"
+binary = " "
+
+[profile.env]
+PATH = "BIN"
+"#;
+
 struct World {
     home: tempfile::TempDir,
     project: PathBuf,
@@ -347,6 +360,24 @@ async fn a_program_named_the_built_ins_own_with_a_trailing_space_is_another_prog
     assert!(
         !world.project.join("argv.json").exists(),
         "a refused launch started the agent"
+    );
+}
+
+#[tokio::test]
+async fn a_blank_binary_on_a_built_in_id_falls_back_to_the_built_ins_own_program() {
+    // Code review round 4, P2: the check took only an empty string as absent, so `binary = " "`
+    // was refused as another program, though the launch reads it as absent and runs `gemini`.
+    let Some(world) = World::start(BLANK_BINARY_ON_GEMINI) else {
+        return;
+    };
+    let argv = world
+        .launch("gemini-acp")
+        .await
+        .unwrap_or_else(|e| panic!("a blank binary was refused: {e:?}"));
+    assert_eq!(
+        argv,
+        ["--acp"],
+        "a blank binary did not fall back to the built-in's own program with its flag, once"
     );
 }
 
