@@ -119,6 +119,17 @@ binary = "gemini"
 PATH = "BIN"
 "#;
 
+/// Code review round 3's input: the built-in's id on a program whose file name is the
+/// built-in's own with one trailing space. It is another file, so it is another program.
+const TRAILING_SPACE_ON_GEMINI: &str = r#"
+[[profile]]
+id = "gemini-acp"
+name = "Gemini work"
+runtime_id = "gemini-acp"
+binary = "BIN/gemini "
+args = ["--acp", "--model=x"]
+"#;
+
 struct World {
     home: tempfile::TempDir,
     project: PathBuf,
@@ -145,6 +156,11 @@ impl World {
         let gemini = bin.join("gemini");
         std::fs::write(&gemini, format!("#!{PYTHON}\n{ARGV_AGENT}")).unwrap();
         std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // The same agent under a name one trailing space longer: a different file, which the
+        // built-in does not launch however the name is trimmed.
+        let spaced = bin.join("gemini ");
+        std::fs::write(&spaced, format!("#!{PYTHON}\n{ARGV_AGENT}")).unwrap();
+        std::fs::set_permissions(&spaced, std::fs::Permissions::from_mode(0o755)).unwrap();
         let state = {
             let _turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
             std::env::set_var("HOME", home.path());
@@ -310,6 +326,28 @@ async fn a_renamed_profile_on_a_built_in_id_running_another_program_is_refused_a
         return;
     };
     world.refused_before_it_starts("gemini-acp").await;
+}
+
+#[tokio::test]
+async fn a_program_named_the_built_ins_own_with_a_trailing_space_is_another_program_and_is_refused()
+{
+    // Code review round 3, P1: the check trimmed the binary and saw `gemini`, while the launch
+    // kept the space and started the file `gemini ` with the built-in's `--acp` appended.
+    let Some(world) = World::start(TRAILING_SPACE_ON_GEMINI) else {
+        return;
+    };
+    match world.launch("gemini-acp").await {
+        Ok(argv) => panic!("a program the built-in does not launch started with {argv:?}"),
+        Err(refusal) => assert!(
+            refusal.message.contains("gemini ") && refusal.message.contains("its own name"),
+            "the refusal does not name the program it refused: {}",
+            refusal.message
+        ),
+    }
+    assert!(
+        !world.project.join("argv.json").exists(),
+        "a refused launch started the agent"
+    );
 }
 
 #[tokio::test]

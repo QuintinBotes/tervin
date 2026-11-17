@@ -3747,7 +3747,8 @@ fn built_in_named(runtime_id: &str) -> Option<String> {
 /// which the adapter fills with its own. Claude Code and Codex are not ACP specs: a profile
 /// pointing them at another install is how two installs are driven, and is left alone.
 pub(crate) fn refuse_another_program_on_a_built_in(profile: &AgentProfile) -> Result<()> {
-    let binary = profile.binary.trim();
+    // Untrimmed: the launch spawns this exact string, so `gemini ` is another file than `gemini`.
+    let binary = profile.binary.as_str();
     let Some(built_in) = agent_runtime::known_acp_agents()
         .into_iter()
         .find(|spec| spec.runtime_id == profile.runtime_id)
