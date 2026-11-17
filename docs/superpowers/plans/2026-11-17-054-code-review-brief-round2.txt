@@ -1,0 +1,76 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. A line the classifier rates Low runs without asking anyone, so a line
+rated lower than it should be is the defect this review is for. Read CLAUDE.md first.
+
+This is round 2 of the design and correctness review of the code that builds specification 054, the
+git allowlist. The design reached GO at round 7 on revision 9 of specs/054-git-allowlist/ (spec.md
+FR-001 to FR-037, review-gate.md D19 to D40 and the readings). Round 1 of this code review
+(specs/054-git-allowlist/code-review-round1.md, against fe24437c) was NO-GO on seven P2s and one P3.
+The change under review now is `git diff 8c3bb5c5..HEAD -- crates`, the fixes made since round 1 was
+recorded.
+
+Read first:
+  specs/054-git-allowlist/code-review-round1.md        the eight findings and their inputs
+  specs/054-git-allowlist/review-gate.md               "Code review round 1 answers", the coordinating
+                                                       session's class rules, one per finding
+  crates/rules-engine/src/git.rs                       MODES and table(); names_a_route, named_at,
+                                                       names_tervin_ctl; SUBSCRIPT_BUILTINS and
+                                                       sets_shell_state; Walk::dry_run, dry_run_unread
+  crates/rules-engine/src/classify.rs                  the `env` arm and env_splits; the precommand
+                                                       modifiers in expand_one
+  crates/rules-engine/src/repository.rs                parent_without_links, lstat_here, open_regular
+  crates/rules-engine/src/explain.rs                   from_matched_rule
+and the tests these commits add. spec.md's FR-006, FR-009's wrapper note, FR-025, FR-027's note,
+FR-030, FR-035's third list and FR-037's second item carry the class rules. The proposed list of
+corpus lines whose level changes is not in the tree; tasks.md T016 says it was regenerated after the
+fixes and is unchanged: 759 lines, 748 raised, 11 lowered.
+
+The class rules, as the coordinating session decided them:
+  1. Top-level dispatch and mode-table lookup are separate; no internal name such as stash-list,
+     remote-prune or worktree-remove ever qualifies a top-level command.
+  2. Any env with -S or --split-string in any form (separate, attached, clustered, long with =, or
+     abbreviated) asks with a not-read reason; Tervin does not read split strings.
+  3. and 4. The tervin ctl read exception holds only when the whole line is one simple command
+     `tervin ctl <read verb> ...` in command position, with no other segment and no other `tervin`
+     anywhere in either text form; any other line where `tervin` appears with `ctl` after it asks,
+     with D40's attached-value reading, so `-Stervin` counts.
+  5. and 6. In any segment whose program is typeset, declare, local, export, readonly, integer, float,
+     print, printf, read or getopts, any `[` in any word asks, whatever the options or clustering.
+  7. The ref lookup refuses a symlink at any intermediate component of every path it opens, keeping
+     the supported gitdir and commondir resolution.
+  8. A dry-run removal is not described as a deletion, abbreviated dry-run options included, or Guided
+     gives no sentence.
+One change is not among the eight and is marked as such in review-gate.md: zsh's precommand
+modifiers noglob, nocorrect and `-` are now looked through, because `noglob git push origin main` was
+Low. The same shape through a program that is not the shell's (`setsid git push origin main`, or any
+unknown program given `git ...` as its arguments) stays Low and is placed outside 054's claim by
+reading (i).
+
+Questions:
+1. For each of round 1's eight findings, CLOSED or OPEN against `git diff 8c3bb5c5..HEAD -- crates`:
+   does the review's own input now ask (or, for finding 8, get no deletion sentence), and does the
+   test named for it in review-gate.md hold that input?
+2. For each class rule above, does the code implement the rule as written, and does it still leave a
+   concrete line inside revision 9's scope that the classifier rates Low? Consider other spellings of
+   the same shape: other env option clusters and abbreviations; other ways to put `tervin` and `ctl`
+   on one line while keeping a single segment; other assigning builtins, or the same builtins reached
+   through a wrapper or modifier `expand` follows; intermediate links in the work tree, in
+   refs/heads, in the common directory or in a path the gitdir names; other removal subcommands and
+   dry-run spellings.
+3. Did any fix lower a line? A line that became Low and was not Low before must be one revision 9
+   names. Did any fix change a level that the T016 list should show and does not?
+4. Is the precommand-modifier change right, and do you agree that the program-wrapper shape is
+   outside 054's claim under reading (i)? If not, name the line and the requirement.
+5. Does repository.rs still start no process and write nothing, read the disk only through its counted
+   helpers, and refuse rather than follow a link at every component? Are the remaining races, as
+   parent_without_links and research R14 state them, stated accurately?
+6. Does any path answer `allow` through a Claude Code hook, or change approvals, audit, the ledger, the
+   SQLite schemas, the IPC command list or the shell-integration hooks?
+
+Severity: a new P1 or P2 needs a concrete input (a command line, and any repository or shell state it
+needs) and the level the code gives against the level revision 9 requires. Anything without one is
+P3, including wording and speed.
+
+Report: CLOSED or OPEN for each of the eight findings; each new finding with severity, file:line and
+its input; then GO or NO-GO for merging, and for a NO-GO exactly what must change first.
