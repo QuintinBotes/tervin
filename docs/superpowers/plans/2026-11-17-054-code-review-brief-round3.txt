@@ -1,0 +1,88 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. A line the classifier rates Low runs without asking anyone, so a line
+rated lower than it should be is the defect this review is for. Read CLAUDE.md first.
+
+This is round 3 of the design and correctness review of the code that builds specification 054, the
+git allowlist. The design reached GO at round 7 on revision 9 of specs/054-git-allowlist/ (spec.md
+FR-001 to FR-037, review-gate.md D19 to D40 and the readings). Round 2 of this code review
+(specs/054-git-allowlist/code-review-round2.md, against 19860714) closed round 1's eight findings and
+was NO-GO on four P2s and one P3. The change under review now is `git diff 8641aba6..HEAD -- crates`,
+the answers made since round 2 was recorded.
+
+Read first:
+  specs/054-git-allowlist/code-review-round2.md        the five findings and their inputs
+  specs/054-git-allowlist/review-gate.md               "Code review round 2 answers": the coordinating
+                                                       session's decisions, one per finding, and what
+                                                       was found while answering and not changed
+  crates/rules-engine/src/classify.rs                  the `env` arm, env_given_an_option and
+                                                       ENV_OPTION_REASON; CONTROL_WORDS
+  crates/rules-engine/src/git.rs                       CANNOT_ASSIGN, SUBSCRIPT_BUILTINS,
+                                                       STATE_PARAMETERS, names_a_state_parameter,
+                                                       sets_shell_state, is_shell_word and the
+                                                       fixture it reads; off_table_findings
+  crates/rules-engine/src/explain.rs                   from_matched_rule
+  crates/rules-engine/tests/fixtures/shells/           the captured builtins and reserved words
+and the tests these commits add. spec.md's wrapper note under the git segments, FR-025's dry-run
+bullet and FR-035's third list carry the decisions; research.md R25's last part records what the
+shells did. The proposed list of corpus lines whose level changes is not in the tree; tasks.md T016
+says it was regenerated after these answers and is unchanged: 759 lines, 748 raised, 11 lowered.
+
+The decisions, as the coordinating session made them:
+  1. Any `env` given a word of its own that begins with `-` asks, with a not-read reason. Tervin does
+     not read env's options. The word read is the first of env's words that is neither an assignment
+     nor a redirection, which is env's program or an option. Only `env NAME=value ... program ...`
+     with plain assignments is read through. A split string given as a word of its own is still
+     expanded, so a finding in it keeps its level.
+  2. The state-parameter rule no longer reads twelve builtins. In a segment whose program is a
+     builtin or reserved word of zsh 5.9 or bash 3.2.57, as the captured fixture lists them, other
+     than the eight that cannot assign a variable (echo, pwd, true, false, cd, test, `[`, `:`), a word
+     asks when one of the thirty-eight STATE_PARAMETERS stands in it bounded: no ASCII letter, digit
+     or `_` directly before or after it, or the word's start or end. An option's attached value after
+     `-` and one or more letters still counts (reading (j)(4)). A control word `expand` looks through
+     (CONTROL_WORDS) is not read itself, because its command is a segment of its own and is read
+     there. The twelve-builtin `[` rule is unchanged. `export NODE_ENV=test`, `read -A options_saved`,
+     `while read line; do ...; done` and `echo history` stay Low. The stated cost: a builtin line
+     naming one of these words asks (`type history`, `whence commands`, `unset history`).
+  3. The `[` rule and the state-parameter rule read every word of the segment, the assignment-prefix
+     words before the program included.
+  4. An off-table `prune` whose words may be a dry run (a short cluster holding `n`, or a long word
+     that may abbreviate `--dry-run` or `--no-dry-run`, before any `--`) gets no Guided sentence.
+     Its finding and level stay.
+
+Recorded at this head and not changed (review-gate.md, "Found while answering"): zsh's parameter
+expansion assigns in the words of any command, a builtin or not. `ls ${options[globsubst]::=on}`
+turned globsubst on, and `ls ${commands[git]::=/usr/bin/printf}` and `: ${commands[git]::=...}` each
+made a later `git status` run printf; each is Low. A glob qualifier, `ls *(e:'...':)`, runs code the
+same way and is Low whatever the code. The record names a candidate rule and leaves the decision to
+the coordinating session.
+
+Questions:
+1. For each of round 2's five findings, CLOSED or OPEN against `git diff 8641aba6..HEAD -- crates`:
+   does the review's own input now ask (for finding 5, get no deletion sentence while staying High),
+   and does the test named for it in review-gate.md hold that input?
+2. Does the turned-around rule of decision 2, with decision 3, leave a concrete line inside revision
+   9's scope that the classifier rates Low and that sets shell state a later Low git line would see?
+   Consider: a builtin or reserved word that assigns and is missing from the fixture; one of the eight
+   that can in fact assign a variable a word names; a spelling in which a listed name reaches a
+   builtin without standing bounded in any word the rule reads; a control word whose command
+   `expand` does not in fact make a segment of its own; and a wrapper or modifier `expand` follows
+   whose child loses a word the rule should read.
+3. Does decision 1 leave a concrete Low line in which `env` runs something other than the program
+   Tervin read, through an option, an option's value, or a word order the rule does not consider?
+4. Is the item recorded above inside revision 9's scope? If it is, say whether it blocks merging and
+   which requirement it falls under; if not, where it belongs (FR-035, #166's general classifier, or
+   elsewhere).
+5. Did any answer lower a line, or change a level that the T016 list should show and does not? Is
+   each new or changed reason true of every line its rule matches, and does it say what Tervin did
+   not read rather than what the command does (FR-025)?
+6. Does any path answer `allow` through a Claude Code hook, or change approvals, audit, the ledger,
+   the SQLite schemas, the IPC command list or the shell-integration hooks?
+
+Severity: a new P1 or P2 needs a concrete input (a command line, and any repository or shell state it
+needs) and the level the code gives against the level revision 9 requires. Anything without one is
+P3, including wording and speed.
+
+Report: CLOSED or OPEN for each of the five findings; each new finding with severity, file:line and
+its input; your answer on the recorded item; then GO or NO-GO for merging, and for a NO-GO exactly
+what must change first.
