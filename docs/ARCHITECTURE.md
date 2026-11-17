@@ -2326,7 +2326,7 @@ so the dispatches in `daemon.rs`, `ctl.rs` and `cli.rs` match on the table's own
 purpose, so the verb constants that spell the words are the ones both ends use. The decision that
 produced the module is the gate: Tervin could be driven by agents inside it and by nothing outside
 it, and the deliberate opening is off by default (off means no socket file, not a socket that says
-no), 0600 in the 0700 socket directory, `send-text` filling a prompt without ever running it (a
+no), 0600 in the 0700 socket directory, `send-text` sending a fill with no Return (a
 payload carrying its own return, or any other control character, is refused whole), and `--submit`
 evaluated by the real `RulesEngine` as its own external actor, so the audit table can never
 attribute a script's command to the user or an agent. An allowed command is written after a

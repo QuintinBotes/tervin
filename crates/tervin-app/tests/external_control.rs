@@ -763,7 +763,7 @@ const PASSWORD_PROMPT: &str = "printf 'Password: '; stty -echo; read secret; stt
 /// echoing, and until this test `ctl` never asked it: an external tool could fill — or,
 /// through the gate, submit into — a pane sitting at a `sudo` prompt. That is not an
 /// ordinary unwanted fill one layer down. The picker rule's whole safeguard is that the
-/// text lands at your prompt, where you read it before anything runs it; at an unechoed
+/// text lands at your prompt, where you read it before you send a Return; at an unechoed
 /// read there is no line to read, the bytes are invisible, and the process waiting on
 /// them is one whose next act is to decide with the answer. It is the same fact the
 /// window's broadcast fan-out stops on and the same one `commands::save_scrollback`

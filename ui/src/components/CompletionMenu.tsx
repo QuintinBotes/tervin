@@ -14,7 +14,7 @@
  * completion is better than anything Tervin would write for arbitrary commands. This
  * opens on ⌘E and Tab keeps working exactly as it did.
  *
- * ## It types rather than executes
+ * ## It types the completion with no Return
  *
  * Accepting writes the missing characters into the pane and stops. Same route as Saved
  * Commands, the directory picker and the palette — `writeToPane`, which is `pty_write`

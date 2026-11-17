@@ -581,7 +581,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   }
 
   /**
-   * The terminal route's whole send: fill the focused pane's prompt, run nothing.
+   * The terminal route's whole send: send the validated text to the focused pane, with no Return.
    *
    * `writeToPane` is the same single door every picker submits through, and nothing
    * here appends a carriage return — the Return is the user's, pressed at a prompt

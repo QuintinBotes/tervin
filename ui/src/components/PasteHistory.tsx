@@ -9,7 +9,7 @@
  * `lib/pasteboard.ts` is the list and the argument; the footer here says the same thing
  * to the person reading the rows.
  *
- * ## It types rather than runs
+ * ## It pastes the entry with no Return
  *
  * The same rule as the directory, history and saved-command pickers, and the one this
  * list needs most: an entry is arbitrary text somebody copied, quite possibly a fragment

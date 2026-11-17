@@ -13,7 +13,7 @@
  * above the one you live in; frecency alone ignores what you typed. So an empty box shows
  * "where I usually am" and a typed one shows "the thing I mean".
  *
- * ## It types rather than executes
+ * ## It types the path with no Return
  *
  * Accepting a directory writes `cd <path>` into the pane and leaves the newline to the
  * user. Running a command in someone's shell because they pressed Enter in a picker is a

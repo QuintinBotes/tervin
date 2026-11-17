@@ -57,7 +57,7 @@
 //!
 //! ## The picker rule, one layer down
 //!
-//! `send-text` types at the prompt and sends no Return of its own: a payload carrying
+//! The fill form of `send-text` types at the prompt and sends no Return of its own (`--submit` sends 0x15, the text, then 0x0D): a payload carrying
 //! `\r` or `\n` is refused whole, never trimmed, because a silently shortened send is the
 //! paste-truncation defect one layer up. That refusal holds for `submit: true` as
 //! well — the gate evaluates one command, so one command is what may be sent, and the

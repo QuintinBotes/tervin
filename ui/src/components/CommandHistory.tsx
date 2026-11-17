@@ -11,7 +11,7 @@
  * The one piece of information a shell cannot give you, and the one most worth having
  * before pressing Enter on something from a week ago.
  *
- * ## It types rather than runs
+ * ## It types the line with no Return
  *
  * Same rule as the directory and saved-command pickers. Reusing a command from history is
  * exactly when you want to glance at it first: it may reference a branch that no longer

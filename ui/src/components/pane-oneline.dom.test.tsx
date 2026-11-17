@@ -634,7 +634,7 @@ describe("a fill sends exactly the validated text", () => {
  * `crates/terminal-core/tests/pty_roundtrip.rs`, on this same line. Since round 2 neither
  * line is erased at all; these hold that each still types nothing and says why.
  */
-describe("a completion erases the word it completes and nothing else", () => {
+describe("a completion that cannot be sent exactly is refused whole, with no bytes sent", () => {
   it("a_completion_replacing_a_word_after_an_emoji_types_nothing_and_says_why", async () => {
     // U+0065 U+0063 U+0068 U+006F U+0020 U+1F600, completed to U+0058, which a bash
     // completion function may answer with whatever it likes.

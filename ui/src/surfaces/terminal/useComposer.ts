@@ -660,11 +660,10 @@ export function useComposer() {
   }
 
   /**
-   * The terminal route's whole send: fill the focused pane's prompt, run nothing.
+   * The terminal route's whole send: send the validated text alone, with no Return.
    *
-   * Several lines are refused whole and never trimmed to fit, because a newline written
-   * to a pane runs the line before it: a multi-line fill would be a run, which is the one
-   * thing this route promises not to do. `tervin ctl send-text` refuses the same bytes.
+   * Several lines are refused whole and never trimmed to fit, because a newline is a
+   * Return, and this route sends none: a multi-line fill would send one. `tervin ctl send-text` refuses the same bytes.
    */
   function fillPane(text: string) {
     const tab = s.tabs.find((candidate) => candidate.id === s.activeTabId);

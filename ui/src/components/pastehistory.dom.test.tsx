@@ -6,7 +6,7 @@
  * `lib/pasteboard.test.ts` makes the claims about the ring — the cap, the de-duplication,
  * and the one that has to be static, that the module can reach nothing. This file makes
  * the ones that need the application: that a real paste event into a real pane is what
- * fills the list, that Enter types the entry rather than running it, and that the setting
+ * fills the list, that Enter sends the entry with no Return, and that the setting
  * empties it and stops it refilling.
  *
  * `App` is mounted rather than the overlay on its own, because two of those go through

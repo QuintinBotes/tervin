@@ -2524,7 +2524,7 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "triggers.own.hint",
   "triggers.project.hint",
   // Connections: nothing secret is stored, a login shell is left alone, and a saved
-  // command is typed rather than run.
+  // command is sent with no Return.
   "connections.saved.hint",
   "connections.shells.hint",
   "connections.layouts.hint",

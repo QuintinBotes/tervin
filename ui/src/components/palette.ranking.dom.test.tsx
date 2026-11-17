@@ -24,8 +24,7 @@
  *
  * **The empty state is an action, and it obeys the picker rule.** The v2 mockup's line
  * is *"No matches. ⌘⏎ runs it in the focused pane."* Its shape is right and both of its
- * particulars are wrong — running it is the one thing a picker may not do
- * (`CLAUDE.md`), and ⌘⏎ already sends a prompt to an agent. What is built is
+ * particulars are wrong — a picker sends no Return (`CLAUDE.md`), and ⌘⏎ already sends a prompt to an agent. What is built is
  * the shape with the existing mechanism: Return writes what was typed onto the focused
  * pane's prompt. The third test reads the bytes back and asserts there is no newline
  * among them, and that the workspace records no Block — the same pair of claims
@@ -35,8 +34,7 @@
  * started" is the workspace's own record rather than a shell's report; the version of
  * this claim that a shell answers is `tests/e2e/pickers.e2e.ts`, which presses Return in
  * the pane afterwards and reads the Block that then appears. What is asserted here is
- * that no newline crossed the boundary, which is the only thing that could have started
- * one.
+ * that no newline crossed the boundary, so no Return was sent.
  *
  * **The column is a measurement, not an estimate.** jsdom does not lay out text, so no
  * test can ask this screen how wide "Terminal profiles" is. The widths in `MEASURED`

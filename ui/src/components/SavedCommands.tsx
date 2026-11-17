@@ -364,11 +364,11 @@ function FillForm({
             {preview}
           </pre>
           {unfilled.length > 0 && (
-            // Stated rather than silently emptied. An unfilled hole stays visible in the
-            // command, so what is typed carries the placeholder rather than an empty argument.
+            // Stated rather than silently emptied. An unfilled hole is sent as its
+            // default when it has one, and as the placeholder text as written when it has none.
             <span className="meta tone-amber">
-              {unfilled.map((p) => p.name).join(", ")} not filled in. They stay in the
-              command as written, so no argument is sent empty.
+              {unfilled.map((p) => p.name).join(", ")} not filled in. One with a default is
+              sent as that default; one without is sent as its placeholder, as written.
             </span>
           )}
         </div>
