@@ -880,3 +880,39 @@ Found false on 2026-11-17, after waves 0, 1 and 3 merged:
 | `checkout` takes `unknown` beside `absent` and `present` (round 2, BR2-3) | a finish write that fails must not read as absence, and deletion and port release need a confirmed `absent` | two values made the reservation's `absent` the answer for a checkout git had just created |
 | `arenas.verdict_attempt` (round 2, IR2-3) | the wrapper must tell its own verdict from an earlier one on a reopened Task, and `give_verdict`, which SC-004 freezes, cannot carry the attempt to `decide_verdict` | reading "closed with a `verdict_id`" named an earlier decision as this one; comparing the phase before and after relies on nothing else deciding in between |
 | *Removed after round 1:* `arena_lanes.kind` | the judge is deferred (D2) | |
+
+## Round 3 and the cap (2026-11-17)
+
+Round 3 is recorded in `reviews/board-schema-review-round3.md` and `reviews/ipc-review-round3.md`.
+Both said NO-GO, and the cap is three rounds. The coordinating session's decision:
+
+**The arena's board schema and IPC build is deferred out of this wave.** Reason: the cap was reached
+with three P2s in the core verdict path, and an arena without a safe verdict path would claim more
+than it holds. The three P2s:
+
+1. Board: an invocation can close the arena under another invocation's attempt id, across
+   independent connections (attempt ownership across hosts sharing the board).
+2. IPC: a live Send back moves the ownership-loss bug into the closed-arena path.
+3. IPC: a refused approval strands a confirmed-stopped pick as permanently unobserved.
+
+**Unblocks with** a later re-plan that starts from round 3's findings, with a fresh review budget.
+Who decides: the owner, or the coordinating session in a later wave. Every open task in tasks.md
+carries a `[DEFERRED]` marker naming this section. Built and kept: T017, T018 (`laneCost`) and T024
+(`GitService::resolve_tree`). The owner's decisions Q1 to Q4 stay recorded.
+
+**Starting points the reviews offer for the re-plan:** either make the attempt-arm-to-classification
+interval exclusive across hosts, or defer arena verdict execution (Arena Tasks refuse verdicts); and
+defer Approve and Send back while the picked lane's claim is open, requiring an explicit confirmed
+lane Stop first, keeping the revised unobserved Reject.
+
+**Round 3's P3s, for the re-plan's notes:**
+
+- Board P3: define physical-path identity for checkout reconciliation (Git resolves symlinks such as
+  macOS `/var`; a different spelling must not establish absence, uncertainty is retained); test a
+  symlinked worktree root after a refused finish.
+- IPC P3-3: `arena_not_started` can falsely say nothing holds the Task; decide the ending from
+  retained claims, checkouts and allocations, and name a retained checkout and held number.
+- IPC P3-4: the launch UI must render every lane's failure, lane problems and arena problems from
+  `ArenaLaunched`, and distinguish requested lanes from confirmed starts.
+- IPC P3-5: the "a losing lane's branch is never deleted" promise conflicts with `attempt_launch`'s
+  failed-start `delete_branch`; preserve failed lanes' branches or exempt failed-start cleanup.
