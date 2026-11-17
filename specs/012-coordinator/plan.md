@@ -59,24 +59,25 @@ reader can tell them from this plan's own reasoning.
 ## Summary
 
 The coordinator is a set of pure functions in a new `crates/tervin-work/src/coordinator.rs`: a parser
-for a Role's handoff rule lines, `pattern(input) -> CoordinationPlan` choosing among `single`, `plan`,
-`fan_out`, `maker_checker` and `handoff`, and the intersection of a Role's tool set with Rules. The
-launch preview carries the pattern sentence and the tool line; the modal draws them and chooses
-nothing. Around it: a proposed plan row carries a Role into `plan_gate_approve`, and a Task under a
-supervised Spec cannot launch while its Plan gate is open (US1); a Role gains `tools`, checked by
-Tervin's arbiter before Rules wherever a host asks Tervin, and said to be unchecked where it does not
-(US3); a handoff is proposed from
-an observed condition and launched only by a person's press (US4); board rules that move a card
-when it moves into a status, with a loop guard (US6); and the card draws ports and file overlap from recorded facts (US7).
+for a Role's handoff rule lines and `pattern(input) -> CoordinationPlan` choosing among `single`,
+`plan`, `maker_checker` and `handoff`. *After review round 1*, `fan_out` is deferred (D11) and no
+Rules deny rule is read as removing a kind from a Role's set (D12). The launch preview carries the
+pattern sentence and the tool line; the modal draws them and chooses nothing. Around it: a proposed
+plan row carries a Role into `plan_gate_approve`, and a Task under a supervised Spec cannot launch
+while its Plan gate is open (US1); a Role gains `tools`, checked by Tervin's arbiter before Rules
+wherever a host asks Tervin, and said to be unchecked where it does not (US3); a handoff is proposed
+from an observed condition and launched only by a person's press (US4); board rules that move a card
+when it moves into a status, with a loop guard (US6); and the card draws ports and file overlap from
+recorded facts (US7).
 
-Much of this depends on specs that are not built: 028's `handoff.sent` event, 001's New task sheet, 013's merge queue, 005's Thread role record, 002's route line, 027's
-Reviewer sandbox, 003's Muse. This plan builds what stands alone, orders the rest behind its
+Much of this depends on specs that are not built: 028's `handoff.sent` event, 001's New task sheet,
+013's merge queue, 005's Thread role record, 002's route line, 027's Reviewer sandbox, 003's Muse. This plan builds what stands alone, orders the rest behind its
 dependency, and marks each blocked task with the spec it waits on.
 
 Protected, each covered by one review brief (T002, section "Protected changes, exactly" below): the
 board schema step for `Role.tools` and the one for `board_rules`; the IPC reshapes
 (`ProposedTask.role_id`, `LaunchPreview.pattern` and `.tools`, a handoff proposal on `task_list`,
-`RoleDraft.tools`) and two new commands (`automation_save`, `automation_list`); the arbiter's tool-set
+`RoleDraft.tools`) and two new commands (`board_rule_save`, `board_rule_list`); the arbiter's tool-set
 check before Rules, which is also the Claude hook's denial. *(After review round 1)* Claude's
 `--disallowed-tools` is not passed (D1).
 
@@ -94,18 +95,18 @@ never edited. A handoff's Run `intent` keys are inside one JSON string, so the s
 
 **Testing**: unit tests on the pure functions; `crates/tervin-app/tests/board_tasks_and_the_plan_gate.rs`
 and `task_launch.rs` (real board file, real repository); a new `role_tools.rs` with the ACP fixture
-peer over a real pipe; board rule tests in `crates/tervin-work` on a real board file; a new
-`handoff_launch.rs` once 028 lands;
-`pnpm exec vitest run --maxWorkers=4` for the surfaces.
+peer over a real pipe; board rule tests in `crates/tervin-work` on a real board file and a new
+`board_rules.rs` for the commands; a new `handoff_launch.rs` once 028 lands; `pnpm exec vitest run
+--maxWorkers=4` for the surfaces.
 
 **Constraints**: no model is called and nothing is read from disk in `pattern`; a Thread never gains a
 tool kind its Role lacks; a refusal at the arbiter is sealed `enforced_deny`, and a call a host makes
-without asking is not checked or recorded against the Role and nothing says it was (D2); no board rule
-launches, answers a gate, merges or does anything but move a card (D9); a handoff starts only on a press, with
-the bundle bytes shown before consent equal to the bytes sent; nothing on the card says a port is
+without asking is neither checked nor recorded against the Role, and nothing claims it was (D2); no
+board rule launches, answers a gate, merges or does anything but move a card (D9); a handoff starts
+only on a press, with the bundle bytes shown before consent equal to the bytes sent; nothing on the card says a port is
 "in use".
 
-**Scale/Scope**: one new module, edits to `work.rs`, `state.rs`, `tervin-work/src/store.rs` and
+**Scale/Scope**: one module built (`coordinator.rs`) and one new (`board_rules.rs`), edits to `work.rs`, `state.rs`, `tervin-work/src/store.rs` and
 `model.rs`, `claude/normalize.rs` and `claude/hooks.rs`, the ACP adapter's permission parser and
 wording, `agent-runtime/src/handoff.rs` and `tervin-core/src/events.rs` (one optional field), four
 surfaces, two documents.
@@ -211,8 +212,9 @@ Found at `74c3a12a` on 2026-11-17 (spec.md is corrected in place, each marked *(
 
 Three decision surfaces, one brief each under `docs/superpowers/plans/`, run by the coordinating
 session. Each part lists what changes and what does not; a task that touches a part is marked
-`[BLOCKED: review owed, ...]` in tasks.md until its brief comes back GO. Findings and their
-resolutions are recorded under the part they belong to, here.
+`[BLOCKED: review owed, ...]` in tasks.md, naming its brief and round, until that brief comes back
+GO. Round 1's findings and their resolutions are recorded under the part they belong to, here, and
+each part below is the design as amended for round 2.
 
 ### A. The board schema (round 2: `2026-11-17-012-review-brief-board-schema-round2.txt`)
 
@@ -339,32 +341,179 @@ move and all twenty commit together); `a_tripped_rule_is_off_and_its_sub_names_t
 `a_launch_and_a_creation_fire_no_rule_and_a_same_status_move_fires_none`;
 `a_rule_naming_in_progress_or_in_review_or_ending_a_task_is_refused`.
 
-### B. The IPC command surface (`2026-11-17-012-review-brief-ipc.txt`)
+### B. The IPC command surface (round 2: `2026-11-17-012-review-brief-ipc-round2.txt`)
+
+Round 1 (`2026-11-17-012-review-brief-ipc.txt`; `reviews/ipc-review-round1.md`) said NO-GO on B1
+to B5. Its findings, labelled as the round 2 brief asks about them: B1.1 (P2) the Role scope check
+must share the filing transaction; B1.2 (P3) replay before Role validation, the replay's notice, a
+deleted Role and a legacy one; B2.1 (P2) sharing a plan does not establish independence; B2.2 (P3)
+the sentence before tool sets exist; B2.3 (P3) the sibling count's semantics; B3.1 (P3) "covers a
+whole kind" has no sound definition; B3.2 (P2) the enforcement sentences claim more than the
+capabilities declare; B4.1 (P2) a run of zero tests satisfies "tests pass"; B4.2 (P2) B4's rule
+selection can contradict B2's; B4.3 (P3) the reads `task_list` takes on; B4.4 (P3) old evidence
+needs historical wording and supersession; B4.5 (P3) evidence without a Block, and the proposal-only
+limit said; B5.1 (P3) a name scan is not a guarantee that rules cannot launch; B5.2 (P3) which
+committed transitions fire a rule; B5.3 (P3) a draft distinct from the row, host-owned fields and
+an explicit re-arm.
 
 Every reshaped command lands with its `api.ts` caller in the same commit; for a reshape of an
-existing command the `api.ts` type is that caller, so none waits on a 048 surface to commit.
+existing command the `api.ts` type is that caller, so none waits on a 048 surface to commit. A new
+command's wrapper needs a caller outside `api.ts` (`exports.reachable.test.ts:26`), so the two new
+ones land with their surface (B5). The host decides; the webview never names a project, an actor or
+a gate answer.
 
-- **B1** (T005, T006). `ProposedTask.role_id: Option<String>` (`work.rs:752-756`; `api.ts:5178`);
-  `approve_plan_gate` (`work.rs:3262-3320`) refuses the whole filing when a row names a Role not in
-  the project, and passes the rest into `NewCard.role_id`, which `Store::file` already writes
-  (`store.rs:1534`). The digest stays titles and bodies (`store.rs:2811`), so a replay keeps the
-  first Roles.
+- **B1** (T005, T006). `ProposedTask.role_id: Option<String>` (`work.rs:752-756`; `api.ts:5178`),
+  which `approve_plan_gate` (`work.rs:3262-3320`) passes into each card's `NewCard.role_id`.
+  Amended:
+  1. `Store::file` (`store.rs:1393-`) keeps its order: titles and bodies checked, then, under the
+     write lock, the replay resolved by identity, Spec and digest (`:1410-1460`). A replay returns
+     the cards as they stand now, their Roles included, and validates no Role (B1.2). Only for a new
+     filing, still inside that immediate transaction, each card's Role must be a row at this
+     project's root or the empty root (the scope `Store::role` reads, `store.rs:2259-2268`);
+     otherwise nothing is filed and the error names the row: "Row 2 names a Role that is not in
+     this project: it was deleted, or it belongs to another. Nothing was filed." A Role bound to
+     another project between the drawing and the press is refused, because the check and the write
+     share one transaction (B1.1). A legacy Role at the empty root may be named, and filing does not
+     bind it. A Role deleted between the drawing and the press meets the same refusal.
+  2. The digest stays titles and bodies (`store.rs:2811`), as round 1 accepted. When a replayed
+     request carried any Role, the host's status sentence says "Already filed; the Roles chosen on
+     these rows were not applied. Change Roles on the Board." (`PlanGateResult.status`; no shape
+     change).
+  3. Unchanged and known: a legacy Role a later `role_save` binds to one project stays on the Tasks
+     of another that already hold it (`work.rs:3180`), as it does today for any Task holding one.
+
+  Tests first (T005), in `crates/tervin-app/tests/board_tasks_and_the_plan_gate.rs`:
+  `a_role_chosen_on_a_proposed_row_is_on_the_filed_card`, `a_row_with_no_role_files_a_card_with_none`,
+  `approving_again_with_different_roles_is_replayed_and_says_they_were_not_applied`,
+  `a_role_from_another_project_is_refused_and_nothing_is_filed`,
+  `a_role_deleted_before_the_press_refuses_the_filing_and_names_the_row`,
+  `a_legacy_role_may_be_named_and_filing_does_not_bind_it`,
+  `a_replay_is_answered_even_when_a_role_in_the_stale_request_was_deleted`.
+
 - **B2** (T011, T012). `LaunchPreview.pattern: { kind, sentence, warnings }` (`work.rs:3837-3866`;
-  `api.ts:5536`) from `coordinator::pattern`, fed by `preview_launch`'s existing reads plus one
-  `plan_approvals` read and one count of Tasks sharing `plan_id`. Until T026 and T028 exist, a
-  maker-checker or handoff sentence ends "This build does not yet propose or launch a handoff."
-- **B3** (T021). `LaunchPreview.tools: { kinds, removed: [{ kind, source }], enforcement }` from
-  `coordinator::thread_tools` and the enabled deny rules judged to cover a whole kind; one
-  enforcement sentence per runtime, read from its declared capabilities.
-- **B4** (T025, T026). `TaskCard.handoff: { toRole, because, blockId } | null` (`work.rs:554-558`;
-  `api.ts:5114`), computed in `task_list` from the Task's Thread, its Role's first readable rule,
-  and the newest Block with `TestSummary.failed == 0`, `test.completed` or `thread.completed`.
-  `task_list` then reads the workspace database as well as the board.
-- **B5** (T016's IPC half, T032). `RoleDraft.tools` and `RoleView.tools` (`work.rs:709-741`,
-  `:1287`; `api.ts:5039`); new `automation_save` and `automation_list`, registered in `lib.rs` with
-  `api.ts` callers; `automation_save` refuses a move to `in_progress`; the evaluator is
-  `crates/tervin-app/src/automation.rs`, named in ARCHITECTURE.md, and a source scan fails if it
-  names `task_launch`, `gate_answer`, `task_verdict` or `attempt_launch`.
+  `api.ts:5536`), `kind` one of `single`, `plan`, `maker_checker`, `handoff`. Amended:
+  1. *No `fan_out`* (B2.1, B2.3; D11). Plan membership does not establish independence and no
+     dependency is recorded, so the coordinator stops returning `fan_out` and takes no sibling count
+     (T047), and the preview reads none. A Task from a plan is `single` unless a rule or its Spec's
+     plan gate says otherwise.
+  2. *One target-selection contract* (B4.2): `coordinator::handoff_target(rules, roles)`, the first
+     readable rule naming a Role in the project, which B4's proposal also reads. Maker-checker when
+     that Role holds no `edit`, handoff when it does. Later readable rules are kept, and each is
+     named in `warnings` as not followed by this build (D13). T047 changes the built precedence,
+     which took any rule naming a Role without `edit` first (`coordinator.rs:175-178`).
+  3. *The sentence describes the Role, not the outcome*: "then Reviewer, whose Role holds no edit,
+     when tests pass", not "(read-only)", because on Codex's app-server and `codex exec` a Role
+     without `edit` is not yet held (T023), and B3's line says how each host holds it. T012 lands
+     after T016, so the sentence reads tool sets that exist, and no provisional wording is needed
+     (B2.2). Until T026 a maker-checker or handoff sentence ends "This build does not yet propose or
+     launch a handoff."; from T026 until T028, "This build proposes it on the card and does not yet
+     launch it."
+  4. *Reads*: the rows `preview_launch` already reads (`work.rs:4097-4106`) and one `plan_approvals`
+     read for the Spec.
+
+  Tests first (T011), in `crates/tervin-app/tests/task_launch.rs`:
+  `the_preview_carries_the_pattern_sentence_for_its_launch`,
+  `a_role_whose_rule_names_no_role_previews_single_with_the_warning`,
+  `two_previews_of_one_task_carry_one_pattern`,
+  `a_task_filed_with_siblings_by_one_plan_previews_single_and_is_never_called_independent`,
+  `the_preview_and_the_card_follow_the_same_rule`.
+
+- **B3** (T021). `LaunchPreview.tools: { kinds, removed, enforcement, conflicts }`. Amended:
+  1. *The Role's set, and nothing subtracted by Rules* (B3.1; D12). `kinds` is the Role's set, the
+     one C1 installs; `removed` is the kinds the Role lacks, each sourced to the Role. No Rules deny
+     rule is read as removing a kind: Rules keep refusing actions one at a time, as today.
+  2. *Enforcement in the runtime's own words first* (B3.2). For the runtime the launch will run,
+     its declared `Capabilities.native_permission_bridge` (`capability.rs:108`), level and note
+     verbatim, as the adapter declares it before any session confirms a gate (Claude:
+     `claude/mod.rs:1084-1095`; Codex's app-server: `codex/app_server.rs:1540`), so nothing on the
+     line claims more than the declaration. Then one fixed clause on how that host holds a Role:
+
+     | Runtime path | Clause |
+     |---|---|
+     | Claude Code | "Tervin passes no --disallowed-tools; every kind, MCP tools included, is held by Tervin's PreToolUse hook. From Claude Code 2.1.295 a hook that cannot reach Tervin denies the call; below it the call goes ahead unchecked." |
+     | Codex app-server | "Only commands reach Tervin; file changes and network requests Codex asks about are declined, and what it does in its sandbox without asking is not checked against the Role." |
+     | `codex exec` | "No Tervin gate on this path: the Role's tools are not checked." |
+     | ACP | "Held for requests the agent sends to session/request_permission and for its file writes; a call it makes without asking is not checked against the Role." |
+
+     Muse is not registered (T024). A Role holding all six says "This Role holds every kind; nothing
+     is checked against it."
+  3. *Conflicts* (approvals C2): a Claude profile whose `args` carry `--allowed-tools` or
+     `--allowedTools` naming a tool of a kind outside the set: "This profile passes --allowed-tools
+     Edit, which the Reviewer role does not hold. Tervin adds no flag of its own; the hook holds the
+     Role, as it holds Tervin Rules."
+
+  Tests first (T021), in `crates/tervin-app/tests/task_launch.rs`:
+  `the_preview_lists_the_roles_kinds_and_the_kinds_it_lacks`,
+  `the_enforcement_line_carries_the_runtimes_own_bridge_level_and_note`,
+  `a_profile_asking_for_a_tool_the_role_refuses_is_named`,
+  `no_rule_is_read_as_removing_a_kind` (round 1's `no-fetch` deny rule leaves `web` in the set).
+
+- **B4** (T025, T026). `TaskCard.handoff: { toRole, because, evidence } | null` (`work.rs:554-558`;
+  `api.ts:5114`), `evidence` `{ kind: "block", blockId, at }` or `{ kind: "event", eventId,
+  eventKind, at }` (B4.5). Amended:
+  1. *Target*: `coordinator::handoff_target`, the one B2 reads (B4.2).
+  2. *Evidence, only what round 1 accepted* (rule 6). For "when tests pass", the newest test
+     evidence on the maker's Thread decides: a finished Block of that Thread with a `TestSummary`,
+     or a `test.completed` event, whichever is later. It qualifies only as a Block that exited 0
+     with `passed > 0` and `failed == 0`, or a `test.completed` with outcome `passed`, `passed > 0`
+     and `failed == 0` (B4.1). A newer run that failed, errored or ran nothing means no proposal, so
+     a newer failure supersedes an older pass (B4.4). A `test.completed` whose `block_id` names a
+     Block of the Thread is that Block's run, and the Block decides. For "when the Thread ends", the
+     Thread's `thread.completed`. Never a count the agent printed.
+  3. *Historical wording* (B4.4): "tests passed in Block b12 at 10:42 (23 passed)", "cargo reported
+     23 passed at 10:42", "Coder's Thread ended at 10:42"; never that the worktree passes now. Old
+     evidence still proposes, worded so, while the Thread is the Task's current maker (US4.3).
+  4. *Reads* (B4.3): it stays in `task_list`. Roles once per listing. For each unarchived Task with a
+     `thread_id` and a Role whose `handoff_target` is some, at most one newest-first read of that
+     Thread's Blocks, ending at the first with a test summary, and one of its `test.completed` and
+     `thread.completed` events, on the existing Thread indexes (block-engine `store.rs:328, 407`).
+     No event history is read whole.
+  5. *Proposal only* (B4.5): nothing starts without a press, and the launch waits on 028's
+     `handoff.sent` (T027, T028). Until then a handoff sent from the Thread panel does not clear the
+     proposal, because no event names the Thread a handoff came from (`handoff.received` names the
+     prompt, `events.rs:559-564`); the line says what was seen, which stays true.
+
+  Tests first (T025), in `crates/tervin-app/tests/board_tasks_and_the_plan_gate.rs`:
+  `a_passing_test_block_on_the_makers_thread_proposes_the_handoff_its_rule_names`,
+  `a_block_that_ran_no_tests_or_failed_proposes_nothing`,
+  `a_test_completed_event_qualifies_only_with_a_passed_outcome_and_a_test_that_ran`,
+  `a_newer_failing_run_withdraws_an_older_passing_ones_proposal`,
+  `a_thread_ending_proposes_a_when_the_thread_ends_rule_with_the_event_as_evidence`,
+  `the_reason_is_worded_as_history_with_its_time`,
+  `a_rule_naming_no_role_in_the_project_proposes_nothing_and_says_so`,
+  `nothing_starts_without_a_press`.
+
+- **B5** (T016's IPC half, T033). Amended:
+  1. `RoleDraft.tools: string[]` and `RoleView.tools` (`work.rs:709-741`, `:1287`; `api.ts:5039`):
+     `role_save` refuses a word outside the six, naming it, and a set without `read` (part A1).
+  2. *Two new commands*, `board_rule_save(draft)` and `board_rule_list()`, registered in `lib.rs`,
+     with `api.ts` wrappers whose callers are the Settings rows, in one commit with that surface
+     (T033). The draft is not the row (B5.3): `{ id?, whenStatus, moveTo, enabled, seenTrippedAt? }`.
+     The host takes the project from `AppState`, as every board command does; an `id` must name a
+     row of this project; the host owns `project_root`, `created_at`, `updated_at`, `tripped_at`
+     and `sub`, and the actor of every move a rule makes. Save refuses what part A2 refuses, with "a
+     rule cannot launch; In progress is entered by a launch" for an In progress target. An ordinary
+     save keeps a tripped rule off. Turning it on needs `seenTrippedAt` equal to the stored
+     `tripped_at`, and otherwise refuses with "This rule turned itself off at 10:42 after this
+     editor opened. Read its row, then turn it on again."; turning it on clears `tripped_at` and
+     `sub`. No delete command: a rule is turned off.
+  3. *Which changes fire a rule* (B5.2): part A2, item 3. Every committed status change but a
+     launch's and a creation; a same-status move fires nothing; the pending-verdict refusal stays. A
+     rule's move never gains a verdict's authority: no rule may react to In review or move a Task
+     into Done, Cancelled or In progress.
+  4. *Restricted effects* (B5.1). The rules run in `tervin-work`, which depends on no crate that can
+     start an agent, and a rule has one effect, a move through the transaction-scoped helper; no
+     `AppState`, runtime registry or launcher callback reaches it. T031's
+     `a_cascade_writes_only_moves_and_the_rules_own_row` is the test that holds this. The source
+     scan stays as a supplementary check over `board_rules.rs` and the drain, failing if either
+     names `request_gate`, `answer_gate`, `decide_verdict`, `record_verdict`, `claim_task_launch`
+     or `finish_task_launch`.
+
+  Tests first (T033), in `crates/tervin-app/tests/board_rules.rs`:
+  `the_project_is_the_hosts_and_an_id_from_another_project_is_refused`,
+  `a_draft_cannot_set_tripped_at_or_sub`, `a_stale_editor_cannot_turn_a_tripped_rule_back_on`,
+  `turning_a_tripped_rule_on_from_its_row_clears_the_trip`,
+  `a_rule_targeting_in_progress_is_refused_at_save`.
 
 Unchanged: every other command's name, arguments and reply; `task_move` still takes no actor.
 
@@ -535,7 +684,8 @@ Each entry is a piece of 012 taken out under the coordinating session's rules ("
 three reviews"), with the round 1 finding that took it out. A deferred task in tasks.md names its
 entry. Nothing here is closed: each is a known gap, and where the finding is about today's code
 rather than a design, a task carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
-Numbered by surface: D1 to D4 are approvals, D5 to D10 the board schema and the rules it stores.
+Numbered by surface: D1 to D4 are approvals, D5 to D10 the board schema and the rules it stores,
+D11 to D13 the IPC surface.
 
 - **D1. Claude's `--disallowed-tools`** (T017; T018's flag half). Approvals round 1, C2.1 (P3): the
   documentation now shows deny-before-allow precedence and `mcp__*`, but the repository holds no
@@ -604,6 +754,22 @@ Numbered by surface: D1 to D4 are approvals, D5 to D10 the board schema and the 
   `in_progress`, and a launch fires nothing, so there is no launch timing to get right. With D9, a
   rule could only have moved a running Task out of `in_progress`.
 
+- **D11. Fan-out** (part B2, item 1; T036; spec FR-011). IPC round 1, B2.1 (P2): three Tasks from
+  one plan whose bodies say each needs the one before are "3 independent Tasks" to a count of plan
+  siblings; B2.3 (P3): the count needs semantics of its own. Rule 6 drops evidence round 1 does not
+  accept, and no dependency is recorded until spec 001 US2. The coordinator stops returning
+  `fan_out` and takes no sibling count (T047), and handing a set to 013's queue (T036) goes with it.
+- **D12. A Rules deny rule read as removing a whole kind** (part B3, item 1). IPC round 1, B3.1 (P3):
+  patterns match rendered action text, so `Prefix { prefix: "WebFetch " }` covers part of `web` and
+  `^[\s\S]*$` covers every kind, and only a documented set of provable forms checked against the
+  real renderer and evaluator could say which rule covers a kind. Rule 1: a Thread's set is its
+  Role's, and Rules refuse actions one at a time as they do today.
+- **D13. Following more than one handoff rule per Role** (part B2, item 2). IPC round 1, B4.2 (P2):
+  "to Fixer when the Thread ends" then "to Reviewer when tests pass" gave the preview one target and
+  the card another. One contract, the first readable rule naming a Role in the project, serves
+  both; later rules are kept and named as not followed. A revisit defines an order across
+  conditions that both the preview and the card can read.
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -627,7 +793,7 @@ crates/tervin-app/src/state.rs          # arbiter: tool-set check before Rules
 crates/agent-runtime/src/claude/{normalize,hooks}.rs   # the name table; the hook's wording for a Role refusal
 crates/agent-runtime/src/{acp/mod,handoff,runtime}.rs  # ACP words and wording; RefusedBy::Role; ArbiterDecision::Deny.role
 crates/tervin-core/src/events.rs        # PermissionDenied.role
-crates/tervin-app/tests/{board_tasks_and_the_plan_gate,task_launch,role_tools,handoff_launch}.rs
+crates/tervin-app/tests/{board_tasks_and_the_plan_gate,task_launch,role_tools,board_rules,handoff_launch}.rs
 ui/src/surfaces/{specs,board,settings}/, ui/src/components/LaunchModal.tsx, ui/src/lib/{api,strings}.ts
 docs/ARCHITECTURE.md, docs/AGENTS.md
 ```
