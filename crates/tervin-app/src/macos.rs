@@ -1482,7 +1482,7 @@ pub mod menu_bar {
                               nothing left to decide.",
                     };
                 }
-                let answer = resolve_request(state, &request, outcome);
+                let answer = resolve_request(state, &request, outcome, "user");
                 match crate::commands::not_decided(&answer) {
                     Some(why) => MenuAnswer::Ignored { request, why },
                     None => MenuAnswer::Decided { request, answer },

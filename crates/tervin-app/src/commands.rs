@@ -2952,7 +2952,7 @@ pub async fn rules_resolve(
     outcome: ApprovalOutcome,
 ) -> Result<serde_json::Value> {
     let app = state.inner().clone();
-    blocking(move || Ok(resolve_request(&app, &request_id, outcome))).await
+    blocking(move || Ok(resolve_request(&app, &request_id, outcome, "user"))).await
 }
 
 /// The body of [`rules_resolve`], reachable without a webview.
@@ -2977,12 +2977,18 @@ pub async fn rules_resolve(
 /// argument: [`confirm_high_risk`] runs here rather than in the sheet, so the banner and
 /// the menu bar extra cannot be two ways around it.
 ///
+/// `actor` is who the two audit rows say decided: `"user"` from every surface in this
+/// window, and the `external tool “<name>”` frame from the control socket (spec 030), whose
+/// name is the caller's own claim. Written into the rows and nowhere else, so who answered
+/// cannot change what the answer does.
+///
 /// Returns what the renderer reads: the outcome as a word, and the command to run when
 /// the decision produced one.
 pub fn resolve_request(
     state: &Arc<AppState>,
     request_id: &str,
     outcome: ApprovalOutcome,
+    actor: &str,
 ) -> serde_json::Value {
     let id = tervin_core::RequestId::from_external(request_id);
 
@@ -3018,7 +3024,7 @@ pub fn resolve_request(
         } => {
             let _ = state.store.append_audit(
                 request.thread_id.as_ref(),
-                "user",
+                actor,
                 &request.action,
                 "decided",
                 Some("approved"),
@@ -3038,7 +3044,7 @@ pub fn resolve_request(
         rules_engine::ResolveResult::Denied { request, reason } => {
             let _ = state.store.append_audit(
                 request.thread_id.as_ref(),
-                "user",
+                actor,
                 &request.action,
                 "decided",
                 Some("denied"),
@@ -3279,7 +3285,7 @@ pub fn answer_from_banner(
                      left to decide.",
                 );
             }
-            let answer = resolve_request(state, response.notification.as_str(), outcome);
+            let answer = resolve_request(state, response.notification.as_str(), outcome, "user");
             // A decision the sensor did not confirm is not a decision, and the banner is
             // one of the two surfaces where saying so matters most: the window may not
             // even be on screen, so without a sentence the press would look like a
