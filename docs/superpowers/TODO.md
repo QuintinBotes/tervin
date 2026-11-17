@@ -83,11 +83,15 @@ its own `tasks.md`:
   `crates/tervin-core/src/ids.rs` and `work.rs`, untouched by 033: the installed rustfmt splits the
   `define_id!` arguments. The NUL sweep found only `ui/src/lib/markdown.test.ts`.
   Counts on 2026-11-17 on `1310cc8d`, after code review round 1's three fixes: `cargo test --workspace
-  --no-fail-fast` 2,874 passed, 1 failed in 98 test binaries. The failure is the Muse test
+  --no-fail-fast` ran 2,875 tests in 98 test binaries: 2,874 passed, 1 failed. The failure is issue #215, the Muse test
   `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`, untouched by this
   round: it reads the bridge as Partial straight after launch, which an Allow arbiter can already
   have raised. Alone, its binary passed 40 of 40 and the test 5 of 5. Vitest 5,501 passed in 386
   files, none timed out; `pnpm lint`, `pnpm typecheck` and clippy with `-D warnings` exit 0.
+  Counts on 2026-11-17 on `8368de0c`, after code review round 2's fixes: `cargo test --workspace
+  --no-fail-fast` ran 2,877 tests in 98 test binaries: 2,877 passed, 0 failed (#215 passed this time).
+  Vitest 5,501 passed in 386 files, none timed out; `pnpm lint` and `pnpm typecheck` exit 0; clippy
+  with `-D warnings` and `cargo fmt --check` exit 0 on `tervin-app`, the one crate changed.
 - [x] 029 US1, the fail-closed half: Tervin's Claude hook carries `"onFailure": "block"` when the
   binary being launched is 2.1.295 or later, observed live on 2.1.318. The 60 s hold is not landed.
 - [x] 027 US1: a new Codex Thread is held open over `codex app-server`, declining every approval until

@@ -49,6 +49,14 @@ What 033 keeps and builds:
    the condition that its test builds the spec and profile through the production code and observes the launched argv.
 3. US1 and US4's dual-era half, landed before. T058 and T060 stay deferred to spec 048, with registry round 2's
    corrections written into `reviews/us5-registry.md` F7 and F9 now.
+4. **T070**, an agent added in Settings after a restart (code review round 1's P1, #213). After code review round 2
+   (`code-review-round2.md`) the coordinating session decided, on 2026-11-17: a saved profile whose runtime id is a
+   built-in ACP adapter's and whose binary is not a program that built-in launches is refused before anything is
+   spawned, decided by the profile's shape and not its name, because the built-in would append its own arguments to a
+   program it does not run. The sentence says what the profile is and what to do, and claims no history. A profile with
+   the built-in's own binary still launches. Add keeps refusing a built-in's name. And for T066, `launch_thread`'s body
+   after it reads the profile is one call into a function the argv test also calls, holding the launch's assembly and
+   the adapter's invocation with nothing of `launch_thread`'s between them.
 
 ## Technical Context
 
