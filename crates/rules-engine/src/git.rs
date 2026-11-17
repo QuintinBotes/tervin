@@ -24,6 +24,10 @@ pub(crate) const BESIDE_REASON: &str =
 /// FR-035's reason, on every line.
 pub(crate) const STATE_REASON: &str =
     "Tervin did not read what this command changes in the shell that runs later commands.";
+/// FR-035's reason for an expansion that can assign, on every line. Said of what the line
+/// spells, because a single-quoted `'${x:=1}'` spells one and the shell expands nothing.
+pub(crate) const EXPANSION_REASON: &str =
+    "This line spells an assignment inside an expansion or arithmetic, and Tervin did not read whether the shell makes it.";
 /// FR-037's reason, on every line.
 pub(crate) const ROUTE_REASON: &str =
     "This line names a way into a terminal session, and Tervin did not read whether it uses it.";
@@ -992,6 +996,119 @@ pub(crate) fn set_keeps_only_control_flow(args: &[String]) -> bool {
         }
     }
     true
+}
+
+/// FR-035, after code review round 2: whether the line's text spells an expansion that can
+/// assign. The shell's expansion assigns, in the words of any command, a builtin or not
+/// (`ls ${commands[git]::=/tmp/x}` replaced zsh 5.9's command hash, research R25), so this
+/// reads no command's words: the text as typed and with every `'`, `"` and `\` removed, as
+/// FR-037 does (reading (j)). `$((…))`, `((…))` and `$[…]` are arithmetic, and so is much of
+/// a `${…}` and zsh's `$name[…]` (a subscript, an offset, a flag's argument), so the
+/// arithmetic operators are read anywhere in those rather than which part is which.
+pub(crate) fn spells_an_assigning_expansion(text: &str) -> bool {
+    let unquoted: String = text
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '"' | '\\'))
+        .collect();
+    [text, unquoted.as_str()].iter().any(|form| {
+        let bytes = form.as_bytes();
+        (0..bytes.len()).any(|at| match &bytes[at..] {
+            [b'$', b'{', body @ ..] => {
+                parameter_assigns(body) || operator_assigns(balanced(body, b'{', b'}', 1).0)
+            }
+            [b'(', b'(', body @ ..] => operator_assigns(balanced(body, b'(', b')', 2).0),
+            [b'$', b'[', body @ ..] => operator_assigns(balanced(body, b'[', b']', 1).0),
+            [b'$', name @ ..] => {
+                let n = name
+                    .iter()
+                    .take_while(|c| c.is_ascii_alphanumeric() || **c == b'_')
+                    .count();
+                n > 0
+                    && name.get(n) == Some(&b'[')
+                    && operator_assigns(balanced(&name[n + 1..], b'[', b']', 1).0)
+            }
+            _ => false,
+        })
+    })
+}
+
+/// zsh's `^`, `=`, `~` and bash's and zsh's `#`, `+` and `!` before a parameter's name.
+fn skip_name_prefix(body: &[u8]) -> &[u8] {
+    let n = body
+        .iter()
+        .take_while(|c| matches!(c, b'^' | b'=' | b'~' | b'#' | b'+' | b'!'))
+        .count();
+    &body[n..]
+}
+
+/// The text after an opener, `depth` of them open, split where `open` and `close` balance:
+/// what is inside, and what follows. Unbalanced, all of it is inside and nothing follows.
+fn balanced(text: &[u8], open: u8, close: u8, mut depth: usize) -> (&[u8], &[u8]) {
+    for (i, &c) in text.iter().enumerate() {
+        if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth == 0 {
+                return (&text[..i], &text[i + 1..]);
+            }
+        }
+    }
+    (text, &[])
+}
+
+/// A `${…}` body, from after its `${`, with `=`, `:=` or `::=` straight after its parameter,
+/// whatever flags stand before the name (`${(P)x::=v}`, `${^=x::=v}`). A zsh flag group may
+/// hold `)` as a delimiter (`${(s:):)x::=v}` assigned in zsh 5.9), so each `)` is tried as
+/// the group's end rather than the flags read.
+fn parameter_assigns(body: &[u8]) -> bool {
+    let body = skip_name_prefix(body);
+    if body.first() == Some(&b'(') {
+        return body
+            .iter()
+            .enumerate()
+            .any(|(i, &c)| c == b')' && assigns_after_name(skip_name_prefix(&body[i + 1..])));
+    }
+    assigns_after_name(body)
+}
+
+fn assigns_after_name(body: &[u8]) -> bool {
+    let mut rest = match body {
+        // `${(P)${:-y}::=v}` assigned `y` in zsh 5.9: a nested expansion names the parameter.
+        [b'$', b'{', inner @ ..] => balanced(inner, b'{', b'}', 1).1,
+        [b'@' | b'*' | b'#' | b'?' | b'$' | b'!' | b'-', rest @ ..] => rest,
+        _ => {
+            let n = body
+                .iter()
+                .take_while(|c| c.is_ascii_alphanumeric() || **c == b'_')
+                .count();
+            &body[n..]
+        }
+    };
+    while let [b'[', inner @ ..] = rest {
+        rest = balanced(inner, b'[', b']', 1).1;
+    }
+    // `${x==v}` assigns `=v`, which the operators below read as a comparison.
+    matches!(rest, [b'=', ..] | [b':', b'=', ..] | [b':', b':', b'=', ..])
+}
+
+/// Whether `body` holds an arithmetic assignment operator: `=` but in `==`, `!=`, `<=` and
+/// `>=`, the compound ones (`+=` to `|=`, `<<=`, `>>=`, zsh's `**=`), `++` or `--`.
+fn operator_assigns(body: &[u8]) -> bool {
+    let at = |i: Option<usize>| i.and_then(|i| body.get(i)).copied();
+    (0..body.len()).any(|i| {
+        let (before, twice_before) = (at(i.checked_sub(1)), at(i.checked_sub(2)));
+        match body[i] {
+            b'=' => match before {
+                _ if at(Some(i + 1)) == Some(b'=') => false,
+                Some(b'=' | b'!') => false,
+                Some(b'<' | b'>') => twice_before == before,
+                _ => true,
+            },
+            c @ (b'+' | b'-') => before == Some(c),
+            _ => false,
+        }
+    })
 }
 
 // ------------------------------------------------------------------ FR-037 (D39, D40)

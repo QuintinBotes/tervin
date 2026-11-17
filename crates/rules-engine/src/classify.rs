@@ -757,9 +757,10 @@ impl Expanded {
 /// returns instead, and anything that runs code it cannot read is a finding of its own
 /// at High, which is the level policy asks about.
 ///
-/// Spec 054 reads three things here once per line rather than per command: whether every
+/// Spec 054 reads four things here once per line rather than per command: whether every
 /// word is plain and what stands beside git (FR-005, FR-009, handed to each git segment),
-/// and whether the line's text names a way into a terminal session (FR-037). `lookup` is
+/// whether the line's text spells an expansion that can assign (FR-035), and whether it
+/// names a way into a terminal session (FR-037). `lookup` is
 /// D4's answer, given to the line's first command alone, which is the one FR-029 asked about.
 pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -> Expanded {
     let mut out = Expanded {
@@ -795,6 +796,10 @@ pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -
         if programs > 0 {
             unread(&mut out, git::ENV_PROGRAM_REASON.to_string());
         }
+    }
+    // FR-035, on every line: the shell's expansion assigns, whatever command holds the word.
+    if git::spells_an_assigning_expansion(line.typed) {
+        unread(&mut out, git::EXPANSION_REASON.to_string());
     }
     if git::names_a_route(line.typed, &out.segments) {
         unread(&mut out, git::ROUTE_REASON.to_string());
@@ -5070,6 +5075,79 @@ mod tests {
             asks_with_and_covers_nothing(line, crate::git::STATE_REASON);
         }
         for line in ["X=1 printf x", "X=1 read y"] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
+    fn an_expansion_that_can_assign_asks_whatever_command_holds_it() {
+        // Found while answering code review round 2 (research R25): in zsh 5.9 the first
+        // three set `globsubst` or the command hash from the words of `ls` and `:`, which no
+        // builtin's rule reads, and in bash 3.2.57 the fourth set `BASH_ENV`. The coordinating
+        // session's decision: the shell's expansion assigns, not the command, so on every line
+        // a `${…}` with `=`, `:=` or `::=` after its parameter, or arithmetic with an
+        // assignment operator, asks, read as typed and with quotes removed, as D40 reads.
+        for line in [
+            "ls ${options[globsubst]::=on}",
+            "ls ${commands[git]::=/usr/bin/printf}",
+            ": ${commands[git]::=/usr/bin/printf}",
+            "ls ${BASH_ENV:=/tmp/x}",
+            "ls $((GIT_CONFIG_COUNT=1))",
+            "echo ${X:=default}",
+            "echo $((n++))",
+            "echo ${X=default}",
+            "echo ${a[1]:=v}",
+            "echo ${(P)x::=v}",
+            "echo ${^=x::=v}",
+            "echo ${(P)${:-y}::=v}",
+            "echo ${(s:):)x::=v}",
+            "echo $[n=1]",
+            "(( n = 1 ))",
+            "echo $(( n += 1 ))",
+            "echo $(( n <<= 1 ))",
+            "echo $(( n >>= 1 ))",
+            "echo $(( n **= 2 ))",
+            "echo $(( --n ))",
+            "echo $(( (n = 2) * 3 ))",
+            "echo $[a[n]=1]",
+            // The coordinating session's second decision: a subscript, an offset and a zsh
+            // flag's argument are arithmetic too, and each set zsh 5.9's command hash, so the
+            // arithmetic operators ask anywhere in a `${…}` or a `$name[…]` subscript.
+            "ls ${a[commands[git]=1]}",
+            "ls ${x: commands[git]=1}",
+            "ls ${(l:commands[git]=1:)x}",
+            "ls $a[commands[git]=1]",
+            "echo ${x:i=1}",
+            "echo ${a[i++]}",
+            // The stated costs: a quoted text asks too, though in single quotes it does not
+            // expand, because the rule reads the text and not what the shell makes of it; and
+            // an operator anywhere in a `${…}` asks, where it is a pattern's or a word's.
+            "echo '${x:=1}'",
+            "echo \"${x:=1}\"",
+            "bash -c 'echo $((n=1))'",
+            "echo ${x#*=}",
+            "echo ${x/=/-}",
+            "echo ${x:-a=b}",
+            "echo ${1#--}",
+            "echo ${=x}",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::EXPANSION_REASON);
+        }
+        // An expansion that reads a value or compares one keeps its level.
+        for line in [
+            "echo ${X:-default}",
+            "echo $((1+2))",
+            "echo $[1+2]",
+            "echo $(( a == b ))",
+            "echo $(( a != b ))",
+            "echo $(( a <= b ))",
+            "echo $(( a >= b ))",
+            "(( n == 1 ))",
+            "echo ${a[1]} ${#a[@]} ${x%%.*}",
+            "echo $a[1]",
+            "echo $((1+2)) x=y",
+            "echo ${x} y=z",
+        ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
     }

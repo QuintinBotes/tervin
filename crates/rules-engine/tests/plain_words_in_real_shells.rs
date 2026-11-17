@@ -608,6 +608,27 @@ fn zstyle_given_commands_replaces_the_command_hash() {
     assert_ne!(then_git("zstyle -a :x y arr"), "status");
 }
 
+/// Why an expansion that can assign asks whatever command holds it (FR-035, after code review
+/// round 2): the shell assigns while it expands the word, before `ls` runs, and `ls` is no
+/// builtin whose words a rule reads. In bash 3.2.57 that sets `BASH_ENV`, the file bash
+/// sources before a later `#!/bin/bash` script.
+#[test]
+fn an_assigning_expansion_in_ls_s_words_sets_bash_env() {
+    if !present(&[&BASH]) {
+        return;
+    }
+    let bench = Bench::new();
+    let after = |word: &str| {
+        bench.out(
+            &BASH,
+            &format!("ls {word} >/dev/null 2>&1; echo \"[$BASH_ENV]\""),
+        )
+    };
+    assert_eq!(after("${BASH_ENV:=/tmp/x}"), "[/tmp/x]\n");
+    // The case can fail: an expansion that only reads a default leaves the name unset.
+    assert_eq!(after("${BASH_ENV:-/tmp/x}"), "[]\n");
+}
+
 /// Why `-x` asks, research R21 as a test: with xtrace on, the shell expands PS4 before
 /// each command, and that expansion runs command substitutions and arithmetic.
 #[test]
