@@ -911,7 +911,7 @@ pub(crate) fn after_options(
 
 /// Words that open or continue a compound command; what follows them runs.
 /// `{` opens a group and `!` negates a pipeline's status; neither changes what runs.
-const CONTROL_WORDS: [&str; 9] = [
+pub(crate) const CONTROL_WORDS: [&str; 9] = [
     "do", "then", "else", "elif", "if", "while", "until", "{", "!",
 ];
 
@@ -5007,6 +5007,49 @@ mod tests {
             asks_with_and_covers_nothing(line, crate::git::STATE_REASON);
         }
         for line in ["export NODE_ENV=test", "read -A options_saved", "let x=1"] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_state_parameter_named_in_any_word_of_a_builtin_that_can_assign_asks() {
+        // Code review round 2 findings 2 and 3: in zsh 5.9, `read -A 'commands?prompt'` read
+        // into `commands`, `?prompt` being its prompt, and `zstyle -a :x y commands` assigned
+        // the array it names; each replaced the command hash and was Low. The coordinating
+        // session's rule: in a segment of any builtin or reserved word of either shell but the
+        // eight that cannot assign, a word in which a listed name stands bounded asks.
+        for line in [
+            "echo 'git /tmp/x' | read -A 'commands?prompt'",
+            "builtin read -A 'commands?prompt'",
+            "zstyle :x y git /tmp/x; zstyle -a :x y commands",
+            "zstyle -a :x y options",
+            "vared commands",
+            "zparseopts -A commands a",
+            "[[ 'commands[git]=1' -eq 1 ]]",
+            "for options in x; do :; done",
+            "type history",
+            "alias commands=ls",
+        ] {
+            asks_with_and_covers_nothing(line, crate::git::STATE_REASON);
+        }
+        // Today's level, kept: the eight that cannot assign, a name inside a longer one, a
+        // builtin's own name, and a control word, whose command is a segment of its own.
+        for line in [
+            "echo history",
+            "cd history",
+            "pwd",
+            "true options",
+            "false options",
+            ": options",
+            "test -n options",
+            "[ -n options ]",
+            "export NODE_ENV=test",
+            "read -A options_saved",
+            "while read line; do echo \"$line\"; done < f",
+            "while true; do echo history; done",
+            "history",
+            "functions",
+        ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
     }

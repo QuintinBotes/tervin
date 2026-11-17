@@ -10,7 +10,9 @@ use std::sync::OnceLock;
 
 use tervin_core::{RiskCategory, RiskLevel};
 
-use crate::classify::{after_options, child_of, redirection_width, Finding, Segment};
+use crate::classify::{
+    after_options, child_of, redirection_width, Finding, Segment, CONTROL_WORDS,
+};
 use crate::repository::Lookup;
 
 /// FR-005's reason: a word on the line is something other than plain text.
@@ -809,16 +811,23 @@ const STATE_BUILTINS: [StateBuiltin; 18] = [
 /// special arrays: as an operand (`typeset 'options[globsubst]=on'`, `read 'options[…]'`,
 /// `let 'commands[git]=1'`, R23) or as the value of an option however it is clustered
 /// (`print -rv 'options[…]' on`). In their segments a `[` in any word asks, whatever the
-/// options (FR-035; code review round 1 findings 5 and 6), and so does a word naming one of
-/// `STATE_PARAMETERS`, which they can assign whole (`read -A options`).
+/// options (FR-035; code review round 1 findings 5 and 6).
 /// `every_state_builtin_is_a_builtin_of_zsh_or_bash` holds each name.
 const SUBSCRIPT_BUILTINS: [&str; 12] = [
     "typeset", "declare", "local", "export", "readonly", "integer", "float", "print", "printf",
     "read", "getopts", "let",
 ];
 
-/// The parameters a shell keeps its own state in, which a builtin above assigns without a
-/// `[` (`echo 'globsubst on' | read -A options` turned the option on in zsh 5.9). A closed
+/// The builtins of zsh 5.9 and bash 3.2.57 that cannot assign a variable, each checked
+/// against both manuals (research R25). `echo`, `pwd`, `true`, `false` and `:` name none;
+/// `test` and `[` compare integers without evaluating them (`[ x=5 -eq 5 ]` set nothing in
+/// either shell, where `[[ x=5 -eq 5 ]]` did); `cd` is D36's. In the segment of every other
+/// builtin and reserved word a word naming one of `STATE_PARAMETERS` asks, because a list
+/// of the builtins that assign does not close (code review round 2 findings 2 and 3).
+const CANNOT_ASSIGN: [&str; 8] = ["echo", "pwd", "true", "false", "cd", "test", "[", ":"];
+
+/// The parameters a shell keeps its own state in, which a builtin assigns without a `[`
+/// (`echo 'globsubst on' | read -A options` turned the option on in zsh 5.9). A closed
 /// list, because two modules define the zsh names: every parameter of zsh/parameter and
 /// zsh/mapfile, as `zmodload -Fl` lists them in zsh 5.9 and `man zshmodules` documents them
 /// (research R25); then bash's command hash, its aliases and the two startup files it reads
@@ -864,20 +873,22 @@ const STATE_PARAMETERS: [&str; 38] = [
     "ENV",
 ];
 
-/// Whether `word` is one of `STATE_PARAMETERS`, or begins with one before `[` or `=`. A `+`
-/// before the `=` is the same assignment: bash's `export ENV+=/tmp/x` set `ENV`. So does an
-/// option's attached value, after `-` and one or more letters, which may end anywhere because
+/// Whether one of `STATE_PARAMETERS` stands in `word` as a name of its own, with no ASCII
+/// letter, digit or `_` beside it (`commands?prompt`, `options[x]=on`, `ENV+=x`), or as an
+/// option's attached value after `-` and one or more letters, which may end anywhere because
 /// which letter takes the value is not read (`print -vdirstack /tmp`, reading (j)(4)'s rule).
 fn names_a_state_parameter(word: &str) -> bool {
-    let whole = |w: &str| {
-        let name = w.split(['[', '=']).next().unwrap_or(w);
-        STATE_PARAMETERS.contains(&name.strip_suffix('+').unwrap_or(name))
-    };
-    let attached = word.strip_prefix('-').is_some_and(|rest| {
-        let letters = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
-        (1..letters).any(|i| whole(&rest[i..]))
-    });
-    whole(word) || attached
+    let continues = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
+    STATE_PARAMETERS.iter().any(|name| {
+        word.match_indices(name).any(|(at, _)| {
+            let before = &word[..at];
+            let attached = before.len() > 1
+                && before.starts_with('-')
+                && before[1..].bytes().all(|b| b.is_ascii_alphabetic());
+            (attached || !continues(before.as_bytes().last()))
+                && !continues(word.as_bytes().get(at + name.len()))
+        })
+    })
 }
 
 /// FR-035: whether `seg` sets something in the shell that runs later commands, other than a
@@ -888,10 +899,14 @@ pub(crate) fn sets_shell_state(seg: &Segment) -> bool {
     }
     let name = seg.name.as_str();
     let args = &seg.args;
-    if SUBSCRIPT_BUILTINS.contains(&name)
-        && args
-            .iter()
-            .any(|a| a.contains('[') || names_a_state_parameter(a))
+    if SUBSCRIPT_BUILTINS.contains(&name) && args.iter().any(|a| a.contains('[')) {
+        return true;
+    }
+    // A control word's command is a segment of its own, read here when `expand` follows it.
+    if is_shell_word(name)
+        && !CANNOT_ASSIGN.contains(&name)
+        && !CONTROL_WORDS.contains(&name)
+        && args.iter().any(|a| names_a_state_parameter(a))
     {
         return true;
     }
@@ -4207,6 +4222,7 @@ mod tests {
             .iter()
             .map(|b| b.name)
             .chain(SUBSCRIPT_BUILTINS)
+            .chain(CANNOT_ASSIGN)
         {
             assert!(
                 shell_words().contains(builtin),
@@ -4218,15 +4234,26 @@ mod tests {
     #[test]
     fn an_attached_value_names_a_state_parameter_without_the_bracket_rule() {
         // The bracket rule also makes `-rvoptions[x]` ask; this holds the name rule on its own.
-        for word in ["-vdirstack", "-vBASH_ENV", "-rvoptions[x]", "-AENV+=x"] {
+        // Since code review round 2 a name bounded anywhere in the word counts, so `--options`
+        // and `commands?prompt` do; one continued by a letter, a digit or `_` still does not.
+        for word in [
+            "-vdirstack",
+            "-vBASH_ENV",
+            "-rvoptions[x]",
+            "-AENV+=x",
+            "--options",
+            "commands?prompt",
+            "x=history",
+        ] {
             assert!(names_a_state_parameter(word), "{word}");
         }
         for word in [
             "-voptions_saved",
             "-vENVIRONMENT",
-            "--options",
             "-_ENV",
             "+voptions",
+            "NODE_ENV=test",
+            "historywords2",
         ] {
             assert!(!names_a_state_parameter(word), "{word}");
         }

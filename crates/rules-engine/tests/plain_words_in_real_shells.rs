@@ -585,6 +585,29 @@ fn reading_an_array_into_zsh_s_options_turns_an_option_on() {
     assert!(!on("echo 'globsubst on' | read -A arr"));
 }
 
+/// Why a word naming zsh's `commands` asks in `zstyle`'s segment (FR-035; code review round
+/// 2 finding 3): `zstyle -a` assigns the array it names, and into `commands` that replaces
+/// the command hash, so a later plain `git` runs another program. `zstyle` is none of the
+/// twelve builtins the rule read before, which is why it now reads every builtin's words.
+#[test]
+fn zstyle_given_commands_replaces_the_command_hash() {
+    if !present(&[&ZSH]) {
+        return;
+    }
+    let bench = Bench::new();
+    let then_git = |form: &str| {
+        bench.out(
+            &ZSH,
+            &format!("zstyle :x y git /usr/bin/printf; {form}; git status"),
+        )
+    };
+    // `printf status` printed its one argument, where git would have printed nothing on
+    // standard output outside a repository.
+    assert_eq!(then_git("zstyle -a :x y commands"), "status");
+    // The case can fail: the same into any other name leaves `git` as it was.
+    assert_ne!(then_git("zstyle -a :x y arr"), "status");
+}
+
 /// Why `-x` asks, research R21 as a test: with xtrace on, the shell expands PS4 before
 /// each command, and that expansion runs command substitutions and arithmetic.
 #[test]
