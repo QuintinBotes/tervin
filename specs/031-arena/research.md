@@ -133,14 +133,18 @@ evidence unresolvable after pruning (B10), and the judge's lines unscoped (B11).
 
 ## R8. The verdict on an arena
 
-*Amended 2026-11-17 after round 1 (I1, I2, I3, I4; B3, B4).*
+*Amended 2026-11-17 after round 1 (I1, I2, I3, I4; B3, B4), and again after round 2 (IR2-1, IR2-3,
+IR2-5).*
 
 - **Decision**: plan.md design notes 3 and 10 and contracts/ipc.md, "Verdict on an arena". Under
-  the arena guard: validate the Task, gate, note and reviewed pick; stop and end the losers this
-  window holds, confirmed; call `give_verdict` unchanged; read from the arena whether the verdict
-  was recorded; after Approve, remove each loser's checkout with `remove_thread_worktree`
-  (`work.rs:1661`, non-force) and never delete its branch (Q1), storing git's refusal on the lane
-  row. `decide_verdict` closes the arena in the verdict's transaction.
+  the arena guard: validate the Task, gate, note and reviewed pick, and refuse while the picked
+  lane's claim is open and this window does not hold its Thread; arm the arena with a fresh attempt
+  id; stop and end the losers this window holds, confirmed; call `give_verdict` unchanged; read from
+  the arena whether *this attempt* recorded the verdict (`closed` with its `verdict_attempt`); after
+  Approve, remove each loser's `present` checkout with `remove_thread_worktree` (`work.rs:1661`,
+  non-force) and never delete its branch (Q1), storing git's refusal on the lane row; answer each
+  lane's outcome in `VerdictAnswer`. An arena already `closed` takes none of these steps.
+  `decide_verdict` closes the arena in the verdict's transaction.
 - **Rationale**: SC-004 forbids editing `give_verdict`, `squash_for_verdict` and
   `cleanup_approved`; the pick makes the winner an ordinary Task for them, and the store, which is
   not frozen, holds the arena's boundary in the one transaction that records the decision.

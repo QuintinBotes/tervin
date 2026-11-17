@@ -1,0 +1,108 @@
+You are reviewing, read-only, one amended design in the repository in the current directory. Change
+no file. Tervin is a terminal workspace for the owner's own machine: a Tauri host
+(crates/tervin-app) and a React window (ui/src) that reaches the host only through registered
+commands. CLAUDE.md lists the IPC command surface in tervin-app as a surface that needs a plan and
+a review before code. This is round 3 of a design and correctness review before any code is
+written, and it is the last round: the owner and the coordinating session capped this surface at
+three. Rounds 1 and 2 said NO-GO; their records are specs/031-arena/reviews/ipc-review-round1.md
+and ipc-review-round2.md.
+
+Read, in order: CLAUDE.md (the honesty rule, the consent rule for anything sent to a pane or an
+agent, "Never answer allow through a Claude Code hook"); the round 2 record, then the round 1
+record for the names it uses; specs/031-arena/plan.md, section "Round 2 of the two design reviews,
+and what round 3 asks" (the coordinating session's decisions recorded there govern this round, the
+paragraph after them says what the plan added on its own reasoning, and its table says where each
+finding went), section "Design notes the tasks depend on" (notes 3, 7 and 11 are amended), section
+"Protected surfaces", part B, which is the amended design, and section "Deferred", D4;
+specs/031-arena/contracts/ipc.md, which is the contract; research.md R8; and tasks T003, T008 to
+T010, T025 to T027, T030, T031, T048, T052 and T053 in specs/031-arena/tasks.md. Part A of the plan
+and specs/031-arena/data-model.md are the companion board-schema design, under a round 3 brief of
+its own; take the store operations in part A's table as given here, including the checkout values
+unknown, absent, present and task, arm_arena_verdict, and decide_verdict's refusal to close an
+arena no attempt armed. Read the code at the head of branch wave-4-031-arena. No code has changed
+since round 1 (3756c587); every code line rounds 1 and 2 cited still holds.
+
+Names used here, as plan.md uses them. IR2-1 to IR2-6 are round 2's six numbered findings in its own
+order. I1 to I13 are round 1's findings; round 2 left I3, I6 and I7 OPEN. BR2-1 to BR2-7 are the
+board-schema review's round 2 findings; BR2-1 is IR2-1 seen from the store, and BR2-3 is IR2-2.
+
+What changed since round 2 (plan.md, "Round 2 of the two design reviews"; contracts/ipc.md):
+
+1. The picked lane (IR2-1). Observed means this window holds the lane's Thread registration, which
+   only the launch that started its process writes (commands.rs:5229, inserting at :5276); a resume
+   starts a new process under a new Thread id (commands.rs:5118) and never makes a lane observed.
+   arena_pick refuses, under the guard and before the store call, a lane whose claim is open and
+   whose Thread this window does not hold (arena_pick_unobserved). give_arena_verdict refuses every
+   verdict, before arming or stopping anything, while the picked lane's claim is open and this
+   window does not hold its Thread (verdict_pick_unobserved). With the pick's refusal, that can only
+   follow a quit or a crash between the pick and the verdict; the Task then stays in Review, and D4
+   says so. Otherwise give_verdict (work.rs:1428-1443) confirms the picked Thread's stop before
+   deciding, or keeps a live Thread on Send back.
+2. Checkout (IR2-2). A lane's checkout is unknown from reservation until a finish, a recorded
+   failure, a removal git accepted or git's own worktree list replaces it. thread_stop leaves it as
+   it was. task_archive and task_delete read git's worktree list once and settle each ended lane's
+   present or unknown checkout by it; archive then removes each ended lane's present checkout
+   non-force; the store refuses deletion unless every lane's claim has ended and its checkout is a
+   confirmed absent or the Task's own.
+3. The attempt (IR2-3). give_arena_verdict mints a fresh attempt id per invocation and arms the
+   arena with it after validation and before any stop. It reads "this invocation recorded the
+   verdict" as the arena closed with verdict_attempt equal to its own id; a verdict_id alone never
+   establishes it. On an arena already closed (a decided Task, reopened as status.rs:209-210 allows,
+   and reviewed again) it checks the reviewed pick against the recorded one and calls give_verdict
+   with no 031 step: nothing stopped, armed or removed.
+4. Archive's branches (IR2-4). Clarified as round 2 offered: no losing lane's branch is deleted;
+   the picked lane's checkout is the Task's from the verdict on, and archive's existing cleanup of a
+   cancelled Task's own checkout (work.rs:1773-1782, retire_worktree, commands.rs:4309) applies to
+   it, git branch -d included, exactly as after a single launch.
+5. The verdict's answer (IR2-5). task_verdict and gate_answer answer VerdictAnswer { task, lanes }
+   in place of Task, with one fixed sentence per lane the invocation stopped, left with its claim
+   or cleaned up; on an error the same sentences follow the error's own message. useVerdict.ts
+   adds them to its notice after the ending it writes today (:102-111).
+6. Launch finalization (IR2-6). A failure record that cannot be written leaves the lane claimed,
+   its checkout unknown, its claim and number kept, and says so on the lane. An open_arena that
+   cannot be written leaves the arena launching and says so in ArenaLaunched.problems, beside every
+   started lane, registered and reported. arena_not_started says what still holds the Task.
+
+Round 2's findings, by its own summary: IR2-1 (P2) an unobserved picked lane loses its ownership
+through Send back after a restart, after which the Task can be launched again or deleted while the
+agent may still run; IR2-2 (P2) a finish refused by a pending verdict leaves a started lane's real
+checkout recorded absent, so Stop, Reject, archive and delete remove the only record of it and free
+its port; IR2-3 (P2) "closed with a verdict_id" names an earlier decision on a reopened Task, so a
+refused later approval runs recorded-approval cleanup; IR2-4 (P3) the archive sentence "a lane's
+branch is never deleted" is false for the picked lane's checkout; IR2-5 (P3) no successful response
+carries the lanes' outcomes; IR2-6 (P3) open_arena and fail_arena_lane failures need a result and an
+ownership rule.
+
+Questions:
+
+1. For each of IR2-1 to IR2-6, and for I3, I6 and I7: CLOSED or OPEN. A finding is CLOSED if the
+   amended design meets the change round 2 required, or if the part it was about is deferred and
+   nothing kept claims it. For OPEN, say what is still missing.
+2. The picked lane. Is there a sequence of commands, across a quit or a crash if you like, on
+   which a verdict ends the picked lane's claim, or clears tasks.thread_id after it, while this
+   window holds no registration for that lane and no stop of it was confirmed? Is the refusal
+   sentence accurate about what the person can and cannot do?
+3. The checkout. Is there a sequence of commands on which a lane's checkout is recorded absent
+   while git holds a checkout at its path, or on which task_delete succeeds while git does?
+   Consider a finish refused by a pending verdict, a failure record that could not be written, an
+   interrupted launch, thread_stop, a verdict's loser cleanup and archive.
+4. The attempt. Is there an input on which give_arena_verdict reads its own invocation as having
+   recorded a verdict when it did not, or the reverse? Consider round 2's IR2-3 input, an Approve
+   whose squash refuses, a second invocation after a first that recorded nothing, and Send back
+   followed by recover_ended_return. Does the lock order of design note 10 still hold with the arm
+   added?
+5. The answers. Is every way a verdict or a launch can end, partly or wholly, reported to the person
+   accurately: VerdictAnswer.lanes and the error messages for the verdict, ArenaLaunched and
+   arena_not_started for the launch? Name any outcome that reaches the person as more, or less, than
+   happened.
+6. What a claim nobody holds costs (D4), as now stated: is the consequence accurate from part B's
+   side for arena_pick, the verdict, thread_stop, archive and delete?
+
+Report format. Each finding has a severity. A new P1 or P2 must name a concrete input: a Task with
+its lanes, profiles and isolation, and a sequence of commands, with what the code would then do.
+Anything without a concrete input is a P3. Give file:line for each. This is the last round for this
+surface: a finding left at P3 becomes a task in tasks.md, and a finding left at P2 is deferred out of
+spec 031 with that finding as its reason, so for each P2 say which part of the arena a deferral
+would have to take out. End with GO or NO-GO for starting code on tasks T008 to T012, T014, T019,
+T020, T025 to T027, T029, T048, T049 and T051 to T053 (T034 and T050 are deferred), and for a NO-GO
+say exactly what must change in the design.

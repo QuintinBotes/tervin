@@ -81,9 +81,15 @@ with that finding as its reason.
 | BR2-5 rule 3's audit wording | P3 | data-model.md, "The schema number", rule 3: a fresh file and a kept file upgraded from versions 1 to 4 |
 | BR2-6 the exhaustion sentence | P3 | data-model.md, "Ports": a number is released by an ended claim and a confirmed `absent`; archive cannot release an open claim |
 | BR2-7 the answered gate does not record an arena's reviewed Thread | P3 | T007 rewrites the comment at `store.rs:2437-2439` |
+| IR2-1 an unobserved picked lane loses its ownership through Send back | P2 | As BR2-1: contracts/ipc.md, "Verdict on an arena", step 2 (`verdict_pick_unobserved`), and `arena_pick` (`arena_pick_unobserved`) |
+| IR2-2 a failed finish write, then Stop, makes a false absence sufficient for deletion | P2 | As BR2-3: Stop leaves `unknown`; archive and `task_delete` settle an ended lane's `unknown` or `present` checkout only by git's own worktree list |
+| IR2-3 "closed with a `verdict_id`" can name an earlier decision | P2 | Decision 4. The wrapper arms the arena with a fresh attempt id before stopping anything and reads "recorded" as `closed` with `verdict_attempt` equal to its own; on an arena already `closed` it stops, arms and removes nothing (contracts/ipc.md, steps 1, 3 and 6) |
+| IR2-4 archive's branch sentence is false for the picked lane's checkout | P3 | Clarified as the review offers: the promise is the losing lanes'; the picked lane's checkout is the Task's after the verdict and archive's existing cleanup of a cancelled Task's checkout applies to it, `git branch -d` included (design note 7; contracts/ipc.md, "Archive") |
+| IR2-5 no successful response carries the lanes' outcomes | P3 | `task_verdict` and `gate_answer` answer `VerdictAnswer { task, lanes }`, one sentence per lane the verdict stopped, kept or cleaned up; `useVerdict.ts` adds them to its notice (contracts/ipc.md; T027, T030, T031, T053) |
+| IR2-6 launch finalization failures need a result and an ownership rule | P3 | `ArenaLaunched.problems` for an `open_arena` that failed (the arena stays `launching`); a failure record that could not be written keeps the lane's claim and says so; `arena_not_started` says what still holds the Task (contracts/ipc.md, `arena_launch`) |
 
 The round 1 findings still OPEN after round 2 are answered by these: B3 and B4a with BR2-1 to BR2-3, B6a
-with BR2-4 and BR2-6, and B7 with BR2-3.
+with BR2-4 and BR2-6, and B7 with BR2-3; I3 with IR2-3, I6 with IR2-1 and IR2-2, and I7 with IR2-6.
 
 ## Round 1 of the two design reviews, and what round 2 asks (2026-11-17)
 
@@ -309,13 +315,17 @@ readers, and one hook file in the Review folder.
    same bytes; equal base SHAs alone do not establish that. The ticket retains those bytes, and a
    lane attempt submits them unchanged: the lane slot skips the recomposition at `:4565-4574`. The
    lane's branch and port are on its lane row and its Run's `branch` column.
-3. **`give_verdict` is wrapped; the arena closes in the verdict's transaction** (I1, I3; B3, B4).
-   `task_verdict` (`work.rs:1245`) and `answer_review_gate` (`:1342`) call `give_arena_verdict`,
-   which under the arena guard (note 10) validates everything first, stops and ends the losers
-   this window holds, calls `give_verdict` (`:1368`) unchanged, then reads from the arena whether
-   the verdict was recorded and, after Approve, removes the losers' checkouts non-force with their
-   branches kept. `decide_verdict` (store) closes the arena and ends the picked lane inside the
-   verdict's own transaction (part A). Without the arena check, Approve on an unpicked arena would
+3. **`give_verdict` is wrapped; the arena closes in the verdict's transaction** (I1, I3; B3, B4;
+   after round 2, IR2-1, IR2-3, IR2-5). `task_verdict` (`work.rs:1245`) and `answer_review_gate`
+   (`:1342`) call `give_arena_verdict`, which under the arena guard (note 10) validates everything
+   first, refusing while the picked lane's claim is open and this window does not hold its Thread;
+   arms the arena with a fresh attempt id; stops and ends the losers this window holds; calls
+   `give_verdict` (`:1368`) unchanged; then reads from the arena whether *this attempt* recorded the
+   verdict and, after Approve, removes the losers' `present` checkouts non-force with their branches
+   kept. It answers `VerdictAnswer`, the Task and one sentence per lane. An arena already `closed`
+   is history: the wrapper checks the reviewed pick against it and calls `give_verdict` as for any
+   Task. `decide_verdict` (store) closes the arena and ends the picked lane inside the verdict's own
+   transaction (part A). Without the arena check, Approve on an unpicked arena would
    record an approval and merge nothing, because `squash_for_verdict` returns `Ok(None)` when the
    Task has no worktree, branch or Thread (`:1609-1612`); the check refuses it in the store, and
    the wrapper refuses it first with "Pick a lane first". contracts/ipc.md has the steps.
@@ -334,15 +344,22 @@ readers, and one hook file in the Review folder.
    exists, and the single launch fetches as it does today. `SECURITY.md`'s `git-service` row
    (`:153`) gains "once per arena launch" in T016, in the commit that builds it; the fetch's
    destinations, payload and consent do not change.
-7. **Lanes are owners before the pick, and lane cleanup never retires a branch** (I4, I6). Stop
+7. **Lanes are owners before the pick, and a losing lane's cleanup never retires a branch** (I4, I6;
+   IR2-2, IR2-4). Stop
    Thread recognizes a lane by its Thread or its checkout path on the lane row, stops it with
    `stop_confirmed`, ends its claim once confirmed, and answers `WorktreeOutcome::Kept` naming the
    Task and lane; `retire_unowned_worktree` (`work.rs:1727-1752`) and `retire_worktree`
    (`commands.rs:4281-4317`), which deletes a branch with `git branch -d`, are never reached for a
-   lane. Archive enumerates the lanes
-   and removes each ended lane's present checkout non-force through `remove_thread_worktree`
-   (`work.rs:1661`) with no branch deletion. `task_delete` confirms present checkouts against git's
-   worktree list, then the store refuses while a claim is open or a checkout present.
+   lane, and its checkout is left as it was, `unknown` included. A `won` lane's Thread is the
+   Task's from the verdict on and takes today's Task path. Archive and `task_delete` read
+   git's own worktree list once and settle each ended lane's `present` or `unknown` checkout by it
+   (IR2-2); archive then removes each ended lane's `present` checkout non-force through
+   `remove_thread_worktree` (`work.rs:1661`) with no branch deletion, and the store refuses
+   deletion while a claim is open or a checkout is `present` or `unknown`. The branch promise is the
+   losing lanes' (IR2-4): the picked lane's checkout is the Task's from the verdict on (`task`), and
+   archive's existing cleanup of a cancelled Task's own checkout (`work.rs:1773-1782`, through
+   `retire_worktree`, `commands.rs:4281-4317`) removes it and deletes its branch with `git branch
+   -d`, which refuses a branch with unmerged commits, exactly as after a single launch.
 8. **Container lanes and the verdict's quarantine.** *Deferred (D5).* An arena's lanes are
    worktrees; `arena_preview` refuses any other Isolation.
 9. **Effort per lane** (I9). Spec 007 added `effort` to `LaunchDraft` (`work.rs:3699`) and the
@@ -368,7 +385,10 @@ readers, and one hook file in the Review folder.
 11. **One logical owner of the Task** (B3). Part A, "Who owns the Task", is the rule; the host never
     writes `tasks.thread_id`, `branch`, `worktree` or `port` for an arena except through
     `pick_arena_lane`, and never ends a lane's claim except through `fail_arena_lane` (an attempt it
-    saw return before start), `end_arena_lane` (a stop it confirmed) or the verdict.
+    saw return before start), `end_arena_lane` (a stop it confirmed) or the verdict, which it lets
+    reach the store with the picked lane's claim open only while this window holds that lane's
+    Thread (IR2-1). Neither the pick nor the verdict accepts a lane this window cannot observe while
+    its claim is open.
 
 ## Dependencies on unbuilt specs
 
@@ -608,35 +628,43 @@ UPDATE; none is `INSERT OR REPLACE` (docs/ARCHITECTURE.md:389-401).
 
 Briefs: round 1, `docs/superpowers/plans/2026-11-17-031-review-brief-ipc.txt` (NO-GO,
 `reviews/ipc-review-round1.md`); round 2,
-`docs/superpowers/plans/2026-11-17-031-review-brief-ipc-round2.txt`. Tasks T008 to T012, T014,
+`docs/superpowers/plans/2026-11-17-031-review-brief-ipc-round2.txt` (NO-GO,
+`reviews/ipc-review-round2.md`); round 3, the last,
+`docs/superpowers/plans/2026-11-17-031-review-brief-ipc-round3.txt`. Tasks T008 to T012, T014,
 T019, T020, T025 to T027, T029, T048, T049 and T051 to T053; transitively every UI task that calls
-them. T034
-and T050 are deferred (D2, D5). *Amended after round 1; contracts/ipc.md is the contract and has
-every shape, refusal and step.*
+them. T034 and T050 are deferred (D2, D5). *Amended after round 1 and again after round 2;
+contracts/ipc.md is the contract and has every shape, refusal and step.*
 
 - **New commands** `arena_preview`, `arena_launch`, `arena_pick` in `crates/tervin-app/src/work.rs`,
   registered in `generate_handler!` (`crates/tervin-app/src/lib.rs`, beside `work::launch_preview`
   and `work::task_launch` at `:1242-1243`), with `invoke()` wrappers in `ui/src/lib/api.ts` beside
   `launchPreview` and `taskLaunch` (`:5567-5568`). No judge field (D2).
 - **Changed shapes.** `task_verdict` (`work.rs:1245`) and `gate_answer` (`:1262`) gain
-  `reviewed_pick` and call `give_arena_verdict`; `gate_list` (`:1220`) returns `GateReview.arena`,
+  `reviewed_pick`, call `give_arena_verdict` and answer `VerdictAnswer { task, lanes }` in place of
+  `Task` (IR2-5); `gate_list` (`:1220`) returns `GateReview.arena`,
   with the pick the verdict must name, and `GateReview.trees`; `task_list` (`:1051`) returns
   `TaskCard.arena`. `useVerdict.ts` (`:98-100`) sends the listed pick.
 - **Changed behaviour, same shape.** `thread_stop` (`commands.rs:6214`), `task_archive`
   (`work.rs:1104`) and `task_delete` (`:1110`) take the arena guard and are lane-aware (design
   note 7).
 - **The guard** (I1): design note 10, with the lock order.
-- **The verdict** (I1, I2, I3): validate everything, including the reviewed pick, before stopping
-  anything; stop and end the losers this window holds, confirmed; call `give_verdict` unchanged;
-  read "recorded" from the arena; after Approve remove the losers' checkouts non-force and keep
-  their branches; report a later failure without inviting another approval (contracts/ipc.md,
-  "Verdict on an arena"). A replacement pick is refused while a Pr gate is pending, and so is any
-  pick on an archived or terminal Task or during a verdict (D3; part A's pick precondition).
-- **Stop, archive, delete** (I4, I6): design note 7; contracts/ipc.md has the sentences.
-- **The launch** (I7, I8, I10, I12): one ticket binding the whole ordered draft and the retained
-  preparation; one fetch yielding `CheckedBase`; `reserve_arena`; per-lane attempts that submit the
-  retained bytes; an `ArenaLaunched` that names every started lane with its Thread, placement and
-  its own problems, and registers it, and never marks a started lane `failed`. The press reads
+- **The verdict** (I1, I2, I3; IR2-1, IR2-3, IR2-5): validate everything, including the reviewed
+  pick and that this window holds the picked lane's Thread while its claim is open, before stopping
+  anything; arm the arena with a fresh attempt id; stop and end the losers this window holds,
+  confirmed; call `give_verdict` unchanged; read "recorded" as the arena `closed` by this attempt;
+  after Approve remove the losers' `present` checkouts non-force and keep their branches; answer
+  every lane's outcome in `VerdictAnswer`, and report a later failure without inviting another
+  approval (contracts/ipc.md, "Verdict on an arena"). An arena already `closed` takes no 031 step. A
+  replacement pick is refused while a Pr gate is pending, and so is any pick on an archived or
+  terminal Task or during a verdict (D3; part A's pick precondition), and the pick of a lane whose
+  claim is open and whose Thread this window does not hold (IR2-1).
+- **Stop, archive, delete** (I4, I6; IR2-2, IR2-4): design note 7; contracts/ipc.md has the
+  sentences.
+- **The launch** (I7, I8, I10, I12; IR2-6): one ticket binding the whole ordered draft and the
+  retained preparation; one fetch yielding `CheckedBase`; `reserve_arena`; per-lane attempts that
+  submit the retained bytes; an `ArenaLaunched` that names every started lane with its Thread,
+  placement and its own problems, and registers it, never marks a started lane `failed`, and
+  carries the arena's own problems when `open_arena` could not be written. The press reads
   "Launch N agents" and the window says each agent uses its own model's quota.
 - **Review's trees** (I11): read in `gate_list` only, on its existing blocking worker, for an open
   arena's lanes; a tip that does not resolve is unavailable; equal trees mean identical committed

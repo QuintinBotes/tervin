@@ -227,4 +227,7 @@ These are the IPC surface's (plan.md part B; contracts/ipc.md).
   compared.
   The spec's `Lane.state` and `Lane.cost` are computed in the window from its Thread state and
   events (US2), not sent by the host.
-- `ArenaDraft`, `ArenaPreview`, `ArenaLaunched`: see [contracts/ipc.md](contracts/ipc.md).
+- `VerdictAnswer { task: Task, lanes: Vec<String> }`, which `task_verdict` and `gate_answer` answer in
+  place of `Task` (IPC review round 2, IR2-5); `lanes` is empty for a Task without an arena.
+- `ArenaDraft`, `ArenaPreview`, `ArenaLaunched` (with the arena's own `problems`, IR2-6): see
+  [contracts/ipc.md](contracts/ipc.md).
