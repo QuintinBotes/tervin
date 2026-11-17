@@ -56,7 +56,13 @@ What 033 keeps and builds:
    program it does not run. The sentence says what the profile is and what to do, and claims no history. A profile with
    the built-in's own binary still launches. Add keeps refusing a built-in's name. And for T066, `launch_thread`'s body
    after it reads the profile is one call into a function the argv test also calls, holding the launch's assembly and
-   the adapter's invocation with nothing of `launch_thread`'s between them.
+   the adapter's invocation with nothing of `launch_thread`'s between them. Code review rounds 3 to 5 each found one
+   more spelling on which the launch paths read a profile's `binary` differently (a trailing space, a blank, a file
+   named " " that the Task preview found on PATH). After round 5 the coordinating session decided, on 2026-11-17, to
+   read the binary once, at the boundary: `ProfileConfig` trims every profile's `binary` when it reads `agents.toml`
+   and when Settings saves profiles, and on a built-in ACP id a blank one becomes that built-in's own program. The
+   Thread, the Task preview and the Task assembly are then handed one value, and the built-in check compares it as it
+   is. A blank binary on any other runtime stays blank, because an endpoint profile has none.
 
 ## Technical Context
 
