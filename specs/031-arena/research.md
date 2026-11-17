@@ -5,21 +5,27 @@ Line references are to that tree.
 
 ## R1. How a lane claims the Task without breaking the single-launch claim
 
-- **Decision**: a lane's claim is an `arena_lanes` row written in the store's immediate
-  transaction, with the same snapshot checks `claim_task_launch` makes (Task unchanged, criteria
-  unchanged, Spec approval unchanged, transition to `in_progress` legal, no pending verdict). The
-  shared checks move into one private helper in `store.rs` that both claims call.
-  `claim_task_launch` additionally refuses while any lane of the Task has `ended_at IS NULL`, with
-  "This Task has an arena running. Pick a lane or stop its lanes before launching again." A lane
-  claim refuses while `tasks.thread_id` is set (the existing sentence at `store.rs:1708`) or while
-  an earlier arena of the Task has an open lane.
-- **Rationale**: `claim_task_launch` (`store.rs:1688-1760`) is the only guard against two agents on
-  one card and it keys on `tasks.thread_id`. Lanes must not set that column before the pick (FR-004:
-  `tasks.port` stays null; FR-008: the pick copies the winner's columns), so a parallel claim record
-  is required and both guards must see each other.
-- **Alternatives considered**: setting `tasks.thread_id` to lane A's Thread (wrong Thread for
-  every reader of `Task.thread_id`, e.g. `useBoard.ts`'s `live` and `give_verdict`'s stop);
-  a JSON list of Threads in `tasks` (no FK, no per-lane port).
+*Amended 2026-11-17 after the board-schema review's round 1 (B1, B2, B3, B4).* The first decision
+checked the Task snapshot once per lane; lane A's finish moved the Task to `in_progress`, and lane
+B's check then refused the snapshot the person had consented to (B1, P1).
+
+- **Decision**: one immediate transaction, `reserve_arena`, makes every check `claim_task_launch`
+  makes today (no pending verdict departure; Task, criteria and Spec approval unchanged since the
+  preview; the move to `in_progress` legal), plus two of its own (the Task has no launch record:
+  `thread_id`, `branch`, `worktree` and `port` all NULL; no arena row for the Task), and writes the
+  `arenas` row and one `arena_lanes` row per lane together. The shared checks move into one private
+  helper both claims call. Each later lane step (port, finish, failure) names its lane and is
+  refused unless that lane is `claimed` in a `launching` arena: it presents membership in the
+  reservation and never re-reads the Task. `claim_task_launch` additionally refuses while the Task
+  has an arena that is not `closed` or any lane whose claim is open.
+- **Rationale**: `claim_task_launch` (`store.rs:1741-1813`) is the only guard against two agents on
+  one card and it keys on `tasks.thread_id`. Lanes must not set that column before the pick
+  (FR-004, FR-008), so the arena is a claim record of its own and both guards see each other.
+  Re-reading the Task per lane would either refuse B after A moved it, or, refreshed, accept edits
+  the person never previewed (B1). The arena row gives the lanes an identity and a phase (B2).
+- **Alternatives considered**: setting `tasks.thread_id` to lane A's Thread (wrong Thread for every
+  reader of `Task.thread_id`); a JSON list of Threads in `tasks` (no key, no per-lane port);
+  refreshing each lane's expected Task from the database (B1's rejected repair).
 
 ## R2. Generalising `attempt_launch`
 
@@ -50,23 +56,31 @@ Line references are to that tree.
 
 ## R4. Lane letters, branches and worktrees
 
-- **Decision**: letters `a` to `z`, continuing from the highest letter the Task has used (the
-  spec's "a second arena after Send back continues the letters"). Branch `task/<key>-<letter>`
-  (key lowercased as `work.rs:3708` does); worktree `<worktrees>/<thread_id>` as today (`:3717`).
-  A preview whose branch already exists refuses whole, naming the lane. Past `z` the preview
-  refuses with "This Task has used every lane letter. File a new Task for another arena."
+*Amended 2026-11-17: letters no longer continue across arenas, because a Task holds one arena
+(plan.md D3).*
+
+- **Decision**: letters `a` to `d` in launch order, one per lane of the one arena. Branch
+  `task/<key>-<letter>` (key lowercased as the existing branch rule does); worktree
+  `<worktrees>/<thread_id>` as today. Both are written on the lane row at reservation. A preview
+  whose lane branch already exists refuses whole, naming the lane.
 - **Rationale**: letters are what every surface names; the existing branch rule appends a Thread
-  id when the name is taken (`:3703-3716`), which would make lane branches unreadable.
+  id when the name is taken, which would make lane branches unreadable.
 
 ## R5. Ports
 
-- **Decision**: a new store method allocates a lane's port in the immediate transaction with
-  `taken` = `tasks.port` union `arena_lanes.port` (FR-004), from `TASK_PORT_RANGE`
-  (`crates/tervin-app/src/ports.rs:20`). The existing `allocate_task_port_for_claim`
-  (`store.rs:1630-1683`) also adds `arena_lanes.port` to its `taken` set so a single launch never
-  receives a lane's number.
-- **Rationale**: FR-004 as written covers only the lane side; without the second half a later
-  single launch on another Task could be given a number a running lane holds.
+*Amended 2026-11-17 after the board-schema review's round 1 (B6, B6a).*
+
+- **Decision**: `allocate_arena_lane_port` allocates a lane's number in the immediate transaction
+  from `TASK_PORT_RANGE` (`crates/tervin-app/src/ports.rs:20`), with `taken` = `tasks.port` union the
+  `port` of every lane whose claim is open or whose checkout is `present`. The existing
+  `allocate_task_port_for_claim` (`store.rs:1683-1736`) takes the same union, so a single launch
+  never receives a number a lane holds. A failed attempt releases the number it allocated; a lane
+  ended with its checkout removed holds none. `tasks.port` is NULL while lanes run because an arena
+  is reserved only on a Task with no launch record; the pick writes the winner's.
+- **Rationale**: FR-004 as written covers only the lane side. `ended_at` alone is not evidence that
+  a number is free (B6a): a stopped loser's checkout may still be on disk with its server's
+  configuration in it. A Task that already held a number would need a rule for passing it into an
+  arena, which D3 defers (B6).
 
 ## R6. Per-lane criterion evidence and the judge's report
 

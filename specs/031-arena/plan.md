@@ -111,8 +111,9 @@ composition), `git-service` (`add_worktree_from` `crates/git-service/src/lib.rs:
 `AcpRuntime`). No new dependency.
 
 **Storage**: the board SQLite file (`crates/tervin-work/src/store.rs`, `SCHEMA_VERSION` 5 at
-`:53`). One new step, numbered the next free `SCHEMA_VERSION` when it lands (specs 002, 012 and 013
-each also claim a step; none is reserved).
+`:53`). One new step. Its number is fixed only when the first of specs 012, 030 and 031 lands; this
+branch stays at 5 until then (part A; data-model.md, "The schema number"). Specs 002 and 013 also
+claim a step; none is reserved.
 
 **Testing**: `cargo test --workspace --no-fail-fast` with real temporary Git repositories,
 in-memory board and ledger stores and ACP peers over real pipes (the `task_launch.rs` fixture,
@@ -169,10 +170,10 @@ specs/031-arena/
 
 ```text
 crates/tervin-work/src/
-├── model.rs        # ArenaLane, ArenaPick, LaneCriterion, LaneKind, LaneCriterionState
-└── store.rs        # schema step, arena tables in the batch, lane claim/port/finish/release,
-                    # pick, lane evidence writes; claim_task_launch and port allocation
-                    # read arena_lanes
+├── model.rs        # Arena, ArenaPhase, ArenaPick, ArenaLane, LaneOutcome, LaneCheckout
+└── store.rs        # arenas and arena_lanes in the batch; reserve_arena and the lane steps;
+                    # pick_arena_lane; end_arena_lane; set_lane_checkout; claim_task_launch,
+                    # port allocation, decide_verdict and delete_task read the arena
 crates/tervin-app/src/
 ├── work.rs         # ArenaDraft, ArenaPreview, MAX_ARENA_LANES, preview_arena, attempt_launch
                     # generalised over a launch slot, arena_preview/arena_launch/arena_pick IPC,
@@ -326,26 +327,116 @@ each has one brief, run read-only by the coordinating session.
 
 ### Part A: the board's SQLite schema and the store methods that write it
 
-Brief: `docs/superpowers/plans/2026-11-17-031-review-brief-board-schema.txt`. Tasks T004 to T007
-and T028; transitively every task that reads lanes.
+Briefs: round 1, `docs/superpowers/plans/2026-11-17-031-review-brief-board-schema.txt` (NO-GO,
+`reviews/board-schema-review-round1.md`); round 2,
+`docs/superpowers/plans/2026-11-17-031-review-brief-board-schema-round2.txt`. Tasks T004 to T007;
+transitively every task that reads lanes. T028 is deferred (D1). *Amended after round 1: every
+paragraph below replaces the first version; the findings each one meets are named in it.*
 
-- Three tables in the `CREATE TABLE IF NOT EXISTS` batch beside `verdicts`
-  (`crates/tervin-work/src/store.rs:964`): `arena_lanes`, `arena_picks`, `arena_lane_criteria`,
-  columns and keys exactly as `data-model.md`, with `kind` and `note` (Q7). No `UPGRADES` entry.
-  `SCHEMA_VERSION` (`:53`) rises from 5 to the next free number at landing; the sibling worktrees
-  `wave-4-012-coordinator` and `wave-4-030-steer` are also at 5, so the number is fixed only when
-  this lands, and CLAUDE.md's "is at schema N" moves in the same commit
-  (`ui/src/design/docs-consistency.test.ts:1021-1038`).
-- `claim_task_launch` (`:1741-1813`) refuses while the Task has an open lane; its snapshot checks
-  move into one private helper shared with a new `claim_arena_lane`.
-- `allocate_task_port_for_claim` (`:1683-1736`) and a new `allocate_arena_lane_port` take
-  `taken` from `tasks.port` and `arena_lanes.port` together.
-- New methods: `claim_arena_lane`, `allocate_arena_lane_port`, `finish_arena_lane`,
-  `release_arena_lane`, `fail_arena_lane`, `pick_arena_lane` (copies four columns onto `tasks`
-  in one transaction, `MoveActor::Person` only), `end_arena_lanes`, `record_lane_criterion`,
-  `arena_lanes(task)`.
-- Who writes `arena_lane_criteria` (research R6, Q9): the Thread event pump, through
-  `record_lane_criterion`.
+**Tables.** `arenas` and `arena_lanes` in the `CREATE TABLE IF NOT EXISTS` batch beside `verdicts`
+(`crates/tervin-work/src/store.rs:964-973`), columns, keys, phases and states exactly as
+`data-model.md`. No `UPGRADES` entry. An arena has an identity, its members, its one pick and a
+phase that tells launch preparation (`launching`) from picking (`open`) from a recorded verdict
+(`closed`, with the verdict's id) (B2). There is no `kind` column and no evidence table (D1, D2).
+
+**The number (B5).** Fixed only when the first of specs 012, 030 and 031 lands. Until then this
+branch keeps `SCHEMA_VERSION` at 5: its store tests run on fresh in-memory files, where the batch
+runs at any number, and a build of it against a file stamped 5 creates nothing and stamps nothing.
+The landing commit is rebased onto whichever sibling landed first and takes the number free then. A
+shaped repair is written only if a kept file was given an earlier shape of these tables by a
+development build; T006 records whether one was. data-model.md, "The schema number", has the four
+rules.
+
+**Who owns the Task (B3).** One logical owner at every moment.
+
+- Before an arena: the Task's own claim, `tasks.thread_id`, as today.
+- From reservation to the verdict: the arena. Each lane whose claim is open is the claim on its own
+  agent, and `claim_task_launch` refuses while the Task has an arena that is not `closed` or a lane
+  whose claim is open. After the pick, `tasks.thread_id` names the picked lane's Thread: an alias of
+  that lane's claim, written by the pick in the transaction that records it, never a second claim.
+- At the verdict, in `decide_verdict`'s own transaction: the arena closes with the verdict's id and
+  the picked lane ends `won`, handing its ownership to `tasks.thread_id` exactly as after a single
+  launch. That column is kept on Approve, Reject and a live Send back and cleared on a Send back
+  whose Thread is not live (`store.rs:2432-2440`); `recover_ended_return` (`:2507-2571`) clears it
+  later on the conditional path and touches only `tasks`, because the arena and its picked lane
+  are already ended. So neither Send back path leaves a lane open (B3's two inputs).
+- Losing lanes this window holds are stopped, confirmed, and ended `stopped` before the verdict
+  (part B). A losing lane no window holds keeps its claim (below).
+
+**The operations (B1, B4, B4a).** Each is its own immediate transaction; "member" means the lane's
+`arena_id` is the arena named.
+
+| Operation | Refused unless, inside the transaction | Writes |
+|---|---|---|
+| `reserve_arena(expected, criteria, approved_hash, lanes)` (B1) | the checks `claim_task_launch` makes today, moved into one private helper both call (`:1759`, `:1763-1806`); the Task's `thread_id`, `branch`, `worktree` and `port` all NULL; no `arenas` row for the Task; 2 to 4 lanes with distinct letters | one `arenas` row, `launching`; one `arena_lanes` row per lane, `claimed`, checkout `absent`, with the thread id, branch and worktree its preview named |
+| `claim_task_launch` | today's checks, plus: no arena of the Task that is not `closed`, and no lane whose claim is open | unchanged |
+| `allocate_arena_lane_port(lane)` | the lane is `claimed` and a member of a `launching` arena | the lane's `port` |
+| `finish_arena_lane(lane, role, isolation)` | the lane is `claimed` and a member of a `launching` arena; no pending verdict departure (`:1759`'s check) | the lane `running`, checkout `present`; the arena's first finish moves the Task to `in_progress` with one transition row and writes `role_id` and `isolation`, in the shape of `finish_task_launch` (`:1872-1882`) |
+| `fail_arena_lane(lane, allocated_port, checkout, note)` | the lane is `claimed` and a member of a `launching` arena; the host saw the attempt return before its agent started | the lane `failed` and ended; the number its attempt allocated released; `checkout` as git's removal left it; the host's sentence in `note` |
+| `open_arena(arena)` | phase `launching` | `open`, or `closed` when every lane is `failed` |
+| `pick_arena_lane(arena, lane, actor)` (B4) | `actor` is `MoveActor::Person`; phase `open`; no pick yet; the lane is a member; the Task is `in_review`, not archived, with exactly one pending Pr gate; the Task's four launch columns NULL | the arena's `picked_*` columns; the lane's `thread_id`, `branch`, `worktree` and `port` onto `tasks` |
+| `end_arena_lane(lane)` | the lane's claim is open; the caller confirmed its agent stopped | the lane `stopped` and ended; checkout unchanged |
+| `set_lane_checkout(lane, checkout, note)` | the lane's claim is ended; `checkout` is `absent` or `present` | `checkout` and `note` |
+| `decide_verdict` (B3, B4) | today's checks (`:2364-2505`); and, when the Task has an arena that is not `closed`: Approve and Send back need phase `open`, a pick, and `tasks.thread_id` equal to the picked lane's Thread; Reject needs neither | today's writes; the arena `closed` with this verdict's id; the picked lane, if any, `won` and ended, checkout `task` |
+| `delete_task` (B7) | no lane of the Task's arena with its claim open or its checkout `present` | today's delete, now inside an immediate transaction; the cascades take the arena and its lanes |
+| `release_task_launch`, `finish_task_launch`, `recover_ended_return`, `set_criteria` | unchanged | unchanged |
+
+The snapshot is checked once, at reservation. A lane step presents membership and never re-reads
+the Task: lane B starts on the snapshot the person consented to after lane A moved the Task to
+`in_progress` (B1's input), and an edit made after the preview is never accepted on B's behalf.
+
+`decide_verdict` is a store method and this part's surface; SC-004 names `give_verdict`,
+`squash_for_verdict` and `cleanup_approved`, which part B leaves untouched. The arena check runs
+before the squash in `before_commit`, so an Approve whose squash fails rolls the arena's close back
+with the rest. A pick after an approval committed finds the arena `closed` and is refused (B4's
+input); a pick while a verdict is being prepared waits on the arena guard (part B).
+
+*Delayed calls.* A finish, failure or port allocation arriving after its arena left `launching`
+matches no `claimed` member of a `launching` arena and is refused; the host reports it against
+that lane and ends nothing (part B). An end for an ended lane is refused and changes nothing. A pick
+after the verdict is refused (B4).
+
+*Competing connections.* Two reservations of one Task serialize on SQLite's write lock, and the
+second finds the `arenas` row. A reservation and a `claim_task_launch` exclude each other through
+the launch-record and open-arena checks, in either order. A reservation and a `delete_task` exclude
+each other: delete finds the reservation's open claims, or reservation finds no Task. A pick and a
+`decide_verdict` exclude each other through the phase.
+
+*No agent without an owner, and no two owners.* A lane's claim ends only on a failed attempt the
+host saw return before its agent started, a stop this window confirmed, or the verdict that hands
+the picked lane to `tasks.thread_id`. `tasks.thread_id` is NULL until the pick and is written then
+only as the alias of a lane whose arena still owns the Task; `claim_task_launch` refuses on the
+arena whatever that column holds.
+
+**What a claim nobody holds costs (D4).** A lane whose Thread no window holds (the app restarted or
+crashed while it ran, or a launch was interrupted between reservation and `open_arena`) keeps its
+claim, because nothing observed it stop and I6 forbids a window's missing observation from
+releasing ownership. Its Task can still be given a verdict (an interrupted, `launching` arena only
+Reject, since it cannot be picked) and archived. It cannot be launched again or deleted, and the
+lane keeps its port. Today's single launch has the weaker form of this: a killed process leaves a
+thread id to reconcile (`store.rs:1739-1740`), and `task_delete` passes it when this window holds no
+such Thread (`crates/tervin-app/src/work.rs:2911`).
+
+**Ports (B6, B6a).** An arena is reserved only on a Task whose four launch columns are NULL, so
+`tasks.port` is NULL from reservation until the pick writes the winner's (FR-004), and no earlier
+allocation has to pass into an arena: that case is refused and deferred with a second arena (D3).
+The refusal: "This Task was launched before. An arena starts from a Task that has never been
+launched: file a new Task for it." `taken` counts `tasks.port` and every lane whose claim is open or
+whose checkout is `present` (data-model.md, "Ports"); the exhaustion sentence names lane
+allocations and how each kind is released. Exhaustion stays reachable in principle: 16,384 numbers,
+held only by Tasks and by lanes whose checkouts git still holds.
+
+**Deletion (B7).** As the table: refused while a lane's claim is open or its checkout is
+`present`, with "Lane B of <key> <still has its claim: its agent may be running | still has its
+checkout at <path>>. Stop its Thread, or archive the Task to remove its checkout, before deleting
+it." Part B's `task_delete` first confirms each `present` checkout against git's own worktree list,
+so a checkout the person removed by hand is recorded `absent` (git's observation) rather than
+refusing for ever.
+
+**Not in this schema.** Per-lane evidence and the judge (D1, D2), which is how B8 to B12 are met.
+`set_criteria` (`:2125-2147`) is unchanged: no 031 row references a criterion, so its
+delete-and-reinsert removes nothing of 031's. Every write above is an INSERT or a conditional
+UPDATE; none is `INSERT OR REPLACE` (docs/ARCHITECTURE.md:389-401).
 
 ### Part B: the IPC command surface
 
@@ -481,5 +572,8 @@ Found false on 2026-11-17, after waves 0, 1 and 3 merged:
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| `arena_lanes.kind` beyond FR-002 | the judge needs a worktree, a Run with `task_id` and a Thread like any lane | a separate judge table duplicates every lane column and the claim path |
-| `arena_lanes.note` beyond FR-002 | US1.2, US3.3 and the judge row each need a stored sentence | packing text into `outcome` mixes a state with prose |
+| An `arenas` table, which FR-002 does not list (round 1, B2) | an arena needs an identity, its members, a phase and one pick; lanes keyed only by Task cannot tell one arena from another or launch preparation from picking | phase columns repeated on every lane row disagree with each other mid-transition; a Task column would put arena state on every Task |
+| `arena_picks` folded into `arenas` (FR-002 lists it as a table) | an arena takes one pick (D3), so the pick is four columns of its arena | an append-only table whose newest row is the pick is what let a pick land after an approval (B4) |
+| `arena_lanes.note` beyond FR-002 | US1.2 and US3.3 each need a stored sentence: the host's failure, git's refusal | packing text into `outcome` mixes a state with prose |
+| `arena_lanes.effort` and `checkout` beyond FR-002 | effort differs per lane (I9); whether git still holds a lane's checkout decides deletion and port reuse (B6a, B7) | `ended_at` alone says a claim ended, not that its checkout is gone |
+| *Removed after round 1:* `arena_lanes.kind` | the judge is deferred (D2) | |
