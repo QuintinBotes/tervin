@@ -4,6 +4,11 @@
 
 **Input**: Feature specification from `specs/031-arena/spec.md`
 
+**Converged**: 2026-11-17 against `74c3a12a` (`origin/v3-p4-models`, waves 0, 1 and 3 merged).
+Line numbers below are of that commit. What the merged waves made false is under "Spec claims
+checked and found false or imprecise"; what changes on a protected surface is under "Protected
+surfaces", with one review brief per surface.
+
 ## Summary
 
 One Task launches 2 to 4 candidate lanes, each a full worktree launch on its own profile and
@@ -58,7 +63,7 @@ landing commit); every new IPC command needs an `invoke()` caller (`ui/src/lib/i
 | I Honesty | Lane cost words come only from observed `cost.updated` fields (research R7); a lane this window never saw says "not observed running in this window"; `observed passing` needs a named test and a Block or `test.completed` (R6); a judge without an enforced tool set is drawn "observed" (012 not landed). | Pass |
 | II Real-thing testing | `arena_launch.rs` and `arena_verdict.rs` use real Git repositories, real ACP peers over pipes, real board and ledger stores; tests named as claims. Tests that need `python3` or `git` return early when absent, as `task_launch.rs:189-205` does. | Pass |
 | III Consent | One preview shows the one prompt that every lane receives; the press binds to the preview ticket; `.tervin/` content cannot raise the lane count (US1.4). | Pass |
-| IV Gate integrity | Schema step and three new IPC commands: a plan and adversarial Codex review task precedes each (T002, T003). The judge's read-only set is enforced per host only after 012 FR-005; until then it is drawn "observed". | Pass, with review tasks |
+| IV Gate integrity | Schema step and three new IPC commands: a plan and a review precede each (T002, T003; briefs under "Protected surfaces"). The judge's read-only set is enforced per host only after 012 FR-005; until then it is drawn "observed". | Pass, with review tasks |
 | V Out-of-process | No plugin, no in-process extension. | Pass |
 | VI Host neutrality | Lanes are profiles behind `AgentRuntime`; nothing below the adapter knows which host a lane runs; a lane never switches host. | Pass |
 | VII One list | `MAX_ARENA_LANES` defined once in `tervin-app` and sent to the UI in the preview (no second literal); lane letters derived from one function. | Pass |
@@ -94,9 +99,11 @@ crates/tervin-app/src/
 ├── work.rs         # ArenaDraft, ArenaPreview, MAX_ARENA_LANES, preview_arena, attempt_launch
                     # generalised over a launch slot, arena_preview/arena_launch/arena_pick IPC,
                     # give_arena_verdict wrapper, TaskCard.lanes, trace markdown lane line
-├── state.rs        # AppState gains `arenas` beside `launches` (state.rs:945, :1260)
-├── commands.rs     # Thread event pump (commands.rs:4726) records lane evidence
-└── lib.rs          # generate_handler! registers the three commands (lib.rs:1077)
+├── state.rs        # AppState gains `arenas` beside `launches` (state.rs:968, :1307)
+├── commands.rs     # Thread event pump (commands.rs:5340) records lane evidence;
+                    # thread_stop (:6213) keeps a lane's checkout (design note 7)
+└── lib.rs          # generate_handler! registers the three commands (lib.rs:1140)
+crates/git-service/src/lib.rs   # resolve_tree beside resolve_commit (:484)
 crates/tervin-app/tests/
 ├── arena_launch.rs   # new (US1)
 ├── arena_verdict.rs  # new (US3)
@@ -113,7 +120,7 @@ ui/src/surfaces/terminal/usefleet.test.ts   # US4 assertion only
 docs/ARCHITECTURE.md, docs/AGENTS.md, docs/superpowers/TODO.md, CLAUDE.md (schema sentence)
 ```
 
-**Structure Decision**: no new Rust module. FR-001 places the IPC in
+**Structure Decision**: no new Rust module (`git-service` gains one method, not a module). FR-001 places the IPC in
 `crates/tervin-app/src/work.rs`, which already owns the launch composition and the verdict path,
 so no row is added to the module census in `ui/src/lib/docs.cratemap.test.ts`. The UI gains one
 `ui/src/lib` module (`arena.ts`), which `exports.reachable.test.ts` will hold to having outside
@@ -121,37 +128,60 @@ readers, and one hook file in the Review folder.
 
 ## Design notes the tasks depend on
 
-1. **The claim is the slot.** `attempt_launch` (`work.rs:3806`) calls `board.claim_task_launch`
-   (`:3860`), `crate::ports::allocate_for_launch` (`:3916`), `board.finish_task_launch` (`:3958`)
-   and `board.release_task_launch` (`:3997`), all keyed on `tasks.thread_id`. The arena needs the
+1. **The claim is the slot.** `attempt_launch` (`work.rs:4346`) calls `board.claim_task_launch`
+   (`:4446`), `crate::ports::allocate_for_launch` (`:4557`), `board.finish_task_launch` (`:4642`)
+   and `board.release_task_launch` (`:4720`), all keyed on `tasks.thread_id`. The arena needs the
    same four steps keyed on an `arena_lanes` row. The plan adds a private `LaunchSlot` argument
    (`Task` or `Lane { lane_id }`) that selects which store method each step calls; the single-launch
    caller passes `Task` and its behaviour and tests are unchanged. SC-004 names only the verdict
    functions, so `attempt_launch` may change.
-2. **One prompt, byte-identical.** `launch_prompt` (`work.rs:3768-3789`) writes `Branch:` and
-   `Port:` lines, and `attempt_launch` recomposes it with the allocated port (`:3923-3931`). Lanes
+2. **One prompt, byte-identical.** `launch_prompt` (`work.rs:4273-4294`) writes `Branch:` and
+   `Port:` lines, and `attempt_launch` recomposes it with the allocated port (`:4565-4574`). Lanes
    differ in both, so per-lane prompts cannot be byte-identical as the tree stands. Plan default
    (open question Q5): an arena lane's prompt writes those two lines lane-neutrally ("the branch
    checked out in your working directory" and "the number in the PORT environment variable"), which
    is true because `LaunchConfig::with_port` sets `PORT` and `TERVIN_PORT`
-   (`crates/agent-runtime/src/runtime.rs:242-249`) and the lane's cwd is its own worktree. The
+   (`crates/agent-runtime/src/runtime.rs:439-449`) and the lane's cwd is its own worktree. The
    lane's branch and port are recorded on the lane row and the Run row (`run.branch`), never lost.
 3. **The verdict is wrapped, not edited.** `give_arena_verdict` refuses `arena_unpicked` before a
-   pick, calls `give_verdict` (`work.rs:1325`) unchanged, then stops and removes losers (Approve),
-   stops losers (Send back), or keeps everything (Reject). `task_verdict` (`:1203`) and
-   `answer_review_gate` (`:1299`) call the wrapper instead of `give_verdict`; the wrapper is a
-   pass-through for a Task with no lanes. `archive_with_cleanup` (`:1667`) gains lane worktree
+   pick, calls `give_verdict` (`work.rs:1368`) unchanged, then stops and removes losers (Approve),
+   stops losers (Send back), or keeps everything (Reject). `task_verdict` (`:1245`) and
+   `answer_review_gate` (`:1342`) call the wrapper instead of `give_verdict`; the wrapper is a
+   pass-through for a Task with no lanes. `archive_with_cleanup` (`:1754`) gains lane worktree
    removal for a cancelled Task. Without the guard, Approve on an unpicked arena would record an
    approval and merge nothing, because `squash_for_verdict` returns `Ok(None)` when the Task has no
-   worktree, branch or Thread (`:1550-1552`).
+   worktree, branch or Thread (`:1609-1612`). Note 8 questions the order for container lanes.
 4. **Trace clustering already works.** Spec 010 FR-006 clusters by the `task_id` of each sealed
    Run (`specs/010-fleet-graph/spec.md:113`), and every lane Run carries the Task through
-   `caused_by` (`work.rs:3851-3859`). US4 needs a test, not a join (research R9).
-5. **Evidence is recorded when observed.** The Thread event pump (`commands.rs:4706-4728`) already
-   turns agent commands into parsed Blocks (`agent_blocks.rs:193-219`). A lane's Block whose tests
-   pass and whose command names a criterion's `test_name` writes an `observed_passing` row; a
-   judge's `thread.completed.result` writes `reported` rows from a fixed line format (research R6).
-   Recording at observation keeps evidence when Thread events are pruned.
+   `caused_by` (`work.rs:4441-4445`). US4 needs a test, not a join (research R9).
+5. **Evidence is recorded when observed.** The Thread event pump (`commands.rs:5340`, inside
+   `register_launched_thread` `:5229`) already turns agent commands into parsed Blocks
+   (`agent_blocks::apply`). A lane's Block whose tests pass and whose command names a criterion's
+   `test_name` writes an `observed_passing` row; a judge's `thread.completed.result` writes
+   `reported` rows from a fixed line format (research R6). Recording at observation keeps evidence
+   when Thread events are pruned.
+6. **The launch fetches once, not once per lane** (added 2026-11-17). Since wave 0 a preview runs
+   no fetch (`work.rs:4011`, `a_launch_preview_runs_no_fetch` at `tests/task_launch.rs:145`) and
+   each attempt fetches and refuses a base that moved (`work.rs:4390-4403`). N attempts would fetch
+   N times, and a base moving between lane A's fetch and lane B's would refuse B after A started.
+   Plan default: `arena_launch` fetches and checks `base_sha` once, then attempts each lane with the
+   fetch skipped. Put to the IPC review (its question 3).
+7. **Lanes are owners before the pick** (added 2026-11-17). `stop_before_retirement`
+   (`work.rs:1546-1593`), `retire_unowned_worktree` (`:1727-1752`) and `archive_with_cleanup`
+   find a Task's Thread and checkout only through `tasks.thread_id` and `tasks.worktree`, so Stop
+   Thread (`commands.rs:6213-6239`) on a lane before a pick would skip `stop_confirmed`'s container
+   wait and retire the lane's checkout. Plan default: the three read `arena_lanes` as owners too,
+   and a lane's checkout is kept until its arena's verdict or archive. Put to the IPC review
+   (question 2).
+8. **Container lanes and the verdict's quarantine** (added 2026-11-17). `give_verdict` refuses
+   while any container record naming the Task is not confirmed removed (`work.rs:1447-1449`,
+   `containers.rs:53-109`), and every lane's record names the same Task. Losers still running at
+   Approve would refuse it. Plan default: the wrapper stops the losers (confirmed) before calling
+   `give_verdict`, and removes their worktrees after it. Put to the IPC review (question 1).
+9. **Effort per lane** (added 2026-11-17). Spec 007 added `effort` to `LaunchDraft`
+   (`work.rs:3699`) and the preview refuses one the runtime does not offer (`:4156-4161`). Efforts
+   differ per runtime, so `ArenaDraft.lanes[]` carries `effort` beside `model`. Put to the IPC
+   review (question 4).
 
 ## Dependencies on unbuilt specs
 
@@ -170,7 +200,11 @@ Nothing in US1's core, US2 or US3's person-pick path waits on another spec.
 
 ## Open questions
 
-Carried from the spec, with the default the spec states. None is resolved here.
+Q1 to Q4 are the owner's (the spec's "Decisions for the owner"); the tasks built on them are
+marked `[BLOCKED: owner, ...]` in tasks.md with the default. Q5 to Q10 are design defaults put to
+the two reviews; each brief names the questions it carries. None is resolved here.
+
+Carried from the spec, with the default the spec states.
 
 - **Q1 (spec Decision 1, NEEDS CLARIFICATION)**: loser branches on Approve, keep or delete?
   Default: keep (FR-008); `delete_branch` refuses unmerged commits (`lib.rs:722-733`).
@@ -198,8 +232,69 @@ Raised by planning against the tree (each has a default the plan uses; the owner
   (ACP reports nothing) yields the same words either way.
 - **Q9**: `TestSummary` carries no test name (`crates/block-engine/src/model.rs:152-157`) and
   `test.completed` carries `suite`, which the Claude adapter sets to the command
-  (`crates/agent-runtime/src/claude/normalize.rs:1195-1196`). Default: a criterion is matched when
-  the Block's `command` or the event's `suite` contains `Criterion.test_name`.
+  (`crates/agent-runtime/src/claude/normalize.rs:1511`, `:2273`). Default: a criterion is matched
+  when the Block's `command` or the event's `suite` contains `Criterion.test_name`. Put to the
+  board-schema review (its question 6).
+- **Q10** (2026-11-17): effort per lane, design note 9. Default: per lane. Put to the IPC review.
+
+## Protected surfaces
+
+CLAUDE.md requires a plan and a review before the rules engine's policy, approvals or audit, the
+ledger's seal, the SQLite schema, the IPC command surface or the shell-integration hooks change.
+This feature touches two of them. Each part says exactly what changes and which tasks wait on it;
+each has one brief, run read-only by the coordinating session.
+
+### Part A: the board's SQLite schema and the store methods that write it
+
+Brief: `docs/superpowers/plans/2026-11-17-031-review-brief-board-schema.txt`. Tasks T004 to T007
+and T028; transitively every task that reads lanes.
+
+- Three tables in the `CREATE TABLE IF NOT EXISTS` batch beside `verdicts`
+  (`crates/tervin-work/src/store.rs:964`): `arena_lanes`, `arena_picks`, `arena_lane_criteria`,
+  columns and keys exactly as `data-model.md`, with `kind` and `note` (Q7). No `UPGRADES` entry.
+  `SCHEMA_VERSION` (`:53`) rises from 5 to the next free number at landing; the sibling worktrees
+  `wave-4-012-coordinator` and `wave-4-030-steer` are also at 5, so the number is fixed only when
+  this lands, and CLAUDE.md's "is at schema N" moves in the same commit
+  (`ui/src/design/docs-consistency.test.ts:1021-1038`).
+- `claim_task_launch` (`:1741-1813`) refuses while the Task has an open lane; its snapshot checks
+  move into one private helper shared with a new `claim_arena_lane`.
+- `allocate_task_port_for_claim` (`:1683-1736`) and a new `allocate_arena_lane_port` take
+  `taken` from `tasks.port` and `arena_lanes.port` together.
+- New methods: `claim_arena_lane`, `allocate_arena_lane_port`, `finish_arena_lane`,
+  `release_arena_lane`, `fail_arena_lane`, `pick_arena_lane` (copies four columns onto `tasks`
+  in one transaction, `MoveActor::Person` only), `end_arena_lanes`, `record_lane_criterion`,
+  `arena_lanes(task)`.
+- Who writes `arena_lane_criteria` (research R6, Q9): the Thread event pump, through
+  `record_lane_criterion`.
+
+### Part B: the IPC command surface
+
+Brief: `docs/superpowers/plans/2026-11-17-031-review-brief-ipc.txt`. Tasks T009 to T011, T014,
+T020, T026, T027, T029 and T034; transitively every UI task that calls them.
+
+- New commands `arena_preview`, `arena_launch`, `arena_pick` in `crates/tervin-app/src/work.rs`,
+  registered in `generate_handler!` (`crates/tervin-app/src/lib.rs:1140`, beside
+  `work::launch_preview` and `work::task_launch` at `:1242-1243`), with `invoke()` wrappers in
+  `ui/src/lib/api.ts` beside `launchPreview` and `taskLaunch` (`:5567-5568`).
+- Changed commands: `task_verdict` (`work.rs:1245`) and `gate_answer` (`:1262`, through
+  `answer_review_gate` `:1342`) call `give_arena_verdict`; `task_list` (`:1051`) returns
+  `TaskCard.lanes` (`TaskCard` `:553-558`, `ui/src/lib/api.ts:5114`); `thread_stop`
+  (`commands.rs:6213`) keeps a lane's checkout through design note 7.
+- What the host composes for each lane: the lane-neutral prompt lines (Q5), one fetch per arena
+  (note 6), `effort` per lane (note 9), and `intent.arena = {lane, of}` on each lane's sealed Run.
+- `ArenaDraft.judge` (Q6) is in this part's shape; its build waits on spec 012.
+
+### Not touched
+
+- **The rules engine.** A judge's read-only tool set is enforced by spec 012 FR-005 through each
+  host's own gate; this feature adds no policy, approval or audit path, and never answers `allow`
+  through a Claude Code hook.
+- **The ledger's seal.** Each lane's Run is an ordinary sealed Run written by `append_run`; the
+  only difference is one more key in its `intent` JSON. A pick is an `arena_picks` row, never a
+  Ledger row (ruling AF).
+- **The workspace schema** (`block-engine`) and **the shell-integration hooks**: no change.
+- **Outbound calls.** No new one. The launch's `git fetch` is the existing `git-service` row of
+  `SECURITY.md`, run once per arena (note 6).
 
 ## Spec claims checked and found false or imprecise
 
@@ -214,7 +309,29 @@ Raised by planning against the tree (each has a default the plan uses; the owner
   uses a command the ACP adapter reports (`acp/normalize.rs:482`, `:523`), which becomes a parsed
   Block.
 - Context: `tasks` columns cited at `store.rs:152-155` are inside migration step 3's SQL; the
-  batch's `tasks` table is at `store.rs:789`. Facts unchanged.
+  batch's `tasks` table is at `store.rs:842` (`:861-864` for the four columns). Facts unchanged.
+
+Found false on 2026-11-17, after waves 0, 1 and 3 merged:
+
+- Context, "`attempt_launch` refuses any tier but Worktree": false since spec 008. Container and
+  gVisor launches run through a `Plan` retained at preview (`work.rs:4381-4389`, `:4498-4552`,
+  `:4590-4629`). An arena takes one Isolation for every lane and each lane's preview composes its
+  own Plan from its own profile; nothing in this plan assumed the worktree tier except note 8,
+  which was added for it.
+- Research R3, "`preview_launch` fetches and resolves the base itself": false since wave 0. The
+  preview reads the base from disk and the attempt fetches (design note 6).
+- Context, `LaunchDraft`: it now carries `effort` (`work.rs:3699`, spec 007); `ArenaDraft`'s
+  lanes need it too (note 9).
+- Context, "Claude `--disallowed-tools`, `crates/agent-runtime/src/runtime.rs:182-183`": the flag
+  is written in `crates/agent-runtime/src/claude/mod.rs:493`.
+- Tasks T018 and T022, "land in one commit because `exports.reachable.test.ts`": false. That test
+  counts a test file as a referrer (`ui/src/lib/exports.reachable.test.ts:24-28`), so
+  `ui/src/lib/arena.ts` can land with `arena.test.ts` before any surface reads it.
+- Spec US2.2, "a lane is a child of the window, `work.rs:3946`": the line moved; the process is
+  started by `attempt_launch`'s `start` callback (`work.rs:4630`) and registered by
+  `register_launched_thread` (`commands.rs:5229`). The fact is unchanged.
+- Review now has `ui/src/surfaces/review/VerdictBar.tsx` beside `useVerdict.ts`; the
+  `disabledReason` is still decided in `useVerdict.ts` (`:5`, `:82-87`).
 
 ## Complexity Tracking
 

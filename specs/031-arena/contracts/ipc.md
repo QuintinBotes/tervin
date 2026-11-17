@@ -6,7 +6,9 @@ Three new Tauri commands in `crates/tervin-app/src/work.rs`, registered in `gene
 `taskLaunch` (`api.ts:5206-5207`), as `ui/src/lib/ipc.registered.test.ts` requires. Each command's
 body is a `pub` function reachable without a webview, as the existing bodies are (`work.rs:1707`).
 Errors are `CommandError { code, message }`. This surface is under Constitution IV: the shapes
-below go to the adversarial review in T005 before code.
+below go to the review in T003 before code, briefed in
+`docs/superpowers/plans/2026-11-17-031-review-brief-ipc.txt`. Line numbers here were written on
+2026-11-04; plan.md's "Protected surfaces", part B, has them at `74c3a12a`.
 
 ## Constants
 
@@ -19,7 +21,8 @@ below go to the adversarial review in T005 before code.
 ```text
 ArenaDraft {
   task_id: String,
-  lanes: [{ profile_id: String, model: Option<String> }],   // 2..=MAX_ARENA_LANES, or 1 when judge
+  lanes: [{ profile_id: String, model: Option<String>, effort: Option<String> }],
+                               // 2..=MAX_ARENA_LANES, or 1 when judge; effort per lane (plan note 9)
   role_id: Option<String>,
   isolation: Option<Isolation>,
   base_branch: Option<String>,
@@ -65,6 +68,7 @@ ArenaLaunched { task: Task, lanes: [LaneView], problems: [String] }
 ```
 
 - Takes the ticket (`stale_preview` as `Launches::take` answers, `work.rs:3473-3492`).
+- Fetches once and checks the one `base_sha` before any lane is claimed (plan design note 6).
 - Runs `attempt_launch` with `LaunchSlot::Lane` per lane in letter order. A lane that fails to
   start is a `failed` lane row with the host's sentence in `note`, its own sealed failed Run, and
   the others continue (US1.2). Returns an error only when no lane started.
@@ -90,10 +94,19 @@ ArenaLaunched { task: Task, lanes: [LaneView], problems: [String] }
 `task_verdict` (`work.rs:1203`) and `answer_review_gate` (`:1299`) call `give_arena_verdict`, which:
 
 - refuses `arena_unpicked` "Pick a lane first" when the Task has an open arena and no pick;
+- for container lanes, stops the losers (confirmed) before `give_verdict`, whose quarantine
+  refuses while any record naming the Task is open (plan design note 8);
 - otherwise calls `give_verdict` unchanged, then on Approve stops each loser
   (`stop_before_retirement`, `:1489`) and removes its worktree with `force: false`, storing git's
   refusal in the lane's `note`; on Send back stops the losers; on Reject keeps every lane. Branches
   are never deleted by this feature (Q1).
+
+## Stop Thread on a lane (no new command)
+
+`thread_stop` (`crates/tervin-app/src/commands.rs:6213`) finds a lane's Task through
+`arena_lanes` as well as `tasks.thread_id` and `tasks.worktree` (plan design note 7), so a lane's
+Thread is stopped with its container confirmed removed and its checkout is kept until its arena's
+verdict or archive, answered as `WorktreeOutcome::Kept` with the lane named.
 
 ## task_list: TaskCard.lanes
 
