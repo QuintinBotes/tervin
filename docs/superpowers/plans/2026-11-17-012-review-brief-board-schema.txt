@@ -17,7 +17,7 @@ that has shipped is never edited (:82-85). `add_column_if_missing` (:299-325) is
 step adds a column it cannot be sure is absent. Step 5 (:168-236) repeats the schema-4 `roles`
 table before altering it, because a step can meet a file that lacks the table. No write in this
 crate uses `INSERT OR REPLACE` (docs/ARCHITECTURE.md, "No write in this crate uses INSERT OR
-REPLACE"); `save_role` is `ON CONFLICT(id) DO UPDATE` (:2197-2240). Other specs plan board steps
+REPLACE"); `save_role` is `ON CONFLICT(id) DO UPDATE` (:2204-2247). Other specs plan board steps
 too (002 `routes`, 030 routine columns, 031 arena tables, 032 decisions); each takes the next free
 number when it lands, so the numbers below are written N and M.
 
@@ -27,7 +27,7 @@ Today:
 - `roles` has `handoff_rules` (JSON array text) and `subagent_policy` (free text), both stored
   and interpreted by nothing (model.rs:375-386; batch :930-960). The Roles editor's default
   `subagent_policy` is the empty string (ui/src/surfaces/settings/useSettings.ts:445); "none"
-  appears only in fixtures (store.rs:3391).
+  appears only in fixtures (store.rs:3417).
 - `ToolKind { Read, Edit, Shell, Web, Mcp, Subagent }` exists in crates/tervin-core/src/work.rs
   (:220-240), serialised snake_case, used so far only by the pure
   crates/tervin-work/src/coordinator.rs (`thread_tools`, which only subtracts).

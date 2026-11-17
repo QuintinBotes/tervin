@@ -162,7 +162,7 @@ EXISTS roles` at its schema-5 shape, then `add_column_if_missing(conn, "roles", 
 NULL DEFAULT '[\"read\",\"edit\",\"shell\",\"web\",\"mcp\",\"subagent\"]'")` (`store.rs:299-325`). The
 batch's `roles` (`store.rs:930-960`) gains the same column. Every existing Role holds all six, so no
 launch narrows on upgrade. `Role.tools: BTreeSet<ToolKind>` (`model.rs:344-389`), read from the JSON
-array and written by `save_role`'s `ON CONFLICT(id) DO UPDATE` (`store.rs:2197-2240`); the words are
+array and written by `save_role`'s `ON CONFLICT(id) DO UPDATE` (`store.rs:2204-2247`); the words are
 checked in Rust, with no CHECK, as `glyph` is. `subagent_policy` keeps its column and its text. Same
 commit: CLAUDE.md's "is at schema N" (`docs-consistency.test.ts:1023`) and ARCHITECTURE.md's board
 paragraph. Unchanged: every other table, every other column, `INSERT OR REPLACE` still unused.

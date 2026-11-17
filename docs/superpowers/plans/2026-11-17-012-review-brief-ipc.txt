@@ -27,7 +27,7 @@ Today: `ProposedTask { title, body }` (work.rs:743-756, "Two fields and no more"
 `approve_plan_gate` (work.rs:3262-3320) builds each card with `role_id: None` and files them in
 one transaction (`Store::file`, crates/tervin-work/src/store.rs:1480-1590), which already writes
 `NewCard.role_id` (:1534). The plan's identity is `plan_id` plus a digest over titles and bodies
-only (`digest_of`, store.rs:2785-2792): the same identity with a different list is
+only (`digest_of`, store.rs:2811-2818): the same identity with a different list is
 `plan_conflict`, the same list is `replayed`.
 
 Proposed: `ProposedTask.role_id: Option<String>` (`roleId?` in api.ts). `approve_plan_gate` reads
@@ -44,7 +44,7 @@ model.rs:352-356): may a proposed row name it?
 PART B2. The pattern on the launch preview (US2; tasks T011, T012).
 
 Today: `LaunchPreview` (work.rs:3837-3866; api.ts:5536) carries no pattern; `preview_launch`
-(work.rs:3945-4271) reads the Task, its Spec, its criteria and the project's Roles (:4097-4106),
+(work.rs:3945-4279) reads the Task, its Spec, its criteria and the project's Roles (:4097-4106),
 and is called on every change to the form. `tervin_work::coordinator::pattern` (pure, built in
 ad3326a4) takes the runtime's name, the launched Role's name and rule lines, whether the Spec is
 supervised, whether a plan is filed for it, the count of independent siblings from one plan, and
