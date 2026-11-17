@@ -39,8 +39,9 @@ Role form's other sentences:
    (`role-tools-note`): "Not enforced yet. Tervin keeps these with the Role and does not check
    an agent's calls against them in this build, so a Role without edit can still edit wherever
    Tervin Rules and the agent's own settings allow it."
-2. The `read` switch, held on, its reason beside it: "Always on. ACP agents and Codex read
-   files without asking Tervin, so a Role without read is not one Tervin could hold."
+2. The `read` switch, held on, its reason beside it, which claims no hold for the other
+   kinds: "Always on. ACP agents and Codex read files without asking Tervin, so turning read
+   off could not be held even once a Role's tools are enforced."
 3. The Subagent policy note (`role-subagent-note`), replacing "Kept with the handoff rules, and
    read by the same phase.": "Kept as you wrote it and read by nothing. The subagent switch
    under Tools is what decides whether this Role's Thread may start one once Tervin enforces a

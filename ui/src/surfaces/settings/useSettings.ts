@@ -373,8 +373,8 @@ export const ROLE_TOOLS_NOTE =
 
 /** Beside the `read` switch, which is held on: the host refuses a Role without it. */
 export const ROLE_READ_HELD =
-  "Always on. ACP agents and Codex read files without asking Tervin, so a Role without read " +
-  "is not one Tervin could hold.";
+  "Always on. ACP agents and Codex read files without asking Tervin, so turning read off " +
+  "could not be held even once a Role's tools are enforced.";
 
 /** Under Subagent policy: the text is kept, and the `subagent` switch is the one answer. */
 export const ROLE_SUBAGENT_NOTE =

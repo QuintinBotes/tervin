@@ -3168,7 +3168,7 @@ fn checked_tools(words: &[String]) -> Result<BTreeSet<ToolKind>> {
         return Err(CommandError::new(
             "read_required",
             "Every Role holds read. ACP agents and Codex read files without asking Tervin, \
-             so a Role without read is not one Tervin could hold.",
+             so turning read off could not be held even once a Role's tools are enforced.",
         ));
     }
     Ok(tools)
