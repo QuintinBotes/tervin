@@ -686,7 +686,12 @@ mod menu_bar_extra {
 
             let outcome: ApprovalOutcome = serde_json::from_str(sheet_payload)
                 .expect("the sheet's own payload no longer parses as an outcome");
-            tervin_app::commands::resolve_request(&ws.state, for_sheet.id.as_str(), outcome);
+            tervin_app::commands::resolve_request(
+                &ws.state,
+                for_sheet.id.as_str(),
+                outcome,
+                "user",
+            );
             let sheet_row = ws.newest_decision(DESTRUCTIVE);
 
             let item = format!("{prefix}{}", for_menu.id.as_str());
@@ -824,6 +829,7 @@ mod menu_bar_extra {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Once,
             },
+            "user",
         );
 
         let answered = menu_bar::answer(

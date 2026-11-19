@@ -128,6 +128,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                                 // and not told which one.
                                 "command": answer["command"],
                                 "notice": serde_json::Value::Null,
+                                "via": serde_json::Value::Null,
                             }),
                         );
                     }
@@ -150,6 +151,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                                 "result": serde_json::Value::Null,
                                 "command": serde_json::Value::Null,
                                 "notice": why,
+                                "via": serde_json::Value::Null,
                             }),
                         );
                     }
@@ -404,6 +406,7 @@ fn handle_menu_bar_item(
                         "result": answer["result"],
                         "command": answer["command"],
                         "notice": serde_json::Value::Null,
+                        "via": serde_json::Value::Null,
                     }),
                 );
             }
@@ -419,6 +422,7 @@ fn handle_menu_bar_item(
                         "result": serde_json::Value::Null,
                         "command": serde_json::Value::Null,
                         "notice": why,
+                        "via": serde_json::Value::Null,
                     }),
                 );
             }
@@ -462,6 +466,7 @@ fn handle_menu_bar_item(
                             "result": serde_json::Value::Null,
                             "command": serde_json::Value::Null,
                             "notice": why,
+                            "via": serde_json::Value::Null,
                         }),
                     );
                 }
@@ -777,7 +782,11 @@ fn install_scripting(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
     // The same deps the socket serves with, built the same way. `open_tab_emitter`
     // rather than a scripting-specific path, so a tab asked for by AppleScript and a
     // tab asked for over the socket are indistinguishable past this point.
-    let deps = ctl::CtlDeps::for_state(state, ctl::open_tab_emitter(app.clone()));
+    let deps = ctl::CtlDeps::for_state(
+        state,
+        ctl::open_tab_emitter(app.clone()),
+        ctl::approval_resolved_emitter(app.clone()),
+    );
 
     let tab_deps = deps.clone();
     let workflow_deps = deps.clone();
@@ -1089,8 +1098,11 @@ pub fn run() -> anyhow::Result<()> {
             // `AppState::with_terminals` because `open-tab` needs a window to hand
             // its event to, and because a constructor that bound a socket would open
             // one behind every test that builds state.
-            let ctl_deps =
-                ctl::CtlDeps::for_state(&ctl_state, ctl::open_tab_emitter(handle.clone()));
+            let ctl_deps = ctl::CtlDeps::for_state(
+                &ctl_state,
+                ctl::open_tab_emitter(handle.clone()),
+                ctl::approval_resolved_emitter(handle.clone()),
+            );
             match ctl::start_if_enabled(&ctl_state, ctl_deps) {
                 Ok(true) => tracing::info!(
                     "external control socket serving on {}",

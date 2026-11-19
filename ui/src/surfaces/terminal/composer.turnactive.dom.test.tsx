@@ -183,3 +183,95 @@ describe("the composer, after a turn ends", () => {
     expect(getByTestId("composer-send").textContent).toBe("Start Thread");
   });
 });
+
+/**
+ * Spec 030 US1: what the send chord does mid-turn is read off `steer`, and the word is
+ * drawn only where the runtime declared it can do it.
+ */
+describe("the composer, while a turn runs", () => {
+  function shaped(
+    id: string,
+    over: Partial<api.Capabilities>,
+    turnActive: boolean,
+  ): ThreadView {
+    const capabilities = { ...acpCapabilities(), ...over };
+    return {
+      ...workingThread(),
+      id,
+      capabilities,
+      info: { ...info(turnActive), thread_id: id, capabilities },
+    } as ThreadView;
+  }
+
+  /** Codex over its app-server: `turn/steer`, unproven until Codex accepts one. */
+  const codex = () =>
+    shaped(
+      "thr_codex",
+      {
+        concurrent_turns: { level: "partial", note: "steered with turn/steer" },
+        steer: { level: "partial", note: "sent with turn/steer; unproven" },
+        interrupt: { level: "partial", note: "asks, then ends the process" },
+      },
+      true,
+    );
+  /** Claude Code: takes a prompt mid-turn, reports no turn, declares no steer. */
+  const claude = () =>
+    shaped(
+      "thr_claude",
+      {
+        concurrent_turns: { level: "unsupported", reason: "a session is one conversation" },
+        steer: { level: "unsupported", reason: "not observed redirecting a turn" },
+      },
+      false,
+    );
+  /** ACP version 1: refuses a second prompt mid-turn. */
+  const acp = () =>
+    shaped(
+      "thr_acp",
+      { steer: { level: "unsupported", reason: "ACP version 1 has no way" } },
+      true,
+    );
+
+  async function press(thread: ThreadView) {
+    vi.spyOn(api, "threadInfo").mockResolvedValue(thread.info as api.ThreadInfo);
+    const send = vi.spyOn(api, "threadSend").mockResolvedValue([]);
+    // One spy across the three presses; each counts its own.
+    send.mockClear();
+    useWorkspace.setState({ activeThreadId: thread.id, threads: { [thread.id]: thread } });
+    const view = render(<Composer />);
+    const box = view.getByTestId("composer-box") as HTMLTextAreaElement;
+    // Read with the box in hand, where a person reads it before typing: at rest the
+    // composer is one line naming who a press reaches (`restingPlaceholder`, spec 048).
+    fireEvent.focus(box);
+    const placeholder = box.placeholder;
+    fireEvent.change(box, { target: { value: "and the tests too" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    // Give a send that was going to happen the chance to.
+    await new Promise((r) => setTimeout(r, 0));
+    const screen = `${view.container.textContent ?? ""} ${placeholder}`;
+    view.unmount();
+    return { placeholder, sent: send.mock.calls.length > 0, screen };
+  }
+
+  it("the_placeholder_names_what_the_send_chord_does_and_never_offers_a_steer_that_queues", async () => {
+    const steered = await press(codex());
+    const joined = await press(claude());
+    const held = await press(acp());
+
+    expect(steered.placeholder).toBe("Steer the running turn. ⌘⏎ sends this into it.");
+    expect(steered.sent).toBe(true);
+    // Nothing is refused there, so no line above the box says a second prompt is.
+    expect(steered.screen).not.toMatch(/refused/i);
+
+    expect(joined.placeholder).toBe(
+      "The agent is working. ⌘⏎ sends this into the same conversation without stopping the turn.",
+    );
+    expect(joined.sent).toBe(true);
+    expect(joined.screen).not.toMatch(/steer/i);
+
+    expect(held.sent).toBe(false);
+    expect(held.screen).not.toMatch(/steer/i);
+
+    expect(new Set([steered.placeholder, joined.placeholder, held.placeholder]).size).toBe(3);
+  });
+});

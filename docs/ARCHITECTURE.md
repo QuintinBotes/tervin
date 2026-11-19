@@ -2436,7 +2436,7 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `ctl list-panes|send-text|read-block|open-tab|list-threads|read-thread|
-read-plan|list-runs|disclosure`, `man`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer`, `man`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs` and `cli.rs` match on the table's own constants and
@@ -2456,10 +2456,18 @@ something that never ran. An approval it would need is resolved as a refusal rat
 pending, because the caller is a script that will not be there when a person answers.
 `tests/external_control.rs` drives all of it over the real socket against real `/bin/sh` PTYs.
 
-Five more verbs, `list-threads`, `read-thread`, `read-plan`, `list-runs` and `disclosure`, **answer
-and never act**, and they are ungated for the reason `read-block` is: nothing reaches a pane, and a
+Six more verbs, `list-threads`, `read-thread`, `read-plan`, `list-runs`, `disclosure` and
+`list-approvals`, **answer and never act**, and they are ungated for the reason `read-block` is: nothing reaches a pane, and a
 process that can connect to a 0600 socket inside a 0700 directory can open the database file itself.
 A verb that cannot act cannot be denied, so making it safe is a question about *which fields leave*.
+
+`answer` (spec 030) is the one verb that decides a permission, and it can only refuse one: `deny` is
+the only outcome it takes, and anything else is refused before a request is read, because a grant
+from outside waits on a confirmation an agent cannot give. It reaches `commands::resolve_request`
+through a `CtlDeps` closure that takes a request id and an actor and no outcome, so a grant cannot be
+expressed on the wire, and the closure builds the reason, "Refused by external tool “<tool>” over
+Tervin's control socket.", so the audit row names the tool rather than "the user". `resolve_request`
+took an `actor` parameter for this; every surface in the window passes `"user"`.
 
 `tervin-app/src/disclosure.rs` answers that once, for both readers outside this process: the control
 socket, and `mcp_server.rs`, which used to build its own ledger row and now calls

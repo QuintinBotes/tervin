@@ -323,4 +323,37 @@ describe("what the sheet says before a decision is taken", () => {
     expect(label?.textContent).toBe("the line that will run");
     expect(container.textContent).toContain("as it will run");
   });
+
+  it("the_sheet_names_every_route_that_can_answer_it", async () => {
+    // Read from the switch and the bound socket, `CtlStatus`, and said only once read: a
+    // route claimed before the host answered would be a guess about who can refuse this.
+    const status = vi
+      .spyOn(api, "ctlStatus")
+      .mockResolvedValue({ enabled: false, listening: false, socket: null });
+    const off = render(<ApprovalSheet />);
+    await waitFor(() => expect(status).toHaveBeenCalled());
+    await act(async () => {});
+    expect(fact(off.container, "Answerable from")).toBe("this window");
+    cleanup();
+
+    status.mockResolvedValue({ enabled: true, listening: true, socket: "/tmp/ctl.sock" });
+    const on = render(<ApprovalSheet />);
+    await waitFor(() =>
+      expect(fact(on.container, "Answerable from")).toBe(
+        "this window, and tervin ctl answer, which can only refuse it (external control is on)",
+      ),
+    );
+  });
+
+  it("a_switch_that_is_on_with_no_socket_bound_names_only_this_window", async () => {
+    // A bind that failed at launch leaves the switch on and nothing listening: `tervin ctl
+    // answer` cannot connect, so naming it would claim a route that cannot reach this request.
+    const status = vi
+      .spyOn(api, "ctlStatus")
+      .mockResolvedValue({ enabled: true, listening: false, socket: null });
+    const { container } = render(<ApprovalSheet />);
+    await waitFor(() => expect(status).toHaveBeenCalled());
+    await act(async () => {});
+    expect(fact(container, "Answerable from")).toBe("this window");
+  });
 });

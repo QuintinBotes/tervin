@@ -755,6 +755,49 @@ What is not claimed:
       row, the strip reading supported after a first answer in `pnpm app`). Steps 1 to 6 were,
       on 2026-11-16. open.
 
+## Spec 030: steering a running turn (US1) and deny-only answers (US3), built 2026-11-17
+
+Built test-first on `wave-4-030-steer` from `74c3a12`. US2 (routines), US3 (answering over the
+control socket) and US4 (routine outcomes) touch the board schema, the IPC surface and the
+approvals path, so they wait on the two briefs under `docs/superpowers/plans/2026-11-17-030-*`
+and on specs 012, 015, 016 and 011; each task's own line is in
+`specs/030-steer-routines-remote/tasks.md`.
+
+- [x] `Capabilities.steer`, declared by every adapter with what to do instead, and a refusing
+      `AgentSession::steer` default. done, 2026-11-17.
+- [x] One place decides whether a prompt is a steer, `agent_runtime::runtime::dispatch_prompt`,
+      and `thread_send` runs it. Codex and Muse send `turn/steer` naming the running turn;
+      each rises to supported for the session on the host's own word. done, 2026-11-17.
+- [x] The composer's placeholder says what the send chord does mid-turn, and the word "steer"
+      is drawn only where the runtime declared it. done, 2026-11-17.
+- [x] US3, deny-only: `tervin ctl list-approvals` and `tervin ctl answer` over the existing
+      socket, an actor through `resolve_request` into both audit rows, the relay's absence as a
+      capability row, and "Answerable from" on the approval sheet, which names the socket only
+      while one is bound. Reviewed GO in round 2 of brief A. done, 2026-11-17 and 2026-11-19.
+- [x] Decision 3 (2026-11-07) holds: the socket can refuse a held request and cannot allow one,
+      until a confirmation an agent cannot give is built (T051, its own later change). done.
+- [x] Routines (US2's schedule half) and their Insights counts (US4) left 030 at the review cap:
+      round 3 was NO-GO on a relative executable path and on checkpoints after the claim losing
+      the full flush. Nothing of them is in the tree; plan.md D8 holds both findings. recorded,
+      2026-11-19.
+
+What is not claimed:
+
+- [ ] **No steer has been observed against a real Codex or Muse turn.** Both are exercised
+      against test peers over a real pipe; Muse's `turn/steer` shape and its `steered` flag were
+      read from Muse 1.4.20's own schema (`msp.schema.json` sha256 `70c91759…`, the file spec
+      003 read). open.
+- [ ] **What Claude Code does with a prompt read mid-turn is unobserved**, so its composer
+      sentence says the prompt joins the conversation and not that it is queued or steered.
+      `a_mid_turn_prompt_to_claude_is_read_after_the_turn_ends` (T011) needs a paid live run,
+      which is the owner's call. open.
+- [ ] **The Agents surface's own composer (`components/ThreadPanel.tsx`) is unchanged**: it
+      still disables Send while a turn is in flight on Codex, and Muse's new `turn_active` makes
+      it do the same there. The spec named the Terminal's composer only. open.
+- [ ] **`send_input` on the Codex app-server still steers a prompt sent mid-turn** (027's
+      behaviour, kept). Plan Q6 asks whether `steer` should be the only caller of `turn/steer`;
+      the controller decides. open.
+
 ## Spec 031: arena, converged 2026-11-17 against `74c3a12a`
 
 Each task's own line is in `specs/031-arena/tasks.md`. Almost all of it waits on the two reviews

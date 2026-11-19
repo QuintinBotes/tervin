@@ -578,6 +578,8 @@ mod scripting_dictionary {
                 // this queue would be a scripting verb having run something, which is the
                 // whole of what `pane_write` above panics to prove it cannot do.
                 origins: Arc::new(tervin_app::origin::PendingOrigins::default()),
+                deny: Arc::new(|_, _| panic!("a scripting verb answered a held request")),
+                resolved: Arc::new(|_, _| panic!("a scripting verb told the window of an answer")),
             };
             Self { deps, tabs }
         }
