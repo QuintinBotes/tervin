@@ -325,7 +325,7 @@ describe("what the sheet says before a decision is taken", () => {
   });
 
   it("the_sheet_names_every_route_that_can_answer_it", async () => {
-    // Read from the switch itself, `CtlStatus.enabled`, and said only once it is read: a
+    // Read from the switch and the bound socket, `CtlStatus`, and said only once read: a
     // route claimed before the host answered would be a guess about who can refuse this.
     const status = vi
       .spyOn(api, "ctlStatus")
@@ -343,5 +343,17 @@ describe("what the sheet says before a decision is taken", () => {
         "this window, and tervin ctl answer, which can only refuse it (external control is on)",
       ),
     );
+  });
+
+  it("a_switch_that_is_on_with_no_socket_bound_names_only_this_window", async () => {
+    // A bind that failed at launch leaves the switch on and nothing listening: `tervin ctl
+    // answer` cannot connect, so naming it would claim a route that cannot reach this request.
+    const status = vi
+      .spyOn(api, "ctlStatus")
+      .mockResolvedValue({ enabled: true, listening: false, socket: null });
+    const { container } = render(<ApprovalSheet />);
+    await waitFor(() => expect(status).toHaveBeenCalled());
+    await act(async () => {});
+    expect(fact(container, "Answerable from")).toBe("this window");
   });
 });

@@ -123,11 +123,13 @@ export function ApprovalSheet() {
   }, [request?.id]);
 
   // Read per request rather than once: the switch can be turned on while a request waits.
+  // The socket is named only while one is bound: a switch left on over a failed bind is a
+  // route `tervin ctl answer` cannot reach.
   useEffect(() => {
     if (request?.id == null) return;
     let current = true;
     ctlStatus().then(
-      (status) => current && setSocketAnswers(status.enabled),
+      (status) => current && setSocketAnswers(status.enabled && status.listening),
       () => current && setSocketAnswers(null),
     );
     return () => {
