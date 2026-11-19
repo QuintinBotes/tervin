@@ -106,7 +106,19 @@ async fn an_echo_turn_streams_an_agent_message_and_ends_idle() {
         metadata.resume_id.is_some(),
         "the session id is the resume handle"
     );
-    assert_eq!(metadata.runtime_version.as_deref(), Some("1.4.20"));
+    // What the installed binary prints, not a literal: the claim is that the session reports
+    // the host that is running, and a pinned number failed on the first upgrade of it.
+    let muse = tervin_core::binaries::locate("muse");
+    let printed = std::process::Command::new(muse.path().unwrap())
+        .arg("--version")
+        .output()
+        .unwrap();
+    let installed = agent_runtime::muse::parse_version(&String::from_utf8_lossy(&printed.stdout))
+        .expect("`muse --version` prints Muse Code's version line");
+    assert_eq!(
+        metadata.runtime_version.as_deref(),
+        Some(installed.version.as_str())
+    );
     // The installed host's own skills, as `skill/list` named them (research R9).
     assert!(!metadata.slash_commands.is_empty(), "{metadata:?}");
     launched.session.shutdown_and_wait().await.unwrap();

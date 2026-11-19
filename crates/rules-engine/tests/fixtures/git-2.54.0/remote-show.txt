@@ -1,0 +1,10 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+
+## usage
+usage: git remote show [<options>] <name>
+
+    -n                    do not query remotes
+
+## dry-run
+(none)

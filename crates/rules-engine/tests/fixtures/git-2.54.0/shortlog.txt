@@ -1,0 +1,20 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+# shortlog reads its own options and the revision options (revision-options.txt) as one
+# table: parse_options_step (builtin/shortlog.c:431) hands each option it does not know
+# to parse_revision_opt (:444), and the words left after both go to setup_revisions
+# (:455), which reads them as revisions and paths.
+## completion
+--committer --numbered --summary --email --group= --no-committer -- --no-numbered --no-summary --no-email --no-group
+## usage
+usage: git shortlog [<options>] [<revision-range>] [[--] <path>...]
+   or: git log --pretty=short | git shortlog [<options>]
+
+    -c, --[no-]committer  group by committer rather than author
+    -n, --[no-]numbered   sort output according to the number of commits per author
+    -s, --[no-]summary    suppress commit descriptions, only provides commit count
+    -e, --[no-]email      show the email address of each author
+    -w[<w>[,<i1>[,<i2>]]] linewrap output
+    --[no-]group <field>  group by field
+
+## dry-run
+(none)

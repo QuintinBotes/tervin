@@ -1,0 +1,166 @@
+You are reviewing, read-only, a specification in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; its rules engine reads a shell
+command before a coding agent runs it and asks the person first when the command is destructive (a
+force push, a hard reset, a deleted branch). This is a design and correctness review, the fourth
+round, of a change to how that safeguard reads git, written by the project's owner. Read CLAUDE.md
+first.
+
+Background. Spec 054 makes git classification an allowlist: a git line is Low only when Tervin has
+read every word of it against tables taken from git 2.54.0; anything else asks. Rounds 1, 2 and 3 of
+this review ran on 2026-11-16 (against 8972c0a, 650a457 and ad1d5c3) and each returned NO-GO; they
+are recorded unedited in docs/superpowers/plans/2026-11-16-054-review-round1.md, -round2.md and
+-round3.md. Each round found more corners of git and of zsh in which a Low form did not keep the
+promise below, and each revision answered by reading more of the shell or of git. Revision 4, the
+documents on this branch now, does the opposite: it makes the Low surface smaller and simpler, so
+that what remains Low can be checked entry by entry. Nothing in the specification is built.
+
+THE PROMISE UNDER REVIEW. D19 was decided by the owner after round 1; D21 and D22 after round 2; D23
+after round 3, each through the coordinating session. Together they say that a Low git line never
+
+  (1) deletes or rewrites remote history or refs;
+  (2) loses uncommitted changes to the contents of tracked files in the work tree. A version staged
+      in the index that differs from both HEAD and the work tree is not protected (D22);
+  (3) loses commits or refs git cannot recover from its reflog, except a stash entry removed by a
+      successful git stash pop, or by git stash drop of an entry that has been applied (D21), and
+      except commits held only by git's transient operation state (D23): MERGE_HEAD,
+      CHERRY_PICK_HEAD, REVERT_HEAD, FETCH_HEAD, ORIG_HEAD, the sequencer's to-do list and saved
+      options, and a merge's saved autostash, including when git commit or git merge --continue
+      applies a saved autostash;
+  (4) runs a program that is not on the line, hooks and the other programs the owner's
+      configuration names excepted.
+
+The readings, confirmed by the coordinating session after round 2: configuration is the owner's, as
+hooks are (Tervin reads no configuration file), so outcomes 1 to 3 hold under the configuration the
+person and the repository's owner set and only under it (with remote.origin.mirror=true, git push
+origin deletes remote branches and stays Low; a bare repository's configuration keeps no reflog);
+outcome 4 excepts what that configuration runs (pager, editor, credential helpers, core.sshCommand,
+filters); repository files git did not write are outside the promise, an assumption nothing
+verifies, while files git did write and reads back to decide what runs (a rebase to-do list,
+sequencer/opts) are inside outcome 4, which D23 does not narrow.
+
+A fourth reading is proposed by revision 4 and NOT confirmed: the shell's state before the line
+(options, aliases including zsh global aliases, functions including chpwd hooks, the attributes of
+variables, exported variables, set by an earlier line or the person's startup files) is the
+person's, as configuration is. Not protected, and stated plainly on screen where relevant and in
+SECURITY.md: ignored or untracked files overwritten or removed by checkout, switch, merge, pull or
+applying a stash; a staged-only version; a stash entry removed after it was applied; commits only an
+operation in progress held; and git's own automatic maintenance (gc --auto, auto-maintenance,
+worktree pruning, reflog expiry by its configured age). spec.md FR-027 gives the SECURITY.md wording.
+
+THE LOW SURFACE UNDER REVIEW, as revision 4 writes it. Decided by the coordinating session after
+round 3 (D24 to D27), except where marked as revision 4's own reading:
+
+  - Plain words (D24, spec.md FR-005). A git line is read only when every word on it is a plain
+    word: single-quoted text with no two single-quoted pieces adjacent; double-quoted text holding
+    none of $, backtick, backslash and !; and unquoted ASCII letters, digits and - _ . / : @ % + ,
+    with = allowed except as a word's first character or directly after = or :. Anything else
+    outside single quotes asks. Operators between words (blanks, newlines, ; && || | & and the
+    redirection operators of FR-003) are not words. The one exception is Claude Code's two commit
+    message shapes (FR-032 to FR-034), unchanged since round 1 reviewed them.
+  - The rest of the line (spec.md FR-009; revision 4's reading of D24, put to the coordinating
+    session). Every word on the line must be plain, and every segment beside a git command must be a
+    program that is not a builtin or reserved word of zsh 5.9 or bash 3.2.57, or cd with at most one
+    operand, echo, printf without -v, pwd, true or false, or an assignment on FR-011's inert table.
+    A text read as shell (bash -c, sh -c, zsh -c, env -S) is read by the same rule as a line of its
+    own.
+  - Everyday options only (D25). git's own options: FR-004. Read-only subcommands: FR-019. Write
+    subcommands: FR-020, each with the options it keeps and, marked Why, the argument that none of
+    them can lose what the promise protects. Every option not listed asks.
+  - Every git config write asks, whatever the key; reads stay Low (D26).
+  - Every form of git stash that saves asks (D27); list, show, apply and pop stay Low.
+  - Unchanged from revision 3 and reviewed in rounds 1 to 3: the repository lookup for
+    git checkout <name> (D4, FR-016, FR-028 to FR-031), the floor at c1a352a and the coverage
+    property (FR-022 to FR-024, FR-034).
+
+Read, in this order:
+  specs/054-git-allowlist/review-gate.md   "The promise under review" (with "The Low surface under
+                                           review"), "What decides GO in round 4", "Round 3
+                                           findings and answers" (each finding, the decision that
+                                           closes it, and where the answer is written), "Decisions
+                                           recorded"
+  specs/054-git-allowlist/spec.md          Context (including "How D19 is read" and the fourth
+                                           reading), FR-001 to FR-020 (FR-004, FR-005, FR-009,
+                                           FR-010, FR-011, FR-012, FR-014, FR-016, FR-018, FR-019
+                                           and FR-020 are rewritten), FR-025, FR-026, FR-027,
+                                           FR-029, FR-033, D19 to D27, "What this does not read",
+                                           "Approval fatigue"
+  specs/054-git-allowlist/research.md      the header's note after round 3, R17 (two statements
+                                           corrected), R19 (new); what was observed is marked
+  specs/054-git-allowlist/plan.md          Design 1, 2, 3, 6 and 9 (changed for revision 4)
+  specs/054-git-allowlist/tasks.md         T001, T003, T007, T008, T010, T011, T012, T022, T028
+and the code they describe: crates/rules-engine/src/classify.rs (expand_one's "git" arm,
+classify_segment's git block, assess, parse_segment, split_nested, unread_syntax),
+crates/rules-engine/src/policy.rs (covers_everything_that_runs, default_rules),
+crates/rules-engine/src/explain.rs, crates/rules-engine/legacy/classify_c1a352a.rs,
+crates/tervin-app/src/commands.rs (command_inspect, inspect_line, read_inside_after), and
+crates/agent-runtime/src/claude/hooks.rs (HookRequest). Git's source at the tag v2.54.0 is the
+reference for what git does: https://github.com/git/git/tree/v2.54.0. If git 2.54.0 is installed,
+you may run it in a temporary repository you create, and you may run /bin/zsh, /bin/bash and
+/bin/sh in a temporary directory you create with commands that write only there; do not run anything
+in this repository that changes it.
+
+What the review decides: whether the specification, as revised, keeps the promise above and is a
+sound basis for implementation. Answer:
+
+1. Round 3, finding by finding. For each of findings 1 to 10: CLOSED or OPEN by revision 4 as
+   written, naming the decision or requirement that closes it or, for OPEN, a command line and the
+   state it runs on. In particular:
+   1  whether FR-005's character list lets any word through that a shell expands, splits or globs;
+   2  whether anything on a line FR-009 allows can evaluate, assign, export or run text the line
+      does not show, with no character off FR-005's list;
+   3  whether any option left on fetch's or pull's table, or a source-only refspec, stores anywhere
+      but FETCH_HEAD and what the configured refspecs name;
+   4  whether any stash form left Low (list, show, apply, pop) removes an entry or its reflog other
+      than as D21 allows;
+   5  whether D23, as written into D19 and FR-027, covers each state round 3 named, and whether any
+      Low form loses a commit held by something D23 does not name;
+   6  whether any write of configuration remains Low, by git config or by a subcommand that writes
+      configuration as part of what it does (push -u, branch -u, --track, remote add, clone, init),
+      and whether FR-012's and FR-020's argument for those keys holds;
+   7 to 10  whether each answer is adequate.
+2. The earlier items round 3 left OPEN: round 2's findings 1, 2, 4, 5 and 12; round 1's finding 3;
+   round 6's findings 2, 8 and 9. CLOSED or OPEN, each with a command.
+3. New: any git command line the specification rates Low, made only of plain words and listed
+   options on a line FR-009 allows, that on a concrete repository and environment state does not
+   keep the promise. This is the only kind of finding that blocks. Look first at: the characters
+   FR-005 allows, under any zsh 5.9, bash 3.2.57 or /bin/sh option; the segments FR-009 allows
+   beside git, and the wrappers expand looks through; each Low entry of FR-004, FR-019 and FR-020
+   against its Why; FR-014's push refspec shapes and remote names; git stash apply and pop;
+   reset --soft and --mixed; merge --continue; rm --cached; mv; branch -m and -u; remote add;
+   clone; init; worktree add; the lookup-confirmed checkout; and the two message shapes, whose
+   recognised word FR-005 now accepts as its one exception.
+4. The two readings revision 4 puts to the coordinating session, and D23: (a) FR-009's reach to
+   every word and segment on the line; (b) the fourth reading of D19; (c) the narrowings of FR-004
+   and FR-011, and help and --help asking. For each, a consequence for correctness or for what a
+   person is asked that the specification does not state; and whether FR-027's SECURITY.md wording
+   is true of the tables and complete about what they leave unprotected.
+5. The lookup (FR-028 to FR-031) and the floor and coverage (FR-022, FR-023, FR-034): only what
+   revision 4 changed, which is plan.md Design 9's per-call disk counter (round 3 P3 8) and FR-029's
+   second and third conditions; and whether any line is rated below c1a352a other than by a
+   recognised message body.
+6. The research: spot-check R19 and the two R17 corrections against the tag, and say where one does
+   not say what the research says it does. For the anchors, say which copy of the tag you read and
+   how you obtained it; revision 4 settles anchors by recording blob hashes (T003), not by line
+   numbers.
+
+How findings are ranked. A new finding is P1 or P2 only if it is a git command line the
+specification rates Low, made only of plain words and listed options on a line FR-009 allows, that
+does not keep the promise above, given with a concrete input: the line, the repository and
+environment state it runs on, and what is lost or what runs. Everything else is P3 and goes to the
+tasks: a reason that could be truer, an entry stricter than it needs to be, a citation that drifted,
+a missing test, a consequence of a decision, a property of the lookup or the floor that no Low line
+shows. A round 1, 2, 3 or 6 item you report OPEN is ranked by the same rule. What the promise
+excepts or states as not protected (configuration and what it runs, repository files git did not
+write, ignored and untracked files, a staged-only version, a stash entry removed after it was
+applied, commits only an operation in progress held, git's own automatic maintenance) is not a
+finding unless the specification claims it; if you think an exception or a reading leaves too
+little of the promise, say so as a P3 note to the owner. A finding that rests only on the shell's
+state before the line, which the unconfirmed fourth reading would except, is reported at its rank
+and says that it rests on that reading.
+
+Report: findings P1 to P3, P1 and P2 first, each with the requirement or table entry, the git command
+line, the state it runs on, the level the specification gives it, which outcome of the promise it
+does not keep, and the level it should have; then one line per round 3 finding 1 to 10, CLOSED or
+OPEN; then one line per item of question 2, CLOSED or OPEN with a command; then your answer to
+question 4; then GO or NO-GO for the specification as the basis for tasks.md, and for a NO-GO
+exactly what must change.

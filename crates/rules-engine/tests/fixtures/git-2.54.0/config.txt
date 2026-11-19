@@ -1,0 +1,59 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+list get set unset rename-section remove-section edit
+## usage
+usage: git config list [<file-option>] [<display-option>] [--includes]
+   or: git config get [<file-option>] [<display-option>] [--includes] [--all] [--regexp] [--value=<pattern>] [--fixed-value] [--default=<default>] [--url=<url>] <name>
+   or: git config set [<file-option>] [--type=<type>] [--all] [--value=<pattern>] [--fixed-value] <name> <value>
+   or: git config unset [<file-option>] [--all] [--value=<pattern>] [--fixed-value] <name>
+   or: git config rename-section [<file-option>] <old-name> <new-name>
+   or: git config remove-section [<file-option>] <name>
+   or: git config edit [<file-option>]
+   or: git config [<file-option>] --get-colorbool <name> [<stdout-is-tty>]
+
+## dry-run
+(none)
+## options
+# Read by hand from builtin/config.c at the tag (cmd_config_actions and the three option
+# macros it expands): the legacy form, `git config --get <name>`, still parses with these.
+--global	builtin/config.c:68
+--system	builtin/config.c:69
+--local	builtin/config.c:70
+--worktree	builtin/config.c:71
+-f <file>	builtin/config.c:72
+--file <file>	builtin/config.c:72
+--blob <blob-id>	builtin/config.c:73
+-t <type>	builtin/config.c:102
+--type <type>	builtin/config.c:102
+--bool	builtin/config.c:103
+--int	builtin/config.c:104
+--bool-or-int	builtin/config.c:105
+--bool-or-str	builtin/config.c:106
+--path	builtin/config.c:107
+--expiry-date	builtin/config.c:108
+-z	builtin/config.c:112
+--null	builtin/config.c:112
+--name-only	builtin/config.c:113
+--show-origin	builtin/config.c:114
+--show-scope	builtin/config.c:115
+--show-names	builtin/config.c:116
+--get	builtin/config.c:1348
+--get-all	builtin/config.c:1349
+--get-regexp	builtin/config.c:1350
+--get-urlmatch	builtin/config.c:1351
+--replace-all	builtin/config.c:1352
+--add	builtin/config.c:1353
+--unset	builtin/config.c:1354
+--unset-all	builtin/config.c:1355
+--rename-section	builtin/config.c:1356
+--remove-section	builtin/config.c:1357
+-l	builtin/config.c:1358
+--list	builtin/config.c:1358
+-e	builtin/config.c:1359
+--edit	builtin/config.c:1359
+--get-color	builtin/config.c:1360
+--get-colorbool	builtin/config.c:1361
+--default <value>	builtin/config.c:1363
+--comment <value>	builtin/config.c:1365
+--fixed-value	builtin/config.c:1366
+--includes	builtin/config.c:1367

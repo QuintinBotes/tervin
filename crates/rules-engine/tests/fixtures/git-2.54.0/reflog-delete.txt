@@ -1,0 +1,15 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--dry-run --rewrite --updateref --verbose --no-dry-run -- --no-rewrite --no-updateref --no-verbose
+## usage
+usage: git reflog delete [--rewrite] [--updateref]
+                         [--dry-run | -n] [--verbose] <ref>@{<specifier>}...
+
+    -n, --[no-]dry-run    do not actually prune any entries
+    --[no-]rewrite        rewrite the old SHA1 with the new SHA1 of the entry that now precedes it
+    --[no-]updateref      update the reference to the value of the top reflog entry
+    --[no-]verbose        print extra information on screen
+
+## dry-run
+-n	builtin/reflog.c:311
+--dry-run	builtin/reflog.c:311
