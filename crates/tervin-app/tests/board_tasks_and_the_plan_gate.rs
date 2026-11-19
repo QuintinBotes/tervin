@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use tervin_app::work::{self, CriterionDraft, ProposedTask, TaskDraft, TaskPatch, TaskQuery};
 use tervin_core::ThreadId;
 use tervin_work::{
-    DeadlineKind, ExecutionMode, GateKind, GateRequest, Isolation, MoveActor, Spec, SpecId,
-    SpecStatus, Store as Board, TaskStatus,
+    DeadlineKind, ExecutionMode, GateKind, GateRequest, Isolation, MoveActor, Role, RoleGlyph,
+    RoleId, Spec, SpecId, SpecStatus, Store as Board, TaskStatus, ToolKind,
 };
 
 /// One board, and as many project directories as a claim needs.
@@ -68,6 +68,37 @@ impl Fixture {
         };
         self.board.save_spec(&spec).expect("a spec row");
         spec.id
+    }
+
+    /// A Role row at `project_root`. The empty root is a Role written before Roles were
+    /// per project, which every project is offered.
+    fn role(&self, project_root: &str, name: &str) -> RoleId {
+        let now = tervin_core::now();
+        let role = Role {
+            id: RoleId::new(),
+            project_root: project_root.to_string(),
+            name: name.to_string(),
+            colour: "#3CC9A7".to_string(),
+            glyph: Some(RoleGlyph::Reviewer),
+            default_mode: ExecutionMode::SingleAgent,
+            instructions: String::new(),
+            handoff_rules: Vec::new(),
+            subagent_policy: String::new(),
+            tools: ToolKind::ALL.into_iter().collect(),
+            created_at: now,
+            updated_at: now,
+        };
+        self.board.save_role(&role).expect("a role row");
+        role.id
+    }
+}
+
+/// A proposed row, with the Role somebody chose on it in the Specs view.
+fn row(title: &str, role: Option<&RoleId>) -> ProposedTask {
+    ProposedTask {
+        title: title.to_string(),
+        body: String::new(),
+        role_id: role.map(|id| id.as_str().to_string()),
     }
 }
 
@@ -579,10 +610,12 @@ fn approving_a_plan_files_every_task_in_it_in_the_status_the_spec_decides() {
         ProposedTask {
             title: "Mirror the transition table".to_string(),
             body: "ui/src/lib/board.ts".to_string(),
+            role_id: None,
         },
         ProposedTask {
             title: "Write the drag".to_string(),
             body: String::new(),
+            role_id: None,
         },
     ];
 
@@ -624,6 +657,7 @@ fn approving_a_plan_files_every_task_in_it_in_the_status_the_spec_decides() {
         &[ProposedTask {
             title: "Compose the launch".to_string(),
             body: String::new(),
+            role_id: None,
         }],
     )
     .expect("the plan is filed");
@@ -639,6 +673,7 @@ fn approving_a_plan_files_every_task_in_it_in_the_status_the_spec_decides() {
         &[ProposedTask {
             title: "Allocate the port".to_string(),
             body: String::new(),
+            role_id: None,
         }],
     )
     .expect("the plan is filed");
@@ -658,10 +693,12 @@ fn approving_one_plan_twice_files_it_once_and_hands_back_the_cards_it_filed() {
         ProposedTask {
             title: "Mirror the transition table".to_string(),
             body: String::new(),
+            role_id: None,
         },
         ProposedTask {
             title: "Write the drag".to_string(),
             body: String::new(),
+            role_id: None,
         },
     ];
 
@@ -700,6 +737,7 @@ fn approving_one_plan_twice_files_it_once_and_hands_back_the_cards_it_filed() {
         ProposedTask {
             title: "Re-run the suite".to_string(),
             body: String::new(),
+            role_id: None,
         },
     ];
     let conflict = work::approve_plan_gate(&f.board, &project, "thr_1@09:00", None, &revised)
@@ -800,10 +838,12 @@ fn a_plan_with_nothing_in_it_or_a_blank_title_in_it_files_no_cards_at_all() {
             ProposedTask {
                 title: "Mirror the transition table".to_string(),
                 body: String::new(),
+                role_id: None,
             },
             ProposedTask {
                 title: "   ".to_string(),
                 body: String::new(),
+                role_id: None,
             },
         ],
     );
@@ -856,6 +896,7 @@ fn approving_a_plan_answers_the_plan_gate_that_was_waiting_on_it() {
         &[ProposedTask {
             title: "Mirror the transition table".to_string(),
             body: String::new(),
+            role_id: None,
         }],
     )
     .expect("the plan is filed");
@@ -983,5 +1024,232 @@ fn a_card_carries_its_criteria_so_the_board_draws_a_bar_without_a_second_round_t
             .filter(|card| card.criteria.iter().any(|row| row.met_at.is_some()))
             .count(),
         1
+    );
+}
+
+// ------------------------------------------- spec 012, IPC B1: a Role on a proposed row
+
+#[test]
+fn a_role_chosen_on_a_proposed_row_is_on_the_filed_card() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let reviewer = f.role(&project, "Reviewer");
+
+    let filed = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@one",
+        None,
+        &[
+            row("Review the drag", Some(&reviewer)),
+            row("Write the drag", None),
+        ],
+    )
+    .expect("the plan is filed");
+    assert_eq!(filed.created[0].task.role_id.as_ref(), Some(&reviewer));
+    let listed = work::list_tasks(&f.board, &project, &TaskQuery::default()).expect("a listing");
+    let card = listed
+        .iter()
+        .find(|card| card.task.title == "Review the drag")
+        .expect("the card");
+    assert_eq!(
+        card.task.role_id.as_ref(),
+        Some(&reviewer),
+        "the board lost the Role"
+    );
+}
+
+#[test]
+fn a_row_with_no_role_files_a_card_with_none() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    f.role(&project, "Reviewer");
+
+    let filed = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@one",
+        None,
+        &[
+            row("Mirror the transition table", None),
+            row("Write the drag", None),
+        ],
+    )
+    .expect("the plan is filed");
+    for card in &filed.created {
+        assert_eq!(
+            card.task.role_id, None,
+            "{} was given a Role nobody chose",
+            card.task.title
+        );
+    }
+}
+
+#[test]
+fn approving_again_with_different_roles_is_replayed_and_applies_none_of_them() {
+    // The digest is titles and bodies, so the same plan with other Roles is the same plan.
+    // The host answers `replayed` with the cards as they stand and applies no Role; saying
+    // that the Roles chosen were not applied is the Specs view's (T010), not a host field.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let reviewer = f.role(&project, "Reviewer");
+    let coder = f.role(&project, "Coder");
+
+    let first = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@09:00",
+        None,
+        &[
+            row("Mirror the table", Some(&reviewer)),
+            row("Write the drag", None),
+        ],
+    )
+    .expect("the plan is filed");
+    assert!(!first.replayed);
+    let again = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@09:00",
+        None,
+        &[
+            row("Mirror the table", Some(&coder)),
+            row("Write the drag", Some(&coder)),
+        ],
+    )
+    .expect("the same plan again");
+
+    assert!(
+        again.replayed,
+        "the second approval was filed instead of replayed"
+    );
+    assert_eq!(again.created[0].task.role_id.as_ref(), Some(&reviewer));
+    assert_eq!(again.created[1].task.role_id, None);
+    let listed = work::list_tasks(&f.board, &project, &TaskQuery::default()).expect("a listing");
+    assert_eq!(listed.len(), 2, "the replay filed cards");
+    assert!(
+        listed
+            .iter()
+            .all(|card| card.task.role_id.as_ref() != Some(&coder)),
+        "the replay applied a Role"
+    );
+}
+
+#[test]
+fn a_role_from_another_project_is_refused_and_nothing_is_filed() {
+    // Checked inside the filing's transaction, so a Role bound to another project between
+    // the drawing and the press is refused rather than filed onto this board.
+    let f = Fixture::new();
+    let (_, mine) = f.project("tervin");
+    let (_, theirs) = f.project("forge");
+    let elsewhere = f.role(&theirs, "Reviewer");
+
+    let refused = work::approve_plan_gate(
+        &f.board,
+        &mine,
+        "thr_1@one",
+        None,
+        &[
+            row("Mirror the table", None),
+            row("Review it", Some(&elsewhere)),
+        ],
+    )
+    .expect_err("another project's Role");
+    assert_eq!(refused.code, "role_not_in_project");
+    assert!(refused.message.contains("Row 2"), "{}", refused.message);
+    assert!(
+        refused.message.contains("Nothing was filed"),
+        "{}",
+        refused.message
+    );
+    assert!(work::list_tasks(&f.board, &mine, &TaskQuery::default())
+        .expect("a listing")
+        .is_empty());
+
+    // Nothing recorded the plan either, so the same identity files once the row is fixed.
+    let fixed = work::approve_plan_gate(
+        &f.board,
+        &mine,
+        "thr_1@one",
+        None,
+        &[row("Mirror the table", None), row("Review it", None)],
+    )
+    .expect("the fixed plan");
+    assert!(!fixed.replayed, "the refused filing recorded its plan");
+}
+
+#[test]
+fn a_role_deleted_before_the_press_refuses_the_filing_and_names_the_row() {
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let reviewer = f.role(&project, "Reviewer");
+    f.board
+        .delete_role(&project, &reviewer)
+        .expect("deleted in another window");
+
+    let refused = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@one",
+        None,
+        &[row("Review it", Some(&reviewer))],
+    )
+    .expect_err("a deleted Role");
+    assert_eq!(refused.code, "role_not_in_project");
+    assert!(refused.message.contains("Row 1"), "{}", refused.message);
+    assert!(work::list_tasks(&f.board, &project, &TaskQuery::default())
+        .expect("a listing")
+        .is_empty());
+}
+
+#[test]
+fn a_legacy_role_may_be_named_and_filing_does_not_bind_it() {
+    // A Role at the empty root is offered in every project; naming it on a row files it on
+    // the card and leaves it unbound, because only a save from one project binds it.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let legacy = f.role("", "Planner");
+
+    let filed = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@one",
+        None,
+        &[row("Plan the drag", Some(&legacy))],
+    )
+    .expect("a legacy Role may be named");
+    assert_eq!(filed.created[0].task.role_id.as_ref(), Some(&legacy));
+    let stored = f
+        .board
+        .role(&project, &legacy)
+        .expect("a read")
+        .expect("the legacy Role");
+    assert_eq!(
+        stored.project_root, "",
+        "filing bound the legacy Role to this project"
+    );
+}
+
+#[test]
+fn a_replay_is_answered_even_when_a_role_in_the_stale_request_was_deleted() {
+    // The replay is resolved before any Role is checked: a second press of an approval whose
+    // Role has since been deleted is still that approval, and it hands back the cards as
+    // they stand, the delete's unassignment included.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let reviewer = f.role(&project, "Reviewer");
+    let rows = [row("Review it", Some(&reviewer))];
+
+    let first = work::approve_plan_gate(&f.board, &project, "thr_1@09:00", None, &rows)
+        .expect("the plan is filed");
+    f.board.delete_role(&project, &reviewer).expect("deleted");
+    let again = work::approve_plan_gate(&f.board, &project, "thr_1@09:00", None, &rows)
+        .expect("the replay is answered");
+
+    assert!(again.replayed);
+    assert_eq!(again.created[0].task.id, first.created[0].task.id);
+    assert_eq!(
+        again.created[0].task.role_id, None,
+        "not the cards as they stand"
     );
 }

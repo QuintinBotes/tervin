@@ -14,9 +14,10 @@
 
 use crate::status::TaskStatus;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use tervin_core::{
     ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
-    Verdict,
+    ToolKind, Verdict,
 };
 
 /// A fresh identifier for a row this crate owns outright.
@@ -216,6 +217,9 @@ pub enum MoveActor {
     Verdict { verdict: Verdict },
     /// A named agent runtime. The name is the runtime's id, never a vendor's brand.
     Agent { runtime_id: String },
+    /// A board rule moving a card after the change that fired it (spec 012, US6). Never
+    /// a person, so a rule's move never reads as a drag somebody made.
+    Automation { rule_id: String },
     /// A kind this build has never heard of, kept as it was found.
     ///
     /// A row written by a later build names an actor this one cannot classify. Reading
@@ -240,6 +244,7 @@ impl MoveActor {
             Self::SpecApproval { .. } => "spec_approval",
             Self::Verdict { .. } => "verdict",
             Self::Agent { .. } => "agent",
+            Self::Automation { .. } => "automation",
             Self::Unknown { stored_kind, .. } => stored_kind,
         }
     }
@@ -259,6 +264,7 @@ impl MoveActor {
                 Verdict::Reject => "reject",
             },
             Self::Agent { runtime_id } => runtime_id,
+            Self::Automation { rule_id } => rule_id,
             Self::Unknown { stored_name, .. } => stored_name,
         }
     }
@@ -289,6 +295,9 @@ impl MoveActor {
             },
             "agent" => Self::Agent {
                 runtime_id: name.to_string(),
+            },
+            "automation" => Self::Automation {
+                rule_id: name.to_string(),
             },
             other => Self::Unknown {
                 stored_kind: other.to_string(),
@@ -379,11 +388,18 @@ pub struct Role {
     /// enforced, and the Roles screen says so rather than implying a handoff will
     /// happen.
     pub handoff_rules: Vec<String>,
-    /// What this Role's Thread may spawn beneath it.
+    /// What this Role's Thread may spawn beneath it, in the words somebody typed.
     ///
-    /// Text, because nothing in phase 3 decides anything from it and an enum invented
-    /// here would be a vocabulary the coordinator has to fit rather than choose.
+    /// Kept verbatim and read by nothing (spec 012, board schema A.1): [`Self::tools`]'
+    /// `subagent` is the one fact about subagents, so two stored answers cannot disagree.
     pub subagent_policy: String,
+    /// The kinds of action this Role's Thread may take (spec 012, US3). Every Role holds
+    /// `read`, and a Role written before the column holds all six.
+    ///
+    /// **Stored and shown, and not enforced.** The arbiter's check that would refuse a call
+    /// outside this set was deferred at spec 012's review cap (plan.md D17), so nothing in
+    /// this build reads it to decide anything, and every surface that draws it says so.
+    pub tools: BTreeSet<ToolKind>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -601,6 +617,9 @@ mod tests {
             },
             MoveActor::Agent {
                 runtime_id: "claude-code".to_string(),
+            },
+            MoveActor::Automation {
+                rule_id: "rule_abc".to_string(),
             },
         ] {
             let restored = MoveActor::from_columns(actor.kind(), actor.name());

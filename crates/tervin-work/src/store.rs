@@ -18,6 +18,9 @@
 //! `identity` and `integrations` belong to phase 8. A table with no reader looks like a
 //! feature that exists.
 
+use crate::board_rules::{
+    check_pair, in_acting_order, trip_sentence, BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE,
+};
 use crate::model::{
     mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role,
     RoleGlyph, Spec, SpecQuestion, Task, TaskTransition, VerdictCounts, VerdictRecord,
@@ -28,7 +31,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use std::path::Path;
 use tervin_core::{
     ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
-    Verdict,
+    ToolKind, Verdict,
 };
 
 /// The schema this build writes, and the highest one it will open.
@@ -388,6 +391,16 @@ pub enum WorkError {
     /// Input the caller could fix, as opposed to something that went wrong.
     #[error("{0}")]
     Invalid(String),
+    /// A card in a new filing names a Role this project cannot see (spec 012, IPC B1).
+    ///
+    /// The row, counted from one, and nothing about where the Role went: deleted and bound
+    /// to another project read the same from here, and naming the other project would be
+    /// a fact about somebody else's board.
+    #[error(
+        "Row {row} names a Role that is not in this project: it was deleted, or it belongs \
+         to another. Nothing was filed."
+    )]
+    RoleNotInProject { row: usize },
     /// A stored value this build cannot read.
     ///
     /// Reported rather than defaulted. A status word or a timestamp written by a later
@@ -949,6 +962,10 @@ impl Store {
                 -- that acts on them is phase 6.
                 handoff_rules   TEXT NOT NULL,
                 subagent_policy TEXT NOT NULL,
+                -- Spec 012's tool kinds, a JSON array of `ROLE_TOOLS_DEFAULT`'s words.
+                -- Stored and not enforced (plan.md D17). In the batch with no step yet,
+                -- for `board_rules`' reason below; `save_role` carries the shortcut.
+                tools           TEXT NOT NULL DEFAULT '["read","edit","shell","web","mcp","subagent"]',
                 created_at      TEXT NOT NULL,
                 updated_at      TEXT NOT NULL
             );
@@ -995,6 +1012,30 @@ impl Store {
             -- The inbox asks for the open ones, which is a query on answered_at.
             CREATE INDEX IF NOT EXISTS gate_requests_open ON gate_requests(answered_at);
             CREATE INDEX IF NOT EXISTS gate_requests_task ON gate_requests(task_id);
+
+            -- Spec 012's board rules: when a Task moves into `when_status`, move it to
+            -- `move_to`. 012's own table and not shared with spec 030's routines, which
+            -- launch: nothing that launches reads this one (plan.md D7). The status
+            -- words are checked in Rust, as `roles.glyph` is, with no CHECK.
+            --
+            -- In the batch with no step and no new number yet: the number is fixed when
+            -- the first of specs 012, 030 and 031 lands, and until then a file an
+            -- earlier build stamped 5 has no such table, which `holds_board_rules` reads
+            -- as a board with no rules.
+            CREATE TABLE IF NOT EXISTS board_rules (
+                id           TEXT PRIMARY KEY,
+                project_root TEXT NOT NULL,
+                when_status  TEXT NOT NULL,
+                move_to      TEXT NOT NULL,
+                enabled      INTEGER NOT NULL,
+                -- When the guard turned the rule off, kept until a person turns it on
+                -- again from a row that showed this moment.
+                tripped_at   TEXT,
+                sub          TEXT NOT NULL DEFAULT '',
+                created_at   TEXT NOT NULL,
+                updated_at   TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS board_rules_project ON board_rules(project_root);
             "#,
         )?;
         // The stamp is inside the transaction with the schema it describes, so the two
@@ -1477,6 +1518,10 @@ impl Store {
             }
         }
 
+        // After the replay and never before it: a replay files nothing and applies no Role,
+        // so a second press whose Role was deleted since is still answered (IPC B1.2).
+        check_roles_of(&tx, filing)?;
+
         // The Spec, read here and nowhere earlier. Both columns: the status decides where
         // the cards land and the mode is what a card with no mode of its own inherits.
         let spec: Option<(String, String)> = match filing.spec_id {
@@ -1803,6 +1848,13 @@ impl Store {
                     "The Spec approval changed after preview. Review it before launching.".into(),
                 ));
             }
+            // Here as well as in the preview, because a gate opened after the preview was
+            // read is only seen by a check inside the claim's own transaction.
+            if spec.execution_mode == ExecutionMode::SupervisedMultiAgent
+                && plan_gate_open(&tx, id)?
+            {
+                return Err(WorkError::Invalid(PLAN_GATE_OPEN.into()));
+            }
         }
         tx.execute(
             "UPDATE tasks SET thread_id = ?2, updated_at = ?3 WHERE id = ?1",
@@ -2016,64 +2068,15 @@ impl Store {
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current: Option<Task> = tx
-            .query_row(
-                "SELECT * FROM tasks WHERE id = ?1",
-                params![id.as_str()],
-                |row| Ok(task_from_row(row)),
-            )
-            .optional()?
-            .transpose()?;
-        let Some(current) = current else {
-            return Err(WorkError::TaskNotFound(id.clone()));
-        };
-
-        if current.status == to {
+        let current = task_row(&tx, id)?;
+        if !move_in(&tx, &current, to, actor, note, at)? {
             return Ok(current);
         }
-        if to == TaskStatus::InReview && current.archived_at.is_some() {
-            return Err(WorkError::Invalid(
-                "An archived Task cannot enter Review. A verdict requires an unarchived Task."
-                    .into(),
-            ));
-        }
-        refuse_pending_verdict_departure(&tx, &current, to)?;
-        if !can_transition(current.status, to) {
-            return Err(WorkError::IllegalTransition {
-                from: current.status,
-                to,
-            });
-        }
-
-        tx.execute(
-            "UPDATE tasks SET status = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id.as_str(), to.as_str(), rfc3339(&at)],
-        )?;
-        insert_transition(&tx, id, Some(current.status), to, actor, note, at)?;
-        if to == TaskStatus::InReview {
-            insert_gate(
-                &tx,
-                &GateRequest {
-                    id: mint_id("gate"),
-                    kind: GateKind::Pr,
-                    task_id: Some(current.id.clone()),
-                    spec_id: current.spec_id.clone(),
-                    thread_id: current.thread_id.clone(),
-                    summary: format!("Review {}: {}", current.key, current.title),
-                    deadline_kind: DeadlineKind::NothingWaiting,
-                    requested_at: at,
-                    answered_at: None,
-                    answer: None,
-                },
-            )?;
-        }
+        fire_board_rules(&tx, id, to, at)?;
+        // The card as the cascade left it, which is what the board should draw.
+        let moved = task_row(&tx, id)?;
         tx.commit()?;
-
-        Ok(Task {
-            status: to,
-            updated_at: at,
-            ..current
-        })
+        Ok(moved)
     }
 
     /// Take a Task off the board without deleting anything it recorded.
@@ -2194,13 +2197,28 @@ impl Store {
     /// `ON CONFLICT(<the name>) DO UPDATE` is the same defect in a form that raises
     /// nothing. `a_name_another_role_holds_refuses_and_merges_nothing_under_one_id` is
     /// what catches a refactor to either.
+    ///
+    /// Immediate, with the stamp read first, so the write and the vocabulary it is written
+    /// in are this build's: a later build that migrated the file under this handle is
+    /// waited for and then refused (spec 012, plan.md A1, item 4).
     pub fn save_role(&self, role: &Role) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_a_later_stamp(&tx)?;
+        // shortcut: a file an earlier build stamped 5 has no `tools` while this branch keeps
+        // the stamp at 5, so its first save adds the column with the six as its default, the
+        // shape the tools step gives it; remove once that step is numbered and the stamp rises.
+        add_column_if_missing(
+            &tx,
+            "roles",
+            "tools",
+            &format!("TEXT NOT NULL DEFAULT '{ROLE_TOOLS_DEFAULT}'"),
+        )?;
+        tx.execute(
             "INSERT INTO roles
                 (id, project_root, name, colour, glyph, default_mode, instructions,
-                 handoff_rules, subagent_policy, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 handoff_rules, subagent_policy, tools, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?12, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET
                 project_root = excluded.project_root,
                 name = excluded.name,
@@ -2210,6 +2228,7 @@ impl Store {
                 instructions = excluded.instructions,
                 handoff_rules = excluded.handoff_rules,
                 subagent_policy = excluded.subagent_policy,
+                tools = excluded.tools,
                 updated_at = excluded.updated_at",
             params![
                 role.id.as_str(),
@@ -2223,6 +2242,7 @@ impl Store {
                 role.subagent_policy,
                 rfc3339(&role.created_at),
                 rfc3339(&role.updated_at),
+                serde_json::to_string(&role.tools)?,
             ],
         )
         .map_err(|error| {
@@ -2236,6 +2256,7 @@ impl Store {
                 WorkError::Sqlite(error)
             }
         })?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -2250,8 +2271,12 @@ impl Store {
     /// A Role at the empty root answers here too, for the reason [`Self::roles`] lists
     /// one: it belongs to no project in particular and it is reachable from all of them.
     pub fn role(&self, project_root: &str, id: &RoleId) -> Result<Option<Role>> {
-        let conn = self.conn.lock();
-        conn.query_row(
+        let mut conn = self.conn.lock();
+        // Deferred: the stamp read opens the snapshot the row is then read from, so the two
+        // come from one commit (plan.md A1, item 4).
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        tx.query_row(
             "SELECT * FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
             params![id.as_str(), project_root],
             |row| Ok(role_from_row(row)),
@@ -2277,9 +2302,12 @@ impl Store {
     /// instructions somebody typed. The row carries its empty root, so a reader can say
     /// which Roles these are; saving one under a real root binds it.
     pub fn roles(&self, project_root: &str) -> Result<Vec<Role>> {
-        let conn = self.conn.lock();
+        let mut conn = self.conn.lock();
+        // As in `role`: the stamp and the rows from one snapshot.
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
         let mut stmt =
-            conn.prepare("SELECT * FROM roles WHERE project_root IN (?1, '') ORDER BY name")?;
+            tx.prepare("SELECT * FROM roles WHERE project_root IN (?1, '') ORDER BY name")?;
         let rows = stmt.query_map(params![project_root], |row| Ok(role_from_row(row)))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
             .into_iter()
@@ -2327,6 +2355,7 @@ impl Store {
         // deferred transaction that is upgraded later is a count taken before somebody
         // else's insert.
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        refuse_a_later_stamp(&tx)?;
         let usage = role_usage(&tx, id)?;
         let removed = tx.execute(
             "DELETE FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
@@ -2343,6 +2372,101 @@ impl Store {
         }
         tx.commit()?;
         Ok(usage)
+    }
+
+    // ----------------------------------------------------------- board rules
+
+    /// Save a rule from a person's draft, or refuse it.
+    ///
+    /// The host owns everything the draft does not say: the project, the times, and the
+    /// trip. An ordinary save keeps a tripped rule off; turning it on again needs the
+    /// draft to carry the trip the editor showed, so an editor opened before a trip
+    /// cannot undo one it never saw, and turning it on clears the trip.
+    pub fn save_board_rule(
+        &self,
+        project_root: &str,
+        draft: &BoardRuleDraft,
+        at: Timestamp,
+    ) -> Result<BoardRule> {
+        check_pair(draft.when_status, draft.move_to).map_err(WorkError::Invalid)?;
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let rule = match &draft.id {
+            None => BoardRule {
+                id: mint_id("rule"),
+                project_root: project_root.to_string(),
+                when_status: draft.when_status,
+                move_to: draft.move_to,
+                enabled: draft.enabled,
+                tripped_at: None,
+                sub: String::new(),
+                created_at: at,
+                updated_at: at,
+            },
+            Some(id) => {
+                let stored = tx
+                    .query_row(
+                        "SELECT * FROM board_rules WHERE id = ?1 AND project_root = ?2",
+                        params![id, project_root],
+                        |row| Ok(board_rule_from_row(row)),
+                    )
+                    .optional()?
+                    .transpose()?
+                    .ok_or_else(|| WorkError::NotFound {
+                        kind: "board rule",
+                        id: id.clone(),
+                    })?;
+                let (enabled, tripped_at, sub) = match stored.tripped_at {
+                    Some(tripped) if draft.enabled => {
+                        if draft.seen_tripped_at != Some(tripped) {
+                            return Err(WorkError::Invalid(format!(
+                                "This rule turned itself off at {} after this editor opened. Read its row, then turn it on again.",
+                                tripped.with_timezone(&chrono::Local).format("%H:%M")
+                            )));
+                        }
+                        (true, None, String::new())
+                    }
+                    tripped => (draft.enabled && tripped.is_none(), tripped, stored.sub),
+                };
+                BoardRule {
+                    when_status: draft.when_status,
+                    move_to: draft.move_to,
+                    enabled,
+                    tripped_at,
+                    sub,
+                    updated_at: at,
+                    ..stored
+                }
+            }
+        };
+        tx.execute(
+            "INSERT INTO board_rules
+                (id, project_root, when_status, move_to, enabled, tripped_at, sub, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(id) DO UPDATE SET
+                when_status = excluded.when_status, move_to = excluded.move_to,
+                enabled = excluded.enabled, tripped_at = excluded.tripped_at,
+                sub = excluded.sub, updated_at = excluded.updated_at",
+            params![
+                rule.id,
+                rule.project_root,
+                rule.when_status.as_str(),
+                rule.move_to.as_str(),
+                rule.enabled,
+                rule.tripped_at.as_ref().map(rfc3339),
+                rule.sub,
+                rfc3339(&rule.created_at),
+                rfc3339(&rule.updated_at),
+            ],
+        )?;
+        tx.commit()?;
+        Ok(rule)
+    }
+
+    /// One project's rules, in the order they act.
+    pub fn board_rules(&self, project_root: &str) -> Result<Vec<BoardRule>> {
+        let conn = self.conn.lock();
+        rules_of(&conn, project_root, false)
     }
 
     // -------------------------------------------------------------- verdicts
@@ -2489,16 +2613,15 @@ impl Store {
             note,
             at,
         )?;
+        // Every SQL write before the external step, the rules' moves included, so a
+        // refused merge rolls them back with the verdict.
+        fire_board_rules(&tx, &current.id, to, at)?;
+        let decided = task_row(&tx, &current.id)?;
         before_commit(&current)?;
         tx.commit().map_err(|error| WorkError::Invalid(format!(
             "The verdict's external step completed, but its database commit failed: {error}. Check the repository before retrying."
         )))?;
-        Ok(Task {
-            status: to,
-            updated_at: at,
-            thread_id: next_thread,
-            ..current
-        })
+        Ok(decided)
     }
 
     /// Finish the existing Send back after its session ended during delivery.
@@ -2559,13 +2682,10 @@ impl Store {
             Some(&note),
             at,
         )?;
+        fire_board_rules(&tx, &current.id, TaskStatus::ReadyForAgent, at)?;
+        let recovered = task_row(&tx, &current.id)?;
         tx.commit()?;
-        Ok(Task {
-            status: TaskStatus::ReadyForAgent,
-            thread_id: None,
-            updated_at: at,
-            ..current
-        })
+        Ok(recovered)
     }
 
     /// Record a person's verdict, without claiming a command ran. Ruling AF keeps
@@ -2634,6 +2754,12 @@ impl Store {
         )
         .optional()?
         .transpose()
+    }
+
+    /// Whether a Spec's Plan gate is waiting on somebody: the task list it asks about has
+    /// not been approved, so nothing under a supervised Spec may launch (spec 012 US1).
+    pub fn plan_gate_open(&self, spec: &SpecId) -> Result<bool> {
+        plan_gate_open(&self.conn.lock(), spec)
     }
 
     /// Everything still waiting on somebody, oldest first.
@@ -2839,6 +2965,19 @@ fn median(mut durations: Vec<u64>) -> Option<u64> {
     // Half the gap rounded up, added to the lower: the mean rounded half up, with no sum
     // that could overflow.
     Some(lower + (upper - lower).div_ceil(2))
+}
+
+/// The refusal a launch under a supervised Spec meets while its Plan gate is open, in the
+/// preview and in the claim alike.
+pub const PLAN_GATE_OPEN: &str = "Approve the plan for this Spec first.";
+
+fn plan_gate_open(conn: &Connection, spec: &SpecId) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT count(*) > 0 FROM gate_requests
+          WHERE spec_id = ?1 AND kind = ?2 AND answered_at IS NULL",
+        params![spec.as_str(), wire(GateKind::Plan)?],
+        |row| row.get(0),
+    )?)
 }
 
 /// A board move and both launch phases can leave Review, so all three ask this
@@ -3074,6 +3213,197 @@ fn insert_transition(
         ],
     )?;
     Ok(())
+}
+
+/// One Task, read inside the caller's transaction.
+fn task_row(conn: &Connection, id: &TaskId) -> Result<Task> {
+    conn.query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+        Ok(task_from_row(row))
+    })
+    .optional()?
+    .transpose()?
+    .ok_or_else(|| WorkError::TaskNotFound(id.clone()))
+}
+
+/// One move inside the caller's transaction: the refusals a move meets, then its row,
+/// its transition and, into Review, its gate. `Ok(false)` is a move to the status the
+/// Task is already in, which writes nothing.
+///
+/// A person's move and a rule's are this one function, so a rule's move can never skip
+/// a refusal a person's would meet.
+fn move_in(
+    conn: &Connection,
+    current: &Task,
+    to: TaskStatus,
+    actor: &MoveActor,
+    note: Option<&str>,
+    at: Timestamp,
+) -> Result<bool> {
+    if current.status == to {
+        return Ok(false);
+    }
+    if to == TaskStatus::InReview && current.archived_at.is_some() {
+        return Err(WorkError::Invalid(
+            "An archived Task cannot enter Review. A verdict requires an unarchived Task.".into(),
+        ));
+    }
+    refuse_pending_verdict_departure(conn, current, to)?;
+    if !can_transition(current.status, to) {
+        return Err(WorkError::IllegalTransition {
+            from: current.status,
+            to,
+        });
+    }
+    conn.execute(
+        "UPDATE tasks SET status = ?2, updated_at = ?3 WHERE id = ?1",
+        params![current.id.as_str(), to.as_str(), rfc3339(&at)],
+    )?;
+    insert_transition(conn, &current.id, Some(current.status), to, actor, note, at)?;
+    if to == TaskStatus::InReview {
+        insert_gate(
+            conn,
+            &GateRequest {
+                id: mint_id("gate"),
+                kind: GateKind::Pr,
+                task_id: Some(current.id.clone()),
+                spec_id: current.spec_id.clone(),
+                thread_id: current.thread_id.clone(),
+                summary: format!("Review {}: {}", current.key, current.title),
+                deadline_kind: DeadlineKind::NothingWaiting,
+                requested_at: at,
+                answered_at: None,
+                answer: None,
+            },
+        )?;
+    }
+    Ok(true)
+}
+
+/// Act on the board rules a Task's move into `into` fired, inside the transaction that
+/// made the move (plan.md, part A2, items 3 to 5).
+///
+/// A queue of the statuses the Task moved into, oldest first. For each, the project's
+/// enabled rules waiting on that status act in order until one moves the card: once it
+/// has left that status the condition the rest wait on no longer holds. A rule's move is
+/// [`move_in`], with every refusal a person's move meets; a refused move is not made and
+/// counts nothing. The count is per rule and per call, which is one change's cascade, so
+/// it lives here and nowhere else: a second window's change is its own transaction and
+/// its own count. A rule's move beyond [`RULE_MOVES_PER_CHANGE`] is not made, and the
+/// rule is turned off in this same transaction. Every rule moves only this Task, and
+/// each successful move is bounded, so with R rules the cascade ends within 10R moves.
+fn fire_board_rules(conn: &Connection, id: &TaskId, into: TaskStatus, at: Timestamp) -> Result<()> {
+    // A window keeps its handle, and the stamp was checked when it opened. A later build may
+    // have migrated the file since and changed what a rule row means, so the change is
+    // refused here, in its own transaction, before this build reads a rule by its own lights.
+    refuse_a_later_stamp(conn)?;
+    let project = task_row(conn, id)?.project_root;
+    let mut rules = rules_of(conn, &project, true)?;
+    if rules.is_empty() {
+        return Ok(());
+    }
+    let mut moves = vec![0u32; rules.len()];
+    let mut queue = std::collections::VecDeque::from([into]);
+    while let Some(into) = queue.pop_front() {
+        for (n, rule) in rules.iter_mut().enumerate() {
+            if !rule.enabled || rule.when_status != into {
+                continue;
+            }
+            let task = task_row(conn, id)?;
+            if task.status != into {
+                break;
+            }
+            if moves[n] == RULE_MOVES_PER_CHANGE {
+                rule.enabled = false;
+                conn.execute(
+                    "UPDATE board_rules SET enabled = 0, tripped_at = ?2, sub = ?3, updated_at = ?2
+                      WHERE id = ?1",
+                    params![rule.id, rfc3339(&at), trip_sentence(&task.key, at)],
+                )?;
+                continue;
+            }
+            let actor = MoveActor::Automation {
+                rule_id: rule.id.clone(),
+            };
+            match move_in(conn, &task, rule.move_to, &actor, None, at) {
+                Ok(true) => {
+                    moves[n] += 1;
+                    queue.push_back(rule.move_to);
+                }
+                Ok(false) | Err(WorkError::Invalid(_) | WorkError::IllegalTransition { .. }) => {}
+                Err(other) => return Err(other),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a new filing whose card names a Role this project cannot see, naming the row.
+///
+/// Inside the filing's immediate transaction, so a Role deleted or bound to another project
+/// between the drawing and the press is refused rather than filed (spec 012, IPC B1.1). A
+/// Role at the empty root may be named, as [`Store::role`] answers it, and naming it binds
+/// nothing. The stamp is read first, as every Role read takes it (plan.md A1, item 4).
+fn check_roles_of(tx: &Connection, filing: &Filing<'_>) -> Result<()> {
+    if filing.cards.iter().all(|card| card.role_id.is_none()) {
+        return Ok(());
+    }
+    refuse_a_later_stamp(tx)?;
+    for (row, card) in (1..).zip(filing.cards) {
+        let Some(role) = &card.role_id else { continue };
+        let seen: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM roles WHERE id = ?1 AND project_root IN (?2, ''))",
+            params![role.as_str(), filing.project_root],
+            |row| row.get(0),
+        )?;
+        if !seen {
+            return Err(WorkError::RoleNotInProject { row });
+        }
+    }
+    Ok(())
+}
+
+/// Refuse inside a transaction when a later build has stamped the file since this handle
+/// opened it. A window keeps its handle and the open checked the stamp once; a table read by
+/// this build's meaning of its words is read under this check too (plan.md A1, item 4).
+fn refuse_a_later_stamp(conn: &Connection) -> Result<()> {
+    Store::refuse_a_future_schema(conn, conn.path().filter(|p| !p.is_empty()).map(Path::new))
+}
+
+/// The `tools` a Role written before the column holds, which is every kind, as the
+/// column's JSON. The tools step's vocabulary: a build that adds a word takes a board
+/// schema step of its own (plan.md A1, item 2).
+const ROLE_TOOLS_DEFAULT: &str = r#"["read","edit","shell","web","mcp","subagent"]"#;
+
+/// Whether this file holds the `board_rules` table.
+///
+/// shortcut: a file an earlier build stamped 5 never runs the batch while this branch
+/// keeps the stamp at 5, so it has no table and therefore no rules; remove this once the
+/// step number is fixed and `SCHEMA_VERSION` rises, which creates the table on every
+/// such file.
+fn holds_board_rules(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'board_rules')",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+/// A project's rules, every one or only the enabled ones, in the order they act.
+fn rules_of(conn: &Connection, project_root: &str, enabled_only: bool) -> Result<Vec<BoardRule>> {
+    if !holds_board_rules(conn)? {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn
+        .prepare("SELECT * FROM board_rules WHERE project_root = ?1 AND (enabled = 1 OR ?2 = 0)")?;
+    let rows = stmt.query_map(params![project_root, enabled_only], |row| {
+        Ok(board_rule_from_row(row))
+    })?;
+    let mut rules = rows
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?;
+    in_acting_order(&mut rules);
+    Ok(rules)
 }
 
 /// The word serde gives a closed enum, which is the word the column stores.
@@ -3390,6 +3720,19 @@ fn role_from_row(row: &Row<'_>) -> Result<Role> {
         instructions: row.get("instructions")?,
         handoff_rules: serde_json::from_str(&row.get::<_, String>("handoff_rules")?)?,
         subagent_policy: row.get("subagent_policy")?,
+        // A word outside the six is reported, as a glyph is: dropping it would narrow the
+        // set and reading it as another kind would widen it (plan.md A1, item 2).
+        tools: match row.get::<_, String>("tools") {
+            Ok(json) => serde_json::from_str::<Vec<String>>(&json)?
+                .iter()
+                .map(|word| unwire("roles", "tools", &id, word))
+                .collect::<Result<_>>()?,
+            // shortcut: a file an earlier build stamped 5 has no `tools` while this branch
+            // keeps the stamp at 5, and such a Role holds all six, the column's default;
+            // remove with `save_role`'s once the tools step is numbered.
+            Err(rusqlite::Error::InvalidColumnName(_)) => ToolKind::ALL.into_iter().collect(),
+            Err(other) => return Err(other.into()),
+        },
         created_at: parse_ts(
             "roles",
             "created_at",
@@ -3403,6 +3746,49 @@ fn role_from_row(row: &Row<'_>) -> Result<Role> {
             &row.get::<_, String>("updated_at")?,
         )?,
         id: RoleId::from_external(id),
+    })
+}
+
+/// A stored rule, or a report naming the row. A pair no rule may hold is reported too:
+/// no build writes one, and acting on it could move a card into a status a rule must
+/// never enter.
+fn board_rule_from_row(row: &Row<'_>) -> Result<BoardRule> {
+    let id: String = row.get("id")?;
+    let status = |column: &'static str| -> Result<TaskStatus> {
+        let word: String = row.get(column)?;
+        TaskStatus::from_wire(&word).ok_or_else(|| WorkError::Unreadable {
+            table: "board_rules",
+            column,
+            id: id.clone(),
+            value: word,
+        })
+    };
+    let (when_status, move_to) = (status("when_status")?, status("move_to")?);
+    check_pair(when_status, move_to).map_err(|why| {
+        WorkError::Invalid(format!(
+            "Board rule {id} holds a move no rule may make. {why}"
+        ))
+    })?;
+    Ok(BoardRule {
+        project_root: row.get("project_root")?,
+        when_status,
+        move_to,
+        enabled: row.get("enabled")?,
+        tripped_at: parse_ts_opt("board_rules", "tripped_at", &id, row.get("tripped_at")?)?,
+        sub: row.get("sub")?,
+        created_at: parse_ts(
+            "board_rules",
+            "created_at",
+            &id,
+            &row.get::<_, String>("created_at")?,
+        )?,
+        updated_at: parse_ts(
+            "board_rules",
+            "updated_at",
+            &id,
+            &row.get::<_, String>("updated_at")?,
+        )?,
+        id,
     })
 }
 
@@ -3543,6 +3929,7 @@ mod tests {
             instructions: "Write the code.".to_string(),
             handoff_rules: Vec::new(),
             subagent_policy: "none".to_string(),
+            tools: ToolKind::ALL.into_iter().collect(),
             created_at: now,
             updated_at: now,
         }
@@ -6465,6 +6852,293 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("a user_version");
         assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    // ------------------------------------------------- spec 012: a Role's tools
+
+    /// Three of the six kinds, `read` among them, as a Role somebody narrowed would hold.
+    fn three_kinds() -> std::collections::BTreeSet<ToolKind> {
+        [ToolKind::Read, ToolKind::Shell, ToolKind::Web]
+            .into_iter()
+            .collect()
+    }
+
+    /// A board file in the shape an earlier build left at stamp 5: every table, and a
+    /// `roles` with no `tools`, holding the Roles given.
+    fn a_file_before_the_tools_step(roles: &[Role]) -> (TempDir, std::path::PathBuf) {
+        let (dir, store) = store();
+        for role in roles {
+            store.save_role(role).expect("a role row");
+        }
+        drop(store);
+        let path = dir.path().join("work.sqlite3");
+        Connection::open(&path)
+            .expect("the board")
+            .execute_batch("ALTER TABLE roles DROP COLUMN tools;")
+            .expect("the shape an earlier build wrote");
+        (dir, path)
+    }
+
+    #[test]
+    fn a_board_file_before_the_tools_step_upgrades_and_every_role_keeps_all_six_kinds() {
+        // No launch may narrow on upgrade: a Role somebody saved before tools existed
+        // permitted every kind, so it holds every kind until somebody narrows it.
+        let reviewer = a_role("Reviewer");
+        let coder = a_role("Coder");
+        let (_dir, path) = a_file_before_the_tools_step(&[reviewer.clone(), coder.clone()]);
+        let store = Store::open(&path).expect("the file an earlier build stamped");
+
+        for role in store.roles("/proj").expect("the roles") {
+            assert_eq!(
+                role.tools,
+                ToolKind::ALL.into_iter().collect(),
+                "{} came back narrower than it was saved",
+                role.name
+            );
+        }
+
+        // The first save on such a file is where the column arrives, with the six as its
+        // default, so the Role nobody touched still holds all six beside the one narrowed.
+        store
+            .save_role(&Role {
+                tools: three_kinds(),
+                ..reviewer.clone()
+            })
+            .expect("a narrowed save on the older file");
+        let read = |id: &RoleId| store.role("/proj", id).expect("a read").expect("the role");
+        assert_eq!(read(&reviewer.id).tools, three_kinds());
+        assert_eq!(read(&coder.id).tools, ToolKind::ALL.into_iter().collect());
+        let stamp: i64 = Connection::open(&path)
+            .expect("the board")
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("the stamp");
+        assert_eq!(stamp, SCHEMA_VERSION, "the tools step moved the stamp");
+    }
+
+    #[test]
+    fn a_role_saved_with_three_kinds_reads_back_with_those_three() {
+        let (_dir, store) = store();
+        let role = Role {
+            tools: three_kinds(),
+            ..a_role("Reviewer")
+        };
+        store.save_role(&role).expect("a narrowed role");
+        assert_eq!(
+            store
+                .role("/proj", &role.id)
+                .expect("a read")
+                .expect("the role")
+                .tools,
+            three_kinds()
+        );
+        assert_eq!(
+            store.roles("/proj").expect("the roles")[0].tools,
+            three_kinds()
+        );
+    }
+
+    #[test]
+    fn a_tool_word_outside_the_six_is_reported_and_never_dropped_or_read_as_another_kind() {
+        // No build at this stamp writes "browser". Dropping it would narrow the set without
+        // a word, and reading it as any of the six would widen it; the row is reported.
+        let (dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        Connection::open(dir.path().join("work.sqlite3"))
+            .expect("the board")
+            .execute(
+                r#"UPDATE roles SET tools = '["read","browser"]' WHERE id = ?1"#,
+                params![role.id.as_str()],
+            )
+            .expect("a word no build at this stamp writes");
+
+        for refused in [
+            store.roles("/proj").map(|_| ()),
+            store.role("/proj", &role.id).map(|_| ()),
+        ] {
+            match refused {
+                Err(WorkError::Unreadable {
+                    table: "roles",
+                    column: "tools",
+                    id,
+                    value,
+                }) => {
+                    assert_eq!(id, role.id.as_str());
+                    assert_eq!(value, "browser");
+                }
+                other => panic!("an unknown tool word was not reported: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_tool_words_are_the_vocabulary_of_the_tools_step() {
+        // The six words are the tools step's. A seventh kind is a new board schema step, so
+        // an older build meets it only in a file stamped above its own and refuses the file
+        // rather than misreading a Role (plan.md A1, item 2).
+        assert_eq!(
+            serde_json::to_string(&ToolKind::ALL).expect("the words"),
+            ROLE_TOOLS_DEFAULT,
+            "ToolKind's words moved. A new tool word takes a board schema step of its own: \
+             add the step, and change ROLE_TOOLS_DEFAULT and the batch's default with it."
+        );
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("work.sqlite3");
+        drop(Store::open(&path).expect("a fresh board"));
+        let declared: String = Connection::open(&path)
+            .expect("the board")
+            .query_row(
+                "SELECT dflt_value FROM pragma_table_info('roles') WHERE name = 'tools'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("the tools column on a fresh board");
+        assert_eq!(declared, format!("'{ROLE_TOOLS_DEFAULT}'"));
+    }
+
+    #[test]
+    fn subagent_policy_is_kept_verbatim_through_the_step_and_a_save() {
+        // `tools` decides subagents now; the policy is somebody's words, kept as written,
+        // surrounding whitespace and all. The editor trims before it sends; the host does not.
+        let policy = "  one, for search only\n".to_string();
+        let role = Role {
+            subagent_policy: policy.clone(),
+            ..a_role("Coder")
+        };
+        let (_dir, path) = a_file_before_the_tools_step(std::slice::from_ref(&role));
+        let store = Store::open(&path).expect("the file an earlier build stamped");
+        let read = || {
+            store
+                .role("/proj", &role.id)
+                .expect("a read")
+                .expect("the role")
+        };
+        assert_eq!(
+            read().subagent_policy,
+            policy,
+            "the step changed the policy"
+        );
+
+        store
+            .save_role(&Role {
+                tools: three_kinds(),
+                ..read()
+            })
+            .expect("a save that narrows the tools");
+        assert_eq!(
+            read().subagent_policy,
+            policy,
+            "the save changed the policy"
+        );
+        assert_eq!(read().tools, three_kinds());
+    }
+
+    /// A second connection to `path` that takes the next schema step, as a later build
+    /// would, and leaves `role` holding a word this build cannot read.
+    fn a_later_build_steps(path: &Path, role: &RoleId) -> (Connection, i64) {
+        let later = Connection::open(path).expect("the later build's connection");
+        let next = later
+            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+            .expect("the stamp")
+            + 1;
+        later
+            .execute_batch(&format!(
+                "BEGIN IMMEDIATE;
+                 UPDATE roles SET tools = '[\"read\",\"browser\"]' WHERE id = '{}';
+                 PRAGMA user_version = {next};
+                 COMMIT;",
+                role.as_str()
+            ))
+            .expect("the later build's step");
+        (later, next)
+    }
+
+    #[test]
+    fn an_open_handle_refuses_role_reads_and_writes_once_a_later_build_has_stamped_the_file() {
+        // A window keeps its board handle, and the stamp was read when it opened. A later
+        // build migrates the shared file under it and saves a word this build cannot read;
+        // every Role read and write from the old handle is refused in its own transaction.
+        let (dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        let (later, next) = a_later_build_steps(&dir.path().join("work.sqlite3"), &role.id);
+
+        let refused = |what: &str, answer: Result<()>| match answer {
+            Err(WorkError::FutureSchema { found, .. }) => assert_eq!(found, next, "{what}"),
+            other => panic!("{what} was not refused: {other:?}"),
+        };
+        refused("role", store.role("/proj", &role.id).map(|_| ()));
+        refused("roles", store.roles("/proj").map(|_| ()));
+        refused(
+            "save_role",
+            store.save_role(&Role {
+                tools: three_kinds(),
+                ..role.clone()
+            }),
+        );
+        refused(
+            "delete_role",
+            store.delete_role("/proj", &role.id).map(|_| ()),
+        );
+
+        let stored: String = later
+            .query_row(
+                "SELECT tools FROM roles WHERE id = ?1",
+                params![role.id.as_str()],
+                |row| row.get(0),
+            )
+            .expect("the row as the later build left it");
+        assert_eq!(stored, r#"["read","browser"]"#);
+    }
+
+    #[test]
+    fn a_role_save_waits_for_a_migration_holding_the_lock_and_then_refuses() {
+        // The write's stamp read is under the write lock: a migration that holds the lock
+        // while it changes the stamp is waited for, and the save then reads the new stamp
+        // and writes nothing.
+        let (dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        let later = Connection::open(dir.path().join("work.sqlite3")).expect("the later build");
+        later
+            .execute_batch(&format!(
+                "BEGIN IMMEDIATE; PRAGMA user_version = {};",
+                SCHEMA_VERSION + 1
+            ))
+            .expect("the migration holds the write lock");
+
+        std::thread::scope(|scope| {
+            let save = scope.spawn(|| {
+                store.save_role(&Role {
+                    tools: three_kinds(),
+                    ..role.clone()
+                })
+            });
+            // Long enough for the save to have finished had it not waited, and far short
+            // of the five-second busy timeout `configure` sets.
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            assert!(
+                !save.is_finished(),
+                "the save did not wait for the migration"
+            );
+            later
+                .execute_batch("COMMIT;")
+                .expect("the migration commits");
+            match save.join().expect("the save's thread") {
+                Err(WorkError::FutureSchema { found, .. }) => {
+                    assert_eq!(found, SCHEMA_VERSION + 1)
+                }
+                other => panic!("the save was not refused: {other:?}"),
+            }
+        });
+        let stored: String = later
+            .query_row(
+                "SELECT tools FROM roles WHERE id = ?1",
+                params![role.id.as_str()],
+                |row| row.get(0),
+            )
+            .expect("the row");
+        assert_eq!(stored, ROLE_TOOLS_DEFAULT, "the refused save wrote");
     }
 
     #[test]

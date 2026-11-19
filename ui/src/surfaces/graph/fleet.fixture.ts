@@ -81,6 +81,7 @@ export function role(over: Partial<api.Role> = {}): api.Role {
     instructions: "",
     handoff_rules: [],
     subagent_policy: "",
+    tools: ["read", "edit", "shell", "web", "mcp", "subagent"],
     created_at: AT,
     updated_at: AT,
     ...over,

@@ -1,0 +1,125 @@
+You are reviewing, read-only, one change to the approval path in the repository in the current
+directory. Change no file. Tervin is a terminal workspace for the owner's own machine. It runs
+coding agents from several vendors, and where a host asks before acting, Tervin answers through
+one arbiter, `TervinArbiter::decide` in crates/tervin-app/src/state.rs (:2602-), which renders the
+request, rates it, asks Tervin Rules and writes the audit pair and, on a refusal, a sealed
+Ledger row. CLAUDE.md lists the rules engine's policy, approvals and audit as a surface that
+needs a written plan and a review before code. Read CLAUDE.md (the honesty rule: never present
+an observation as a gate; never answer `allow` through a Claude Code hook) and SECURITY.md ("The
+permission gates, precisely") first, then specs/012-coordinator/spec.md (User Story 3, FR-004,
+FR-005, SC-004) and specs/012-coordinator/plan.md, section "Protected changes, exactly", part C.
+This is a design and correctness review before any code is written. Read the code at the head
+of branch wave-4-012-coordinator; every line cited here is its line. Give a verdict for each part
+separately. The tool set's storage is a separate review
+(docs/superpowers/plans/2026-11-17-012-review-brief-board-schema.txt, part A); take it as given.
+
+What exists today:
+- Every host gate already ends in the same arbiter: the Claude Code `PreToolUse` hook
+  (crates/agent-runtime/src/claude/hooks.rs:498, answering deny with exit 2 or nothing with exit
+  0, never `allow` and never `defer`, :24-37; failing closed from 2.1.295 with `"onFailure":
+  "block"`, :41-47, :115-124), Claude's `can_use_tool` bridge (claude/mod.rs:1251), ACP's
+  `session/request_permission` (acp/mod.rs:1219, :1785, :2105, :2230), the Codex app-server's
+  approvals (codex/app_server.rs:1117), and Muse, which is built and not registered
+  (muse/mod.rs:1106; spec 003 T012).
+- The arbiter maps a request to an `ActionKind` (state.rs:2632-2642): `SHELL_TOOLS` ["Bash",
+  "execute", "shell"] (:2368) to `Command`; Write, Edit, MultiEdit, NotebookEdit to `FileWrite`;
+  WebFetch, WebSearch to `NetworkRequest`; Muse's rated subject by its kind; anything else to
+  `ToolCall`. It has no notion of a Role or a tool set.
+- The Ledger writes at exactly two moments, a Block finishing and a gate refusing
+  (crates/tervin-app/src/ledger.rs:9-21); `Gate` has five arms (crates/block-engine/src/run.rs:
+  135-152); a refusal's row is `record_refusal` (ledger.rs:267; state.rs:2579-2600) with
+  `Gate::EnforcedDeny`. A Block's Run reads its gate back from the audit table and under-claims
+  as `Ungated` when nothing is found (ledger.rs:154-175).
+- `LaunchConfig.allowed_tools` and `disallowed_tools` (crates/agent-runtime/src/runtime.rs:
+  365-368) are read only by the Claude adapter, after the profile's own arguments
+  (claude/mod.rs:447-449, :488-495), and filled by nothing in crates/tervin-app/src.
+- The Claude normaliser classifies by name: Bash (normalize.rs:1178), Read and NotebookRead
+  (:1218), Glob, Grep, WebSearch, WebFetch (:1235), Edit, Write, MultiEdit, NotebookEdit (:1239),
+  Task and Agent (:1323). There is no arm for `mcp__` names. `claude --help` names only `Bash`,
+  `Edit` and `Read` as examples for `--disallowed-tools`.
+- `ToolKind { Read, Edit, Shell, Web, Mcp, Subagent }` (crates/tervin-core/src/work.rs:220-240)
+  and the pure `coordinator::thread_tools` (crates/tervin-work/src/coordinator.rs), which only
+  subtracts, are built.
+
+PART C1. The arbiter refuses a request outside the Thread's tool set, before Rules
+(tasks T019, T020).
+
+Proposed:
+- At launch, the Thread's set (`thread_tools(role.tools, rule denials)`) is written once onto
+  the Thread's role record, spec 005's `ThreadRole` (005 T008, not built), extended with `tools`;
+  nothing updates it after, so a later Role edit does not widen or narrow a running Thread.
+- In `decide`, after rendering the action and before `rules.evaluate*`: map the request to a
+  `ToolKind`. Claude names as the normaliser's table above, plus `mcp__` prefix to `Mcp`;
+  `SHELL_TOOLS` to `Shell`; Muse's subject (file read to `Read`, file write to `Edit`, network to
+  `Web`); an ACP request by its tool call's `kind` (`read`/`search` to `Read`;
+  `edit`/`delete`/`move` to `Edit`; `execute` to `Shell`; `fetch` to `Web`; `think` and `other`
+  unmapped). If the Thread holds a set and the kind is outside it: write the audit pair with
+  reason "outside the Reviewer role's tools: edit", call `record_refusal` with
+  `Gate::EnforcedDeny`, and return `ArbiterDecision::Deny` without asking Rules. A Thread with no
+  recorded set (launched before this, or with no Role) is not checked.
+- Tests first (crates/tervin-app/tests/role_tools.rs, the ACP fixture peer from
+  crates/agent-runtime/tests/acp_session.rs over a real pipe in a real temporary repository's
+  worktree): an_acp_agent_under_a_read_only_role_asking_to_write_is_denied_and_the_file_is_absent
+  (Ledger row `enforced_deny`, the Role named); a_claude_task_call_under_subagent_policy_none_is_
+  denied_by_the_hook (the hook's real socket, exit 2).
+
+Questions for part C1:
+1. A request whose kind cannot be mapped (an ACP `other`, an unknown Claude tool, an MCP tool
+   whose host does not prefix it): deny because the Thread's set is narrower than all six, or
+   pass it to Rules unchanged? Give the concrete call each answer gets wrong. "Do not drop what
+   you cannot classify" applies to events; say whether it argues for a denial here.
+2. The check runs before Rules, so a standing grant or an allow rule can never re-admit a kind
+   the Role lacks. Is there any existing path (a standing grant keyed on the action string,
+   policy.rs `ApprovalScope::Task`, a Touch ID approval, a notification banner's Approve) that
+   reaches the runtime without passing through `decide`?
+3. The audit pair today records "requested" then "decided" from Rules. Does a refusal that never
+   consulted Rules need a distinguishable `decided_by` so the approvals surface and the Runs
+   trace do not attribute it to a policy rule?
+4. Is a per-Thread snapshot enough when one session runs subagents (Claude `Task`) under the same
+   Thread id? Can a subagent's call carry a different tool name for the same kind?
+
+PART C2. Claude Code receives the complement as `--disallowed-tools` (tasks T017, T018).
+
+Proposed: `task_launch` fills `LaunchConfig.disallowed_tools` with every Claude name of every
+kind outside the set (the table above; `mcp__*` for `Mcp`), appended after the profile's own
+arguments as today. The hook is unchanged: it already asks the arbiter, so C1 is its denial. The
+modal's enforcement sentence for Claude reads the hook's state (`native_permission_bridge`,
+crates/tervin-core/src/capability.rs:108), not the flag.
+
+Questions for part C2:
+1. `mcp__*` as a `--disallowed-tools` value is not documented and has not been observed. Should
+   the flag carry only names `claude --help` documents and leave `Mcp` to the hook alone, and
+   what does the modal then say for `Mcp`?
+2. A profile's `args` already containing `--allowed-tools Edit` for a Role without `edit`: is
+   Tervin's later `--disallowed-tools Edit` guaranteed to win, or is the result order-dependent
+   in the CLI? If it cannot be shown, what must the launch do instead (refuse the profile, or
+   rely on the hook and say so)?
+3. Below `FAIL_CLOSED_SINCE` the hook fails open (hooks.rs:41-45). Is the flag then the only
+   wall, and must the Ledger row for a call that got through say `observed`?
+
+PART C3. A call the host never asks about (task T019's second test; SC-004).
+
+Today nothing reaches the arbiter for such a call: `codex exec` (spec 027 owns the app-server),
+a tool a host runs without a permission request, or any call while the hook is unreachable on
+an old runtime. Spec 012 says the Ledger row is then `observed` with the same words. The Ledger
+has no third moment (ledger.rs:9-21): a Block's Run reads its gate from the audit table.
+
+Proposed, as the default: no third Ledger moment. When the event drain sees a tool call from a
+Thread whose set lacks its kind and the arbiter wrote no decision for it, it writes an audit row
+"observed: outside the Reviewer role's tools: edit", which a Block of that call then reads back
+through `gate_of` as `Gate::Observed`; a call that makes no Block (a file write) is recorded as
+that audit row and a `diagnostic.detected` on the Thread, and never as a Ledger Run.
+
+Questions for part C3:
+1. Is an audit row plus a diagnostic honest enough, or does SC-004 ("a denial outside the set is
+   in the Ledger as `enforced_deny` or `observed`") require a sealed row for the file write too?
+   If it does, argue the third moment against ledger.rs:9-21.
+2. Can the drain tell "the arbiter was asked and allowed" from "the arbiter was never asked" for
+   one tool call, given that the audit pair is keyed on the rendered action string and a Thread?
+   Give a pair of calls with one action string where it cannot.
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a host, a
+tool call with its name and input, a Thread's recorded set, and what the code then answers and
+records. Anything without a concrete input is a P3. Give file:line for each. End with GO or
+NO-GO for starting code, separately for C1, C2 and C3, and for each NO-GO exactly what must
+change in the design.

@@ -354,7 +354,33 @@ export interface RoleForm {
   /** One per line, so nothing here has to guess at a separator inside a rule. */
   handoffRules: string;
   subagentPolicy: string;
+  /** The Role's tool kinds, in {@link ROLE_TOOL_KINDS}' order, `read` always among them. */
+  tools: api.ToolKind[];
 }
+
+/** The six kinds a Role's tools name, in the order the editor draws a switch for each. */
+export const ROLE_TOOL_KINDS: api.ToolKind[] = ["read", "edit", "shell", "web", "mcp", "subagent"];
+
+/**
+ * Under the switches. Spec 012 deferred the check that would hold a Role to these (plan.md
+ * D17), so the group says so rather than reading as a gate: CLAUDE.md, never present an
+ * observation as a gate.
+ */
+export const ROLE_TOOLS_NOTE =
+  "Not enforced yet. Tervin keeps these with the Role and does not check an agent's calls " +
+  "against them in this build, so a Role without edit can still edit wherever Tervin Rules " +
+  "and the agent's own settings allow it.";
+
+/** Beside the `read` switch, which is held on: the host refuses a Role without it. */
+export const ROLE_READ_HELD =
+  "Always on. ACP agents and Codex read files without asking Tervin, so turning read off " +
+  "could not be held even once a Role's tools are enforced.";
+
+/** Under Subagent policy: the text is kept, and the `subagent` switch is the one answer. */
+export const ROLE_SUBAGENT_NOTE =
+  "Kept as you wrote it and read by nothing. The subagent switch under Tools is what decides " +
+  "whether this Role's Thread may start one once Tervin enforces a Role's tools, which it " +
+  "does not yet.";
 
 export const EMPTY_ROLE_FORM: RoleForm = {
   editing: null,
@@ -368,6 +394,9 @@ export const EMPTY_ROLE_FORM: RoleForm = {
   instructions: "",
   handoffRules: "",
   subagentPolicy: "",
+  // Every kind, which is what a Role written before Tervin kept tools holds, so a new Role
+  // starts as wide as an existing one and narrowing is somebody's choice.
+  tools: [...ROLE_TOOL_KINDS],
 };
 
 /** A stored Role as the form shows it. */
@@ -381,6 +410,7 @@ export function roleFormOf(role: api.Role): RoleForm {
     instructions: role.instructions,
     handoffRules: role.handoff_rules.join("\n"),
     subagentPolicy: role.subagent_policy,
+    tools: ROLE_TOOL_KINDS.filter((kind) => role.tools.includes(kind)),
   };
 }
 
@@ -417,6 +447,7 @@ export function roleFromForm(form: RoleForm): { draft: api.RoleDraft } | { probl
         .map((rule: string) => rule.trim())
         .filter(Boolean),
       subagentPolicy: form.subagentPolicy.trim(),
+      tools: form.tools,
     },
   };
 }
