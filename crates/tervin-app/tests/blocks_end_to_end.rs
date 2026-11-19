@@ -1716,7 +1716,12 @@ fn a_pane_whose_shell_stops_marking_commands_at_all_stops_claiming_to_record() {
     session
         .write(b"trap - DEBUG; PS1='tervin-blind$ '\n")
         .expect("write failed");
-    drain_until_quiet(&rx, &mut builder, &mut seen);
+    // Until the new, unmarked prompt is the last thing printed, not until a quiet spell:
+    // under load the quiet came before the line's own marks, which then read as the blind
+    // stream's (#259). The typed line's echo also holds the prompt's text, followed by `'`.
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        s.text.ends_with("tervin-blind$ ")
+    });
 
     let before = seen.text.len();
     // Two of them, which is the cost `SILENT_CYCLES_BEFORE_BLIND` is there to explain:
