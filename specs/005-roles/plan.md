@@ -162,6 +162,103 @@ ui/src/terminal/BlockHeader.tsx
 docs/ARCHITECTURE.md, docs/superpowers/TODO.md
 ```
 
+## Protected changes, exactly (2026-11-19, against `42145c00`)
+
+Re-read on the tree that holds specs 012, 030 and 048 (phases 1 to 8). What moved since this plan
+was written: 048 deleted `ui/src/design/glow/`, so the Role glyphs are `ui/src/design/tervin/roles.tsx`
+and its header says "The theme has no role hues, so a role is told apart by its glyph and by the
+name a caller draws beside it, never by colour"; `RunTrace` is `ui/src/design/tervin/Runs.tsx`; the
+launch modal's Role control is a `Picker` (`LaunchModal.tsx`, "Role recorded on the Task"). Spec 012
+added `Role.tools` (stored, not enforced) and a Role on a proposed row. The owner's carried
+decision 13 is settled: instructions go into the prompt and the preview shows the whole of it.
+
+**Narrowed from the spec, to touch fewer protected surfaces.** No board schema change: nothing here
+needs one. **No block-engine schema change and no change to the seal**: FR-004's two sealed columns
+and `SCHEMA_VERSION` 2 to 3 are replaced by one key inside the `intent` the row already seals (part
+C), the precedent `isolation_detail` set for 008. That keeps every older build able to open and
+verify the ledger, and keeps this spec off the step other specs in flight may take. What it gives
+up: a Run cannot be filtered by Role in SQL, and nothing asks to. The two IPC changes the spec
+named stay, and one is added (`Trace.role`).
+
+### Part A. `Thread.role`, on `threads_recent` and `thread://launched`
+
+1. `tervin-core`: `RoleGlyph` moves from `crates/tervin-work/src/model.rs` to
+   `crates/tervin-core/src/work.rs` beside `RoleId` and `ToolKind`, same five snake_case words,
+   re-exported from `tervin-work` so every import compiles unchanged (T001). New
+   `ThreadRole { id: RoleId, name: String, glyph: Option<RoleGlyph>, colour: String }` (T002).
+2. `tervin_core::thread::Thread` gains `#[serde(default)] pub role: Option<ThreadRole>`, `None` from
+   `Thread::new`. It rides in block-engine's existing `threads.json` column; no column, no step.
+   `set_thread_state` writes with `json_set` on two paths and leaves it alone. A row written before
+   the field reads back `None`.
+3. Written once, by `task_launch` only: `attempt_launch` returns the `ThreadRole` it launched under
+   (from the Role it re-read, part B item 3) on `LaunchAttempt`; `register_launched_thread` takes
+   `role: Option<ThreadRole>`, sets it on the `Thread` it persists, and adds `"role"` to the
+   `thread://launched` payload. `thread_start` (the composer) passes `None`. Nothing updates it
+   afterwards: a Role renamed or deleted later leaves the Thread's record as launched (spec US1
+   scenario 2).
+4. Not disclosed: `disclosure::thread_row` is field by field and gains nothing, for `run_row`'s
+   reason (a Role id is this machine's board bookkeeping).
+5. Webview: `StoredThread.role?` and `ThreadLaunched.role?` in `ui/src/lib/api.ts`, both
+   `ThreadRole | null`; `ThreadView.role` takes that shape; `loadRecentThreads` and the
+   `thread://launched` handler in `App.tsx` copy it. The board's window-only link (`roleNames` and
+   its effect in `useBoard.ts`) is deleted in the same commit, and `LaunchModal.onLaunched` stops
+   reporting a Role.
+6. An older build that rewrites a whole Thread row (`upsert_thread`) drops the key; this build's
+   only whole-row writers are the launch and the composer's start, both before any older build
+   could hold the row. What that loses is a word on a card, drawn as "no role", never a wrong one.
+
+### Part B. The Role in the composed prompt, bound to the preview
+
+1. `launch_prompt` (`work.rs`) takes `Option<&Role>`: the line "Role path: unavailable (roles are
+   stored in the board database)" becomes `Role: <name>`, then, where the Role's `instructions`
+   are not empty, a line `Role instructions:` and the text verbatim; with no Role, `Role: none`.
+   Nothing else in the prompt moves.
+2. `preview_launch` resolves the Role it already resolves (`role_id`, from the draft or the Task,
+   checked against `board.roles(&task.project_root)`), passes it to `launch_prompt`, and retains a
+   copy in `PreparedLaunch` (private, never serialized). The modal draws `LaunchPreview.prompt` in
+   full under "Prompt sent to the agent", so the instructions are read before consent.
+3. `attempt_launch`, before the Ledger row and before the claim, where the retained preview named a
+   Role: re-reads it with `board.role(&task.project_root, id)`. Gone: `launch_unmet` "The selected
+   role no longer exists." and nothing starts. Present but its name, instructions, glyph or colour
+   differ from the retained copy: `stale_preview` "The Role <name> changed since this preview.
+   Preview again." and nothing starts. Otherwise the prompt is composed from the retained copy, so
+   the bytes sent and sealed are the bytes the person read (the port line excepted, which already
+   differs where the preview says "allocated at launch").
+4. Consent argument: the text is the person's own, written in Settings, stored in the board file,
+   and shown in full in the modal before Launch; it is sent only inside that prompt, only to the
+   agent the person launches, and sealed as the Run's `intent`. No new path sends anything.
+
+### Part C. The Role on the Run, inside the sealed `intent`
+
+1. `attempt_launch`'s `intent` JSON gains `"role": "<name>"` where the launch had a Role, and no
+   key otherwise, so a launch with none writes the shape it wrote before. The name only: the id is
+   board bookkeeping, and `disclosure::run_row` serves `intent` verbatim while it withholds
+   `task_id` for that reason. The name is already in the sealed prompt (part B), so the key adds
+   nothing a reader of the row could not already see.
+2. `Trace` (`run_trace`) gains `role: Option<String>`, read from the sealed intent's `role` key by
+   `read_run_trace`, one parser for the two readers. `render_run_trace_markdown` writes
+   `Role: <name>.` or "No Role was recorded on this Run.", replacing "Role attribution is absent from
+   Run records; roles belong to phase 5."; `RunTrace` draws the same. A deleted Role is still named,
+   because the row is the record.
+3. Unchanged: `Run`, `Run::canonical`, `runs` columns, block-engine `SCHEMA_VERSION` (2). The
+   pre-change ledger tests (`a_ledger_written_before_these_columns_existed_still_verifies`) are
+   untouched by construction.
+
+### Part D. `LaunchRole.glyph` on `launch_preview`
+
+`LaunchRole` gains `glyph: Option<RoleGlyph>` (null for a Role written before schema 5), so the
+modal can draw a Role's glyph beside its name. Additive; `api.ts`'s `LaunchRole` gains `glyph`.
+
+### Not built here, and why
+
+- FR-008 and T024 (one colour per Role, the tile filled in the accent): 048 removed role hues from
+  the theme, and the owner question (spec Decision 2) is open. Tiles stay neutral; every Role is
+  named in words beside its glyph.
+- FR-002's D:437 tile row with swatches: the same colour question, and 048 drew a `Picker` there.
+  The Picker rows gain the glyph (part D).
+- T027 (a per-Role permission posture): owner, and a Rules-engine change.
+- T029 (graph node): spec 010.
+
 ## Complexity Tracking
 
 No violations to justify. The schema bump is the mechanism the seal already requires for a sealed
