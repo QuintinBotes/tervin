@@ -73,6 +73,12 @@ fn main() {
         std::process::exit(code);
     }
 
+    // `tervin route preview|run <task>`, before the app for `ctl`'s reason: it answers from
+    // files and starts at most the agent it names, never a window.
+    if let Some(code) = tervin_app::route_cli::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
     // `tervin man` and `tervin completions <shell>`, for the same reasons: both write
     // to stdout and exit. They are also how the packaging installs a manual and
     // completion scripts that cannot drift from this binary — the Homebrew formula

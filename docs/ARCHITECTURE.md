@@ -974,6 +974,19 @@ value and nothing more: a missing field is empty rather than a failed index, and
 this build does not know is kept whole rather than dropped from the list. Fetching the index is an
 outbound site, so it waits for its review (spec 033 T053) and is not in the tree.
 
+### A route names the rule that picked it, and picks only among the person's profiles
+
+`agent-runtime/src/routing.rs` is spec 002's decision of which agent a launch goes to, and it is a
+pure function so the window and a shell decide alike from the same inputs: the Task's title and
+body, the rules in precedence order, `default_profile` and the profiles with their `Located`
+answers. A rule names a runtime id and never a profile, because a profile carries a binary, an
+environment and a permission mode, and a rule a cloned repository wrote may choose none of them; the
+profile is then the person's own, `default_profile` first. Keywords are whole words after case
+folding, so `test` is not in `latest`. A rule naming a runtime no profile runs is skipped with a
+warning, and an unavailable pick keeps its own `Located` sentence with nothing substituted, so
+`Unproven` is never reported as absent. The sentence says which rule or choice picked an agent and
+never that one is better: a rule is a preference.
+
 ### `LaunchConfig.env` uses empty values as removals
 
 A profile clears account-selecting variables so an ambient value cannot decide which account runs.
@@ -1577,6 +1590,21 @@ arrives from a person and a surface that silently omitted the half it did not un
 lying about what the file says. `no_route_here_writes_or_runs_anything` in `workspace_dir.rs`
 scans this module's source too, for the reason the paragraph above gives about the other three.
 
+**A spec-kit feature is a sixth reader under the same guard, and it is handed text rather than a
+path** (spec 001). `specs/NNN-*/` arrives with the same clone, so `block-engine/src/speckit.rs`
+makes the same claim and the same test scans it: it parses a `spec.md` (the H1, the bold header
+lines, stories with their Independent Test, `FR-###` and `SC-###` lines, every `[NEEDS
+CLARIFICATION: ...]` marker as one question, resolved only by a `## Clarifications` bullet whose
+question quotes it) and a `tasks.md` (spec-kit 1.3.0's task line, the nearest `## Phase` heading,
+the `(depends on ...)` and Convergence tails), and returns values. It opens nothing, so discovery,
+the link checks and the size bound stay with the caller that composes the path, as they do for
+`spec_file.rs`. A line that starts like a task line and is not one is counted apart from the rest
+of `raw`, because "1 line not imported" is the number a person acts on, and a T-id written twice
+is counted there too rather than imported twice. A feature is keyed by its directory name, never
+its number, because two directories may share one. No production route reads it yet: the listing,
+the import and the board table spec 001 planned over it did not converge in review and were taken
+out of that build (`specs/001-factory-pipeline/review-gate.md`).
+
 **`tervin-app/src/work.rs` is where the file and the row meet, and it is the only place they
 do.** The six `spec_*` commands of spec section 8.5 live there, and so do the seven `task_*`
 commands and `plan_gate_approve`, rather than in `commands.rs`,
@@ -1894,8 +1922,12 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. The original two moments are a Block finishing and a gate refusing; the Board launch also
-records its own completed attempt, as described above. A refusal is
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are four
+moments and `ledger.rs`'s header names each: a Block closing, a gate refusing, an MCP Ledger tool
+answering (as `external tool "mcp"`, whoever the client was), and a Board launch's completed attempt,
+as described above.
+The header said "two moments, and no others" after the last two had landed, and was corrected
+against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.
 
 **Append-only is a mechanism, not a promise.** Two SQLite triggers abort any `UPDATE` or `DELETE` on
@@ -2442,11 +2474,19 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `ctl list-panes|send-text|read-block|open-tab|list-threads|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer`, `man`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer`, `route preview|run`, `man`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
-so the dispatches in `daemon.rs`, `ctl.rs` and `cli.rs` match on the table's own constants and
-`tests/man_and_completions.rs` holds both directions.
+so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs` and `cli.rs` match on the table's own
+constants and `tests/man_and_completions.rs` holds both directions.
+
+`tervin-app/src/route_cli.rs` is spec 002's `tervin route`, which runs `routing::route` from files
+alone, so a shell needs no running Tervin to ask which agent a task goes to. `run` starts Claude Code
+or Codex with the task as one argv element and never through a shell, and ignores Ctrl-C only after
+the spawn, because an ignored signal survives `exec` and the agent would be deaf to its own. It reads
+no `.tervin/routing.toml` and writes no history: both were reviewed three times and deferred with
+their open findings (`specs/002-agent-routing/plan.md`, "After round 3"), and
+`a_repository_routing_file_decides_nothing_from_a_shell` holds the first.
 
 `tervin-app/src/ctl.rs` is the external control surface, and it holds both ends of the wire on
 purpose, so the verb constants that spell the words are the ones both ends use. The decision that

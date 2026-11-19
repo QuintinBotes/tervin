@@ -9,32 +9,38 @@ crossing `blocking()`, each scoped by `state.project_root()`, with an `invoke()`
 
 ## question_resolve (US1; replaces `spec_resolve_question`)
 
+*(2026-11-19, review round 3; plan.md Part I item 1 is the authority.)*
+
 ```ts
 questionResolve(req: {
-  source: DecisionSource;      // wire word
-  questionRef: string;
+  source: DecisionSource;      // wire word; only "tervin-spec" is answered in this build
+  questionRef: string;         // the row id as drawn
   shownSha256: string;         // the row's text_sha256 as drawn
-  chosenOption?: string | null;
   answer: string;
 }) => Promise<QuestionResolved>
+// QuestionResolved = { decision: { answer, decided_at }, spec: SpecDetail | null,
+//                      reread_problem: string | null }
 ```
 
-Refusals (`CommandError { code, message }`), each writing nothing:
+No `chosenOption` in US1: no source it answers offers options. Refusals (`CommandError { code,
+message }`), each writing nothing, in the order checked:
 
 | code | message | when |
 |---|---|---|
-| `empty_resolution` | "A resolution cannot be blank. Leave the question open rather than answering it with nothing." | trimmed answer empty and no option (`work.rs:2508-2515`) |
-| `no_such_question` | "That question does not belong to this Spec. Read the Spec again." | `question_ref` names no row |
-| `no_such_spec` | existing `row()` message | the row's Spec is another project's (`work.rs:2126`) |
-| `question_changed` | "This question changed after it was shown. Read it again." | source text gone or its digest is not `shownSha256` |
-| `already_decided` | "Decided at HH:MM. To change it, write the question again in the spec." | unique key `(project_root, source, question_ref)` |
-| `source_not_built` | "Answering a <tag> question here is not built yet; spec NNN adds it." | a source whose story has not landed |
+| `source_not_built` | "Answering a <word> question here is not built yet; spec NNN adds it." | any source but `tervin-spec` |
+| `empty_resolution` | "A resolution cannot be blank. Leave the question open rather than answering it with nothing." | trimmed answer empty |
+| `no_such_question` | "That question does not belong to this Spec. Read the Spec again." | `questionRef` names no row |
+| `no_such_spec` | existing `row()` message | the row's Spec is another project's |
+| `spec_unreadable` | "This Spec's file could not be read: <why>. Nothing was recorded." | the file could not be read |
+| `question_changed` | "This question changed after it was shown. Read it again." | no drawn row with that id and digest |
+| `question_ambiguous` | "This question is written more than once in this Spec, so an answer here could not say which one it settles. Make each question's text different in the file, then answer it." | the text is on two bullets or two stored rows |
+| `already_decided` | "Decided at HH:MM. To change it, write the question again in the spec in different words." or "Already answered. To change it, write the question again in the spec in different words." | a decision; or the old column or the file's line |
 | `orbit_refused` (US3) | Orbit's first stderr line | `orbit decide` exit is non-zero |
 
-On success: one `decisions` row, the owning Spec's approval taken off in the same transaction
-(`tervin-spec`, `speckit-marker`, `clarify`), and `QuestionResolved { decision, still_open, spec }`.
-`spec_resolve_question`, `resolve_spec_question` and `specResolveQuestion` are removed in the same
-commit.
+On success: one `decisions` row and the owning Spec's approval taken off, in one transaction; the
+reply carries the Spec read again, or `null` and why when that read fails. A failed read after the
+commit is never reported as a failed Resolve. `spec_resolve_question`, `resolve_spec_question` and
+`specResolveQuestion` are removed in the same commit.
 
 ## question_list (US3)
 
@@ -59,6 +65,9 @@ Writes every unsaved `speckit-marker` decision of that feature into its `spec.md
 
 ## Changed shapes
 
-- `TaskCard` gains `open_questions: number` and `spec_slug: string | null` (`api.ts:4780`).
-- `SpecQuestionView` gains `source`, `text_sha256`, `detail`, `decision` (`api.ts:4444` area).
+- `SpecSummary.open_questions` is `number | null`: `null` where the file could not be read.
+- `SpecQuestionView` gains `source`, `text_sha256` and `decision: { answer, decided_at } | null`
+  (`detail` waits for the story that writes it).
 - `DECISION_SOURCES` exported from `api.ts`, bound to `DecisionSource` in `model.rs`.
+- *(Deferred, review round 3)* `TaskCard.open_questions` and `spec_slug`: a consistent card count
+  needs the Spec lock, and a board read taking it waits behind a slow Spec write.

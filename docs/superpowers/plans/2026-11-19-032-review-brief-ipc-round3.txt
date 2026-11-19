@@ -1,0 +1,46 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace the owner builds from source for their own machine, and this
+is the owner's own feature, written by the owner. CLAUDE.md asks for a plan and an independent
+design review before the IPC command surface between the window and the host changes. The
+safeguards it is meant to keep: an answer binds to the text the person was shown; a refusal
+writes nothing; nothing is sent to an agent that the person did not see first; and Tervin never
+claims something it did not observe. This is round 3, the last: what is still open after it is
+deferred rather than built, so a finding here decides what ships.
+
+Read: CLAUDE.md (the honesty rule); specs/032-decisions/reviews/ipc-round1.md and ipc-round2.md
+(your earlier verdicts, both NO-GO); specs/032-decisions/plan.md, section "Protected surfaces":
+the "Round 3, the last" note, Part I (the design under review) with its "Residuals" list, Part S
+items 1, 6 and 7 (the store calls it makes), and the table "What answers each blocking finding of
+round 2"; specs/032-decisions/contracts/ipc.md (question_resolve and "Changed shapes"). GitHub
+issues #247 and #249 are in this repository (rely on the plan's description of them if you cannot
+reach GitHub). Code: the head of branch wave-4-032-decisions; the plan's line numbers are the base
+9ca8a96a's (crates/tervin-app/src/work.rs: spec_operation :333, questions_for :2203, summarise
+:2252, row :2314, open_spec :2332, read_spec_locked :2347, resolve_spec_question :2677,
+findings_for :3455; crates/block-engine/src/spec_file.rs :359 the question parser;
+ui/src/surfaces/specs/useSpecs.ts :474; ui/src/surfaces/specs/SpecFiles.tsx :230 and :452).
+
+What changed since round 2, in short: the Board card count is taken out (TaskCard unchanged, no
+new lock on any board read); two bullets with one text are no longer folded, and a text on more
+than one bullet or stored row cannot be answered here (question_ambiguous); the read keeps
+today's precedence with a decision on top and treats a blank answer from any source as none; a
+minting read mints once per text; the refusal for an answered question names a moment only for a
+decision; the toast reads the reply's count or says why there is none; the contract and tasks
+match the plan. Two residuals older than 032 are filed rather than built: #249 (an older build's
+open window writes by its own meaning after this build decided) and #247 (Validate replaces
+findings only).
+
+Questions. For each, CLOSED or OPEN, and for OPEN a concrete input (files on disk, board rows, a
+sequence of calls, two windows) and what goes wrong:
+Q1. Is each blocking finding of round 2 closed by the answer the plan's round-2 table gives it, or
+    correctly filed as older than 032 and outside its reach?
+Q2. Binding: can this build's route record an answer for text other than what the window drew,
+    record a second answer for one question, or refuse a current, unanswered, unambiguous one?
+Q3. Refusals write nothing: does any refusal path write (a minted row, an approval taken off, a
+    decision)?
+Q4. The count: do SpecSummary.open_questions and the blocking findings agree for every Spec, and
+    does anything drawn before this change now read differently?
+Q5. Honesty: does any planned field or sentence claim something not observed?
+
+Severity: P1 a wrong record or something sent without consent; P2 a wrong answer or refusal a
+person would meet; P3 anything else. Only a P1 or P2 with a concrete input blocks. End with one
+line: GO or NO-GO for Part I, and the blocking findings if NO-GO.
