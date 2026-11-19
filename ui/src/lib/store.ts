@@ -2062,6 +2062,12 @@ interface WorkspaceState {
   fleetView: FleetView;
   fleetSelection: string | null;
   /**
+   * The Thread a Replay is playing, or null (spec 017 US4). A new object per press, so a second
+   * Replay of the same Thread starts the playhead from zero again. The track draws this Thread
+   * alone until the playhead is on the present, which ends it.
+   */
+  fleetReplay: { thread: string } | null;
+  /**
    * Whether the window is too narrow to hold zone 4 beside the well. Not persisted.
    *
    * A second field rather than a mutation of the first, and that is the whole of what
@@ -3162,6 +3168,10 @@ interface WorkspaceActions {
    * agents rather than wherever it was left.
    */
   showGraph: (view: GraphSurfaceView) => void;
+  /** Replay one Thread's recorded events on the Graph's Trace view; sends nothing anywhere. */
+  replayThread: (threadId: string) => void;
+  /** The playhead is back on the present: every Thread is on the track again. */
+  endReplay: () => void;
   /**
    * Keep a code map, if it answers the press that asked for it: the generation the press
    * captured is still the store's and the map names the root the press captured. Otherwise
@@ -5091,6 +5101,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   codeMapGeneration: 0,
   fleetView: "trace",
   fleetSelection: null,
+  fleetReplay: null,
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
   // startup already knows whether the column fits.
@@ -5275,6 +5286,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         : {},
     ),
   showCodeMap: (codeMapShown) => set({ codeMapShown }),
+
+  replayThread: (thread) => {
+    set({ fleetReplay: { thread }, activeThreadId: thread, fleetView: "trace", fleetSelection: null });
+    get().showGraph("agents");
+    get().pushToast({ text: t("graph.replay.toast"), tone: "info" });
+  },
+  endReplay: () => set({ fleetReplay: null }),
 
   setFleetView: (fleetView) => set({ fleetView, fleetSelection: null }),
   setFleetSelection: (fleetSelection) => set({ fleetSelection }),

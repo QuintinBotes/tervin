@@ -116,6 +116,9 @@ export function RunsView({
                   </div>
                   {runs.copyResult && <p className={MUTED} role="status">{runs.copyResult}</p>}
                   <RunTrace trace={runs.trace} />
+                  {runs.trace.run.thread_id !== null && (
+                    <Replay thread={runs.trace.run.thread_id} onReplay={runs.replay} />
+                  )}
                 </>
               )}
             </div>
@@ -140,6 +143,30 @@ function Recorded({ summary, value }: { summary: string; value: unknown }) {
       <summary className="cursor-default text-muted-foreground">{summary}</summary>
       <pre className={cn(PRE, "mt-1 text-muted-foreground")}>{JSON.stringify(value, null, 2)}</pre>
     </details>
+  );
+}
+
+/**
+ * The design's Replay panel (D:1344-1345, spec 017 US4), under a Run whose Thread is named. The
+ * name is the eight characters after the id's prefix, as the Thread's branch carries them.
+ */
+function Replay({ thread, onReplay }: { thread: string; onReplay: (thread: string) => void }) {
+  const name = `run_${thread.replace(/^[a-z]+_/, "").slice(0, 8)}`;
+  return (
+    <section
+      data-testid="run-replay"
+      aria-label="Replay"
+      className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card px-4 py-3.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="m-0 text-sm font-semibold">Replay</h2>
+        <Button variant="outline" onClick={() => onReplay(thread)}>{`Replay ${name}`}</Button>
+      </div>
+      <p className="m-0 text-sm">Replay is deterministic</p>
+      <p className={MUTED}>
+        Tervin re-runs the recorded events in order. It calls no model and writes no file, so a replay proves what happened, not what would happen now.
+      </p>
+    </section>
   );
 }
 

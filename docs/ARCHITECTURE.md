@@ -209,8 +209,10 @@ overrules decision 28's Ledger sentence: a decision about work is not a command 
 so this flow adds nothing to the sealed chain.
 
 `coordinator.rs` is spec 012's coordinator, and it is pure: the pattern a launch runs under
-(single, plan first, fan-out, maker-checker, handoff), the reading of a Role's handoff rule
-lines, and a Thread's tool set as the Role's minus what a Rules denial covers. Every input
+(single, plan first, maker-checker, handoff), the reading of a Role's handoff rule lines, and
+`handoff_target`, the first readable rule naming a Role in the project, which is the one rule a
+launch follows and the one any reader of a handoff reads. There is no fan-out, because sharing
+a plan says nothing about independence, and no Rules subtraction from a Role's tools. Every input
 is a fact the caller already read and handed in, because the launch preview asks on every
 change to the form and two previews of one launch must say one sentence, which only a
 function of its arguments can promise. Nothing in it launches, proposes or enforces: the
@@ -233,7 +235,11 @@ transaction: a second window's change is a second transaction with its own count
 held anywhere else could be the bound, and `two_rules_moving_one_card_between_ready_and_ready_for_agent_stop_at_the_first_rules_eleventh_move`
 is the loop it exists for. The table is in the batch with no step yet: the board's next schema
 number is fixed when the first of specs 012, 030 and 031 lands, so until then a file stamped 5
-by an earlier build holds no `board_rules`, and the store reads that as a board with no rules.
+by an earlier build holds no `board_rules`, and the store reads that as a board with no rules
+and refuses a save to it by name. Settings, Advanced, Board rules reads and writes them through
+`board_rule_list` and `board_rule_save`, whose draft is not the row: the project, the times
+and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
+trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
 
 A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
 every Role holding `read`, and a Role written before the column holding all six. It is stored
@@ -1189,35 +1195,20 @@ rather than as a second opinion.
 `two_threads_editing_one_file_each_see_only_their_own_change` run against real repositories and real
 `git`.
 
-### A checkpoint is a ref the worktree never notices
+### One function removes a Thread's worktree
 
-`git-service/src/checkpoint.rs` records a worktree's files as a commit named
-`refs/tervin/checkpoints/<thread>/<block>` (spec 017). It writes objects and that one ref and
-nothing else: the commit is built through a *copy* of the worktree's index, handed to `git add -A`
-and `git write-tree` as `GIT_INDEX_FILE`, so the person's index, `HEAD`, branches, stash and working
-files are never touched, and `git status` cannot see that it ran. The copy rather than an empty
-index is the cost argument: files whose stat data still matches are not read again. `git add -A`
-is the untracked-files rule, so an ignored `target/` or `.env` is in no checkpoint. The namespace is
-outside `refs/heads` and `refs/tags`, so `git branch` and a default `git push` neither show nor send
-one. Author and committer are `Tervin <checkpoint@tervin.invalid>` through the environment, the
-`.invalid` rule `merge_squash` already follows, because a repository with no identity of its own
-must not fail here. A Block that changed nothing reuses the newest checkpoint's commit; block ids are
-random, so "newest" is the commit date, and two different commits in the newest second are a tie
-that reuses nothing rather than naming the wrong one. Every step runs under one deadline in a
-bounded runner that kills and reaps its child, which is the only runner in this crate with a
-deadline: the existing ones wait as long as git does.
-`a_checkpoint_holds_the_tracked_and_untracked_files_and_touches_nothing_git_status_can_see` holds
-the byte-identity of status, stash, branches, `HEAD` and the index file before and after.
+`work::remove_thread_worktree` is the one place a Thread's checkout is removed: the check that no
+container is still writing it (spec 008), then `git worktree remove` without `--force`, before any
+caller deletes the branch. `thread_stop`, a failed `thread_start`, a placement undone, the
+verdict's cleanup, archive and a failed Task launch all reach it, and
+`no_thread_worktree_is_removed_except_through_the_function_that_checks_its_quarantine` fails on a
+`remove_worktree` call anywhere else in `tervin-app/src`. A refusal from git keeps the checkout.
 
-**The refs leave with the worktree and stay with a kept one.** `work::remove_thread_worktree` is
-the one place a Thread's checkout is removed: `git worktree remove` without `--force`, then every
-ref under the Thread's prefix, before any caller deletes the branch. `thread_stop`, a failed
-`thread_start`, a placement undone, the verdict's cleanup, archive and a failed Task launch all
-reach it, and
-`no_thread_worktree_is_removed_except_through_the_function_that_deletes_its_checkpoints` fails on a
-`remove_worktree` call anywhere else in `tervin-app/src`. The Thread is read off the directory's
-name, which both creators set to the Thread id; a refusal from git keeps the checkout and so keeps
-its refs.
+Spec 017's checkpoint writer was here and was taken out on 2026-11-19, with the refs it removed
+alongside a worktree: three rounds of design review did not converge on a way to record a
+worktree's files per Block that writes nothing the person owns, runs none of their configured
+programs and leaves with the worktree (`specs/017-checkpoints/review-round3.md`). Nothing in this
+tree writes a checkpoint.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 
