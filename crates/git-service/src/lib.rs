@@ -28,12 +28,10 @@
     )
 )]
 
-pub mod checkpoint;
 pub mod diff;
 pub mod identity;
 pub mod model;
 
-pub use checkpoint::{Checkpoint, CheckpointRef, CheckpointRefusal, CHECKPOINT_PREFIX};
 pub use diff::parse_unified_diff;
 pub use identity::Identity;
 pub use model::{
@@ -42,10 +40,8 @@ pub use model::{
 };
 
 use model::{change_kind_from_code, is_null_oid};
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Command, Output};
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
@@ -72,8 +68,6 @@ pub enum GitError {
     /// `Worktree` to return would be reporting a checkout nobody has seen.
     #[error("git created a worktree on branch {branch} but did not list it")]
     WorktreeNotListed { branch: String },
-    #[error("git {args:?} was killed: it ran past its {budget:?} deadline")]
-    DeadlineExceeded { args: Vec<String>, budget: Duration },
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -886,94 +880,6 @@ impl GitService {
     }
 }
 
-/// A budget and the moment it runs out. Several children under one budget each
-/// get the time that is left, and an error can still say what the budget was.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Deadline {
-    at: Instant,
-    budget: Duration,
-}
-
-impl Deadline {
-    pub(crate) fn after(budget: Duration) -> Self {
-        Self {
-            at: Instant::now() + budget,
-            budget,
-        }
-    }
-}
-
-/// `run_write`'s environment and both streams, and a deadline the child does
-/// not outlive. The program is a parameter only so a test can name one that is
-/// not there.
-pub(crate) fn run_bounded(
-    program: &str,
-    cwd: &Path,
-    args: &[&str],
-    envs: &[(&str, &str)],
-    deadline: Deadline,
-) -> Result<Output> {
-    // A tick adds at most this much to a step that takes tens of milliseconds,
-    // under a budget measured in seconds.
-    const POLL: Duration = Duration::from_millis(2);
-
-    let exceeded = || GitError::DeadlineExceeded {
-        args: args.iter().map(|s| s.to_string()).collect(),
-        budget: deadline.budget,
-    };
-    if Instant::now() >= deadline.at {
-        return Err(exceeded());
-    }
-    let mut child = Command::new(program)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .envs(envs.iter().copied())
-        .current_dir(cwd)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                GitError::GitMissing
-            } else {
-                GitError::Io(e)
-            }
-        })?;
-    // Each pipe drains on its own thread: a child that fills one while nobody
-    // reads it never exits, and would be killed for our failure rather than its.
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Output {
-                status,
-                stdout: stdout.join().unwrap_or_default(),
-                stderr: stderr.join().unwrap_or_default(),
-            });
-        }
-        if Instant::now() >= deadline.at {
-            // Killed and reaped, so the pid is gone rather than a zombie. The
-            // readers are left to finish on their own: a grandchild holding a
-            // pipe open would otherwise hold this call past its deadline too.
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(exceeded());
-        }
-        std::thread::sleep(POLL);
-    }
-}
-
-fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut bytes);
-        }
-        bytes
-    })
-}
-
 fn check_write(args: &[&str], output: Output) -> Result<()> {
     if output.status.success() {
         Ok(())
@@ -1096,12 +1002,12 @@ mod tests {
 
     /// A throwaway repository with a deterministic identity, so tests never
     /// depend on the developer's own git configuration.
-    pub(crate) struct TempRepo {
+    struct TempRepo {
         dir: tempfile::TempDir,
     }
 
     impl TempRepo {
-        pub(crate) fn new() -> Self {
+        fn new() -> Self {
             let repo = Self {
                 dir: tempfile::tempdir().unwrap(),
             };
@@ -1116,11 +1022,11 @@ mod tests {
             repo
         }
 
-        pub(crate) fn path(&self) -> &Path {
+        fn path(&self) -> &Path {
             self.dir.path()
         }
 
-        pub(crate) fn write(&self, name: &str, content: &str) {
+        fn write(&self, name: &str, content: &str) {
             let p = self.path().join(name);
             if let Some(parent) = p.parent() {
                 std::fs::create_dir_all(parent).unwrap();
@@ -1128,7 +1034,7 @@ mod tests {
             std::fs::write(p, content).unwrap();
         }
 
-        pub(crate) fn git(&self, args: &[&str]) {
+        fn git(&self, args: &[&str]) {
             let out = self.git_output(args);
             assert!(
                 out.status.success(),
@@ -1137,7 +1043,7 @@ mod tests {
             );
         }
 
-        pub(crate) fn git_output(&self, args: &[&str]) -> std::process::Output {
+        fn git_output(&self, args: &[&str]) -> std::process::Output {
             Command::new("git")
                 .current_dir(self.path())
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -1147,7 +1053,7 @@ mod tests {
                 .unwrap()
         }
 
-        pub(crate) fn read_git(&self, args: &[&str]) -> String {
+        fn read_git(&self, args: &[&str]) -> String {
             let out = self.git_output(args);
             assert!(out.status.success(), "git {args:?}: {out:?}");
             String::from_utf8(out.stdout).unwrap().trim().to_string()
@@ -1164,63 +1070,19 @@ mod tests {
                 .unwrap();
         }
 
-        pub(crate) fn commit_file(&self, name: &str, content: &str, message: &str) {
+        fn commit_file(&self, name: &str, content: &str, message: &str) {
             self.write(name, content);
             self.git(&["add", "."]);
             self.git(&["commit", "-m", message]);
         }
-
-        /// A Thread's worktree cut from `main` the way a launch cuts one. The
-        /// scratch directory is returned because dropping it deletes the checkout.
-        pub(crate) fn with_worktree(&self, thread: &str) -> (tempfile::TempDir, PathBuf) {
-            let scratch = scratch();
-            let made = svc()
-                .add_worktree_from(
-                    self.path(),
-                    &scratch.path().join(thread),
-                    &format!("tervin/{thread}"),
-                    "main",
-                )
-                .unwrap();
-            (scratch, PathBuf::from(made.path))
-        }
     }
 
-    /// Everything a person could see change in a checkout: its status, the
-    /// stash, the branches, HEAD and the index file's own bytes.
-    #[derive(Debug, PartialEq, Eq)]
-    pub(crate) struct Snapshot(Vec<Vec<u8>>);
-
-    pub(crate) fn snapshot(dir: &Path) -> Snapshot {
-        let git = |args: &[&str]| {
-            let out = Command::new("git")
-                .current_dir(dir)
-                // `git status` refreshes the index when it may; the snapshot must
-                // not be the thing that changes what it is measuring.
-                .env("GIT_OPTIONAL_LOCKS", "0")
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "git {args:?}: {out:?}");
-            out.stdout
-        };
-        let index = String::from_utf8(git(&["rev-parse", "--git-path", "index"])).unwrap();
-        let index = dir.join(index.trim());
-        Snapshot(vec![
-            git(&["status", "--porcelain=v2", "-z"]),
-            git(&["stash", "list"]),
-            git(&["branch", "--list"]),
-            git(&["rev-parse", "HEAD"]),
-            std::fs::read(index).unwrap(),
-        ])
-    }
-
-    pub(crate) fn svc() -> GitService {
+    fn svc() -> GitService {
         GitService::new()
     }
 
     /// A contributor without git installed should not see a red suite.
-    pub(crate) fn have_git() -> bool {
+    fn have_git() -> bool {
         svc().is_available()
     }
 
@@ -1534,11 +1396,11 @@ mod tests {
 
     /// Worktrees are created beside the repository, never inside it: one added
     /// under the repo's own directory turns up as untracked noise in status.
-    pub(crate) fn scratch() -> tempfile::TempDir {
+    fn scratch() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
     }
 
-    pub(crate) fn git_in(dir: &Path, args: &[&str]) {
+    fn git_in(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
             .current_dir(dir)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -2642,60 +2504,5 @@ mod tests {
             path.join("a.txt").exists(),
             "force branch deletion removed the worktree"
         );
-    }
-
-    #[test]
-    fn a_git_child_past_its_deadline_is_killed_and_reported() {
-        // `sh` stands in for git: a git that hangs on demand does so through an
-        // alias, which makes the hanging process a grandchild, and the claim here
-        // is about the child. `exec` makes the pid `sh` writes the child's own.
-        // 300 ms rather than 1 ms so `sh` has time to write it before it dies.
-        let scratch = scratch();
-        let pid_file = scratch.path().join("pid");
-        let script = format!("echo $$ > '{}'; exec sleep 30", pid_file.display());
-        let budget = Duration::from_millis(300);
-        let started = Instant::now();
-
-        let err = run_bounded(
-            "sh",
-            scratch.path(),
-            &["-c", &script],
-            &[],
-            Deadline::after(budget),
-        )
-        .unwrap_err();
-
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the runner waited for the child instead of killing it: {:?}",
-            started.elapsed()
-        );
-        assert!(
-            matches!(&err, GitError::DeadlineExceeded { budget: b, .. } if *b == budget),
-            "got {err:?}"
-        );
-        assert!(err.to_string().contains("300ms"), "{err}");
-        let pid = std::fs::read_to_string(&pid_file).unwrap();
-        let alive = Command::new("kill")
-            .args(["-0", pid.trim()])
-            .status()
-            .unwrap();
-        assert!(!alive.success(), "pid {} is still running", pid.trim());
-    }
-
-    #[test]
-    fn a_bounded_child_that_finishes_keeps_both_streams_and_its_status() {
-        let scratch = scratch();
-        let out = run_bounded(
-            "sh",
-            scratch.path(),
-            &["-c", "echo out; echo err >&2; exit 3"],
-            &[("TERVIN_PROBE", "x")],
-            Deadline::after(Duration::from_secs(10)),
-        )
-        .unwrap();
-        assert_eq!(out.status.code(), Some(3));
-        assert_eq!(out.stdout, b"out\n");
-        assert_eq!(out.stderr, b"err\n");
     }
 }

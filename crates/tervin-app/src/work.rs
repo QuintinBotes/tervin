@@ -1749,13 +1749,9 @@ fn squash_for_verdict(
     }))
 }
 
-/// The one way a Thread's worktree is removed: `git worktree remove` without
-/// `--force`, then the Thread's checkpoint refs, so they leave with the checkout and
-/// stay with a kept one. Callers delete the branch afterwards, if they do.
-///
-/// The Thread is the directory's name: `place_thread` and a Task launch both cut the
-/// checkout as `<worktrees_dir>/<thread-id>`, and `delete_checkpoints` refuses a name
-/// that is not one ref component, so a directory named otherwise deletes nothing.
+/// The one way a Thread's worktree is removed: the quarantine check, then
+/// `git worktree remove` without `--force`. Callers delete the branch afterwards, if
+/// they do.
 pub(crate) fn remove_thread_worktree(
     git: &git_service::GitService,
     repo: &Path,
@@ -1765,15 +1761,7 @@ pub(crate) fn remove_thread_worktree(
     // A checkout a container may still be writing is never retired (008, A1 part 7).
     crate::containers::worktree_quarantine(records, path)?;
     git.remove_worktree(repo, path, false)
-        .map_err(|e| e.to_string())?;
-    if let Some(thread) = path.file_name().and_then(|name| name.to_str()) {
-        // The checkout is gone either way; a ref left behind is a listing nobody
-        // reads, so it is logged rather than reported as a failed removal.
-        if let Err(e) = git.delete_checkpoints(repo, thread) {
-            tracing::warn!(thread, error = %e, "checkpoint refs outlived their worktree");
-        }
-    }
-    Ok(())
+        .map_err(|e| e.to_string())
 }
 
 fn cleanup_approved(
@@ -5423,7 +5411,7 @@ with open(sys.argv[1], 'a') as lock:
     }
 
     #[test]
-    fn no_thread_worktree_is_removed_except_through_the_function_that_deletes_its_checkpoints() {
+    fn no_thread_worktree_is_removed_except_through_the_function_that_checks_its_quarantine() {
         // Split so this test's own text is not a call it finds.
         let needle = concat!(".remove_", "worktree(");
         fn walk(dir: &Path, found: &mut Vec<(PathBuf, usize)>, needle: &str) {
@@ -5450,8 +5438,8 @@ with open(sys.argv[1], 'a') as lock:
         assert_eq!(
             found,
             [(work, 1)],
-            "a Thread worktree removed anywhere but `remove_thread_worktree` leaves its \
-             checkpoint refs behind; call that function instead"
+            "a Thread worktree removed anywhere but `remove_thread_worktree` skips the \
+             check that a container is not still writing it; call that function instead"
         );
     }
 
