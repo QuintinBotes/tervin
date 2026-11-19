@@ -12,6 +12,7 @@
 //! modal draws and chooses nothing from. A Thread's tool set is its Role's, with no
 //! Rules subtraction (plan.md D12), and nothing checks a call against it yet (D17).
 
+use serde::Serialize;
 use std::collections::BTreeSet;
 use tervin_core::ToolKind;
 
@@ -114,7 +115,8 @@ pub struct Launch {
 }
 
 /// The four patterns. Their wire words are the launch preview's `pattern.kind`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PatternKind {
     MakerChecker,
     Handoff,
@@ -122,7 +124,7 @@ pub enum PatternKind {
     Single,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CoordinationPlan {
     pub kind: PatternKind,
     /// The sentence the launch modal draws, in spec 002's form.
@@ -211,11 +213,14 @@ pub fn pattern(launch: &Launch) -> CoordinationPlan {
             )
         };
         let by = launch.role.as_deref().unwrap_or_default();
+        // Both clauses stay while D17 and D21 do: nothing checks a call against a Role's
+        // tools, and nothing proposes or launches the handoff this sentence describes.
         (
             kind,
             format!(
                 "{label}: {who}, then {then}, by the {by} role's rule. Change the rule in \
-                 Settings."
+                 Settings. A Role's tools are not enforced yet. This build does not yet \
+                 propose or launch a handoff."
             ),
         )
     } else if launch.supervised && !launch.plan_filed {
@@ -357,7 +362,8 @@ mod tests {
         assert_eq!(
             plan.sentence,
             "Maker-checker: Coder on Claude Code, then Reviewer, whose Role holds no edit, \
-             when tests pass, by the Coder role's rule. Change the rule in Settings."
+             when tests pass, by the Coder role's rule. Change the rule in Settings. A Role's \
+             tools are not enforced yet. This build does not yet propose or launch a handoff."
         );
         assert!(plan.warnings.is_empty());
     }
@@ -369,7 +375,8 @@ mod tests {
         assert_eq!(
             plan.sentence,
             "Handoff: Coder on Claude Code, then Fixer when the Thread ends, by the Coder \
-             role's rule. Change the rule in Settings."
+             role's rule. Change the rule in Settings. A Role's tools are not enforced yet. \
+             This build does not yet propose or launch a handoff."
         );
         // The first rule followed decides, whatever the later ones' Roles may do.
         let both = pattern(&coder(&["to Fixer", "to Reviewer when tests pass"]));

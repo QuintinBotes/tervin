@@ -2762,6 +2762,17 @@ impl Store {
         plan_gate_open(&self.conn.lock(), spec)
     }
 
+    /// Whether any plan has been approved under this Spec, which is what the coordinator
+    /// reads to tell a supervised Spec's first launch, the one that proposes a plan, from
+    /// the launches of the Tasks a plan filed (spec 012, IPC B2).
+    pub fn plan_filed(&self, spec: &SpecId) -> Result<bool> {
+        Ok(self.conn.lock().query_row(
+            "SELECT EXISTS(SELECT 1 FROM plan_approvals WHERE spec_id = ?1)",
+            params![spec.as_str()],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Everything still waiting on somebody, oldest first.
     ///
     /// Oldest first and not by deadline kind. Sorting by how long a row can wait would

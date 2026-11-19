@@ -741,8 +741,8 @@ pub struct RoleDraft {
     /// the fake parity the design rules reject by name.
     #[serde(default)]
     pub instructions: String,
-    /// When this Role hands off, and to whom. Stored and interpreted by nobody until the
-    /// coordinator phase, which the model's own comment says and the editor repeats.
+    /// When this Role hands off, and to whom. Read by the launch preview's pattern
+    /// sentence and by nothing that acts: no handoff is proposed or launched from them.
     #[serde(default)]
     pub handoff_rules: Vec<String>,
     /// What this Role's Thread may spawn beneath it. Text, for the model's reason.
@@ -3991,6 +3991,9 @@ pub struct LaunchPreview {
     pub prompt: String,
     pub launch_unmet: Option<String>,
     pub approval_note: String,
+    /// The pattern this launch runs under, as the coordinator reads the launched Role's
+    /// rules (spec 012, IPC B2). A sentence to draw; nothing is chosen from it.
+    pub pattern: tervin_work::coordinator::CoordinationPlan,
 }
 
 /// The opaque ticket retains what was reviewed, including the effective profile.
@@ -4222,8 +4225,34 @@ pub fn preview_launch(
     // the card up by that and the two are the same string here. It is the value the Spec
     // was fetched with two statements up, and reading the scope off the row the picker is
     // being built for is what keeps the two from drifting if the lookup ever changes.
-    let roles: Vec<_> = board
-        .roles(&task.project_root)?
+    let project_roles = board.roles(&task.project_root)?;
+    let launched = role_id
+        .as_ref()
+        .and_then(|id| project_roles.iter().find(|r| &r.id == id));
+    let supervised = spec
+        .as_ref()
+        .is_some_and(|s| s.execution_mode == ExecutionMode::SupervisedMultiAgent);
+    let pattern = tervin_work::coordinator::pattern(&tervin_work::coordinator::Launch {
+        // The profile's name, which is what the modal's picker names the runtime by.
+        runtime: profile.name.clone(),
+        role: launched.map(|r| r.name.clone()),
+        rules: launched
+            .map(|r| r.handoff_rules.clone())
+            .unwrap_or_default(),
+        supervised,
+        plan_filed: match &spec {
+            Some(s) if supervised => board.plan_filed(&s.id)?,
+            _ => false,
+        },
+        roles: project_roles
+            .iter()
+            .map(|r| tervin_work::coordinator::RoleTools {
+                name: r.name.clone(),
+                tools: r.tools.clone(),
+            })
+            .collect(),
+    });
+    let roles: Vec<_> = project_roles
         .into_iter()
         .map(|role| LaunchRole {
             id: role.id,
@@ -4402,6 +4431,7 @@ pub fn preview_launch(
             }
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
+        pattern,
         prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }

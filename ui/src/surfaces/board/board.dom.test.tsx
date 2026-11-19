@@ -946,6 +946,7 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
     mounts: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [], isolation_detail: null, isolation_note: null,
     prompt: "Implement Task a.", launch_unmet: null, approval_note: "Merge approval required.",
+    pattern: { kind: "single", sentence: "Single agent: Agent with no Role; a person gives the verdict.", warnings: [] },
   });
   vi.spyOn(api, "taskLaunch").mockImplementation(async () => {
     vi.mocked(api.taskList).mockResolvedValue([moved]);
@@ -983,6 +984,7 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
     branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
     worktree:"/repo/.worktrees/a",mounts:[],cost_basis:"Pricing is phase 4.",isolation_options:[],isolation_detail:null,isolation_note:null,
     prompt:"Implement Task a.",launch_unmet:null,approval_note:"Merge approval required.",
+    pattern:{kind:"single",sentence:"Single agent: Agent with no Role; a person gives the verdict.",warnings:[]},
   });
   vi.spyOn(api,"taskLaunch").mockImplementation(async()=>{
     vi.mocked(api.taskList).mockResolvedValue([moved]);

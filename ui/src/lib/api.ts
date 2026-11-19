@@ -5150,7 +5150,7 @@ export interface Role {
    * box, because a field that silently changes nothing is fake parity.
    */
   instructions: string;
-  /** Stored and interpreted by nobody until the coordinator phase. */
+  /** Read by the launch preview's pattern sentence; nothing proposes or launches a handoff from them. */
   handoff_rules: string[];
   /** What this Role's Thread may spawn beneath it. Text, and read by nobody: `tools` decides. */
   subagent_policy: string;
@@ -5728,6 +5728,8 @@ export interface LaunchPreview {
   prompt: string;
   launch_unmet: string | null;
   approval_note: string;
+  /** The pattern the coordinator reads from the launched Role's rules: a sentence to draw, never a choice. */
+  pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };
 }
 
 /** Opening the modal fetches before resolving the commit; its trigger says so. */

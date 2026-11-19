@@ -704,6 +704,194 @@ fn a_single_agent_spec_requests_no_plan_gate_and_is_not_guarded_by_one() {
     assert!(started);
 }
 
+/// A Role of this project with these kinds and these handoff rule lines.
+fn role(f: &Fixture, name: &str, tools: &[tervin_core::ToolKind], rules: &[&str]) -> String {
+    let now = chrono::Utc::now();
+    let role = tervin_work::Role {
+        id: tervin_core::RoleId::new(),
+        project_root: f.root().display().to_string(),
+        name: name.into(),
+        colour: "#3CC9A7".into(),
+        glyph: None,
+        default_mode: tervin_work::ExecutionMode::SingleAgent,
+        instructions: String::new(),
+        handoff_rules: rules.iter().map(|r| r.to_string()).collect(),
+        subagent_policy: String::new(),
+        tools: tools.iter().copied().collect(),
+        created_at: now,
+        updated_at: now,
+    };
+    f.board.save_role(&role).unwrap();
+    role.id.to_string()
+}
+
+/// A Coder holding every kind with `rules`, a Reviewer holding no edit, a Fixer who may,
+/// and a draft launching the Coder.
+fn coder_launch(f: &Fixture, rules: &[&str]) -> LaunchDraft {
+    use tervin_core::ToolKind::*;
+    let coder = role(f, "Coder", &tervin_core::ToolKind::ALL, rules);
+    role(f, "Reviewer", &[Read, Shell], &[]);
+    role(f, "Fixer", &[Read, Edit, Shell], &[]);
+    LaunchDraft {
+        role_id: Some(coder),
+        ..f.draft()
+    }
+}
+
+#[test]
+fn the_preview_carries_the_pattern_sentence_for_its_launch() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = f.preview(&coder_launch(&f, &["to Reviewer when tests pass"]));
+    let wire = serde_json::to_value(&prepared.view).unwrap();
+    assert_eq!(wire["pattern"]["kind"], "maker_checker");
+    assert_eq!(
+        wire["pattern"]["sentence"],
+        "Maker-checker: Coder on Fixture, then Reviewer, whose Role holds no edit, when tests \
+         pass, by the Coder role's rule. Change the rule in Settings. A Role's tools are not \
+         enforced yet. This build does not yet propose or launch a handoff."
+    );
+    assert_eq!(wire["pattern"]["warnings"], serde_json::json!([]));
+
+    let plain = f.preview(&f.draft());
+    assert_eq!(
+        plain.view.pattern.sentence,
+        "Single agent: Fixture with no Role; a person gives the verdict."
+    );
+}
+
+#[test]
+fn a_role_whose_rule_names_no_role_previews_single_with_the_warning() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = f.preview(&coder_launch(&f, &["to Auditor when tests pass"]));
+    let wire = serde_json::to_value(&prepared.view).unwrap();
+    assert_eq!(wire["pattern"]["kind"], "single");
+    assert_eq!(
+        wire["pattern"]["warnings"],
+        serde_json::json!(["rule 'to Auditor when tests pass' names no Role in this project"])
+    );
+    assert!(
+        !prepared.view.pattern.sentence.contains("Auditor"),
+        "{}",
+        prepared.view.pattern.sentence
+    );
+}
+
+#[test]
+fn two_previews_of_one_task_carry_one_pattern() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = coder_launch(&f, &["to Fixer", "nonsense"]);
+    let (first, second) = (f.preview(&draft), f.preview(&draft));
+    assert_ne!(first.view.preview_id, second.view.preview_id);
+    assert_eq!(first.view.pattern, second.view.pattern);
+    assert!(
+        first
+            .view
+            .pattern
+            .sentence
+            .starts_with("Handoff: Coder on Fixture, then Fixer"),
+        "{}",
+        first.view.pattern.sentence
+    );
+}
+
+#[test]
+fn a_task_filed_with_siblings_by_one_plan_previews_single_and_is_never_called_independent() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let spec = approved_spec_in(&f, &draft, tervin_work::ExecutionMode::SupervisedMultiAgent);
+    // Before a plan is filed, the supervised Spec's launch is the one that proposes it.
+    let first = f.preview(&draft);
+    assert_eq!(
+        serde_json::to_value(&first.view).unwrap()["pattern"]["kind"],
+        "plan"
+    );
+
+    let root = f.root().display().to_string();
+    let filed = tervin_app::work::approve_plan_gate(
+        &f.board,
+        &root,
+        "thr_planner@1",
+        Some(&spec),
+        &["Mirror the table", "Write the drag", "Draw the column"].map(|title| {
+            tervin_app::work::ProposedTask {
+                title: title.into(),
+                body: "Needs the one before it.".into(),
+                role_id: None,
+            }
+        }),
+    )
+    .unwrap();
+    let sibling = LaunchDraft {
+        task_id: filed.created[1].task.id.to_string(),
+        ..f.draft()
+    };
+    let pattern = f.preview(&sibling).view.pattern;
+    assert_eq!(
+        serde_json::to_value(&pattern).unwrap()["kind"],
+        "single",
+        "{}",
+        pattern.sentence
+    );
+    assert!(
+        !pattern.sentence.to_lowercase().contains("independent"),
+        "{}",
+        pattern.sentence
+    );
+}
+
+#[test]
+fn the_preview_follows_the_one_rule_handoff_target_names() {
+    // The card's half of this claim is IPC B4's proposal, deferred at the cap (D21);
+    // what is held here is that the preview reads the Role's rules in their order and
+    // names the Role `handoff_target` does, the contract a proposal will read.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let rules = [
+        "to Fixer when the Thread ends",
+        "to Reviewer when tests pass",
+    ];
+    let pattern = f.preview(&coder_launch(&f, &rules)).view.pattern;
+    let roles: Vec<_> = f
+        .board
+        .roles(&f.root().display().to_string())
+        .unwrap()
+        .into_iter()
+        .map(|r| tervin_work::coordinator::RoleTools {
+            name: r.name,
+            tools: r.tools,
+        })
+        .collect();
+    let rules: Vec<String> = rules.map(String::from).to_vec();
+    let (target, _) = tervin_work::coordinator::handoff_target(&rules, &roles).unwrap();
+    assert_eq!(target.name, "Fixer");
+    assert!(
+        pattern.sentence.contains("then Fixer when the Thread ends"),
+        "{}",
+        pattern.sentence
+    );
+    assert_eq!(
+        pattern.warnings,
+        [
+            "rule 'to Reviewer when tests pass' is not followed: this build follows only the \
+          first rule that names a Role in this project"
+        ]
+    );
+}
+
 #[test]
 fn the_launch_seals_the_approved_snapshot_hash_without_rereading_an_edited_spec_file() {
     if !git_service::GitService::new().is_available() {
