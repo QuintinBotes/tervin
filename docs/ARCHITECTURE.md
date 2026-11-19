@@ -2233,6 +2233,21 @@ machine, and one a second would be a readout spending 2.7% of a core to move the
 The readout is drawn in the focused pane's header, under its switch in Settings, Readouts, since the
 status bar went in spec 048 phase 3.
 
+## review-voice is a program Tervin runs, not code it loads
+
+`tervin-app/src/review_voice.rs` is spec 020's host half: the owner's code reviewer, review-voice, run
+as `node <bundle> <verb>` and drawn as what it printed. It holds the four verbs Tervin may send
+(`--version`, `status`, `policy show` and `approve <id>`, `calibrate`), and its decisions are the ones
+three review rounds left standing (`specs/020-review-voice/review-gate.md`). The child gets a cleared
+environment rebuilt from four names, `/` as its directory and `/var/empty` as its `PATH`, so nothing
+inherited (a `GIT_DIR`, a `NODE_OPTIONS`, a `REVIEW_VOICE_*`) reaches it and it reads no repository's
+configuration. Its store is named once, canonically, and never created: with no store file the answer
+is review-voice's own `/review-voice:init` sentence and nothing runs. The bound stops the process
+group and then the leader by pid, read with `waitid(WNOWAIT)` so a reaped pid is never signalled, and
+`stop_all` ends any child still running when the app exits. `node` comes from `locate_cached`, which
+starts no login shell. The branch review, `feedback`, `explain` and `policy rollback` were designed
+and taken out by the review; the gate records why and what would bring each back.
+
 ## A version has three answers, and two of them are not a number
 
 `tervin-app/src/toolchain.rs` answers one question — which `node` and which `pnpm` does this machine

@@ -44,6 +44,7 @@ pub mod ports;
 pub mod preview;
 pub mod providers;
 pub mod quick;
+pub mod review_voice;
 pub mod route_cli;
 pub mod state;
 pub mod system_load;
