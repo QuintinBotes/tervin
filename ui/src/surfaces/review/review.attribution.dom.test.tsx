@@ -55,6 +55,7 @@ function claim(runtime_name: string, thread_id: string): api.ThreadClaim {
     runtime_id: runtime_name.toLowerCase().replace(/\s+/g, "-"),
     runtime_name,
     ts: "2026-08-14T10:00:00+00:00",
+    task_key: null, role_name: null, role_colour: null,
   };
 }
 

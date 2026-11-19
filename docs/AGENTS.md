@@ -565,7 +565,7 @@ separate question, it differs per runtime, and the answer is a capability —
 
 | Runtime | Level | What you get |
 |---|---|---|
-| ACP agents | **Supported** | The agent's own thought passages, as it sends them. An agent that sends none produces a Thread with no reasoning in it, which is different from a control that cannot work. |
+| ACP agents | **Partial** | The agent's own thought passages, as it sends them. No ACP agent has been seen sending one yet, so the control is there with that caveat; an agent that sends none produces a Thread with no reasoning in it, which is different from a control that cannot work. |
 | Codex | **Partial** | A summary of its reasoning rather than the whole of it. The control is there and the caveat travels with it, because a summary read as a full chain is a claim nobody made. |
 | Claude Code | **Unsupported** | A count and never the words. The Thread reports how many reasoning tokens were produced, above the composer while a turn runs; there is no reasoning control, and the reason stands where it would have been. |
 | A command in a pane | **Unsupported** | No adapter, so nothing is structured enough to be reasoning or anything else. |
@@ -1081,6 +1081,12 @@ timeline as `context.attached`, so the transcript records what was shared.
 This holds for local endpoints too. They feel safe, which is exactly what makes the
 shortcut tempting.
 
+A comment you write on a diff line in Review goes to the Task's Thread when you press
+Send, with the hunk it sits on attached as a diff; the rest of the change set does not go.
+Comments are held in the window until you leave Review, and are not saved on the Task. This
+is **Partial**: it is tested at the window's boundary and over a real ACP pipe, and nobody has
+watched it in a running window yet.
+
 ## Driving Tervin from outside
 
 `tervin ctl` is the scripting surface: eleven verbs over a local socket that a running
@@ -1244,3 +1250,126 @@ and Tervin derives a title from the opening words of the first prompt. It is a f
 the Thread row and it is the only human-readable handle for choosing between six Threads
 in one project — without it `list-threads` answers with six identifiers. The full prompt
 is still behind the switch.
+
+## What each Supported capability was observed doing
+
+`CLAUDE.md`'s honesty rule says a capability becomes `Supported` when something has been
+observed working, not when it has been set up. This section is the ledger for that rule: one row
+per place in non-test code where a capability or platform row can come out `Supported`, with the
+test or dated record that saw it work. Audited on 2026-11-19 against `aaad4352`: 45 sites, of
+which 37 had an observation and eight were withdrawn to `Partial` (the last list). The line
+numbers are those of the commit that last changed this section.
+
+Three kinds of evidence count, and the column says which:
+
+- **live**: the real program, behind a `TERVIN_LIVE_*` variable, with the version and the date
+  the run was recorded on.
+- **captured**: output recorded from the real program and replayed through Tervin's parser.
+- **pipe**: a scripted peer over a real pipe, socket or HTTP connection. This counts only where
+  the capability is Tervin's own behaviour over that connection (what it sends, what it hosts,
+  what it waits for). Where the capability is about what the real program does, a scripted
+  peer is not an observation of it.
+
+A row marked **per session** is raised at run time and only on that session's own evidence,
+so its `Supported` is itself an observation; the test named is the one that holds the rise.
+
+### Agent adapters
+
+No real ACP agent has been run: every ACP row is Tervin's half of the protocol, driven by a
+scripted agent over a real pipe.
+
+| Site | Capability | Observation |
+| --- | --- | --- |
+| `crates/agent-runtime/src/acp/mod.rs:256` | ACP `plan_mode` | pipe: `a_full_turn_produces_the_expected_event_stream` (`tests/acp_session.rs`) reads `plan.proposed` from a `plan` update |
+| `crates/agent-runtime/src/acp/mod.rs:264` | ACP `tool_events` | pipe: the same test reads `tool.requested` and `tool.completed` |
+| `crates/agent-runtime/src/acp/mod.rs:267` | ACP `file_edits` | pipe: `the_filesystem_capability_is_confined_to_the_project` finds the file Tervin wrote on disk and its `patch.applied` |
+| `crates/agent-runtime/src/acp/mod.rs:270` | ACP `native_permission_bridge` | pipe: `a_denied_permission_is_actually_denied` (the agent records the reject option it received) and `a_command_the_rules_refuse_is_never_started` |
+| `crates/agent-runtime/src/acp/mod.rs:308` | ACP `multi_turn` | pipe: `a_sent_prompt_names_the_one_event_it_produced` runs a second turn on one session |
+| `crates/agent-runtime/src/acp/mod.rs:750` | ACP `observed_termination` | pipe: `acp_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes` (`tests/shutdown_wait.rs`) |
+| `crates/agent-runtime/src/acp/mod.rs:1538` | ACP `resume`, per session, when the agent declares `loadSession` | pipe: `acp_terminal_create_keeps_no_shell_between_commands` (`tests/fresh_shell.rs`) resumes through `session/load` in a new agent process |
+| `crates/agent-runtime/src/claude/mod.rs:395` | Claude Code `resume` | live: `a_variable_exported_in_one_bash_call_is_absent_from_the_next` (`tests/fresh_shell.rs`), Claude Code 2.1.325, 2026-11-16 (spec 054 T031) |
+| `crates/agent-runtime/src/claude/mod.rs:398` | Claude Code `tool_events` | captured: `normalises_a_real_captured_session` (`claude/normalize.rs`), Claude Code 2.1.220; live: the Bash calls the 2026-11-16 run reads back |
+| `crates/agent-runtime/src/claude/mod.rs:415` | Claude Code `mcp` | captured: `normalises_a_real_captured_session` reads the server list from 2.1.220's `init` line |
+| `crates/agent-runtime/src/claude/mod.rs:419` | Claude Code `hooks` | live: `a_subagent_is_started_once_and_finished_once` (`claude/hooks.rs`), 2.1.325, 2026-11-16: Tervin's `SubagentStart` hook fired (spec 029 T024); `PreToolUse` on 2.1.318, 2026-11-04 (`FAIL_CLOSED_SINCE` in `claude/hooks.rs`) |
+| `crates/agent-runtime/src/claude/mod.rs:420` | Claude Code `subagents` | live: the same run, one start and one finish under one id |
+| `crates/agent-runtime/src/claude/mod.rs:440` | Claude Code `cost_reporting` | captured: one turn's `total_cost_usd` from 2.1.220. Not observed: whether the figure is a running total across turns or a resume (spec 011 review-gate) |
+| `crates/agent-runtime/src/claude/mod.rs:443` | Claude Code `model_selection` | live: the 2026-11-16 runs launched 2.1.325 with `--model haiku` |
+| `crates/agent-runtime/src/claude/mod.rs:449` | Claude Code `multi_turn` | live: `a_subagent_is_started_once_and_finished_once` opens a session with no prompt and sends one over the open stdin. A second prompt after a finished turn is not separately recorded |
+| `crates/agent-runtime/src/claude/mod.rs:970` | Claude Code `observed_termination` | pipe: `claude_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes` |
+| `crates/agent-runtime/src/claude/mod.rs:1233` | Claude Code `native_permission_bridge`, per session, once the hook or `can_use_tool` has called in | live: `the_real_cli_honours_a_refusal`, and `an_unreachable_tervin_denies_the_call_on_this_runtime` on 2.1.318 |
+| `crates/agent-runtime/src/codex/runtime.rs:251` | Codex `resume` | live: `a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`, codex-cli 0.169.0; on `exec`, `codex_exec_starts_each_command_in_a_fresh_shell`, 2026-11-16 |
+| `crates/agent-runtime/src/codex/runtime.rs:254` | Codex `tool_events` | live: `codex_exec_starts_each_command_in_a_fresh_shell` and `codex_app_server_starts_each_command_in_a_fresh_shell`, codex-cli 0.169.0, 2026-11-16 |
+| `crates/agent-runtime/src/codex/runtime.rs:288` | Codex `model_selection` | live: the 2026-11-16 runs launched codex-cli 0.169.0 with `gpt-6-luna` |
+| `crates/agent-runtime/src/codex/runtime.rs:428` | Codex `observed_termination` | pipe: `codex_shutdown_reaps_the_active_turn_and_stops_its_writes_before_returning` |
+| `crates/agent-runtime/src/codex/app_server.rs:1400` | Codex `native_permission_bridge`, per session, once Codex confirms a request Tervin answered | live: `a_real_codex_request_is_declined_and_the_file_is_absent`, codex-cli 0.163.0, 2026-11-05 (spec 027); pipe: `the_gate_is_claimed_only_after_codex_confirms_an_answered_request` |
+| `crates/agent-runtime/src/codex/app_server.rs:1404` | Codex app-server `multi_turn` | live: `a_real_codex_thread_survives_its_second_prompt` (`codex/runtime.rs`), codex-cli 0.169.0, 2026-11-16, two turns in one process (spec 027 T034) |
+| `crates/agent-runtime/src/codex/app_server.rs:1412` | Codex `steer`, per session, once Codex accepts a `turn/steer` | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_codex_accepted_it` |
+| `crates/agent-runtime/src/local/mod.rs:429` | model endpoint `model_selection` | pipe: `discovery_reports_the_models_the_server_actually_has` (`tests/local_model.rs`, a hand-written HTTP server) |
+| `crates/agent-runtime/src/local/mod.rs:434` | model endpoint `multi_turn` | pipe: `the_conversation_is_carried_because_the_server_keeps_nothing` |
+| `crates/agent-runtime/src/local/mod.rs:453` | model endpoint `interrupt` | pipe: `interrupting_mid_stream_is_not_reported_as_a_failure` |
+| `crates/agent-runtime/src/muse/mod.rs:1562` | Muse `native_permission_bridge`, per session | pipe: `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`. No Muse session has been run live (spec 054 T031) |
+| `crates/agent-runtime/src/muse/mod.rs:1571` | Muse `steer`, per session | pipe: `a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered` |
+| `crates/agent-runtime/src/isolation.rs:1143` | container tier, per probe | the probe's own reading in the container it ran; `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` (`tests/isolation_container.rs`) |
+
+### Completions and the macOS section
+
+| Site | Capability | Observation |
+| --- | --- | --- |
+| `crates/shell-integration/src/completion.rs:191` | a shell completion answer, per answer | reached only after a completion ran; `bash_offers_the_branch_when_a_completion_for_git_is_registered` (`tests/shell_completion.rs`, a real bash) |
+| `crates/shell-integration/src/help_parse.rs:238` | a `--help` answer, per answer | the program ran and named the flags; `turning_the_setting_on_is_what_runs_the_program` (`tests/help_parse.rs`) |
+| `crates/tervin-app/src/macos.rs:130` | Follow system appearance, per window | `Supported` only when this window reported its theme (`system_appearance_row`) |
+
+### Platform rows on macOS
+
+`observed()` in `crates/tervin-core/src/platform/mod.rs:153` returns `Supported` on the one
+exercised platform, so each row that calls it for macOS is a claim of its own.
+
+| Site | Row | Observation |
+| --- | --- | --- |
+| `crates/tervin-core/src/platform/mod.rs:178` | `pty` | `a_real_shell_receives_input_and_returns_output` (`crates/terminal-core/tests/pty_roundtrip.rs`), a real zsh over a PTY |
+| `crates/tervin-core/src/platform/mod.rs:200` | `control_socket` | `the_control_socket_is_owner_only_in_an_owner_only_directory` (`crates/tervin-app/tests/external_control.rs`) |
+| `crates/tervin-core/src/platform/mod.rs:245` | `webview_rendering` | every journey in `tests/e2e` drives the real WKWebView window |
+| `crates/tervin-core/src/platform/mod.rs:379` | `terminal_multiplexers` | `an_attach_round_trips_the_sessions_windows_and_panes` (`crates/session-manager/tests/tmux_control.rs`), tmux 3.7c |
+
+### Withdrawn to Partial on 2026-11-19
+
+Eight sites had nothing on record that saw them work, and each now says `Partial` with a note
+on what was not observed. A scripted peer was not written for any of them: it would observe
+Tervin's half only.
+
+- **ACP `interrupt`** (`acp/mod.rs:326`). No test calls `interrupt()` on an ACP session, and the
+  scripted agents ignore `session/cancel`. The note: Tervin sends `session/cancel`, and no ACP
+  agent has been seen ending a turn on it.
+- **ACP `image_input`** (`acp/mod.rs:1547`). Raised on the agent's handshake declaration, which
+  is configuration; no test sends an image block.
+- **ACP `reasoning_text`** (`acp/mod.rs:287`). Only the normaliser unit test; no pipe test or
+  real agent has sent an `agent_thought_chunk`. The reasoning table above moved with it.
+- **Claude Code `interrupt`** (`claude/mod.rs:468`). Nothing records the `interrupt` control
+  request ending a real turn.
+- **Claude Code `file_edits`** (`claude/mod.rs:401`). The normaliser reads `Edit` and `Write`
+  calls from hand-written payloads whose shape matches a real 2.1.325 transcript
+  (`claude/transcript.rs`, 2026-11-15), but no session Tervin launched has been recorded
+  editing a file.
+- **Codex `file_edits`** (`codex/runtime.rs:256`, inherited by the app-server). No live run
+  recorded a `file_change` or `fileChange` item; `codex/normalize.rs`'s header says the item
+  shapes come from the schema.
+- **macOS `biometric_confirmation`** (`platform/mod.rs:214`). Worded as the macOS section's own
+  Touch ID row (`touch_id_row` in `crates/tervin-app/src/macos.rs`): the gate around the prompt
+  is tested, and the prompt itself has never been seen, by a test or by hand.
+- **macOS `shell_integration`** (`platform/mod.rs:394`). zsh and bash are driven on a real PTY
+  in `crates/shell-integration/tests/real_shells.rs`; fish and PowerShell tests return early
+  where those shells are absent, and spec 037 T075 records both as checked by reading only.
+
+The two `interrupt` rows are read by the interface, and `Partial` there means what the type
+says, works with a caveat: the composer's Stop, the Threads list's Pause and the Agents
+surface's Stop are drawn for `supported` and `partial`, and a partial note is drawn as text
+beside the control (`a_partial_interrupt_offers_stop_and_says_its_note`). Only `unsupported`
+and `unknown` hide them.
+
+### What this does not cover
+
+`Unknown` carries no claim and is not listed. `Partial` and `Unsupported` are held to a
+sentence by `every_capability_a_runtime_declares_absent_says_why` in
+`crates/tervin-app/tests/capability_surface.rs`, which does not ask what a `Supported` level
+rests on; this section does, and nothing checks it mechanically. A live test's record is the
+date it was last written down passing, not a guarantee that today's binary still passes it.

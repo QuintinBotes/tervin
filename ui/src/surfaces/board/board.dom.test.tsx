@@ -62,6 +62,14 @@ async function open(cards: api.TaskCard[], specs: api.SpecSummary[] = []) {
   vi.spyOn(api, "specList").mockResolvedValue(specs);
   const view = render(<BoardSurface />);
   await waitFor(() => expect(view.container.querySelector('[data-testid="board-surface"]')).not.toBeNull());
+  // The surface draws before the Task list resolves, so a test that opened a card's menu
+  // straight away found no card under load (the gate for 013 on 2026-11-19). One render
+  // draws every card the list returned, so the first one is the wait.
+  if (cards.length > 0) {
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-testid^="board-card-"]')).not.toBeNull(),
+    );
+  }
   return view;
 }
 
@@ -1154,7 +1162,15 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
     vi.spyOn(api, "reviewAttribution").mockImplementation(async (root) =>
       (byRoot[root ?? ""] ?? []).map(({ path, thread, runtime }) => ({
         path,
-        author: { thread_id: thread, runtime_id: runtime, runtime_name: runtime, ts: "2026-11-19T09:00:00Z" },
+        author: {
+          thread_id: thread,
+          runtime_id: runtime,
+          runtime_name: runtime,
+          ts: "2026-11-19T09:00:00Z",
+          task_key: null,
+          role_name: null,
+          role_colour: null,
+        },
         also: [],
       })),
     );

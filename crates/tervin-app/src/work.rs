@@ -73,6 +73,10 @@
 //! parent Run or mutable board row is followed. Markdown is returned to the window
 //! for an explicit clipboard copy, not sent to MCP or ctl.
 //!
+//! [`pr_compose`] takes a Task id, never a path. It reads that Task's row, its Spec through
+//! [`spec_file`] as the Spec reads do, its newest Run's trace under the bounds above and the
+//! project's remote URL, and returns a draft to the window. Nothing is sent anywhere.
+//!
 //! *The other `task_*` commands and [`plan_gate_approve`] take no path and open no file.*
 //! [`task_list`], [`task_create`], [`task_update`] and [`task_move`],
 //! [`task_delete`], [`task_criteria_set`] and [`plan_gate_approve`] are reads and writes
@@ -1001,6 +1005,130 @@ pub async fn run_trace_markdown(state: State<'_, Arc<AppState>>, id: String) -> 
     .await
 }
 
+/// Where a pull request drafted for a Task would go, read from `origin`'s configured URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PrDestination {
+    /// `owner/repo` on github.com.
+    Github { repo: String },
+    /// A path on this machine: a `file://` URL or a bare path.
+    Local { path: String },
+    /// Any other host, with any user and password taken out of the URL.
+    Other { url: String },
+    /// No `origin` remote.
+    None,
+}
+
+/// A pull request composed from the board and the ledger, for a person to read. Nothing
+/// sends it: creating one is spec 015's connector, behind its own sheet.
+#[derive(Debug, Clone, Serialize)]
+pub struct PrDraft {
+    pub title: String,
+    pub body: String,
+    pub destination: PrDestination,
+}
+
+/// Name `origin`'s URL as a destination, never contacting it.
+pub fn pr_destination(url: Option<&str>) -> PrDestination {
+    let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) else {
+        return PrDestination::None;
+    };
+    if let Some(path) = url.strip_prefix("file://") {
+        return PrDestination::Local { path: path.into() };
+    }
+    if url.starts_with('/') || url.starts_with('.') || url.starts_with('~') {
+        return PrDestination::Local { path: url.into() };
+    }
+    let github = |rest: &str| -> Option<String> {
+        let repo = rest.trim_end_matches('/').trim_end_matches(".git");
+        let (owner, name) = repo.split_once('/')?;
+        (!owner.is_empty() && !name.is_empty() && !name.contains('/')).then(|| repo.to_string())
+    };
+    let scheme_less = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
+    // `user:password@` is configuration a person may have typed, and never belongs on
+    // a sheet someone else might be looking at.
+    let (userinfo, host_and_path) = match scheme_less.split_once('/') {
+        Some((authority, path)) => match authority.rsplit_once('@') {
+            Some((user, host)) => (Some(user), format!("{host}/{path}")),
+            None => (None, scheme_less.to_string()),
+        },
+        None => (None, scheme_less.to_string()),
+    };
+    if let Some(rest) = url.strip_prefix("git@github.com:") {
+        if let Some(repo) = github(rest) {
+            return PrDestination::Github { repo };
+        }
+    }
+    if let Some(rest) = host_and_path
+        .strip_prefix("github.com/")
+        .or_else(|| host_and_path.strip_prefix("www.github.com/"))
+    {
+        if let Some(repo) = github(rest) {
+            return PrDestination::Github { repo };
+        }
+    }
+    let url = match (userinfo, url.split_once("://")) {
+        (Some(_), Some((scheme, _))) => format!("{scheme}://{host_and_path}"),
+        _ => url.to_string(),
+    };
+    PrDestination::Other { url }
+}
+
+/// Compose the draft for one Task from its Spec, its newest Run's trace and `origin`.
+pub fn compose_pr(
+    board: &Board,
+    store: &block_engine::Store,
+    git: &git_service::GitService,
+    root: &Path,
+    task_id: &TaskId,
+) -> Result<PrDraft> {
+    let task = task_row(board, &project_key(root), task_id)?;
+    let mut body = String::new();
+    if !task.body.trim().is_empty() {
+        body.push_str(task.body.trim());
+        body.push_str("\n\n");
+    }
+    match &task.spec_id {
+        Some(id) => {
+            let spec = read_spec(board, root, id)?;
+            body.push_str(&format!(
+                "Spec: {} (`.tervin/specs/{}.md`)\n\n",
+                spec.summary.title, spec.summary.slug
+            ));
+        }
+        None => body.push_str("No Spec: this Task was filed on the board directly.\n\n"),
+    }
+    let newest = store
+        .list_runs(Some(&task.id), None, 1, None)
+        .map_err(|e| CommandError::new("ledger_unreadable", e))?
+        .into_iter()
+        .next();
+    match newest {
+        Some(run) => body.push_str(&render_run_trace_markdown(&read_run_trace(
+            store,
+            &run.run.id,
+        )?)?),
+        None => body.push_str("No Run is recorded for this Task.\n"),
+    }
+    let repo = git.repo_root(root).unwrap_or_else(|| root.to_path_buf());
+    Ok(PrDraft {
+        title: format!("{}: {}", task.key, task.title),
+        body,
+        destination: pr_destination(git.remote_url(&repo).as_deref()),
+    })
+}
+
+/// A pull-request draft for a Task, composed on this machine and sent nowhere.
+#[tauri::command]
+pub async fn pr_compose(state: State<'_, Arc<AppState>>, task_id: String) -> Result<PrDraft> {
+    let board = state.work.clone();
+    let store = state.store.clone();
+    let git = state.git.clone();
+    let root = state.project_root();
+    let id = TaskId::from_external(task_id);
+    blocking(move || compose_pr(&board, &store, &git, &root, &id)).await
+}
+
 /// Every Spec in the open project, newest file first.
 #[tauri::command]
 pub async fn spec_list(state: State<'_, Arc<AppState>>) -> Result<Vec<SpecSummary>> {
@@ -1182,6 +1310,88 @@ pub struct GateReview {
     pub task: Task,
     pub thread_live: bool,
     pub merge_target: Option<String>,
+    /// The Role the Task holds now: its current assignment, not proof of who did the work.
+    pub role_name: Option<String>,
+    pub role_colour: Option<String>,
+    /// The runtime of the Task's Thread, and where that name was read.
+    pub runtime_name: Option<String>,
+    pub runtime_source: Option<RuntimeSource>,
+    /// The newest test summary a Block of the Task's Thread reported, parsed from that
+    /// Block's output, with the command it came from. `None` when no Block reported one,
+    /// which is never the same as zero tests.
+    pub tests: Option<block_engine::model::TestSummary>,
+    pub tests_command: Option<String>,
+}
+
+/// Where a Gate review's runtime name came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimeSource {
+    /// A Thread this window holds.
+    Thread,
+    /// The newest Run in the ledger for the Task: the runtime last recorded.
+    Run,
+}
+
+/// How many of a Thread's newest Blocks are read for a test summary. The same bound
+/// Review's own test line uses (`TEST_LOOKBACK` in `useChanges.ts`): a test run older than
+/// an agent's last fifty commands is not found, and the field is absent, never zero.
+const TEST_LOOKBACK: usize = 50;
+
+/// Fill each row's Role, runtime and tests from the board, this window's Threads and the
+/// stores, so nothing in `ui/src` guesses them (spec 013 FR-003).
+pub fn describe_review_gates(
+    rows: &mut [GateReview],
+    board: &Board,
+    store: &block_engine::Store,
+    root: &Path,
+    runtimes: &HashMap<ThreadId, String>,
+    names: &HashMap<String, String>,
+) {
+    let roles = board.roles(&project_key(root)).unwrap_or_default();
+    let named = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
+    for row in rows {
+        if let Some(role) = row
+            .task
+            .role_id
+            .as_ref()
+            .and_then(|id| roles.iter().find(|role| &role.id == id))
+        {
+            row.role_name = Some(role.name.clone());
+            row.role_colour = Some(role.colour.clone());
+        }
+        let live = row.task.thread_id.as_ref().and_then(|id| runtimes.get(id));
+        if let Some(runtime) = live {
+            row.runtime_name = Some(named(runtime));
+            row.runtime_source = Some(RuntimeSource::Thread);
+        } else if let Some(runtime) = store
+            .list_runs(Some(&row.task.id), None, 1, None)
+            .ok()
+            .and_then(|runs| runs.into_iter().next())
+            .and_then(|run| match run.run.actor {
+                block_engine::run::Actor::Agent { runtime_id } => Some(runtime_id),
+                _ => None,
+            })
+        {
+            row.runtime_name = Some(named(&runtime));
+            row.runtime_source = Some(RuntimeSource::Run);
+        }
+        if let Some(thread) = &row.task.thread_id {
+            let found = store
+                .query_blocks(&block_engine::BlockFilter {
+                    thread_id: Some(thread.clone()),
+                    limit: TEST_LOOKBACK,
+                    ..Default::default()
+                })
+                .unwrap_or_default()
+                .into_iter()
+                .find(|block| block.tests.is_some());
+            if let Some(block) = found {
+                row.tests = block.tests;
+                row.tests_command = Some(block.command);
+            }
+        }
+    }
 }
 
 /// Dependencies shared by the IPC route and tests against real Git and agent pipes.
@@ -1246,7 +1456,20 @@ pub async fn gate_list(state: State<'_, Arc<AppState>>) -> Result<Vec<GateReview
     let git = state.git.clone();
     let root = state.project_root();
     let live = live_review_threads(&state.threads);
-    blocking(move || list_review_gates(&board, &git, &root, &live)).await
+    let store = state.store.clone();
+    let names = crate::commands::runtime_display_names(&state.agents.read());
+    let runtimes: HashMap<ThreadId, String> = state
+        .threads
+        .read()
+        .iter()
+        .map(|(id, runtime)| (id.clone(), runtime.runtime_id.clone()))
+        .collect();
+    blocking(move || {
+        let mut rows = list_review_gates(&board, &git, &root, &live)?;
+        describe_review_gates(&mut rows, &board, &store, &root, &runtimes, &names);
+        Ok(rows)
+    })
+    .await
 }
 
 /// A retained registry entry proves ownership, while the adapter observes whether
@@ -1468,6 +1691,12 @@ pub fn list_review_gates(
             thread_live: task.thread_id.as_ref().is_some_and(|id| live.contains(id)),
             task,
             merge_target: merge_target.clone(),
+            role_name: None,
+            role_colour: None,
+            runtime_name: None,
+            runtime_source: None,
+            tests: None,
+            tests_command: None,
         })
         .collect())
 }
@@ -5661,11 +5890,11 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            30,
+            31,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              seven board Task commands, the plan gate, two launch commands, two isolation \
              commands, three verdict commands, three Role commands, two board rule commands, \
-             three Run read commands and insights_series"
+             three Run read commands, insights_series and pr_compose"
         );
 
         let missing: Vec<&String> = commands

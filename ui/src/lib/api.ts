@@ -2223,6 +2223,11 @@ export interface ThreadClaim {
   runtime_name: string;
   /** RFC3339, when Tervin recorded the change. */
   ts: string;
+  /** The key of the Task on this board whose Thread this is, or null where none is. */
+  task_key: string | null;
+  /** The Role that Task holds now: its current assignment, not who made the change. */
+  role_name: string | null;
+  role_colour: string | null;
 }
 
 /** Who changed one file, and who else did. */
@@ -5069,9 +5074,34 @@ export interface GateReview {
   /** Only sessions running in this window are observed here. */
   thread_live: boolean;
   merge_target: string | null;
+  /** The Role the Task holds now, resolved host-side; never guessed here. */
+  role_name: string | null;
+  role_colour: string | null;
+  /** A Thread this window holds, or the runtime the ledger last recorded for the Task. */
+  runtime_name: string | null;
+  runtime_source: "thread" | "run" | null;
+  /** Parsed from the output of `tests_command`, a Block of the Task's Thread. Null is no summary, never zero. */
+  tests: TestSummary | null;
+  tests_command: string | null;
 }
 
 export const gateList = () => invoke<GateReview[]>("gate_list");
+
+/** Mirrors `PrDestination` in `crates/tervin-app/src/work.rs`: where `origin` points. */
+export type PrDestination =
+  | { kind: "github"; repo: string }
+  | { kind: "local"; path: string }
+  | { kind: "other"; url: string }
+  | { kind: "none" };
+
+export interface PrDraft {
+  title: string;
+  body: string;
+  destination: PrDestination;
+}
+
+/** A pull-request draft for a Task, composed on this machine. Nothing sends it. */
+export const prCompose = (taskId: string) => invoke<PrDraft>("pr_compose", { taskId });
 export const gateAnswer = (id: string, outcome: Verdict, note?: string) =>
   invoke<Task>("gate_answer", { id, outcome, note });
 export const taskVerdict = (taskId: string, verdict: Verdict, note?: string) =>

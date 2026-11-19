@@ -393,6 +393,23 @@ describe("the actions a card offers, and the one it refuses", () => {
       },
     });
     expect(only().card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(false);
+    expect(only().card.kebabNote).toBeNull();
+  });
+
+  it("a_partial_interrupt_offers_pause_and_says_its_note", () => {
+    // Partial is "works, with a caveat the interface must show": Pause is offered and the
+    // caveat is the menu's own line, not a reason for a row that is on.
+    const note = "Tervin sends Claude Code's interrupt control request; no real turn has been seen ending on it.";
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          capabilities: { interrupt: { level: "partial", note } } as unknown as api.Capabilities,
+        }),
+      },
+    });
+    const { card } = only();
+    expect(card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(false);
+    expect(card.kebabNote).toBe(note);
   });
 
   it("states_a_reason_that_covers_every_row_the_menu_has_turned_off", () => {
