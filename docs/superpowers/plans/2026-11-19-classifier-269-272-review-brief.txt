@@ -19,9 +19,13 @@ The two defects, both open GitHub issues, are in the plan's first table. In shor
 The rule the fix must keep: no line may be rated lower than it is at cdfae268. Where the shell
 grammar is uncertain the classifier asks (an `execution.unread` finding, rated High) rather than
 guesses, as the git reader in crates/rules-engine/src/git.rs does (spec 054,
-specs/054-git-allowlist/spec.md, "Not claimed" and FR-037). The plan keeps the earlier reading
-whole and adds the shells' reading beside it, and asks on every line whose program word has a
-redirection written against it.
+specs/054-git-allowlist/spec.md, "Not claimed" and FR-037). The design under review is revision 3
+of the plan, which answers rounds 1 and 2 (specs/fix-classifier-269-272/review-round1.md and
+review-round2.md, both NO-GO): the classifier reads each line twice, once exactly as at cdfae268
+and once as the shells hand each program its words, and takes the higher level; the second
+reading's text has its redirections taken out by one quote-aware pass before any word is split;
+an allow rule has to cover both readings. The code is written (`git diff cdfae268 -- crates/`).
+Check both rounds' findings against it as well as looking for new ones. This is the last round.
 
 Please answer:
 
