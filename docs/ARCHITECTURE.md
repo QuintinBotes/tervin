@@ -1586,6 +1586,21 @@ arrives from a person and a surface that silently omitted the half it did not un
 lying about what the file says. `no_route_here_writes_or_runs_anything` in `workspace_dir.rs`
 scans this module's source too, for the reason the paragraph above gives about the other three.
 
+**A spec-kit feature is a sixth reader under the same guard, and it is handed text rather than a
+path** (spec 001). `specs/NNN-*/` arrives with the same clone, so `block-engine/src/speckit.rs`
+makes the same claim and the same test scans it: it parses a `spec.md` (the H1, the bold header
+lines, stories with their Independent Test, `FR-###` and `SC-###` lines, every `[NEEDS
+CLARIFICATION: ...]` marker as one question, resolved only by a `## Clarifications` bullet whose
+question quotes it) and a `tasks.md` (spec-kit 1.3.0's task line, the nearest `## Phase` heading,
+the `(depends on ...)` and Convergence tails), and returns values. It opens nothing, so discovery,
+the link checks and the size bound stay with the caller that composes the path, as they do for
+`spec_file.rs`. A line that starts like a task line and is not one is counted apart from the rest
+of `raw`, because "1 line not imported" is the number a person acts on, and a T-id written twice
+is counted there too rather than imported twice. A feature is keyed by its directory name, never
+its number, because two directories may share one. `tick` is the one function that produces new
+text, and it returns a `String`: which file it reaches, and whether, is the caller's decision on a
+person's press.
+
 **`tervin-app/src/work.rs` is where the file and the row meet, and it is the only place they
 do.** The six `spec_*` commands of spec section 8.5 live there, and so do the seven `task_*`
 commands and `plan_gate_approve`, rather than in `commands.rs`,
