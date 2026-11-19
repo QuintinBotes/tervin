@@ -582,7 +582,7 @@ export interface Capabilities {
   steer: CapabilityLevel;
   /** Whether a held prompt can be relayed to a channel and answered there; drawn in Bridge. */
   channel_relay: CapabilityLevel;
-  /** Whether Tervin can say which Agent Skills this runtime loads (spec 038). Never `supported` yet. */
+  /** Whether Tervin can say which Agent Skills this runtime loads (spec 038). `unsupported` everywhere until a surface lists them. */
   skills: CapabilityLevel;
   interrupt: CapabilityLevel;
 }

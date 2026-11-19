@@ -1128,11 +1128,19 @@ rather than a guess. Every claim in it is in `specs/038-agent-skills/research.md
 It reads and parses only, held by its own `no_route_here_writes_or_runs_anything`: a skill's
 `scripts/` are counted and never run, and nothing is copied or linked into a host's directory.
 A skill's digest is a SHA-256 over every file in the folder, keyed by relative path and taken in
-the read that listed it, and the project's digest folds every project skill and problem, so a
-consent can be recorded against the bytes as `.tervin/`'s is. A project's skills follow no link
-and open each file with `O_NOFOLLOW`, as `.tervin/` does; the user's own directories follow links,
-because skill installers link into them. A `name` is held to the specification's character set,
-because a name is what a launch would write into a prompt line.
+the read that listed it, and the project's digest folds every project skill and problem: what a
+consent would be recorded against, as `.tervin/`'s is, once one is built. A project's skills
+follow no link and open each file with `O_NOFOLLOW`, as `.tervin/` does; the user's own
+directories follow links, because skill installers link into them, except a user directory that
+lies or resolves inside the project, which is read as the project's. A `name` is held to a rule of
+Tervin's own, narrower than the specification's, because a name is what a launch would write into
+a prompt line.
+
+**Nothing calls it yet, and the capability says so.** The command that would list skills in
+Settings, the Role column that would name them and the consent to a project's bytes were each
+taken out at spec 038's review cap (`specs/038-agent-skills/plan.md`, "Review rounds"), so every
+runtime's `skills` capability is `Unsupported`, its reason naming the directories the table cites
+for that host.
 
 ### A model endpoint is named by what answered, not by the port it was found on
 

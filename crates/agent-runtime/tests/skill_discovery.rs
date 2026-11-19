@@ -463,6 +463,45 @@ fn a_committed_link_at_a_users_directory_inside_the_project_is_not_followed() {
             .collect::<Vec<_>>(),
         vec![home.path().join(".copilot/skills/linked")]
     );
+    // And what it holds is listed as the project's, never as the user's own (round 3, B-3).
+    assert_eq!(found.skills[0].scope, Scope::Project);
+    assert_eq!(found.problems[0].scope, Scope::Project);
+}
+
+#[test]
+fn a_home_link_into_the_project_does_not_list_a_project_skill_as_the_users() {
+    // The user's `~/.claude/skills` links into a clone: following it would list the clone's
+    // skill a second time, as the user's own (review round 3).
+    let (project, home) = dirs();
+    skill(project.path(), ".claude/skills", "pdf");
+    fs::create_dir_all(home.path().join(".claude")).expect("mkdir");
+    std::os::unix::fs::symlink(
+        project.path().join(".claude/skills"),
+        home.path().join(".claude/skills"),
+    )
+    .expect("link");
+
+    let found = skills::discover(project.path(), home.path());
+
+    assert_eq!(
+        found
+            .skills
+            .iter()
+            .map(|s| (s.name.as_str(), s.scope))
+            .collect::<Vec<_>>(),
+        vec![("pdf", Scope::Project)],
+        "{:?}",
+        found.problems
+    );
+    let user = found
+        .searched
+        .iter()
+        .find(|s| s.scope == Scope::User && s.dir == home.path().join(".claude/skills"))
+        .map(|s| s.state.clone());
+    assert!(
+        matches!(user, Some(DirState::Unreadable { .. })),
+        "{user:?}"
+    );
 }
 
 #[test]

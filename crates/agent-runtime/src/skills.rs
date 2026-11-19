@@ -353,6 +353,10 @@ pub enum Loadability {
 /// `home` is an argument, as it is for `instructions::discover`, so the walk is tested against
 /// temporary directories rather than the machine it runs on.
 pub fn discover(project_root: &Path, home: &Path) -> Discovered {
+    // Absolute, so every path in the answer is, whatever the caller was handed: a relative
+    // `HOME` is accepted by the platform's own lookup (review round 3, B-5).
+    let project_root = &std::path::absolute(project_root).unwrap_or_else(|_| project_root.into());
+    let home = &std::path::absolute(home).unwrap_or_else(|_| home.into());
     let mut out = Discovered {
         skills: Vec::new(),
         problems: Vec::new(),
@@ -374,29 +378,39 @@ pub fn discover(project_root: &Path, home: &Path) -> Discovered {
             Scope::Project => project_root,
         };
         let path = base.join(dir);
-        // A user directory whose path, before any link in it is followed, lies inside the
-        // project arrived with the project as far as Tervin can tell, as a home opened as a
-        // project does: it is read by the project's rules, and where it *is* one of the
-        // project's own directories it is not read a second time (round 1, B2; round 2, B-3).
-        let (in_project, twin) = match (scope, &root, &home_at) {
+        // A user directory that lies inside the project, by its path before any link is
+        // followed (a home opened as a project) or by where it resolves (a home link into a
+        // clone), holds the project's files: it is read by the project's rules and listed as
+        // the project's, so no link in it is followed and nothing in it reads as the user's
+        // own. One that *is* one of the project's own directories is not read a second time
+        // (round 1, B2; round 2, B-3; round 3, B-3 and the home link).
+        let (lexical, resolved, twin) = match (scope, &root, &home_at) {
             (Scope::User, Some(root), Some(home_at)) => (
                 home_at.join(dir).starts_with(root),
+                std::fs::canonicalize(&path).is_ok_and(|at| at.starts_with(root)),
                 home_at.join(dir) == root.join(dir)
                     && searched_dirs().contains(&(Scope::Project, dir)),
             ),
-            _ => (false, false),
+            _ => (false, false, false),
+        };
+        let label = if lexical || resolved {
+            Scope::Project
+        } else {
+            scope
         };
         let (state, read) = if twin {
             (DirState::InsideProject, Vec::new())
         } else {
-            let follow = scope == Scope::User && !in_project;
-            let budget = match scope {
+            let budget = match label {
                 Scope::User => &mut user_budget,
                 Scope::Project => &mut project_budget,
             };
-            read_skills_dir(base, dir, scope, follow, budget)
+            read_skills_dir(base, dir, label, label == Scope::User, budget)
         };
-        if scope == Scope::Project {
+        // What lies in the project's tree is the project's, for its digest too; a user link
+        // that only resolves there leaves the project's own bytes to the project's pass.
+        let folds = scope == Scope::Project || lexical;
+        if folds {
             field(&mut project, dir.as_bytes());
             field(&mut project, state_word(&state).as_bytes());
             if matches!(state, DirState::Partial | DirState::Unreadable { .. }) {
@@ -404,7 +418,7 @@ pub fn discover(project_root: &Path, home: &Path) -> Discovered {
             }
         }
         for each in read {
-            if scope == Scope::Project {
+            if folds {
                 let (at, kind, what) = match &each {
                     Ok(skill) => (&skill.folder, "skill", skill.digest.as_str()),
                     Err(problem) => (&problem.path, "problem", problem.reason.as_str()),
@@ -456,22 +470,31 @@ pub fn loadability(skill: &Skill, runtime_id: &str) -> Loadability {
 /// What a runtime declares about skills, from the table alone (spec 038, FR-006).
 ///
 /// Every adapter's `skills` comes from here, so the capability panel and the table cannot
-/// disagree. Never `Supported`: that needs Tervin to read the host's own report of the skills
-/// it found, and no adapter does yet.
+/// disagree. **`Unsupported` for every runtime in this build**: nothing in the window lists a
+/// skill (the Settings list, part B of spec 038's review gate, was taken out at the review
+/// cap), so Tervin cannot say which skills any host loads. Where the table cites a host's
+/// directories the reason names them, so the person can look there instead. `Partial` waits on
+/// a listing a person can see; `Supported` on Tervin reading a host's own report.
 pub fn capability(runtime_id: &str) -> tervin_core::CapabilityLevel {
-    if HOST_SKILL_DIRS
+    let dirs: Vec<String> = HOST_SKILL_DIRS
         .iter()
-        .any(|row| row.runtime_id == runtime_id)
-    {
-        tervin_core::CapabilityLevel::partial(
-            "Skills are listed from the directories this host is documented to read (Settings, \
-             Agent tools, Skills). Tervin does not read the host's own report of which it loaded.",
-        )
-    } else {
+        .filter(|row| row.runtime_id == runtime_id)
+        .map(|row| match row.scope {
+            Scope::User => format!("~/{}", row.dir),
+            Scope::Project => format!("the project's {}", row.dir),
+        })
+        .collect();
+    if dirs.is_empty() {
         tervin_core::CapabilityLevel::unsupported(
             "Tervin has not confirmed where this host loads skills from, so it claims none. The \
              host's own documentation names the directories it reads.",
         )
+    } else {
+        tervin_core::CapabilityLevel::unsupported(format!(
+            "Tervin lists no skills yet. This host is documented to read skills from {}; look \
+             there, or ask the host which it loaded.",
+            dirs.join(", ")
+        ))
     }
 }
 
@@ -853,7 +876,7 @@ fn read_file(
             meta.len()
         ));
     }
-    if meta.len() > *budget {
+    if meta.len() > *budget || *budget == 0 {
         return Err(format!(
             "is past the {MAX_BYTES_PER_LISTING} bytes Tervin reads in one listing"
         ));
@@ -871,13 +894,15 @@ fn read_file(
         if n == 0 {
             break;
         }
+        // Taken as it is read, so a read that then fails has still paid for what it read
+        // (round 3, B-2).
+        *budget = budget.saturating_sub(n as u64);
         sha.update(&buffer[..n]);
         if keep {
             kept.extend_from_slice(&buffer[..n]);
         }
         total += n as u64;
     }
-    *budget = budget.saturating_sub(total);
     if total > limit {
         return Err(format!("grew past {limit} bytes while it was read"));
     }

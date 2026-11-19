@@ -154,9 +154,10 @@ pub struct Capabilities {
     pub channel_relay: CapabilityLevel,
     /// Whether Tervin can say which Agent Skills this runtime loads (spec 038).
     ///
-    /// `Partial` where a cited row says which directories the host reads, so a skill found in
-    /// one is "in a directory this host is documented to read" and no more; `Supported` only
-    /// once Tervin reads the host's own report of the skills it found, which nothing does yet.
+    /// `Unsupported` everywhere in this build, because no surface lists a skill; the reason
+    /// names the directories a cited host reads (`agent_runtime::skills::capability`). It can
+    /// rise to `Partial` only with a listing a person can see, and to `Supported` only once
+    /// Tervin reads a host's own report of the skills it found.
     pub skills: CapabilityLevel,
     pub interrupt: CapabilityLevel,
 }
