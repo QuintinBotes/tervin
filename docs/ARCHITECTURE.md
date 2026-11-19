@@ -1587,7 +1587,13 @@ acquires an opinion about what a pane is.
 **A committed layout opens through a review, and only what the review drew** (spec 051, T039 and
 T041). `workspace_layout_read` is gated like `workflow_plan`, matches its path against the listing,
 and returns the bytes discovery hashed into the digest consent was given over, read through one
-handle reached from `.tervin/` with no link followed; it never reads the file a second time.
+handle reached from the project root with no link followed; it never reads the file a second time.
+Discovery opens that root once and refuses it if its device and inode are not the ones read a
+moment before, so a directory above the project swapped for a link cannot start the walk in
+another tree, and once the file is open the same names are walked again from the root and must
+reach the directory it came from, so one moved out of the project in between is not read from
+(#252). That second walk is a sample, not a watch: a directory moved out and back between the
+two is not seen.
 `workspace_layout_dirs` answers where each relative directory leads on disk, resolved inside the
 repository or refused as missing, not a directory, outside (naming where a link led), not
 relative or too long. Rust still parses no pane: the window sends strings. `fromCommitted` in
