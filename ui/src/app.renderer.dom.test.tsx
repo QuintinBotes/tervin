@@ -88,8 +88,10 @@ async function openSettings(container: HTMLElement): Promise<HTMLElement> {
     useWorkspace.getState().setSurface("settings");
   });
   // Settings is fetched when it is opened, so the frame straight after the switch is the
-  // `Suspense` boundary's empty fallback rather than the surface.
-  // The first fetch of the chunk outlasts waitFor's one second on a loaded machine.
+  // `Suspense` boundary's empty fallback rather than the surface. Waited for by the
+  // surface's own marker, under the test's own budget: what outlasted waitFor's one second
+  // was the first render, not the fetch. At a load average near 50 the chunk had resolved
+  // within 60ms of the switch and the surface was drawn 1.06 to 1.24s after it.
   await waitFor(
     () => expect(container.querySelector('[data-testid="settings-surface"]')).not.toBeNull(),
     { timeout: 30_000 },

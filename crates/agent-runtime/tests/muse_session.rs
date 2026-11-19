@@ -236,6 +236,9 @@ impl Peer {
 struct Arbiter {
     answer: Option<ArbiterDecision>,
     asked: Mutex<Vec<Value>>,
+    /// When present, the answer waits until this is notified: a test can then look at the
+    /// session before anything has been decided, rather than racing the first decision.
+    held: Option<tokio::sync::Notify>,
 }
 
 #[async_trait]
@@ -248,6 +251,9 @@ impl PermissionArbiter for Arbiter {
             "wait": request.wait.map(|w| w.as_millis() as u64),
             "human_once": request.answering == tervin_core::Answering::HumanOnce,
         }));
+        if let Some(held) = &self.held {
+            held.notified().await;
+        }
         match &self.answer {
             Some(answer) => answer.clone(),
             // Nobody answers: the request waits as long as the session does.
@@ -869,14 +875,20 @@ async fn the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins
         json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}]);
     let (_peer, mut config) = Peer::new(steps, json!([]));
     config.env.push(("PEER_RESOLVE".into(), "1".into()));
-    let mut session = runtime(arbiter(ArbiterDecision::Allow))
-        .launch(config)
-        .await
-        .unwrap();
+    // Held, because the peer asks the moment the session starts: an arbiter that answered
+    // at once could have the bridge raised before the first look below was taken.
+    let gate = Arc::new(Arbiter {
+        answer: Some(ArbiterDecision::Allow),
+        held: Some(tokio::sync::Notify::new()),
+        ..Arbiter::default()
+    });
+    let mut session = runtime(gate.clone()).launch(config).await.unwrap();
     assert!(matches!(
         session.session.capabilities().native_permission_bridge,
         CapabilityLevel::Partial { .. }
     ));
+    // A stored permit, so the release holds whether or not the request has arrived yet.
+    gate.held.as_ref().unwrap().notify_one();
     events_until(&mut session, |e| {
         matches!(e.payload, EventPayload::PermissionGranted { .. })
     })
