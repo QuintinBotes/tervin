@@ -1,0 +1,11 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--dry-run --no-dry-run
+## usage
+usage: git remote prune [<options>] <name>
+
+    -n, --[no-]dry-run    dry run
+
+## dry-run
+-n	builtin/remote.c:1674
+--dry-run	builtin/remote.c:1674

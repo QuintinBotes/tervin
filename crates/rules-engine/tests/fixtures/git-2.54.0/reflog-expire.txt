@@ -1,0 +1,23 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--dry-run --rewrite --updateref --verbose --expire= --expire-unreachable= --stale-fix --all --single-worktree --no-dry-run -- --no-rewrite --no-updateref --no-verbose --no-stale-fix --no-all --no-single-worktree
+## usage
+usage: git reflog expire [--expire=<time>] [--expire-unreachable=<time>]
+                         [--rewrite] [--updateref] [--stale-fix]
+                         [--dry-run | -n] [--verbose] [--all [--single-worktree] | <refs>...]
+
+    -n, --[no-]dry-run    do not actually prune any entries
+    --[no-]rewrite        rewrite the old SHA1 with the new SHA1 of the entry that now precedes it
+    --[no-]updateref      update the reference to the value of the top reflog entry
+    --[no-]verbose        print extra information on screen
+    --expire <timestamp>  prune entries older than the specified time
+    --expire-unreachable <timestamp>
+                          prune entries older than <time> that are not reachable from the current tip of the branch
+    --[no-]stale-fix      prune any reflog entries that point to broken commits
+    --[no-]all            process the reflogs of all references
+    --[no-]single-worktree
+                          limits processing to reflogs from the current worktree only
+
+## dry-run
+-n	builtin/reflog.c:191
+--dry-run	builtin/reflog.c:191

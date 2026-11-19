@@ -2803,7 +2803,9 @@ pub fn command_inspect(
         .filter(|c| !c.is_empty())
         .unwrap_or_else(|| state.project_root().display().to_string());
 
-    inspect_line(&line, &cwd, &crate::aliases_snapshot())
+    // Spec 054, FR-028: nothing records a pane's environment, so the strip reads no
+    // repository and passes no execution evidence in 054.
+    inspect_line(&line, &cwd, &crate::aliases_snapshot(), None)
 }
 
 /// The body of [`command_inspect`], with the two things it reads passed in.
@@ -2811,7 +2813,17 @@ pub fn command_inspect(
 /// Separated so the claim that matters here can be tested without a window: the
 /// aliases are a process-wide snapshot and the project root lives in `AppState`, and
 /// neither is what these assertions are about.
-pub fn inspect_line(line: &str, cwd: &str, aliases: &ShellAliases) -> CommandInspection {
+///
+/// `execution` is where the line will run, as a caller observed it (spec 054, FR-028):
+/// with it, the rules engine may read the repository there for `git checkout <name>`.
+/// Every caller passes `None` in 054, because nothing records a pane's environment yet;
+/// recording it is a change to the shell-integration hooks with its own plan and review.
+pub fn inspect_line(
+    line: &str,
+    cwd: &str,
+    aliases: &ShellAliases,
+    execution: Option<&rules_engine::Execution>,
+) -> CommandInspection {
     let expansion = aliases.expand_command_line(line);
     let effective = if expansion.changed() {
         expansion.expanded.as_str()
@@ -2819,7 +2831,10 @@ pub fn inspect_line(line: &str, cwd: &str, aliases: &ShellAliases) -> CommandIns
         line
     };
 
-    let mut parse = rules_engine::inspect(effective, cwd);
+    let mut parse = match execution {
+        Some(context) => rules_engine::inspect_in(effective, context),
+        None => rules_engine::inspect(effective, cwd),
+    };
 
     // A shell function is not an alias and does not expand: its body is code inside the
     // user's shell, which Tervin cannot read. The classifier meets an unknown program
@@ -12794,7 +12809,7 @@ mod tests {
                 "ls -la",
                 "git push --force origin main",
             ] {
-                let seen = inspect_line(line, INSPECT_CWD, &no_aliases());
+                let seen = inspect_line(line, INSPECT_CWD, &no_aliases(), None);
                 assert!(
                     !seen.parse.line.enforceable,
                     "{line}: the line came back as if Tervin held a gate on it"
@@ -12816,7 +12831,12 @@ mod tests {
 
         #[test]
         fn a_compound_line_arrives_as_two_commands_with_a_tier_each() {
-            let seen = inspect_line("sudo rm -rf /tmp/x && git push", INSPECT_CWD, &no_aliases());
+            let seen = inspect_line(
+                "sudo rm -rf /tmp/x && git push",
+                INSPECT_CWD,
+                &no_aliases(),
+                None,
+            );
 
             let names: Vec<&str> = seen
                 .parse
@@ -12829,9 +12849,11 @@ mod tests {
                 seen.parse.commands[0].risk.level,
                 tervin_core::RiskLevel::Critical
             );
+            // Spec 054 asks before every push, because no reading of a push's line settles
+            // which refs it changes on the remote (D38): High, and below the `sudo` row.
             assert_eq!(
                 seen.parse.commands[1].risk.level,
-                tervin_core::RiskLevel::Low
+                tervin_core::RiskLevel::High
             );
             // Nothing was aliased, so the strip shows the line as it was typed.
             assert!(seen.expansion.is_none());
@@ -12851,7 +12873,7 @@ mod tests {
                 "deploy='kubectl apply -f k8s/ --context prod-cluster'\n",
             );
 
-            let seen = inspect_line("deploy", INSPECT_CWD, &aliases);
+            let seen = inspect_line("deploy", INSPECT_CWD, &aliases, None);
 
             assert_eq!(seen.parse.commands.len(), 1);
             assert_eq!(seen.parse.commands[0].program, "kubectl");
@@ -12882,7 +12904,7 @@ mod tests {
                 "the fixture is not a function"
             );
 
-            let seen = inspect_line("deploy", INSPECT_CWD, &aliases);
+            let seen = inspect_line("deploy", INSPECT_CWD, &aliases, None);
 
             assert_eq!(seen.parse.commands.len(), 1);
             // Not `low`. The floor is the one `classify` already uses for a command it
@@ -12908,7 +12930,7 @@ mod tests {
             // And the same name on a machine where it is not a function is untouched:
             // this adds a fact about the user's shell, not a blanket downgrade.
             assert_eq!(
-                inspect_line("deploy", INSPECT_CWD, &no_aliases())
+                inspect_line("deploy", INSPECT_CWD, &no_aliases(), None)
                     .parse
                     .line
                     .level,
@@ -12924,7 +12946,7 @@ mod tests {
             // disk" — describes a program whose body Tervin cannot read, which is the one
             // place a Guided line could be confidently wrong. `inspect_line` re-reads the
             // parse after folding the unknown in, and this is what that re-read buys.
-            let plain = inspect_line("cd crates", INSPECT_CWD, &no_aliases());
+            let plain = inspect_line("cd crates", INSPECT_CWD, &no_aliases(), None);
             assert!(
                 plain
                     .parse
@@ -12937,7 +12959,7 @@ mod tests {
 
             let mut aliases = no_aliases();
             aliases.absorb(shell_integration::Shell::Zsh, "\u{1}fn\u{1}cd\n");
-            let shadowed = inspect_line("cd crates", INSPECT_CWD, &aliases);
+            let shadowed = inspect_line("cd crates", INSPECT_CWD, &aliases, None);
 
             assert_eq!(shadowed.parse.explanation, None);
             // And the row still says why, rather than going quiet in both places at once.
@@ -12956,7 +12978,7 @@ mod tests {
             let mut aliases = no_aliases();
             aliases.absorb(shell_integration::Shell::Zsh, "\u{1}fn\u{1}git\n");
 
-            let seen = inspect_line("git push --force origin main", INSPECT_CWD, &aliases);
+            let seen = inspect_line("git push --force origin main", INSPECT_CWD, &aliases, None);
 
             assert_eq!(
                 seen.parse.commands[0].risk.level,
@@ -12982,7 +13004,7 @@ mod tests {
                 ..Default::default()
             };
 
-            let seen = inspect_line("deploy", INSPECT_CWD, &unread);
+            let seen = inspect_line("deploy", INSPECT_CWD, &unread, None);
 
             assert!(
                 seen.caveats
@@ -13001,7 +13023,7 @@ mod tests {
                 enumerated: true,
                 ..Default::default()
             };
-            assert!(inspect_line("deploy", INSPECT_CWD, &answered)
+            assert!(inspect_line("deploy", INSPECT_CWD, &answered, None)
                 .caveats
                 .is_empty());
         }
@@ -13026,7 +13048,7 @@ mod tests {
                 "the fixture is not a global alias"
             );
 
-            let seen = inspect_line("kubectl apply -f k8s/ PROD", INSPECT_CWD, &aliases);
+            let seen = inspect_line("kubectl apply -f k8s/ PROD", INSPECT_CWD, &aliases, None);
 
             let caveat = seen
                 .caveats
@@ -13039,9 +13061,59 @@ mod tests {
             assert!(caveat.contains("global alias"), "{caveat}");
 
             // A line that does not use it says nothing about it.
-            assert!(inspect_line("kubectl get pods", INSPECT_CWD, &aliases)
-                .caveats
-                .is_empty());
+            assert!(
+                inspect_line("kubectl get pods", INSPECT_CWD, &aliases, None)
+                    .caveats
+                    .is_empty()
+            );
+        }
+
+        #[test]
+        fn the_strip_never_reads_a_repository_in_054() {
+            // Spec 054, FR-028 (T027): the strip has the pane's directory but no record of
+            // its environment, so `command_inspect` passes no execution evidence and the
+            // rules engine reads no repository. `git checkout topic`, where `topic` is a
+            // local branch with no file of its name, still asks there.
+            let source = include_str!("commands.rs");
+            let body = source
+                .split("pub fn command_inspect(")
+                .nth(1)
+                .and_then(|rest| rest.split("\npub fn ").next())
+                .expect("command_inspect is in this file");
+            assert!(
+                body.contains("inspect_line(&line, &cwd, &crate::aliases_snapshot(), None)"),
+                "command_inspect passes execution evidence"
+            );
+            let git = std::path::Path::new("/usr/bin/git");
+            if !git.exists() {
+                eprintln!("skipped the repository half: {} is absent", git.display());
+                return;
+            }
+            let repo =
+                std::env::temp_dir().join(format!("tervin-054-strip-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&repo);
+            std::fs::create_dir_all(&repo).expect("a scratch repository");
+            let run = |args: &[&str]| {
+                let out = std::process::Command::new(git)
+                    .args(args)
+                    .current_dir(&repo)
+                    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .env("GIT_AUTHOR_NAME", "Tervin")
+                    .env("GIT_AUTHOR_EMAIL", "tervin@example.invalid")
+                    .env("GIT_COMMITTER_NAME", "Tervin")
+                    .env("GIT_COMMITTER_EMAIL", "tervin@example.invalid")
+                    .output()
+                    .expect("git runs");
+                assert!(out.status.success(), "git {args:?}");
+            };
+            run(&["init", "-q", "-b", "main"]);
+            run(&["commit", "-q", "--allow-empty", "-m", "one"]);
+            run(&["branch", "topic"]);
+            let dir = repo.to_str().expect("a UTF-8 scratch path");
+            let seen = inspect_line("git checkout topic", dir, &no_aliases(), None);
+            assert!(seen.parse.line.level >= tervin_core::RiskLevel::High);
+            let _ = std::fs::remove_dir_all(&repo);
         }
 
         #[test]
@@ -13053,6 +13125,7 @@ mod tests {
                 "sudo rm -rf /tmp/x && git push",
                 INSPECT_CWD,
                 &no_aliases(),
+                None,
             ))
             .expect("the inspection has to serialise to reach the UI at all");
 

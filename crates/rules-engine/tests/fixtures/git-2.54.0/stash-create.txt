@@ -1,0 +1,7 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+(none: git printed nothing and exited 0)
+## usage
+(none: git printed nothing and exited 0)
+## dry-run
+(none)

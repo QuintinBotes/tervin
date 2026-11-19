@@ -1,0 +1,16 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--quiet --delete --short --recurse --no-quiet -- --no-delete --no-short --no-recurse
+## usage
+usage: git symbolic-ref [-m <reason>] <name> <ref>
+   or: git symbolic-ref [-q] [--short] [--no-recurse] <name>
+   or: git symbolic-ref --delete [-q] <name>
+
+    -q, --[no-]quiet      suppress error message for non-symbolic (detached) refs
+    -d, --[no-]delete     delete symbolic ref
+    --[no-]short          shorten ref output
+    --[no-]recurse        recursively dereference (default)
+    -m <reason>           reason of the update
+
+## dry-run
+(none)

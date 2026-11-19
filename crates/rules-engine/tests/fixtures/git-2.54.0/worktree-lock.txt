@@ -1,0 +1,11 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--reason= --no-reason
+## usage
+usage: git worktree lock [--reason <string>] <worktree>
+
+    --[no-]reason <string>
+                          reason for locking
+
+## dry-run
+(none)
