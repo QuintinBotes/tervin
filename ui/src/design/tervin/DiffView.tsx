@@ -9,6 +9,10 @@
  * The container is the terminal's surface, not the chrome's: a diff is somebody's source,
  * read the way a program's output is read. Lines do not wrap; the diff scrolls sideways
  * inside its own box above a 560px floor, so a long line never widens the page.
+ *
+ * `onLine` is optional (spec 043 FR-001). Given one, the number of each line on the side it
+ * counts on (old for a removed line, new otherwise) is a button that names that line; without
+ * one, the diff is drawn exactly as before.
  */
 
 import { Fragment } from "react";
@@ -33,7 +37,25 @@ export function hunkHeader(hunk: Hunk): string {
   return `@@ ${ranges} @@${hunk.section ? ` ${hunk.section}` : ""}`;
 }
 
-export function DiffView({ hunks }: { hunks: Hunk[] }) {
+export type DiffSide = "new" | "old";
+
+export function DiffView({ hunks, onLine }: {
+  hunks: Hunk[];
+  onLine?: (hunk: Hunk, side: DiffSide, line: number) => void;
+}) {
+  /** A line's number on its own side, as a button when lines take comments. */
+  const cell = (hunk: Hunk, side: DiffSide, n: number | null, own: boolean) =>
+    onLine && own && n !== null ? (
+      <span className={NUMBER}>
+        <button type="button" aria-label={`Comment on ${side} line ${n}`}
+          className="cursor-pointer hover:text-terminal-foreground hover:underline"
+          onClick={() => onLine(hunk, side, n)}>
+          {n}
+        </button>
+      </span>
+    ) : (
+      <span className={NUMBER}>{n ?? ""}</span>
+    );
   return (
     <div data-testid="diff" className="overflow-x-auto bg-terminal text-terminal-foreground">
       <div className="w-max min-w-[max(100%,560px)] py-1 font-mono text-[13px] leading-[1.6]">
@@ -47,8 +69,8 @@ export function DiffView({ hunks }: { hunks: Hunk[] }) {
             </div>
             {hunk.lines.map((line, i) => (
               <div key={i} data-diff-row={line.kind} className={cn(ROW, TINT[line.kind])}>
-                <span className={NUMBER}>{line.old_lineno ?? ""}</span>
-                <span className={NUMBER}>{line.new_lineno ?? ""}</span>
+                {cell(hunk, "old", line.old_lineno, line.kind === "removed")}
+                {cell(hunk, "new", line.new_lineno, line.kind === "added" || line.kind === "context")}
                 <span>{SIGN[line.kind]}</span>
                 <span>{line.content}</span>
               </div>

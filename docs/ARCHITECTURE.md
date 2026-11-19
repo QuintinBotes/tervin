@@ -241,6 +241,16 @@ and refuses a save to it by name. Settings, Advanced, Board rules reads and writ
 and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
 trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
 
+`findings.rs` is spec 043's one findings shape, `tervin.findings/v1`, as a pure reader of what an
+outside reviewer printed. Three shapes existed and disagreed (stack-partner's, review-voice's
+`ReviewReport`, spec 026's lane rows), and each reads into this one without losing a field;
+anything else is one raw row with the reason, never a finding guessed out of it, and a malformed
+finding anywhere in the output makes the whole output raw rather than drawing the ones before it.
+The reviewer's `severity` is its own word and is never mapped onto another scale, and `state`,
+`verified_by` and `at` are never read from a reviewer at all, because they are Tervin's record of
+what a person or a check did. Nothing stores a finding yet: the `findings` table spec 043 plans is
+a board schema step that has not been taken, so the module has no store and no command.
+
 A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
 every Role holding `read`, and a Role written before the column holding all six. It is stored
 and shown and **not enforced**: the arbiter check that would refuse a call outside the set was

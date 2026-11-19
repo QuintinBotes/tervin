@@ -1,0 +1,39 @@
+Design and correctness review of a planned change to my own project, Tervin (a terminal workspace
+I build and run on my own machine). I wrote this plan; this is the second round. Read-only: do not
+change any file.
+
+Repository: the current directory. Read first:
+- CLAUDE.md (the honesty rule)
+- docs/ARCHITECTURE.md, section "Rules"
+- specs/043-review-loop/reviews/classifier-round1.md (the first round's findings)
+- specs/043-review-loop/plan.md, section "Protected surfaces, as built from 2026-11-19",
+  "Surface 2: the rules engine's classifier", piece C1 as revised after round 1. That is the whole
+  change under review.
+- crates/rules-engine/src/classify.rs: the publishing section (search `--- publishing`), the
+  tokenizer and `after_options`, and how `exec` and other wrappers are looked through.
+
+What changed since round 1. `gh` is read by position: the command word, then for `pr` the verb
+after `-R`/`--repo` and its value and `--help`; later words are never read, so `gh pr view merge`
+is a read. A command word or verb that is not plain text (`merge</dev/null`, `"$verb"`) is
+Moderate with "Tervin could not read which `gh` command this runs." The reasons say "can", so a
+dry run or `--disable-auto` is not claimed to merge or open anything. The `exec -la name` wrapper
+misreading is the existing wrapper's defect for every program and is filed as #269.
+
+What the safeguard is for. A High rating is what makes policy ask before a line runs. Today `gh
+pr create` and `gh pr merge` rate Low. The change only raises ratings.
+
+Questions, each to be answered HOLDS or DOES NOT HOLD, with a concrete command line for every DOES
+NOT HOLD:
+1. Does every spelling of `gh pr create`, `gh pr new` and `gh pr merge` the classifier can read
+   now rate High, and does every spelling it cannot settle rate at least Moderate (other than the
+   `exec -la` wrapper case, filed separately)? Consider `-R` forms, `--repo=`, `--help` before the
+   verb, flags gh accepts between `pr` and the verb that C1 does not skip, wrappers, `$(...)`,
+   `&&`, `|`, and a full path to `gh`.
+2. Does any read (`gh pr view`, `checks`, `list`, `diff`, `status`, `gh run view`) still rate High
+   or Moderate by this rule?
+3. Are the two reasons and two side effects true for every form they fire on, one sentence each?
+4. Is filing the `exec -la` wrapper misreading separately, rather than fixing it here, sound
+   given it applies to every program?
+
+Severity: P1 or P2 only with a concrete command line that shows the failure; everything else is
+P3 and does not block. Then give a verdict for C1, GO or NO-GO. Keep the answer under 600 words.
