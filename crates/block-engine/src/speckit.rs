@@ -487,31 +487,6 @@ pub fn parse_tasks(text: &str) -> TasksFile {
     file
 }
 
-/// `text` with `- [ ]` turned into `- [X]` on the task lines whose T-id is in `t_ids`, and
-/// every other byte as it was, line endings included.
-///
-/// Returns a `String` and writes it nowhere: which file it goes to, and whether, is the
-/// caller's decision on a person's press.
-pub fn tick(text: &str, t_ids: &[&str]) -> String {
-    let mut out = String::with_capacity(text.len());
-    for piece in text.split_inclusive('\n') {
-        let body = piece.trim_end_matches(['\n', '\r']);
-        let boxed = TASK_LINE
-            .captures(body)
-            .filter(|caps| &caps[1] == " " && t_ids.contains(&&caps[2]))
-            .and_then(|caps| caps.get(1).map(|m| m.start()));
-        match boxed {
-            Some(at) => {
-                out.push_str(&piece[..at]);
-                out.push('X');
-                out.push_str(&piece[at + 1..]);
-            }
-            None => out.push_str(piece),
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -876,20 +851,5 @@ mod tests {
             before,
             "reading specs/ changed a byte"
         );
-    }
-
-    #[test]
-    fn tick_writes_x_on_the_named_lines_and_leaves_every_other_byte() {
-        let crlf = "# T\r\n- [ ] T001 One\r\n- [ ] T002 Two (depends on T001)\r\n- [ ] T003 Three";
-        let ticked = tick(crlf, &["T002", "T003"]);
-        assert_eq!(
-            ticked,
-            "# T\r\n- [ ] T001 One\r\n- [X] T002 Two (depends on T001)\r\n- [X] T003 Three"
-        );
-        // A line already ticked, an id that is only a prefix of another, and an id named in
-        // a dependency tail are all left alone.
-        let text = "- [x] T001 Done\n- [ ] T0010 Not T001\n- [ ] T002 Waits (depends on T001)\n";
-        assert_eq!(tick(text, &["T001"]), text);
-        assert_eq!(tick(TASKS, &[]), TASKS);
     }
 }
