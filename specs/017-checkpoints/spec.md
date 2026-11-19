@@ -1,11 +1,35 @@
 # Feature Specification: Checkpoints, a record per Block, and the view that rewinds to one
 
-**Feature Branch**: `017-checkpoints` | **Created**: 2026-11-03 | **Status**: Draft
+**Feature Branch**: `017-checkpoints` | **Created**: 2026-11-03 | **Status**: Replay built; checkpoints deferred after review (see below)
 **Input**: Parity finding 4 (`docs/research/2026-09-19-design-parity.md:377`); the design's
 checkpoint chip and `Rewind here` (`Tervin.dc.html:225-226`) and the Runs panels "Checkpoints on
 run_T1" and "Replay" (`:1338-1345`); `docs/superpowers/TODO.md:256-259`. Rewind's display half is
 `.superpowers/sdd/2026-09-19-design-fidelity/spec-rewind.md` and `plan-rewind.md`; this spec is the
 other half: what writes a checkpoint, its cost, its untracked-files rule, and the two Runs panels.
+
+## Status after review (2026-11-19)
+
+**Built: User Story 4, Replay.** **Deferred: User Stories 1, 2, 3, 5 and 6, and FR-001 to FR-008
+and FR-011**, everything that writes, keeps, lists or draws a checkpoint. Three rounds of read-only
+design review ([review-round1.md](review-round1.md), [review-round2.md](review-round2.md),
+[review-round3.md](review-round3.md); the designs in [review-gate.md](review-gate.md)) returned
+NO-GO for the writer, its retention, the trigger and the read each time. Writing into the person's
+repository could reach a branch through a planted symbolic ref, run a hook, filter or fsmonitor the
+repository or the person configured, or travel with a mirror push; moving the record into a store
+Tervin owns still freshened the project's objects through `alternates`, could not prove the store
+was Tervin's or local, captured a different set of files depending on its own history, and could
+attribute a Codex command to the wrong directory (#243). The checkpoint writer built in #180, its
+bounded runner and the ref deletion on worktree removal were taken out of the tree with this
+status. **Nothing in the tree writes a checkpoint**, so nothing below that describes one describes
+the product. The sections below are the specification as written, kept for whoever resumes it;
+a resumption starts from round 3's "What must change before building".
+
+Three statements below were found untrue by the review and are not to be built as written:
+"refs leave the machine only by a refspec a person types" (a remote configured with
+`mirror = true` sends every ref); "ignored files are never captured" (a file that is already tracked
+is staged even when an ignore pattern matches it); and FR-002's list of
+what is never written (round 2 found a split index's backing file, round 3 the project's object
+timestamps).
 
 ## Context
 

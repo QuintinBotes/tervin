@@ -11,7 +11,20 @@ and the read, GO for the store predicate. Round 2 ran at `b6af749f`
 GO for the store predicate; it closed round 1's P1 on symbolic refs, and that fix is built
 (`98e3a908`, test `a_symbolic_ref_planted_under_the_prefix_moves_and_deletes_no_branch`).
 
-**Round 3 is the last round**, and this version follows the rule for a review that does not
+**Round 3 ran at `312a8d54`** ([review-round3.md](review-round3.md)): **NO-GO for A, B, C and D**,
+with two P1 and eight P2 findings against the separate-store design (among them: the store's
+alternates file lets git freshen the project's object timestamps; the store path proves neither
+ownership nor locality; the private index changes which files are captured; a Codex command's
+Block can carry the previous command's directory, filed as #243). It closed round 2's symbolic-ref,
+clock-ordering, trace and synthetic-close findings. **That was the last round.** Under the rule for
+a review that does not converge, the feature is taken out rather than given more mechanism: the
+checkpoint writer built in #180, its bounded runner and the ref deletion on worktree removal are
+removed from the tree, the trigger, the read and the Runs panel are not built, and every task that
+depended on them is DEFERRED in tasks.md with the finding that stopped it. Replay (US4), which
+needs no checkpoint, is built. The text below is round 3's design, kept as the record of what was
+reviewed.
+
+**Round 3 was the last round**, and this version follows the rule for a review that does not
 converge: **take the feature out rather than add mechanism.** Rounds 1 and 2 kept finding ways for
 a write *into the person's repository* to reach something the person owns (a branch through a
 symbolic ref, a configured program, a mirror push, the index's backing files, another checkout's
