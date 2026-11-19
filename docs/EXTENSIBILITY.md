@@ -31,7 +31,7 @@ already arrives from outside the binary along four routes:
   why the gate can stand between them. The instruction files and MCP config the ecosystem
   already writes are read where they are, not through a
   Tervin-shaped registry.
-- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is four
+- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is eleven
   verbs over a local socket, off by default, and off means there is no socket. A fill
   sends no Return; `--submit` is evaluated by the real Rules engine as `external tool
   "tervin ctl"` — attributable, audited before it is decided, and a denial means the
@@ -123,6 +123,12 @@ is which is the point of this page:
   route to a shell. **A gated action over MCP has not cleared this bar and is a separate
   argument**, and the shape it has to take is the growth path below: one verb at a time,
   each a permanent promise.
+
+**Verbs declined, recorded so a later argument starts here.** `read-screen --pane <id>`
+(spec 040 US3) is declined: a pane's visible text is command output, `Wider::CommandOutput` is
+`NOT_BUILT` in `disclosure.rs`, and CLAUDE.md forbids a path that sends what the person did not
+attach. It could exist only through a per-request attach by the person at the window, which is the
+owner's open question (040 T028); until it is answered there is no code for it.
 
 **Acting MCP tools recorded here: none.** Spec 040 FR-010: a tool that acts is named on this line,
 with its verb's argument against the four conditions above, before `tools/list` may serve it, and
