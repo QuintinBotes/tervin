@@ -249,6 +249,53 @@ named stay, and one is added (`Trace.role`).
 `LaunchRole` gains `glyph: Option<RoleGlyph>` (null for a Role written before schema 5), so the
 modal can draw a Role's glyph beside its name. Additive; `api.ts`'s `LaunchRole` gains `glyph`.
 
+### Round 1 (`reviews/ipc-round1.md`) and what round 2 asks
+
+Round 1 said GO on part D and NO-GO on A, B and C. Each finding, and the amendment:
+
+- **A2 (P2), the Graph draws the live Role's glyph beside the launched name.** `deriveFleet`
+  (`ui/src/surfaces/graph/fleet.ts`) joins `thread.role.id` to the live `roles` list. Amended: the
+  node's glyph is `thread.role.glyph`, the snapshot, in the same commit as the `ThreadView.role`
+  type; the live list is no longer read for it, so a renamed, re-glyphed or deleted Role leaves the
+  node as it was launched.
+- **A3 (P3), two whole-`Thread` window payloads.** `threads_list` (registered, no `invoke()` caller
+  that draws it) and `thread://observed` serialize `Thread` directly. Both go to the window only,
+  inside the trust boundary; an observed Thread is built by `Thread::new` and carries `role: null`.
+  Nothing outside the window is served the field.
+- **B1 (P2), a delete between the re-read and the claim; B2 (P2), a delete between the claim and
+  the finish.** Amended: no separate re-read. The claim is the cutoff and the binding, as it already
+  is for the Task and its criteria: `Store::claim_task_launch` takes the retained `Option<&Role>`
+  and, inside its immediate transaction, after `refuse_a_later_stamp` (012's rule for every Role
+  read), refuses when that Role is no longer a row in the Task's project ("The selected role no
+  longer exists.") or differs from the retained copy in name, instructions, glyph or colour ("The
+  Role changed after preview. Open a fresh launch preview."), with the code its sibling refusals
+  already answer. Nothing is claimed, checked out or started. `finish_task_launch` writes
+  `role_id = (SELECT id FROM roles WHERE id = ?)`, so a Role deleted after the claim leaves the Task
+  with none, the state `ON DELETE SET NULL` gives a Role deleted a moment later, instead of failing
+  the finish under a running agent (a defect today: a Role deleted between preview and finish fails
+  it now). The Thread and the Run keep the name it was launched under; the agent was told the text
+  the person read.
+- **B1 (P2), a collapsed prompt replaced by an automatic refresh.** Amended: `LaunchModal` draws the
+  prompt in full with no `<details>`, so it cannot be collapsed; a preview that refreshes redraws
+  it, and the text Launch sends is the text on screen.
+- **B3 (P2), the prompt reaches an MCP or ctl reader.** True before this spec: `disclosure::run_row`
+  serves `intent` verbatim, and a task launch's intent carries its whole prompt (criteria text, a
+  Send-back note) while `Wider::PromptText` is off. Amended, in its own commit before the prompt
+  change: `run_row` takes `&Disclosure`; a row with a `task_id` whose intent parses as an object
+  with `kind` `task_launch` is served with `prompt` replaced by `withheld(prompt,
+  Wider::PromptText)` unless that setting is on. `ctl` already holds a `Disclosure`; the MCP server
+  reads `Disclosure::from_store(store)`. Every other row is served as before.
+- **B3 (P2), the format.** Amended: `Role: "<name>"`, the name as a JSON string (quoted, escaped,
+  one line), or `Role: none` bare, which no quoted name can equal. The instructions go last in the
+  prompt, after the Send-back note, under the line `Role instructions (verbatim, to the end of this
+  prompt):`, where nothing follows them that their text could imitate. The trace export writes the
+  name the same way: `Role: "<name>" (recorded at launch).`.
+- **C2 (P3)** accepted as stated: the key names the Role a reader of the row could already read in
+  the prompt; with the prompt withheld (B3) it is the label, as `task_title` is for a Thread.
+- **C3 (P2), an old Block Run whose intent is that JSON as text.** Amended: `Trace.role` is read only
+  from a row carrying a `task_id` (in this build only `attempt_launch` attaches one, through
+  `caused_by`) whose intent parses as an object with `kind` `task_launch` and a string `role`.
+
 ### Not built here, and why
 
 - FR-008 and T024 (one colour per Role, the tile filled in the accent): 048 removed role hues from
