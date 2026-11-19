@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Picker, type PickerRow } from "@/design/tervin/Picker";
+import { RoleIcon } from "@/design/tervin/roles";
 
 // Task 12's 150ms coalesces typing before a preview performs a network fetch.
 const PREVIEW_DELAY_MS = 150;
@@ -20,25 +21,21 @@ interface LaunchModalProps {
   returnFocusTo: HTMLElement | null;
   onClose: () => void;
   /**
-   * The Task the host filed, and the Role it was launched under where the preview named
-   * one.
-   *
-   * **The Role travels because nothing else carries its name.** A `Task` has a `role_id`
-   * and the board's listing has nothing else; the only place a Role's *name* exists on this
-   * side is `LaunchPreview.roles`, which is this component's alone. Ruling R5 will not draw
-   * an id as a label — an empty or invented label is a claim — so without this argument the
-   * one link between a Task's Role and the Thread it launched has no word to carry.
-   *
-   * Resolved against `task.role_id`, which is the host's record of what was launched,
-   * rather than against the draft's `roleId`, which is what was asked for. `null` where the
-   * Task names no Role, and where it names one this window's preview did not list.
+   * The Task the host filed. The Role it launched under is the host's to carry: it writes
+   * it onto the Thread and announces it on `thread://launched` (spec 005).
    */
-  onLaunched: (task: api.Task, role: api.LaunchRole | null) => void;
+  onLaunched: (task: api.Task) => void;
   /** A failed attempt may still have started a Thread; reread the Board's facts. */
   onFailure?: () => void;
 }
 
 const row = (id: string, label: string): PickerRow => ({ id, label });
+
+/** A Role's default mode as the picker names it (the Roles editor's two words). */
+const MODE_WORD: Record<api.ExecutionMode, string> = {
+  single_agent: "single agent",
+  supervised_multi_agent: "supervised",
+};
 
 /** A labelled text field, its label joined to the input by id. */
 function TextField({ label, value, onChange, placeholder }: {
@@ -190,10 +187,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     try {
       const task = await api.taskLaunch({ ...draft, previewId: preview.preview_id });
       if (mine !== generation.current || !sameProject()) return;
-      onLaunched(
-        task,
-        preview.roles.find((entry) => entry.id === task.role_id) ?? null,
-      );
+      onLaunched(task);
       onClose();
     } catch (error: unknown) {
       if (mine !== generation.current || !sameProject()) return;
@@ -279,7 +273,11 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
               <p className="text-xs text-muted-foreground">No roles are defined in this project, so this launch records none. Settings → Advanced → Roles defines one.</p>
             ) : (
               <Picker label="Role" placeholder="Select a role" value={draft.roleId ?? preview.role_id}
-                groups={[{ label: "Roles", rows: preview.roles.map((entry) => row(entry.id, entry.name)) }]}
+                groups={[{ label: "Roles", rows: preview.roles.map((entry) => ({
+                  id: entry.id, label: entry.name, note: MODE_WORD[entry.default_mode],
+                  // A Role written before glyphs were kept is its name alone, never `custom`.
+                  icon: entry.glyph ? <RoleIcon role={entry.glyph} size={14} /> : undefined,
+                })) }]}
                 onChange={(roleId) => change({ roleId })} />
             )}
           </Choice>

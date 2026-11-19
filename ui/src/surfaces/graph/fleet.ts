@@ -29,7 +29,6 @@ export interface FleetInput {
   threads: ThreadView[];
   tasks: api.Task[];
   specs: api.SpecSummary[];
-  roles: api.Role[];
   runs: api.SealedRun[];
   view: GraphView;
   /** Each Thread's tokens per turn, the store's `costPoints`: an absent key is none reported. */
@@ -228,10 +227,9 @@ function meter(points: CostPoint[] | undefined, now: number, cut: number | null)
     : t("graph.meter.undated", { tokens });
 }
 
-export function deriveFleet({ threads, tasks, specs, roles, runs, view, costs, now, cut }: FleetInput): Fleet {
+export function deriveFleet({ threads, tasks, specs, runs, view, costs, now, cut }: FleetInput): Fleet {
   const taskById = new Map(tasks.map((t) => [t.id, t]));
   const specById = new Map(specs.map((s) => [s.id, s]));
-  const roleById = new Map(roles.map((r) => [r.id, r]));
 
   // Thread to Task, from the sealed Runs that name both and whose Task is on the board.
   const taskOf = new Map<string, api.Task>();
@@ -263,10 +261,10 @@ export function deriveFleet({ threads, tasks, specs, roles, runs, view, costs, n
     kind: "agent",
     tag: tagFor(thread.runtimeId),
     // The Role the launch recorded, and nothing where none was: `custom` is one of the five
-    // somebody picks, not the absence of a Role (R5). The glyph is the stored Role's, and a
-    // Role the board no longer holds keeps its name and borrows no glyph.
+    // somebody picks, not the absence of a Role (R5). Name and glyph are the Thread's own
+    // record (spec 005), so a Role re-drawn or deleted since leaves the node as launched.
     role: thread.role?.name,
-    glyph: thread.role ? (roleById.get(thread.role.id)?.glyph ?? undefined) : undefined,
+    glyph: thread.role?.glyph ?? undefined,
     // The Threads view captions a Thread with how long it has run and in what state (D:1090),
     // and names it by its title; Trace's column head is its title.
     ...(view === "threads"

@@ -460,7 +460,6 @@ describe("what the graph reads besides the Threads", () => {
     // error over the picture.
     useWorkspace.setState({ threads: { thr_one: thread() } });
     vi.spyOn(api, "taskList").mockResolvedValue([{ task: task(), criteria: [] }]);
-    vi.spyOn(api, "roleList").mockRejectedValue(new Error("board.db is locked"));
     const runs = vi
       .spyOn(api, "runList")
       .mockResolvedValue([sealedRun({ thread_id: "thr_one", task_id: "task_one" })]);

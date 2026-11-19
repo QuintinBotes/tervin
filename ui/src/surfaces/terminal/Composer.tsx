@@ -219,18 +219,14 @@ export function Composer() {
                         mention.onAccept();
                       }}
                     >
-                      {/* Ruling R5, and today this is every row: no Role can exist in this
-                          product — `save_role` has test callers only and no `role_*`
-                          command is registered — so `thread.role` is null throughout and
-                          the row draws no tile and no role word. Not a neutral grey tile in
-                          its place: that is a mark with nothing to mark, and an empty label
-                          is a claim. The element is here so the row draws the role the day
-                          one exists.
+                      {/* Ruling R5: the tile is drawn where the Thread's record names a Role
+                          with a glyph (spec 005), and the detail then reads "<Role>, <state>";
+                          a Thread with none draws no tile and no role word. Not a neutral grey
+                          tile in its place: that is a mark with nothing to mark.
 
                           The library's 24px tile rather than the design's 18: `RoleTile` is
                           the one role tile the product has and its size is the design's own
-                          figure for the Threads card. A second rung for a graphic that
-                          nothing can currently draw is not worth the seventh height. */}
+                          figure for the Threads card. */}
                       {mention.role !== null && <RoleTile role={mention.role} />}
                       <span
                         data-slot="composer-mention-handle"

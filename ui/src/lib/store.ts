@@ -2936,20 +2936,19 @@ export interface ThreadView {
   permissions: api.PermissionState | null;
   info: api.ThreadInfo | null;
   /**
-   * The role the Task that launched this Thread was given, or null where none is known.
+   * The Role a board launch started this Thread under, as it was then, or null.
    *
-   * Phase 3 gave a Task a `role_id` and a launch a `LaunchRole`; nothing in the event
-   * vocabulary carries a role, so this is the one link between the two and it is written
-   * by the launch rather than derived from a runtime id. Ruling R5: a role is a claim
-   * about what an agent is *for*, and a Thread started by typing in the composer has
-   * none — so null is the ordinary answer and the surfaces draw the absence rather than a
-   * fifth role meaning "we could not say".
+   * The host's record (`Thread.role`, spec 005), copied from `thread://launched` and from
+   * `threads_recent`, so a window that did not launch the Thread draws it too. Ruling R5: a
+   * Thread started by typing in the composer has none, null is the ordinary answer, and the
+   * surfaces draw the absence rather than a fifth role meaning "we could not say". `glyph`
+   * is null for a Role written before glyphs were kept: its name and no tile.
    *
    * Optional rather than required, deliberately: every `ThreadView` in the tree is built
    * by a literal, and a required field would make a Thread with no role unwritable
    * instead of merely unlabelled.
    */
-  role?: { id: string; name: string } | null;
+  role?: api.ThreadRole | null;
   /** The runtime's product name (`Claude Code`) where the host sent one with the Thread. */
   displayName?: string;
   /**
@@ -5647,6 +5646,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           // never opened.
           storedOnly: true,
           hasPlan: row.has_plan,
+          role: row.role ?? null,
         };
       }
       return {

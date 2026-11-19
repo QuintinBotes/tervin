@@ -44,7 +44,6 @@ import { deckGroup, inFlight, threadStatus } from "../../lib/threadstate";
 import { t } from "../../lib/strings";
 import { paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
 import { profileRows, shadowedProfileNote } from "../../lib/profiles";
-import { ROLE_ICONS, type Role } from "../../design/tervin/roles";
 
 /**
  * Where the composer's next send goes.
@@ -1039,14 +1038,11 @@ export function useComposer() {
      * The live Threads a mention can address, under the design's own heading.
      *
      * **A row draws no role element and no role word where no role is known**, which is
-     * ruling R5 and is, today, every row: `ThreadView.role` is written by a launch that had a
-     * `LaunchRole` in hand, no `role_*` command is registered on the host, and `save_role`
-     * has test callers only — so `preview.roles` is empty and every Thread's role is null.
-     * The rows that ship draw the handle and the state and nothing between them, and that is
-     * the correct output rather than a gap to fill: a grey tile with no role behind it is a
-     * mark with nothing to mark, and a word like `agent` in the role's place is a claim
-     * nobody made. The tile and the word are wired to `thread.role` so that the day a Role
-     * exists the row draws it.
+     * ruling R5: `ThreadView.role` is the host's record of the Role a board launch used
+     * (spec 005), and a Thread the composer started has none. Such a row draws the handle
+     * and the state and nothing between them: a grey tile with no role behind it is a mark
+     * with nothing to mark, and a word like `agent` in the role's place is a claim nobody
+     * made. Where there is one, the row draws its glyph's tile and "<Role>, <state>".
      */
     mentionLead: t("thread.mention.lead"),
     mentions: mentionRows.map(({ thread: found, handle }, index) => {
@@ -1057,12 +1053,8 @@ export function useComposer() {
         id: found.id,
         handle: `@${handle}`,
         name: found.title,
-        // R5's link read rather than invented, and null rather than a neutral fifth: the
-        // Threads column draws `custom` where no role is known because its card is built
-        // around the tile, and this row is not — it has a handle where that card has a name,
-        // so the honest answer here is the absence of the element.
-        role:
-          found.role && found.role.id in ROLE_ICONS ? (found.role.id as Role) : null,
+        // The host's record of the Role (spec 005), and its own glyph: null draws no tile.
+        role: found.role?.glyph ?? null,
         // Sentence case on the phrase rather than on each half: with a role this reads
         // "Coder, running" and without one "Running", and the state word is spelled the way
         // every other surface in the product spells it.

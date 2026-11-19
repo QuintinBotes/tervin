@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use agent_runtime::isolation::{self, Plan};
 use agent_runtime::runtime::LaunchConfig;
-use isolation_support::{docker_with, scratch, BuiltImage, Container};
+use isolation_support::{docker_with, scratch, Bounded, BuiltImage, Container};
 use tervin_core::{CapabilityLevel, Isolation, ThreadId};
 
 const ALPINE: &str = "alpine:3.20.3";
@@ -68,7 +68,7 @@ fn a_container_cannot_write_outside_its_mount_and_holds_no_capabilities() {
                 .filter(|(_, v)| !v.is_empty())
                 .map(|(k, v)| (k, v)),
         )
-        .output()
+        .bounded_output()
         .expect("the docker client starts");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -145,6 +145,25 @@ fn probe_of(tag: &str, agent: &str) -> isolation::Probe {
     )
 }
 
+/// #283: a docker command that never answers fails the test that ran it, by name, instead
+/// of holding the workspace run until someone kills it.
+#[test]
+fn a_command_that_never_answers_fails_by_name_instead_of_holding_the_run() {
+    let started = Instant::now();
+    let error = isolation_support::output_within(
+        Command::new("sleep").arg("30"),
+        Duration::from_millis(200),
+    )
+    .expect_err("a command still running at its bound returned its output");
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert!(error.to_string().contains("sleep"), "{error}");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "held the run for {:?}",
+        started.elapsed()
+    );
+}
+
 /// A probe call's whole allowance: the run's thirty seconds and the removal's ten.
 fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(30) + isolation::REMOVE_LIMIT
@@ -189,7 +208,7 @@ fn an_image_entrypoint_never_runs_in_a_version_read_an_observation_or_a_launch()
     let launched = Command::new(&docker.path)
         .args(&wrapped.extra_args)
         .stdin(Stdio::null())
-        .output()
+        .bounded_output()
         .expect("the docker client starts");
     assert_eq!(
         String::from_utf8_lossy(&launched.stdout).trim(),
@@ -282,7 +301,7 @@ fn a_path_with_a_colon_is_mounted_where_the_plan_says() {
     let output = Command::new(&docker.path)
         .args(&wrapped.extra_args)
         .stdin(Stdio::null())
-        .output()
+        .bounded_output()
         .expect("the docker client starts");
     assert!(
         output.status.success(),
@@ -644,7 +663,7 @@ fn listed(docker: &isolation::Docker, name: &str) -> bool {
             "--filter",
         ])
         .arg(format!("name=^/{name}$"))
-        .output()
+        .bounded_output()
         .unwrap();
     String::from_utf8_lossy(&out.stdout)
         .lines()
@@ -1136,7 +1155,7 @@ fn the_probes_answer_about_runsc_matches_what_docker_says_on_this_machine() {
     let direct = docker
         .command()
         .args(["info", "--format", "{{json .Runtimes}}"])
-        .output()
+        .bounded_output()
         .expect("docker info runs");
     assert!(direct.status.success());
     let runtimes: serde_json::Value = serde_json::from_slice(&direct.stdout).unwrap();

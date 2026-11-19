@@ -36,7 +36,7 @@ import { abbreviatePath, describeOutcome } from "./useComposer";
 import { tokenLine, type TokenLine } from "./tokenline";
 import type { EmptyRoute } from "../../design/tervin/Empty";
 import type { RowMenuItem } from "../../design/tervin/RowMenu";
-import { ROLE_ICONS, type Role } from "../../design/tervin/roles";
+import type { Role } from "../../design/tervin/roles";
 import type { CardState, StateWord } from "../../design/tervin/shapes";
 
 /**
@@ -123,18 +123,6 @@ const STATE_COLOUR: Record<DeckGroup, string> = {
 };
 
 /**
- * The role a card's avatar is drawn in where the Thread carries none.
- *
- * `custom` is the design's fifth role and its neutral grey, and it is drawn here as a
- * *glyph* and never as a label: ruling R5 refuses an empty role label because an empty
- * label is a claim, and the card obeys that by naming a role in words only where
- * `ThreadView.role` answers. The tile itself stays, because the card's first row is built
- * around it and the profile and runtime are named beside it in words — which is the fact
- * Tervin actually has. Nothing on screen says this Thread's role is Custom.
- */
-const ROLE_WITHOUT_ONE: Role = "custom";
-
-/**
  * What the card says the token line is, in each of the two axes it can have.
  *
  * Ruling R8's second clause, drawn rather than assumed: a `cost.updated` arrives once per
@@ -209,14 +197,13 @@ export interface ThreadCard {
   id: string;
   title: string;
   /**
-   * The glyph the avatar draws, and the role's own name where one is known.
+   * The glyph the avatar draws and the role's own name, each where the Thread's record has it.
    *
-   * Ruling R5: `name` is null for every Thread nobody launched from a Task with a role,
-   * which is most of them, and the card draws no role word at all in that case. The glyph
-   * falls back to `custom` — see {@link ROLE_WITHOUT_ONE} — because a neutral mark is not
-   * a claim and a missing tile would leave the card's first row built around an absence.
+   * Ruling R5: both are null for every Thread nobody launched from a Task with a role, and the
+   * card draws no tile and no word. `icon` alone is null for a Role written before glyphs were
+   * kept: its name, and no tile rather than `custom`, which is a shape somebody picks.
    */
-  role: { icon: Role; name: string | null };
+  role: { icon: Role | null; name: string | null };
   /** The colour this card's state is drawn in: its line, its bloom and its pill. */
   stateColour: string;
   /** The profile's name, or the runtime id where no profile answers for it. */
@@ -485,16 +472,10 @@ export function useThreads() {
       return {
         id: thread.id,
         title: thread.title,
-        // R5's link, read rather than invented. `ThreadView.role` is written by a launch
+        // The host's record of the Role a board launch used (spec 005); null draws nothing.
         // that had a `LaunchRole` in hand; every other way of starting a Thread leaves it
         // null, and null draws a neutral glyph and no word.
-        role: {
-          icon:
-            thread.role && thread.role.id in ROLE_ICONS
-              ? (thread.role.id as Role)
-              : ROLE_WITHOUT_ONE,
-          name: thread.role?.name ?? null,
-        },
+        role: { icon: thread.role?.glyph ?? null, name: thread.role?.name ?? null },
         stateColour: STATE_COLOUR[group],
         who: profile?.name ?? thread.runtimeId,
         where: cwd
