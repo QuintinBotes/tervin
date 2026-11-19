@@ -1033,8 +1033,18 @@ impl Normalizer {
             .and_then(Value::as_str)
             .map(String::from);
 
-        if let Some(usage) = message.and_then(|m| m.get("usage")) {
-            self.absorb_usage(usage);
+        // One API call's usage, repeated on each content block of its message. The prompt
+        // that call sent is how full the context is; a subagent's calls fill its own.
+        if parent.is_none() {
+            if let Some(usage) = message.and_then(|m| m.get("usage")) {
+                let get = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
+                let used = get("input_tokens")
+                    + get("cache_read_input_tokens")
+                    + get("cache_creation_input_tokens");
+                if used > 0 {
+                    self.cost.context_used = Some(used);
+                }
+            }
         }
 
         let blocks = message
@@ -1640,8 +1650,48 @@ impl Normalizer {
     }
 
     fn ingest_result(&mut self, value: &Value, out: &mut Vec<TervinEvent>) {
-        if let Some(usage) = value.get("usage") {
-            self.absorb_usage(usage);
+        // A snapshot is the session's running total, which the window's last-turn figure is
+        // the difference of. `modelUsage` is that total, subagents included; `usage` is this
+        // turn's main thread alone. In the recorded two-turn session the second `usage` is
+        // smaller than the first while `modelUsage` grows, and taking the larger of each
+        // field read the second turn as adding nothing (#194).
+        match value.get("modelUsage").and_then(Value::as_object) {
+            Some(models) if !models.is_empty() => {
+                let sum = |key: &str| {
+                    models
+                        .values()
+                        .filter_map(|m| m.get(key).and_then(Value::as_u64))
+                        .reduce(|a, b| a + b)
+                };
+                let cost = &mut self.cost;
+                for (field, key) in [
+                    (&mut cost.input_tokens, "inputTokens"),
+                    (&mut cost.output_tokens, "outputTokens"),
+                    (&mut cost.cache_read_tokens, "cacheReadInputTokens"),
+                    (&mut cost.cache_write_tokens, "cacheCreationInputTokens"),
+                ] {
+                    if let Some(total) = sum(key) {
+                        *field = Some(total);
+                    }
+                }
+            }
+            // shortcut: without `modelUsage` the turns' own counts are added up, which leaves
+            // out a subagent's tokens; upgrade if a release is seen sending `usage` alone.
+            _ => {
+                if let Some(usage) = value.get("usage") {
+                    let cost = &mut self.cost;
+                    for (field, key) in [
+                        (&mut cost.input_tokens, "input_tokens"),
+                        (&mut cost.output_tokens, "output_tokens"),
+                        (&mut cost.cache_read_tokens, "cache_read_input_tokens"),
+                        (&mut cost.cache_write_tokens, "cache_creation_input_tokens"),
+                    ] {
+                        if let Some(turn) = usage.get(key).and_then(Value::as_u64) {
+                            *field = Some(field.unwrap_or(0) + turn);
+                        }
+                    }
+                }
+            }
         }
         if let Some(cost) = value.get("total_cost_usd").and_then(Value::as_f64) {
             self.cost.total_cost_usd = Some(cost);
@@ -1746,29 +1796,6 @@ impl Normalizer {
                 )
                 .with_raw(raw),
             );
-        }
-    }
-
-    fn absorb_usage(&mut self, usage: &Value) {
-        let get = |k: &str| usage.get(k).and_then(Value::as_u64);
-        // Accumulate rather than overwrite: usage arrives per message.
-        if let Some(v) = get("input_tokens") {
-            self.cost.input_tokens = Some(self.cost.input_tokens.unwrap_or(0).max(v));
-        }
-        if let Some(v) = get("output_tokens") {
-            self.cost.output_tokens = Some(self.cost.output_tokens.unwrap_or(0).max(v));
-        }
-        if let Some(v) = get("cache_read_input_tokens") {
-            self.cost.cache_read_tokens = Some(self.cost.cache_read_tokens.unwrap_or(0).max(v));
-        }
-        if let Some(v) = get("cache_creation_input_tokens") {
-            self.cost.cache_write_tokens = Some(self.cost.cache_write_tokens.unwrap_or(0).max(v));
-        }
-        let used = self.cost.input_tokens.unwrap_or(0)
-            + self.cost.cache_read_tokens.unwrap_or(0)
-            + self.cost.cache_write_tokens.unwrap_or(0);
-        if used > 0 {
-            self.cost.context_used = Some(used);
         }
     }
 
@@ -2161,6 +2188,53 @@ mod tests {
         assert!(n.cost.total_cost_usd.unwrap_or(0.0) > 0.0);
         assert!(!n.tools.is_empty());
         assert!(!n.mcp_servers.is_empty());
+    }
+
+    #[test]
+    fn a_second_turn_in_a_recorded_session_adds_its_tokens_to_the_running_total() {
+        // #194, on the session T001b recorded from Claude Code 2.1.325: two `result`s in one
+        // process, the second for the turn a finished background subagent started. Its
+        // `usage` (304 out, 19180 cache read) is that turn's alone and smaller than the
+        // first's, while `modelUsage` and `total_cost_usd` grow. A snapshot that kept the
+        // largest value seen read the second turn as adding nothing, and the window's
+        // last-turn figure, the difference of two snapshots, as 0.
+        let mut n = normalizer();
+        let snapshots: Vec<CostSnapshot> =
+            include_str!("../../tests/fixtures/claude-stream/subagent-with-hooks.jsonl")
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .flat_map(|line| n.ingest(&line))
+                .filter_map(|e| match e.payload {
+                    EventPayload::CostUpdated { snapshot } => Some(snapshot),
+                    _ => None,
+                })
+                .collect();
+        let tokens = |s: &CostSnapshot| {
+            [
+                s.input_tokens,
+                s.output_tokens,
+                s.cache_read_tokens,
+                s.cache_write_tokens,
+            ]
+        };
+        assert_eq!(snapshots.len(), 2, "one report per recorded result");
+        // The session's running totals as `modelUsage` states them, subagents included.
+        assert_eq!(
+            tokens(&snapshots[0]),
+            [Some(8), Some(1458), Some(47041), Some(17974)]
+        );
+        assert_eq!(
+            tokens(&snapshots[1]),
+            [Some(14), Some(2127), Some(76165), Some(20216)]
+        );
+        let total = |s: &CostSnapshot| tokens(s).iter().map(|t| t.unwrap()).sum::<u64>();
+        assert_eq!(
+            total(&snapshots[1]) - total(&snapshots[0]),
+            32041,
+            "the second turn's tokens are not the difference of the two reports"
+        );
+        // The prompt of the newest main-thread call, not a total: 4 + 19180 + 1249.
+        assert_eq!(snapshots[1].context_used, Some(20433));
     }
 
     #[test]
