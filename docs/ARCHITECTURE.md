@@ -209,8 +209,10 @@ overrules decision 28's Ledger sentence: a decision about work is not a command 
 so this flow adds nothing to the sealed chain.
 
 `coordinator.rs` is spec 012's coordinator, and it is pure: the pattern a launch runs under
-(single, plan first, fan-out, maker-checker, handoff), the reading of a Role's handoff rule
-lines, and a Thread's tool set as the Role's minus what a Rules denial covers. Every input
+(single, plan first, maker-checker, handoff), the reading of a Role's handoff rule lines, and
+`handoff_target`, the first readable rule naming a Role in the project, which is the one rule a
+launch follows and the one any reader of a handoff reads. There is no fan-out, because sharing
+a plan says nothing about independence, and no Rules subtraction from a Role's tools. Every input
 is a fact the caller already read and handed in, because the launch preview asks on every
 change to the form and two previews of one launch must say one sentence, which only a
 function of its arguments can promise. Nothing in it launches, proposes or enforces: the
@@ -233,7 +235,11 @@ transaction: a second window's change is a second transaction with its own count
 held anywhere else could be the bound, and `two_rules_moving_one_card_between_ready_and_ready_for_agent_stop_at_the_first_rules_eleventh_move`
 is the loop it exists for. The table is in the batch with no step yet: the board's next schema
 number is fixed when the first of specs 012, 030 and 031 lands, so until then a file stamped 5
-by an earlier build holds no `board_rules`, and the store reads that as a board with no rules.
+by an earlier build holds no `board_rules`, and the store reads that as a board with no rules
+and refuses a save to it by name. Settings, Advanced, Board rules reads and writes them through
+`board_rule_list` and `board_rule_save`, whose draft is not the row: the project, the times
+and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
+trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
 
 A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
 every Role holding `read`, and a Role written before the column holding all six. It is stored

@@ -971,6 +971,15 @@ const SITES: Site[] = [
     kind: "list",
     routes: [{ control: "New role" }],
   },
+  // Board rules (spec 012, T033): the same arrangement, a failed read is
+  // `board-rules-unread` and not this sentence. The route is the form under it.
+  {
+    file: "surfaces/settings/boardrules.tsx",
+    says: "No board rules in this project",
+    testId: "board-rules-empty",
+    kind: "list",
+    routes: [{ control: "Add rule" }],
+  },
 
   // The Tasks surface had three sites here, its sequences list, its triggers column and
   // its background-work list, and they went with the surface in phase 2b. The background
@@ -1306,6 +1315,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "own sentence (`useProviders.ts`); the Local row's empty case is a sentence, not a list.",
   },
   "surfaces/settings/roles.tsx": { sites: true },
+  "surfaces/settings/boardrules.tsx": { sites: true },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {
     sites: false,
