@@ -1321,6 +1321,27 @@ pub async fn role_delete(
     blocking(move || delete_role(&board, &project, &id)).await
 }
 
+/// This project's board rules. The project is read here, never sent, as `role_list` reads it.
+#[tauri::command]
+pub async fn board_rule_list(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<tervin_work::BoardRule>> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || list_board_rules(&board, &project)).await
+}
+
+/// Create a board rule, or change or turn one of this project's on or off.
+#[tauri::command]
+pub async fn board_rule_save(
+    state: State<'_, Arc<AppState>>,
+    draft: tervin_work::BoardRuleDraft,
+) -> Result<tervin_work::BoardRule> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || save_board_rule(&board, &project, &draft, chrono::Utc::now())).await
+}
+
 // ============================================================ insights (spec 011)
 
 /// The longest window [`read_insights`] answers for, in hours: 31 days.
@@ -3350,6 +3371,33 @@ pub fn save_role(
 /// interface states it in the confirmation, and the [`RoleUsageView`] returned here is
 /// what the delete actually unassigned, counted inside the transaction that did it. The
 /// caller reports *this* number afterwards, never the one it showed beforehand.
+/// One project's board rules, in the order they act (spec 012, US6).
+pub fn list_board_rules(board: &Board, project: &str) -> Result<Vec<tervin_work::BoardRule>> {
+    board
+        .board_rules(project)
+        .map_err(|e| CommandError::new("board_unreadable", e))
+}
+
+/// Save a board rule from a person's draft, or say why not (IPC B5). The project, the
+/// times and the trip are the host's; the store's refusals are sentences the row shows.
+pub fn save_board_rule(
+    board: &Board,
+    project: &str,
+    draft: &tervin_work::BoardRuleDraft,
+    at: Timestamp,
+) -> Result<tervin_work::BoardRule> {
+    board
+        .save_board_rule(project, draft, at)
+        .map_err(|e| match e {
+            tervin_work::WorkError::Invalid(why) => CommandError::new("board_rule_refused", why),
+            tervin_work::WorkError::NotFound { .. } => CommandError::new(
+                "no_such_rule",
+                "There is no such rule on this project's board.",
+            ),
+            other => CommandError::new("board_unwritable", other),
+        })
+}
+
 pub fn delete_role(board: &Board, project: &str, id: &RoleId) -> Result<RoleUsageView> {
     board
         .delete_role(project, id)

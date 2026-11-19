@@ -47,7 +47,11 @@ pub struct BoardRule {
 }
 
 /// What a person may say about a rule. Everything else on the row is the host's.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// The IPC draft as the window sends it (IPC B5). A field it does not name is refused
+/// rather than ignored, so a window cannot believe it set a trip, a project or a time.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BoardRuleDraft {
     /// The rule being edited, or `None` for a new one.
     pub id: Option<String>,

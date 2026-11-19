@@ -108,6 +108,8 @@ const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
   advanced: [
     // A Role is board vocabulary, and no section on this page is about the board.
     { id: "roles", name: "Roles", line: t("settings.section.roles") },
+    // Spec 012, US6: board vocabulary too, beside the Roles for the same reason.
+    { id: "boardRules", name: "Board rules", line: t("settings.section.boardRules") },
     { id: "keys", name: "Keyboard", line: t("settings.section.keys") },
     { id: "shell", name: "Shell integration", line: t("settings.section.shell") },
     { id: "hosts", name: "Hosts", line: t("settings.section.hosts") },
@@ -370,6 +372,30 @@ export const ROLE_TOOLS_NOTE =
   "Not enforced yet. Tervin keeps these with the Role and does not check an agent's calls " +
   "against them in this build, so a Role without edit can still edit wherever Tervin Rules " +
   "and the agent's own settings allow it.";
+
+/** A status as a board rule's sentence names it. */
+const RULE_STATUS: Record<api.TaskStatus, string> = {
+  backlog: "Backlog",
+  ready: "Ready",
+  ready_for_agent: "Ready for agent",
+  in_progress: "In progress",
+  in_review: "In review",
+  blocked: "Blocked",
+  done: "Done",
+  cancelled: "Cancelled",
+};
+
+/** The statuses a rule may wait on, and the ones it may move a Task to (`board_rules.rs`). */
+export const RULE_WHEN: api.TaskStatus[] = ["backlog", "ready", "ready_for_agent", "blocked", "cancelled"];
+export const RULE_MOVE_TO: api.TaskStatus[] = ["backlog", "ready", "ready_for_agent", "blocked"];
+
+export const ruleStatusChoices = (statuses: api.TaskStatus[]) =>
+  statuses.map((id) => ({ id, label: RULE_STATUS[id] }));
+
+/** What one board rule does, in a sentence. */
+export function boardRuleLine(rule: Pick<api.BoardRule, "when_status" | "move_to">): string {
+  return `When a Task moves into ${RULE_STATUS[rule.when_status]}, move it to ${RULE_STATUS[rule.move_to]}.`;
+}
 
 /** Beside the `read` switch, which is held on: the host refuses a Role without it. */
 export const ROLE_READ_HELD =

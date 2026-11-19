@@ -5236,6 +5236,42 @@ export const roleList = () => invoke<RoleView[]>("role_list");
  */
 export const roleSave = (draft: RoleDraft) => invoke<RoleView>("role_save", { draft });
 
+/** Mirrors `tervin_work::BoardRule` (spec 012, US6): when a Task moves into one status, move it to another. */
+export interface BoardRule {
+  id: string;
+  project_root: string;
+  when_status: TaskStatus;
+  move_to: TaskStatus;
+  enabled: boolean;
+  /** When the rule turned itself off, until a person turns it on from a row that showed this. */
+  tripped_at: string | null;
+  /** What the rule's row says about it: the host's, and empty until a trip. */
+  sub: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** What a person may say about a rule. The host owns the rest and refuses any other field. */
+export interface BoardRuleDraft {
+  id?: string;
+  whenStatus: TaskStatus;
+  moveTo: TaskStatus;
+  enabled: boolean;
+  /** The trip the row showed, which is what turning a tripped rule on again needs. */
+  seenTrippedAt?: string;
+}
+
+/** This project's board rules, in the order they act. */
+export const boardRuleList = () => invoke<BoardRule[]>("board_rule_list");
+
+/**
+ * Create a board rule, or change or turn one on or off. Refusals worth drawing:
+ * `board_rule_refused` (a pair no rule may hold, a stale editor turning a tripped rule on)
+ * and `no_such_rule`.
+ */
+export const boardRuleSave = (draft: BoardRuleDraft) =>
+  invoke<BoardRule>("board_rule_save", { draft });
+
 /**
  * Delete a Role, and be told what that actually cost.
  *

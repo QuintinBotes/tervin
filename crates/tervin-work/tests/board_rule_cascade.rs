@@ -744,3 +744,76 @@ fn an_open_handle_refuses_a_move_once_a_later_build_has_stamped_the_file() {
         .expect("the card");
     assert_eq!(stored, "backlog", "nothing was written");
 }
+
+#[test]
+fn an_open_handle_refuses_board_rule_reads_and_writes_once_a_later_build_has_stamped_the_file() {
+    // The Settings rows read and write rule rows by this build's meaning of them, as the
+    // cascade does, so a handle opened before a later build migrated the file refuses both
+    // rather than listing or editing rows past that build's step (T033).
+    let (dir, store) = board();
+    let rule = a_rule(&store, TaskStatus::Ready, TaskStatus::Blocked);
+    let later = Connection::open(file_of(&dir)).expect("the later build's connection");
+    let stamp: i64 = later
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .expect("the stamp");
+    later
+        .pragma_update(None, "user_version", stamp + 1)
+        .expect("the later build's step");
+
+    match store.board_rules(PROJECT) {
+        Err(WorkError::FutureSchema { found, .. }) => assert_eq!(found, stamp + 1),
+        other => panic!("the listing was not refused: {other:?}"),
+    }
+    let edit = BoardRuleDraft {
+        id: Some(rule.id.clone()),
+        when_status: TaskStatus::Ready,
+        move_to: TaskStatus::Backlog,
+        enabled: false,
+        seen_tripped_at: None,
+    };
+    for draft in [edit.clone(), BoardRuleDraft { id: None, ..edit }] {
+        match store.save_board_rule(PROJECT, &draft, tervin_core::now()) {
+            Err(WorkError::FutureSchema { found, .. }) => assert_eq!(found, stamp + 1),
+            other => panic!("the save was not refused: {other:?}"),
+        }
+    }
+    let stored: (i64, String) = later
+        .query_row(
+            "SELECT count(*), max(move_to) FROM board_rules",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("the rules");
+    assert_eq!(stored, (1, "blocked".to_string()), "nothing was written");
+}
+
+#[test]
+fn a_rule_saved_on_a_file_made_before_board_rules_is_refused_and_says_why() {
+    // While the stamp stays at 5 such a file has no table, and this build adds none to a
+    // file it did not create: the save says so rather than failing on a missing table.
+    let (dir, store) = board();
+    drop(store);
+    Connection::open(file_of(&dir))
+        .expect("the board")
+        .execute_batch("DROP TABLE board_rules;")
+        .expect("the file an earlier build made");
+    let store = Store::open(&file_of(&dir)).expect("the board again");
+    match store.save_board_rule(
+        PROJECT,
+        &BoardRuleDraft {
+            id: None,
+            when_status: TaskStatus::Ready,
+            move_to: TaskStatus::Blocked,
+            enabled: true,
+            seen_tripped_at: None,
+        },
+        tervin_core::now(),
+    ) {
+        Err(WorkError::Invalid(why)) => assert!(why.contains("before board rules"), "{why}"),
+        other => panic!("the save was not refused by name: {other:?}"),
+    }
+    assert_eq!(
+        store.board_rules(PROJECT).expect("a board with no rules"),
+        []
+    );
+}

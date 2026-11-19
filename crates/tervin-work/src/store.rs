@@ -2391,6 +2391,17 @@ impl Store {
         check_pair(draft.when_status, draft.move_to).map_err(WorkError::Invalid)?;
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // A rule row is written by this build's meaning of its words, as the cascade reads
+        // it, so a later build's stamp refuses it under the write lock (plan.md A2, item 4).
+        refuse_a_later_stamp(&tx)?;
+        if !holds_board_rules(&tx)? {
+            // shortcut: goes with `holds_board_rules` once the board_rules step is numbered.
+            return Err(WorkError::Invalid(
+                "This board file was made before board rules existed, and this build adds \
+                 their table only to a board file it creates, so nothing was saved."
+                    .into(),
+            ));
+        }
         let rule = match &draft.id {
             None => BoardRule {
                 id: mint_id("rule"),
@@ -2464,9 +2475,14 @@ impl Store {
     }
 
     /// One project's rules, in the order they act.
+    ///
+    /// Read in one deferred transaction whose first read is the stamp, so the stamp and the
+    /// rows come from one snapshot and a later build's rows are refused, not decoded.
     pub fn board_rules(&self, project_root: &str) -> Result<Vec<BoardRule>> {
-        let conn = self.conn.lock();
-        rules_of(&conn, project_root, false)
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        refuse_a_later_stamp(&tx)?;
+        rules_of(&tx, project_root, false)
     }
 
     // -------------------------------------------------------------- verdicts

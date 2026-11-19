@@ -235,7 +235,11 @@ transaction: a second window's change is a second transaction with its own count
 held anywhere else could be the bound, and `two_rules_moving_one_card_between_ready_and_ready_for_agent_stop_at_the_first_rules_eleventh_move`
 is the loop it exists for. The table is in the batch with no step yet: the board's next schema
 number is fixed when the first of specs 012, 030 and 031 lands, so until then a file stamped 5
-by an earlier build holds no `board_rules`, and the store reads that as a board with no rules.
+by an earlier build holds no `board_rules`, and the store reads that as a board with no rules
+and refuses a save to it by name. Settings, Advanced, Board rules reads and writes them through
+`board_rule_list` and `board_rule_save`, whose draft is not the row: the project, the times
+and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
+trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
 
 A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
 every Role holding `read`, and a Role written before the column holding all six. It is stored
