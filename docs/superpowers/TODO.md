@@ -131,6 +131,19 @@ its own `tasks.md`:
   T059 on spec 015. Q5 (what to say about plugins) is the owner's. US3, US5, US6, a
   `PermissionRequest` veto, review-gate D7 and the Ledger row (T018, T044 to T046, T062) are the
   follow-up spec's, which is not numbered yet.
+- [x] 001, wave 4 (`wave-4-001-factory`, 2026-11-19): the spec-kit reader,
+  `block-engine/src/speckit.rs` (T004, T005, T008), handed text and scanned by
+  `no_route_here_writes_or_runs_anything`, with a test that parses every `specs/NNN-*/` in this tree
+  and hashes it unchanged; and `ledger.rs`'s header, which said "two moments" while four write a
+  Run, corrected against every `append_run` call site. No production route reads the parser yet.
+- [ ] 001, what is left. Three read-only review rounds on the board table, the dependency guard,
+  the spec-kit listing and import, `task_file`, the launch's `SPECIFY_*` variables and the gate
+  runner did not converge, and each was taken out rather than given more mechanism: every one is
+  DEFERRED in `specs/001-factory-pipeline/tasks.md` with its finding, and `review-gate.md`'s
+  revision 3 and its round 3 table are where a next attempt starts. Pre-existing defects the
+  rounds found are #245 (`read_snapshot` checks a name, then reads a path), #246
+  (`replace_beside` has no compare-and-replace) and #252 (`workspace_dir`'s walker opens its root
+  by absolute path). Not observed: nothing was drawn, so nothing was looked at in the window.
 - [ ] 032 (open questions and the decision record), blocked 2026-11-19 (`wave-4-032-decisions`):
   nothing built. Only US1 was buildable on the tree (001's spec-kit reader, 018's `orbit.rs` and
   `LaunchDraft.purpose`, 024 and 025 are not in it). Its two protected surfaces, the board schema
