@@ -1033,6 +1033,12 @@ timeline as `context.attached`, so the transcript records what was shared.
 This holds for local endpoints too. They feel safe, which is exactly what makes the
 shortcut tempting.
 
+A comment you write on a diff line in Review goes to the Task's Thread when you press
+Send, with the hunk it sits on attached as a diff; the rest of the change set does not go.
+Comments are held in the window until you leave Review, and are not saved on the Task. This
+is **Partial**: it is tested at the window's boundary and over a real ACP pipe, and nobody has
+watched it in a running window yet.
+
 ## Driving Tervin from outside
 
 `tervin ctl` is the scripting surface: eleven verbs over a local socket that a running

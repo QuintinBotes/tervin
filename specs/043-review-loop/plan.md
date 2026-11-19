@@ -294,3 +294,24 @@ opens no connection.
 Today both lines rate Low, so an agent's `gh pr merge` is not asked about; this only raises
 ratings, to High, for `gh pr` lines outside the everyday read form and `gh` lines that are not
 plain.
+
+### As built, 2026-11-19, after three rounds per surface
+
+- **Surface 1 (IPC): R1 GO in every round; R2 and R3 NO-GO at round 3** (`reviews/ipc-round3.md`).
+  Still open at the cap: "staged and unstaged changes" overstates a net diff against HEAD;
+  `files_sent` is a count of files listed, not delivered; a sibling outside the project reaches the
+  payload through `git_diff` (#270) and a partial clone can fetch before consent; an inherited
+  descriptor reaches the program outside the sheet (#271, rated P1 for this handoff); a 1 MiB
+  bound plus its probe byte; a stderr held open after completion; and `start_kill` on a setuid
+  reviewer can fail, so Stop's acceptance and observed termination must be reported apart. Taken
+  out rather than given more mechanism: no reviewer command is built. R1 alone is not built
+  either, since a list of reviewers nothing can run would be a control with no route.
+- **Surface 2 (classifier): NO-GO at round 3** (`reviews/classifier-round3.md`): a redirection
+  glued to an argument (`gh pr</dev/null merge`, the tokenizer's defect, added to #272), an
+  `xargs -I` template that passes the read form and is replaced at runtime, and a reason that is
+  false on `gh --vers\ion`. Not built: `gh pr create` and `gh pr merge` still rate Low. #269 and
+  #272 are filed for the two spellings that lower every program.
+- **Built with no protected change**: `tervin-work/src/findings.rs`; `DiffView`'s optional line
+  handler; the comment tray (`useComments.ts`) sending through `thread_send`; the host half held
+  over a real pipe in `crates/agent-runtime/tests/acp_session.rs`. Comment staleness, planned in
+  `findings.rs`, lives in the window with the comments it judges.
