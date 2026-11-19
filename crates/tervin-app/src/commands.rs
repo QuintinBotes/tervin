@@ -4795,8 +4795,25 @@ pub fn rename_thread(
 pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -> Result<usize> {
     let state = state.inner().clone();
     let id = tervin_core::ThreadId::from(thread_id);
+    blocking(move || forget_thread(&state, &id)).await
+}
+
+/// The body of [`thread_forget`], `pub` and reachable without a webview.
+///
+/// Refused while this window holds the Thread's session (#130). Its event pump appends to
+/// the store for as long as the agent runs, so a forget let through came back in part:
+/// events with no row, under the Thread the person asked to delete. Stop releases the
+/// session, and the Deck offers Forget only on a row that is a record.
+pub fn forget_thread(state: &AppState, id: &ThreadId) -> Result<usize> {
+    if state.threads.read().contains_key(id) {
+        return Err(CommandError::new(
+            "thread_running",
+            "Tervin still holds this Thread's agent, which would go on recording into what \
+             you deleted. Stop the Thread before forgetting it.",
+        ));
+    }
     // Through the snapshots, so a packet prepared from this Thread goes with it.
-    blocking(move || Ok(state.handoff_snapshots.forget_thread(&state.store, &id)?)).await
+    Ok(state.handoff_snapshots.forget_thread(&state.store, id)?)
 }
 
 /// Forget every Thread. Returns how many events were removed.
@@ -4805,7 +4822,26 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
 #[tauri::command]
 pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize> {
     let state = state.inner().clone();
-    blocking(move || Ok(state.handoff_snapshots.forget_all(&state.store)?)).await
+    blocking(move || forget_all_threads(&state)).await
+}
+
+/// The body of [`threads_forget_all`], `pub` and reachable without a webview.
+///
+/// Refused while any Thread's session is held, for [`forget_thread`]'s reason.
+pub fn forget_all_threads(state: &AppState) -> Result<usize> {
+    let held = state.threads.read().len();
+    if held > 0 {
+        return Err(CommandError::new(
+            "thread_running",
+            format!(
+                "Tervin still holds the agent of {held} Thread{}, which would go on recording \
+                 into what you deleted. Stop {} before forgetting every Thread.",
+                if held == 1 { "" } else { "s" },
+                if held == 1 { "it" } else { "them" },
+            ),
+        ));
+    }
+    Ok(state.handoff_snapshots.forget_all(&state.store)?)
 }
 
 /// The Threads this project has run, most recently touched first.
