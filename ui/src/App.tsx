@@ -136,6 +136,7 @@ import { BoardSurface } from "./surfaces/board/BoardSurface";
 // It is also a cycle: this module imports `ExplorerColumn` and `TabStrip` back out of
 // this file.
 import { TerminalSurface } from "./surfaces/terminal/TerminalSurface";
+import { noteCheckpoint } from "./terminal/blockcards";
 import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
@@ -893,6 +894,14 @@ export default function App() {
         store().noteBlockFinished(block.id, block.status);
         void store().refreshBlocks();
         void store().refreshGit();
+      }),
+      // After `block://finished`, for a Block that ended in a Thread worktree: the chip names
+      // the checkpoint the host wrote, and a refused write leaves no chip (spec 017 US3).
+      api.on<api.CheckpointEvent>("block://checkpoint", (event) => {
+        noteCheckpoint(
+          event.block_id,
+          event.checkpoint && { id: event.checkpoint.id, reference: event.checkpoint.reference },
+        );
       }),
       // `pane://cwd` is deliberately not here. It names a pane by the id the *backend*
       // generated in `pty_spawn`, which is not the id the store keys panes by, so a

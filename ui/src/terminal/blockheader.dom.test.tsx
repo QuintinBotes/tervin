@@ -280,3 +280,28 @@ describe("the Block card's header", () => {
     }
   });
 });
+
+describe("the checkpoint chip (spec 017 US3)", () => {
+  it("draws_the_designs_title_for_a_written_checkpoint_and_its_own_sentence_for_cp_live", () => {
+    draw({
+      status: "succeeded",
+      durationMs: 20,
+      checkpoint: { id: "cp_4f2c1a0", reference: "refs/tervin/checkpoints/thr_1/blk_1" },
+    });
+    let chip = document.querySelector(".block-card-checkpoint")!;
+    expect(chip.textContent).toBe("cp_4f2c1a0");
+    expect(chip.getAttribute("title")).toBe(
+      "Checkpoint cp_4f2c1a0, written when this Block finished. refs/tervin/checkpoints/thr_1/blk_1",
+    );
+    cleanup();
+
+    draw({ status: "running", checkpoint: "live" });
+    chip = document.querySelector(".block-card-checkpoint")!;
+    expect(chip.textContent).toBe("cp_live");
+    expect(chip.getAttribute("title")).toBe("No checkpoint until this Block finishes.");
+    cleanup();
+
+    draw({ status: "succeeded", durationMs: 20 });
+    expect(document.querySelector(".block-card-checkpoint")).toBeNull();
+  });
+});

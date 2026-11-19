@@ -50,7 +50,7 @@ import type { BlockStatus } from "../lib/api";
 import { formatDuration } from "../lib/time";
 import { RoleIcon } from "../design/tervin/roles";
 import { StateGlyph } from "../design/tervin/StateGlyph";
-import type { BlockRole } from "./blockcards";
+import type { BlockRole, CardCheckpoint } from "./blockcards";
 
 /**
  * The word each status reads as.
@@ -145,6 +145,11 @@ export interface BlockHeaderProps {
    * zero is a real answer inside that: the card's fill was evicted whole.
    */
   filledRows: number | null;
+  /**
+   * The checkpoint the host wrote when this Block ended, `"live"` while it runs in a Thread
+   * worktree, or null for no element (spec 017 US3). See `CardView.checkpoint`.
+   */
+  checkpoint?: CardCheckpoint | "live" | null;
 }
 
 export const BlockHeader = memo(function BlockHeader({
@@ -156,6 +161,7 @@ export const BlockHeader = memo(function BlockHeader({
   beganBeforeScrollback,
   rows,
   filledRows,
+  checkpoint = null,
 }: BlockHeaderProps) {
   const word = STATE_WORD[status];
   const note = beganBeforeScrollback ? trimmedNote(rows) : null;
@@ -223,6 +229,21 @@ export const BlockHeader = memo(function BlockHeader({
           word
         )}
       </span>
+
+      {/* The checkpoint, at the row's height (R4). `cp_live` says what the design's sentence
+          for the same state says (D:1342), never "written when this Block finished". */}
+      {checkpoint !== null && (
+        <span
+          className="block-card-checkpoint"
+          title={
+            checkpoint === "live"
+              ? "No checkpoint until this Block finishes."
+              : `Checkpoint ${checkpoint.id}, written when this Block finished. ${checkpoint.reference}`
+          }
+        >
+          {checkpoint === "live" ? "cp_live" : checkpoint.id}
+        </span>
+      )}
 
       {/* After the state and set off by a middle dot, with a space before the unit:
           `✓ exit 0 · 0.1 s`, the design's order (`design/screens/Main.html`). */}

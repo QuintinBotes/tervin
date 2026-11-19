@@ -66,6 +66,7 @@ import {
   closeCard,
   disposeAll,
   extendCard,
+  noteCheckpoint,
   openCard,
 } from "./blockcards";
 import type { CardMeta } from "./blockcards";
@@ -1090,5 +1091,36 @@ describe("a Block longer than the pane's scrollback", () => {
       expect(drawn?.getAttribute("title") ?? null).toBeNull();
     });
     term.dispose();
+  });
+});
+
+/**
+ * The checkpoint chip (spec 017 US3). A chip names a checkpoint only once the host has said
+ * one was written; while a Block runs in a Thread worktree it reads `cp_live`, and between the
+ * Block ending and the host's answer, or after a refusal, there is no element at all.
+ */
+describe("the checkpoint a card names", () => {
+  const written = { id: "cp_4f2c1a0", reference: "refs/tervin/checkpoints/thr_1/block-1" };
+  const view = (term: Terminal, id: string) => cardsOn(term).find((card) => card.blockId === id)!;
+
+  it("the_chip_names_a_checkpoint_only_after_an_event_names_one_and_reads_live_while_running", async () => {
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}make\r\n${OUTPUT_START}`);
+    openCard(term, "block-1", term.registerMarker(-1)!, { ...meta("make"), checkpointed: true });
+    expect(view(term, "block-1").checkpoint).toBe("live");
+
+    // Ended, and the write is in flight: no chip.
+    closeCard("block-1", "succeeded", 20, null);
+    expect(view(term, "block-1").checkpoint).toBeNull();
+
+    noteCheckpoint("block-1", written);
+    expect(view(term, "block-1").checkpoint).toEqual(written);
+
+    // Outside a Thread worktree: nothing while running, and nothing after a refusal.
+    openCard(term, "block-2", markHere(term), meta("ls"));
+    expect(view(term, "block-2").checkpoint).toBeNull();
+    closeCard("block-2", "succeeded", 5, null);
+    noteCheckpoint("block-2", null);
+    expect(view(term, "block-2").checkpoint).toBeNull();
   });
 });
