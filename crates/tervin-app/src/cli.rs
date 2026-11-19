@@ -80,6 +80,16 @@ pub const WORD_MCP: &str = "mcp";
 pub const WORD_PREVIEW: &str = "preview";
 pub const VERB_PREVIEW_OPEN: &str = "open";
 
+/// The word that says which agent a task would go to, and starts it; `route_cli.rs`
+/// dispatches on it (spec 002).
+pub const WORD_ROUTE: &str = "route";
+pub const VERB_ROUTE_PREVIEW: &str = "preview";
+pub const VERB_ROUTE_RUN: &str = "run";
+/// A runtime id the person chose over the rules.
+pub const AGENT_FLAG: &str = "--agent";
+/// A category the rules' `categories` are matched against.
+pub const CATEGORY_FLAG: &str = "--category";
+
 pub const WORD_MAN: &str = "man";
 /// The word that prints a completion script, answered by [`run_subcommand`].
 pub const WORD_COMPLETIONS: &str = "completions";
@@ -420,8 +430,60 @@ pub static PREVIEW: WordSpec = WordSpec {
     }],
 };
 
+/// The two flags `route preview` and `route run` share.
+const ROUTE_FLAGS: &[FlagSpec] = &[
+    FlagSpec {
+        flag: AGENT_FLAG,
+        value: "<runtime-id>",
+        required: false,
+        sentence: "the agent to use instead of what the rules pick; the rule it set aside is \
+                   named",
+        grammar: "a runtime id a profile in agents.toml runs, such as claude-code or codex",
+    },
+    FlagSpec {
+        flag: CATEGORY_FLAG,
+        value: "<name>",
+        required: false,
+        sentence: "a category the rules' categories are matched against, before their keywords",
+        grammar: "a word a rule lists under categories",
+    },
+];
+
+/// `tervin route`, whose dispatch lives in `route_cli.rs` (spec 002).
+///
+/// The sentences say what a rule is, because a person reading the manual is deciding whether
+/// to trust the pick: a preference somebody wrote, never a judgement of which agent is better.
+pub static ROUTE: WordSpec = WordSpec {
+    word: WORD_ROUTE,
+    sentence: "say which agent a task goes to and which rule picked it, from agents.toml and a \
+               consented .tervin/routing.toml; a rule is a preference, not a ranking",
+    verbs: &[
+        VerbSpec {
+            verb: VERB_ROUTE_PREVIEW,
+            flags: ROUTE_FLAGS,
+            operands: &[OperandSpec {
+                value: "<task>",
+                required: true,
+            }],
+            sentence: "print the agent, the rule and why, the directory, the binary and any \
+                       warnings, and start nothing; exits 1 when the agent's binary is not found",
+        },
+        VerbSpec {
+            verb: VERB_ROUTE_RUN,
+            flags: ROUTE_FLAGS,
+            operands: &[OperandSpec {
+                value: "<task>",
+                required: true,
+            }],
+            sentence: "start the chosen agent's own interactive CLI here, with the task as one \
+                       argument and never through a shell; Claude Code and Codex only, and it \
+                       exits with the agent's status",
+        },
+    ],
+};
+
 /// Every word the binary answers before the app starts. The one list.
-pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &PREVIEW, &MAN, &COMPLETIONS];
+pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &PREVIEW, &ROUTE, &MAN, &COMPLETIONS];
 
 /// A flag that answers and exits instead of opening the workspace.
 pub struct FlagWord {
