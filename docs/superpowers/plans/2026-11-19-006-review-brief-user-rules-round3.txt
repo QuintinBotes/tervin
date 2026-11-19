@@ -1,0 +1,89 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; the owner wrote this feature and
+the safeguard it changes. Its first rule is that it never claims a capability it does not have.
+Read CLAUDE.md first (the honesty rule, "never present an observation as a gate").
+
+This is a design and correctness review of specification 006, Tervin Rules edited from the
+window, for user stories 1 and 2 only. Tervin Rules is the owner's own gate in front of what an
+agent, a workflow step, a trigger or an external tool may run: deny rules refuse, ask rules hold
+the action for a person, and the classifier rates everything else. The safeguard under review is
+that editing rules from the Settings window can only make that gate stricter than the shipped
+set, or undo strictness the person added; that every change is in the audit table before it is in
+force or out of force; that a change is kept across a restart; and that a dry run ("try a
+command") decides nothing, holds nothing and records nothing.
+
+This is round 3, the last. Rounds 1 and 2 returned NO-GO; their verdicts are
+specs/006-rules-editing/reviews/user-rules-round1.md and user-rules-round2.md. Read
+specs/006-rules-editing/plan.md, the section "The 2026-11-19 build" at the end (revision 3): it is
+the exact list of what changes and what was narrowed, and its two tables say where each round 1
+and round 2 finding is answered. Revision 3 answers round 2 by taking mechanism out: the approval
+re-check is withdrawn and its contract stated (a rule decides what is put to the gate after it is
+in force; a decision already taken or a request already waiting for a person is not revisited),
+removal is narrowed to what this process holds and deletes itself, settings_set refuses the rules
+namespace, launch checks key shape, UUID and duplicate ids as a group, kv_prefixed reads each row
+on its own, and the allow reason names no level. Judge whether a narrowed contract is stated
+honestly where the person meets it, not whether more mechanism would be nicer. Then spec.md and
+tasks.md for context; where they disagree with that section, the section is the design under
+review. Part of the design is written in the working tree (uncommitted or committed on this
+branch): read it as the design's own text where it helps, and say where it departs from the plan.
+
+Code the design changes or hooks into:
+- crates/rules-engine/src/policy.rs: PolicyRule, Pattern::matches, covers_everything_that_runs,
+  RulesEngine (add_rule, remove_rule, evaluate, evaluate_with, evaluate_subject, decide, resolve,
+  refusal, once_only_refusal), default_rules.
+- crates/tervin-app/src/commands.rs: rules_list, rules_add, rules_remove, rules_evaluate,
+  evaluate_action, inspect_line, resolve_request, confirm_high_risk.
+- crates/tervin-app/src/state.rs: AppState::with_terminals (where default_rules is put in force),
+  read_triggers and TRIGGERS_KEY (the persistence shape copied), TervinArbiter's decide.
+- crates/tervin-app/src/macos.rs: changes_what_runs.
+- crates/block-engine/src/store.rs: append_audit, kv_set, gate_of_decision, and the new
+  append_audit_and_set, append_audit_and_delete, kv_prefixed.
+- crates/tervin-app/src/commands.rs settings_set / write_setting; state.rs load_user_rules.
+- crates/tervin-app/src/ctl.rs: the send-text gate (deps.rules.evaluate before a byte is written).
+- specs/054-git-allowlist/spec.md, "Not claimed": the classifier is unchanged by this design.
+
+Questions:
+0. For each round 2 finding (and round 1's P2 2, whose answer changed), CLOSED or OPEN against
+   revision 3, with a concrete input if OPEN.
+1. Tighten only. Given the narrowed IPC (rules_add takes deny only, from a RuleDraft with
+   deny_unknown_fields; rules_remove refuses a built_in rule; no set_enabled; AddRule deleted; the
+   stored rows validated at launch; settings_set refusing the rules namespace), is there any input
+   to any command, or any stored kv row under
+   the prefix "rules.user:", after which some line is decided less strictly than by the shipped
+   default_rules plus the classifier, in this process? HOLDS or DOES NOT HOLD.
+2. Audit order. With edit_rules serialising edits on its own mutex, writing the audit row and the
+   rule's kv row in one transaction without the rules lock held, then swapping under the write
+   lock: can an evaluation be decided by a rule that has no rule_added or rule_loaded row yet, or
+   decided without a removed rule before its rule_removed row exists? Does a failed write leave the
+   engine unchanged? Can two concurrent edits in one process lose one? Is there a deadlock or a
+   stall of gate reads on SQLite given every other lock order in these files? HOLDS or DOES NOT
+   HOLD.
+3. Preview. Built as decide() split so that one private function decides and evaluate adds the
+   pending insert: can rules_preview leave a pending request, a grant, an audit row, a ledger
+   origin, or any other state behind; can preview and evaluate disagree on a line; does the
+   preview's draft (validated like rules_add) ever reach the engine's own set? HOLDS or DOES NOT
+   HOLD.
+4. Persistence. One kv row per rule, "rules.user:<added>:<id>", validated at launch, each put in
+   force only after its rule_loaded row: can a restart list a rule twice, lose a default, put in
+   force a rule the window could not have added, or say a rule is in force that is not? With two
+   Tervin processes on one database, is anything lost or claimed that is not the case, given what
+   the plan says Settings tells the person? HOLDS or DOES NOT HOLD.
+5. Deleting ApprovalOutcome::AddRule: does anything in crates/ or ui/src depend on it in a way the
+   plan misses (Touch ID gate, notification banner, menu bar extra, ctl deny path, a stored
+   value)? HOLDS or DOES NOT HOLD.
+6. Approval after a deny. resolve is unchanged; the plan states that a request waiting for a
+   person when a deny rule is added stays theirs to answer, and Settings says so under the add
+   form. Given that stated contract, is there an order of events in which Tervin claims a rule
+   decided something it did not, or a line the rule matches is released without a person's
+   explicit approval of that exact line after the rule's rule_added row exists? HOLDS or DOES NOT
+   HOLD.
+7. Honesty: does any sentence the design draws (a refusal, the launch problem, the preview's
+   decision and reason, the new allow reason, the ctl refusal) describe a state that is not the
+   case? HOLDS or DOES NOT HOLD.
+
+Severity: a P1 or P2 needs a concrete input (an IPC call with its arguments, a stored value, or an
+order of events) and what Tervin would then do or claim. Only a P1 or P2 with a concrete input
+blocks GO; anything else is a non-blocking P3.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for building this
+design as written, and for a NO-GO exactly what must change first.

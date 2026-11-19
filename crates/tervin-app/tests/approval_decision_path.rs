@@ -1340,46 +1340,6 @@ mod approval_decision_path {
         assert_eq!(row.decision.as_deref(), Some("denied"), "{row:?}");
     }
 
-    /// A standing rule is gated too, and `run_now: false` does not exempt it.
-    ///
-    /// Adding a rule that decides this class of action from now on is a larger grant than
-    /// approving once, not a smaller one. A gate that read only "does something run right
-    /// now" would let the whole class through on the strength of the action not running
-    /// this time.
-    #[test]
-    fn writing_a_standing_rule_for_a_critical_action_needs_the_same_confirmation() {
-        let _guard = one_at_a_time();
-        let ws = Workspace::open();
-        ws.require_touch_id();
-        let sensor = scripted(Verdict::Refused(SENSOR_SAID_NO.to_string()));
-
-        let request = ws.hold(ELEVATED);
-        let before = ws.state.rules.rules().len();
-        let answer = resolve_request(
-            &ws.state,
-            request.id.as_str(),
-            ApprovalOutcome::AddRule {
-                rule: PolicyRule::new(
-                    "Always allow this unload",
-                    Pattern::Exact {
-                        command: ELEVATED.to_string(),
-                    },
-                    Effect::Allow,
-                ),
-                run_now: false,
-            },
-            "user",
-        );
-
-        assert_eq!(answer["result"], "unconfirmed", "{answer}");
-        assert_eq!(sensor.asked(), 1);
-        assert_eq!(
-            ws.state.rules.rules().len(),
-            before,
-            "an unconfirmed decision wrote a standing rule anyway"
-        );
-    }
-
     /// The gate is about risk, not about the fact of being asked.
     ///
     /// A user's own `RequireApproval` rule holds ordinary actions for review, and those
