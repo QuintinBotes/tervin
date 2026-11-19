@@ -469,6 +469,39 @@ function inspectorMinWidth(
   return Math.ceil(INSPECTOR_FIXED_CHROME + well + tabs + explorer + sidebar);
 }
 
+/**
+ * How many frames {@link openAudit} looks for the audit's fold before it gives up: about a
+ * second at 60 Hz, which a lazy Settings chunk read from the app's own bundle arrives well
+ * inside. Giving up leaves the person on Settings with the fold closed, which is one press
+ * from the audit and claims nothing.
+ */
+const AUDIT_REVEAL_FRAMES = 60;
+
+/**
+ * Open the audit log, which is in Settings › Approvals under the section's fold.
+ *
+ * shortcut: reaches into the lazy Settings surface through the DOM, as Settings' own
+ * `showAppearance` does; a store field Settings reads would be the upgrade if a second
+ * caller needs to open a fold.
+ */
+function openAudit(): void {
+  useWorkspace.getState().setSurface("settings");
+  let frames = 0;
+  const reveal = () => {
+    const fold = document.querySelector<HTMLDetailsElement>(
+      '[data-testid="settings-fold-approvals-more"]',
+    );
+    if (!fold) {
+      frames += 1;
+      if (frames < AUDIT_REVEAL_FRAMES) requestAnimationFrame(reveal);
+      return;
+    }
+    fold.open = true;
+    fold.scrollIntoView?.({ block: "start" });
+  };
+  requestAnimationFrame(reveal);
+}
+
 /*
  * There is one breakpoint in this file, `RAIL_BELOW`, and it moves the sidebar and nothing
  * else. `NARROW = 860` used to hide a two-column surface's supporting column and was
@@ -708,6 +741,16 @@ export default function App() {
       // and publishing it would settle a wait on a question that is still on screen.
       api.on<api.ApprovalResolved>(api.APPROVAL_RESOLVED_EVENT, (p) => {
         if (p.notice) store().pushNotice(p.notice);
+        // A refusal taken over the control socket was taken by nobody at this window, so it
+        // is said, in the tool's own word for itself (spec 030). Every other producer sends
+        // `via: null`: those answers were given here.
+        if (p.via) {
+          store().pushToast({
+            text: t("approval.refusedVia", { tool: p.via }),
+            tone: "info",
+            action: { label: t("approval.refusedVia.audit"), onSelect: openAudit },
+          });
+        }
         if (p.result) void store().noteApprovalAnswered(p.requestId, p.result, p.command);
       }),
       api.on<{ threadId: string; state: api.ThreadState }>("thread://state", (p) =>

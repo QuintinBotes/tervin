@@ -142,7 +142,8 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             // The four that take nothing are joined by the read verbs that take
             // nothing, which is the whole of what they have in common here: no
             // argument to get wrong, so recognition is proven by reaching the connect.
-            "list-panes" | "open-tab" | "list-threads" | "list-runs" | "disclosure" => {
+            "list-panes" | "open-tab" | "list-threads" | "list-runs" | "disclosure"
+            | "list-approvals" => {
                 let ran = run(home.path(), &["ctl", verb.verb]);
                 assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
                 assert!(ran.stderr.contains("not running"), "{}", ran.stderr);
@@ -168,6 +169,11 @@ fn the_man_page_and_the_parser_cannot_disagree() {
                 let ran = run(home.path(), &["ctl", verb.verb]);
                 assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
                 assert!(ran.stderr.contains("Thread id"), "{}", ran.stderr);
+            }
+            "answer" => {
+                let ran = run(home.path(), &["ctl", "answer"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("request id"), "{}", ran.stderr);
             }
             added => panic!(
                 "`ctl {added}` is in the table and this test has no probe for it; \

@@ -408,7 +408,7 @@ token moved. `Tervin.dc.html` was identical again.
 
 - [x] The Block fold is removed rather than faked. done 2026-09-20, `d915c48`, **R17**. A decoration cannot take a row's height away, so the chevron drew a curtain over rows that kept theirs and a folded Block left a screenful of blank grid. Recorded as a *conflict* — the design draws a rotating chevron and its chevron works, because its Block is a DOM box. What it costs is written beside it: no way to fold finished output away, bounded by the Block chords, and an honest fold that *removes* rows is not foreclosed. Only a chevron that pretends is.
 - [ ] **Checkpoints and `Rewind here`, and they are the Terminal's biggest new ask.** open, and **the space half is now specified**: `.superpowers/sdd/2026-09-19-design-fidelity/spec-rewind.md`. It does not inherit the fold's defect, because `block-engine` already keeps each Block's output — `inline` holds the head as raw bytes with ANSI intact, larger output spills to a file — so a rewind can **rebuild** the scrollback rather than hide it, and the rows leave with the Blocks. Four rules make that honest and the second is the one that will be skipped: a Block whose output hit the spill ceiling is missing output and says so, because a silently truncated replay is the easy mistake *precisely because the result looks perfect*. Still open: every Block header gains a checkpoint chip — *"Checkpoint N, written when this Block finished"* — and a `Rewind here` offered on any Block that is not running. What rewind does in the design is a **view** operation: it keeps the Blocks up to the chosen one, drops the rest, and toasts *"Rewound to N. 3 later blocks set aside, the worktree is unchanged"*, with an Undo. **"Set aside" is the collapse problem again**: in form A those Blocks are rows in xterm's grid, and hiding rows does not reclaim their space — which is exactly why the collapse is being removed rather than kept. A rewind that leaves a screenful of blank grid behind it is the same defect wearing a better name. The honest form has to be settled before this is built.
-- [ ] **What writes a checkpoint is unbuilt and unspecified here.** open. *"Written when this Block finished"* implies something per-Block in git — a commit, a stash, a worktree snapshot — and nothing in this tree does it. `git-service` is where it would live. Cost, and what happens to an untracked file, are both unanswered by the design.
+- [ ] **What writes a checkpoint is unbuilt and unspecified here.** open. *"Written when this Block finished"* implies something per-Block in git — a commit, a stash, a worktree snapshot — and nothing in this tree does it. `git-service` is where it would live. Cost, and what happens to an untracked file, are both unanswered by the design. **Still open on 2026-11-19, and not for want of trying:** spec 017 specified a writer, #180 built one into `git-service`, and three rounds of design review returned NO-GO each time, on a write into the person's repository that could reach a branch, a configured program or a mirror push, and then on a separate store that still touched the project's objects and could not prove whose it was. The writer was taken out; nothing in the tree writes a checkpoint (`specs/017-checkpoints/review-round3.md`, and its "What must change before building" for whoever resumes it). Replay, the half that needs no checkpoint, is built.
 - [ ] Re-read **R8** against the new dock. open. That ruling settled what the graph may claim and was decided against a **two**-view dock; the design now draws three views (Trace, Threads, Roles), a `Flagged only` filter, a collapsing alert row, a legend, and a timeline reading *"live, 12m 48s so far"* rather than a fixed total. The Trace view is derived from Thread state, which R8 never considered.
 - [ ] Three self-contradictions in the new material, to raise with the owner rather than implement. open, **and re-read 2026-09-26 in context: one of the three is a gap the design is missing, and the other two were read too hard.** *"Worktree clean at this point"* is on a checkpoint **row in Runs** (`cp_4f2c1a0`, shaped like a commit id, *"after cargo test -p rules-engine · 74 passed"*): a record of what the tree was when the checkpoint was taken. `Rewind here` says it touches nothing. Both are true if a checkpoint is a record and a rewind is a view, so the real question is the one the next item already asks — what writes a checkpoint. The $40/day cap states its own limit in its own sub-line (*"Codex and LM Studio report none, so their spend is not in this figure"*); that is a disclosed limit, which the honesty rule allows, not a contradiction. **The merge queue having no conflict state is real** — the one row that approaches it is an overlap warning (*"Merging this first will make that agent rebase"*), and nothing says what the queue shows when a merge fails. That goes to the owner as something the design is missing.
 - [ ] **Nothing in the consistency web reads the design asset.** open, and found by refreshing it: 853 design tests passed without noticing the authority had changed underneath them. The design is what every fidelity finding argues from and no test holds the product to it — which is why drift is only ever caught by somebody looking.
@@ -576,11 +576,11 @@ items are at the end of the note.
 
 ## Phase 6: the coordinator and dispatch (spec 7, 9)
 
-- [ ] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. open.
-- [ ] Board automation rules with loop guard. open.
+- [ ] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. open. Partly built by spec 012 (2026-11-17 to 11-19, `crates/tervin-work/src/coordinator.rs`): a supervised Spec's Planner opens its Plan gate on `plan.proposed` and the gate holds the Spec's other Tasks at preview and claim (T008, T046); the launch preview carries the pattern sentence from the launched Role's first rule that names a Role (T011, T012, T047). Not built: proposing or launching a handoff (D21, 028), enforcing a Role's tools or subagent policy (D17), fan-out (D11). Nothing of it observed in a real window (012 T044).
+- [ ] Board automation rules with loop guard. open. Built by spec 012 (T031 to T033): the `board_rules` table, the cascade inside the change's transaction with a guard of ten moves per rule per change, and Settings › Advanced › Board rules over `board_rule_list` and `board_rule_save`, tested against real board files. Still open: the table has no numbered schema step, so a board file an earlier build stamped 5 (the owner's existing one) reads as having no rules and refuses a save until the step is numbered; not observed in a real window (012 T044).
 - [ ] Dispatch sources: failing test, trigger, selection, issue. open.
 - [ ] Port isolation with `PORT` and `TERVIN_PORT`. open.
-- [ ] Shared-resource warnings. open.
+- [x] Shared-resource warnings. done 2026-11-19, spec 012 T034 and T035 (`ui/src/surfaces/board/useBoard.ts`'s `sharedOn`): the card's port on its own line, and a box saying which files another live Task's Thread also recorded changing, which port another Task is also recorded on, and which port another live Task's Block mentioned listening on, never "in use". The other Thread is named by its runtime until spec 005 T008 gives it a Role. Tested in jsdom against stubbed `review_attribution` and `blocks_query`; not observed in a real window (012 T044).
 
 ## Phase 7: Review in full (spec 10)
 
@@ -766,6 +766,49 @@ What is not claimed:
 - [ ] **The quickstart's in-app step was not walked** (step 7: the approval sheet, the Ledger
       row, the strip reading supported after a first answer in `pnpm app`). Steps 1 to 6 were,
       on 2026-11-16. open.
+
+## Spec 030: steering a running turn (US1) and deny-only answers (US3), built 2026-11-17
+
+Built test-first on `wave-4-030-steer` from `74c3a12`. US2 (routines), US3 (answering over the
+control socket) and US4 (routine outcomes) touch the board schema, the IPC surface and the
+approvals path, so they wait on the two briefs under `docs/superpowers/plans/2026-11-17-030-*`
+and on specs 012, 015, 016 and 011; each task's own line is in
+`specs/030-steer-routines-remote/tasks.md`.
+
+- [x] `Capabilities.steer`, declared by every adapter with what to do instead, and a refusing
+      `AgentSession::steer` default. done, 2026-11-17.
+- [x] One place decides whether a prompt is a steer, `agent_runtime::runtime::dispatch_prompt`,
+      and `thread_send` runs it. Codex and Muse send `turn/steer` naming the running turn;
+      each rises to supported for the session on the host's own word. done, 2026-11-17.
+- [x] The composer's placeholder says what the send chord does mid-turn, and the word "steer"
+      is drawn only where the runtime declared it. done, 2026-11-17.
+- [x] US3, deny-only: `tervin ctl list-approvals` and `tervin ctl answer` over the existing
+      socket, an actor through `resolve_request` into both audit rows, the relay's absence as a
+      capability row, and "Answerable from" on the approval sheet, which names the socket only
+      while one is bound. Reviewed GO in round 2 of brief A. done, 2026-11-17 and 2026-11-19.
+- [x] Decision 3 (2026-11-07) holds: the socket can refuse a held request and cannot allow one,
+      until a confirmation an agent cannot give is built (T051, its own later change). done.
+- [x] Routines (US2's schedule half) and their Insights counts (US4) left 030 at the review cap:
+      round 3 was NO-GO on a relative executable path and on checkpoints after the claim losing
+      the full flush. Nothing of them is in the tree; plan.md D8 holds both findings. recorded,
+      2026-11-19.
+
+What is not claimed:
+
+- [ ] **No steer has been observed against a real Codex or Muse turn.** Both are exercised
+      against test peers over a real pipe; Muse's `turn/steer` shape and its `steered` flag were
+      read from Muse 1.4.20's own schema (`msp.schema.json` sha256 `70c91759…`, the file spec
+      003 read). open.
+- [ ] **What Claude Code does with a prompt read mid-turn is unobserved**, so its composer
+      sentence says the prompt joins the conversation and not that it is queued or steered.
+      `a_mid_turn_prompt_to_claude_is_read_after_the_turn_ends` (T011) needs a paid live run,
+      which is the owner's call. open.
+- [ ] **The Agents surface's own composer (`components/ThreadPanel.tsx`) is unchanged**: it
+      still disables Send while a turn is in flight on Codex, and Muse's new `turn_active` makes
+      it do the same there. The spec named the Terminal's composer only. open.
+- [ ] **`send_input` on the Codex app-server still steers a prompt sent mid-turn** (027's
+      behaviour, kept). Plan Q6 asks whether `steer` should be the only caller of `turn/steer`;
+      the controller decides. open.
 
 ## Spec 031: arena, converged 2026-11-17 against `74c3a12a`
 

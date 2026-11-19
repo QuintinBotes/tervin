@@ -45,7 +45,7 @@ pub const VERB_SEND_TEXT: &str = "send-text";
 pub const VERB_READ_BLOCK: &str = "read-block";
 pub const VERB_OPEN_TAB: &str = "open-tab";
 
-/// The five read verbs, which answer and never act.
+/// The read verbs, which answer and never act.
 ///
 /// Separated from the four above by what they cost rather than by what they return:
 /// nothing here reaches a pane, a window or a shell, so none of them is put to Tervin
@@ -58,6 +58,12 @@ pub const VERB_READ_THREAD: &str = "read-thread";
 pub const VERB_READ_PLAN: &str = "read-plan";
 pub const VERB_LIST_RUNS: &str = "list-runs";
 pub const VERB_DISCLOSURE: &str = "disclosure";
+/// The held permission requests, read like the five above (spec 030).
+pub const VERB_LIST_APPROVALS: &str = "list-approvals";
+
+/// The one verb that decides a permission, and it can only refuse one (spec 030): a grant
+/// over the socket waits on a confirmation an agent cannot give.
+pub const VERB_ANSWER: &str = "answer";
 
 /// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
 pub const PANE_FLAG: &str = "--pane";
@@ -313,6 +319,31 @@ pub static CTL: WordSpec = WordSpec {
             operands: &[],
             sentence: "print what this surface serves and what it withholds, so a script \
                        can tell an absent answer from an answer it is not shown",
+        },
+        VerbSpec {
+            verb: VERB_LIST_APPROVALS,
+            flags: &[],
+            operands: &[],
+            sentence: "list the permission requests Tervin is holding, as JSON: the action \
+                       as the approval sheet shows it, its risk and deadline, and the \
+                       Thread holding it",
+        },
+        VerbSpec {
+            verb: VERB_ANSWER,
+            flags: &[],
+            operands: &[
+                OperandSpec {
+                    value: "<request-id>",
+                    required: true,
+                },
+                OperandSpec {
+                    value: "<outcome>",
+                    required: true,
+                },
+            ],
+            sentence: "refuse one held request, by its id from list-approvals; deny is the \
+                       only outcome taken here, and the audit row names tervin ctl as the \
+                       tool that refused",
         },
     ],
 };
@@ -1312,7 +1343,9 @@ mod tests {
                 VERB_READ_THREAD,
                 VERB_READ_PLAN,
                 VERB_LIST_RUNS,
-                VERB_DISCLOSURE
+                VERB_DISCLOSURE,
+                VERB_LIST_APPROVALS,
+                VERB_ANSWER
             ]
         );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();

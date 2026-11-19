@@ -138,15 +138,24 @@ pub fn hide(app: &AppHandle) {
 
 /// Answer the Dock icon.
 ///
-/// `has_visible_windows` is `NSApplication`'s own reading, and the early return is what
-/// keeps this from stealing focus: clicking the Dock tile of an application already in
-/// front of you is not a request to raise anything, and macOS sends the event either
-/// way.
+/// `has_visible_windows` is `NSApplication`'s own reading, and doing nothing while `main` is
+/// on screen is what keeps this from stealing focus: clicking the Dock tile of an
+/// application already in front of you is not a request to raise anything, and macOS sends
+/// the event either way.
 pub fn reopened(app: &AppHandle, has_visible_windows: bool) {
-    if has_visible_windows {
-        return;
+    let main_visible = app
+        .get_webview_window(MAIN_WINDOW)
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or(false);
+    if reopen_raises_main(has_visible_windows, main_visible) {
+        crate::hotkey::summon(app);
     }
-    crate::hotkey::summon(app);
+}
+
+/// Whether a Dock click brings `main` back: unless `main` itself is on screen. macOS's own
+/// flag counts the quick terminal, so on its own it kept a hidden `main` hidden.
+fn reopen_raises_main(has_visible_windows: bool, main_visible: bool) -> bool {
+    !(has_visible_windows && main_visible)
 }
 
 /// Whether the webview may go to `url`, or must stay where it is.
@@ -337,6 +346,18 @@ mod tests {
             away,
             NotificationPrefs::default()
         ));
+    }
+
+    #[test]
+    fn a_dock_click_with_only_the_quick_window_showing_brings_back_a_hidden_main() {
+        // macOS counts the quick window as a visible window, so reading only its flag left a
+        // hidden `main` hidden behind a Dock click while the quick terminal was down.
+        assert!(reopen_raises_main(true, false));
+        // Nothing on screen at all: the ordinary way back.
+        assert!(reopen_raises_main(false, false));
+        // `main` already on screen: a click on the tile of the application in front raises
+        // nothing, which is what keeps it from stealing focus.
+        assert!(!reopen_raises_main(true, true));
     }
 
     #[test]

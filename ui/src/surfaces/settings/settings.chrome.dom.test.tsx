@@ -26,10 +26,11 @@ import { SettingsSurface } from "./SettingsSurface";
 const THEMES: readonly Theme[] = ["dark", "light"];
 
 /**
- * How many renderings the walk below compares: the one page, and each of the thirteen
- * groups it files opened in turn (Model providers and Isolation defaults joined Agent tools).
+ * How many renderings the walk below compares: the one page, and each of the fourteen
+ * groups it files opened in turn (Model providers and Isolation defaults joined Agent tools,
+ * and Board rules joined Advanced in spec 012).
  */
-const SECTION_COUNT = 14;
+const SECTION_COUNT = 15;
 
 /** The sections a page files under it, read off the page rather than written out here. */
 function groupsOn(dialog: HTMLElement): string[] {

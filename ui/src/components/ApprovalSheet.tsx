@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 // here would be the only one in the components directory.
 import {
   type BlastRadius,
+  ctlStatus,
   leavesTheWorktree,
   REACH_LABEL,
   wideningSentence,
@@ -97,6 +98,12 @@ export function ApprovalSheet() {
   /** What the last press said, when what it said was that nothing was decided. */
   const [notConfirmed, setNotConfirmed] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * Whether external control was read as on, so `tervin ctl answer` can refuse this too.
+   * `null` until the host answers and when it cannot: the row then names this window only,
+   * because a route claimed without reading the switch would be a guess.
+   */
+  const [socketAnswers, setSocketAnswers] = useState<boolean | null>(null);
 
   // Take the keyboard as soon as the sheet appears. This is the one dialog where
   // leaking focus is dangerous rather than annoying: with focus left in the pane
@@ -113,6 +120,21 @@ export function ApprovalSheet() {
     // that was not confirmed belongs to the decision it was asked for, and carrying it
     // onto the next request would be reporting a refusal that never happened.
     setNotConfirmed(null);
+  }, [request?.id]);
+
+  // Read per request rather than once: the switch can be turned on while a request waits.
+  // The socket is named only while one is bound: a switch left on over a failed bind is a
+  // route `tervin ctl answer` cannot reach.
+  useEffect(() => {
+    if (request?.id == null) return;
+    let current = true;
+    ctlStatus().then(
+      (status) => current && setSocketAnswers(status.enabled && status.listening),
+      () => current && setSocketAnswers(null),
+    );
+    return () => {
+      current = false;
+    };
   }, [request?.id]);
 
   if (!request) return null;
@@ -309,6 +331,14 @@ export function ApprovalSheet() {
               <dt className="text-muted-foreground">Stoppable</dt>
               <dd className={request.interceptable ? "text-success" : undefined}>
                 {request.interceptable ? "yes" : "no"}
+              </dd>
+            </div>
+            <div className="contents">
+              <dt className="text-muted-foreground">{t("approval.answerable.label")}</dt>
+              <dd data-testid="approval-answerable">
+                {socketAnswers
+                  ? t("approval.answerable.socket")
+                  : t("approval.answerable.window")}
               </dd>
             </div>
             <div className="contents">
