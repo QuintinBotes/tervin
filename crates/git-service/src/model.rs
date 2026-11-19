@@ -153,22 +153,11 @@ pub struct Hunk {
     /// The function or section context git puts after the `@@` marker.
     pub section: Option<String>,
     pub lines: Vec<DiffLine>,
-}
-
-impl Hunk {
-    /// The exact `@@` header, needed to reconstruct an applyable patch for
-    /// hunk-level staging or reverting.
-    pub fn header(&self) -> String {
-        let mut h = format!(
-            "@@ -{},{} +{},{} @@",
-            self.old_start, self.old_lines, self.new_start, self.new_lines
-        );
-        if let Some(section) = &self.section {
-            h.push(' ');
-            h.push_str(section);
-        }
-        h
-    }
+    /// The hunk as git printed it, header line included, every line with its own ending:
+    /// what [`FileDiff::patch_for_hunks`] applies back. Not sent to the interface, which
+    /// draws `lines`.
+    #[serde(skip)]
+    pub raw: String,
 }
 
 /// A file's diff.
@@ -191,15 +180,20 @@ pub struct FileDiff {
 impl FileDiff {
     /// Rebuild an applyable patch containing only the selected hunks.
     ///
-    /// Used by hunk-level accept and revert. The header must be preserved
-    /// verbatim, and later hunks' line offsets are unchanged because `git apply`
-    /// tolerates the resulting gaps.
+    /// Used by hunk-level accept and revert. Each hunk goes back exactly as git printed
+    /// it, and later hunks' line offsets are unchanged because `git apply` tolerates the
+    /// resulting gaps. The file's header goes back without `old mode` and `new mode`: a
+    /// hunk is lines, and the executable bit changed beside it is a change of its own,
+    /// which `git add -p` also asks about separately.
     pub fn patch_for_hunks(&self, indices: &[usize]) -> Option<String> {
         if self.binary {
             return None;
         }
         let mut out = String::new();
         for line in &self.raw_header {
+            if line.starts_with("old mode ") || line.starts_with("new mode ") {
+                continue;
+            }
             out.push_str(line);
             out.push('\n');
         }
@@ -209,18 +203,7 @@ impl FileDiff {
                 continue;
             }
             any = true;
-            out.push_str(&hunk.header());
-            out.push('\n');
-            for line in &hunk.lines {
-                match line.kind {
-                    DiffLineKind::Context => out.push(' '),
-                    DiffLineKind::Added => out.push('+'),
-                    DiffLineKind::Removed => out.push('-'),
-                    DiffLineKind::NoNewline => out.push('\\'),
-                }
-                out.push_str(&line.content);
-                out.push('\n');
-            }
+            out.push_str(&hunk.raw);
         }
         if any {
             Some(out)

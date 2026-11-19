@@ -3183,4 +3183,102 @@ mod tests {
             other => panic!("the read answered {other:?}"),
         }
     }
+
+    #[test]
+    fn staging_a_hunk_of_a_crlf_file_stages_its_carriage_returns() {
+        if !have_git() {
+            return;
+        }
+        // The index holds `old\n` and the working copy `new\r\n`: the hunk the person
+        // looked at adds `new\r`, and that is what must reach the index.
+        let repo = TempRepo::new();
+        repo.git(&["config", "core.autocrlf", "false"]);
+        repo.commit_file("a.txt", "old\n", "initial");
+        repo.write("a.txt", "new\r\n");
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        svc().apply_patch(repo.path(), &patch, false, true).unwrap();
+
+        let staged = repo.git_output(&["cat-file", "blob", ":a.txt"]).stdout;
+        assert_eq!(String::from_utf8_lossy(&staged), "new\r\n");
+    }
+
+    #[test]
+    fn reverting_a_hunk_of_a_crlf_file_restores_the_bytes_the_index_holds() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.git(&["config", "core.autocrlf", "false"]);
+        repo.commit_file("a.txt", "one\r\ntwo\r\n", "initial");
+        repo.write("a.txt", "one\r\nTWO\r\n");
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let reverted = svc().apply_patch(repo.path(), &patch, true, false);
+
+        assert!(reverted.is_ok(), "{reverted:?}");
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "one\r\ntwo\r\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_mode_change_is_neither_staged_nor_reverted_with_a_hunk() {
+        if !have_git() {
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt;
+        // A hunk is lines. The executable bit changed beside it is a change of its own,
+        // and one made after the diff was drawn is not one the person looked at.
+        let lines: String = (1..=20).map(|i| format!("line {i}\n")).collect();
+        let edited = lines.replace("line 2\n", "CHANGED 2\n");
+        let executable = |repo: &TempRepo| {
+            let file = repo.path().join("a.txt");
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+
+        let staged = TempRepo::new();
+        staged.git(&["config", "core.fileMode", "true"]);
+        staged.commit_file("a.txt", &lines, "initial");
+        staged.write("a.txt", &edited);
+        executable(&staged);
+        let diffs = svc().diff(staged.path(), DiffMode::Unstaged).unwrap();
+        assert!(diffs[0]
+            .raw_header
+            .iter()
+            .any(|l| l.starts_with("new mode")));
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        svc()
+            .apply_patch(staged.path(), &patch, false, true)
+            .unwrap();
+        let entry = staged.read_git(&["ls-files", "-s", "a.txt"]);
+        assert!(entry.starts_with("100644 "), "the mode was staged: {entry}");
+        assert_eq!(
+            staged.read_git(&["diff", "--cached", "--name-only"]),
+            "a.txt",
+            "and the hunk was"
+        );
+
+        let reverted = TempRepo::new();
+        reverted.git(&["config", "core.fileMode", "true"]);
+        reverted.commit_file("a.txt", &lines, "initial");
+        reverted.write("a.txt", &edited);
+        executable(&reverted);
+        let diffs = svc().diff(reverted.path(), DiffMode::Unstaged).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        svc()
+            .apply_patch(reverted.path(), &patch, true, false)
+            .unwrap();
+        let file = reverted.path().join("a.txt");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), lines);
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o111,
+            0o111,
+            "the executable bit was reverted with the hunk"
+        );
+    }
 }

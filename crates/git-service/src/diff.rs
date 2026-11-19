@@ -14,7 +14,11 @@ pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
     let mut old_lineno = 0u32;
     let mut new_lineno = 0u32;
 
-    for line in input.lines() {
+    // Each line with its own ending, because a hunk is applied back from exactly what git
+    // printed: `lines()` would also take the `\r` off a CRLF file's `\r\n`, and a hunk
+    // rebuilt from that writes LF into the file.
+    for raw in input.split_inclusive('\n') {
+        let line = raw.strip_suffix('\n').unwrap_or(raw);
         if line.starts_with("diff --git ") {
             finish_hunk(&mut current, &mut hunk);
             if let Some(f) = current.take() {
@@ -73,9 +77,10 @@ pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
 
         if line.starts_with("@@") {
             finish_hunk(&mut current, &mut hunk);
-            if let Some(parsed) = parse_hunk_header(line) {
+            if let Some(mut parsed) = parse_hunk_header(line) {
                 old_lineno = parsed.old_start;
                 new_lineno = parsed.new_start;
+                parsed.raw.push_str(raw);
                 hunk = Some(parsed);
             }
             continue;
@@ -89,6 +94,9 @@ pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
             continue;
         };
 
+        h.raw.push_str(raw);
+        // Shown without the `\r` a CRLF file's lines end in, as before; `raw` keeps it.
+        let line = line.strip_suffix('\r').unwrap_or(line);
         // Hunk body. An empty line inside a hunk is a context line whose single
         // leading space git omitted.
         let (marker, content) = match line.chars().next() {
@@ -194,6 +202,7 @@ fn parse_hunk_header(line: &str) -> Option<Hunk> {
             Some(section.to_string())
         },
         lines: Vec::new(),
+        raw: String::new(),
     })
 }
 
