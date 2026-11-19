@@ -723,6 +723,17 @@ export const STRINGS = {
     "The agent's own runtime runs it and decides its own permissions. Tervin classified and recorded it, and can stop the whole Thread, but refusing here does not stop this one. This is not a sandbox.",
   "approval.matchedRule": "Matched rule: {rule}",
   "approval.deciding": "Recording your decision…",
+  // Who else can answer this request (spec 030). The socket half is said only once the
+  // switch was read as on, and says it can only refuse: a grant from outside is not built.
+  "approval.answerable.label": "Answerable from",
+  "approval.answerable.window": "this window",
+  "approval.answerable.socket":
+    "this window, and tervin ctl answer, which can only refuse it (external control is on)",
+  // A held request refused over the control socket, named by the tool's own word for itself.
+  // Not "Recorded in the audit": the audit write's error is not observed (spec 030 D1), so
+  // the verb opens the audit, where the row is if it was written.
+  "approval.refusedVia": "Refused via {tool}.",
+  "approval.refusedVia.audit": "Audit",
   // "instead of here" went: the sheet the sentence is written on is the here it named.
   "approval.defer.held":
     "Nothing is decided. The request stays pending and the action stays blocked; you answer it in {where}.",
@@ -971,6 +982,11 @@ export const STRINGS = {
   // Both meanings of the at sign, because it has two on this route and one of them would
   // otherwise be a list that appears with nothing having said it would.
   "thread.composer.reply": "Reply to the agent… @ attaches a file or addresses a live Thread",
+  // Spec 030: the two mid-turn sentences, each a claim about what the chord does. The
+  // second never says "steer" or "queued": the runtime has not been observed doing either.
+  "thread.composer.steer": "Steer the running turn. ⌘⏎ sends this into it.",
+  "thread.composer.joins":
+    "The agent is working. ⌘⏎ sends this into the same conversation without stopping the turn.",
   "thread.composer.start":
     "Describe a task. @ attaches a file or addresses a live Thread, ⌘⏎ sends.",
   "thread.composer.label": "Prompt",
@@ -2054,7 +2070,7 @@ export const STRINGS = {
   "settings.unclassified.hint":
     "Anything a runtime sent that no adapter could model is kept and counted here, not dropped. The stored message is what Tervin saw, not what it made of it.",
   "settings.externalControl.hint":
-    "Off by default. On, Tervin serves a local socket for tervin ctl (list panes, read a Block, put text at a prompt, ask for a tab) and answers two AppleScript verbs, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt is typed with no Return and no control character. A command sent with --submit passes Tervin Rules as an external actor, is refused rather than left waiting if it needs an approval, and lands in the audit log either way. The dictionary's three read-only properties (pane count, project root, version) answer either way and cannot act. Anything running as your user can reach the socket while it is on.",
+    "Off by default. On, Tervin serves a local socket for tervin ctl (list panes, read a Block, put text at a prompt, ask for a tab, list held permission requests and refuse one) and answers two AppleScript verbs, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt is typed with no Return and no control character. A command sent with --submit passes Tervin Rules as an external actor, is refused rather than left waiting if it needs an approval, and lands in the audit log either way. The dictionary's three read-only properties (pane count, project root, version) answer either way and cannot act. Anything running as your user can reach the socket while it is on.",
   "settings.mcpServer.hint":
     "Off by default. On, an agent running `tervin mcp` can read what has run on this machine and check that the ledger's seals still agree. It is read-only: nothing to approve, and no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
   "settings.completion.hint": "What Tervin could not ask your shell for.",
@@ -2502,6 +2518,8 @@ export const STRINGS = {
   "graph.inspector.trail": "Full trail",
   "graph.follow": "Following {name} across every pane",
   "graph.follow.back": "Graph",
+  // Spec 017 US4: the design's toast, verbatim (D:1344).
+  "graph.replay.toast": "Replaying from the recorded trace. No model is called and no file is written.",
   "graph.inspector.runtime": "Runtime",
   "graph.inspector.state": "State",
   "graph.inspector.role": "Role",

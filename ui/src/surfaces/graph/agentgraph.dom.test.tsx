@@ -30,6 +30,11 @@ import { useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { GraphSurface } from "./GraphSurface";
 
+// Every host call refuses, as it does in jsdom without a host; recorded so a test can say
+// which commands the surface asked for.
+const ipc = vi.hoisted(() => vi.fn((_command: string, _args?: unknown) => Promise.reject(new Error("no host in jsdom"))));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc, Channel: class {} }));
+
 function event(type: string, ts: string): api.TervinEvent {
   return { id: `${type}-${ts}`, ts, summary: type, payload: { type } } as unknown as api.TervinEvent;
 }
@@ -384,5 +389,71 @@ describe("the boxes down the view", () => {
     const track = view.getByTestId("graph-body").lastElementChild!;
     expect(track.className).toContain("border-t");
     expect(track.className).toContain("px-3");
+  });
+});
+
+/**
+ * Replay (spec 017 US4): one Thread's recorded events, played from the start of its own run.
+ *
+ * The design's Replay leaves the reader where they are and offers "Trace" in its toast. Here
+ * the track is the Graph surface's and is not mounted anywhere else, so a toast saying a
+ * replay is running while no playhead moves would be a claim nothing performs: Replay opens
+ * the Trace view, playing, and the toast says what is played and what is not.
+ */
+describe("Replay", () => {
+  const two = () =>
+    useWorkspace.setState({
+      surface: "history",
+      threads: {
+        thr_one: thread(),
+        thr_two: thread({
+          id: "thr_two",
+          title: "second",
+          state: "completed",
+          events: [
+            event("thread.started", "2026-01-01T01:00:00Z"),
+            event("permission.requested", "2026-01-01T01:00:30Z"),
+            event("thread.completed", "2026-01-01T01:01:00Z"),
+          ],
+        }),
+      },
+    });
+
+  it("replay_scopes_the_track_to_one_thread_starts_from_zero_and_calls_no_host", () => {
+    two();
+    ipc.mockClear();
+    useWorkspace.getState().replayThread("thr_two");
+    const state = useWorkspace.getState();
+    expect(state.surface).toBe("graph");
+    expect(state.graphView).toBe("agents");
+    expect(state.fleetView).toBe("trace");
+    expect(state.activeThreadId).toBe("thr_two");
+    expect(state.toasts.map((toast) => toast.text)).toContain(
+      "Replaying from the recorded trace. No model is called and no file is written.",
+    );
+
+    const view = render(<GraphSurface />);
+    // Thread two's three marks and none of thread one's two, over its own minute.
+    const dots = [...view.container.querySelectorAll('[data-slot="timeline-dot"]')];
+    expect(dots.map((dot) => dot.getAttribute("aria-label"))).toEqual([
+      expect.stringMatching(/ at 0s$/),
+      expect.stringMatching(/ at 30s$/),
+      expect.stringMatching(/ at 1m/),
+    ]);
+    expect(view.getByRole("slider", { name: "Playhead" }).getAttribute("aria-valuenow")).toBe("0");
+    expect(view.getByRole("button", { name: "Pause" })).toBeTruthy();
+    expect(view.container.querySelector('[data-slot="timeline-live"]')!.textContent).toBe("Scrubbed");
+    // Reads only: what the graph reads to draw its boxes, and nothing that writes or runs.
+    const asked = ipc.mock.calls.map(([command]) => command);
+    expect(asked.every((command) => /_list$|_events$/.test(command))).toBe(true);
+  });
+
+  it("live_ends_the_replay_and_draws_every_thread_again", () => {
+    two();
+    useWorkspace.getState().replayThread("thr_two");
+    const view = render(<GraphSurface />);
+    fireEvent.click(view.container.querySelector('[data-slot="timeline-live"]')!);
+    expect(view.container.querySelectorAll('[data-slot="timeline-dot"]')).toHaveLength(5);
+    expect(view.container.querySelector('[data-slot="timeline-live"]')!.textContent).toBe("Live");
   });
 });

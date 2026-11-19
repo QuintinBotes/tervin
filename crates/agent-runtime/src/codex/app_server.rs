@@ -190,6 +190,8 @@ struct Shared {
     waiting: AtomicBool,
     /// Set when Codex reported a collaborating-agent call in this session.
     collab_seen: AtomicBool,
+    /// Set when Codex accepted a `turn/steer` into the turn it named, in this session.
+    steered: AtomicBool,
     /// Every approval id ever admitted. A duplicate is ignored rather than answered again.
     ///
     /// shortcut: this and the item sets grow for the life of the session, one short string
@@ -522,6 +524,7 @@ pub async fn open(
         bridge_confirmed: AtomicBool::new(false),
         waiting: AtomicBool::new(false),
         collab_seen: AtomicBool::new(false),
+        steered: AtomicBool::new(false),
         seen: Mutex::new(HashSet::new()),
         declined_items: Mutex::new(HashSet::new()),
         accepted_items: Mutex::new(HashSet::new()),
@@ -1249,7 +1252,7 @@ impl AppServerSession {
     /// Codex's refusal is returned in Codex's words and nothing is kept to send later: a
     /// prompt queued behind a turn would arrive after work it was meant to change. The
     /// prompt goes on the timeline only once Codex has taken it.
-    async fn steer(&self, text: String, turn_id: String) -> Result<Sent> {
+    async fn steer_into(&self, text: String, turn_id: String) -> Result<Sent> {
         let Some(thread_id) = self.shared.codex_thread.lock().clone() else {
             return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         };
@@ -1265,6 +1268,8 @@ impl AppServerSession {
             )
             .await
             .map_err(RuntimeError::possibly_sent)?;
+        // Codex took it into the turn this named: the observation `steer` waits for.
+        self.shared.steered.store(true, Ordering::SeqCst);
         let prompted = self.prompted(&text);
         let prompt_event = prompted.id.clone();
         self.shared.emit(vec![prompted]);
@@ -1356,14 +1361,14 @@ pub const COMMAND_GATE: &str = "Codex asks before running a command its sandbox 
 /// With no arbiter the gate is absent and says so. With one, it is `Partial` until Codex
 /// has confirmed resolving a request Tervin decided, because installed is not observed.
 pub fn app_server_capabilities() -> Capabilities {
-    gate_capabilities(false, false, false)
+    gate_capabilities(false, false, false, false)
 }
 
 /// What Codex can do, said before any Thread runs: the app-server's, since that is the
 /// path a launch takes, with the fallback named, because a `codex` that does not run as an
 /// app-server lands on `exec`, which nothing can gate.
 pub fn runtime_capabilities(arbiter: bool) -> Capabilities {
-    let mut caps = gate_capabilities(arbiter, false, false);
+    let mut caps = gate_capabilities(arbiter, false, false, false);
     if arbiter {
         caps.native_permission_bridge = CapabilityLevel::partial(format!(
             "{COMMAND_GATE} Unproven until a session has Codex confirm a request you answered. \
@@ -1374,8 +1379,14 @@ pub fn runtime_capabilities(arbiter: bool) -> Capabilities {
     caps
 }
 
-/// `collab_seen` is a session's own observation: Codex reported a collaborating-agent call.
-fn gate_capabilities(arbiter: bool, confirmed: bool, collab_seen: bool) -> Capabilities {
+/// `collab_seen` and `steered` are a session's own observations: Codex reported a
+/// collaborating-agent call, and Codex accepted a `turn/steer` for the turn it named.
+fn gate_capabilities(
+    arbiter: bool,
+    confirmed: bool,
+    collab_seen: bool,
+    steered: bool,
+) -> Capabilities {
     let mut caps = codex_capabilities();
     caps.native_permission_bridge = match (arbiter, confirmed) {
         (false, _) => CapabilityLevel::Unsupported {
@@ -1392,6 +1403,13 @@ fn gate_capabilities(arbiter: bool, confirmed: bool, collab_seen: bool) -> Capab
     caps.concurrent_turns = CapabilityLevel::partial(
         "A prompt sent while a turn runs is steered into that turn with `turn/steer`. When Codex cannot steer it (`activeTurnNotSteerable`), the composer shows Codex's refusal and nothing is queued. Exercised against Tervin's test peer; not yet observed steering a real Codex turn.",
     );
+    caps.steer = if steered {
+        CapabilityLevel::Supported
+    } else {
+        CapabilityLevel::partial(
+            "A prompt sent while a turn runs goes into that turn with `turn/steer`, naming the turn. Unproven for this session until Codex accepts one; Codex can refuse (`activeTurnNotSteerable`), and then the composer shows Codex's refusal and nothing is queued.",
+        )
+    };
     caps.interrupt = CapabilityLevel::partial(format!(
         "Tervin cancels any open question, then asks Codex to end the turn with `turn/interrupt`, and ends Codex's process only if the turn is still running {} seconds later; the Thread then has to be resumed. Exercised against Tervin's test peer; not yet observed ending a real Codex turn.",
         INTERRUPT_GRACE.as_secs()
@@ -1429,7 +1447,30 @@ impl AgentSession for AppServerSession {
         }
         match self.claim_turn()? {
             Turn::Claimed => self.start_turn(content).await,
-            Turn::Running(turn_id) => self.steer(content, turn_id).await,
+            Turn::Running(turn_id) => self.steer_into(content, turn_id).await,
+        }
+    }
+
+    /// Only into a turn Codex has named; with none running nothing is sent and no turn is
+    /// started, since a steer that became a turn would be a different press.
+    async fn steer(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        if self.shared.stopped.load(Ordering::SeqCst) || !self.shared.running.load(Ordering::SeqCst)
+        {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
+        if !attachments.is_empty() {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: "attachments over the app-server: Tervin does not send them yet".into(),
+            }));
+        }
+        let turn = self.shared.active_turn.lock().clone();
+        match turn {
+            Some(turn_id) if !turn_id.is_empty() => self.steer_into(content, turn_id).await,
+            _ => Err(RuntimeError::not_sent(RuntimeError::Protocol(
+                "No Codex turn is running with an id to steer into; send the prompt as the next turn."
+                    .into(),
+            ))),
         }
     }
 
@@ -1565,6 +1606,7 @@ impl AgentSession for AppServerSession {
             self.shared.arbiter.is_some(),
             self.shared.bridge_confirmed.load(Ordering::SeqCst),
             self.shared.collab_seen.load(Ordering::SeqCst),
+            self.shared.steered.load(Ordering::SeqCst),
         )
     }
 
@@ -1645,7 +1687,7 @@ mod tests {
 
     #[test]
     fn the_bridge_is_partial_and_names_what_is_observed_before_any_request() {
-        match gate_capabilities(true, false, false).native_permission_bridge {
+        match gate_capabilities(true, false, false, false).native_permission_bridge {
             CapabilityLevel::Partial { note } => {
                 assert!(note.contains("Tervin observes it"), "{note}");
                 assert!(note.contains("Unproven for this session"), "{note}");
@@ -1653,19 +1695,19 @@ mod tests {
             other => panic!("an installed arbiter is configuration: {other:?}"),
         }
         assert!(matches!(
-            gate_capabilities(true, true, false).native_permission_bridge,
+            gate_capabilities(true, true, false, false).native_permission_bridge,
             CapabilityLevel::Supported
         ));
         // Confirmation of nothing: with no arbiter there was no decision to confirm.
         assert!(matches!(
-            gate_capabilities(false, true, false).native_permission_bridge,
+            gate_capabilities(false, true, false, false).native_permission_bridge,
             CapabilityLevel::Unsupported { .. }
         ));
     }
 
     #[test]
     fn concurrent_turns_names_steer_and_its_refusal() {
-        match gate_capabilities(true, false, false).concurrent_turns {
+        match gate_capabilities(true, false, false, false).concurrent_turns {
             CapabilityLevel::Partial { note } => {
                 assert!(note.contains("turn/steer"), "{note}");
                 assert!(note.contains("activeTurnNotSteerable"), "{note}");
@@ -1677,7 +1719,7 @@ mod tests {
 
     #[test]
     fn hooks_say_codex_runs_its_own_and_tervin_installs_none() {
-        match gate_capabilities(true, false, false).hooks {
+        match gate_capabilities(true, false, false, false).hooks {
             CapabilityLevel::Partial { note } => {
                 assert!(note.contains("Codex runs its own hooks"), "{note}");
                 assert!(note.contains("installs none of its own"), "{note}");
@@ -1688,9 +1730,9 @@ mod tests {
 
     #[test]
     fn subagents_stay_unknown_until_a_collab_item_is_observed() {
-        let before = gate_capabilities(true, false, false);
+        let before = gate_capabilities(true, false, false, false);
         assert!(matches!(before.subagents, CapabilityLevel::Unknown));
-        let after = gate_capabilities(true, false, true);
+        let after = gate_capabilities(true, false, true, false);
         assert!(matches!(after.subagents, CapabilityLevel::Partial { .. }));
         // A collaborating agent says nothing about where anything runs.
         assert!(matches!(after.remote_execution, CapabilityLevel::Unknown));
@@ -1698,7 +1740,7 @@ mod tests {
 
     #[test]
     fn what_was_only_exercised_against_the_test_peer_is_not_called_supported() {
-        let caps = gate_capabilities(true, true, true);
+        let caps = gate_capabilities(true, true, true, false);
         for (name, level) in [
             ("concurrent_turns", &caps.concurrent_turns),
             ("interrupt", &caps.interrupt),

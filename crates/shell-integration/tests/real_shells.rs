@@ -620,8 +620,18 @@ fn observe_nested(
     }
 
     let _ = session.kill();
+    // The outer shell reports the command that starts the nested one before it runs it, so
+    // nothing up to that report is the nested shell's. Under load the quiet spell that sets
+    // `mark` can come before the report arrives, and the command was then typed early and the
+    // report counted as the nested shell's (#256).
+    let after_outer = signals
+        .iter()
+        .position(
+            |s| matches!(s, ShellSignal::Meta { meta } if meta.command.as_deref() == Some(enter)),
+        )
+        .map_or(0, |at| at + 1);
     Nested {
-        inside: signals.split_off(mark.min(signals.len())),
+        inside: signals.split_off(mark.max(after_outer).min(signals.len())),
         text,
     }
 }

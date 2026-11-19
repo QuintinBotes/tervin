@@ -161,6 +161,8 @@ function unknownCapabilities(): api.Capabilities {
     remote_execution: unknown,
     multi_turn: unknown,
     concurrent_turns: unknown,
+    steer: unknown,
+    channel_relay: unknown,
     interrupt: unknown,
   };
 }

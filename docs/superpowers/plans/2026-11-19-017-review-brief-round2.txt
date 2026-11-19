@@ -1,0 +1,46 @@
+You are reviewing, read-only, a design and part of its code in the repository in the current
+directory. Change no file. Tervin is a terminal workspace for the owner's own machine; the owner
+wrote this feature. Its first rule is that it never claims a capability it does not have, and a
+second rule here is that nothing a person did not attach leaves the machine. Read CLAUDE.md first.
+
+This is round 2 of a design and correctness review of specification 017, checkpoints: when a
+command (a Block) finishes inside a git worktree Tervin cut for one agent Thread, Tervin records
+the worktree's files as a commit under a private ref, so the Runs view can show what each command
+left behind. The safeguard under review is that this record never changes anything the person or
+the agent can see in git, runs none of the repository's configured programs, stays local, is
+bounded, and is removed with the worktree.
+
+Round 1 returned NO-GO for the trigger (c) and the read (d), GO for the store predicate (e), with
+two P1 and seven P2 findings; it is recorded verbatim in specs/017-checkpoints/review-round1.md.
+specs/017-checkpoints/review-gate.md is amended in answer: each section states the design as it now
+stands, each change is marked R1-n, and "Round 1 findings and answers" maps every finding to its
+answer. The built code (crates/git-service/src/checkpoint.rs, run_bounded in
+crates/git-service/src/lib.rs, remove_thread_worktree in crates/tervin-app/src/work.rs) has NOT yet
+been changed: the amended a and b are designs to be built before c, and you are reviewing those
+designs against the code they change. Check the designs against the code they hook into as well:
+handle_block_events in crates/tervin-app/src/commands.rs, apply in
+crates/tervin-app/src/agent_blocks.rs and its two callers, AppState.worktrees and ThreadWorktree in
+crates/tervin-app/src/state.rs, register_launched_thread in commands.rs, get_block and
+run_list_query in crates/block-engine/src/store.rs.
+
+Two claims in the gate are observations from git 2.54.0 on this machine, and you may check them
+with read-only git commands: a filter driver configured with empty clean and process and
+required=true makes `git add` fail with "clean filter '<name>' failed" without running the
+configured program; and `git update-ref --no-deref <ref> <new> ""` refuses when the ref exists,
+including as a symbolic ref, while `git update-ref --no-deref -d <symref> <oid>` deletes the
+symbolic ref and leaves its target branch.
+
+Questions:
+1. For each round 1 finding, is it CLOSED or OPEN? An OPEN needs a concrete input against the
+   amended design.
+2. Does any amendment introduce a new way to write outside refs/tervin/checkpoints/ and the object
+   store, to run a configured program, to send anything off the machine, or to produce a sentence
+   the facts do not support?
+3. For the gate's question list, HOLDS or DOES NOT HOLD.
+
+Severity: a P1 or P2 needs a concrete input (a repository state, an order of events, or an IPC
+call) and what Tervin would then do or claim. Only a P1 or P2 with a concrete input blocks GO;
+anything else is a non-blocking P3.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for building a
+(amended), b (amended), c, d and e as designed, and for a NO-GO exactly what must change first.

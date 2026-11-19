@@ -1027,8 +1027,14 @@ describe("a Task has a tab", () => {
   const launched = (id: string, over: Partial<api.Task> = {}) =>
     card(id, "in_progress", { worktree: `/wt/terv-${id}`, branch: `terv-${id}`, thread_id: `thr_${id}`, ...over });
 
-  function terminalButton(container: HTMLElement, id: string): HTMLElement | null {
-    const own = container.querySelector(`[data-testid="board-card-${id}"]`)!;
+  /** The card's own "Open terminal", read once the card is mounted: the surface can be up
+   * before its cards are, and a query in between read a card that was not there yet (#257). */
+  async function terminalButton(container: HTMLElement, id: string): Promise<HTMLElement | null> {
+    const own = await waitFor(() => {
+      const found = container.querySelector(`[data-testid="board-card-${id}"]`);
+      expect(found).not.toBeNull();
+      return found!;
+    });
     return [...own.querySelectorAll("button")].find((b) => b.textContent === "Open terminal") ?? null;
   }
 
@@ -1036,7 +1042,7 @@ describe("a Task has a tab", () => {
     vi.spyOn(api, "fsListDir").mockResolvedValue([]);
     const view = await open([launched("a")]);
 
-    fireEvent.click(terminalButton(view.container, "a")!);
+    fireEvent.click((await terminalButton(view.container, "a"))!);
 
     await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
     const s = useWorkspace.getState();
@@ -1057,7 +1063,7 @@ describe("a Task has a tab", () => {
     vi.spyOn(api, "fsListDir").mockResolvedValue([]);
     const view = await open([launched("a")]);
 
-    fireEvent.click(terminalButton(view.container, "a")!);
+    fireEvent.click((await terminalButton(view.container, "a"))!);
 
     await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
     const s = useWorkspace.getState();
@@ -1067,7 +1073,7 @@ describe("a Task has a tab", () => {
   it("pressing_it_again_brings_the_open_tab_forward", async () => {
     vi.spyOn(api, "fsListDir").mockResolvedValue([]);
     const view = await open([launched("a")]);
-    fireEvent.click(terminalButton(view.container, "a")!);
+    fireEvent.click((await terminalButton(view.container, "a"))!);
     await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
     const first = useWorkspace.getState().tabs[0]!.id;
     // Somewhere else in between: another tab in front, and the Board up again.
@@ -1077,7 +1083,7 @@ describe("a Task has a tab", () => {
       s.setSurface("board");
     });
 
-    fireEvent.click(terminalButton(view.container, "a")!);
+    fireEvent.click((await terminalButton(view.container, "a"))!);
 
     await waitFor(() => expect(useWorkspace.getState().activeTabId).toBe(first));
     const s = useWorkspace.getState();
@@ -1094,9 +1100,9 @@ describe("a Task has a tab", () => {
       message: "/wt/terv-b cannot be read: No such file or directory (os error 2)",
     });
     const view = await open([card("a", "ready"), launched("b")]);
-    expect(terminalButton(view.container, "a")).toBeNull();
+    expect(await terminalButton(view.container, "a")).toBeNull();
 
-    fireEvent.click(terminalButton(view.container, "b")!);
+    fireEvent.click((await terminalButton(view.container, "b"))!);
 
     await waitFor(() =>
       expect(useWorkspace.getState().notices.some((n) => n.includes("/wt/terv-b"))).toBe(true),

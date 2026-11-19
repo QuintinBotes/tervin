@@ -439,6 +439,13 @@ impl LocalModelRuntime {
                  would be missing the reply that has not finished arriving. Interrupt \
                  it, or start a second Thread.",
             ),
+            steer: CapabilityLevel::unsupported(
+                "An endpoint answers one request at a time and cannot take more input into \
+                 an answer in progress. Interrupt it and send the prompt as the next turn.",
+            ),
+            channel_relay: CapabilityLevel::unsupported(
+                "An endpoint cannot act, so it asks nothing that could be relayed to a channel.",
+            ),
             interrupt: CapabilityLevel::Supported,
         }
     }

@@ -31,7 +31,7 @@ and 027 have landed their fixtures.
 ## US3: answer over the socket
 
 ```sh
-cargo test -p tervin-app --test external_control -- a_denial_over_the_socket an_allow list_approvals a_request_tervin_cannot_intercept
+cargo test -p tervin-app --test external_control -- a_denial_over_the_socket an_allow list_approvals an_answer_to_a_request_already_answered
 cargo test -p tervin-app --test approval_decision_path
 cargo test -p tervin-app --test menu_bar_extra
 cargo test -p tervin-app --test man_and_completions
@@ -39,8 +39,9 @@ pnpm exec vitest run --maxWorkers=4 ui/src/components/approvals.dom.test.tsx
 ```
 
 Expected: a socket `deny` reaches the ACP peer and the audit `decided` row's actor is
-`external tool “telegram-bridge”`; every `allow_once` is refused with a sentence and the request
-stays pending; `list-approvals` serves only the fields in the contract; the sheet's "Answerable
+`external tool “telegram-bridge”`, and the peer's refusal and the row's reason name the tool; every
+`allow_once` is refused with a sentence and the request stays pending; `list-approvals` serves
+only the fields in the contract, `thread_id` included; the sheet's "Answerable
 from" reads "this window" while external control is off.
 
 Manual (optional): turn on external control in Settings > Bridge, start an ACP Thread that asks
@@ -48,14 +49,26 @@ for a permission, then:
 
 ```sh
 tervin ctl list-approvals
-tervin ctl answer <request-id> deny --digest <digest>
+tervin ctl answer <request-id> deny
 ```
 
 The CLI client names itself `tervin ctl` (`CLI_TOOL`, `crates/tervin-app/src/ctl.rs:1133`), so the
 audit row reads `external tool “tervin ctl”`. A bridge speaking the socket directly sends its own
 `tool` field, as `send-text` and `open-tab` callers do today (`ctl.rs:298-307`).
 
-## US2 and US4 (after 012, 015, 011 land)
+## US3: the relay's absence (built)
+
+```sh
+cargo test -p tervin-core -- relay
+cargo test -p agent-runtime --lib -- channels
+cargo test -p tervin-app --test capability_surface
+pnpm exec vitest run --maxWorkers=4 ui/src/surfaces/settings/settings.bridge.dom.test.tsx ui/src/lib/docs.changelog.test.ts
+```
+
+Expected: every set declares "Channel relay" and none as usable; Claude's reason says whether its
+`--help` was read and whether it lists `--channels`; Settings › Bridge draws each adapter's reason.
+
+## US2 and US4 (US2 after brief B round 2 and 016 E4; US4 after 011)
 
 ```sh
 cargo test -p tervin-app --test routines

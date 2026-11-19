@@ -578,6 +578,10 @@ export interface Capabilities {
    * has to refuse a prompt — so a limit is read before it is met.
    */
   concurrent_turns: CapabilityLevel;
+  /** Whether a prompt can be put into the running turn; what the composer's steer reads. */
+  steer: CapabilityLevel;
+  /** Whether a held prompt can be relayed to a channel and answered there; drawn in Bridge. */
+  channel_relay: CapabilityLevel;
   interrupt: CapabilityLevel;
 }
 
@@ -2400,6 +2404,11 @@ export interface ApprovalResolved {
   result: string | null;
   command: string | null;
   notice: string | null;
+  /**
+   * The tool a refusal over the control socket names itself as (spec 030), and null from
+   * every other producer: the banner, the menu bar and the sheet are all this window.
+   */
+  via: string | null;
 }
 
 export const APPROVAL_RESOLVED_EVENT = "rules://resolved";

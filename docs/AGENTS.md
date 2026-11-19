@@ -564,6 +564,24 @@ no. Everything said about a waiting prompt names Tervin as the one holding it an
 the agent — which is precisely why it can still be cancelled: the runtime has never been
 told it exists.
 
+**Steering a running turn is a capability of its own, `steer`.** Where a host can take a
+prompt into the turn it is running, the composer's placeholder reads *Steer the running
+turn* and the send chord puts the prompt there, naming the turn: Codex over its app-server
+with `turn/steer`, and Muse the same way once Muse is launchable. Each is partial until the
+host has taken one in that session and supported for the rest of it: Codex by accepting the
+`turn/steer`, Muse by reporting the prompt as steered
+(`a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_the_host_said_steered`).
+Both are exercised against test peers over a real pipe and neither against a real turn.
+Nowhere else is the word drawn
+(`the_placeholder_names_what_the_send_chord_does_and_never_offers_a_steer_that_queues`).
+Claude Code's composer says the prompt goes into the same conversation without stopping the
+turn, because that is what is known: nothing has observed one redirect the turn, so `steer`
+is unsupported there with that reason, and interrupting is the way to redirect it. ACP
+version 1, `codex exec` and a model endpoint cannot take a prompt into a running turn at
+all, and Tervin holds it as above. Which of the two a prompt gets is decided in one place,
+`agent_runtime::runtime::dispatch_prompt`, so no host is sent a steer it did not declare
+(`a_prompt_to_a_host_that_cannot_steer_is_sent_as_a_prompt_and_never_as_a_steer`).
+
 ## Reading the permission status
 
 The Thread panel states who decides. There are four states and they are not
@@ -858,7 +876,9 @@ Tervin hosts. Anything else is "as reported by" the agent, with the exit status 
 under the list says reported lines are the agent's own account. A count comes only from a test
 result an adapter reported from the whole output it held: Tervin never adds up the excerpts it
 kept, and never reads a count out of an agent's message. A packet with no test result says so
-under **Not included**, and the record in the window counts the runs observed and reported.
+under **Not included**. The record in the window counts the runs Tervin observed and the runs
+the agent reported, and, when another tool's packet carried any, the runs that tool made, as a
+kind of their own.
 
 The packet ends with a **Packet** section: "Format tervin.handoff/2. Built by Tervin from Thread
 … at …", the time to the second, which is the time the receipt records. It is never cut, and it
@@ -878,22 +898,30 @@ got to** opens "Handed over by Stint (stint.handoff/1, task …, hash sha256:…
 hash verified" or "packet hash does not match its bytes". When Stint's daemon ran a verification,
 it is one test line "run by Stint's daemon", with a sentence saying it is that tool's record and
 Tervin did not see the process exit; when it did not, there is no test line and **Not included**
-says so. Its decisions appear verbatim under **Decisions, per Stint**, and its left-out list and
-its ask under **Left out, per Stint** and **Ask of next, per Stint**. What maps onto Tervin's own
-sections, as the spec maps it, goes under Tervin's headings: its task line opens "Stint task", its
-done and open lines say "per Stint", its changed files are listed with their line counts, and its
-risks are listed under **Problems still open**. Every Stint string is put on one line, with a line
-break shown as ⏎, so none can start a line of its own beside Tervin's. Stint's rules are never
-drawn as Tervin's:
-a refusal by `stint-rules` is attributed to no gate, and its reason begins "refused by Stint
-rules:", so a later hop cannot mistake it for a wall Tervin Rules will put up again. Its cost and
+says so. Its decisions appear in Stint's words under **Decisions, per Stint**, and its left-out
+list and its ask under **Left out, per Stint** and **Ask of next, per Stint**, the ask on a line
+that opens "Ask, per Stint:". What maps onto Tervin's own sections, as the spec maps it, goes under
+Tervin's headings and says it is Stint's where it stands: its task line opens "Stint task", its
+done and open lines say "per Stint", each changed file is listed with its line counts after
+"Changed, per Stint:", and each risk under **Problems still open** after "Risk, per Stint:". Every
+Stint string is put on one line, with a line break shown as ⏎, so none can start a line of its own
+beside Tervin's; a decision that held a line break is shown with ⏎ where it was, not byte for
+byte. The next hop lifts none of Stint's decisions, left-out list, ask or hash line, and its **Not
+included** names whichever of them the earlier briefing showed. Stint's rules are never drawn as
+Tervin's: a refusal by `stint-rules` is attributed to no gate, and its reason begins "refused by
+Stint rules:", so a later hop cannot mistake it for a wall Tervin Rules will put up again. The next
+hop reads that reason back as part of the action's text; the line drawn is the same (#239). Its cost and
 diff range stay in the packet file, and **Not included** says so. Nothing in the app calls the
 reader yet: the route that fetches a packet from Stint is spec 025's. A Stint rendering pasted
 into a composer ("handed over through Stint") is a prompt, not a briefing, so its "- none" under
 **Refused actions** is never read back as a refusal. Text inside a refusal, from Stint or from
-anywhere, is written on one line, with a line break shown as ⏎ and restored on the next hop, and
-any wording in it that names a gate or the agent a refusal happened to is escaped with a
-backslash, so a later hop cannot read it as attribution.
+anywhere, is written on one line, with a line break shown as ⏎ and restored on the next hop as a
+plain line break: a `\r\n`, a lone `\r` or a Unicode line separator comes back as `\n`, so two
+refused commands that differed only in which of those they held arrive as one. That changes the
+command's bytes, and a shell does not treat them alike (`printf '%s' 'a\rb'` writes a carriage
+return), so the next agent is shown a command that differs from the refused one in its line breaks. Any wording in it
+that names a gate or the agent a refusal happened to is escaped with a backslash, so a later hop
+cannot read it as attribution.
 
 What a bundle leaves out, and says it left out:
 
@@ -1007,7 +1035,7 @@ shortcut tempting.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: nine verbs over a local socket that a running
+`tervin ctl` is the scripting surface: eleven verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
 
@@ -1027,13 +1055,18 @@ tervin ctl read-thread <thread-id>
 tervin ctl read-plan <thread-id>
 tervin ctl list-runs [--thread <thread-id>]
 tervin ctl disclosure
+
+tervin ctl list-approvals
+tervin ctl answer <request-id> deny
 ```
 
 The break in that list is the surface's one structural decision: **reading is free and
 acting is gated.** The four above it reach a pane or a window, so `--submit` goes through
 Tervin Rules and the rest are held to the picker rule. The five below it answer and never
 act — there is no command to classify and nothing to deny — so what bounds them is not
-the gate but what they are allowed to contain.
+the gate but what they are allowed to contain. The last two are about permission requests a
+Thread is holding: `list-approvals` reads them like the five above, and `answer` refuses
+one, and can do nothing else (below).
 
 Each success prints the server's one JSON line on stdout; a refusal goes to stderr
 with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
@@ -1109,8 +1142,9 @@ reporting them as "off" would be a switch claiming a capability Tervin has decli
 ### What a CLI cannot do to a Thread
 
 Reading a Thread is not driving one. **There is no verb that continues a Thread,
-redirects it, or answers a permission request it is holding**, and nothing in this build
-does any of those from outside. That is a gap rather than a refusal — it is meant to
+redirects it, or grants a permission request it is holding**, and nothing in this build
+does any of those from outside. Refusing a held request is the one exception, and it is
+its own section below. That is a gap rather than a refusal — it is meant to
 exist, and the shape it has to take is already decided:
 
 - A CLI would ask, Tervin Rules would classify the ask as its own action, and the request
@@ -1128,6 +1162,34 @@ exist, and the shape it has to take is already decided:
 
 Until that exists, the honest thing a script can do is put the command at a prompt with
 `send-text` and let the gate decide, which is the surface that has been here since 32.1.
+
+### Refusing a held request from outside
+
+`tervin ctl list-approvals` prints every permission request Tervin is holding: its id, the
+Thread holding it, the action as the approval sheet shows it, its kind, risk, reason and
+deadline (`waits`, or the moment the agent stops waiting), when it was asked, whether
+Tervin can stop it, and the action's SHA-256. Two Threads holding the same command are
+told apart by the Thread id, which joins to `list-threads`. Nothing is read to build a row,
+but the action is the request's own text: a command line is kept verbatim and a tool's
+input is summarised, so whatever the agent put in it is in it.
+
+`tervin ctl answer <request-id> deny` refuses one, through the same decision a refusal on
+the approval sheet takes. **`deny` is the only outcome taken over the socket**: a grant from
+outside waits on a confirmation an agent cannot give, which is not built, and any other
+word is refused before the request is read. The audit row records the refusal as
+`external tool “tervin ctl”`, or the name a bridge speaking the socket gives itself, with
+the reason "Refused by external tool “…” over Tervin's control socket." — never as you.
+What the agent reads depends on its host: Claude Code is handed that sentence as written
+by its permission prompt, and after "Denied by Tervin Rules:" by its hook; an ACP agent
+reads it on a refused `terminal/create` or file write, and an ACP permission reply carries
+only the option chosen, so the agent learns it was refused and not by whom. The approval sheet's "Answerable from" row names
+`tervin ctl answer` while external control is on, and a refusal taken over the socket is
+announced in the window as "Refused via <tool>.", with Audit to open the audit log.
+
+Two things this does not do, said rather than left to be found. Any process the socket
+admits can refuse any Thread's held request: refusing stops work and never starts any, and
+it is real authority over every running Thread all the same. And the tool's name is
+whatever the caller says it is, stored as sent: a label, not an identity.
 
 One field is worth naming because it sits on the line. A Thread's **title** is served,
 and Tervin derives a title from the opening words of the first prompt. It is a field of
