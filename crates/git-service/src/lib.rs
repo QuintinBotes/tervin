@@ -494,6 +494,22 @@ impl GitService {
         .map(|sha| sha.trim().to_string())
     }
 
+    /// The tree a ref's commit points at. Two commits holding the same content name one
+    /// tree, which a commit id never does; `resolve_commit` cannot answer this because it
+    /// peels to `^{commit}`.
+    pub fn resolve_tree(&self, root: &Path, reference: &str) -> Result<String> {
+        self.run(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("{reference}^{{tree}}"),
+            ],
+        )
+        .map(|sha| sha.trim().to_string())
+    }
+
     pub fn branches(&self, root: &Path) -> Result<Vec<Branch>> {
         let raw = self.run(
             root,
@@ -1221,6 +1237,49 @@ mod tests {
         assert!(!status.dirty);
         assert!(status.files.is_empty());
         assert!(status.head_sha.is_some());
+    }
+
+    #[test]
+    fn a_branch_tip_resolves_to_its_tree_and_equal_content_gives_equal_trees() {
+        if !have_git() {
+            return;
+        }
+        // Two lanes cut from one base that commit the same bytes by different commits are
+        // identical diffs, and only the tree says so: their commit ids always differ.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "base\n", "base");
+        repo.git(&["branch", "lane-a"]);
+        repo.git(&["branch", "lane-b"]);
+        repo.git(&["branch", "lane-c"]);
+        for (lane, content) in [
+            ("lane-a", "same\n"),
+            ("lane-b", "same\n"),
+            ("lane-c", "other\n"),
+        ] {
+            repo.git(&["checkout", "-q", lane]);
+            repo.commit_file("a.txt", content, lane);
+        }
+        repo.git(&["checkout", "-q", "main"]);
+
+        let tree = |reference: &str| svc().resolve_tree(repo.path(), reference).unwrap();
+        assert_eq!(tree("refs/heads/lane-a"), tree("refs/heads/lane-b"));
+        assert_ne!(tree("refs/heads/lane-a"), tree("refs/heads/lane-c"));
+        assert_ne!(
+            svc()
+                .resolve_commit(repo.path(), "refs/heads/lane-a")
+                .unwrap(),
+            svc()
+                .resolve_commit(repo.path(), "refs/heads/lane-b")
+                .unwrap(),
+        );
+        // The tree is git's own, not a commit id that happens to compare equal.
+        assert_eq!(
+            tree("refs/heads/lane-a"),
+            repo.read_git(&["rev-parse", "refs/heads/lane-a^{tree}"])
+        );
+        assert!(svc()
+            .resolve_tree(repo.path(), "refs/heads/absent")
+            .is_err());
     }
 
     #[test]

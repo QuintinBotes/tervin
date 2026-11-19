@@ -798,3 +798,20 @@ What is not claimed:
       behaviour, kept). Plan Q6 asks whether `steer` should be the only caller of `turn/steer`;
       the controller decides. open.
 
+## Spec 031: arena, converged 2026-11-17 against `74c3a12a`
+
+Each task's own line is in `specs/031-arena/tasks.md`. Almost all of it waits on the two reviews
+briefed in `plans/2026-11-17-031-review-brief-board-schema.txt` and
+`plans/2026-11-17-031-review-brief-ipc.txt`, on the owner's Q1 to Q4, or on specs 012, 002, 005,
+010, 013, 023 and 028.
+
+- [x] `GitService::resolve_tree` (T024), so Review can say "N lanes converged: identical diffs" from
+      git's own trees. `a_branch_tip_resolves_to_its_tree_and_equal_content_gives_equal_trees`,
+      real repository. Nothing reads it until T029. done, 2026-11-17.
+- [x] A lane's cost words (T017, T018): `laneCost` in `ui/src/lib/arena.ts` says "$0.41" where the
+      Thread priced its work, "tokens only, 3,902 tok" where it only counted, "not reported" where
+      it said neither, and "not observed running in this window" for a lane this window never
+      held. Evidence only, as `railCost`. Four tests in `arena.test.ts`; no surface reads it until
+      T022. done, 2026-11-17.
+- [ ] **The board schema and the arena commands** are reviewed before any code (T002, T003). open.
+
