@@ -72,17 +72,25 @@ A name is **not** checked against the skills on disk at save. A skill can be del
 Role names it, so the launch has to report an unresolved name anyway (spec US3.2), and a save
 refused because a folder moved would lose what the person typed.
 
-**What reads it.** Only the Roles editor (T022, a picker over `skills_list`, offering parsed
-skills and, for a project's, only those under `Consent::Given`; the stored list is drawn even if
-a name is not on disk now, marked "not found"). No launch reads it: the line in the prompt is
-T020, blocked with spec 005's composition. The editor says so: "Named on this Role. Not written
-into a launch prompt yet."
+**The editor reads and writes it in the same change** (round 2, A-1). `RoleDraft.skills` is
+required, so the existing form has to send it from the commit the field lands in, or every
+ordinary save of a Role (a colour change) would fail to deserialize. `roleFromForm`
+(`ui/src/surfaces/settings/useSettings.ts`) carries the Role's stored list through unchanged, and
+a new Role starts with none. `api.Role` and `api.RoleDraft` gain `skills: string[]`.
 
-**A name on a Role is not consent** (round 1, C5). The picker offers from the `skills_list` it
-read when it opened, and `role_save` checks syntax only, so a Role can keep naming a project
-skill whose consent has since gone stale or been withdrawn. Nothing in this build acts on the
-name. T020, when it is unblocked, re-reads discovery and consent at launch and writes a project
-skill's name into the prompt only under `Given` then; any other name is reported unresolved.
+**What reads it.** Only the Roles editor (T022): a picker over `skills_list` offering parsed
+skills **from the user's own directories only**. Part C, consent to a project's skills, is taken
+out of this review (below), so no project skill is offered anywhere; the picker says "A project's
+skills are not offered: consent to their bytes is not built." A stored name not on disk now is
+drawn as "not found". No launch reads the list: the line in the prompt is T020, blocked with
+spec 005's composition. The editor says so: "Named on this Role. Not written into a launch prompt
+yet."
+
+**A name on a Role is not consent** (round 1, C5; round 2, C-6). The picker offers from the
+`skills_list` it read when it opened, and `role_save` checks syntax only. With no project skill
+offered, nothing a picker stores can stand for a consent. T020, when it is unblocked, re-reads
+discovery at launch and writes a name into the prompt only for a skill it can resolve then; a
+project skill needs part C, revisited, before it can be one of those.
 
 **Tests first, against a real board file** (`crates/tervin-work/src/store.rs`):
 `a_role_keeps_the_skills_it_names_across_a_reopen`;
@@ -91,8 +99,11 @@ schema-5 shape without `tools` or `skills`, stamped 5, a Role row inserted by ha
 it with `skills: []` and `tools` all six; then a save adds the column, and a reopen reads the
 saved list); `a_file_a_012_build_saved_to_gains_skills_at_its_next_save` (the shape with `tools`
 and without `skills`). In `crates/tervin-app/src/work.rs`'s tests:
-`a_role_naming_a_skill_outside_the_specifications_characters_is_refused_by_name`,
-`a_role_naming_one_skill_twice_is_refused`.
+`a_role_naming_a_skill_outside_tervins_rule_is_refused_by_name`,
+`a_role_naming_one_skill_twice_is_refused`, `a_draft_without_skills_is_refused_and_erases_nothing`.
+In `ui/src/surfaces/settings/settings.roles.dom.test.tsx`:
+`saving_a_roles_colour_keeps_the_skills_it_names` and
+`the_picker_offers_the_users_own_skills_and_no_project_skill`.
 
 **Same commit**: ARCHITECTURE.md's paragraph on a Role's `tools` gains `skills`; CLAUDE.md's "at
 schema 5" is unchanged, because the stamp is.
@@ -151,6 +162,22 @@ undocumented, and moves with `CODEX_HOME`, which the row could not follow (round
 named `synced`, or one starting `anthropic-skills`, is not claimed for Claude Code, which
 documents both as reserved in its personal and project locations (round 1, B4).
 
+**Round 2's answers, in discovery.** B-1: a skill folder's walk counts every entry,
+directories included, against 2,000, so a folder of empty directories is a problem before it is
+queued whole. B-2: every byte read is taken from the budget, including a read then refused for
+growing past its bound. B-3: whether a user directory lies inside the project is decided on its
+path *before* any link in it is followed (the canonical home joined with the relative directory);
+such a directory is read by the project's rules, so a committed link at `.claude/skills` is
+refused by the user pass too, and a user-only directory inside the project (`.copilot/skills` in
+a home opened as a project) is read rather than passed over; only a directory that is also one of
+the project's own is not read twice. B-4: only `synced` and `anthropic-skills` exactly are
+withheld from Claude Code's claim; `anthropic-skills-x` is Claude Code's. B-5: the command passes
+`std::path::absolute(project_root)`, so every path it returns is absolute even for a project root
+stored relative. And from part C's findings, because they are discovery's: each scope has its own
+byte budget, so the user's files cannot push a project skill out (C-5); a folder whose `SKILL.md`
+cannot be looked at is a problem, not an absence (C-2); a `SKILL.md` lying directly in a skills
+directory, which Gemini CLI loads, is a problem naming it (C-3).
+
 **The frontmatter** is parsed and shown exactly as written between the fences, trailing lines
 included, and a description is counted as written: 1 to 1,024 characters, not all blank (round
 1, B5).
@@ -164,6 +191,18 @@ project), and `project_whole` (part C).
 the serialised view does not contain it); a DOM test of the section (T010).
 
 ## Part C. IPC and storage: consent to a project's skills (T023, T024, T025)
+
+**Taken out after round 2, not sent to round 3.** Round 2 found four P1s in it (`reviews/round2.md`,
+C-1 to C-4), and C-1 is a question of design rather than of mechanism: the sheet showed a file's
+path and size, the grant covered its bytes, and a consent to bytes the person was not shown is not
+consent to bytes. Answering it means deciding what a consent sheet must show of a script, a
+reference and a binary asset, which is the owner's question as much as the plan's, and a third
+round spent on more mechanism around an unsettled answer is the round the cap exists to save.
+C-2, C-3 and C-5 were discovery's and are answered there (part B). C-4 (a lossy canonical key)
+and C-7 (a grant finishing after a withdrawal) are true of `.tervin/`'s consent as it stands and
+are filed as issues #289 and #290. C-6 is answered in part A by offering no project skill. Its tasks are
+deferred in tasks.md with these findings, and plan.md records them. What follows is the plan as
+round 2 read it, kept for the revisit.
 
 **The record.** A `kv` row in the workspace store (no table, no column, no `block-engine` schema
 change), keyed `skills.consent:<canonical project root>` and holding `{ digest, at }`, the shape
@@ -218,6 +257,12 @@ repository and a real `block_engine::Store`:
 `forgetting_consent_returns_to_unasked`.
 
 ## Findings and resolutions
+
+**Round 2** (`reviews/round2.md`): A, B and C NO-GO. A-1 (the editor sends `skills` from the
+same change) and A-2 (plan.md and research.md now call the name rule Tervin's) are answered in
+part A and the two documents. B-1 to B-5, and C-2, C-3 and C-5, are answered in discovery, each
+with a test in `skill_discovery.rs` (part B, "Round 2's answers"). Part C is taken out (its own
+section says why). Round 3 reviews A and B only.
 
 **Round 1** (`reviews/round1.md`): A, B and C NO-GO. Every finding is answered above, at the
 place it changed: A1 (the draft's `skills` is required), A2 (the name rule is Tervin's and says
