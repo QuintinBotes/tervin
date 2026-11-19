@@ -15,6 +15,12 @@ the text of a document says what stands in for the test. Every unticked task say
 observed" and "Not done" paragraphs list, which issue #150 tracks; each ends with the same line,
 and the session that runs the built app ticks or re-marks them.
 
+**2026-11-19: tried and not observed.** The coordinating session built the app at `8219d6f8`
+(`tauri build --debug --bundles app`) and ran it under a scratch `HOME`. Nothing could be seen: the
+Mac's screen was locked (`CGSSessionScreenIsLocked = Yes`), so a screenshot is black and a global
+chord goes to the login window. The computer-use helper also needs its onboarding finished in cmux,
+which only the owner can do. The checks stay BLOCKED until someone is at the unlocked machine.
+
 ## Format: `[ID] [Story] Description`
 
 - **[Story]**: US1 to US3 from spec.md; FR-xxx and SC-xxx name the requirement or criterion.
@@ -51,7 +57,7 @@ and the session that runs the built app ticks or re-marks them.
 - [x] T015 [US3] AS3: a command of 40 s that finishes while the quick window has focus raises no long-command banner. Built: `window::in_front`, read over every window by `commands::notify_long_command` (and by `notify_program`, spec 036). Test: `a_command_watched_to_the_end_in_the_quick_window_raises_no_banner` (`window.rs`, with the control case that a banner is wanted when neither window had focus).
 - [x] T016 [US3] AS4: after a relaunch the main window's session is as it was, and the quick pane is not in it. Built: `ui/src/quick.tsx` never sets `bootstrapped`, so the store's `saveSession` refuses, and makes no tab. Test: `the_quick_window_mounts_one_pane_and_no_app` (asserts no tab and `bootstrapped` false). No test drives a relaunch.
 - [x] T017 [US3] AS5: `ctl open-tab` opens in `main` only. Built: the one `CTL_OPEN_TAB_EVENT` listener is in `App`, which nothing the quick page imports reaches. Tests: `a_trigger_fires_once_with_the_quick_window_open`; `the_quick_window_mounts_one_pane_and_no_app` (whose `App` mock throws on import).
-- [ ] T018 [US3] A click on the Dock tile while the quick window is showing brings back a hidden `main`. Not built: read from `window::reopened`, macOS reports a visible window (the quick one) and the early return leaves `main` hidden. The spec lists it under "Not done"; it is neither seen nor fixed. BLOCKED: observe in the real app (#150), wave 0 leftovers
+- [x] T018 [US3] A click on the Dock tile while the quick window is showing brings back a hidden `main`. **Built 2026-11-19, `610cfead`**: `window::reopened` decides on whether `main` itself is on screen (`reopen_raises_main`), because macOS counts the quick window as visible and the old early return left `main` hidden. `a_dock_click_with_only_the_quick_window_showing_brings_back_a_hidden_main` in `crates/tervin-app/src/window.rs` failed against the old rule and passes. That the real Dock click does this is not observed; it joins the on-screen checks below (#150).
 
 ---
 
