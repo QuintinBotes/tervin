@@ -164,6 +164,18 @@ its own `tasks.md`:
   verification as Stint's daemon's and its rules as no gate of Tervin's; a pasted Stint rendering
   is a prompt. No caller until spec 025's route. The Orbit report (T043, blocked on 018's fixture)
   and the Fleet edge remain.
+- [x] 006 US1, narrowed (`wave-4-006-rules-editing`, 2026-11-19): Settings adds a **deny** rule and
+  removes one you added; `rules_add` takes a `RuleDraft` (no id, no source) and refuses ask and
+  allow, `rules_remove` refuses a built-in rule, and each change is in the audit (`rule_added`,
+  `rule_removed`, the rule's JSON) before `RulesEngine::edit_rules` swaps it in.
+  `ApprovalOutcome::AddRule` is deleted; the classifier's allow reason no longer calls a Moderate
+  line "low risk"; the ctl refusal no longer recommends an allow rule. Three review rounds, all
+  NO-GO; round 3 held tighten-only, audit order and the deletion, and what was open was taken out:
+  **a rule lasts until Tervin quits** (persistence deferred, said beside the form), "Try a command"
+  (US2) deferred, and a repository's `.tervin/policy.yaml` (US3) deferred until a rule can be scoped
+  to a place. Pre-existing defects filed: #260 (banner and menu bar approve a multi-line action
+  after showing its first line), #261 (`settings_set` writes any key). Not observed in a real
+  window: the screen was locked. `specs/006-rules-editing/tasks.md` says task by task.
 
 ## Phase 1: deletions and the private repo (spec 12)
 

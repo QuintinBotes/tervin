@@ -312,12 +312,12 @@ and review, so US3 waits for it (T017 to T022, T025, T026).
 | Finding | Answer |
 |---|---|
 | P1: an ask rule seeds a grant that outlives it | Ask from the window deferred; deny only (Narrowed). |
-| P2: an approval releases a request a new deny matches | `resolve` answers it `Denied` with the rule's reason (engine 5). |
+| P2: an approval releases a request a new deny matches | Revision 2 re-checked in `resolve`; revision 3 withdrew it and states the contract instead (round 2 table, F1). |
 | P2: two processes lose an edit | One `kv` row per rule; each process says what it holds (Narrowed, state). |
 | P2: launch activates an unaudited, duplicate or disabled rule | Launch validation and a `rule_loaded` row per rule (state). |
 | P2: SQLite wait stalls gate reads | The durable write runs outside the rules lock (engine 2). |
 | P2: preview loses an ask rule's identity | `Preview { decision, matched_rule }` for every effect (engine 3). |
-| P2: "low risk" said of a Moderate line | The allow reason names the level (engine 4). |
+| P2: "low risk" said of a Moderate line | Revision 2 named the level; revision 3 names none (engine 4, round 2 F6). |
 | P2: ctl recommends an allow rule | Sentence fixed (IPC). |
 | P3: tests build `AddRule` | Updated with the deletion. |
 | P3: a non-text `kv` value read as absent | `kv_prefixed` reports it (store). |
@@ -333,3 +333,35 @@ and review, so US3 waits for it (T017 to T022, T025, T026).
 | F5: two removal contracts across processes | One: remove only what this process holds, delete its row or refuse (IPC, store). |
 | F6: the preview states two levels | The allow reason names none; the window labels the decision and the reading apart (engine 4, IPC). |
 | F7: a policy denial attributed to the approver | Gone with the re-check (Narrowed). |
+
+## After round 3: what is built, and what is deferred with its finding
+
+Round 3 (`reviews/user-rules-round3.md`) returned NO-GO, and it was the last round. Its verdicts on
+the safeguard itself held: **question 1 (the window only tightens) HOLDS, question 2 (every rule is
+recorded before it is in force or out of force, a failed record changes nothing, no gate read waits
+on the record) HOLDS, and question 5 (deleting `AddRule`) HOLDS**; round 2's F2, F6 and F7 and round
+1's P2 2 are CLOSED. Every open P2 is in one of four places, and each is taken out rather than
+answered with more mechanism:
+
+| Open at round 3 | Where it lives | What happens to it |
+|---|---|---|
+| 1, 2, 3: stored identity, removing the right row, a malformed key at launch | Keeping rules across a restart | **Deferred.** No rule is stored: a rule added in Settings is in force in this Tervin until it quits, and Settings says so beside the form (`a_rule_added_here_is_not_kept_across_a_restart` holds the sentence). With nothing stored, nothing is loaded at launch, so none of the three inputs exists. |
+| 4, 5: preview `cwd` differs from evaluation's; a stale answer under a new line | "Try a command" (US2) | **Deferred**, with `RulesEngine::preview` and the decide split: no engine code is kept for a surface that is not drawn. |
+| 6: a native banner or menu item approves an action whose full text it did not show | The banner and the menu bar extra, which 006 does not change | **Pre-existing**, filed as #260. 006 adds no approval surface and no path to one. |
+| 7: the working tree's `Store` had lost existing methods | An editing slip in the uncommitted tree the review read, not the design | The `Store` change went with persistence; `store.rs` is unchanged from `v3-p4-models`. |
+| P3: the blank-pattern refusal said it would match every line | The refusal's words | Now "A rule needs a pattern." |
+
+What is built is therefore the part whose questions held: `RuleSource`; `RulesEngine::edit_rules`
+(the record written under the edit mutex, the swap under the rules lock); `rules_add(RuleDraft)`
+taking deny only and `rules_remove(id)` taking only the person's own, each recording `rule_added` or
+`rule_removed` with the rule's JSON before the swap and refusing the change when the record fails;
+`ApprovalOutcome::AddRule` deleted; the classifier's allow reason naming no level; the ctl refusal no
+longer recommending an allow rule; and Settings' list, form and the sentence saying how long a rule
+lasts and that a request already waiting is still the person's. `rules_list` keeps its shape (a
+list), `settings_set` is unchanged (nothing it could reach is stored; its writing any key, consent
+records included, is pre-existing and filed as #261), and no `Store` method is added.
+
+Whether this narrowing is what a GO covers is the coordinating session's to confirm: no round
+returned GO on a design as a whole, and the build rests on the round 3 verdicts for questions 1, 2
+and 5, which are about exactly the in-memory add and remove path, with persistence and the preview
+removed so that none of the open findings has anything to attach to.
