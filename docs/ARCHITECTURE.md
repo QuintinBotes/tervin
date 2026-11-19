@@ -968,6 +968,19 @@ value and nothing more: a missing field is empty rather than a failed index, and
 this build does not know is kept whole rather than dropped from the list. Fetching the index is an
 outbound site, so it waits for its review (spec 033 T053) and is not in the tree.
 
+### A route names the rule that picked it, and picks only among the person's profiles
+
+`agent-runtime/src/routing.rs` is spec 002's decision of which agent a launch goes to, and it is a
+pure function so the window and a shell decide alike from the same inputs: the Task's title and
+body, the rules in precedence order, `default_profile` and the profiles with their `Located`
+answers. A rule names a runtime id and never a profile, because a profile carries a binary, an
+environment and a permission mode, and a rule a cloned repository wrote may choose none of them; the
+profile is then the person's own, `default_profile` first. Keywords are whole words after case
+folding, so `test` is not in `latest`. A rule naming a runtime no profile runs is skipped with a
+warning, and an unavailable pick keeps its own `Located` sentence with nothing substituted, so
+`Unproven` is never reported as absent. The sentence says which rule or choice picked an agent and
+never that one is better: a rule is a preference.
+
 ### `LaunchConfig.env` uses empty values as removals
 
 A profile clears account-selecting variables so an ambient value cannot decide which account runs.
