@@ -190,63 +190,93 @@ agent only by being added to the comment tray and sent through `thread_send`, un
   `tervin_core::paths::config_dir()/reviewers.toml` on every call (no watcher, no cache), refusing a
   file past 64 KiB. The format is `[[reviewer]]` tables with `name` and `command`, an argv array
   (no shell, so no word splitting); unknown keys are refused. A name is 1 to 64 characters and
-  unique; a command is non-empty, with no empty element and no NUL. Any error empties the list and
+  unique; a command is non-empty, with no empty element and no NUL, and its first element an
+  absolute path (R2 step 2, added after round 1). Any error empties the list and
   says why in `problem`; an absent file is an empty list with no problem. Tervin never writes the
   file, and a reviewer cannot be declared in `.tervin/` (Q3's default).
-- **R2. `reviewer_run(run_id, name, command, root?)` → `ReviewerRun`.**
+- **R2. `reviewer_run(run_id, name, command, root?, input)` → `ReviewerRun`.** Revised after round 1
+  (`reviews/ipc-round1.md`): Tervin no longer runs git for a reviewer, no longer resolves a name on
+  a PATH, and no longer hands on its environment.
   1. `run_id` is the window's (1 to 64 of `[A-Za-z0-9-]`), so Stop can name a run before this
      answers; an id already running is refused.
-  2. `reviewers.toml` is read again, and the run is refused unless an entry named `name` exists and
-     its `command` equals `command` exactly: the argv the sheet showed is the argv run, or nothing
-     starts.
-  3. `root` goes through `confined_to_project` (the project, or a worktree this process holds), and
-     `git.repo_root` must answer.
-  4. `head` is `git rev-parse --verify HEAD`, or none on an unborn branch.
-  5. The bytes written to stdin are the change set Review lists, as git wrote them: the stdout of
-     `git diff --no-color --no-ext-diff --find-renames HEAD` (with no HEAD, without `HEAD`), then for
-     each of the first 200 paths of `git ls-files --others --exclude-standard -z` (Review's
-     `UNTRACKED_DIFF_LIMIT`) the stdout of `git diff --no-color --no-ext-diff --no-index --
-     /dev/null <path>`. One new `git-service` function returns them, `diff_bytes`, built from the
-     calls `diff` and `diff_untracked_all` already make. `files_sent` is the number of file
-     sections parsed from those bytes. The sheet says "Sends the uncommitted changes of <tree> as
-     they are when you press Review (N files at the last read) to `<command>`. That program may
-     send them elsewhere."; the answer names `files_sent`.
-  6. `command[0]` is resolved by `tervin_core::binaries::locate`: `NotInstalled` is "not installed",
-     `Unproven` is the `Located` note ("Tervin could not check"), and nothing starts. The program is
-     spawned by its absolute path with `command[1..]`, no shell, cwd the repository root, in a
-     process group of its own (`process_group(0)`), with `PATH` set to `binaries::search_dirs()`
-     joined (the one PATH implementation) and the rest of Tervin's environment inherited, and
-     stdin, stdout and stderr piped.
-  7. Concurrently: the bytes are written to stdin and stdin is closed (a reviewer that exits
-     without reading them is not an error); stdout is read through `take(1 MiB + 1)`, and one byte
-     past 1 MiB kills the group and answers `overflow` with nothing read; stderr is read keeping the
-     last 4 KiB; the exit is waited for. There is no timeout (FR-005): the window draws elapsed time
-     and Stop.
-  8. The answer: `{ run_id, reviewer, command, head, files_sent, exit: { code?, signal? }, stopped,
-     overflow, stderr_tail, read? }`. `read` is `tervin_work::findings::read_findings` over stdout
-     and is present only when the exit code is 0 and the run was neither stopped nor overflowed, so
-     a non-zero exit draws nothing from partial output. Nothing else is sent anywhere and nothing is
-     written.
-- **R3. `reviewer_stop(run_id)` → `bool`.** Sends to the run's task over a channel; the task kills
-  the group with `SIGKILL` from a `select!` that polls the child's `wait()` first, so the leader is
-  not yet reaped and its group id cannot have been reused. `false` when no run has that id. A
-  reviewer still running when Tervin quits is not stopped by the quit: it is the person's program in
-  a group of its own, and the sheet says Stop is how it ends.
+  2. `reviewers.toml` is read again through R1's loader, and the run is refused unless an entry
+     named `name` exists and its `command` equals `command` exactly. R1 gains one rule:
+     `command[0]` must be an absolute path to an executable file, so the sheet shows the program
+     that runs, there is no PATH lookup (no login-shell probe), and `argv[0]` is that path, as the
+     file wrote it.
+  3. `input` is the change set as the window drew it, written as unified diff text by the window
+     from the `FileDiff`s Review already holds (`git_diff`'s answer, untracked files included under
+     its existing bound): per file a `diff --git` header and its hunks, a binary file as git's
+     "Binary files differ" line. The host writes `input` and nothing else; it reads no file and runs
+     no git for a reviewer, so a textconv, a filter, a submodule, a FIFO, a nested checkout or a
+     lazy fetch is reached only by the `git_diff` read Review already makes to draw the change set,
+     unchanged by this spec. The sheet says "Sends the N files drawn here to `<path> <args>`. That
+     program runs as you and may read other files or send what it is given elsewhere." `files_sent`
+     is N, the count of files the window wrote.
+  4. `root` goes through `confined_to_project` and is only the working directory.
+  5. The environment is cleared, then `HOME` (as Tervin has it) and `PATH=/usr/bin:/bin:/usr/sbin:
+     /sbin` (launchd's, stated as such) are set; nothing else of Tervin's environment reaches the
+     program. A reviewer that needs a key or a longer PATH sets it itself, in its own script.
+  6. Spawned by the absolute path with `command[1..]`, no shell, cwd from (4), stdin, stdout and
+     stderr piped, `kill_on_drop`. No process group of its own: Stop ends the process Tervin
+     started, and the sheet says a process it starts in the background is not stopped by Stop.
+  7. Concurrently: `input` is written to stdin and stdin closed; stdout is read in chunks into a
+     buffer that refuses to grow past 1 MiB (one byte more ends the run as `overflow`, the process
+     killed, nothing read); stderr is read keeping the last 4 KiB; the exit is waited for. A read
+     error on stdout ends the run as failed. There is no timeout (FR-005).
+  8. One `select!` in the run's task decides the outcome, once: completed (exit observed and stdout
+     at EOF), overflow, failed, or stopped (R3). The answer: `{ run_id, reviewer, command,
+     files_sent, input_written: { complete, bytes }, exit: { code?, signal? }, outcome,
+     stderr_tail, read? }`. `read` (`tervin_work::findings::read_findings` over stdout) is present
+     only for `completed` with exit code 0 and the whole of `input` written: a reviewer that closed
+     its input early answered about part of the change set, and nothing is drawn from it. Nothing
+     else is sent anywhere and nothing is written.
+  9. The reviewer's `head` is the reviewer's claim and is drawn as "per <name>". Whether the change
+     set has moved since is the window's comparison of the `FileDiff`s it sent with the ones it
+     holds now, drawn as "the diff has changed since this review".
+- **R3. `reviewer_stop(run_id)` → `bool`.** Sends a request carrying a reply channel to the run's
+  task and awaits the reply. The task replies `true` only from the `select!` arm that chose
+  `stopped`, where it kills the process through tokio's `Child::start_kill` (the pid tokio holds
+  until it reaps it, so it cannot have been reused) and stops reading. If the run's outcome was
+  already decided, the request is never read, the reply channel is dropped, and Stop answers
+  `false`: a run that published findings was not stopped, and a stopped run publishes none. A
+  process the reviewer started that keeps stdout open after its parent exits keeps the run
+  `running`, with Stop available; Stop then ends the run without signalling anything, since the
+  process Tervin started has already been reaped, and the answer says the output was held open by
+  a process Tervin did not start and did not stop. Quitting Tervin is not Stop; the sheet says so.
 
 `docs/ARCHITECTURE.md` names `reviewers.rs`; `SECURITY.md`'s "Two things that enumeration does not
-cover" gains a reviewer beside an agent: a separate program, handed the bytes in (5) and nothing
-else, which may send them on. No `OUTBOUND_CONSTRUCTS` row: Tervin's process opens no connection.
+cover" gains a reviewer beside an agent: a separate program the person named by its path, run as
+them, handed the change set drawn in Review on stdin, `HOME` and a fixed `PATH`, and nothing else;
+it can read files and reach the network on its own. No `OUTBOUND_CONSTRUCTS` row: Tervin's process
+opens no connection.
 
 ### Surface 2: the rules engine's classifier, `gh pr create` and `gh pr merge` (T020, T021)
 
-- **C1.** In `crates/rules-engine/src/classify.rs`'s publishing section, beside the unchanged `gh …
-  release` arm, a second finding for a segment whose program is `gh` and whose words hold `pr`
-  followed later by `create`, `new` (create's alias) or `merge`: rule `publishing.pull_request`,
-  `RiskLevel::High`, categories Publishing and Network, reason "Opens or merges a pull request on the
-  remote with `gh`.", side effect "A merged pull request lands on the remote branch and cannot be
-  undone from here." Words are the segment's `args` after wrappers are looked through, as for every
-  other program. `gh pr view`, `gh pr checks`, `gh pr list` and `gh run view` are unchanged. A `gh`
-  alias (`gh alias set`) is not read and nothing claims it is. `explain.rs` is unchanged: Guided mode
-  already says the classifier's reason, which is one sentence.
+- **C1.** Revised after round 1 (`reviews/classifier-round1.md`): read by position, not by scanning
+  every word. In `crates/rules-engine/src/classify.rs`'s publishing section, beside the unchanged
+  `gh … release` arm, `gh`'s words (the segment's `args` after wrappers are looked through) are read
+  as gh reads them: the first word not starting with `-` is the command. When it is `pr`, the words
+  after it are read skipping `-R`/`--repo` and its value (`-R x`, `-Rx`, `--repo x`, `--repo=x`)
+  and `--help`, and the next word is the verb.
+  - Verb `create` or `new` (create's alias): rule `publishing.pull_request`, `High`, Publishing and
+    Network, reason "Can push a branch and open a pull request on the remote with `gh`.", side
+    effect "Tervin cannot take back a push or an opened pull request."
+  - Verb `merge`: the same rule, reason "Can merge a pull request, or change how it merges, on the
+    remote with `gh`.", side effect "Tervin cannot undo a merge on the remote." (`--disable-auto`
+    changes how it merges; `--dry-run` belongs to create, which says "can".)
+  - A command word or a `pr` verb that is not plain text (any character outside letters, digits,
+    `-` and `_`, as in `merge</dev/null` or `"$verb"`), or a `pr` with no verb word Tervin can
+    read: rule `gh.unread`, `Moderate`, reason "Tervin could not read which `gh` command this
+    runs." This is the floor an unreadable line already gets, so a spelling the reader cannot settle
+    is asked about rather than rated Low.
+  - Every other `pr` verb (`view`, `checks`, `list`, `diff`, `status`, and the writes `close`,
+    `comment`, `edit`, `review` that stay as they are today), and every word after the verb, is not
+    read by this rule, so `gh pr view merge` is not a merge.
+  - `exec -la name gh …` is read by the existing `exec` wrapper as running `name`; that is a defect
+    of the wrapper for every program, not of this rule, and is filed as #269 rather than fixed
+    here. A `gh` alias (`gh alias set`) is not read and nothing claims it is. `explain.rs` is
+    unchanged: Guided mode says the classifier's reason, one sentence.
 
-Today both lines rate Low, so an agent's `gh pr merge` is not asked about; this only raises them.
+Today both lines rate Low, so an agent's `gh pr merge` is not asked about; this only raises
+ratings: the two verbs to High and an unreadable `gh` command to Moderate.
