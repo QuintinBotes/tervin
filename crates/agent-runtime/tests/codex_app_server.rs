@@ -2088,6 +2088,103 @@ async fn a_turn_codex_cannot_steer_says_so_on_the_composer_rather_than_queueing(
     );
 }
 
+// Spec 030 US1: `steer` is the method the composer's steer reaches, and its capability
+// rises for the session only once Codex accepted one.
+
+#[tokio::test]
+async fn a_steer_lands_in_the_running_turn_and_the_capability_rises_only_after_codex_accepted_it() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "hold").await.expect("launch failed");
+    assert!(
+        matches!(
+            launched.session.capabilities().steer,
+            tervin_core::CapabilityLevel::Partial { .. }
+        ),
+        "unproven before Codex has accepted a steer in this session"
+    );
+    let sent = launched
+        .session
+        .steer("and the tests too".into(), Vec::new())
+        .await
+        .expect("Codex accepted the steer");
+    let got = peer.received();
+    let steer = got
+        .iter()
+        .find(|m| m["method"] == "turn/steer")
+        .expect("no turn/steer was sent");
+    assert_eq!(steer["params"]["expectedTurnId"], "turn_1");
+    assert_eq!(steer["params"]["input"][0]["text"], "and the tests too");
+    assert_eq!(
+        got.iter().filter(|m| m["method"] == "turn/start").count(),
+        1,
+        "a steer is not a second turn"
+    );
+    assert_eq!(
+        launched.session.capabilities().steer,
+        tervin_core::CapabilityLevel::Supported
+    );
+    let events = drain_until(&mut launched, |e| e.id == sent.prompt_event).await;
+    assert!(events.iter().any(|e| matches!(
+        &e.payload,
+        EventPayload::UserPrompted { text } if text == "and the tests too"
+    )));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_steer_codex_refuses_is_refused_in_its_words_and_the_capability_stays_unproven() {
+    let Some(peer) = Peer::new() else { return };
+    let launched = launch(&peer, "steer-refused").await.expect("launch failed");
+    let refused = launched
+        .session
+        .steer("and the tests too".into(), Vec::new())
+        .await
+        .expect_err("Codex refused the steer");
+    assert!(
+        refused
+            .to_string()
+            .contains("cannot steer a review turn (activeTurnNotSteerable)"),
+        "{refused}"
+    );
+    assert!(matches!(
+        launched.session.capabilities().steer,
+        tervin_core::CapabilityLevel::Partial { .. }
+    ));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_steer_with_no_turn_running_sends_nothing_and_starts_no_turn() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "collab").await.expect("launch failed");
+    drain(&mut launched).await;
+    let refused = launched
+        .session
+        .steer("and the tests too".into(), Vec::new())
+        .await
+        .expect_err("there is no turn to steer");
+    assert!(
+        matches!(
+            refused,
+            agent_runtime::runtime::RuntimeError::Dispatch {
+                reached: agent_runtime::runtime::Reached::NotSent,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+    let got = peer.received();
+    assert_eq!(
+        got.iter().filter(|m| m["method"] == "turn/steer").count(),
+        0
+    );
+    assert_eq!(
+        got.iter().filter(|m| m["method"] == "turn/start").count(),
+        1
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
 #[tokio::test]
 async fn interrupt_asks_codex_first_and_kills_only_a_turn_that_keeps_running() {
     // Longer than the adapter's grace, so a session still running after it was spared.

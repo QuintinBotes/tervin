@@ -127,6 +127,10 @@ const CAPABILITY_IN_PROSE: Record<string, RegExp | null> = {
   remote_execution: null,
   multi_turn: null,
   concurrent_turns: /\bconcurrent turns?\b/i,
+  // A bullet saying a runtime steers a turn is the claim this capability exists to bound.
+  steer: /\bsteer(?:s|ed|ing)?\b/i,
+  // A bullet saying a runtime's prompts are relayed to a channel is the claim this bounds.
+  channel_relay: /\brelay(?:s|ed|ing)?\b/i,
   interrupt: null,
 };
 

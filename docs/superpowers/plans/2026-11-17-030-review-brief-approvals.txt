@@ -1,0 +1,58 @@
+You are a read-only design and correctness reviewer of the repository in the current directory
+(Tervin, a terminal workspace whose Rules engine answers the permission requests coding agents
+send). Change no file and run nothing that starts an agent. Read CLAUDE.md first, then SECURITY.md
+("The permission gates, precisely" and "Driving Tervin from outside it"), then
+specs/030-steer-routines-remote/: spec.md (User Story 3, FR-008, FR-009, decision 3), plan.md
+(its sections "Spec claims checked against the tree" item 8, "Protected surfaces: exactly what
+changes" part A, and "What crosses the machine's edge"), contracts/ctl-approvals.md and
+data-model.md ("Socket approval row"). The code the plan changes is in
+crates/tervin-app/src/commands.rs (resolve_request, rules_resolve, answer_from_banner,
+confirm_high_risk), crates/tervin-app/src/ctl.rs (CtlDeps, for_state, handle, the client),
+crates/tervin-app/src/cli.rs (CTL), crates/tervin-app/src/disclosure.rs,
+crates/rules-engine/src/policy.rs (ActionContext::external, pending_requests, ApprovalOutcome) and
+crates/tervin-app/src/macos.rs (the menu bar answer). Nothing in part A is built yet.
+
+The subject is one decision surface: who can answer a held approval, and what the audit records
+about who did. The owner decided on 2026-11-07 that the control socket may grant only after a
+confirmation an agent cannot give, designed and reviewed as its own change; until then it is
+deny-only. On 2026-11-14 the owner decided that one access rule covers every control-socket verb
+(processes started in a Tervin pane by default, widened in Settings); that rule (spec 040) is not
+built.
+
+Answer each question with what you found, citing file:line, and say plainly when something cannot
+be settled from the text.
+
+1. The actor parameter (plan A.1). resolve_request gains `actor: &str`, written into both
+   `decided` audit rows in place of "user", and every existing caller passes "user". Is there a
+   caller the plan misses, a path where the actor could be empty or read as a person, or a reader
+   of the audit table (the Ledger's gate read-back, the inbox, the menu bar) that assumes "user"
+   and would mislabel a socket denial?
+2. Deny-only by type (plan A.3). The CtlDeps closure takes a request id and an actor and no
+   outcome, so a grant cannot be expressed on the socket. Is that sound, and is the refusal order
+   right: an unknown or `allow_once` outcome refused with a sentence before the request is read?
+   Does any existing path (the once-only refusal, confirm_high_risk, holds.release) behave
+   differently for a denial that arrives without a webview?
+3. What `list-approvals` serves (plan A.2, data-model.md). The action text is a command line or a
+   tool's summarised input. Compare with the read verbs' argument in ctl.rs's header and
+   SECURITY.md that a reader could open the database itself: the `requested` audit row stores the
+   action (crates/tervin-app/src/state.rs:2662-2666). Is anything served that is not already on
+   disk, and should `thread_id` be served so a person can tell two Threads' requests apart?
+4. A denial from a process an agent started. Every agent Tervin launches runs as this user, so
+   with external control on, an agent's process can list and deny another Thread's held request.
+   Deny is the safe answer; is a denial of service across Threads acceptable until 040's access
+   rule lands, or should the two verbs wait for 040?
+5. The window's view (plan A.3 and A.6). A socket denial must remove the row from the sheet and
+   the inbox and say "Refused via <tool>. Recorded in the audit." Is a resolved-event emitter on
+   CtlDeps with `ApprovalResolved.via` enough, and what does the window show if the sheet is open
+   on that request at the moment it is denied elsewhere?
+6. The relay probe (plan A.5, research R9, Q7). `LaunchOptions.channel_relay` from one
+   `claude --help` read at discovery, `Unsupported` while the help lists no `--channels` (2.1.326
+   does not). Is a field on LaunchOptions the right home rather than a Capabilities field, and
+   does reading `--help` at discovery start anything or send anything off the machine?
+7. The edge (plan "What crosses the machine's edge", items 1 to 4). Is any path that sends text
+   off the machine or accepts input from outside it missing from that list, or described as
+   weaker than it is?
+
+Rank findings P1 to P3. A P1 or P2 must give a concrete input: the request, the sequence of calls
+or the bytes, and what happens. Everything without one is P3. End with GO or NO-GO for starting
+code on part A (T033 to T042), and separately for the relay probe (T041, T042).

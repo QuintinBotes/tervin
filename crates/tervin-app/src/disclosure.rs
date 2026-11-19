@@ -228,6 +228,8 @@ const SERVES: &[&str] = &[
     "Plan steps, and whether a plan was approved.",
     "Run records from the ledger: what ran, how it ended, whether a gate was real.",
     "Gate decisions and refusals, with the actor that asked.",
+    "Permission requests still held: the action as the approval sheet shows it, its risk, \
+     its deadline and the Thread holding it.",
     "Paths of files a Thread changed, and diffs Tervin had already computed.",
 ];
 
@@ -281,6 +283,32 @@ pub fn thread_row(thread: &Thread, has_plan: bool) -> Value {
         },
         "created_at": thread.created_at.to_rfc3339(),
         "updated_at": thread.updated_at.to_rfc3339(),
+    })
+}
+
+/// One held permission request, as `tervin ctl list-approvals` serves it (spec 030).
+///
+/// Field by field for [`thread_row`]'s reason. The action is the sheet's own text, so it
+/// carries whatever the command line or the tool's summarised input carries; nothing is
+/// read to build the row. `cwd` and the blast radius are not served. `thread_id` is, so two
+/// Threads holding the same command can be told apart and joined to `list-threads`, and it
+/// is live state: which Thread is waiting, on what, until when. `digest` is the action's
+/// SHA-256, for a later grant to name exactly what it saw.
+pub fn approval_row(request: &rules_engine::ApprovalRequest) -> Value {
+    json!({
+        "id": request.id.as_str(),
+        "thread_id": request.thread_id.as_ref().map(|t| t.as_str()),
+        "action": request.action,
+        "kind": request.kind,
+        "risk": request.risk.level,
+        "reason": request.reason,
+        // "waits" rather than null: an answer to this one reaches the agent whenever it comes.
+        "deadline": request
+            .holds_until
+            .map_or_else(|| json!("waits"), |until| json!(until.to_rfc3339())),
+        "created_at": request.created_at.to_rfc3339(),
+        "interceptable": request.interceptable,
+        "digest": crate::handoff_snapshots::sha256_hex(&request.action),
     })
 }
 

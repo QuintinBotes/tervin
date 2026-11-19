@@ -56,6 +56,8 @@ function codexCapabilities(): api.Capabilities {
     remote_execution: { level: "unknown" },
     multi_turn: { level: "partial", note: "Each turn is a separate `codex exec resume`." },
     concurrent_turns: { level: "unsupported", reason: CODEX_REFUSAL },
+    steer: { level: "unknown" },
+    channel_relay: { level: "unknown" },
     interrupt: { level: "partial", note: "Tervin kills the running turn." },
   };
 }
