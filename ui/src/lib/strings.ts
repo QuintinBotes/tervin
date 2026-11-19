@@ -2495,6 +2495,8 @@ export const STRINGS = {
   "graph.inspector.trail": "Full trail",
   "graph.follow": "Following {name} across every pane",
   "graph.follow.back": "Graph",
+  // Spec 017 US4: the design's toast, verbatim (D:1344).
+  "graph.replay.toast": "Replaying from the recorded trace. No model is called and no file is written.",
   "graph.inspector.runtime": "Runtime",
   "graph.inspector.state": "State",
   "graph.inspector.role": "Role",
