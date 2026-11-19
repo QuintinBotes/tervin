@@ -846,6 +846,7 @@ pub fn list_runs(
         .list_runs(
             filter.task_id.as_ref(),
             filter.spec_hash.as_deref(),
+            None,
             filter.limit,
             before,
         )

@@ -2103,7 +2103,7 @@ impl Store {
         .map_err(Into::into)
     }
 
-    /// A bounded newest-first page, optionally restricted to a Task and Spec hash.
+    /// A bounded newest-first page, optionally restricted to a Task, a Spec hash and a Thread.
     ///
     /// The exclusive sequence cursor is stable when newer rows arrive. An offset
     /// would move under an append and repeat rows on the next page.
@@ -2111,10 +2111,11 @@ impl Store {
         &self,
         task_id: Option<&tervin_core::TaskId>,
         spec_hash: Option<&str>,
+        thread_id: Option<&ThreadId>,
         limit: u32,
         before_seq: Option<i64>,
     ) -> Result<Vec<crate::run::SealedRun>> {
-        let (sql, binds) = run_list_query(task_id, spec_hash, limit, before_seq)?;
+        let (sql, binds) = run_list_query(task_id, spec_hash, thread_id, limit, before_seq)?;
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(binds.iter()), run_from_row)?;
@@ -2615,6 +2616,7 @@ const RUN_COLUMNS: &str = "SELECT id, seq, parent_id, actor_kind, actor_name, in
 fn run_list_query(
     task_id: Option<&tervin_core::TaskId>,
     spec_hash: Option<&str>,
+    thread_id: Option<&ThreadId>,
     limit: u32,
     before_seq: Option<i64>,
 ) -> Result<(String, Vec<rusqlite::types::Value>)> {
@@ -2639,6 +2641,11 @@ fn run_list_query(
     if let Some(spec_hash) = spec_hash {
         predicates.push("spec_hash = ?");
         binds.push(rusqlite::types::Value::Text(spec_hash.to_string()));
+    }
+    // `runs_thread` serves it; spec 017's Runs panel is the reader.
+    if let Some(thread_id) = thread_id {
+        predicates.push("thread_id = ?");
+        binds.push(rusqlite::types::Value::Text(thread_id.as_str().to_string()));
     }
     if let Some(before_seq) = before_seq {
         predicates.push("seq < ?");
@@ -3614,7 +3621,7 @@ mod ledger_tests {
         assert_eq!(back.hash, sealed.hash);
         assert_eq!(back.run.seal(&back.prev_hash), back.hash);
         assert!(store.get_run(&tervin_core::RunId::new()).unwrap().is_none());
-        let listed = store.list_runs(None, None, 2, None).unwrap();
+        let listed = store.list_runs(None, None, None, 2, None).unwrap();
         assert_eq!(
             listed[1].run, sealed.run,
             "listing also preserves sealed fields"
@@ -3648,31 +3655,74 @@ mod ledger_tests {
             "the fixture must distinguish both filters"
         );
         assert_eq!(
-            seqs(store.list_runs(None, None, 200, None).unwrap()),
+            seqs(store.list_runs(None, None, None, 200, None).unwrap()),
             [5, 4, 3, 2, 1]
         );
         assert_eq!(
-            seqs(store.list_runs(Some(&task_a), None, 200, None).unwrap()),
+            seqs(
+                store
+                    .list_runs(Some(&task_a), None, None, 200, None)
+                    .unwrap()
+            ),
             [5, 4, 2]
         );
         assert_eq!(
-            seqs(store.list_runs(None, Some("spec_a"), 200, None).unwrap()),
+            seqs(
+                store
+                    .list_runs(None, Some("spec_a"), None, 200, None)
+                    .unwrap()
+            ),
             [5, 3, 2]
         );
         assert_eq!(
             seqs(
                 store
-                    .list_runs(Some(&task_a), Some("spec_a"), 200, None)
+                    .list_runs(Some(&task_a), Some("spec_a"), None, 200, None)
                     .unwrap()
             ),
             [5, 2]
         );
         assert!(store
-            .list_runs(Some(&task_b), Some("spec_b"), 200, None)
+            .list_runs(Some(&task_b), Some("spec_b"), None, 200, None)
             .unwrap()
             .is_empty());
         assert!(store
-            .list_runs(None, Some("' OR 1=1 --"), 200, None)
+            .list_runs(None, Some("' OR 1=1 --"), None, 200, None)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_thread_filter_returns_that_threads_runs_and_no_others_newest_first() {
+        // Spec 017: the Runs panel dates a Thread's refusals against its checkpoints, so a
+        // run of another Thread, or of none, must never answer for it.
+        let (store, _dir) = store();
+        let one = tervin_core::ThreadId::from_external("thr_one");
+        let other = tervin_core::ThreadId::from_external("thr_other");
+        for thread in [Some(&one), None, Some(&other), Some(&one)] {
+            let mut row = run("by thread");
+            row.thread_id = thread.cloned();
+            store.append_run(&row).unwrap();
+        }
+        let seqs = |rows: Vec<crate::run::SealedRun>| {
+            rows.into_iter().map(|row| row.seq).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            seqs(store.list_runs(None, None, Some(&one), 200, None).unwrap()),
+            [4, 1]
+        );
+        assert_eq!(
+            seqs(store.list_runs(None, None, Some(&one), 1, Some(4)).unwrap()),
+            [1]
+        );
+        assert!(store
+            .list_runs(
+                None,
+                None,
+                Some(&tervin_core::ThreadId::from_external("' OR 1=1 --")),
+                200,
+                None
+            )
             .unwrap()
             .is_empty());
     }
@@ -3683,14 +3733,19 @@ mod ledger_tests {
         for intent in ["oldest", "middle", "newest"] {
             store.append_run(&run(intent)).unwrap();
         }
-        let first = store.list_runs(None, None, 2, None).unwrap();
+        let first = store.list_runs(None, None, None, 2, None).unwrap();
         assert_eq!(first.iter().map(|row| row.seq).collect::<Vec<_>>(), [3, 2]);
         store
             .append_run(&run("arrived after the first page"))
             .unwrap();
-        let second = store.list_runs(None, None, 2, Some(first[1].seq)).unwrap();
+        let second = store
+            .list_runs(None, None, None, 2, Some(first[1].seq))
+            .unwrap();
         assert_eq!(second.iter().map(|row| row.seq).collect::<Vec<_>>(), [1]);
-        assert!(store.list_runs(None, None, 2, Some(1)).unwrap().is_empty());
+        assert!(store
+            .list_runs(None, None, None, 2, Some(1))
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -3698,19 +3753,19 @@ mod ledger_tests {
         let (store, _dir) = store();
         for limit in [0, 201, u32::MAX] {
             assert!(matches!(
-                store.list_runs(None, None, limit, None),
+                store.list_runs(None, None, None, limit, None),
                 Err(StoreError::Invalid(_))
             ));
         }
         for cursor in [0, -1, i64::MIN] {
             assert!(matches!(
-                store.list_runs(None, None, 1, Some(cursor)),
+                store.list_runs(None, None, None, 1, Some(cursor)),
                 Err(StoreError::Invalid(_))
             ));
         }
         for limit in [1, 200] {
             assert!(store
-                .list_runs(None, None, limit, Some(i64::MAX))
+                .list_runs(None, None, None, limit, Some(i64::MAX))
                 .unwrap()
                 .is_empty());
         }
@@ -3799,12 +3854,15 @@ mod ledger_tests {
     fn every_run_filter_seeks_its_index_instead_of_scanning_the_ledger() {
         let (store, _dir) = store();
         let task = tervin_core::TaskId::from_external("task_a");
-        for (task_id, spec_hash, index) in [
-            (Some(&task), None, "runs_task_seq"),
-            (None, Some("spec_a"), "runs_spec_seq"),
-            (Some(&task), Some("spec_a"), "runs_task_spec_seq"),
+        let thread = ThreadId::from_external("thr_a");
+        for (task_id, spec_hash, thread_id, index) in [
+            (Some(&task), None, None, "runs_task_seq"),
+            (None, Some("spec_a"), None, "runs_spec_seq"),
+            (Some(&task), Some("spec_a"), None, "runs_task_spec_seq"),
+            (None, None, Some(&thread), "runs_thread"),
         ] {
-            let (sql, binds) = run_list_query(task_id, spec_hash, 200, Some(99)).unwrap();
+            let (sql, binds) =
+                run_list_query(task_id, spec_hash, thread_id, 200, Some(99)).unwrap();
             let conn = store.conn.lock();
             let plan = conn
                 .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
@@ -3820,8 +3878,13 @@ mod ledger_tests {
                 plan.contains(&format!("SEARCH runs USING INDEX {index}")),
                 "{plan}"
             );
+            assert!(!plan.contains("SCAN runs"), "{plan}");
+            // The thread filter sorts what `runs_thread` found, because that index is on
+            // `thread_id` alone and a `(thread_id, seq)` one would be a schema change. The
+            // sort is over one Thread's runs, which are bounded by its own commands and
+            // refusals, never over the ledger.
             assert!(
-                !plan.contains("SCAN runs") && !plan.contains("TEMP B-TREE"),
+                thread_id.is_some() || !plan.contains("TEMP B-TREE"),
                 "{plan}"
             );
         }
