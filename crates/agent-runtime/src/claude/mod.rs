@@ -2113,19 +2113,16 @@ HELP",
         );
     }
 
-    /// `thread_start`'s rule in tervin-app, which is what persists: on each event, take
-    /// every raw already sent, then store the event with the body its pointer names.
+    /// The host's event pump, which is what persists: each event, stored with the body its
+    /// pointer names, through the pump's own [`crate::runtime::RawBodies`].
     fn consume(
         events: &mut mpsc::UnboundedReceiver<TervinEvent>,
         raws: &mut mpsc::UnboundedReceiver<(String, String)>,
     ) -> Vec<(TervinEvent, Option<String>)> {
-        let mut bodies = HashMap::new();
+        let mut bodies = crate::runtime::RawBodies::default();
         let mut persisted = Vec::new();
         while let Ok(event) = events.try_recv() {
-            while let Ok((pointer, body)) = raws.try_recv() {
-                bodies.insert(pointer, body);
-            }
-            let body = event.raw.as_ref().and_then(|r| bodies.remove(&r.pointer));
+            let body = bodies.take(raws, &event);
             persisted.push((event, body));
         }
         persisted
