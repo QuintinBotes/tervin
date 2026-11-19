@@ -208,6 +208,45 @@ breaks a seal. A verdict writes a `verdicts` row with its human actor and note. 
 overrules decision 28's Ledger sentence: a decision about work is not a command outcome,
 so this flow adds nothing to the sealed chain.
 
+`coordinator.rs` is spec 012's coordinator, and it is pure: the pattern a launch runs under
+(single, plan first, fan-out, maker-checker, handoff), the reading of a Role's handoff rule
+lines, and a Thread's tool set as the Role's minus what a Rules denial covers. Every input
+is a fact the caller already read and handed in, because the launch preview asks on every
+change to the form and two previews of one launch must say one sentence, which only a
+function of its arguments can promise. Nothing in it launches, proposes or enforces: the
+sentence is drawn and chooses nothing, and whether a host held a tool set is the adapter's
+to say. `ToolKind` is in `tervin-core` rather than beside it, because each adapter in
+`agent-runtime` keeps the table of its own tool names per kind, and `agent-runtime` cannot
+see this crate.
+
+`board_rules.rs` is spec 012's board rules, and the rows are 012's own `board_rules` table:
+when a Task moves into one status, move it to another. A rule has one effect, a move, and only
+between `backlog`, `ready`, `ready_for_agent` and `blocked` (a rule may also wait on `cancelled`):
+it never enters In progress, which a launch enters, or In review, whose entry opens a verdict
+gate, and never ends a Task. The module holds only the pure parts, which pair a rule may hold,
+the order rules act in and the sentence a tripped rule carries. The cascade is in `store.rs`,
+inside the transaction of the change that fired it: a person's move, a verdict and the retained
+Send back each drain a queue of the statuses the Task moved into, and a rule's move goes
+through the same transaction-scoped move a person's does, with every refusal it meets. A launch
+and a creation fire nothing. The guard is ten moves per rule per change, counted in that
+transaction: a second window's change is a second transaction with its own count, so no count
+held anywhere else could be the bound, and `two_rules_moving_one_card_between_ready_and_ready_for_agent_stop_at_the_first_rules_eleventh_move`
+is the loop it exists for. The table is in the batch with no step yet: the board's next schema
+number is fixed when the first of specs 012, 030 and 031 lands, so until then a file stamped 5
+by an earlier build holds no `board_rules`, and the store reads that as a board with no rules.
+
+A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
+every Role holding `read`, and a Role written before the column holding all six. It is stored
+and shown and **not enforced**: the arbiter check that would refuse a call outside the set was
+deferred at 012's review cap, so nothing reads it to decide anything, and every surface that
+draws a Role's tools says they are not enforced yet. A seventh word is a board schema step of
+its own, so an older build meets it only in a file stamped above its own. Because a window
+keeps its board handle and the stamp is checked when it opens, every Role read and write, and
+the board-rule cascade, reads the stamp again first in its own transaction and refuses a file a
+later build has migrated since. The column is in the batch with no step yet, for `board_rules`'
+reason: a file an earlier build stamped 5 reads every Role as holding all six, and its first
+Role save adds the column with that default.
+
 `TaskStatus` is SCF's eight verbatim, which is what spec section 8.4 asks for, and
 `TASK_STATUS_TRANSITIONS` is **not** SCF's table verbatim, which is what the same sentence
 asks for and cannot have. Verbatim refuses three moves the specification's own flows require.
@@ -1137,35 +1176,20 @@ rather than as a second opinion.
 `two_threads_editing_one_file_each_see_only_their_own_change` run against real repositories and real
 `git`.
 
-### A checkpoint is a ref the worktree never notices
+### One function removes a Thread's worktree
 
-`git-service/src/checkpoint.rs` records a worktree's files as a commit named
-`refs/tervin/checkpoints/<thread>/<block>` (spec 017). It writes objects and that one ref and
-nothing else: the commit is built through a *copy* of the worktree's index, handed to `git add -A`
-and `git write-tree` as `GIT_INDEX_FILE`, so the person's index, `HEAD`, branches, stash and working
-files are never touched, and `git status` cannot see that it ran. The copy rather than an empty
-index is the cost argument: files whose stat data still matches are not read again. `git add -A`
-is the untracked-files rule, so an ignored `target/` or `.env` is in no checkpoint. The namespace is
-outside `refs/heads` and `refs/tags`, so `git branch` and a default `git push` neither show nor send
-one. Author and committer are `Tervin <checkpoint@tervin.invalid>` through the environment, the
-`.invalid` rule `merge_squash` already follows, because a repository with no identity of its own
-must not fail here. A Block that changed nothing reuses the newest checkpoint's commit; block ids are
-random, so "newest" is the commit date, and two different commits in the newest second are a tie
-that reuses nothing rather than naming the wrong one. Every step runs under one deadline in a
-bounded runner that kills and reaps its child, which is the only runner in this crate with a
-deadline: the existing ones wait as long as git does.
-`a_checkpoint_holds_the_tracked_and_untracked_files_and_touches_nothing_git_status_can_see` holds
-the byte-identity of status, stash, branches, `HEAD` and the index file before and after.
+`work::remove_thread_worktree` is the one place a Thread's checkout is removed: the check that no
+container is still writing it (spec 008), then `git worktree remove` without `--force`, before any
+caller deletes the branch. `thread_stop`, a failed `thread_start`, a placement undone, the
+verdict's cleanup, archive and a failed Task launch all reach it, and
+`no_thread_worktree_is_removed_except_through_the_function_that_checks_its_quarantine` fails on a
+`remove_worktree` call anywhere else in `tervin-app/src`. A refusal from git keeps the checkout.
 
-**The refs leave with the worktree and stay with a kept one.** `work::remove_thread_worktree` is
-the one place a Thread's checkout is removed: `git worktree remove` without `--force`, then every
-ref under the Thread's prefix, before any caller deletes the branch. `thread_stop`, a failed
-`thread_start`, a placement undone, the verdict's cleanup, archive and a failed Task launch all
-reach it, and
-`no_thread_worktree_is_removed_except_through_the_function_that_deletes_its_checkpoints` fails on a
-`remove_worktree` call anywhere else in `tervin-app/src`. The Thread is read off the directory's
-name, which both creators set to the Thread id; a refusal from git keeps the checkout and so keeps
-its refs.
+Spec 017's checkpoint writer was here and was taken out on 2026-11-19, with the refs it removed
+alongside a worktree: three rounds of design review did not converge on a way to record a
+worktree's files per Block that writes nothing the person owns, runs none of their configured
+programs and leaves with the worktree (`specs/017-checkpoints/review-round3.md`). Nothing in this
+tree writes a checkpoint.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 
@@ -2412,7 +2436,7 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `ctl list-panes|send-text|read-block|open-tab|list-threads|read-thread|
-read-plan|list-runs|disclosure`, `man`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer`, `man`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
 so the dispatches in `daemon.rs`, `ctl.rs` and `cli.rs` match on the table's own constants and
@@ -2432,10 +2456,18 @@ something that never ran. An approval it would need is resolved as a refusal rat
 pending, because the caller is a script that will not be there when a person answers.
 `tests/external_control.rs` drives all of it over the real socket against real `/bin/sh` PTYs.
 
-Five more verbs, `list-threads`, `read-thread`, `read-plan`, `list-runs` and `disclosure`, **answer
-and never act**, and they are ungated for the reason `read-block` is: nothing reaches a pane, and a
+Six more verbs, `list-threads`, `read-thread`, `read-plan`, `list-runs`, `disclosure` and
+`list-approvals`, **answer and never act**, and they are ungated for the reason `read-block` is: nothing reaches a pane, and a
 process that can connect to a 0600 socket inside a 0700 directory can open the database file itself.
 A verb that cannot act cannot be denied, so making it safe is a question about *which fields leave*.
+
+`answer` (spec 030) is the one verb that decides a permission, and it can only refuse one: `deny` is
+the only outcome it takes, and anything else is refused before a request is read, because a grant
+from outside waits on a confirmation an agent cannot give. It reaches `commands::resolve_request`
+through a `CtlDeps` closure that takes a request id and an actor and no outcome, so a grant cannot be
+expressed on the wire, and the closure builds the reason, "Refused by external tool “<tool>” over
+Tervin's control socket.", so the audit row names the tool rather than "the user". `resolve_request`
+took an `actor` parameter for this; every surface in the window passes `"user"`.
 
 `tervin-app/src/disclosure.rs` answers that once, for both readers outside this process: the control
 socket, and `mcp_server.rs`, which used to build its own ledger row and now calls

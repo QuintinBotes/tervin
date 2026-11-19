@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SettingsSurface } from "./SettingsSurface";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
@@ -33,6 +33,7 @@ function view(over: Partial<api.Role> = {}, usage: api.RoleUsage = { live: 0, ar
       instructions: "Run the suite before you answer.",
       handoff_rules: ["hand to Reviewer"],
       subagent_policy: "none",
+      tools: ["read", "edit", "shell", "web", "mcp", "subagent"],
       created_at: "2026-09-19T10:00:00Z",
       updated_at: "2026-09-19T10:00:00Z",
       ...over,
@@ -163,6 +164,8 @@ describe("creating and editing a Role", () => {
       // and an empty rule is a line somebody left behind, not a rule.
       handoffRules: ["hand to Reviewer", "hand to Tester"],
       subagentPolicy: "none",
+      // A new Role starts with every kind, as a Role written before tools existed holds.
+      tools: ["read", "edit", "shell", "web", "mcp", "subagent"],
     });
     expect("id" in sent).toBe(false);
     expect("projectRoot" in sent).toBe(false);
@@ -257,6 +260,47 @@ describe("what the instructions box admits about itself", () => {
     // promise nobody made.
     expect(rendered.getByTestId("role-handoff-note").textContent).toContain("not enforced");
     expect(rendered.getByTestId("role-handoff-note").textContent).toContain("Phase 6");
+  });
+});
+
+describe("a Role's tools, stored and not enforced yet", () => {
+  it("a_roles_tools_are_switches_that_say_on_or_off_in_a_word_and_read_says_why_it_is_held", async () => {
+    // Spec 012, US3: a switch per kind, its state in a word as well as its position, and
+    // `read` held on with the host's reason beside it rather than a silent disabled control.
+    vi.mocked(api.roleList).mockResolvedValue([view({ tools: ["read", "shell"] })]);
+    const rendered = await rolesSection();
+    fireEvent.click(await rendered.findByTestId("role-edit-role_1"));
+
+    const held = { read: true, edit: false, shell: true, web: false, mcp: false, subagent: false };
+    for (const [kind, on] of Object.entries(held)) {
+      const row = rendered.getByTestId(`role-tool-${kind}`);
+      const control = within(row).getByRole("switch", { name: kind });
+      expect(control.getAttribute("aria-checked"), kind).toBe(String(on));
+      expect(row.textContent, kind).toContain(on ? "On" : "Off");
+    }
+    const read = rendered.getByTestId("role-tool-read");
+    expect(within(read).getByRole("switch").hasAttribute("data-disabled")).toBe(true);
+    expect(read.textContent).toContain("Always on");
+    expect(read.textContent).toContain("read files without asking Tervin");
+
+    fireEvent.click(within(rendered.getByTestId("role-tool-edit")).getByRole("switch"));
+    fireEvent.click(rendered.getByTestId("role-save"));
+    await waitFor(() => expect(api.roleSave).toHaveBeenCalled());
+    expect(vi.mocked(api.roleSave).mock.calls[0]![0].tools).toEqual(["read", "edit", "shell"]);
+  });
+
+  it("the_tools_say_they_are_not_enforced_yet_and_the_subagent_note_stops_promising_a_phase", async () => {
+    // The check that would hold a Role to its tools was deferred (spec 012, plan.md D17), so
+    // the switches are stored and shown and must not read as a gate.
+    const rendered = await rolesSection();
+    fireEvent.click(rendered.getByTestId("role-new"));
+    const note = rendered.getByTestId("role-tools-note").textContent ?? "";
+    expect(note).toContain("Not enforced yet");
+    expect(note).toContain("a Role without edit can still edit");
+    const subagent = rendered.getByTestId("role-subagent-note").textContent ?? "";
+    expect(subagent).not.toContain("read by the same phase");
+    expect(subagent).toContain("read by nothing");
+    expect(subagent).toContain("which it does not yet");
   });
 });
 

@@ -209,6 +209,35 @@ pub enum Verdict {
     Reject,
 }
 
+/// A kind of action a worker's tool set may hold (spec 012, US3).
+///
+/// Here rather than in `tervin-work`, because the board decides which kinds a Thread
+/// holds and each adapter in `agent-runtime` keeps the table of its own tool names for a
+/// kind, and the two may only meet in the crate that depends on nothing. Kinds and not
+/// tool names: a host renames a tool and the kind is still the question being asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolKind {
+    Read,
+    Edit,
+    Shell,
+    Web,
+    Mcp,
+    Subagent,
+}
+
+impl ToolKind {
+    /// Every kind, in the order a tool line names them.
+    pub const ALL: [ToolKind; 6] = [
+        ToolKind::Read,
+        ToolKind::Edit,
+        ToolKind::Shell,
+        ToolKind::Web,
+        ToolKind::Mcp,
+        ToolKind::Subagent,
+    ];
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

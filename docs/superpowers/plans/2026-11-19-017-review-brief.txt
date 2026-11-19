@@ -1,0 +1,45 @@
+You are reviewing, read-only, a design and part of its code in the repository in the current
+directory. Change no file. Tervin is a terminal workspace for the owner's own machine; the owner
+wrote this feature. Its first rule is that it never claims a capability it does not have, and a
+second rule here is that nothing a person did not attach leaves the machine. Read CLAUDE.md first.
+
+This is a design and correctness review of specification 017, checkpoints: when a command (a
+Block) finishes inside a git worktree Tervin cut for one agent Thread, Tervin records the
+worktree's files as a commit under a private ref, so the Runs view can show what each command left
+behind. The safeguard under review is that this record never changes anything the person or the
+agent can see in git (HEAD, branches, tags, stash, the index, working files), stays local, is
+bounded in time, and is removed with the worktree.
+
+Read specs/017-checkpoints/review-gate.md first: it is the exact list of what changes, and it
+says which parts are built and which are designs. Then spec.md and tasks.md in the same directory.
+Built code to read: crates/git-service/src/checkpoint.rs (the writer), run_bounded and Deadline
+in crates/git-service/src/lib.rs, and remove_thread_worktree in crates/tervin-app/src/work.rs.
+The designs (items c, d and e) are to be checked against the code they will hook into:
+handle_block_events in crates/tervin-app/src/commands.rs, apply in
+crates/tervin-app/src/agent_blocks.rs and its two callers, AppState.worktrees and ThreadWorktree in
+crates/tervin-app/src/state.rs, register_launched_thread in commands.rs, run_list_query and
+query_blocks in crates/block-engine/src/store.rs.
+
+Questions (the gate's own list, with these emphases):
+1. Writer: can any of the six git children write HEAD, refs/heads/*, refs/tags/*, refs/stash,
+   the worktree's index or a working file, in any repository state (no commits, detached HEAD,
+   sparse checkout, submodule, locked index, worktree of a bare repository)? Can the temporary
+   index outlive a write or be shared by two?
+2. Trigger (design c): does it write anywhere other than a registered Thread worktree? Can a ref
+   outlive its worktree through any ordering of a finishing Block and a removal, given the shared
+   per-path lock? Does anything make block://finished later than today?
+3. Read (design d): given only the webview's threadId, can checkpoint_list read files or run git
+   anywhere the Thread record does not name? Is any sentence (clean, unchanged_since, a shortstat,
+   refused_after, a refusal) ever produced for a state it does not describe?
+4. The "What could go wrong" list in the gate: for each item say whether the design handles it
+   adequately, and for item 1 say whether the writer should pass -c core.hooksPath=/dev/null and
+   -c core.fsmonitor=false.
+
+For each question answer HOLDS or DOES NOT HOLD; for each gate item, CLOSED or OPEN.
+
+Severity: a P1 or P2 needs a concrete input (a repository state, an order of events, or an IPC
+call) and what Tervin would then do or claim. Only a P1 or P2 with a concrete input blocks GO;
+anything else is a non-blocking P3.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for building items
+c, d and e as designed (a and b are built), and for a NO-GO exactly what must change first.

@@ -19,7 +19,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, fireEvent } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { useWorkspace } from "./lib/store";
@@ -143,6 +143,7 @@ describe("a permission answered from the notification banner", () => {
       result: "approved",
       command: HELD.action,
       notice: null,
+      via: null,
     } satisfies api.ApprovalResolved);
 
     expect(pendingCalls).toBe(atStartup + 1);
@@ -163,6 +164,7 @@ describe("a permission answered from the notification banner", () => {
       result: null,
       command: null,
       notice: message,
+      via: null,
     } satisfies api.ApprovalResolved);
 
     expect(notices(container)).toContain("Dismissing is not deciding");
@@ -191,6 +193,7 @@ describe("a permission answered from the notification banner", () => {
       result: "approved",
       command: HELD.action,
       notice: null,
+      via: null,
     } satisfies api.ApprovalResolved);
 
     // The host's word and the host's command, neither of them interpreted here.
@@ -199,5 +202,49 @@ describe("a permission answered from the notification banner", () => {
       result: "approved",
       command: HELD.action,
     });
+  });
+
+  it("a_refusal_taken_over_the_socket_is_announced_naming_the_tool", async () => {
+    useWorkspace.setState({ pendingApprovals: [HELD] });
+    const { container } = await mountApp();
+
+    // A banner's own refusal names no tool and is announced as nothing: the person who
+    // pressed it already knows.
+    pending = [];
+    await emit(api.APPROVAL_RESOLVED_EVENT, {
+      requestId: HELD.id,
+      result: "denied",
+      command: null,
+      notice: null,
+      via: null,
+    } satisfies api.ApprovalResolved);
+    const said = () =>
+      [...container.querySelectorAll('[data-slot="toast"]')].map((t) => t.textContent ?? "");
+    expect(said().join("\n")).not.toContain("Refused via");
+
+    // One taken over the socket was taken by nobody at this window, so it is said, with
+    // the tool's own name, and its verb opens the audit where the row is.
+    await emit(api.APPROVAL_RESOLVED_EVENT, {
+      requestId: "req-socket",
+      result: "denied",
+      command: null,
+      notice: null,
+      via: "telegram-bridge",
+    } satisfies api.ApprovalResolved);
+    const toast = [...container.querySelectorAll('[data-slot="toast"]')].find((t) =>
+      t.textContent?.includes("Refused via"),
+    );
+    expect(toast?.querySelector('[data-slot="toast-text"]')?.textContent).toBe(
+      "Refused via telegram-bridge.",
+    );
+    expect(toast?.textContent).not.toContain("Recorded in the audit");
+    const verb = [...(toast?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent === "Audit",
+    );
+    expect(verb, "the toast offers no Audit").toBeTruthy();
+    await act(async () => {
+      fireEvent.click(verb!);
+    });
+    expect(useWorkspace.getState().surface).toBe("settings");
   });
 });

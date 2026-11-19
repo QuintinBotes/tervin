@@ -372,6 +372,7 @@ function role(over: Partial<api.Role> = {}): api.Role {
     instructions: "Run the suite before you answer.",
     handoff_rules: ["hand to Reviewer", "never to Planner"],
     subagent_policy: "one, for search",
+    tools: ["read", "edit", "shell", "web", "mcp", "subagent"],
     created_at: "2026-09-19T10:00:00Z",
     updated_at: "2026-09-19T10:00:00Z",
     ...over,
@@ -479,6 +480,7 @@ describe("the Role form, between the row and the host", () => {
       "instructions",
       "name",
       "subagentPolicy",
+      "tools",
     ]);
   });
 
