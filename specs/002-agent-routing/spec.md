@@ -91,7 +91,7 @@ Every decision that launched something is a `RouteRecord`; a person may rate it 
 
 ### Edge Cases
 
-- Keyword matching is whole-word after Unicode lowercasing (`str::to_lowercase`), over the title then the body; "test" does not match "latest". Full case folding is not claimed: "STRASSE" does not match "Straße" (narrowed 2026-11-19, IPC review round 2). The first keyword in rule order that hits is the one the sentence names, by its words.
+- Keyword matching is whole-word after Unicode lowercasing (`str::to_lowercase`), over the title then the body; "test" does not match "latest". Full case folding is not claimed: "STRASSE" does not match "Straße" (narrowed 2026-11-19, IPC review round 2). A word is a run of characters `char::is_alphanumeric` accepts, and a combining mark is not one, so text in decomposed form can split a word ("e" matches "e\u{0301}tage"); normalisation is not claimed (narrowed after IPC review round 3). The first keyword in rule order that hits is the one the sentence names, by its words.
 - A rule with categories and no keywords can only fire from `--category`; the window has no category control.
 - Two rules with one id, in either file: that file is refused with the id named.
 - `explicit` is a different runtime, not a different profile of the routed runtime.

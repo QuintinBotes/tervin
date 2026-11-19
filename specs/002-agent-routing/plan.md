@@ -375,3 +375,32 @@ Both new commands are registered in `generate_handler!` with their `invoke()` ca
 | IPC: `plain()` refuses a long generated runtime id | P2 | `bae0ad57`: no length bound |
 | IPC: "no rule matched" beside a skipped match | P2 | `bae0ad57`: "no rule applied" |
 | IPC: ß and ss | P2 | spec edge case narrowed to lowercasing |
+
+### After round 3: what is built, and what is deferred with its finding
+
+Round 3 of both surfaces was NO-GO (`reviews/board-schema-round3.md`, `reviews/ipc-round3.md`),
+and three rounds is the cap, so **no protected change is built**: what a GO did not cover is out,
+with the finding that kept it out, rather than a fourth design added on.
+
+Built, none of it protected:
+
+- `agent_runtime::routing::route` and `[[routing.rule]]` in `agents.toml`, with the review's
+  findings on them answered in code where the answer is narrower or smaller: names quoted with
+  bidirectional and control characters replaced, a profile picked within the routed runtime
+  credited as the person's choice, and the word rule narrowed in the spec (decomposed text).
+- `tervin route preview|run`, deciding from `agents.toml` alone: the person's rules,
+  `default_profile`, the first profile per id and the binaries' `Located` answers. It reads no
+  `.tervin/routing.toml` and writes no board row.
+
+Deferred, each with what is still open:
+
+| Deferred | Open finding |
+|---|---|
+| The `routes` table, its store methods and every writer and reader (US4: T019 to T024, T023's verbs) | Schema round 3, Q5 (P1): on a current-stamp board in rollback-journal mode, opening it from the CLI switches it to WAL before a rating that matches nothing rolls back. Round 3's P2 (a preview refused with no board) was a wording defect in A5; the P3 named `Store::open` in A4. |
+| `LaunchPreview.route` and the modal's line and pre-selection (T007 to T010) | IPC round 3: a profile name carrying a bidirectional override reorders the sentence in a left-to-right view (P1); a profile picked within the routed runtime was credited to the rule (P2); a decomposed accent splits a word (P2). The first two are answered in `routing.rs` since, and the third is narrowed in the spec; none was re-reviewed. |
+| `.tervin/routing.toml` (`Member::Routing`), its consent, its listing, and repository rules in any decision (T011 to T015) | IPC round 3: the submit-time recheck reads the directory's digest and the consent at two moments, so a file replaced between them passes (P1); `block-engine`'s copy of the word test kept a 64-byte bound that refuses a generated runtime id (P2). |
+| `route_rate`, `route_show`, the Thread panel's `Route` row and rating (T022, T024) | No table to read or rate (part A). Round 1 to 3 found nothing open in B4 and B5 themselves. |
+| The Settings rules row (T025) | Taken out in round 1 (N5): a count of the rules last loaded can stand beside a file the watcher refused. |
+
+A later attempt starts from round 3's open findings, not from round 1: the design above answers
+everything else that three rounds raised.
