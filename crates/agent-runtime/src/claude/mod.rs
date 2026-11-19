@@ -396,7 +396,13 @@ impl ClaudeCodeRuntime {
             // Observed: `normalises_a_real_captured_session` (normalize.rs) on a stream captured
             // from Claude Code 2.1.220, and the Bash calls the live run above read back.
             tool_events: CapabilityLevel::Supported,
-            file_edits: CapabilityLevel::Supported,
+            // The normaliser's tests are hand-written payloads in the shape of a real 2.1.325
+            // transcript (`transcript.rs`); no session Tervin started has been seen editing.
+            file_edits: CapabilityLevel::partial(
+                "Tervin reads Claude Code's Edit, Write, MultiEdit and NotebookEdit calls as file \
+                 changes. No session Tervin started has been seen editing a file yet, so Git is \
+                 the record of what changed.",
+            ),
             native_permission_bridge: CapabilityLevel::partial(
                 "Tervin installs a PreToolUse hook, so Tervin Rules can refuse an action \
                  before it runs, and only refuse: Tervin never approves on the runtime's \
@@ -458,7 +464,11 @@ impl ClaudeCodeRuntime {
                  and send the prompt.",
             ),
             channel_relay: relay_from_help(None),
-            interrupt: CapabilityLevel::Supported,
+            // Nothing has observed a real turn ending on the control request.
+            interrupt: CapabilityLevel::partial(
+                "Tervin sends Claude Code's interrupt control request. No real Claude Code turn \
+                 has been seen ending on it, so the turn may run until Claude Code finishes it.",
+            ),
         }
     }
 

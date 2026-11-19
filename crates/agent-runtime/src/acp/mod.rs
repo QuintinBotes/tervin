@@ -282,10 +282,12 @@ impl AcpRuntime {
             // `session/update` carries `agent_thought_chunk`, which is text and is
             // buffered into one `agent.message { is_reasoning: true }` per passage —
             // `thoughts_are_marked_as_reasoning` in `acp/normalize.rs` feeds one chunk to the
-            // normaliser and reads it back; no pipe test or real agent has sent one. An agent
-            // that never sends one produces no reasoning rows, which is an empty Thread rather
-            // than a broken control.
-            reasoning_text: CapabilityLevel::Supported,
+            // normaliser and reads it back; no pipe test or real agent has sent one, so the
+            // claim stops at Partial until one has been seen.
+            reasoning_text: CapabilityLevel::partial(
+                "Tervin shows the thought passages an agent sends as reasoning. No ACP agent has \
+                 been seen sending one, so a Thread may show none.",
+            ),
             image_input: CapabilityLevel::partial(
                 "Images are sent when the agent declares image prompt support.",
             ),
@@ -319,7 +321,13 @@ impl AcpRuntime {
                 "Tervin relays no ACP permission request to another channel. Answer it in this \
                  window.",
             ),
-            interrupt: CapabilityLevel::Supported,
+            // Nothing has observed this: no test interrupts an ACP session, and no agent has
+            // been run against it.
+            interrupt: CapabilityLevel::partial(
+                "Tervin sends `session/cancel` and waits for the agent to end the turn. No ACP \
+                 agent has been seen ending a turn on it, so the turn may run until the agent \
+                 finishes it.",
+            ),
         }
     }
 
@@ -1535,7 +1543,12 @@ impl AgentSession for AcpSession {
             );
         }
         if self.conn.shared.image_prompts.load(Ordering::SeqCst) {
-            caps.image_input = CapabilityLevel::Supported;
+            // The agent's declaration is configuration, not an observation: no test sends one.
+            caps.image_input = CapabilityLevel::partial(
+                "This agent declares image prompt support, and Tervin sends an attached image \
+                 as an image block. No agent has been seen receiving one, so what it makes of \
+                 the image is its own.",
+            );
         } else {
             caps.image_input =
                 CapabilityLevel::unsupported("This agent did not declare image prompt support.");

@@ -209,10 +209,14 @@ fn control_socket_level(platform: Platform) -> CapabilityLevel {
 /// function.
 fn biometrics_level(platform: Platform) -> CapabilityLevel {
     match platform {
-        Platform::Macos => observed(
-            platform,
-            "Touch ID, through LocalAuthentication, in front of High and Critical \
-             approvals when the setting asks for it.",
+        // Not `observed`: running on macOS is not seeing the prompt, and `touch_id_row` in
+        // tervin-app's macos.rs says the same of this Mac's own row.
+        Platform::Macos => CapabilityLevel::partial(
+            "Touch ID, through LocalAuthentication, in front of High and Critical approvals \
+             when the setting asks for it. A decision that is not confirmed resolves nothing: \
+             the action does not run, no audit row is written, and the request stays waiting. \
+             What no test can see is the prompt itself, because a fingerprint needs a finger, \
+             and nobody has watched one appear by hand.",
         ),
         Platform::Windows => CapabilityLevel::unsupported(
             "Touch ID is macOS. The Windows equivalent is Windows Hello through \
@@ -384,6 +388,14 @@ pub fn support_on(platform: Platform) -> Support {
                      machine only under WSL. The PowerShell hook is written and has not \
                      been run there. Without a hook a pane still works and stops forming \
                      Blocks, which Tervin says rather than hides.",
+                ),
+                // Not `observed`: real_shells.rs drives zsh and bash, and its fish and
+                // PowerShell tests return early where those shells are absent (spec 037 T075).
+                Platform::Macos => CapabilityLevel::partial(
+                    "zsh, bash, fish and PowerShell hooks, injected automatically, with OSC \
+                     133 marks and Tervin's own command metadata. The zsh and bash hooks are \
+                     observed on a real pseudo-terminal; the fish and PowerShell hooks were \
+                     checked by reading only, so a pane running either may not form Blocks.",
                 ),
                 other => observed(
                     other,

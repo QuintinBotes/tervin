@@ -252,7 +252,11 @@ pub fn codex_capabilities() -> Capabilities {
         // Observed: the two `codex_*_starts_each_command_in_a_fresh_shell` runs (live, codex-cli
         // 0.169.0, 2026-11-16) read each command Codex ran from this stream, on both transports.
         tool_events: CapabilityLevel::Supported,
-        file_edits: CapabilityLevel::Supported,
+        // The item shape is the schema's (normalize.rs's header); no live run recorded one.
+        file_edits: CapabilityLevel::partial(
+            "Tervin reads the file changes Codex reports. No real Codex turn has been seen \
+             reporting one yet, so Git is the record of what changed.",
+        ),
         // The one that matters most, and the one an integration is most tempted to
         // overstate.
         native_permission_bridge: CapabilityLevel::Unsupported {
