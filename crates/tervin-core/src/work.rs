@@ -238,6 +238,42 @@ impl ToolKind {
     ];
 }
 
+/// Which of the design's five glyphs a Role is drawn with.
+///
+/// **A separate fact from the Role's colour, and closed where the colour is open.** The
+/// tile's shape is the design's vocabulary — `ROLE_ICONS` in `ui/src/design/tervin/roles.tsx`
+/// is a five-way table — while the colour is the user's, which is why one is an enum and the
+/// other a free string. Deriving the shape from the name would be guessing, and the interface
+/// refuses `Custom` as a stand-in for "we could not say".
+///
+/// Here rather than in `tervin-work` since spec 005: a Thread's record names the glyph it was
+/// launched under, and `tervin_core::thread` cannot see the board crate. A sixth shape is a
+/// product decision that lands in the design first and costs a migration of `roles.glyph`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoleGlyph {
+    Planner,
+    Coder,
+    Tester,
+    Reviewer,
+    /// The design's own escape hatch, and a choice somebody made rather than a default.
+    Custom,
+}
+
+/// The Role a Thread was launched under, as it was at that moment (spec 005, FR-001).
+///
+/// A snapshot and never a link: written once by the launch and not updated, so a Role renamed,
+/// re-drawn or deleted afterwards leaves the Thread saying what it ran as. The Role row is what
+/// runs next; this is the record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadRole {
+    pub id: RoleId,
+    pub name: String,
+    /// `None` for a Role written before glyphs were kept, which draws its name and no tile.
+    pub glyph: Option<RoleGlyph>,
+    pub colour: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,6 +315,42 @@ mod tests {
         let restored = RoleId::from(id.as_str().to_string());
         assert_eq!(restored, id);
         assert_eq!(restored.to_string(), id.as_str());
+    }
+
+    #[test]
+    fn a_role_glyph_keeps_its_wire_names_after_the_move() {
+        // The words `tervin-work` wrote into `roles.glyph` and onto the wire before the
+        // enum moved here (spec 005, T001); a renamed arm would orphan every stored Role.
+        let words = [
+            (RoleGlyph::Planner, "planner"),
+            (RoleGlyph::Coder, "coder"),
+            (RoleGlyph::Tester, "tester"),
+            (RoleGlyph::Reviewer, "reviewer"),
+            (RoleGlyph::Custom, "custom"),
+        ];
+        for (glyph, word) in words {
+            assert_eq!(serde_json::to_value(glyph).unwrap(), word);
+            assert_eq!(
+                serde_json::from_value::<RoleGlyph>(serde_json::json!(word)).unwrap(),
+                glyph
+            );
+        }
+    }
+
+    #[test]
+    fn a_thread_role_without_a_glyph_round_trips_as_null() {
+        let role = ThreadRole {
+            id: RoleId::from("role_x".to_string()),
+            name: "Tester".into(),
+            glyph: None,
+            colour: "#4ADE80".into(),
+        };
+        let wire = serde_json::to_value(&role).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::json!({"id":"role_x","name":"Tester","glyph":null,"colour":"#4ADE80"})
+        );
+        assert_eq!(serde_json::from_value::<ThreadRole>(wire).unwrap(), role);
     }
 
     #[test]
