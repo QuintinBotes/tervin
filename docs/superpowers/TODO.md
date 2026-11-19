@@ -573,11 +573,11 @@ items are at the end of the note.
 
 ## Phase 6: the coordinator and dispatch (spec 7, 9)
 
-- [ ] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. open.
-- [ ] Board automation rules with loop guard. open.
+- [ ] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. open. Partly built by spec 012 (2026-11-17 to 11-19, `crates/tervin-work/src/coordinator.rs`): a supervised Spec's Planner opens its Plan gate on `plan.proposed` and the gate holds the Spec's other Tasks at preview and claim (T008, T046); the launch preview carries the pattern sentence from the launched Role's first rule that names a Role (T011, T012, T047). Not built: proposing or launching a handoff (D21, 028), enforcing a Role's tools or subagent policy (D17), fan-out (D11). Nothing of it observed in a real window (012 T044).
+- [ ] Board automation rules with loop guard. open. Built by spec 012 (T031 to T033): the `board_rules` table, the cascade inside the change's transaction with a guard of ten moves per rule per change, and Settings › Advanced › Board rules over `board_rule_list` and `board_rule_save`, tested against real board files. Still open: the table has no numbered schema step, so a board file an earlier build stamped 5 (the owner's existing one) reads as having no rules and refuses a save until the step is numbered; not observed in a real window (012 T044).
 - [ ] Dispatch sources: failing test, trigger, selection, issue. open.
 - [ ] Port isolation with `PORT` and `TERVIN_PORT`. open.
-- [ ] Shared-resource warnings. open.
+- [x] Shared-resource warnings. done 2026-11-19, spec 012 T034 and T035 (`ui/src/surfaces/board/useBoard.ts`'s `sharedOn`): the card's port on its own line, and a box saying which files another live Task's Thread also recorded changing, which port another Task is also recorded on, and which port another live Task's Block mentioned listening on, never "in use". The other Thread is named by its runtime until spec 005 T008 gives it a Role. Tested in jsdom against stubbed `review_attribution` and `blocks_query`; not observed in a real window (012 T044).
 
 ## Phase 7: Review in full (spec 10)
 

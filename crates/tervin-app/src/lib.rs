@@ -1270,6 +1270,8 @@ pub fn run() -> anyhow::Result<()> {
             // the work model: a Role is what a Task is launched as, per project
             work::role_list,
             work::role_save,
+            work::board_rule_list,
+            work::board_rule_save,
             work::role_delete,
             // Usage: verdict outcomes and board gate waits over a window (spec 011)
             work::insights_series,
