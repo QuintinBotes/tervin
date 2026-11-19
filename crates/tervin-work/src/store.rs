@@ -1919,8 +1919,14 @@ impl Store {
             });
         }
         let at = Utc::now();
-        tx.execute("UPDATE tasks SET branch = ?2, worktree = ?3, role_id = ?4, isolation = ?5, status = ?6, updated_at = ?7 WHERE id = ?1",
-            params![id.as_str(), branch, worktree, role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at)])?;
+        // The Role as it is now and not as the preview saw it: one deleted, or bound to another
+        // project, since the claim resolves to none, the state `ON DELETE SET NULL` gives a
+        // Role deleted a moment later, rather than a foreign key refusing the finish under an
+        // agent that is already running (#255; spec 005's plan, B2 and N2).
+        tx.execute("UPDATE tasks SET branch = ?2, worktree = ?3,
+                role_id = (SELECT roles.id FROM roles WHERE roles.id = ?4 AND roles.project_root IN (?8, '')),
+                isolation = ?5, status = ?6, updated_at = ?7 WHERE id = ?1",
+            params![id.as_str(), branch, worktree, role.map(RoleId::as_str), wire(isolation)?, TaskStatus::InProgress.as_str(), rfc3339(&at), current.project_root])?;
         if current.status != TaskStatus::InProgress {
             insert_transition(
                 &tx,
@@ -8068,6 +8074,59 @@ mod tests {
                 ..VerdictCounts::default()
             }
         );
+    }
+
+    #[test]
+    fn a_launch_finish_naming_a_role_deleted_since_the_preview_records_none_and_completes() {
+        // #255: the finish wrote back the Role the preview chose, a Role deleted in another
+        // window had already been cleared by `ON DELETE SET NULL`, and the foreign key then
+        // refused the finish under an agent that was already running.
+        let (_dir, store) = store();
+        let role = a_role("Reviewer");
+        store.save_role(&role).expect("a role");
+        let thread = ThreadId::new();
+        let mut task = a_task("T-ROLE-GONE", TaskStatus::ReadyForAgent);
+        task.role_id = Some(role.id.clone());
+        task.thread_id = Some(thread.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        store.delete_role("/proj", &role.id).expect("deleted in another window");
+
+        let finished = store
+            .finish_task_launch(
+                &task.id,
+                &thread,
+                "task/t-role-gone",
+                "/tmp/t-role-gone",
+                Some(&role.id),
+                Isolation::Worktree,
+            )
+            .expect("the finish of a running agent was refused");
+        assert_eq!(finished.status, TaskStatus::InProgress);
+        assert_eq!(finished.role_id, None);
+    }
+
+    #[test]
+    fn a_launch_finish_naming_another_projects_role_records_none() {
+        // #255, spec 005's N2: the finish writes only a Role this Task's project can see.
+        let (_dir, store) = store();
+        let theirs = a_role_in("/elsewhere", "Theirs");
+        store.save_role(&theirs).expect("another project's role");
+        let thread = ThreadId::new();
+        let mut task = a_task("T-ROLE-THEIRS", TaskStatus::ReadyForAgent);
+        task.thread_id = Some(thread.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        let finished = store
+            .finish_task_launch(
+                &task.id,
+                &thread,
+                "task/t-role-theirs",
+                "/tmp/t-role-theirs",
+                Some(&theirs.id),
+                Isolation::Worktree,
+            )
+            .expect("the finish completes");
+        assert_eq!(finished.role_id, None);
     }
 }
 
