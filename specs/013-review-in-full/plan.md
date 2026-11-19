@@ -263,6 +263,60 @@ place first, as Revert hunk is.
   `tests: TestSummary | null` (the newest Block of the Task's Thread with a test summary, null when
   none, never zeros). Fields are added, none removed or renamed.
 
+#### Surface 1 after round 1 (`reviews/ipc-round1.md`: F GO, the rest NO-GO)
+
+Each change answers a finding of round 1; anything not named here is as above.
+
+- **Roots, for every piece (finding 1).** A `root` is `None` (the project checkout) or exactly the
+  path of a registry worktree whose `ThreadWorktree.repo` is this project's repository (compared by
+  `git rev-parse --git-common-dir`, canonicalised). A subdirectory is refused, so a nested
+  repository's `.git` file cannot redirect a command. Every new git invocation that names a path
+  runs with `GIT_LITERAL_PATHSPECS=1`, so a file called `:(top)` is that file; every new read runs
+  with `GIT_NO_LAZY_FETCH=1`, so a partial clone answers with what it has and fetches nothing.
+  Refs are passed as full object ids that git resolved, never as names the webview sent.
+- **A (finding 6).** Only registry worktrees of this project's repository are read, by the same
+  common-directory check. `live` is drawn "its session can take a prompt" (the observation it is),
+  else "not observed running in this window".
+- **B, binding (finding 2).** `git_conflicts` answers, per file, a `snapshot`: the worktree file's
+  blob id (`git hash-object`) and its three index stages (`git ls-files -u`), as one string.
+  `git_resolve_block` takes that `snapshot` instead of `ours`/`theirs`, recomputes it and refuses
+  on any difference, so a block inserted above, a new merge or an edit since it was drawn acts on
+  nothing.
+- **B, fidelity (finding 2).** The worktree write is `git apply --whitespace=nowarn` (the
+  command-line option overrides `apply.whitespace=fix`); a file whose attributes convert line
+  endings so the raw-byte patch does not apply is refused in git's words. The index is written
+  with exactly the resolved bytes, `git hash-object -w --path=<path> --stdin` then `git
+  update-index --cacheinfo <stage-2 mode>,<oid>,<path>` (which collapses stages 1 to 3), never
+  `git add` of whatever the worktree holds by then; an edit raced in after the apply shows as an
+  ordinary unstaged change. It is staged only when no line of the resolved text begins with
+  `<<<<<<<` or `>>>>>>>` of any length, so a file holding longer markers this parser does not read
+  is never staged; such a file is reported with a `problem`. The pre-existing porcelain v2 parser
+  read the stage-3 hash as an unmerged entry's path (`nth(8)` where the path is field 10, and a
+  path with a space was cut); it is fixed first, in its own commit.
+- **B, consent (finding 3).** `git_conflicts` also answers `operation`: `merge <MERGE_HEAD>` or
+  `rebase <orig-head> onto <onto>`, read from the git directory. Continue and Abort take that
+  string and refuse unless it is still the operation in progress. Abort's in-place confirmation
+  says what it discards: "Abort returns this checkout to where the merge (or rebase) began.
+  Resolutions made since then are lost, and git may not restore uncommitted changes that were
+  there before it started."
+- **C (finding 6).** A commit is attributed only when its subject begins with exactly `{KEY}: ` for
+  a Task on this project's board and its body has the trailer; rows read "per the commit message:
+  {KEY}, runtime {id}", then "current Role: {name}" and "the Task's latest Run: {id}", each named
+  as what it is, never as the run that made the commit.
+- **D (finding 4).** `git_rebase_run` also takes `head_sha`. `GIT_SEQUENCE_EDITOR` is `test
+  "$(cat "$(git rev-parse --git-path rebase-merge/orig-head)")" = '<head_sha>' && cp '<todo>'`,
+  POSIX-quoted, so git's own record of the tip it is rebasing must equal the tip the plan was read
+  at, or the editor fails and git abandons the rebase before replaying anything (observed: "there
+  was a problem with the editor", no `rebase-merge` left). A todo left by a process killed
+  mid-run is a P3, not addressed.
+- **E (finding 5).** Taken down to list, show and apply. Apply runs `git stash apply <sha>` with the
+  object id the person saw, so no shifting `stash@{n}` is involved. Pop and drop are taken out:
+  git offers no deletion conditional on the entry's object id, and they are deferred with this
+  finding rather than given a lock of their own.
+- **G (finding 6).** The Verdict sub labels each field as what it is: "current Role", "runtime last
+  recorded" when it comes from a Run rather than a live Thread, and tests "reported in the output
+  of {command}" (a parsed summary, not a run Tervin observed).
+
 ### Surface 2: the merge queue (T003, T014 to T018, its two commands)
 
 A board schema step, two commands and a new Ledger moment. Reviewed separately from surface 1, and
