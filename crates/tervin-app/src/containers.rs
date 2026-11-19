@@ -407,7 +407,9 @@ fn clean(path: &Path, record: &ContainerRecord, client_reaped: bool) -> Result<(
             }
         }
     }
-    isolation::remove(
+    // Settled: a recorded client stopped here may have asked for a create the daemon is
+    // still finishing.
+    isolation::remove_settled(
         &docker,
         &record.container,
         Instant::now() + isolation::REMOVE_LIMIT,
