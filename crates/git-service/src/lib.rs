@@ -47,6 +47,10 @@ use std::process::{Command, Output};
 pub enum GitError {
     #[error("`git` was not found on PATH")]
     GitMissing,
+    /// The directory git was to run in is not there, which `spawn` reports with the same
+    /// error kind as a missing program; [`spawn_failed`] tells the two apart.
+    #[error("the directory {0} does not exist, so git was not run in it")]
+    DirectoryMissing(String),
     #[error("not a git repository: {0}")]
     NotARepository(String),
     #[error("git {args:?} failed: {stderr}{stdout}")]
@@ -173,6 +177,22 @@ pub(crate) fn git(cwd: &Path) -> Command {
     command
 }
 
+/// Why a `git` could not be started in `cwd`.
+///
+/// `spawn` reports a working directory that is not there with the same `NotFound` as a
+/// program that is not there, because the child's `chdir` fails before git runs. Asking
+/// the directory afterwards is what keeps a Thread worktree removed a moment ago from
+/// being reported as git missing from PATH.
+fn spawn_failed(cwd: &Path, e: std::io::Error) -> GitError {
+    if e.kind() != std::io::ErrorKind::NotFound {
+        GitError::Io(e)
+    } else if !cwd.is_dir() {
+        GitError::DirectoryMissing(cwd.display().to_string())
+    } else {
+        GitError::GitMissing
+    }
+}
+
 /// git argument lists in this crate are `&str`; a path has to survive that.
 fn path_arg(path: &Path) -> Result<&str> {
     path.to_str()
@@ -239,13 +259,7 @@ impl GitService {
             .env("GIT_OPTIONAL_LOCKS", "0")
             .args(args)
             .output()
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    GitError::GitMissing
-                } else {
-                    GitError::Io(e)
-                }
-            })?;
+            .map_err(|e| spawn_failed(cwd, e))?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -266,13 +280,10 @@ impl GitService {
     /// reports conflicts on stdout with an empty stderr. There is no optional
     /// lock suppression here because these commands are supposed to write.
     fn run_write(&self, cwd: &Path, args: &[&str]) -> Result<Output> {
-        git(cwd).args(args).output().map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                GitError::GitMissing
-            } else {
-                GitError::Io(e)
-            }
-        })
+        git(cwd)
+            .args(args)
+            .output()
+            .map_err(|e| spawn_failed(cwd, e))
     }
 
     /// The repository root containing `path`, if any.
@@ -454,7 +465,8 @@ impl GitService {
                 "/dev/null",
                 path,
             ])
-            .output()?;
+            .output()
+            .map_err(|e| spawn_failed(root, e))?;
         let raw = String::from_utf8_lossy(&output.stdout).to_string();
         Ok(parse_unified_diff(&raw).into_iter().next().map(|mut file| {
             // `--no-index` against `/dev/null` writes `new file mode`, which the parser
@@ -870,13 +882,7 @@ impl GitService {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    GitError::GitMissing
-                } else {
-                    GitError::Io(e)
-                }
-            })?;
+            .map_err(|e| spawn_failed(root, e))?;
 
         // `.stdin(Stdio::piped())` is set on the builder above, and `spawn` fills
         // `child.stdin` in exactly that case. Nothing has taken it since: `child` is
@@ -2612,5 +2618,37 @@ mod tests {
         assert_eq!(repo.read_git(&["diff", "--cached", "--name-only"]), "a.txt");
         assert!(!index.exists(), "a hunk was staged into GIT_INDEX_FILE");
         assert_eq!(other.read_git(&["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn a_directory_that_is_gone_is_reported_as_gone_and_never_as_git_missing() {
+        if !have_git() {
+            return;
+        }
+        // A Thread worktree removed a moment before a refresh reads it: git is installed,
+        // and the sentence must not send anyone to reinstall it.
+        let scratch = scratch();
+        let gone = scratch.path().join("removed-worktree");
+        let gone_dir = gone.display().to_string();
+
+        let answers = [
+            ("run", svc().status(&gone).map(|_| ())),
+            ("run_write", svc().delete_branch_force(&gone, "tervin/x")),
+            ("apply", svc().apply_patch(&gone, "", false, true)),
+            (
+                "diff --no-index",
+                svc().diff_untracked(&gone, "a.txt").map(|_| ()),
+            ),
+        ];
+        for (site, answer) in answers {
+            match answer {
+                Err(GitError::DirectoryMissing(dir)) => assert_eq!(dir, gone_dir, "{site}"),
+                other => panic!("{site} answered {other:?} for a missing directory"),
+            }
+        }
+        let sentence = svc().status(&gone).unwrap_err().to_string();
+        assert!(sentence.contains(&gone_dir), "{sentence}");
+        assert!(!sentence.contains("PATH"), "{sentence}");
+        assert!(svc().is_available(), "and git is still there");
     }
 }
