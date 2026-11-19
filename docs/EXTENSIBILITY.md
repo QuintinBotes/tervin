@@ -124,6 +124,12 @@ is which is the point of this page:
   argument**, and the shape it has to take is the growth path below: one verb at a time,
   each a permanent promise.
 
+**Acting MCP tools recorded here: none.** Spec 040 FR-010: a tool that acts is named on this line,
+with its verb's argument against the four conditions above, before `tools/list` may serve it, and
+`tools_list_names_no_acting_tool_that_extensibility_md_does_not_record` in `mcp_server.rs` fails
+otherwise. The owner's question whether any is wanted before spec 041's sidecars need one is open
+(040 T030), and its default is none.
+
 - **Extensibility keeps growing along the channels that keep the gate intact**: more data
   the gate can evaluate (`.tervin/`, triggers), more verbs on the socket — each added one
   at a time, because each is a permanent promise, and each gated, audited and
