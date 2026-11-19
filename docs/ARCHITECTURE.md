@@ -1669,9 +1669,11 @@ confinement the slug allowlist was there to provide. And the listing declined to
 file, correctly, while the read path parsed the same file in full on selection with no size check
 and no regular-file check at all.
 
-So the checks are by path rather than by command. On the routes that read, `specs_dir` walks
-`.tervin` and then `.tervin/specs` and requires each to be a real directory; missing is not a
-failure, because most repositories have no `.tervin/specs`, and nothing is made there. The save
+So the checks are by path rather than by command. On the routes that read, `held_specs` opens
+the resolved project root and then `.tervin` and `specs` below it by descriptor, each refusing a
+link, and holds the last, so a name swapped afterwards moves a name and not the directory read
+from (#245); missing is not a failure, because most repositories have no `.tervin/specs`, and
+nothing is made there. The save
 does not look by path and then write by path, which is what it did until spec 037's T034: a
 directory checked by name can be renamed away and a link left in its place before the `mkdir` or
 the rename that follows the check. It reaches `.tervin/specs` through the notebook's walk,
@@ -1687,12 +1689,14 @@ can reach another directory by the time it is read: a link put at one of its anc
 second sample made the decoy at `.tervin/specs` match itself, while the text stayed in the held
 directory outside (the third review round). It is the
 fourth save of project text through that helper, beside the project file, the plan and the
-notebook. `read_snapshot` is ruling R19 and is the only reader: `symlink_metadata`, a regular-file
-check, `MAX_MEMBER_BYTES` read from the entry rather than from the bytes, and then exactly one read,
-from which the parsed sections, the editor's text and the digest are all derived, because two reads
-of a file somebody is editing are two documents. A save parses the text it wrote rather than reading
-the file back by path, which followed a `.tervin/specs` swapped for a link after the write and
-stored another file's frontmatter (#216). The temporary file has two defences and they are
+notebook. `read_snapshot` is ruling R19 and is the only reader: the file opened relative to that held
+directory refusing a link and without blocking, a regular-file check and `MAX_MEMBER_BYTES` on
+the opened file's own `fstat`, and then exactly one read, stopped a byte past the bound so a file
+that grows is refused rather than read to its end (#245). The parsed sections, the editor's text
+and the digest are all derived from that read, because two reads of a file somebody is editing are
+two documents. A save parses the text it wrote rather than reading the file back by path, which
+followed a `.tervin/specs` swapped for a link after the write and stored another file's
+frontmatter (#216). The temporary file has two defences and they are
 separate so that each can be exercised: `temp_path` mints a name carrying a fresh uuid, so a
 planted link is never the path a save touches and two windows never race on one name, and
 `replace_beside` creates it with `O_CREAT | O_EXCL | O_NOFOLLOW` relative to the held directory,
