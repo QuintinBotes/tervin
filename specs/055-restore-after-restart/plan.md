@@ -119,6 +119,38 @@ K2, K3, K5 and K6 are CLOSED.
 
 The insert trigger (S3); the output key (K2) and its fresh key on a collision within one restore (K9); the host mutex and the add-only mint (K3); the login keychain opened by its path (K7); the encoding (K5); the off branch keeping the clear's result for Settings (S6).
 
+
+## Round 3, at the cap (2026-11-19)
+
+Round 3 of each review, the last under the owner's cap of three, was NO-GO
+(`reviews/sqlite-schema-round3.md`, `reviews/ipc-round3.md`, `reviews/keychain-round3.md`, against
+`c53ed673`). Under the cap nothing after round 3 is built: T011 to T014, T020, T021 and T024 are
+DEFERRED, and 055 is held. It does not merge, because the goal it runs under keeps it from merging
+before its Keychain seal is built, and the 30-second save (`859137b8`) writes plaintext scrollback more
+often until then.
+
+What stays open, in the reviews' words where short:
+- **Schema:** S6, a clear dispatched before Restore is switched back on can still delete rows, and
+  Settings' sentence reads two writes as one deletion; S9, a key refusal does not keep every row inside
+  retention, because ordinary retain still runs; S10, a failed startup prune leaves expired output
+  restorable; S11, Settings can say a deleted key item still exists. The reviewer says each needs only
+  narrower words, no SQL and no mechanism.
+- **IPC:** **I9, P1, against code already built on this branch (T002):** a restored pane an agent ran
+  in reruns its saved program and arguments through `pty_spawn` once handback fails, so a saved
+  `claude --resume <id>` with an initial prompt can start a turn before anyone types. The reviewer's
+  narrowing: keep live handback, and restore a plain shell (or ask for an explicit launch) for such
+  panes. Also open: a third direct E2E caller of `scrollback_load` (`reattach.e2e.ts`), the save
+  refusal's promise about earlier output, the re-enable claim, and the replay banner dating output to
+  "your last session" when it can be older.
+- **Keychain:** K1 (P1, wording: a failed key lookup deletes nothing, but ordinary retain still runs),
+  K4 (the same re-enable claim), K7 (the conventional login keychain path is not necessarily the one
+  macOS uses as login), K8 (a run with a different `$HOME` can mint a second key), K9 (an allocator draw
+  can give two panes one output key), and a one-byte key value that the lookup returns as success.
+
+**What the owner decides:** whether a fourth round runs, after the narrowings round 3 names are
+applied (most are words; K9 and the invalid key value are small changes to the design), or whether the
+seal waits for a later spec, and with it this branch.
+
 ## Technical Context
 
 **Language/Version**: Rust 1.82 MSRV (host), TypeScript with React 19 (window).
