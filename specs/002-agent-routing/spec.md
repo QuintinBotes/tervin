@@ -63,7 +63,7 @@ A repository may commit `.tervin/routing.toml`. It is listed with the rest of `.
 
 1. **Given** the file holds any top-level key but `rule`, or a rule carries a key other than `id`, `categories`, `keywords`, `agent`, `enabled`, **When** the directory is read, **Then** the whole file is a `Problem` naming the key and no rule from it applies.
 2. **Given** consent was recorded and the file then changed, **When** the preview is read, **Then** the repository's rules do not apply and the listing asks again (`Consent::Stale`, `crates/tervin-app/src/state.rs:2009-2015`, which `read_consent` at `:2046` answers when the recorded digest is not the current one).
-3. **Given** a repository rule names a profile id instead of a runtime id, **When** read, **Then** it is refused: a profile carries `binary`, `env` and `permission_mode`, which a cloned file may not choose (Constitution III).
+3. **Given** a repository rule names a profile id instead of a runtime id, **When** read, **Then** it selects nothing: `agent` is compared with runtime ids only, so the rule is skipped and the preview's warning names it and the id. A profile carries `binary`, `env` and `permission_mode`, which a cloned file may not choose (Constitution III). (Amended 2026-11-19 after IPC review round 2: "refused" had read as a file `Problem`, which `block-engine` cannot decide without the person's profiles.)
 
 ### User Story 3 - `tervin route` from any shell (Priority: P2)
 
@@ -91,7 +91,7 @@ Every decision that launched something is a `RouteRecord`; a person may rate it 
 
 ### Edge Cases
 
-- Keyword matching is whole-word after Unicode case folding, over the title then the body; "test" does not match "latest". The first keyword in rule order that hits is the one the sentence names.
+- Keyword matching is whole-word after Unicode lowercasing (`str::to_lowercase`), over the title then the body; "test" does not match "latest". Full case folding is not claimed: "STRASSE" does not match "Straße" (narrowed 2026-11-19, IPC review round 2). The first keyword in rule order that hits is the one the sentence names, by its words.
 - A rule with categories and no keywords can only fire from `--category`; the window has no category control.
 - Two rules with one id, in either file: that file is refused with the id named.
 - `explicit` is a different runtime, not a different profile of the routed runtime.
