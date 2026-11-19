@@ -6,15 +6,22 @@ read-only review before the board's SQLite schema or the IPC command surface in 
 changes. This file is that plan: exactly what changes on each protected surface, what each
 safeguard is for, and what is left out on purpose.
 
-**Revision 3**, after round 2 (`review-round2.md`: NO-GO on A and B, GO on D). Round 1
-(`review-round1.md`) was NO-GO on all four sections. Each round's findings and what was done about
-them are the tables at the end. Four features have been **taken out of this build rather than
-given more mechanism**: the `tasks.md` writer (T011) and the gate runner with its Ledger rows
-(T018 to T023) after round 1, and `task_file` (T031, T032) and the launch's `SPECIFY_*` variables
-(T028) after round 2. What remains is the listing, the read and the import of spec-kit features,
-the board table they need, the dependency guard, and a corrected Ledger header.
+**Final state, after round 3 (the last).** Round 1 (`review-round1.md`) was NO-GO on A, B, C and
+D; round 2 (`review-round2.md`) was GO on D and NO-GO on A and B; round 3 (`review-round3.md`) was
+NO-GO on A, B and D. The review did not converge on A or B, so, as this repository's practice
+asks, **those features are taken out of this build rather than given more mechanism**, each
+deferred with its findings (the tables at the end). D, the Ledger header, was GO in round 2 and
+landed (`735f9b1d`); round 3's two findings against it were words the header used that the code
+does not bear out, and they are resolved by narrowing those words, which adds nothing.
 
-Nothing below is built before the round that says GO for it. The parser
+What stands in the tree from this spec is therefore: the parser (section E, not protected), the
+corrected Ledger header (D), this document and the three round records. Nothing in sections A, B
+or C is built: no board table, no dependency guard, no `spec_list` second source, no
+`speckit_import`, no `tasks.md` writer, no `task_file`, no launch variables, no gate runner. The
+sections below are kept as the design as it stood at revision 3, for whoever takes it up next,
+with the round 3 findings that design still has.
+
+Nothing below was built without a GO for it. The parser
 (`crates/block-engine/src/speckit.rs`) is not a protected surface and is built (commit `914612ae`);
 section E describes it because sections A and B read it.
 
@@ -209,7 +216,7 @@ ways the planned writer could tick the wrong line or lose an edit: a line rewrit
 T-id, an editor's save landing between the digest check and the rename, and the held directory
 moving between the two checks around the rename. The last two are properties of
 `commands::replace_beside` that `spec_save` and the other project-text saves share; they are a
-pre-existing defect and are filed as an issue. Rather than add a compare-and-swap this repository
+pre-existing defect and are filed as #246. Rather than add a compare-and-swap this repository
 does not have, the second writer of a cloned file is not built: T011 is DEFERRED, and B1's conflict
 line tells the person which lines to tick. The parser's `tick` function, which had no other
 reader, is removed in the same commit as B2.
@@ -278,11 +285,11 @@ grammar is spec-kit 1.3.0's as installed:
 | A3 a dependency reopened between claim and finish | P2 | The claim is the start and is checked there; finish is not a start (A) |
 | A4 a deleted dependency reads as satisfied | P2 | Only a `done` Task on the board satisfies; a missing one waits (A) |
 | B1a `speckit:` ids rest on id history | P3 | Writers refuse the prefix by name (B1) |
-| B1b name-then-read: a link or growth after the check | P2 | Descriptor-bound read with equality `inside` and a byte cap (B1); `read_snapshot` filed as a pre-existing defect |
+| B1b name-then-read: a link or growth after the check | P2 | Descriptor-bound read with equality `inside` and a byte cap (B1); `read_snapshot` filed as a pre-existing defect (#245) |
 | B2a root captured once | P3 | Root check reads the root once (B) |
 | B2b case alias imports twice | P2 | Feature must equal a `read_dir` entry byte for byte (B2) |
 | B3a a rewritten line under the same T-id is ticked | P1 | Writer taken out (B3) |
-| B3b an editor's save between check and rename is lost | P1 | Writer taken out (B3); `replace_beside` filed as a pre-existing defect |
+| B3b an editor's save between check and rename is lost | P1 | Writer taken out (B3); `replace_beside` filed as a pre-existing defect (#246) |
 | B3c the held directory moves around the rename | P1 | Writer taken out (B3); filed with B3b |
 | B4a a symlinked project path refuses a legitimate press | P2 | Canonical comparison (B) |
 | B5 the stored name resolves elsewhere in the launch checkout | P2 | Checked in the launch worktree before the variables are set (B5) |
@@ -301,3 +308,22 @@ grammar is spec-kit 1.3.0's as installed:
 | B4 a repointed symlink files A's draft on B's board | P1 | The key comes from the host's row and is compared exactly; `task_file` taken out (B4) |
 | B5 the checked checkout and spec-kit's root can differ | P2 | Launch variables taken out (B5) |
 | (g) wording of the no-write sentence, and the task order | P3 | Sentence scoped to the spec-kit row; tasks.md updated |
+
+## Round 3 findings and resolutions
+
+Round 3 was the last round. A and B are taken out of the build with these findings open; D's two
+are closed by narrowing the header's words.
+
+| Finding | Severity | Resolution |
+|---|---|---|
+| A(a) another branch's build spends a stamp; the lazy table creates only its own and leaves 012's `board_rules` missing | P2 | A out of the build. Open for the merge: the shared board was stamped 5 with no in-flight table when read on 2026-11-19, and the coordinating session reads it again before the first wave build runs against it |
+| A(b) a tick in `tasks.md` suppresses a stored dependency on a Task still unfinished on the board | P2 | A and B out of the build; open for the next design: a ticked dependency must still be met on the board when it has a Task there |
+| B1 a `spec.md` that is a link is counted present by the names-only listing and then refused on select | P2 | B out of the build; open: the listing must ask the entry's type without following it |
+| B1 a directory moved out of the project while held: its file can be replaced at the new place before the open | P2 | B out of the build; the walker's guarantee is narrower than revision 3 stated. Filed with the next finding as a property of `workspace_dir`'s walker |
+| B2 renaming a feature into a name an earlier import used reuses that name's links | P2 | B out of the build; open: a feature's key needs more than its directory name |
+| B2 an ancestor of the canonical root swapped for a link after admission redirects the walk | P1 | B out of the build. The walker opens its root by absolute path in one call, which `O_NOFOLLOW` covers only at the last component; this is `open_without_links` as spec 051 built it for layouts, so it is filed as a pre-existing defect (#252) |
+| (e) the root check against round 2's sequence | HOLDS | Nothing to do |
+| D(1) MCP Runs are `External { tool: "mcp" }` for every client, not the client's own name | P2 | Header and ARCHITECTURE.md narrowed to say so |
+| D(2) a launch of a Task with no Spec has no Spec digest | P2 | Header narrowed: "caused by the Task, and by the approved Spec digest where the Task has one" |
+| (g) the excluded features have no production route | HOLDS | Nothing to do |
+| P3 the task order still schedules deferred work | P3 | tasks.md updated with every task's final state |

@@ -1,6 +1,9 @@
 You are reviewing a design for correctness before it is built. The owner of this repository
-(Tervin, a terminal workspace written in Rust and React, in the current directory) wrote the
-feature and asks for a careful design and correctness review. Read-only: do not edit any file.
+(Tervin, a desktop terminal workspace written in Rust and React, in the current directory) wrote
+the feature and asks for a careful design and correctness review of how it reads project files and
+records work on its own local board. Read-only: do not edit any file. Keep the answer to the
+verdict format at the end; describe each concrete input as a short sequence of ordinary file and
+board operations.
 
 This is round 3, the last. The design is specs/001-factory-pipeline/review-gate.md, revision 3.
 Rounds 1 and 2 are specs/001-factory-pipeline/review-round1.md and review-round2.md, and the two
@@ -47,8 +50,10 @@ Questions, one answer each:
     file it can meet, including a file stamped 6 by another branch's build?
 (b) A: is "start" exactly the move_in paths (other than from in_review) and claim_task_launch, and
     is the guard's refusal and its "only a done Task on the board satisfies" rule correct?
-(c) B1: can a spec-kit id reach any writer, and can the listing or any read follow a link, read
-    outside the project, or read past the byte cap? Is the relocation guarantee stated truly?
+(c) B1: can a spec-kit id reach any writer? Do the listing and every read stay inside the
+    project directory and within the byte limit, given that each path component is opened from
+    the directory handle before it without resolving symbolic links? Is the sentence about a
+    directory moved after it was opened accurate?
 (d) B2: is the import idempotent, all-or-nothing, and is the stated identity rule (a renamed
     directory is a different feature) honest about what the board shows?
 (e) The root check: does comparing the host's own key from the row, exactly, against the key

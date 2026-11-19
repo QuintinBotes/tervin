@@ -20,12 +20,15 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 1: Setup
 
-- [ ] T001 Fixtures, no behaviour: `crates/block-engine/tests/fixtures/speckit/` holding a feature whose `spec.md` is the unfilled template, one with two `[NEEDS CLARIFICATION: ...]` markers and a `## Clarifications` session answering one, and a `tasks.md` with Setup, Foundational, two story phases, `[P]` markers, a `(depends on T012, T013)` tail, a Convergence phase, a `T1000` line and one line the grammar cannot read; two fake gate tools as shell scripts in `crates/tervin-app/tests/support/gates/` (one exits 0 with JSON, one exits 1); new `crates/tervin-app/tests/{speckit,factory_loop}.rs`, each compiling with zero tests.
+- [x] T001 Fixtures, no behaviour: `crates/block-engine/tests/fixtures/speckit/` holding a feature whose `spec.md` is the unfilled template, one with two `[NEEDS CLARIFICATION: ...]` markers and a `## Clarifications` session answering one, and a `tasks.md` with Setup, Foundational, two story phases, `[P]` markers, a `(depends on T012, T013)` tail, a Convergence phase, a `T1000` line and one line the grammar cannot read; two fake gate tools as shell scripts in `crates/tervin-app/tests/support/gates/` (one exits 0 with JSON, one exits 1); new `crates/tervin-app/tests/{speckit,factory_loop}.rs`, each compiling with zero tests.
+  - Built in part, 2026-11-19 (`914612ae`): the fixtures under `crates/block-engine/tests/fixtures/speckit/` (the unfilled template; a feature with two markers, one answered by a Clarifications bullet, story phases, `[P]`, a depends-on tail, a Convergence phase, a `T1000` line and one unreadable line). Not made: the two gate scripts and the two empty test files, because every task that would use them is DEFERRED below; an empty test binary would claim a place for coverage that does not exist.
 
 ## Phase 2: Foundational
 
-- [ ] T002 Write `specs/001-factory-pipeline/review-gate.md` and run the adversarial review before every `[REVIEW]` task. The brief covers: (a) the board step adding `tasks.speckit_feature`, `speckit_task_id`, `issue_number` with a unique index on `(project_root, speckit_feature, speckit_task_id)`, and the tables `project_gates` and `task_gates`; (b) `SpecSummary.source` and `.companions`; the new commands `speckit_import`, `tasks_md_save` (the second writer of a file a clone brought, after `spec_save`), `project_gates_list`, `project_gates_save`, `task_gates_run` and `task_file` (a Task and its criteria in one transaction, taking the project root it was invoked for and refusing a mismatch); (c) the gate runner: Tervin starting a configured process on a Task's branch after its Thread ends, with nobody at the keyboard, whether it passes Rules first (Q4), its environment, its time bound, and that the argv comes from Tervin's own data and never from a file in the repository; (d) gate runs as Runs with `task_id`, new `append_run` call sites, the actor word `<tool> (self-reported)` for a tool's verdict, and the rewrite of `crates/tervin-app/src/ledger.rs`'s "Two moments, and no others" header so it names every moment that exists. Record findings and resolutions in the same file.
+- [x] T002 Write `specs/001-factory-pipeline/review-gate.md` and run the adversarial review before every `[REVIEW]` task. The brief covers: (a) the board step adding `tasks.speckit_feature`, `speckit_task_id`, `issue_number` with a unique index on `(project_root, speckit_feature, speckit_task_id)`, and the tables `project_gates` and `task_gates`; (b) `SpecSummary.source` and `.companions`; the new commands `speckit_import`, `tasks_md_save` (the second writer of a file a clone brought, after `spec_save`), `project_gates_list`, `project_gates_save`, `task_gates_run` and `task_file` (a Task and its criteria in one transaction, taking the project root it was invoked for and refusing a mismatch); (c) the gate runner: Tervin starting a configured process on a Task's branch after its Thread ends, with nobody at the keyboard, whether it passes Rules first (Q4), its environment, its time bound, and that the argv comes from Tervin's own data and never from a file in the repository; (d) gate runs as Runs with `task_id`, new `append_run` call sites, the actor word `<tool> (self-reported)` for a tool's verdict, and the rewrite of `crates/tervin-app/src/ledger.rs`'s "Two moments, and no others" header so it names every moment that exists. Record findings and resolutions in the same file.
+  - Done 2026-11-19. `review-gate.md` written; three read-only Codex rounds recorded verbatim in `review-round1.md`, `review-round2.md` and `review-round3.md` (a first round-3 run was refused by OpenAI's content filter with no verdict and is noted, not counted). Round 1: NO-GO on A, B, C, D. Round 2: GO on D, NO-GO on A, B. Round 3: NO-GO on A, B, D. A and B did not converge and are taken out; C was taken out after round 1; D (the Ledger header) landed after round 2 and round 3's two wording findings were closed by narrowing the words. The gate's "Final state" says what stands.
 - [ ] T003 [REVIEW] Failing tests in `crates/tervin-work/src/store.rs` (after T002): `a_board_file_before_the_speckit_step_upgrades_and_every_task_reads_none_for_the_three_columns`, `two_tasks_with_one_feature_and_t_id_in_one_project_are_refused`, `the_same_t_id_in_two_features_is_two_tasks`, `gates_keep_their_position_order`, `a_gate_outcome_is_pass_fail_or_unverified_and_nothing_else`. Then the step as the next free `SCHEMA_VERSION`, the fields in `crates/tervin-work/src/model.rs`; the schema paragraph in `docs/ARCHITECTURE.md` in the same commit.
+  - DEFERRED: review round 3 was NO-GO on section A (`review-round3.md`, A(a) a stamp another branch's build spends leaves 012's batch unrun; A(b) a tick in `tasks.md` suppresses a stored edge). No board table and no `SCHEMA_VERSION` change are in this build. The shared board was read on 2026-11-19 and is stamped 5 with no in-flight table. `gates_keep_their_position_order` and `a_gate_outcome_is_pass_fail_or_unverified_and_nothing_else` are not written: the gate tables went with section C.
 
 **Checkpoint**: the board can hold imported Tasks and gate outcomes; nothing writes them.
 
@@ -33,41 +36,59 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 3: User Story 1 - Spec-kit features in the Specs view (Priority: P1) MVP
 
-- [ ] T004 [P] [US1] Failing unit tests in a new `crates/block-engine/src/speckit.rs`: `the_bold_header_lines_are_read_as_fields`, `stories_carry_their_title_priority_and_independent_test`, `fr_and_sc_lines_are_requirements_with_ids`, `every_needs_clarification_marker_is_one_open_question`, `a_marker_with_a_clarify_answer_is_resolved_and_one_without_stays_open`, `a_spec_equal_to_the_template_reads_template_not_filled_in`, `every_line_it_cannot_classify_is_kept_in_raw`, `two_directories_sharing_a_number_are_two_features_keyed_by_directory`. Then the reader for `specs/NNN-*/{spec,plan,tasks}.md` and `checklists/*.md`; `no_route_here_writes_or_runs_anything` in `crates/block-engine/src/workspace_dir.rs` gains `speckit.rs` in its scan; the module named in `docs/ARCHITECTURE.md` in the same commit (`docs.cratemap.test.ts`).
-- [ ] T005 [US1] Failing test inline in `speckit.rs`: `this_repositorys_specs_parse_with_one_feature_per_directory_and_change_no_byte` (reads every `specs/NNN-*/` in the tree, compares a hash of the directory before and after; SC-003).
+- [x] T004 [P] [US1] Failing unit tests in a new `crates/block-engine/src/speckit.rs`: `the_bold_header_lines_are_read_as_fields`, `stories_carry_their_title_priority_and_independent_test`, `fr_and_sc_lines_are_requirements_with_ids`, `every_needs_clarification_marker_is_one_open_question`, `a_marker_with_a_clarify_answer_is_resolved_and_one_without_stays_open`, `a_spec_equal_to_the_template_reads_template_not_filled_in`, `every_line_it_cannot_classify_is_kept_in_raw`, `two_directories_sharing_a_number_are_two_features_keyed_by_directory`. Then the reader for `specs/NNN-*/{spec,plan,tasks}.md` and `checklists/*.md`; `no_route_here_writes_or_runs_anything` in `crates/block-engine/src/workspace_dir.rs` gains `speckit.rs` in its scan; the module named in `docs/ARCHITECTURE.md` in the same commit (`docs.cratemap.test.ts`).
+  - Done 2026-11-19 (`914612ae`). `crates/block-engine/src/speckit.rs` with the eight tests named here, watched failing against stubs; `no_route_here_writes_or_runs_anything` scans it; ARCHITECTURE.md names it. The module is handed text and opens nothing; its regex statics carry the `unwrap_used` allow with a reason, as `parse.rs`'s do. No production route reads it yet (T006, T009 DEFERRED).
+- [x] T005 [US1] Failing test inline in `speckit.rs`: `this_repositorys_specs_parse_with_one_feature_per_directory_and_change_no_byte` (reads every `specs/NNN-*/` in the tree, compares a hash of the directory before and after; SC-003).
+  - Done 2026-11-19 (`914612ae`). `this_repositorys_specs_parse_with_one_feature_per_directory_and_change_no_byte` reads every `specs/NNN-*/` with a `spec.md` (at least 48), checks no task-like line is lost, and compares a SHA-256 of the whole tree before and after. Watched failing with `feature_key` refusing three-digit numbers by hand (failed on `038-agent-skills`), then restored.
 - [ ] T006 [REVIEW] [US1] Failing tests in `crates/tervin-app/tests/speckit.rs` (after T002): `spec_list_lists_tervin_specs_first_then_speckit_features`, `a_speckit_row_carries_source_and_its_companions_present_or_absent`, `a_fresh_speckit_spec_reads_zero_of_n_criteria_from_its_sc_lines`, `a_criterion_marked_by_hand_is_met_and_says_marked_by_the_person`. Then `spec_list` gains the second source in `crates/tervin-app/src/work.rs`; `SpecSummary.source` and `.companions` in `work.rs` and `api.ts`. Commits with T007.
+  - DEFERRED: review round 3 was NO-GO on section B (B1: a names-only listing counts a linked `spec.md` present; a held directory moved out of the project can have its file replaced before the open; B2: an ancestor of the root swapped for a link redirects the walk, filed as #252). `spec_list` and `spec_read` are unchanged. `a_criterion_marked_by_hand_is_met_and_says_marked_by_the_person` was never in the reviewed design: it needs a board table for the marks.
 - [ ] T007 [US1] [UI: after 048 phase 4] Failing tests in `ui/src/surfaces/specs/specs.dom.test.tsx`: `a_speckit_row_draws_path_title_status_and_its_meta`, `a_feature_without_a_plan_says_no_plan_yet`, `each_open_question_is_one_amber_section_with_resolve`, `the_resolve_sub_says_approve_names_the_text_on_disk_once_nothing_is_open`, `nothing_in_a_speckit_row_can_act_but_a_launch`. Then the rows in the Specs view inside Board (048 T061).
+  - DEFERRED: needs T006's `SpecSummary.source` and `.companions`, which are not built.
 
 ---
 
 ## Phase 4: User Story 2 - tasks.md becomes Board Tasks (Priority: P1)
 
-- [ ] T008 [P] [US2] Failing unit tests in `crates/block-engine/src/speckit.rs`: `a_task_line_yields_t_id_marker_story_and_text`, `the_phase_is_the_nearest_preceding_phase_heading`, `a_depends_on_tail_is_parsed_and_removed_from_the_text`, `a_convergence_tail_is_parsed_not_raw`, `a_t1000_line_is_read` (SC-004), `an_unreadable_line_is_raw_and_counted_and_no_task_is_guessed`, `a_ticked_line_reads_ticked_for_x_and_capital_x`. Then the `tasks.md` grammar of spec-kit 1.3.0.
+- [x] T008 [P] [US2] Failing unit tests in `crates/block-engine/src/speckit.rs`: `a_task_line_yields_t_id_marker_story_and_text`, `the_phase_is_the_nearest_preceding_phase_heading`, `a_depends_on_tail_is_parsed_and_removed_from_the_text`, `a_convergence_tail_is_parsed_not_raw`, `a_t1000_line_is_read` (SC-004), `an_unreadable_line_is_raw_and_counted_and_no_task_is_guessed`, `a_ticked_line_reads_ticked_for_x_and_capital_x`. Then the `tasks.md` grammar of spec-kit 1.3.0.
+  - Done 2026-11-19 (`914612ae`). The seven tests named here, watched failing against stubs, plus `an_earlier_phase_that_is_not_parallel_is_a_dependency_and_a_parallel_one_is_not` (the phase rule, which T010 would have stored) and the duplicate-T-id and suffixed-id (`T012a`) cases. A `tick` function written with it was removed (`17ef1555`) when its writer, T011, was taken out.
 - [ ] T009 [REVIEW] [US2] Failing tests in `crates/tervin-app/tests/speckit.rs` (after T002): `import_creates_one_task_per_line_with_phase_story_and_marker`, `a_second_import_creates_nothing_and_answers_replayed` (SC-004), `a_story_task_takes_its_story_title_and_independent_test_from_spec_md`, `the_card_description_opens_with_nnn_t_id_and_story`, `task_key_is_still_minted`. Then `speckit_import` in `work.rs`, registered in `lib.rs` with an `api.ts` wrapper, its result carrying `replayed` in both languages. Commits with T013.
+  - DEFERRED: review round 3 NO-GO on section B (see T006; B2 also: renaming a feature into a name an earlier import used reuses that name's links). No `speckit_import` command.
 - [ ] T010 [US2] Failing tests in `crates/tervin-work/src/store.rs`: `a_successor_moved_to_in_progress_before_its_dependency_is_done_is_refused_with_t014_waits_on_t012_t013`, `an_earlier_phase_that_is_not_parallel_is_a_dependency`, `a_parallel_task_in_an_earlier_phase_does_not_block`, `the_transition_table_is_unchanged`. Then the guard in `Board::move_task` beside `refuse_pending_verdict_departure` (FR-004).
+  - DEFERRED: review round 3 NO-GO on section A. The guard's claim had been narrowed to "a build carrying it refuses a start" (rounds 2 and 3 found the start paths hold for such a build); its open finding is A(b), a ticked dependency suppressing a stored edge. The dependency computation itself is built in the parser (T008).
 - [ ] T011 [REVIEW] [US2] Failing tests in `crates/tervin-app/tests/speckit.rs` (after T002): `save_writes_x_on_one_line_and_leaves_every_other_byte`, `nothing_is_written_until_save_names_tasks_md`, `a_task_done_on_the_board_with_an_unticked_line_reads_the_conflict`. Then `tasks_md_save` in `work.rs` (a confined path under `specs/NNN-*/`, written only on the press), registered with an `api.ts` wrapper. Commits with T013.
+  - DEFERRED: taken out after review round 1 (B3a, B3b, B3c, two of them P1): ticking by T-id ticks a rewritten line, and `commands::replace_beside` has no compare-and-replace (filed as #246). Nothing writes `tasks.md`.
 - [ ] T012 [US2] Failing test in `crates/tervin-app/tests/speckit.rs`: `a_tasks_md_line_edited_outside_tervin_is_drawn_beside_its_task_as_a_conflict_and_nothing_is_merged`. Then the comparison on read.
+  - DEFERRED: the comparison needs T009's stored lines.
 - [ ] T013 [US2] [UI: after 048 phase 4] Failing tests in `ui/src/surfaces/specs/specs.dom.test.tsx` and `ui/src/surfaces/board/board.dom.test.tsx`: `import_tasks_files_the_lines_and_says_how_many_were_not_imported`, `a_tick_conflict_reads_tasks_md_says_unticked_board_says_done`, `save_tasks_md_is_one_press_naming_the_file`, `a_refused_drop_draws_the_waits_on_sentence_in_the_column_header`. Then the import and Save actions in the Specs view and the refusal on the card's drop.
+  - DEFERRED: needs T009 (and T011 for Save), and T010 for the refused drop.
 
 ---
 
 ## Phase 5: User Story 3 - Issues linked both ways (Priority: P2)
 
 - [ ] T014 [P] [US3] Failing unit tests in a new `crates/tervin-app/src/issues.rs`: `the_title_is_nnn_t_id_and_the_description`, `the_body_holds_the_line_verbatim_the_phase_the_story_and_its_test`, `blocked_by_is_written_only_for_a_dependency_with_a_known_number`, `the_trailer_is_read_back_by_the_parser`, `dedupe_needs_both_the_feature_number_and_the_t_id`, `a_second_features_t001_is_not_skipped`, `labels_are_speckit_the_feature_and_the_story`. Then the pure composition; named in `docs/ARCHITECTURE.md`.
+  - DEFERRED: pure composition whose only caller is T015, which is blocked on spec 015; built now it would be code no route reaches, and the `issue_number` column it would fill was left out of the reviewed design for the same reason.
 - [ ] T015 [US3] [BLOCKED: spec 015 T011] Failing tests against 015's loopback fixture, then "Create issues" sending one issue per Task with none through `tervin-connect`'s `create_issue`, behind a sheet naming `remote_web_url`'s destination and every body before anything is sent; `issue_number` recorded. `tervin-connect` does not exist.
 - [ ] T016 [US3] [BLOCKED: spec 015 T014] `an_issue_closed_on_github_draws_closed_on_github_and_the_card_does_not_move`, from 015's poll.
 - [ ] T017 [US3] [BLOCKED: spec 013 T033] Launchpad's "Make a Task" files through US6's `task_file` with the issue number recorded; nothing is sent on that path.
+  - BLOCKED as written. Also needs T031, DEFERRED.
 
 ---
 
 ## Phase 6: User Story 4 - The loop runs from one card (Priority: P1)
 
 - [ ] T018 [REVIEW] [US4] Failing tests in `crates/tervin-app/tests/factory_loop.rs` (after T002): `gates_run_in_order_on_the_threads_branch_after_it_ends`, `a_failing_gate_stops_the_sequence_and_the_card_reads_stopped_at_the_gate`, `a_gate_tool_not_on_path_reads_not_installed_or_unproven_and_the_loop_stops`, `a_tools_verdict_tervin_did_not_observe_running_is_reported_not_passed`, `tests_are_observed_only_from_a_test_summary_or_test_completed`, `the_argv_comes_from_project_gates_and_never_from_the_repository`. Then `crates/tervin-app/src/gates.rs` writing `task_gates`, through Rules first as Q4 settles; `project_gates_list`, `project_gates_save` and `task_gates_run` registered with `api.ts` wrappers; `tervin_core::binaries` resolving each tool. Name the module in `docs/ARCHITECTURE.md`. Commits with T023.
+  - DEFERRED: taken out after review round 1 (C1 to C5: a policy decision rather than `classify_in`, a lookup that cannot start a login shell before Rules, a claim shared across windows, an output drain that cannot change the result, and evidence words that do not call a printed summary "observed"). For a spec of its own.
 - [ ] T019 [REVIEW] [US4] Failing tests in `crates/tervin-app/tests/factory_loop.rs` (after T002): `every_gate_run_is_a_run_with_its_task_id_and_its_gate_arm`, `a_tools_run_carries_the_actor_word_tool_self_reported`, `no_row_claims_a_gate_tervin_did_not_hold`, `the_verdict_is_a_verdicts_row_and_not_a_ledger_row`. Then the Runs through new `append_run` call sites in `gates.rs` and the rewritten `ledger.rs` header as T002 settled (FR-011).
+  - DEFERRED: gate-run Runs went with T018. Built: the `ledger.rs` header rewrite (review round 2 GO on D; `735f9b1d`, with round 3's two wording findings narrowed in `075f2c59`): "Four moments, and no others", read against every `append_run` call site. No `append_run` call site was added.
 - [ ] T020 [US4] Failing test in `crates/tervin-app/tests/factory_loop.rs`: `send_back_from_a_failed_gate_composes_a_context_bundle_from_its_findings`, and, for a Task whose Thread is gone, `the_note_is_written_and_the_card_returns_to_ready_for_agent`. Then Send back from a stopped gate through spec 028's `ContextBundle`.
+  - DEFERRED: needs T018.
 - [ ] T021 [US4] Failing test `a_feature_reaches_a_merged_branch_without_leaving_tervin_on_a_fake_host_and_fake_gates` in `crates/tervin-app/tests/factory_loop.rs` (SC-001, SC-002): the ACP fixture peer over a real pipe, the card walking Backlog to done through `in_progress` and `in_review`, Approve squashing as `task_verdict` does today, and one Ledger row per step with its observer. When spec 013's queue lands, the same test goes through it.
+  - DEFERRED: needs T018, T019 and T020.
 - [ ] T022 [US4] [UI: after 048 phase 4] Failing tests in `ui/src/surfaces/board/board.dom.test.tsx`: `a_gate_row_draws_the_tools_result_as_the_tools_beside_what_tervin_observed`, `a_stopped_card_names_the_gate_and_offers_send_back`, `card_meta_draws_each_element_only_when_measured`. Then the gate rows on 048's card.
+  - DEFERRED: needs T018.
 - [ ] T023 [US4] [UI: after 048 phase 6] Failing test `the_gate_list_is_ordered_and_each_row_says_whether_its_tool_was_found` in `ui/src/surfaces/settings/settings.dom.test.tsx`; the per-project gate list in Settings, Advanced.
+  - DEFERRED: needs T018's `project_gates`.
 - [ ] T024 [US4] [BLOCKED: spec 002] The route sentence before the launch. 002 is unbuilt.
 - [ ] T025 [US4] [BLOCKED: spec 008] A launch into a container. 008 is unbuilt.
 - [ ] T026 [US4] [BLOCKED: spec 013 T015] Approve hands the branch to 013's merge queue, and the PR is 013 US5's.
@@ -78,6 +99,7 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 ## Phase 7: User Story 5 - Spec-kit commands on every host (Priority: P2)
 
 - [ ] T028 [US5] Failing tests in `crates/tervin-app/tests/task_launch.rs`: `a_thread_launched_on_a_features_task_carries_specify_feature_directory_and_no_persist`, `a_task_from_tervin_specs_carries_neither`, `no_feature_json_exists_after_the_thread_ends`. Then the two variables in `LaunchConfig.env` from `task_launch` in `work.rs` (FR-009); Tervin never runs `specify workflow run`.
+  - DEFERRED: taken out after review round 2 (B5: the checkout Tervin would check and the root spec-kit resolves `SPECIFY_FEATURE_DIRECTORY` against can differ, for a project below the repository root or a profile setting `SPECIFY_INIT_DIR`). `LaunchConfig.env` is unchanged.
 - [ ] T029 [US5] [BLOCKED: spec 003] A Muse Thread with `--trust-workspace` passed only after the workspace's `.agents/`, `.muse/hooks.json` and `AGENTS.md` bytes were consented. No Muse adapter exists.
 - [ ] T030 [US5] [BLOCKED: spec 004 US3] The spec-kit skills per host in Settings' inventory, each as that host reports it. 004 has a spec only.
 
@@ -86,14 +108,18 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 ## Phase 8: User Story 6 - Add task from the Board (Priority: P2)
 
 - [ ] T031 [REVIEW] [US6] Failing tests in `crates/tervin-app/tests/speckit.rs` (after T002): `task_file_creates_a_task_and_its_criteria_in_one_transaction`, `a_criteria_write_that_fails_leaves_no_half_made_task`, `a_root_other_than_the_one_invoked_for_is_refused`. Then `task_file` in `work.rs` with an `api.ts` wrapper, closing the two items at `docs/superpowers/TODO.md:250` (and its stale `role_*` sentence) in the same commit. Commits with T032.
+  - DEFERRED: taken out after review round 2 (B4, P1: the root check as first designed could file one project's draft on another's board). Round 3 found the fixed check (the host's own key from the row, compared exactly) HOLDS, so a later attempt can start from it. The TODO.md item stays open.
 - [ ] T032 [US6] [UI: after 048 phase 4] Failing tests in `ui/src/components/newtask.dom.test.tsx`: `new_task_files_a_title_and_two_criteria_none_met`, `the_spec_select_lists_spec_list_and_the_role_select_lists_role_list`, `a_failed_file_leaves_no_card_and_says_why`, `add_spec_stays_a_refusal`. Then the sheet on a Dialog from 048's "New task" (048 T060), filing through `task_file`.
+  - DEFERRED: needs T031.
 
 ---
 
 ## Phase 9: Documents
 
-- [ ] T033 [P] `docs/ARCHITECTURE.md` names `speckit.rs`, `gates.rs`, `issues.rs`, the new tables and the Ledger's new moments, in the commits of T004, T014, T018 and T019.
-- [ ] T034 [P] `docs/superpowers/TODO.md`: the items this spec closes, marked with the date in the commits that close them.
+- [x] T033 [P] `docs/ARCHITECTURE.md` names `speckit.rs`, `gates.rs`, `issues.rs`, the new tables and the Ledger's new moments, in the commits of T004, T014, T018 and T019.
+  - Done for what was built: ARCHITECTURE.md names `speckit.rs` (`914612ae`, `17ef1555`) and the four Ledger moments (`735f9b1d`, `075f2c59`). `gates.rs`, `issues.rs` and the new tables are not named because they were not built.
+- [x] T034 [P] `docs/superpowers/TODO.md`: the items this spec closes, marked with the date in the commits that close them.
+  - Done 2026-11-19: `docs/superpowers/TODO.md` has spec 001's line, saying what was built, what was taken out and what was not observed.
 
 ---
 
@@ -102,8 +128,10 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 - [ ] T035 [BLOCKED: spec 032] The open question row's answer lands in 032's decision record. Until then a resolution is the `## Clarifications` bullet a person writes.
 - [ ] T036 [BLOCKED: spec 019 and 023 US1] Traceability's test hop (`R -> C -> Task -> test`) and its tags "Met", "Open", "Observed passing".
 - [ ] T037 [BLOCKED: spec 005 T018] The Role select in the New task sheet draws 005's `RoleTile`; until then the Role's name.
+  - BLOCKED as written. Also needs T032, DEFERRED.
 - [ ] T038 [BLOCKED: spec 012 T010] A proposed plan row carrying a Role; this spec reads it and adds none.
 - [ ] T039 Use the loop on this repository (FR-013): import this tree's own `specs/` once T009 lands, and record what was imported and what was not in `specs/001-factory-pipeline/seen.md`.
+  - DEFERRED: needs T009; nothing imports. The parser's reading of this tree is held by T005's test.
 
 ---
 
@@ -113,14 +141,18 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 - [ ] T041 [BLOCKED: owner] Q2: a spec-kit Spec's criteria are its `SC-###` lines, or its acceptance scenarios? Default: the `SC-###` lines (T006).
 - [ ] T042 [BLOCKED: owner] Q3: the New task sheet, the Launchpad list and the queue's `stopped` state are composed, not drawn. Default: composed, listed in 048's `seen.md`.
 - [ ] T043 [BLOCKED: owner] Q4: does a gate run pass Rules before it starts? Default: yes, classified like a trigger's command; a `RequireApproval` waits for a person (T018).
+  - BLOCKED as written. Moot in this build: the gate runner is DEFERRED (T018).
 
 ---
 
 ## Phase 12: Gates
 
-- [ ] T044 `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
+- [x] T044 `cargo fmt`, `cargo clippy --workspace --all-targets`, the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files.
+  - Done for the files this branch changed: `cargo +1.97.1 fmt`, `cargo clippy -p block-engine -p tervin-app --all-targets -- -D warnings` clean, and the NUL sweep from `CLAUDE.md` run with `bash` over the changed files.
 - [ ] T045 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record totals and the consistency tests bound (`docs.cratemap.test.ts` for T004, T014, T018; `ipc.registered.test.ts` for T006, T009, T011, T018, T031).
+  - BLOCKED: the full gates run one at a time in the coordinating session (they time out above a load average of about 60). Run here: `cargo test -p block-engine --lib -- speckit no_route` (18 passed) and `pnpm exec vitest run ui/src/lib/docs.cratemap.test.ts`, the one consistency test these commits bind. `ipc.registered.test.ts` is not bound: no command was added.
 - [ ] T046 Real window, after 048 phase 4: open this repository, see its 48 features in the Specs view with their questions; import one feature's `tasks.md`; drag a successor and read the refusal; run a Task to a stopped gate and press Send back. Write what was and was not seen.
+  - BLOCKED: observe in the real app; the screen was locked on 2026-11-19. Nothing on the Specs view or the board changed in this build.
 
 ---
 
@@ -140,8 +172,9 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Implementation strategy
 
-1. MVP: T001, T004, T005, then T002's review and T003, T006. This repository's features list in the Specs view.
-2. Import and the dependency guard (T008 to T012).
-3. The gate runner and its Ledger rows (T018 to T021): the loop on one card with today's squash.
-4. `SPECIFY_*` and the one-call Task (T028, T031).
-5. Every surface task once 048 phases 4 and 6 land; issues once 015 does; gates.
+As it ended on 2026-11-19 (`review-gate.md`, "Final state"): the parser (T001 in part, T004, T005,
+T008), the review gate and its three rounds (T002), and the Ledger header (from T019) are built.
+Every protected task (T003, T006, T009, T010, T011, T018, T019's Runs, T028, T031) is DEFERRED
+with its review finding, and the tasks that need them with it. A next attempt starts from the
+gate's revision 3 and its round 3 table: the board table and guard (A), the listing, read and
+import (B), and the narrower root check that round 3 found holds.
