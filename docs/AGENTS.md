@@ -700,6 +700,19 @@ outside the project the window names, or one reached through a link that lands o
 not offered "for this workspace" at all: it can be approved once, or, inside a Thread, for the
 task.
 
+### Rules you add in Settings
+
+Settings, Approvals lists the rules in force, each marked built in or yours, and adds a rule of your
+own: a name, how it matches (starts with, exact, program, or a regular expression), the text, and
+the reason an agent is told when it is refused. A rule you add **denies**; asking and allowing are
+not added from the window, because a rule that asks can leave a standing approval behind it and a
+rule that allows answers before Tervin reads the line. It applies to everything put to Tervin
+Rules after it is listed: an agent Tervin gates, a workflow step, a trigger and `tervin ctl
+send-text --submit`. A request already waiting for you when you add it is still yours to answer.
+Each addition and removal is in the audit log before it takes effect. **A rule you add lasts until
+Tervin quits**: keeping rules across a restart is not built yet, and Settings says so beside the
+form. The built-in rules cannot be removed or switched off here.
+
 ### What the hook gate cannot do
 
 On **Claude Code 2.1.295 or later** the hook gate **fails closed**. Tervin writes

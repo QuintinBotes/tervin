@@ -385,9 +385,9 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
   git_branches: () => [],
   rules_pending: () => (scenario.waiting ? [APPROVAL] : []),
   rules_list: () => [
-    { id: "r1", name: "git push --force*", pattern: { match: "prefix", prefix: "git push --force" }, effect: "require_approval", reason: "Force push can overwrite commits on the remote branch.", enabled: true },
-    { id: "r2", name: "npm test*", pattern: { match: "prefix", prefix: "npm test" }, effect: "allow", reason: "Tests only read the tree.", enabled: true },
-    { id: "r3", name: "rm -rf /*", pattern: { match: "prefix", prefix: "rm -rf /" }, effect: "deny", reason: "Recursive delete.", enabled: true },
+    { id: "r1", name: "git push --force*", pattern: { match: "prefix", prefix: "git push --force" }, effect: "require_approval", reason: "Force push can overwrite commits on the remote branch.", enabled: true, source: "built_in" },
+    { id: "r2", name: "npm test*", pattern: { match: "prefix", prefix: "npm test" }, effect: "allow", reason: "Tests only read the tree.", enabled: true, source: "built_in" },
+    { id: "r3", name: "rm -rf /*", pattern: { match: "prefix", prefix: "rm -rf /" }, effect: "deny", reason: "Recursive delete.", enabled: true, source: "user" },
   ],
   audit_recent: () => [],
   task_list: () => TASKS,

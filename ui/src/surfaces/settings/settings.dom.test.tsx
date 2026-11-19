@@ -47,6 +47,7 @@ const RULES: api.PolicyRule[] = [
     effect: "require_approval",
     reason: "rewrites history",
     enabled: true,
+    source: "built_in",
   },
   {
     id: "r2",
@@ -55,6 +56,7 @@ const RULES: api.PolicyRule[] = [
     effect: "allow",
     reason: "",
     enabled: true,
+    source: "built_in",
   },
   {
     id: "r3",
@@ -63,6 +65,7 @@ const RULES: api.PolicyRule[] = [
     effect: "deny",
     reason: "",
     enabled: false,
+    source: "built_in",
   },
 ];
 
@@ -234,7 +237,7 @@ describe("the rows the design draws", () => {
     });
   });
 
-  it("the_rules_table_draws_each_pattern_and_effect_and_says_it_cannot_edit", async () => {
+  it("the_rules_table_draws_each_pattern_and_effect_and_says_what_a_rule_added_here_does", async () => {
     const view = render(<SettingsSurface />);
     const table = await view.findByTestId("settings-rules");
     expect(within(table).getByTestId("settings-rule-r1").textContent).toContain("git push --force*");
@@ -244,7 +247,7 @@ describe("the rows the design draws", () => {
     expect(within(table).getByTestId("settings-rule-r3").textContent).toContain("Always deny");
     expect(within(table).getByTestId("settings-rule-r3").textContent).toContain("Switched off");
     expect(view.getByTestId("settings-section-approvals").textContent).toContain(
-      "Tervin cannot add or change a rule from here yet.",
+      "Rules you add here deny a command whenever it is put to Tervin Rules",
     );
   });
 
@@ -252,9 +255,11 @@ describe("the rows the design draws", () => {
     const view = render(<SettingsSurface />);
     const approvals = view.getByTestId("settings-section-approvals");
     await view.findByTestId("settings-rules");
-    // Nothing saves a rule (spec 006 is unbuilt): no Add rule, no select on a rule, and none
-    // of the design's five category switches, because no rule carries a category.
-    expect(within(approvals).queryByText(/Add rule/)).toBeNull();
+    // Spec 006 adds deny rules and removes your own (settings.rules.dom.test.tsx). Still not
+    // drawn: a select on a rule, since no effect is changed in place, and the design's five
+    // category switches, because no rule carries a category. These rules are all built in,
+    // so not one offers Remove.
+    expect(within(approvals).queryByText(/Add deny rule/)).not.toBeNull();
     expect(within(view.getByTestId("settings-rules")).queryAllByRole("combobox")).toEqual([]);
     expect(within(view.getByTestId("settings-rules")).queryAllByRole("switch")).toEqual([]);
     expect(within(view.getByTestId("settings-rules")).queryAllByRole("button")).toEqual([]);
