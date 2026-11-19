@@ -73,6 +73,10 @@
 //! parent Run or mutable board row is followed. Markdown is returned to the window
 //! for an explicit clipboard copy, not sent to MCP or ctl.
 //!
+//! [`pr_compose`] takes a Task id, never a path. It reads that Task's row, its Spec through
+//! [`spec_file`] as the Spec reads do, its newest Run's trace under the bounds above and the
+//! project's remote URL, and returns a draft to the window. Nothing is sent anywhere.
+//!
 //! *The other `task_*` commands and [`plan_gate_approve`] take no path and open no file.*
 //! [`task_list`], [`task_create`], [`task_update`] and [`task_move`],
 //! [`task_delete`], [`task_criteria_set`] and [`plan_gate_approve`] are reads and writes
@@ -5886,11 +5890,11 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            30,
+            31,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              seven board Task commands, the plan gate, two launch commands, two isolation \
              commands, three verdict commands, three Role commands, two board rule commands, \
-             three Run read commands and insights_series"
+             three Run read commands, insights_series and pr_compose"
         );
 
         let missing: Vec<&String> = commands
