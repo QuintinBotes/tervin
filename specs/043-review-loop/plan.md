@@ -156,3 +156,97 @@ SECURITY.md, docs/ARCHITECTURE.md, docs/AGENTS.md
 |---|---|---|
 | Three schema steps rather than one | Comments, findings and the verdict's head land with different stories | One step for all three would hold US1 behind US3's review; each step is small and reviewed once in T002 |
 | An MCP-tool reviewer blocked on 026 | Tervin is not an MCP client; the route is an agent, which is 026's lane | Calling an MCP server from Tervin is a separate decision with its own outbound rows |
+
+## Protected surfaces, as built from 2026-11-19
+
+Read against `23f7faab` (`origin/v3-p4-models`). Spec 048 has merged, so the `[UI: after 048 phase
+N]` tasks no longer wait on it. Spec 013 is being merged beside this branch (`wave-5-013-review`):
+it built `pr_compose` (an offline draft) and Create as an absence naming spec 015, and left `gh` as a
+transport to the owner (013 T040). Nothing in this branch calls GitHub: the owner's 2026-11-14
+decisions cover pushing this project's own branches, not a `gh` route inside the product, so US3 is
+blocked on Q2 (T031) and nothing of it is built.
+
+**Built with no protected change.** US1's comment, tray and Send need no new command and no schema:
+`thread_send(thread_id, content, attachments)` already takes `Attachment::Diff { path, patch }` from
+the window and passes it through `rebase_attachments` unchanged, as the Specs surface's revision
+already sends text to a running Thread. A comment is held in the window for the visit (path, side,
+line, the hunk it was written on and its text); Send is one `thread_send` whose attachments are the
+commented hunks, each once. A comment is not stored on the Task, so with no running Thread Send is
+absent with that sentence, and comments do not travel with a verdict (AS4 and AS5 are deferred, with
+the `line_comments` step and `task_verdict`'s `comment_ids`, which this branch does not attempt). The
+findings shape is a pure module, `tervin-work/src/findings.rs`, with no store and no command.
+
+Two surfaces are reviewed, each on its own, with a verdict asked per piece.
+
+### Surface 1: the IPC command surface, outside reviewers (T013, T014)
+
+Three commands, registered in `crates/tervin-app/src/lib.rs`'s `generate_handler!` in the same
+commit as their `api.ts` wrappers and first `invoke()` callers. Nothing is persisted: a run, its
+findings and their state (candidate, or verified by the person) live in the window for the visit,
+so there is no board schema step (FR-003's table is deferred with it). A verified finding reaches an
+agent only by being added to the comment tray and sent through `thread_send`, unchanged.
+
+- **R1. `reviewer_list()` → `{ file, reviewers: [{ name, command: [string] }], problem? }`.** Reads
+  `tervin_core::paths::config_dir()/reviewers.toml` on every call (no watcher, no cache), refusing a
+  file past 64 KiB. The format is `[[reviewer]]` tables with `name` and `command`, an argv array
+  (no shell, so no word splitting); unknown keys are refused. A name is 1 to 64 characters and
+  unique; a command is non-empty, with no empty element and no NUL. Any error empties the list and
+  says why in `problem`; an absent file is an empty list with no problem. Tervin never writes the
+  file, and a reviewer cannot be declared in `.tervin/` (Q3's default).
+- **R2. `reviewer_run(run_id, name, command, root?)` → `ReviewerRun`.**
+  1. `run_id` is the window's (1 to 64 of `[A-Za-z0-9-]`), so Stop can name a run before this
+     answers; an id already running is refused.
+  2. `reviewers.toml` is read again, and the run is refused unless an entry named `name` exists and
+     its `command` equals `command` exactly: the argv the sheet showed is the argv run, or nothing
+     starts.
+  3. `root` goes through `confined_to_project` (the project, or a worktree this process holds), and
+     `git.repo_root` must answer.
+  4. `head` is `git rev-parse --verify HEAD`, or none on an unborn branch.
+  5. The bytes written to stdin are the change set Review lists, as git wrote them: the stdout of
+     `git diff --no-color --no-ext-diff --find-renames HEAD` (with no HEAD, without `HEAD`), then for
+     each of the first 200 paths of `git ls-files --others --exclude-standard -z` (Review's
+     `UNTRACKED_DIFF_LIMIT`) the stdout of `git diff --no-color --no-ext-diff --no-index --
+     /dev/null <path>`. One new `git-service` function returns them, `diff_bytes`, built from the
+     calls `diff` and `diff_untracked_all` already make. `files_sent` is the number of file
+     sections parsed from those bytes. The sheet says "Sends the uncommitted changes of <tree> as
+     they are when you press Review (N files at the last read) to `<command>`. That program may
+     send them elsewhere."; the answer names `files_sent`.
+  6. `command[0]` is resolved by `tervin_core::binaries::locate`: `NotInstalled` is "not installed",
+     `Unproven` is the `Located` note ("Tervin could not check"), and nothing starts. The program is
+     spawned by its absolute path with `command[1..]`, no shell, cwd the repository root, in a
+     process group of its own (`process_group(0)`), with `PATH` set to `binaries::search_dirs()`
+     joined (the one PATH implementation) and the rest of Tervin's environment inherited, and
+     stdin, stdout and stderr piped.
+  7. Concurrently: the bytes are written to stdin and stdin is closed (a reviewer that exits
+     without reading them is not an error); stdout is read through `take(1 MiB + 1)`, and one byte
+     past 1 MiB kills the group and answers `overflow` with nothing read; stderr is read keeping the
+     last 4 KiB; the exit is waited for. There is no timeout (FR-005): the window draws elapsed time
+     and Stop.
+  8. The answer: `{ run_id, reviewer, command, head, files_sent, exit: { code?, signal? }, stopped,
+     overflow, stderr_tail, read? }`. `read` is `tervin_work::findings::read_findings` over stdout
+     and is present only when the exit code is 0 and the run was neither stopped nor overflowed, so
+     a non-zero exit draws nothing from partial output. Nothing else is sent anywhere and nothing is
+     written.
+- **R3. `reviewer_stop(run_id)` → `bool`.** Sends to the run's task over a channel; the task kills
+  the group with `SIGKILL` from a `select!` that polls the child's `wait()` first, so the leader is
+  not yet reaped and its group id cannot have been reused. `false` when no run has that id. A
+  reviewer still running when Tervin quits is not stopped by the quit: it is the person's program in
+  a group of its own, and the sheet says Stop is how it ends.
+
+`docs/ARCHITECTURE.md` names `reviewers.rs`; `SECURITY.md`'s "Two things that enumeration does not
+cover" gains a reviewer beside an agent: a separate program, handed the bytes in (5) and nothing
+else, which may send them on. No `OUTBOUND_CONSTRUCTS` row: Tervin's process opens no connection.
+
+### Surface 2: the rules engine's classifier, `gh pr create` and `gh pr merge` (T020, T021)
+
+- **C1.** In `crates/rules-engine/src/classify.rs`'s publishing section, beside the unchanged `gh …
+  release` arm, a second finding for a segment whose program is `gh` and whose words hold `pr`
+  followed later by `create`, `new` (create's alias) or `merge`: rule `publishing.pull_request`,
+  `RiskLevel::High`, categories Publishing and Network, reason "Opens or merges a pull request on the
+  remote with `gh`.", side effect "A merged pull request lands on the remote branch and cannot be
+  undone from here." Words are the segment's `args` after wrappers are looked through, as for every
+  other program. `gh pr view`, `gh pr checks`, `gh pr list` and `gh run view` are unchanged. A `gh`
+  alias (`gh alias set`) is not read and nothing claims it is. `explain.rs` is unchanged: Guided mode
+  already says the classifier's reason, which is one sentence.
+
+Today both lines rate Low, so an agent's `gh pr merge` is not asked about; this only raises them.
