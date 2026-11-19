@@ -161,9 +161,12 @@ No violations to justify.
 
 Re-read against `1caadf1a` (`v3-p4-models`, spec 054 merged). 048 phase 6 has landed: Settings'
 Approvals section draws `YourRules` (`ui/src/surfaces/settings/SettingsSurface.tsx`) read-only from
-`rules_list`, so the `[UI: after 048 phase 6]` tasks are unblocked. This is revision 2, after review
-round 1 (`reviews/user-rules-round1.md`, NO-GO); the table at the end says where each finding is
-answered.
+`rules_list`, so the `[UI: after 048 phase 6]` tasks are unblocked. This is revision 3, after review
+rounds 1 and 2 (`reviews/user-rules-round1.md`, `reviews/user-rules-round2.md`, both NO-GO); the
+tables at the end say where each finding is answered. Revision 3 answers round 2 by taking
+mechanism out rather than adding it: the approval re-check revision 2 added is withdrawn and its
+contract stated instead, removal is narrowed to what this process holds, and the allow reason
+names no level.
 
 ### Narrowed: the window adds deny rules and removes the ones it added
 
@@ -185,7 +188,21 @@ shipped one, and every change that removes strictness removes only what the pers
 - **One Tervin process, said so.** Two Tervin processes can share one workspace database (round 1,
   P2 3). Each process's gate holds the built-in set, the rules stored when it started, and its own
   edits; another process's edit reaches it at its next launch, and Settings says so under the list.
-  Storage is one `kv` row per rule, so no process's edit can overwrite another's.
+  Storage is one `kv` row per rule, so no process's edit can overwrite another's. A process removes
+  only a rule it holds in force whose stored row it deletes itself; a rule whose row another process
+  already deleted is refused with that sentence and stays in force here until this Tervin restarts
+  (round 2, F5).
+- **A rule decides what is asked after it is in force, and a decision already taken is not
+  revisited.** Revision 2 made `resolve` deny an approval a newer deny rule matched; round 2 (F1, F7)
+  showed it could not be ordered against the release of the action without ordering every release
+  against every edit, and that it put a policy denial in the person's name. Withdrawn. A request
+  already waiting for a person when a rule is added stays theirs to answer: the sheet shows the exact
+  line, and approving it approves that line once (or for the scope they pick), as it would have
+  before the rule. An allow decided before the rule, and acted on after it, is the same: no gate
+  revisits a decision it has made. Settings says so under the add form. (Round 1, P2 2.)
+- **The window's generic setting writer cannot write a rule.** `settings_set` refuses a key under
+  `rules.user:` (round 2, F2), so every write to that namespace from the window is an audited
+  `rules_add` or `rules_remove`.
 
 ### Surface: the rules engine's policy, approvals and audit (`user-rules`)
 
@@ -205,40 +222,43 @@ shipped one, and every change that removes strictness removes only what the pers
    effect (an ask included, round 1, P2 6), and `decide` adds only the `pending` insert. `extra` is
    read in steps 1, 2 and 4 beside the engine's rules. A preview's `RequireApproval` request is not
    held: no `pending` entry, no grant, no audit row.
-4. The classifier's allow reason names the level instead of calling every level "low risk" (round 1,
-   P2 7): `No policy rule matched, and {Level} risk does not need confirmation.` It is the audit's
-   `decided/allowed` detail for every line the classifier lets through, so the old sentence was false
-   in the audit for every Moderate line, not only in the preview.
-5. `resolve`: an `Approve` (any scope) of a request whose action an enabled deny rule now matches is
-   answered `Denied` with that rule's reason, and no grant is made (round 1, P2 2). The rules are read
-   after the request leaves `pending`, so an approval read before the rule was published is an
-   approval given before the rule existed.
+4. The classifier's allow reason stops calling every level below the line "low risk" (round 1, P2 7)
+   and names no level (round 2, F6, where the gate's level and the inspection's differ for a shell
+   function): `No policy rule matched, and the classifier does not ask about this line.` It is the
+   audit's `decided/allowed` detail for every line the classifier lets through, so the old sentence
+   was false in the audit for every Moderate line, not only in the preview.
+5. `resolve` is unchanged (revision 2's deny re-check withdrawn; see Narrowed).
 6. `ApprovalOutcome::AddRule` deleted, with its `resolve` arm, its `once_only_refusal` arm and the
    tests that built it; `macos.rs` `changes_what_runs` loses the arm.
 
 `crates/block-engine/src/store.rs`, no schema change:
 
-- `Store::append_audit_with_kv(row, key, value: Option<&str>)`: one audit row, and one `kv` row set
-  (or deleted for `None`), in one transaction; the existing `append_audit` shares its insert.
-- `Store::kv_prefixed(prefix) -> Vec<(key, value)>`, ordered by key; an unreadable row is an error
-  the caller reports, not an absence (round 1, P3 2).
+- `Store::append_audit_and_set(row, key, value)`: one audit row and one `kv` row set, in one
+  transaction; the existing `append_audit` shares its insert.
+- `Store::append_audit_and_delete(row, key) -> bool`: in one transaction, deletes `key` and, only if
+  a row was deleted, writes the audit row; `false` (nothing written) when the row was already gone,
+  so two processes removing one rule write one `rule_removed` row between them.
+- `Store::kv_prefixed(prefix) -> Vec<(key, Result<value, why>)>`, ordered by key: a value that is
+  not text is that row's error and the other rows still read (round 2, F4); a query that fails is
+  the call's error (round 1, P3 2).
 
-`crates/tervin-app/src/state.rs`: each user rule is the `kv` row `rules.user:<added, RFC 3339 UTC>:<id>`
+`crates/tervin-app/src/state.rs`: each user rule is the `kv` row `rules.user:<added, UTC>:<id>`
 holding its JSON, so the key order is the order added and two processes never write one row. At
-launch, after `default_rules()`: each row is read; it is put in force only if it parses, its id is
-its key's, the id is not already in force, `enabled` is true, and it passes the validation
+launch, after `default_rules()`: each row is read; it is put in force only if its key is exactly
+`rules.user:` + a time in the format the writer uses + `:` + a UUID (round 2, F3), it parses, its
+id is its key's, no other stored row has that id (an id stored twice puts neither row in force, so
+removing one cannot promote the other; round 2, F3), `enabled` is true, and it passes the validation
 `rules_add` applies (deny only, non-blank name and pattern, a regex that compiles), its `source`
 forced to `user`; and only after a `rule_loaded` audit row (actor `tervin`, the rule's JSON) is
 written for it, so no rule is in force without a row saying when it entered force (round 1, P2 4).
-Every row not put in force is named in one sentence kept on `AppState` and returned by `rules_list`;
-the row stays stored and is reported again at the next launch. `rules_remove(id)` deletes a stored
-row by its id whether or not this process holds it in force (with its `rule_removed` row); the
-window offers Remove only on the rules it lists, so clearing a row named only in the sentence is not
-offered in this build, and the sentence says it is not in force.
+Every row not put in force is named in one sentence kept on `AppState` and returned by `rules_list`,
+which says it describes the launch; the row stays stored and is reported again at the next launch.
+Nothing in this build removes a row that is not in force.
 
-Audit rows (FR-004): `append_audit_with_kv(None, "user", <pattern text>, "rule_added" |
-"rule_removed", Some("deny"), Some("tervin"), None, None, Some(<rule JSON>))` with the rule's `kv`
-row set or deleted in the same transaction, inside `edit_rules`, before the swap. A failed write
+Audit rows (FR-004): `(None, "user", <pattern text>, "rule_added" | "rule_removed", Some("deny"),
+Some("tervin"), None, None, Some(<rule JSON>))`, written by `append_audit_and_set` or
+`append_audit_and_delete` with the rule's `kv` row in the same transaction, inside `edit_rules`,
+before the swap. A failed write
 refuses the change with the store's error and the engine is unchanged. The only readers of
 `audit.phase` are the Settings audit list (draws it as text) and `gate_of_decision` (reads `decided`
 only), so the three new phases change no reading.
@@ -252,9 +272,12 @@ only), so the three new phases change no reading.
   refused rather than ignored. Refused: a blank name, a blank pattern text (an empty prefix matches
   every line), a regex that does not compile (the `regex` crate's message), and any effect but
   `deny`.
-- `rules_remove(id) -> Result<bool>`, reshaped: `false` for an id the engine does not hold (nothing
-  written), `built_in_rule` refusal for a built-in rule, otherwise audited, deleted from storage and
-  taken out of force.
+- `rules_remove(id) -> Result<bool>`, reshaped: `false` for an id this process does not hold in
+  force (nothing written, whatever is stored); `built_in_rule` refusal for a built-in rule;
+  `removed_elsewhere` refusal, with the rule left in force here until this Tervin restarts, when its
+  stored row is already gone; otherwise its row deleted and `rule_removed` written in one
+  transaction, then out of force (round 2, F5).
+- `settings_set` refuses a key under `rules.user:` (round 2, F2).
 - `rules_list() -> RulesListing { rules, problem: Option<String> }`, reshaped to carry the launch's
   problem sentence.
 - `rules_preview(command, cwd, draft: Option<RuleDraft>) -> Result<RulePreview>`, new. The alias
@@ -262,7 +285,10 @@ only), so the three new phases change no reading.
   `rules_evaluate` stands it, `RulesEngine::preview` under `Answering::Policy`, and `inspect_line`
   for the risk, the Guided sentence, the expansion and the caveats (all marked observed, as the
   strip's are). Returns the decision as `allow | ask | deny`, its reason, the deciding rule's name,
-  and the inspection. The window labels it as the answer for a line put to Tervin as yours, now.
+  and the inspection. The window draws the two as two things with their own labels: what the rules
+  would answer for this line put to them as yours now, and Tervin's reading of the line with its
+  caveats; the allow reason names no level, so the two cannot state two levels for one line
+  (round 2, F6).
   A draft is validated by the same function `rules_add` uses. Writes no audit row, records no
   origin, holds no request.
 - `rules_set_enabled`: not added (T028).
@@ -295,3 +321,15 @@ and review, so US3 waits for it (T017 to T022, T025, T026).
 | P2: ctl recommends an allow rule | Sentence fixed (IPC). |
 | P3: tests build `AddRule` | Updated with the deletion. |
 | P3: a non-text `kv` value read as absent | `kv_prefixed` reports it (store). |
+
+### Round 2 findings and answers
+
+| Finding | Answer |
+|---|---|
+| F1: a committed deny can still release a matching action | Re-check withdrawn; a decision already taken is not revisited, stated (Narrowed). |
+| F2: `settings_set` can erase a saved deny unaudited | `settings_set` refuses `rules.user:` keys (IPC). |
+| F3: ids the window cannot issue; a duplicate promoted after removal | Key shape and UUID checked; an id stored twice puts neither in force (state). |
+| F4: one unreadable value hides every row | `kv_prefixed` reads each row on its own (store). |
+| F5: two removal contracts across processes | One: remove only what this process holds, delete its row or refuse (IPC, store). |
+| F6: the preview states two levels | The allow reason names none; the window labels the decision and the reading apart (engine 4, IPC). |
+| F7: a policy denial attributed to the approver | Gone with the re-check (Narrowed). |
