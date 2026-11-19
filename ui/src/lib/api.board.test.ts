@@ -194,7 +194,8 @@ describe("the board's wrappers", () => {
 
     calls.length = 0;
     await api.planGateApprove("thr_1@09:00", null, [
-      { title: "Write the drag", body: "pointer events" },
+      // The Role chosen on the row (spec 012, IPC B1), which a misspelt key would drop.
+      { title: "Write the drag", body: "pointer events", roleId: "role_1" },
     ]);
     const proposed = calls[0]!.args.tasks as object[];
     expect(Object.keys(proposed[0]!).sort()).toEqual(wireFields("ProposedTask").sort());

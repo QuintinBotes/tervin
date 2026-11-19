@@ -76,6 +76,16 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 | C4 | #171 The handoff edge in the Fleet graph: 028 or 010, the owner's call | decision |
 | C5 | #172 A caller for `from_stint` (spec 025) | enhancement |
 
+## Carried from spec 012's reviews
+
+Defects in today's code that 012's reviews found and 012 does not fix, each needing its own plan and
+review of a protected surface.
+
+| # | Title | Labels |
+|---|---|---|
+| K1 | #226 The Ledger can seal an unasked call with an earlier call's decision: `gate_recorded_as` matches by Thread and action text (012 D2; approvals round 1, C3.3) | bug |
+| K2 | #236 A Rules denial on Claude's hook is sealed as enforced before the hook delivers it, so a late answer leaves an enforced refusal for a call that ran (012 D14; approvals round 2, C2.2) | bug |
+
 ## Not issues
 
 - Theme import from other terminals: a deliberate v3 deletion (`012d336`). Restoring it is the
