@@ -8130,7 +8130,9 @@ mod tests {
         task.role_id = Some(role.id.clone());
         task.thread_id = Some(thread.clone());
         store.create_task(&task, &MoveActor::Person).expect("filed");
-        store.delete_role("/proj", &role.id).expect("deleted in another window");
+        store
+            .delete_role("/proj", &role.id)
+            .expect("deleted in another window");
 
         let finished = store
             .finish_task_launch(
@@ -8214,13 +8216,22 @@ mod tests {
             .expect("the migration holds the write lock");
 
         std::thread::scope(|scope| {
-            let answer = scope.spawn(|| store.resolve_question(&question.id, "From the old window", now));
+            let answer =
+                scope.spawn(|| store.resolve_question(&question.id, "From the old window", now));
             // Long enough for the write to have finished had it not waited, and far short of
             // the five-second busy timeout `configure` sets.
             std::thread::sleep(std::time::Duration::from_millis(400));
-            assert!(!answer.is_finished(), "the answer did not wait for the migration");
-            later.execute_batch("COMMIT;").expect("the migration commits");
-            refused_as_later("resolve_question", answer.join().expect("the answer's thread"));
+            assert!(
+                !answer.is_finished(),
+                "the answer did not wait for the migration"
+            );
+            later
+                .execute_batch("COMMIT;")
+                .expect("the migration commits");
+            refused_as_later(
+                "resolve_question",
+                answer.join().expect("the answer's thread"),
+            );
         });
         assert_eq!(
             store.questions(&spec).expect("the questions")[0].resolution,
@@ -8258,14 +8269,39 @@ mod tests {
 
         let range = 41_000..=41_010;
         refused_as_later("save_spec", store.save_spec(&spec));
-        refused_as_later("adopt_spec", store.adopt_spec(&Spec { id: SpecId::new(), slug: "new".into(), ..spec.clone() }));
-        refused_as_later("set_declared_id", store.set_declared_id(&spec_id, Some("spec_x")));
-        refused_as_later("record_approval", store.record_approval(&spec_id, "digest", now));
-        refused_as_later("invalidate_approval", store.invalidate_approval(&spec_id, now));
-        refused_as_later("set_spec_status", store.set_spec_status(&spec_id, SpecStatus::Executing, now));
+        refused_as_later(
+            "adopt_spec",
+            store.adopt_spec(&Spec {
+                id: SpecId::new(),
+                slug: "new".into(),
+                ..spec.clone()
+            }),
+        );
+        refused_as_later(
+            "set_declared_id",
+            store.set_declared_id(&spec_id, Some("spec_x")),
+        );
+        refused_as_later(
+            "record_approval",
+            store.record_approval(&spec_id, "digest", now),
+        );
+        refused_as_later(
+            "invalidate_approval",
+            store.invalidate_approval(&spec_id, now),
+        );
+        refused_as_later(
+            "set_spec_status",
+            store.set_spec_status(&spec_id, SpecStatus::Executing, now),
+        );
         refused_as_later("save_question", store.save_question(&question));
-        refused_as_later("resolve_question", store.resolve_question(&question.id, "yes", now));
-        refused_as_later("create_task", store.create_task(&a_task("T-NEW", TaskStatus::Backlog), &MoveActor::Person));
+        refused_as_later(
+            "resolve_question",
+            store.resolve_question(&question.id, "yes", now),
+        );
+        refused_as_later(
+            "create_task",
+            store.create_task(&a_task("T-NEW", TaskStatus::Backlog), &MoveActor::Person),
+        );
         refused_as_later(
             "file",
             store.file(&Filing {
@@ -8284,10 +8320,22 @@ mod tests {
                 }],
             }),
         );
-        refused_as_later("allocate_task_port", store.allocate_task_port(&task.id, range.clone(), now));
-        refused_as_later("allocate_task_launch_port", store.allocate_task_launch_port(&task.id, &thread, range, now));
-        refused_as_later("claim_task_launch", store.claim_task_launch(&task, &[], None, &ThreadId::new()));
-        refused_as_later("release_task_launch", store.release_task_launch(&task.id, &thread, None));
+        refused_as_later(
+            "allocate_task_port",
+            store.allocate_task_port(&task.id, range.clone(), now),
+        );
+        refused_as_later(
+            "allocate_task_launch_port",
+            store.allocate_task_launch_port(&task.id, &thread, range, now),
+        );
+        refused_as_later(
+            "claim_task_launch",
+            store.claim_task_launch(&task, &[], None, &ThreadId::new()),
+        );
+        refused_as_later(
+            "release_task_launch",
+            store.release_task_launch(&task.id, &thread, None),
+        );
         refused_as_later(
             "finish_task_launch",
             store.finish_task_launch(&task.id, &thread, "b", "/tmp/w", None, Isolation::Worktree),
@@ -8295,9 +8343,19 @@ mod tests {
         refused_as_later("update_task", store.update_task(&task));
         refused_as_later(
             "patch_task",
-            store.patch_task(&task.id, &TaskEdit { title: Some("Renamed".into()), ..TaskEdit::default() }, now),
+            store.patch_task(
+                &task.id,
+                &TaskEdit {
+                    title: Some("Renamed".into()),
+                    ..TaskEdit::default()
+                },
+                now,
+            ),
         );
-        refused_as_later("move_task", store.move_task(&task.id, TaskStatus::Done, &MoveActor::Person, None, now));
+        refused_as_later(
+            "move_task",
+            store.move_task(&task.id, TaskStatus::Done, &MoveActor::Person, None, now),
+        );
         refused_as_later("archive_task", store.archive_task(&task.id, now));
         refused_as_later("delete_task", store.delete_task(&task.id));
         refused_as_later("set_criteria", store.set_criteria(&task.id, &[]));
@@ -8319,9 +8377,20 @@ mod tests {
         );
         refused_as_later(
             "decide_verdict",
-            store.decide_verdict(&task, Some(&gate.id), Verdict::Approve, None, false, now, |_| Ok(())),
+            store.decide_verdict(
+                &task,
+                Some(&gate.id),
+                Verdict::Approve,
+                None,
+                false,
+                now,
+                |_| Ok(()),
+            ),
         );
-        refused_as_later("recover_ended_return", store.recover_ended_return(&task, now));
+        refused_as_later(
+            "recover_ended_return",
+            store.recover_ended_return(&task, now),
+        );
         refused_as_later(
             "record_verdict",
             store.record_verdict(&VerdictRecord {
@@ -8333,12 +8402,29 @@ mod tests {
                 created_at: now,
             }),
         );
-        refused_as_later("request_gate", store.request_gate(&GateRequest { id: mint_id("gate"), ..gate.clone() }));
+        refused_as_later(
+            "request_gate",
+            store.request_gate(&GateRequest {
+                id: mint_id("gate"),
+                ..gate.clone()
+            }),
+        );
         refused_as_later("open_plan_gate", store.open_plan_gate(&thread, now));
-        refused_as_later("answer_gate", store.answer_gate(&gate.id, GateAnswer::Approved, now));
+        refused_as_later(
+            "answer_gate",
+            store.answer_gate(&gate.id, GateAnswer::Approved, now),
+        );
 
-        assert_eq!(store.task(&task.id).expect("read").expect("the task"), before, "a refused write moved the Task");
-        assert_eq!(store.spec(&spec_id).expect("read").expect("the spec"), spec, "a refused write moved the Spec");
+        assert_eq!(
+            store.task(&task.id).expect("read").expect("the task"),
+            before,
+            "a refused write moved the Task"
+        );
+        assert_eq!(
+            store.spec(&spec_id).expect("read").expect("the spec"),
+            spec,
+            "a refused write moved the Spec"
+        );
         assert_eq!(store.questions(&spec_id).expect("read")[0].resolution, None);
     }
 }

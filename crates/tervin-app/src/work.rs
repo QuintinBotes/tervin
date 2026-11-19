@@ -6302,7 +6302,10 @@ with open(sys.argv[1], 'a') as lock:
             SpecPoint::Checked,
             once(move || {
                 use std::io::Write;
-                let mut grown = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+                let mut grown = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&file)
+                    .unwrap();
                 grown
                     .write_all(&vec![b'x'; MAX_MEMBER_BYTES as usize + 4096])
                     .unwrap();
@@ -6321,7 +6324,8 @@ with open(sys.argv[1], 'a') as lock:
 
     #[cfg(unix)]
     #[test]
-    fn a_spec_save_keeps_no_frontmatter_from_outside_when_its_directory_is_swapped_after_the_write() {
+    fn a_spec_save_keeps_no_frontmatter_from_outside_when_its_directory_is_swapped_after_the_write()
+    {
         // #216, the review's sequence: the write lands in the held directory and its second
         // sample passes; then `.tervin/specs` is renamed away and the committed
         // `escape -> /outside` moved to its name. The read-back by path followed it and the
@@ -6383,7 +6387,9 @@ with open(sys.argv[1], 'a') as lock:
             .expect("the read waited on the FIFO for a writer")
             .unwrap();
         assert!(
-            problem.as_deref().is_some_and(|p| p.contains("not a regular file")),
+            problem
+                .as_deref()
+                .is_some_and(|p| p.contains("not a regular file")),
             "{problem:?}"
         );
     }

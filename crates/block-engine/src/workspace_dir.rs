@@ -1047,7 +1047,8 @@ fn hold_root(project_root: &Path, moment: &mut dyn FnMut(Moment)) -> Result<Owne
     };
     let admitted = rustix::fs::stat(project_root).map_err(|e| unreadable(e.into()))?;
     moment(Moment::RootAdmitted);
-    let root = open_read_only(None, project_root, Kind::Directory, Link::Follow).map_err(unreadable)?;
+    let root =
+        open_read_only(None, project_root, Kind::Directory, Link::Follow).map_err(unreadable)?;
     let held = rustix::fs::fstat(&root).map_err(|e| unreadable(e.into()))?;
     if (held.st_dev, held.st_ino) != (admitted.st_dev, admitted.st_ino) {
         return Err(Trouble::Unreadable {
@@ -2190,7 +2191,14 @@ highlight = true
         std::thread::spawn(move || {
             let root = project.join(DIR_NAME);
             let anchor = hold_root(&project, &mut |_| {});
-            let _ = tx.send(read_member(&path, member, &root, &project, &anchor, &mut |_| {}));
+            let _ = tx.send(read_member(
+                &path,
+                member,
+                &root,
+                &project,
+                &anchor,
+                &mut |_| {},
+            ));
         });
         rx.recv_timeout(std::time::Duration::from_secs(5))
             .expect("the read waited on the FIFO for a writer")
@@ -2461,7 +2469,10 @@ highlight = true
         // a move, but its file can be replaced where it went before it is opened, and was then
         // read though it was never below the project.
         let p = Project::new();
-        p.write(".tervin/layouts/main.json", r#"{"name":"inside","panes":[]}"#);
+        p.write(
+            ".tervin/layouts/main.json",
+            r#"{"name":"inside","panes":[]}"#,
+        );
         let elsewhere = TempDir::new().expect("somewhere else");
         let (layouts, moved) = (
             p.root().join(".tervin/layouts"),
@@ -2491,10 +2502,9 @@ highlight = true
         });
         assert_eq!(layout_names(&found), Vec::<&str>::new());
         assert!(
-            found
-                .problems
-                .iter()
-                .any(|p| p.sentence().contains("was replaced while it was being opened")),
+            found.problems.iter().any(|p| p
+                .sentence()
+                .contains("was replaced while it was being opened")),
             "{:?}",
             found.problems
         );

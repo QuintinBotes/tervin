@@ -313,8 +313,13 @@ fn a_resolution_line_with_nothing_after_it_leaves_the_question_open_and_blocks_a
         "a blank resolution line was drawn as an answer"
     );
     assert_eq!(detail.summary.open_questions, 1);
-    let result = work::approve_spec(&f.board, f.root(), &id, detail.summary.hash.clone().unwrap())
-        .expect("an answer");
+    let result = work::approve_spec(
+        &f.board,
+        f.root(),
+        &id,
+        detail.summary.hash.clone().unwrap(),
+    )
+    .expect("an answer");
     assert!(
         !result.approved,
         "a Spec whose only question has a blank answer was approved"
