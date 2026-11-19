@@ -4,9 +4,86 @@
 //! Each test binary that includes this uses part of it.
 #![allow(dead_code)]
 
+use std::io::Read;
 use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use agent_runtime::isolation::{self, Docker, Image};
+
+/// How long one docker command in a test may take before the test says docker stopped
+/// answering. A minute: the slowest call here, a `docker build` of the local alpine with a
+/// few `COPY` lines, takes seconds. Unbounded, a daemon that stops answering holds the whole
+/// workspace run, which it did for 2 h 50 min on 2026-11-19 (#283).
+pub const DOCKER_ANSWERS_WITHIN: Duration = Duration::from_secs(60);
+
+/// `output()`, bounded by [`DOCKER_ANSWERS_WITHIN`], for every docker command a test runs,
+/// cleanup in a `Drop` included: a drop that runs while a test unwinds would otherwise hang
+/// on the same daemon the test just failed on.
+pub trait Bounded {
+    fn bounded_output(&mut self) -> std::io::Result<Output>;
+}
+
+impl Bounded for Command {
+    fn bounded_output(&mut self) -> std::io::Result<Output> {
+        output_within(self, DOCKER_ANSWERS_WITHIN)
+    }
+}
+
+/// The command's output, or `TimedOut` once `within` has passed, with the client killed and
+/// reaped so nothing outlives the test.
+pub fn output_within(command: &mut Command, within: Duration) -> std::io::Result<Output> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Read on threads: a client that fills a pipe nobody drains would never exit.
+    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut read = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut read);
+            }
+            read
+        })
+    };
+    let stdout = drain(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let stderr = drain(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let until = Instant::now() + within;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= until {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!(
+                    "{:?} did not answer within {}s",
+                    command.get_program(),
+                    within.as_secs_f32()
+                ),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    Ok(Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    })
+}
 
 /// Docker as the probe pinned it, and the image, or `None` after saying which was absent.
 ///
@@ -64,7 +141,7 @@ impl Drop for Container {
             .docker
             .command()
             .args(["rm", "-f", &self.name])
-            .output();
+            .bounded_output();
     }
 }
 
@@ -110,7 +187,7 @@ impl BuiltImage {
             .command()
             .args(["build", "--pull=false", "-q", "-t", &tag])
             .arg(&context)
-            .output()
+            .bounded_output()
             .expect("docker build starts");
         if !built.status.success() {
             eprintln!(
@@ -142,7 +219,7 @@ impl BuiltImage {
                 "--filter",
             ])
             .arg(format!("ancestor={}", self.image.digest))
-            .output()
+            .bounded_output()
             .expect("docker lists containers");
         String::from_utf8_lossy(&out.stdout)
             .lines()
@@ -154,12 +231,16 @@ impl BuiltImage {
 impl Drop for BuiltImage {
     fn drop(&mut self) {
         for name in self.containers() {
-            let _ = self.docker.command().args(["rm", "-f", &name]).output();
+            let _ = self
+                .docker
+                .command()
+                .args(["rm", "-f", &name])
+                .bounded_output();
         }
         let _ = self
             .docker
             .command()
             .args(["image", "rm", "-f", &self.tag])
-            .output();
+            .bounded_output();
     }
 }
