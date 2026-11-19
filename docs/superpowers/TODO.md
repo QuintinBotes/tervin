@@ -131,6 +131,31 @@ its own `tasks.md`:
   T059 on spec 015. Q5 (what to say about plugins) is the owner's. US3, US5, US6, a
   `PermissionRequest` veto, review-gate D7 and the Ledger row (T018, T044 to T046, T062) are the
   follow-up spec's, which is not numbered yet.
+- [x] 001, wave 4 (`wave-4-001-factory`, 2026-11-19): the spec-kit reader,
+  `block-engine/src/speckit.rs` (T004, T005, T008), handed text and scanned by
+  `no_route_here_writes_or_runs_anything`, with a test that parses every `specs/NNN-*/` in this tree
+  and hashes it unchanged; and `ledger.rs`'s header, which said "two moments" while four write a
+  Run, corrected against every `append_run` call site. No production route reads the parser yet.
+- [ ] 001, what is left. Three read-only review rounds on the board table, the dependency guard,
+  the spec-kit listing and import, `task_file`, the launch's `SPECIFY_*` variables and the gate
+  runner did not converge, and each was taken out rather than given more mechanism: every one is
+  DEFERRED in `specs/001-factory-pipeline/tasks.md` with its finding, and `review-gate.md`'s
+  revision 3 and its round 3 table are where a next attempt starts. Pre-existing defects the
+  rounds found are #245 (`read_snapshot` checks a name, then reads a path), #246
+  (`replace_beside` has no compare-and-replace) and #252 (`workspace_dir`'s walker opens its root
+  by absolute path). Not observed: nothing was drawn, so nothing was looked at in the window.
+- [ ] 032 (open questions and the decision record), blocked 2026-11-19 (`wave-4-032-decisions`):
+  nothing built. Only US1 was buildable on the tree (001's spec-kit reader, 018's `orbit.rs` and
+  `LaunchDraft.purpose`, 024 and 025 are not in it). Its two protected surfaces, the board schema
+  (the `decisions` table) and the IPC (`question_resolve` replacing `spec_resolve_question`), went
+  three Codex design rounds each and ended NO-GO at the cap (`specs/032-decisions/reviews/`), so the
+  feature is out of this pass and every US1 task is deferred with the findings (plan.md "Round 3
+  outcome"). What unblocks it: the integrating session assigns the next board schema number (a
+  stamp rise is the only thing that stops a fresh older build answering a decided question), and
+  the owner decides what a question's identity is when one Spec holds the same text twice (#250).
+  Older defects filed on the way: #247 (Validate keeps stale questions), #249 (an open handle writes
+  after a newer build migrated the board), #250 (duplicate question text), #251 (a blank
+  `resolution:` line counts as answered). Not observed in the real window: no window was driven.
 - [x] 028 T004: a handoff packet gave each command its predecessor's output, because every adapter
   emits output before completion. Output now stays with the command that produced it.
 - [x] 028, three more shipped handoff defects found by its plan's review: a `## Refused actions` line in
@@ -564,11 +589,11 @@ items are at the end of the note.
 
 ## Phase 6: the coordinator and dispatch (spec 7, 9)
 
-- [ ] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. open.
-- [ ] Board automation rules with loop guard. open.
+- [ ] Coordinator: supervised multi-agent, plan gate, handoff rules, subagent policy. open. Partly built by spec 012 (2026-11-17 to 11-19, `crates/tervin-work/src/coordinator.rs`): a supervised Spec's Planner opens its Plan gate on `plan.proposed` and the gate holds the Spec's other Tasks at preview and claim (T008, T046); the launch preview carries the pattern sentence from the launched Role's first rule that names a Role (T011, T012, T047). Not built: proposing or launching a handoff (D21, 028), enforcing a Role's tools or subagent policy (D17), fan-out (D11). Nothing of it observed in a real window (012 T044).
+- [ ] Board automation rules with loop guard. open. Built by spec 012 (T031 to T033): the `board_rules` table, the cascade inside the change's transaction with a guard of ten moves per rule per change, and Settings › Advanced › Board rules over `board_rule_list` and `board_rule_save`, tested against real board files. Still open: the table has no numbered schema step, so a board file an earlier build stamped 5 (the owner's existing one) reads as having no rules and refuses a save until the step is numbered; not observed in a real window (012 T044).
 - [ ] Dispatch sources: failing test, trigger, selection, issue. open.
 - [ ] Port isolation with `PORT` and `TERVIN_PORT`. open.
-- [ ] Shared-resource warnings. open.
+- [x] Shared-resource warnings. done 2026-11-19, spec 012 T034 and T035 (`ui/src/surfaces/board/useBoard.ts`'s `sharedOn`): the card's port on its own line, and a box saying which files another live Task's Thread also recorded changing, which port another Task is also recorded on, and which port another live Task's Block mentioned listening on, never "in use". The other Thread is named by its runtime until spec 005 T008 gives it a Role. Tested in jsdom against stubbed `review_attribution` and `blocks_query`; not observed in a real window (012 T044).
 
 ## Phase 7: Review in full (spec 10)
 
@@ -818,3 +843,31 @@ briefed in `plans/2026-11-17-031-review-brief-board-schema.txt` and
       T022. done, 2026-11-17.
 - [ ] **The board schema and the arena commands** are reviewed before any code (T002, T003). open.
 
+
+## Spec 002: deterministic agent routing, built 2026-11-19 as far as its reviews allowed
+
+Built test-first on `wave-4-002-routing` from `42145c00`. Both protected surfaces, the board
+schema (`routes`) and the IPC change (`LaunchPreview.route`, `.tervin/routing.toml`,
+`route_rate`, `route_show`), were NO-GO after three rounds each, so none of them is in the tree;
+`specs/002-agent-routing/plan.md`, "After round 3", names the finding each one waits on, and
+each task's own line is in `specs/002-agent-routing/tasks.md`.
+
+- [x] `agent_runtime::routing::route`, a pure function: the first enabled rule whose keyword
+      (whole words, lowercased) or category matches picks a runtime, the profile is the person's
+      own (`default_profile` first), an unavailable pick keeps its own `Located` sentence, and
+      the sentence names the rule or the choice and never ranks. done, 2026-11-19.
+- [x] `[[routing.rule]]` in `agents.toml`, carried forward by a Settings save; an unknown key,
+      a duplicate id or a word that is not plain is a reported error. done, 2026-11-19.
+- [x] `tervin route preview|run` from any shell, against `agents.toml` alone; `run` starts
+      Claude Code or Codex with the task as one argument, never through a shell, and Ctrl-C
+      reaches the agent. Driven through the real binary against fake CLIs. done, 2026-11-19.
+- [ ] **The launch modal does not route**: it still opens on the first profile in the file,
+      ignoring `default_profile`, and shows no rule. Deferred with IPC round 3. open.
+- [ ] **`.tervin/routing.toml` is read by nothing.** Deferred with IPC round 3 (the consent
+      recheck reads the digest and the consent at two moments). open.
+- [ ] **No route is recorded or rated.** Deferred with board schema round 3 (the CLI's open
+      changes a rollback-journal board's mode). open.
+- [ ] **Not observed**: `tervin route run` against the real `claude` and `codex` (only `--help`
+      and `--version` were read, to check the argv form), and anything in the window. open.
+- [x] Issue #258 filed for the pre-existing defect the review found: the launch modal offers a
+      shadowed profile row that never takes effect. done, 2026-11-19.

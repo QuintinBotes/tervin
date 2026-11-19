@@ -27,6 +27,7 @@
 //!   A `.app` launched from Finder has launchd's PATH, not the user's.
 //! - [`profile`] — multiple installs or accounts of the same runtime.
 //! - [`registry`] — discovery across adapters and generic agents.
+//! - [`routing`] — which runtime a launch goes to, and the rule that picked it (spec 002).
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -59,6 +60,7 @@ pub mod muse;
 pub mod path;
 pub mod profile;
 pub mod registry;
+pub mod routing;
 pub mod runtime;
 
 pub use acp::{known_acp_agents, AcpAgentSpec, AcpRuntime};
