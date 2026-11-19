@@ -1074,7 +1074,7 @@ as its own actor — not you, not an agent, but `external tool “tervin ctl”`
 audit log can never attribute a script's command to a person. A rule that denies it
 actually denies it: the bytes never reach the pane. A command that would need an
 approval is refused outright rather than left waiting on a sheet the script cannot
-see, and the refusal says to run it in Tervin or add a rule that allows it.
+see, and the refusal says nothing was sent and to run it in Tervin.
 
 The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
 on the contract that anything reaching the socket may do anything; Tervin's contract

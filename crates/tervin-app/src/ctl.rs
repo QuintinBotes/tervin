@@ -173,8 +173,7 @@ const CLEAR_LINE: u8 = 0x15;
 /// still waiting for. So a hold is a refusal here, said in full — including what to do
 /// instead — rather than a request left dangling.
 const APPROVAL_REFUSAL: &str = "This command requires an approval given in Tervin, and the \
-     control socket has no way to ask for one. Run it in Tervin, or add a rule that \
-     allows it.";
+     control socket has no way to ask for one. Nothing was sent; run it in Tervin.";
 
 /// What `send-text` answers when the pane's pty is not echoing what it reads.
 ///
