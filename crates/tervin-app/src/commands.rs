@@ -4472,10 +4472,9 @@ fn recorded_plan_path(
     store: &block_engine::Store,
     id: &tervin_core::ThreadId,
 ) -> Result<Option<String>> {
-    let events = store.thread_events(id, 5000)?;
+    let events = store.thread_events_from_newest(id, "plan.proposed", 1)?;
     Ok(events
         .iter()
-        .rev()
         .find(|e| {
             matches!(
                 e.payload,
