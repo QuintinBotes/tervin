@@ -339,3 +339,36 @@ answered here at all.
 | IPC Q5 (P2): two bullets of one text with different file answers | Not folded: each bullet is drawn with its own line, and the text cannot be answered here (Part I 1.7, 2). |
 | IPC Q6 (P2): the reread succeeds with an unreadable file | The toast reads the detail's count and `read_problem` (Part I 6). |
 | IPC Q6 (P2): "Decided at" for a moment nobody chose | Only a decision's moment is named (Part I 1.8). |
+
+### Round 3 outcome: NO-GO on both parts at the cap, and nothing protected is built
+
+Recorded in `reviews/board-schema-round3.md` and `reviews/ipc-round3.md`. Round 3 closed the refusal
+order (nothing a refusal path does writes), the reply after the commit, the Board lock, the blank
+answer and the decision-only moment. What it left open, and why each is not closed by more
+mechanism:
+
+- **P1, both parts: a stale view of two bullets with one text can record an answer against the
+  bullet the person did not pick** (one bullet reworded in another window between the draw and the
+  press). A question's identity in this tree is its text within its Spec, and no check on the text
+  can tell two occurrences apart. Pre-existing in its other forms: #250.
+- **P2, schema: an older build launched fresh after this one decided** accepts stamp 5, reads the
+  old column, and records a second answer. Only a stamp rise stops a fresh older opener, and a
+  stamp rise needs a schema number nobody else is writing in parallel (rounds 1 and 2).
+- **P2, both parts: a board stamped 6 by spec 001's development build** is refused by a build of
+  this branch at 5 (`FutureSchema`), and a merged build that retires the runtime check would skip
+  the batch on it.
+- **P2: duplicate bullets with different file answers** are drawn with one answer (#250), and the
+  ambiguity refusal can name a duplicate only the board's history holds.
+
+**Disposition.** The rule for a review that does not converge is to take the feature out rather
+than add machinery, so US1 is not built in this pass: no table, no command, no shape change, and
+the model types written while waiting on round 1 are not committed. Every US1 task is deferred with
+these findings. A next attempt needs two decisions that are not this spec's to make alone:
+1. **The next board schema number assigned by the integrating session**, so the stamp rises (an
+   older build then refuses the file instead of answering a decided question) without colliding
+   with spec 001's step.
+2. **An owner decision on a question's identity** (#250): refuse duplicate question text in one
+   Spec where the file is read, or give each question an id in the file.
+With both, the round 3 design (decision table, `question_resolve`, the read's precedence, the
+toast) is what to put to a fresh review. Pre-existing defects found on the way: #247, #249, #250,
+#251.
