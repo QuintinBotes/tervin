@@ -5,9 +5,15 @@
 //! and reconstruct an applyable patch for hunk-level accept or revert.
 
 use crate::model::{ChangeKind, DiffLine, DiffLineKind, FileDiff, Hunk};
+use crate::{non_utf8, Result};
 
-/// Parse the output of `git diff`.
-pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
+/// Parse the output of `git diff`, as the bytes git wrote.
+///
+/// A hunk's lines are file content in whatever encoding the file has: they are drawn
+/// lossily and applied back from the bytes. Every other line names a path, and a path
+/// that is not UTF-8 is [`crate::GitError::NonUtf8Path`] rather than a lossy name that
+/// could be two files at once.
+pub fn parse_unified_diff(input: &[u8]) -> Result<Vec<FileDiff>> {
     let mut files: Vec<FileDiff> = Vec::new();
     let mut current: Option<FileDiff> = None;
     let mut hunk: Option<Hunk> = None;
@@ -17,14 +23,20 @@ pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
     // Each line with its own ending, because a hunk is applied back from exactly what git
     // printed: `lines()` would also take the `\r` off a CRLF file's `\r\n`, and a hunk
     // rebuilt from that writes LF into the file.
-    for raw in input.split_inclusive('\n') {
-        let line = raw.strip_suffix('\n').unwrap_or(raw);
+    for raw in input.split_inclusive(|b| *b == b'\n') {
+        let shown = String::from_utf8_lossy(raw);
+        let line = shown.strip_suffix('\n').unwrap_or(&shown);
+        let content =
+            (hunk.is_some() && !line.starts_with("diff --git ")) || line.starts_with("@@");
+        if !content && std::str::from_utf8(raw).is_err() {
+            return Err(non_utf8(raw));
+        }
         if line.starts_with("diff --git ") {
             finish_hunk(&mut current, &mut hunk);
             if let Some(f) = current.take() {
                 files.push(f);
             }
-            let (old_path, path) = parse_diff_git_paths(line);
+            let (old_path, path) = parse_diff_git_paths(line)?;
             current = Some(FileDiff {
                 path,
                 old_path,
@@ -48,10 +60,10 @@ pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
             file.raw_header.push(line.to_string());
 
             if let Some(rest) = line.strip_prefix("rename from ") {
-                file.old_path = Some(unquote(rest));
+                file.old_path = Some(unquote(rest)?);
                 file.kind = ChangeKind::Renamed;
             } else if let Some(rest) = line.strip_prefix("rename to ") {
-                file.path = unquote(rest);
+                file.path = unquote(rest)?;
                 file.kind = ChangeKind::Renamed;
             } else if line.starts_with("new file mode") {
                 file.kind = ChangeKind::Added;
@@ -65,11 +77,11 @@ pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
                 file.binary = true;
             } else if let Some(rest) = line.strip_prefix("--- ") {
                 if rest != "/dev/null" {
-                    file.old_path = Some(strip_prefix_marker(rest));
+                    file.old_path = Some(strip_prefix_marker(rest)?);
                 }
             } else if let Some(rest) = line.strip_prefix("+++ ") {
                 if rest != "/dev/null" {
-                    file.path = strip_prefix_marker(rest);
+                    file.path = strip_prefix_marker(rest)?;
                 }
             }
             continue;
@@ -80,7 +92,7 @@ pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
             if let Some(mut parsed) = parse_hunk_header(line) {
                 old_lineno = parsed.old_start;
                 new_lineno = parsed.new_start;
-                parsed.raw.push_str(raw);
+                parsed.raw.extend_from_slice(raw);
                 hunk = Some(parsed);
             }
             continue;
@@ -94,7 +106,7 @@ pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
             continue;
         };
 
-        h.raw.push_str(raw);
+        h.raw.extend_from_slice(raw);
         // Shown without the `\r` a CRLF file's lines end in, as before; `raw` keeps it.
         let line = line.strip_suffix('\r').unwrap_or(line);
         // Hunk body. An empty line inside a hunk is a context line whose single
@@ -150,7 +162,7 @@ pub fn parse_unified_diff(input: &str) -> Vec<FileDiff> {
     if let Some(f) = current.take() {
         files.push(f);
     }
-    files
+    Ok(files)
 }
 
 fn is_header_line(line: &str) -> bool {
@@ -202,7 +214,7 @@ fn parse_hunk_header(line: &str) -> Option<Hunk> {
             Some(section.to_string())
         },
         lines: Vec::new(),
-        raw: String::new(),
+        raw: Vec::new(),
     })
 }
 
@@ -218,57 +230,73 @@ fn parse_range(s: &str) -> Option<(u32, u32)> {
 ///
 /// Ambiguous when a path contains " b/", so the authoritative values come from
 /// the `---`/`+++` or `rename` lines that follow; this is only the initial guess.
-fn parse_diff_git_paths(line: &str) -> (Option<String>, String) {
+fn parse_diff_git_paths(line: &str) -> Result<(Option<String>, String)> {
     let rest = line.trim_start_matches("diff --git ").trim();
     if let Some(idx) = rest.find(" b/") {
-        let old = strip_prefix_marker(&rest[..idx]);
-        let new = strip_prefix_marker(rest[idx + 1..].trim());
-        return (Some(old), new);
+        let old = strip_prefix_marker(&rest[..idx])?;
+        let new = strip_prefix_marker(rest[idx + 1..].trim())?;
+        return Ok((Some(old), new));
     }
-    (None, strip_prefix_marker(rest))
+    Ok((None, strip_prefix_marker(rest)?))
 }
 
 /// Remove git's `a/` or `b/` prefix, and any surrounding quotes.
-fn strip_prefix_marker(s: &str) -> String {
-    let s = unquote(s.trim());
+fn strip_prefix_marker(s: &str) -> Result<String> {
+    let s = unquote(s.trim())?;
     // Trailing tab-separated timestamps appear in some diff dialects.
     let s = s.split('\t').next().unwrap_or(&s).to_string();
     for p in ["a/", "b/", "i/", "w/", "c/", "o/"] {
         if let Some(rest) = s.strip_prefix(p) {
-            return rest.to_string();
+            return Ok(rest.to_string());
         }
     }
-    s
+    Ok(s)
 }
 
 /// Undo git's C-style quoting for paths with unusual characters.
-fn unquote(s: &str) -> String {
+///
+/// git writes every byte outside printable ASCII as three octal digits (`café` is
+/// `caf\303\251`), so the name is rebuilt as bytes and only then read as UTF-8.
+fn unquote(s: &str) -> Result<String> {
     let s = s.trim();
     if !(s.starts_with('"') && s.ends_with('"') && s.len() >= 2) {
-        return s.to_string();
+        return Ok(s.to_string());
     }
-    let inner = &s[1..s.len() - 1];
-    let mut out = String::with_capacity(inner.len());
-    let mut chars = inner.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
+    let mut out = Vec::with_capacity(s.len());
+    let mut bytes = s.as_bytes()[1..s.len() - 1].iter().copied();
+    while let Some(b) = bytes.next() {
+        if b != b'\\' {
+            out.push(b);
             continue;
         }
-        match chars.next() {
-            Some('n') => out.push('\n'),
-            Some('t') => out.push('\t'),
-            Some('r') => out.push('\r'),
-            Some('"') => out.push('"'),
-            Some('\\') => out.push('\\'),
+        match bytes.next() {
+            Some(b'n') => out.push(b'\n'),
+            Some(b't') => out.push(b'\t'),
+            Some(b'r') => out.push(b'\r'),
+            Some(b'a') => out.push(0x07),
+            Some(b'b') => out.push(0x08),
+            Some(b'f') => out.push(0x0c),
+            Some(b'v') => out.push(0x0b),
+            Some(b'"') => out.push(b'"'),
+            Some(b'\\') => out.push(b'\\'),
+            Some(high @ b'0'..=b'3') => {
+                let rest: Vec<u8> = bytes.by_ref().take(2).collect();
+                if let [mid @ b'0'..=b'7', low @ b'0'..=b'7'] = rest[..] {
+                    out.push((high - b'0') * 64 + (mid - b'0') * 8 + (low - b'0'));
+                } else {
+                    out.push(b'\\');
+                    out.push(high);
+                    out.extend(rest);
+                }
+            }
             Some(other) => {
-                out.push('\\');
+                out.push(b'\\');
                 out.push(other);
             }
-            None => out.push('\\'),
+            None => out.push(b'\\'),
         }
     }
-    out
+    String::from_utf8(out).map_err(|e| non_utf8(e.as_bytes()))
 }
 
 #[cfg(test)]
@@ -298,7 +326,7 @@ index 0000000..e69de29
 
     #[test]
     fn parses_multiple_files_with_correct_line_numbers() {
-        let files = parse_unified_diff(SAMPLE);
+        let files = parse_unified_diff(SAMPLE.as_bytes()).unwrap();
         assert_eq!(files.len(), 2);
 
         let main = &files[0];
@@ -326,7 +354,7 @@ index 0000000..e69de29
 
     #[test]
     fn detects_added_files() {
-        let files = parse_unified_diff(SAMPLE);
+        let files = parse_unified_diff(SAMPLE.as_bytes()).unwrap();
         let readme = &files[1];
         assert_eq!(readme.path, "README.md");
         assert_eq!(readme.kind, ChangeKind::Added);
@@ -347,7 +375,7 @@ index 1111111..2222222 100644
 -a
 +b
 ";
-        let files = parse_unified_diff(input);
+        let files = parse_unified_diff(input.as_bytes()).unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].kind, ChangeKind::Renamed);
         assert_eq!(files[0].old_path.as_deref(), Some("old.rs"));
@@ -361,7 +389,7 @@ diff --git a/logo.png b/logo.png
 index 1111111..2222222 100644
 Binary files a/logo.png and b/logo.png differ
 ";
-        let files = parse_unified_diff(input);
+        let files = parse_unified_diff(input.as_bytes()).unwrap();
         assert!(files[0].binary);
         assert!(files[0].hunks.is_empty());
         // A binary file has no patch to reconstruct.
@@ -383,7 +411,7 @@ index 1111111..2222222 100644
 -third
 +THIRD
 ";
-        let files = parse_unified_diff(input);
+        let files = parse_unified_diff(input.as_bytes()).unwrap();
         let lines = &files[0].hunks[0].lines;
         assert_eq!(lines[1].kind, DiffLineKind::Context);
         assert_eq!(lines[1].content, "");
@@ -400,7 +428,7 @@ diff --git a/a.txt b/a.txt
 -x
 +y
 ";
-        let files = parse_unified_diff(input);
+        let files = parse_unified_diff(input.as_bytes()).unwrap();
         let h = &files[0].hunks[0];
         assert_eq!(h.old_start, 3);
         assert_eq!(h.old_lines, 1);
@@ -424,8 +452,8 @@ index 1111111..2222222 100644
 +TEN
  eleven
 ";
-        let files = parse_unified_diff(input);
-        let patch = files[0].patch_for_hunks(&[1]).unwrap();
+        let files = parse_unified_diff(input.as_bytes()).unwrap();
+        let patch = String::from_utf8(files[0].patch_for_hunks(&[1]).unwrap()).unwrap();
 
         assert!(patch.starts_with("diff --git a/a.txt b/a.txt\n"));
         assert!(patch.contains("--- a/a.txt"));
@@ -450,11 +478,11 @@ diff --git a/a.txt b/a.txt
 \\ No newline at end of file
 +b
 ";
-        let files = parse_unified_diff(input);
+        let files = parse_unified_diff(input.as_bytes()).unwrap();
         let kinds: Vec<_> = files[0].hunks[0].lines.iter().map(|l| l.kind).collect();
         assert!(kinds.contains(&DiffLineKind::NoNewline));
         // The marker must survive into a reconstructed patch or `git apply` fails.
-        let patch = files[0].patch_for_hunks(&[0]).unwrap();
+        let patch = String::from_utf8(files[0].patch_for_hunks(&[0]).unwrap()).unwrap();
         assert!(patch.contains("\\ No newline at end of file"));
     }
 
@@ -468,14 +496,16 @@ diff --git \"a/my dir/f\\ttab.txt\" \"b/my dir/f\\ttab.txt\"
 -a
 +b
 ";
-        let files = parse_unified_diff(input);
+        let files = parse_unified_diff(input.as_bytes()).unwrap();
         assert_eq!(files.len(), 1);
         assert!(files[0].path.contains("my dir/f"));
     }
 
     #[test]
     fn empty_input_yields_no_files() {
-        assert!(parse_unified_diff("").is_empty());
-        assert!(parse_unified_diff("not a diff at all\n").is_empty());
+        assert!(parse_unified_diff("".as_bytes()).unwrap().is_empty());
+        assert!(parse_unified_diff("not a diff at all\n".as_bytes())
+            .unwrap()
+            .is_empty());
     }
 }

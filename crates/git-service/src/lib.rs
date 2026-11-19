@@ -73,7 +73,9 @@ pub enum GitError {
     /// A path that cannot be spelled as UTF-8 cannot be handed to `git` through
     /// this crate's `&str` argument lists. Refusing is the only honest option:
     /// lossy conversion would send git a *different* path and report success for
-    /// work done somewhere else.
+    /// work done somewhere else. The same holds for a path git prints: decoded lossily,
+    /// `a\xff` and `a\xfe` would be one name for two files, naming neither. It is spelled
+    /// here with its bytes escaped.
     #[error("path is not valid UTF-8: {0}")]
     NonUtf8Path(String),
     /// `git worktree add` reported success and `git worktree list` does not show
@@ -342,6 +344,18 @@ fn contained_refusal(emptied: &[String], stderr: &str) -> Option<GitError> {
         })
 }
 
+/// A name git printed that is not UTF-8, spelled with its bytes escaped (`a\xff`).
+pub(crate) fn non_utf8(bytes: &[u8]) -> GitError {
+    GitError::NonUtf8Path(bytes.escape_ascii().to_string())
+}
+
+/// `-z` output as its records, each read strictly, because each names a path.
+fn utf8_records(raw: &[u8]) -> Result<Vec<&str>> {
+    raw.split(|b| *b == 0)
+        .map(|record| std::str::from_utf8(record).map_err(|_| non_utf8(record)))
+        .collect()
+}
+
 /// Why a `git` could not be started in `cwd`.
 ///
 /// `spawn` reports a working directory that is not there with the same `NotFound` as a
@@ -421,12 +435,18 @@ impl GitService {
     // even when it fails, and must not inherit this runner's lock suppression or its
     // refusal to run the programs a repository configures.
     fn run(&self, cwd: &Path, args: &[&str]) -> Result<String> {
-        self.run_reading(cwd, args, &[cwd])
+        String::from_utf8(self.run_bytes(cwd, args, &[cwd])?).map_err(|e| non_utf8(e.as_bytes()))
     }
 
-    /// [`Self::run`], reading the configuration of every directory in `config_from` for
-    /// the programs [`contained`] turns off.
-    fn run_reading(&self, cwd: &Path, args: &[&str], config_from: &[&Path]) -> Result<String> {
+    /// [`Self::run`] for output that is only drawn, never handed back to git as a name: a
+    /// commit's subject in whatever encoding its author wrote.
+    fn run_lossy(&self, cwd: &Path, args: &[&str]) -> Result<String> {
+        Ok(String::from_utf8_lossy(&self.run_bytes(cwd, args, &[cwd])?).into_owned())
+    }
+
+    /// [`Self::run`]'s output as git wrote it, reading the configuration of every
+    /// directory in `config_from` for the programs [`contained`] turns off.
+    fn run_bytes(&self, cwd: &Path, args: &[&str], config_from: &[&Path]) -> Result<Vec<u8>> {
         let Contained {
             mut command,
             emptied,
@@ -448,7 +468,7 @@ impl GitService {
             });
         }
 
-        Ok(String::from_utf8_lossy(&output.stdout).to_string())
+        Ok(output.stdout)
     }
 
     /// Unlike `run`, writes retain both streams and the exit status: git merge
@@ -479,7 +499,7 @@ impl GitService {
 
     /// Full repository status.
     pub fn status(&self, root: &Path) -> Result<RepoStatus> {
-        let raw = self.run(
+        let raw = self.run_bytes(
             root,
             &[
                 "status",
@@ -488,6 +508,7 @@ impl GitService {
                 "--untracked-files=normal",
                 "-z",
             ],
+            &[root],
         )?;
 
         let mut status = RepoStatus {
@@ -497,7 +518,7 @@ impl GitService {
 
         // Records are NUL-separated; a rename record is followed by a second
         // NUL-terminated field holding the original path.
-        let mut records = raw.split('\0').peekable();
+        let mut records = utf8_records(&raw)?.into_iter().peekable();
         while let Some(record) = records.next() {
             if record.is_empty() {
                 continue;
@@ -606,20 +627,21 @@ impl GitService {
             DiffMode::WorkingTree => args.push("HEAD"),
         }
         // A repository with no commits has no HEAD to diff against.
-        let raw = match self.run(root, &args) {
+        let raw = match self.run_bytes(root, &args, &[root]) {
             Ok(raw) => raw,
             Err(GitError::CommandFailed { stderr, .. })
                 if stderr.contains("unknown revision")
                     || stderr.contains("ambiguous argument 'HEAD'") =>
             {
-                self.run(
+                self.run_bytes(
                     root,
                     &["diff", "--no-color", "--no-ext-diff", "--no-textconv"],
+                    &[root],
                 )?
             }
             Err(e) => return Err(e),
         };
-        Ok(parse_unified_diff(&raw))
+        parse_unified_diff(&raw)
     }
 
     /// Diff for one path only, which is what the review pane fetches on demand.
@@ -634,8 +656,8 @@ impl GitService {
         }
         args.push("--");
         args.push(path);
-        let raw = self.run(root, &args)?;
-        Ok(parse_unified_diff(&raw).into_iter().next())
+        let raw = self.run_bytes(root, &args, &[root])?;
+        Ok(parse_unified_diff(&raw)?.into_iter().next())
     }
 
     /// Untracked files have no diff against the index, so their content is shown
@@ -668,16 +690,18 @@ impl GitService {
                 }
             }));
         }
-        let raw = String::from_utf8_lossy(&output.stdout).to_string();
-        Ok(parse_unified_diff(&raw).into_iter().next().map(|mut file| {
-            // `--no-index` against `/dev/null` writes `new file mode`, which the parser
-            // reads as `Added` — the word this codebase uses for a file that has been
-            // staged. Untracked is what it actually is, and it is the marker the
-            // inspector's changed-file footer already draws for the same path, so the
-            // two lists agree by eye as well as by path.
-            file.kind = ChangeKind::Untracked;
-            file
-        }))
+        Ok(parse_unified_diff(&output.stdout)?
+            .into_iter()
+            .next()
+            .map(|mut file| {
+                // `--no-index` against `/dev/null` writes `new file mode`, which the parser
+                // reads as `Added` — the word this codebase uses for a file that has been
+                // staged. Untracked is what it actually is, and it is the marker the
+                // inspector's changed-file footer already draws for the same path, so the
+                // two lists agree by eye as well as by path.
+                file.kind = ChangeKind::Untracked;
+                file
+            }))
     }
 
     /// Every untracked file in the worktree, as all-added diffs.
@@ -695,8 +719,13 @@ impl GitService {
     pub fn diff_untracked_all(&self, root: &Path, limit: usize) -> Result<Vec<FileDiff>> {
         // `-z` because a path may contain a newline, and `ls-files` would otherwise quote
         // it into something that is no longer the path on disk.
-        let raw = self.run(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
-        raw.split('\0')
+        let raw = self.run_bytes(
+            root,
+            &["ls-files", "--others", "--exclude-standard", "-z"],
+            &[root],
+        )?;
+        utf8_records(&raw)?
+            .into_iter()
             .filter(|path| !path.is_empty())
             .take(limit)
             .filter_map(|path| self.diff_untracked(root, path).transpose())
@@ -746,7 +775,9 @@ impl GitService {
     }
 
     pub fn branches(&self, root: &Path) -> Result<Vec<Branch>> {
-        let raw = self.run(
+        // Lossy: a subject is only drawn, and a branch name git cannot read back as
+        // UTF-8 names no ref when handed to git, which git then refuses.
+        let raw = self.run_lossy(
             root,
             &[
                 "for-each-ref",
@@ -973,7 +1004,7 @@ impl GitService {
         }
         args.push(path_arg(path)?);
         // Its `status` child runs in `path`, under that worktree's configuration too.
-        self.run_reading(root, &args, &[root, path])?;
+        self.run_bytes(root, &args, &[root, path])?;
         Ok(())
     }
 
@@ -1010,7 +1041,7 @@ impl GitService {
         limit: usize,
         tervin_marker: Option<&str>,
     ) -> Result<Vec<Commit>> {
-        let raw = self.run(
+        let raw = self.run_lossy(
             root,
             &[
                 "log",
@@ -1066,7 +1097,13 @@ impl GitService {
     ///
     /// Applying always goes through `git apply` so its safety checks and
     /// whitespace handling apply, rather than Tervin editing files itself.
-    pub fn apply_patch(&self, root: &Path, patch: &str, reverse: bool, cached: bool) -> Result<()> {
+    pub fn apply_patch(
+        &self,
+        root: &Path,
+        patch: &[u8],
+        reverse: bool,
+        cached: bool,
+    ) -> Result<()> {
         use std::io::Write as _;
         use std::process::Stdio;
 
@@ -1097,7 +1134,7 @@ impl GitService {
             reason = "`.stdin(Stdio::piped())` is on this builder"
         )]
         let stdin = child.stdin.as_mut().expect("stdin was piped");
-        stdin.write_all(patch.as_bytes())?;
+        stdin.write_all(patch)?;
 
         let output = child.wait_with_output()?;
         if !output.status.success() {
@@ -2842,7 +2879,7 @@ mod tests {
         let answers = [
             ("run", svc().status(&gone).map(|_| ())),
             ("run_write", svc().delete_branch_force(&gone, "tervin/x")),
-            ("apply", svc().apply_patch(&gone, "", false, true)),
+            ("apply", svc().apply_patch(&gone, b"", false, true)),
             (
                 "diff --no-index",
                 svc().diff_untracked(&gone, "a.txt").map(|_| ()),
@@ -3280,5 +3317,96 @@ mod tests {
             0o111,
             "the executable bit was reverted with the hunk"
         );
+    }
+
+    /// An index entry named by `name`'s bytes, which macOS's file systems refuse to hold
+    /// on disk when they are not UTF-8, as a repository cloned elsewhere can carry them.
+    #[cfg(unix)]
+    fn index_entry(repo: &TempRepo, name: &[u8]) {
+        use std::os::unix::ffi::OsStrExt;
+        let blob = repo.path().join(".git/entry-content");
+        std::fs::write(&blob, "content\n").unwrap();
+        let id = repo.read_git(&["hash-object", "-w", blob.to_str().unwrap()]);
+        let mut info = format!("100644,{id},").into_bytes();
+        info.extend_from_slice(name);
+        let out = Command::new("git")
+            .current_dir(repo.path())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .args(["update-index", "--add", "--cacheinfo"])
+            .arg(std::ffi::OsStr::from_bytes(&info))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn two_paths_whose_names_are_not_utf8_are_never_reported_as_one() {
+        if !have_git() {
+            return;
+        }
+        // `a\xff` and `a\xfe` both decoded lossily to `a\u{FFFD}`: one name for two files,
+        // which a later command handed back would name neither of.
+        let repo = TempRepo::new();
+        repo.commit_file("b.txt", "one\n", "initial");
+        index_entry(&repo, b"a\xff");
+        index_entry(&repo, b"a\xfe");
+
+        let answers = [
+            ("status", svc().status(repo.path()).map(|s| s.files.len())),
+            (
+                "diff",
+                svc().diff(repo.path(), DiffMode::Staged).map(|d| d.len()),
+            ),
+        ];
+        for (site, answer) in answers {
+            match answer {
+                Err(GitError::NonUtf8Path(named)) => assert!(
+                    named.contains("a\\xff") || named.contains("a\\xfe"),
+                    "{site} named {named}"
+                ),
+                other => panic!("{site} answered {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_path_git_quotes_in_a_diff_reads_as_the_file_it_names() {
+        if !have_git() {
+            return;
+        }
+        // git writes `"a/caf\303\251.txt"` in a diff's header; the name is `café.txt`.
+        let repo = TempRepo::new();
+        repo.commit_file("café.txt", "one\n", "initial");
+        repo.write("café.txt", "two\n");
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let status = svc().status(repo.path()).unwrap();
+
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "café.txt");
+        assert_eq!(diffs[0].path, status.files[0].path);
+    }
+
+    #[test]
+    fn a_hunk_of_a_file_that_is_not_utf8_stages_its_own_bytes() {
+        if !have_git() {
+            return;
+        }
+        // Latin-1 text: `\xe9` is é. Read lossily, the hunk went back as U+FFFD's bytes.
+        let repo = TempRepo::new();
+        std::fs::write(repo.path().join("a.txt"), b"caf\xe9\nend\n").unwrap();
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-m", "initial"]);
+        std::fs::write(repo.path().join("a.txt"), b"caf\xe8\nend\n").unwrap();
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let staged = svc().apply_patch(repo.path(), &patch, false, true);
+
+        assert!(staged.is_ok(), "{staged:?}");
+        let blob = repo.git_output(&["cat-file", "blob", ":a.txt"]).stdout;
+        assert_eq!(blob, b"caf\xe8\nend\n");
     }
 }

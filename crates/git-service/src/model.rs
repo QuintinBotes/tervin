@@ -157,7 +157,7 @@ pub struct Hunk {
     /// what [`FileDiff::patch_for_hunks`] applies back. Not sent to the interface, which
     /// draws `lines`.
     #[serde(skip)]
-    pub raw: String,
+    pub raw: Vec<u8>,
 }
 
 /// A file's diff.
@@ -185,17 +185,17 @@ impl FileDiff {
     /// resulting gaps. The file's header goes back without `old mode` and `new mode`: a
     /// hunk is lines, and the executable bit changed beside it is a change of its own,
     /// which `git add -p` also asks about separately.
-    pub fn patch_for_hunks(&self, indices: &[usize]) -> Option<String> {
+    pub fn patch_for_hunks(&self, indices: &[usize]) -> Option<Vec<u8>> {
         if self.binary {
             return None;
         }
-        let mut out = String::new();
+        let mut out = Vec::new();
         for line in &self.raw_header {
             if line.starts_with("old mode ") || line.starts_with("new mode ") {
                 continue;
             }
-            out.push_str(line);
-            out.push('\n');
+            out.extend_from_slice(line.as_bytes());
+            out.push(b'\n');
         }
         let mut any = false;
         for (i, hunk) in self.hunks.iter().enumerate() {
@@ -203,7 +203,7 @@ impl FileDiff {
                 continue;
             }
             any = true;
-            out.push_str(&hunk.raw);
+            out.extend_from_slice(&hunk.raw);
         }
         if any {
             Some(out)
