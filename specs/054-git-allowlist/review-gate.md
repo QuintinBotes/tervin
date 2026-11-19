@@ -1095,7 +1095,8 @@ $#a[1]` held Low). Not changed, because zsh 5.9 did not evaluate it: a second un
 
 **Placed by round 3 and not changed here.** The two residuals recorded after round 2, `a=comm;
 n="${a}ands[git]=1"; echo $((n))` and `read n < f; echo $((n))`, belong to the general classifier,
-in issues linked to #166, as round 3 placed them. No issue was filed with these answers.
+in issues linked to #166, as round 3 placed them. No issue was filed with these answers; they were
+filed on 2026-11-19 as #233 and #234.
 
 **T016 after the answers.** Regenerated at `86f22427` to the coordinating session's scratchpad
 (`054r4/changed-regenerated.tsv`): byte-for-byte the committed
