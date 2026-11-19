@@ -90,6 +90,11 @@
 //! store's own `DELETE`. What they check beyond that is input the form can get wrong: a
 //! name, a colour and a glyph. See the Role section below.
 //!
+//! *The two `board_rule_*` commands take no path and open no file.* [`board_rule_list`]
+//! and [`board_rule_save`] read and write the board's `board_rules` table, scoped to the
+//! project key of the root `AppState` holds, never one the webview names; the draft
+//! refuses any field it does not name, so a window cannot set a trip, a time or a project.
+//!
 //! *The slug*, on every route including the read ones, goes through [`spec_file`],
 //! which checks it component by component rather than by canonicalising: a Spec saved
 //! for the first time names a file that does not exist, and `confined_to_project`
@@ -5639,11 +5644,11 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            28,
+            30,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              seven board Task commands, the plan gate, two launch commands, two isolation \
-             commands, three verdict commands, three Role commands, three Run read commands \
-             and insights_series"
+             commands, three verdict commands, three Role commands, two board rule commands, \
+             three Run read commands and insights_series"
         );
 
         let missing: Vec<&String> = commands
