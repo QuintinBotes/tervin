@@ -617,14 +617,22 @@ items are at the end of the note.
 
 ## Phase 7: Review in full (spec 10)
 
+Spec 013 on 2026-11-19: the graph, blame, conflict resolution, rebase and stashes were built in
+`git-service` (`6b69a0e3`) and taken out (`81f3594c`) when the IPC review's third round was NO-GO
+for every command that would call them; overlap and the merge queue did not reach GO either. The
+findings are in `specs/013-review-in-full/reviews/`. None of the lines below is done.
+
 - [ ] Commit graph. open.
 - [ ] Three-way merge editor. open.
 - [ ] Interactive rebase through `GIT_SEQUENCE_EDITOR`. open.
 - [ ] Blame naming the agent and Task. open.
 - [ ] Stashes. open.
-- [ ] Pull requests through the GitHub App, with the network notice. open.
-- [ ] Launchpad. open.
+- [ ] Pull requests through the GitHub App, with the network notice. open. An offline draft is built (2026-11-19, `pr_compose`, shown in Review's Verdict band with where `origin` points); sending is spec 015's and not built, and nothing is sent. Not observed in the real app.
+- [ ] Launchpad. open. Review says it needs spec 015's connector and lists nothing.
 - [ ] Conflict prevention: `overlap_report` on card, Changes and Thread panel. open.
+- [ ] A comment on a diff line, sent to the Thread that wrote the change (spec 043 US1). open. Partly built 2026-11-19: `DiffView` takes a line handler, Review holds comments for the visit with the hunk each was written on, and Send is one `thread_send` with each commented hunk attached once; a comment whose hunk has changed is sent only when included. Not built: comments kept on the Task and sent with Send back (a board schema step and `task_verdict`'s reshape, not attempted). Tested at the window's IPC boundary and over a real ACP pipe; not observed in a real window.
+- [ ] Outside reviewers on a Run's diff, findings in one shape (spec 043 US2). open. The shape is built as a pure reader, `crates/tervin-work/src/findings.rs` (2026-11-19). Running a reviewer is not: the IPC review was NO-GO at round 3 (`specs/043-review-loop/reviews/ipc-round3.md`).
+- [ ] The pull request loop through `gh`: checks, review threads, back to the agent, merge on approve (spec 043 US3). open. Blocked on the owner's answer to `gh` as a transport (043 T031, 013 T040). The classifier's reading of `gh pr create` and `gh pr merge` was NO-GO at round 3; both still rate Low.
 
 ## Phase 8: knowledge, memory, connect, Team (spec 9)
 

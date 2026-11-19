@@ -458,6 +458,7 @@ impl MuseRuntime {
             stopped: AtomicBool::new(false),
             active_turn: Mutex::new(None),
             steered: AtomicBool::new(false),
+            model_changed: AtomicBool::new(false),
             arbiter: self.arbiter.clone(),
             stop: Mutex::new(None),
             waiting: Mutex::new(HashMap::new()),
@@ -621,6 +622,10 @@ struct Shared {
     active_turn: Mutex<Option<String>>,
     /// Set when Muse reported a prompt as steered (`userMessage.steered`) in this session.
     steered: AtomicBool,
+    /// Set, under the metadata lock, once `session/modelChanged` has named a model. The
+    /// start answer is read by the launch task after the reader has handed it over, and
+    /// the reader may already have applied a change sent straight after it (#230).
+    model_changed: AtomicBool,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
     stop: Mutex<Option<oneshot::Sender<()>>>,
     /// Approvals put to the gate and not yet settled, by id, with what each asks for.
@@ -853,7 +858,9 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                         }
                     }
                     "session/modelChanged" => {
-                        shared.metadata.lock().model = params["modelId"].as_str().map(String::from);
+                        let mut metadata = shared.metadata.lock();
+                        metadata.model = params["modelId"].as_str().map(String::from);
+                        shared.model_changed.store(true, Ordering::SeqCst);
                     }
                     _ => {}
                 }
@@ -1344,10 +1351,13 @@ impl MuseSession {
                 .pointer("/session/workspaceRoot")
                 .and_then(Value::as_str)
                 .map(String::from);
-            metadata.model = started
-                .pointer("/session/modelId")
-                .and_then(Value::as_str)
-                .map(String::from);
+            // A model Muse has already said it changed to is newer than the start answer.
+            if !shared.model_changed.load(Ordering::SeqCst) {
+                metadata.model = started
+                    .pointer("/session/modelId")
+                    .and_then(Value::as_str)
+                    .map(String::from);
+            }
             metadata.permission_mode = Some(mode.to_string());
         }
         let event = shared.normalizer.lock().event(
