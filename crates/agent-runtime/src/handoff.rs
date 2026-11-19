@@ -1600,6 +1600,10 @@ const STINT_REQUIRED: [&str; 15] = [
 /// The tool a Stint packet's `verification` names: `runBy` is the constant `"daemon"`.
 const STINT_DAEMON: &str = "Stint's daemon";
 
+/// How the reason of a refusal by Stint's rules opens, written by [`ContextBundle::from_stint`]
+/// and read back by [`parse_refusal`] from one literal.
+const STINT_RULES: &str = "refused by Stint rules";
+
 type JsonObject = serde_json::Map<String, serde_json::Value>;
 
 impl ContextBundle {
@@ -1710,8 +1714,8 @@ impl ContextBundle {
                     "stint-rules" => (
                         RefusedBy::Unattributed,
                         Some(match reason {
-                            Some(reason) => format!("refused by Stint rules: {reason}"),
-                            None => "refused by Stint rules".to_string(),
+                            Some(reason) => format!("{STINT_RULES}: {reason}"),
+                            None => STINT_RULES.to_string(),
                         }),
                     ),
                     "runtime" => (RefusedBy::Runtime, reason),
@@ -2297,10 +2301,22 @@ fn parse_refusal(line: &str, earlier: Option<&str>, breaks: bool) -> Refusal {
             };
         }
     }
+    // A refusal by Stint's rules has no gate phrase, and its reason opens by naming them, which
+    // is where its action ends.
+    // shortcut: an action that itself holds ": refused by Stint rules" is split there instead;
+    // the line drawn is the same on every hop and only the fields differ. Upgrade when another
+    // tool's rules are a `RefusedBy` of their own.
+    let (action, reason) = match line.find(&format!(": {STINT_RULES}")) {
+        Some(at) => (
+            &line[..at],
+            Some(refusal_text_back(line[at + 2..].trim(), breaks)),
+        ),
+        None => (line, None),
+    };
     Refusal {
-        action: refusal_text_back(line, breaks),
+        action: refusal_text_back(action, breaks),
         by: RefusedBy::Unattributed,
-        reason: None,
+        reason,
         carried_from: earlier.map(str::to_string),
         provenance: Provenance::Claimed,
     }
@@ -4561,11 +4577,11 @@ mod tests {
             "the packet's own agent survives the hop"
         );
         assert!(next.refusals.iter().all(|r| r.by != RefusedBy::TervinRules));
-        // An unattributed line has no phrase to split its action from its reason at, so it is
-        // read back whole; the words that say whose rule it was travel with it.
+        // Split where the reason names whose rules they were, which travels with it.
+        assert_eq!(next.refusals[0].action, "git push --force");
         assert_eq!(
-            next.refusals[0].action,
-            "git push --force: refused by Stint rules: force pushes are never allowed"
+            next.refusals[0].reason.as_deref(),
+            Some("refused by Stint rules: force pushes are never allowed")
         );
     }
 
@@ -4765,9 +4781,10 @@ mod tests {
                 Some("codex, stopped by Tervin Rules"),
                 "hop {hop}"
             );
+            assert_eq!(next.refusals[0].action, "deploy", "hop {hop}");
             assert_eq!(
-                next.refusals[0].action,
-                "deploy: refused by Stint rules: blocked here, stopped by Tervin Rules: policy",
+                next.refusals[0].reason.as_deref(),
+                Some("refused by Stint rules: blocked here, stopped by Tervin Rules: policy"),
                 "hop {hop}"
             );
             prompt = next.to_prompt();
@@ -5053,6 +5070,59 @@ mod tests {
             assert_eq!(read, [" echo x ", " ls "], "hop {hop}");
             marked(&mut next);
             prompt = next.to_prompt();
+        }
+    }
+
+    #[test]
+    fn a_stint_rules_refusal_reads_back_as_its_action_and_its_reason() {
+        let json = stint_edited(|p| {
+            p.insert(
+                "refusals".into(),
+                serde_json::json!([
+                    {"action": "echo x", "by": "stint-rules", "reason": "denied", "carriedFrom": "Codex"},
+                    {"action": "echo y", "by": "stint-rules"}
+                ]),
+            );
+        });
+        let mut prompt = ContextBundle::from_stint(&json).unwrap().to_prompt();
+        let lines = [
+            "- echo x: refused by Stint rules: denied (carried from an earlier handoff; it happened \
+             to Codex)\n",
+            "- echo y: refused by Stint rules (carried from an earlier handoff; it happened to \
+             muse-code)\n",
+        ];
+        for hop in 1..=2 {
+            let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+                text: prompt.clone(),
+            })]);
+            let read: Vec<_> = next
+                .refusals
+                .iter()
+                .map(|r| (r.action.as_str(), r.by, r.reason.as_deref()))
+                .collect();
+            assert_eq!(
+                read,
+                [
+                    (
+                        "echo x",
+                        RefusedBy::Unattributed,
+                        Some("refused by Stint rules: denied")
+                    ),
+                    (
+                        "echo y",
+                        RefusedBy::Unattributed,
+                        Some("refused by Stint rules")
+                    ),
+                ],
+                "hop {hop}"
+            );
+            for line in lines {
+                assert!(prompt.contains(line), "hop {hop}: {prompt}");
+            }
+            prompt = next.to_prompt();
+        }
+        for line in lines {
+            assert!(prompt.contains(line), "{prompt}");
         }
     }
 
