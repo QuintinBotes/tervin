@@ -2258,10 +2258,11 @@ fn parse_refusal(line: &str, earlier: Option<&str>, breaks: bool) -> Refusal {
     // and `earlier` is only the agent this briefing came through: overwriting one with
     // the other would move a wall forward one runtime every time the work moved, and by
     // the fourth agent the record would name the wrong one with no sign anything had
-    // shifted.
+    // shifted. Nothing before it is trimmed: the line opens with the action, whose own spaces
+    // are part of what was refused.
     let (line, happened_to) = match line.find(CARRIED_SUFFIX) {
         Some(cut) => (
-            line[..cut].trim(),
+            &line[..cut],
             refusal_text_back(
                 line[cut + CARRIED_SUFFIX.len()..]
                     .trim_end()
@@ -2270,7 +2271,7 @@ fn parse_refusal(line: &str, earlier: Option<&str>, breaks: bool) -> Refusal {
                 breaks,
             ),
         ),
-        None => (line.trim(), String::new()),
+        None => (line, String::new()),
     };
     let earlier = if happened_to.is_empty() {
         earlier.map(str::to_string)
@@ -2284,7 +2285,7 @@ fn parse_refusal(line: &str, earlier: Option<&str>, breaks: bool) -> Refusal {
         let marker = format!(", {phrase}");
         if let Some(at) = line.find(&marker) {
             return Refusal {
-                action: refusal_text_back(line[..at].trim(), breaks),
+                action: refusal_text_back(&line[..at], breaks),
                 by,
                 reason: line[at + marker.len()..]
                     .trim()
@@ -5018,6 +5019,41 @@ mod tests {
             bundle.refusals[0].carried_from.as_deref(),
             Some("muse-code")
         );
+    }
+
+    #[test]
+    fn a_refused_actions_own_whitespace_survives_two_hops() {
+        let mut bundle = ContextBundle {
+            origin: "Codex".into(),
+            ..ContextBundle::default()
+        };
+        for (action, by, provenance) in [
+            (" echo x ", RefusedBy::Runtime, Provenance::Observed),
+            (" ls ", RefusedBy::Unattributed, Provenance::Claimed),
+        ] {
+            bundle.refusals.push(Refusal {
+                action: action.into(),
+                by,
+                reason: None,
+                carried_from: None,
+                provenance,
+            });
+        }
+        marked(&mut bundle);
+        let mut prompt = bundle.to_prompt();
+        assert!(
+            prompt.contains("-  echo x , refused by the runtime that was working on it\n"),
+            "{prompt}"
+        );
+        for hop in 1..=2 {
+            let mut next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+                text: prompt.clone(),
+            })]);
+            let read: Vec<&str> = next.refusals.iter().map(|r| r.action.as_str()).collect();
+            assert_eq!(read, [" echo x ", " ls "], "hop {hop}");
+            marked(&mut next);
+            prompt = next.to_prompt();
+        }
     }
 
     #[test]
