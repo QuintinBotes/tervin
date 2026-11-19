@@ -188,6 +188,19 @@ describe("a comment on a diff line", () => {
     expect(JSON.stringify(attachments)).toContain("+let a = 2;");
   });
 
+  it("a_comment_on_a_file_renamed_since_is_matched_by_its_old_path", async () => {
+    const view = await mounted();
+    comment(view, "Comment on new line 1", "Use a constant.");
+    // The agent renames the file and leaves the hunk as it was: the comment still applies.
+    diff = { ...twoHunks(), path: "src/core.rs", old_path: "src/lib.rs", kind: "renamed" };
+    fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() => expect(view.getAllByText("src/core.rs").length).toBeGreaterThan(0));
+
+    expect(view.queryByText(/Written against an earlier diff/)).toBeNull();
+    fireEvent.click(within(view.getByTestId("review-comments")).getByRole("button", { name: "Send 1 comment to Claude Code" }));
+    await waitFor(() => expect(api.threadSend).toHaveBeenCalledTimes(1));
+  });
+
   it("with_no_thread_to_send_to_send_says_why_and_the_comments_are_held_for_the_visit", async () => {
     useWorkspace.setState({ threads: {} });
     vi.mocked(api.threadWorktrees).mockResolvedValue([]);
