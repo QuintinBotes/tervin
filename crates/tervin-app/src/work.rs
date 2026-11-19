@@ -2772,7 +2772,7 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
     // directory the write holds, so a directory anywhere else, inside the project or not, is
     // not where the file goes, and the one it is goes under whatever spelling the volume
     // gives it. The kernel's name for the held directory is not read: it is a name.
-    crate::commands::replace_beside(&target, text, None, &|_, held| {
+    crate::commands::replace_beside(&target, text, None, None, &|_, held| {
         crate::commands::is_directory_below(
             root,
             &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
