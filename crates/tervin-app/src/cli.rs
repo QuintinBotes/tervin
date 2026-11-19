@@ -444,7 +444,7 @@ const ROUTE_FLAGS: &[FlagSpec] = &[
         flag: CATEGORY_FLAG,
         value: "<name>",
         required: false,
-        sentence: "a category the rules' categories are matched against, before their keywords",
+        sentence: "a category matched against each rule category, before the keywords",
         grammar: "a word a rule lists under categories",
     },
 ];
@@ -466,7 +466,7 @@ pub static ROUTE: WordSpec = WordSpec {
                 required: true,
             }],
             sentence: "print the agent, the rule and why, the directory, the binary and any \
-                       warnings, and start nothing; exits 1 when the agent's binary is not found",
+                       warnings, and start nothing; exits 1 when the agent binary is not found",
         },
         VerbSpec {
             verb: VERB_ROUTE_RUN,
@@ -475,9 +475,9 @@ pub static ROUTE: WordSpec = WordSpec {
                 value: "<task>",
                 required: true,
             }],
-            sentence: "start the chosen agent's own interactive CLI here, with the task as one \
+            sentence: "start the interactive CLI of the chosen agent here, with the task as one \
                        argument and never through a shell; Claude Code and Codex only, and it \
-                       exits with the agent's status",
+                       exits with the status of the agent",
         },
     ],
 };
@@ -1387,6 +1387,7 @@ mod tests {
                 WORD_CTL,
                 WORD_MCP,
                 WORD_PREVIEW,
+                WORD_ROUTE,
                 WORD_MAN,
                 WORD_COMPLETIONS
             ]
