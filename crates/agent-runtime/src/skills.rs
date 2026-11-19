@@ -196,12 +196,15 @@ pub const MAX_SKILL_MD_BYTES: u64 = block_engine::workspace_dir::MAX_MEMBER_BYTE
 /// second.
 pub const MAX_SKILL_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
-/// Most bytes read across one whole listing, every directory together.
+/// Most bytes read in one listing, per scope: once for the user's directories and once for the
+/// project's.
 ///
 /// The per-file and per-folder bounds still multiply out to gigabytes over a directory of
 /// folders (spec 038 review round 1, B1). SHA-256 runs at a few hundred megabytes a second on
 /// this hardware, so 64 MiB keeps a listing well under a second while holding dozens of skills
-/// with their assets. Past it, each folder left is a problem saying so.
+/// with their assets. Past it, each folder left is a problem saying so. Per scope, so the
+/// user's own files can never push a project's out of the listing (round 2, C-5). Every byte
+/// read is taken from it, including those of a read that was then refused (round 2, B-2).
 pub const MAX_BYTES_PER_LISTING: u64 = 64 * 1024 * 1024;
 
 /// Most files read in one skill folder.
@@ -224,18 +227,23 @@ pub const MAX_SKILL_DEPTH: usize = 6;
 /// directory is read as [`DirState::Partial`] and says so.
 pub const MAX_SKILLS_PER_DIR: usize = 256;
 
-/// Most entries looked at in one skills directory, skill folders or not.
+/// Most entries looked at in one skills directory, skill folders or not, and in one skill
+/// folder's walk, directories included.
 ///
 /// The client guide's "max 2000 directories" for a walk. Without it a clone holding a hundred
 /// thousand folders with no `SKILL.md` in any is listed, sorted and probed whole (review round
-/// 1, B1). Past it the directory is [`DirState::Partial`].
+/// 1, B1), and one skill holding a hundred thousand empty directories is queued whole before a
+/// file is counted (round 2, B-1). Past it a directory is [`DirState::Partial`] and a skill
+/// folder is a problem.
 pub const MAX_ENTRIES_PER_DIR: usize = 2000;
 
 /// Folder names Claude Code skips in its personal and project directories, so a folder of
 /// one of these names is not claimed for it: "Reserved name `synced`" and "Reserved name
-/// `anthropic-skills`" (<https://code.claude.com/docs/en/skills>, read 2026-11-19).
+/// `anthropic-skills`" (<https://code.claude.com/docs/en/skills>, read 2026-11-19). The
+/// second also reserves the `anthropic-skills:` namespace, which no name Tervin offers can
+/// reach, since [`name_rule`] refuses a colon (review round 2, B-4).
 fn claude_code_skips(name: &str) -> bool {
-    name == "synced" || name.starts_with("anthropic-skills")
+    name == "synced" || name == "anthropic-skills"
 }
 
 /// A path, serialised as text. Not every path is UTF-8, and one that is not would otherwise
@@ -352,8 +360,10 @@ pub fn discover(project_root: &Path, home: &Path) -> Discovered {
         project_digest: String::new(),
         project_whole: true,
     };
-    let inside = std::fs::canonicalize(project_root).ok();
-    let mut budget = MAX_BYTES_PER_LISTING;
+    let root = std::fs::canonicalize(project_root).ok();
+    let home_at = std::fs::canonicalize(home).ok();
+    let mut user_budget = MAX_BYTES_PER_LISTING;
+    let mut project_budget = MAX_BYTES_PER_LISTING;
     // Every field is length-prefixed, as `workspace_dir`'s fingerprint is, so `ab` beside `c`
     // and `a` beside `bc` are two different digests.
     let mut project = Sha256::new();
@@ -364,14 +374,27 @@ pub fn discover(project_root: &Path, home: &Path) -> Discovered {
             Scope::Project => project_root,
         };
         let path = base.join(dir);
-        let within_project = scope == Scope::User
-            && inside.as_ref().is_some_and(|root| {
-                std::fs::canonicalize(&path).is_ok_and(|resolved| resolved.starts_with(root))
-            });
-        let (state, read) = if within_project {
+        // A user directory whose path, before any link in it is followed, lies inside the
+        // project arrived with the project as far as Tervin can tell, as a home opened as a
+        // project does: it is read by the project's rules, and where it *is* one of the
+        // project's own directories it is not read a second time (round 1, B2; round 2, B-3).
+        let (in_project, twin) = match (scope, &root, &home_at) {
+            (Scope::User, Some(root), Some(home_at)) => (
+                home_at.join(dir).starts_with(root),
+                home_at.join(dir) == root.join(dir)
+                    && searched_dirs().contains(&(Scope::Project, dir)),
+            ),
+            _ => (false, false),
+        };
+        let (state, read) = if twin {
             (DirState::InsideProject, Vec::new())
         } else {
-            read_skills_dir(base, dir, scope, &mut budget)
+            let follow = scope == Scope::User && !in_project;
+            let budget = match scope {
+                Scope::User => &mut user_budget,
+                Scope::Project => &mut project_budget,
+            };
+            read_skills_dir(base, dir, scope, follow, budget)
         };
         if scope == Scope::Project {
             field(&mut project, dir.as_bytes());
@@ -497,14 +520,15 @@ fn state_word(state: &DirState) -> String {
     }
 }
 
-/// Read every skill folder directly under `base/dir`, in name order.
+/// Read every skill folder directly under `base/dir`, in name order, following links only
+/// where `follow` says the directory is the user's own.
 fn read_skills_dir(
     base: &Path,
     dir: &'static str,
     scope: Scope,
+    follow: bool,
     budget: &mut u64,
 ) -> (DirState, Vec<Result<Skill, Problem>>) {
-    let follow = scope == Scope::User;
     let path = base.join(dir);
     if !follow {
         // `.claude` and `.claude/skills` are a project's own entries too, and a committed link
@@ -595,18 +619,37 @@ fn read_skills_dir(
             meta.is_dir()
         };
         // Only a folder holding a `SKILL.md` is a skill folder; anything else beside them, a
-        // README explaining the directory, is not one and is not a problem either.
-        if !is_dir || std::fs::symlink_metadata(folder.join(SKILL_MD)).is_err() {
+        // README explaining the directory, is not one and is not a problem either. A
+        // `SKILL.md` lying in the directory itself is one a host may load (Gemini CLI does,
+        // round 2, C-3), and Tervin lists only folders, so it is named rather than passed over.
+        let read = if name == SKILL_MD {
+            Err(format!(
+                "a {SKILL_MD} directly in {dir}, not in a folder of its own; Tervin lists only \
+                 skill folders"
+            ))
+        } else if !is_dir {
             continue;
-        }
+        } else {
+            match std::fs::symlink_metadata(folder.join(SKILL_MD)) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                // Not absence: a folder Tervin cannot look into is named, so a listing never
+                // reads as whole while it holds one (round 2, C-2).
+                Err(e) => Err(format!("{SKILL_MD} could not be looked at: {}", e.kind())),
+                // Checked before the read, so the folder past the bound is never read.
+                Ok(_) if out.len() == MAX_SKILLS_PER_DIR => {
+                    state = DirState::Partial;
+                    break;
+                }
+                Ok(_) => match name.to_str() {
+                    Some(_) => read_skill(&folder, dir, scope, follow, budget),
+                    None => Err(NOT_UTF8.to_string()),
+                },
+            }
+        };
         if out.len() == MAX_SKILLS_PER_DIR {
             state = DirState::Partial;
             break;
         }
-        let read = match name.to_str() {
-            Some(_) => read_skill(&folder, dir, scope, follow, budget),
-            None => Err(NOT_UTF8.to_string()),
-        };
         out.push(read.map_err(problem));
     }
     (state, out)
@@ -710,6 +753,9 @@ fn read_skill(
 /// Every file under `root`, relative, `/`-separated and sorted, within the bounds.
 fn walk(root: &Path, follow: bool) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
+    // Every entry, directories too: a folder holding a hundred thousand empty directories has
+    // no file to count and is still a walk to bound (round 2, B-1).
+    let mut seen = 0usize;
     let mut stack = vec![(PathBuf::new(), 0usize)];
     while let Some((at, depth)) = stack.pop() {
         if depth > MAX_SKILL_DEPTH {
@@ -719,6 +765,12 @@ fn walk(root: &Path, follow: bool) -> Result<Vec<String>, String> {
         }
         let entries = std::fs::read_dir(root.join(&at)).map_err(|e| e.kind().to_string())?;
         for entry in entries {
+            seen += 1;
+            if seen > MAX_ENTRIES_PER_DIR {
+                return Err(format!(
+                    "it holds more than {MAX_ENTRIES_PER_DIR} entries, past what Tervin reads"
+                ));
+            }
             let entry = entry.map_err(|e| e.kind().to_string())?;
             let path = at.join(entry.file_name());
             let shown = slashed(&path);
@@ -825,10 +877,10 @@ fn read_file(
         }
         total += n as u64;
     }
+    *budget = budget.saturating_sub(total);
     if total > limit {
         return Err(format!("grew past {limit} bytes while it was read"));
     }
-    *budget -= total;
     Ok((total, sha.finalize().to_vec(), keep.then_some(kept)))
 }
 

@@ -315,17 +315,21 @@ fn a_folder_claude_code_reserves_is_not_claimed_for_it() {
     // (review round 1, B4). Copilot CLI reads the same project directory and has no such rule.
     let (project, home) = dirs();
     skill(project.path(), ".claude/skills", "synced");
+    skill(project.path(), ".claude/skills", "anthropic-skills");
+    // Only the exact name and its colon namespace are reserved, and no name Tervin offers
+    // holds a colon, so a name that merely starts alike is Claude Code's (round 2, B-4).
     skill(project.path(), ".claude/skills", "anthropic-skills-x");
 
     let found = skills::discover(project.path(), home.path());
 
-    assert_eq!(found.skills.len(), 2, "{:?}", found.problems);
+    assert_eq!(found.skills.len(), 3, "{:?}", found.problems);
     for skill in &found.skills {
-        assert_eq!(skill.read_by, vec!["copilot-acp"], "{}", skill.name);
-        assert_eq!(
-            skills::loadability(skill, "claude-code"),
-            Loadability::NotInDirThisHostReads
-        );
+        let expected = if skill.name == "anthropic-skills-x" {
+            vec!["claude-code", "copilot-acp"]
+        } else {
+            vec!["copilot-acp"]
+        };
+        assert_eq!(skill.read_by, expected, "{}", skill.name);
     }
 }
 
@@ -417,6 +421,141 @@ fn a_whole_project_listing_says_so_and_a_problem_makes_it_partial() {
         "---\ndescription: Has no name.\n---\n",
     );
     assert!(!skills::discover(project.path(), home.path()).project_whole);
+}
+
+#[test]
+fn a_committed_link_at_a_users_directory_inside_the_project_is_not_followed() {
+    // A home opened as a project whose `.claude/skills` is a committed link: the user pass is
+    // the project's pass for that directory, so the link is refused, never followed
+    // (round 2, B-3).
+    let home = tempfile::tempdir().expect("home");
+    let elsewhere = tempfile::tempdir().expect("elsewhere");
+    skill(elsewhere.path(), "skills", "pdf");
+    fs::create_dir_all(home.path().join(".claude")).expect("mkdir");
+    std::os::unix::fs::symlink(
+        elsewhere.path().join("skills"),
+        home.path().join(".claude/skills"),
+    )
+    .expect("link");
+    // And a user-only directory inside it is read, by the project's rules, rather than
+    // passed over by both passes: its own committed link is refused too.
+    skill(home.path(), ".copilot/skills", "notes");
+    let linked = skill(elsewhere.path(), "more", "linked");
+    std::os::unix::fs::symlink(&linked, home.path().join(".copilot/skills/linked")).expect("link");
+
+    let found = skills::discover(home.path(), home.path());
+
+    assert_eq!(
+        found
+            .skills
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["notes"],
+        "{:?}",
+        found.problems
+    );
+    assert_eq!(
+        found
+            .problems
+            .iter()
+            .map(|p| p.path.clone())
+            .collect::<Vec<_>>(),
+        vec![home.path().join(".copilot/skills/linked")]
+    );
+}
+
+#[test]
+fn a_folder_tervin_cannot_look_into_is_named_and_the_listing_is_not_whole() {
+    // Not absence: a folder whose SKILL.md cannot be looked at is a problem (round 2, C-2).
+    let (project, home) = dirs();
+    skill(project.path(), ".agents/skills", "open");
+    let locked = skill(project.path(), ".agents/skills", "locked");
+    set_mode(&locked, 0o000);
+
+    let found = skills::discover(project.path(), home.path());
+    set_mode(&locked, 0o755);
+
+    if found.skills.iter().any(|s| s.name == "locked") {
+        eprintln!(
+            "skipped: this user can read a directory with mode 000, so nothing is unreadable"
+        );
+        return;
+    }
+    assert_eq!(
+        found
+            .problems
+            .iter()
+            .map(|p| p.path.clone())
+            .collect::<Vec<_>>(),
+        vec![locked]
+    );
+    assert!(!found.project_whole);
+}
+
+#[test]
+fn a_skill_md_directly_in_a_skills_directory_is_named() {
+    // Gemini CLI loads one there; Tervin lists folders only, so it says so (round 2, C-3).
+    let (project, home) = dirs();
+    write(
+        &project.path().join(".gemini/skills/SKILL.md"),
+        "---\nname: skills\ndescription: Reviews changes.\n---\n",
+    );
+
+    let found = skills::discover(project.path(), home.path());
+
+    assert_eq!(found.skills, vec![]);
+    assert_eq!(
+        found
+            .problems
+            .iter()
+            .map(|p| p.path.clone())
+            .collect::<Vec<_>>(),
+        vec![project.path().join(".gemini/skills/SKILL.md")]
+    );
+    assert!(!found.project_whole);
+}
+
+#[test]
+fn a_skill_holding_more_entries_than_its_bound_is_a_problem() {
+    // Empty directories count: there is no file for the file bound to see (round 2, B-1).
+    let (project, home) = dirs();
+    let folder = skill(project.path(), ".agents/skills", "wide");
+    for n in 0..=MAX_ENTRIES_PER_DIR {
+        fs::create_dir_all(folder.join(format!("d{n:05}"))).expect("mkdir");
+    }
+
+    let found = skills::discover(project.path(), home.path());
+
+    assert_eq!(found.skills, vec![]);
+    assert!(
+        found.problems[0].reason.contains("entries"),
+        "{:?}",
+        found.problems
+    );
+}
+
+#[test]
+fn the_users_files_cannot_push_a_projects_out_of_the_listing() {
+    // Each scope has its own byte budget (round 2, C-5).
+    let (project, home) = dirs();
+    let per_file = usize::try_from(MAX_SKILL_FILE_BYTES).expect("fits");
+    let mine = usize::try_from(MAX_BYTES_PER_LISTING / MAX_SKILL_FILE_BYTES).expect("fits") + 1;
+    for n in 0..mine {
+        let folder = skill(home.path(), ".claude/skills", &format!("mine-{n:02}"));
+        fs::write(folder.join("asset.bin"), vec![b'x'; per_file]).expect("write");
+    }
+    let theirs = skill(project.path(), ".claude/skills", "theirs");
+    fs::write(theirs.join("asset.bin"), vec![b'x'; per_file]).expect("write");
+
+    let found = skills::discover(project.path(), home.path());
+
+    assert!(
+        found.skills.iter().any(|s| s.name == "theirs"),
+        "{:?}",
+        found.problems
+    );
+    assert!(found.project_whole);
 }
 
 #[test]
