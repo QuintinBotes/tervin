@@ -1,0 +1,36 @@
+Design and correctness review of a planned change to my own project, Tervin (a terminal workspace
+I build and run on my own machine). I wrote this plan; this is the third and last round. Read-only:
+do not change any file.
+
+Repository: the current directory. Read first:
+- CLAUDE.md (the honesty rule)
+- docs/ARCHITECTURE.md, section "Rules", and "Git is read as an allowlist"
+- specs/043-review-loop/reviews/classifier-round1.md and classifier-round2.md
+- specs/043-review-loop/plan.md, section "Protected surfaces, as built from 2026-11-19",
+  "Surface 2: the rules engine's classifier", piece C1 as revised after round 2. That is the whole
+  change under review.
+- crates/rules-engine/src/classify.rs: the publishing section (search `--- publishing`), the
+  tokenizer, and how wrappers are looked through; crates/rules-engine/src/git.rs: `plain_line`.
+- GitHub issues #269 and #272 are referenced as filed; the plan says what each is.
+
+What changed since round 2. C1 is now an allowlist: when a `gh` segment holds the word `pr`, or
+its text is not plain by `git::plain_line`, it is silent only for the everyday read form (every
+word plain, then `pr`, then exactly `view`, `checks`, `list`, `diff` or `status`), and High
+otherwise. Option grammar is no longer read. A read in an unusual order asks, which is the cost the
+git reader also pays. Two spellings that lower every program the same way are filed rather than
+fixed here (#269, `exec -la`; #272, a redirection glued to the program word).
+
+What the safeguard is for. A High rating is what makes policy ask before a line runs. Today `gh
+pr create` and `gh pr merge` rate Low. The change only raises ratings.
+
+Questions, each HOLDS or DOES NOT HOLD, with a concrete command line for every DOES NOT HOLD:
+1. Does any spelling of `gh pr create`, `gh pr new` or `gh pr merge` whose program the tokenizer
+   reads as `gh` still rate below High (other than #269 and #272)?
+2. Is the everyday read form ever reached by a line that writes to a pull request?
+3. Is the reason one sentence and true for every line the rule fires on, including a non-plain
+   `gh` line with no `pr` word, and is the side effect true?
+4. Does raising a read written in an unusual order to High contradict anything the plan or the
+   architecture document claims?
+
+Severity: P1 or P2 only with a concrete command line that shows the failure; everything else is
+P3 and does not block. Then give a verdict for C1, GO or NO-GO. Keep the answer under 600 words.

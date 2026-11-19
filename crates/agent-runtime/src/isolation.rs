@@ -1138,6 +1138,8 @@ fn judge(
         None => failed.push("the process's capabilities could not be read".to_string()),
     }
     if failed.is_empty() {
+        // Observed: this probe's own reading of the three checks above, in the container it
+        // just ran (`a_container_cannot_write_outside_its_mount_and_holds_no_capabilities`).
         CapabilityLevel::Supported
     } else {
         CapabilityLevel::partial(format!("observed in {tag}: {}", failed.join("; ")))

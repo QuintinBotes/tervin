@@ -133,6 +133,11 @@ for line in sys.stdin:
                   and nth == int(os.environ.get("PEER_SETTLE", "0")))
         if settle and nth > 1:
             send(settlement(accepted[0]))
+        # A model change read before the start answer is applied: the reader's side of #230.
+        if m == "session/start" and os.environ.get("PEER_MODEL_FIRST"):
+            send({"jsonrpc": "2.0", "method": "session/modelChanged", "params": {
+                "sessionId": "s-1", "modelId": os.environ["PEER_MODEL_FIRST"], "providerId": "meta",
+                "source": "client", "sourceRange": "r", "viewCursor": "v1"}})
         send(reply)
         if settle and nth == 1:
             send(settlement(accepted[0]))
@@ -1133,6 +1138,23 @@ async fn a_drifted_schema_keeps_the_bridge_partial_after_resolved_by_user() {
 }
 
 // ------------------------------------------------------------------ models
+
+/// #230: the reader can apply `session/modelChanged` before the launch task reads the start
+/// answer it was handed. Sent ahead of the answer, the change is always read first.
+#[tokio::test]
+async fn a_model_change_read_before_the_start_answer_is_applied_is_not_overwritten_by_it() {
+    let (_peer, mut config) = Peer::new(json!([]), json!([]));
+    config
+        .env
+        .push(("PEER_MODEL_FIRST".into(), "muse-ember-1.0".into()));
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    assert_eq!(
+        session.session.session_metadata().model.as_deref(),
+        Some("muse-ember-1.0"),
+        "the start answer's null model replaced the change Muse had already reported"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
 
 #[tokio::test]
 async fn the_reported_model_is_the_one_session_model_changed_named() {

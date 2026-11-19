@@ -8,7 +8,7 @@ import { useChanges } from "./useChanges";
 
 vi.mock("../../lib/api", async (load) => ({
   ...await load<typeof import("../../lib/api")>(),
-  gateList: vi.fn(), gateAnswer: vi.fn(), taskVerdict: vi.fn(),
+  gateList: vi.fn(), gateAnswer: vi.fn(), taskVerdict: vi.fn(), prCompose: vi.fn(),
 }));
 
 function task(id = "task_a", over: Partial<api.Task> = {}): api.Task {
@@ -20,8 +20,9 @@ function task(id = "task_a", over: Partial<api.Task> = {}): api.Task {
     updated_at: "2026-09-18T00:00:00Z", archived_at: null, ...over,
   };
 }
-function reviewTask(row = task(), gated = true, live = false) {
-  return { task: row, thread_live: live, merge_target: "main", gate: gated ? {
+function reviewTask(row = task(), gated = true, live = false, seen: Partial<api.GateReview> = {}): api.GateReview {
+  return { task: row, thread_live: live, merge_target: "main", role_name: null, role_colour: null,
+    runtime_name: null, runtime_source: null, tests: null, tests_command: null, ...seen, gate: gated ? {
     id: `gate_${row.id}`, kind: "pr" as const, task_id: row.id, spec_id: null,
     thread_id: row.thread_id, summary: row.title, deadline_kind: "nothing_waiting" as const,
     requested_at: row.created_at, answered_at: null, answer: null,
@@ -229,4 +230,71 @@ it("draws_no_verdict_bar_while_nothing_waits_and_finds_one_through_the_header_re
   fireEvent.click(view.getByRole("button", { name: "Refresh" }));
   expect(await view.findByRole("button", { name: "Refresh verdicts" })).toBeTruthy();
   expect(view.getByRole("region", { name: "Task verdict" }).className).not.toContain("sr-only");
+});
+
+// Spec 013 T010: the Verdict sub, every field read from the host and named as what it is.
+it("the_verdict_sub_names_role_and_runtime_or_says_none_recorded", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([
+    reviewTask(task("task_a"), true, false, { role_name: "Reviewer", role_colour: "#3CC9A7", runtime_name: "Codex", runtime_source: "run" }),
+    reviewTask(task("task_b"), true, false),
+  ]);
+  const view = render(<ReviewSurface />);
+  await choose(view, "task_a");
+  expect(view.getByTestId("verdict-sub").textContent).toBe(
+    "Reviewer (current Role) on Codex (runtime last recorded), no test run observed");
+  await choose(view, "task_b");
+  expect(view.getByTestId("verdict-sub").textContent).toBe("No Role on runtime not recorded, no test run observed");
+});
+
+it("tests_are_drawn_only_from_an_observed_summary_else_no_test_run_observed", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([
+    reviewTask(task("task_a"), true, true, { runtime_name: "Claude Code", runtime_source: "thread",
+      tests: { runner: "cargo", passed: 23, failed: 1, skipped: 0 }, tests_command: "cargo test" }),
+    reviewTask(task("task_b"), true, false, { tests: null, tests_command: null }),
+  ]);
+  const view = render(<ReviewSurface />);
+  await choose(view, "task_a");
+  expect(view.getByTestId("verdict-sub").textContent).toBe(
+    "No Role on Claude Code, tests reported in the output of cargo test: 23 passed, 1 failed");
+  await choose(view, "task_b");
+  const sub = view.getByTestId("verdict-sub").textContent ?? "";
+  expect(sub).toContain("no test run observed");
+  expect(sub).not.toMatch(/\d+ passed/);
+});
+
+// Spec 013 T031: the draft is composed offline and shown in full; nothing offers to send it.
+it("the_draft_is_shown_in_full_with_sends_to_the_destination", async () => {
+  vi.mocked(api.prCompose).mockResolvedValue({
+    title: "task_a: Review task_a", body: "The requested work\n\nSpec: Parser (`.tervin/specs/parser.md`)\n\n# Run trace\n",
+    destination: { kind: "github", repo: "owner/repo" },
+  });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  fireEvent.click(view.getByRole("button", { name: "Draft pull request" }));
+  await waitFor(() => expect(api.prCompose).toHaveBeenCalledWith("task_a"));
+  const group = await view.findByRole("group", { name: "Pull request draft" });
+  await waitFor(() => expect(group.textContent).toContain("Sends to github.com owner/repo."));
+  expect(group.textContent).toContain("task_a: Review task_a");
+  expect(group.querySelector("pre")?.textContent).toBe(
+    "The requested work\n\nSpec: Parser (`.tervin/specs/parser.md`)\n\n# Run trace\n");
+});
+
+it("with_no_github_connector_create_is_absent_and_the_sentence_names_spec_015", async () => {
+  vi.mocked(api.prCompose).mockResolvedValue({ title: "t", body: "b", destination: { kind: "local", path: "/srv/repo.git" } });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  fireEvent.click(view.getByRole("button", { name: "Draft pull request" }));
+  const group = await view.findByRole("group", { name: "Pull request draft" });
+  await waitFor(() => expect(group.textContent).toContain("a path on this machine, /srv/repo.git"));
+  expect(view.queryByRole("button", { name: /create/i })).toBeNull();
+  expect(group.textContent).toContain("needs the GitHub connector from spec 015");
+});
+
+it("launchpad_says_it_needs_the_connector_and_lists_nothing", async () => {
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const group = view.getByRole("group", { name: "Pull request draft" });
+  expect(group.textContent).toContain("Launchpad");
+  expect(group.textContent).toContain("lists nothing in this build");
+  expect(api.prCompose).not.toHaveBeenCalled();
 });

@@ -9,8 +9,8 @@
  * what the screen shows is a real-window check (`seen.md`).
  */
 
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import type { DiffLine, Hunk } from "@/lib/api";
 import { DiffView } from "./DiffView";
 
@@ -104,5 +104,28 @@ describe("the diff view", () => {
     expect(box.className).toContain("bg-terminal");
     expect(box.className).toContain("text-terminal-foreground");
     expect((box.firstElementChild as HTMLElement).className).toContain("font-mono");
+  });
+  it("a_line_handler_is_optional_and_a_diff_without_one_is_unchanged", () => {
+    const plain = render(<DiffView hunks={[HUNK]} />);
+    expect(plain.container.querySelector("button")).toBeNull();
+    const before = rows(plain.container);
+    cleanup();
+
+    const onLine = vi.fn();
+    const taking = render(<DiffView hunks={[HUNK]} onLine={onLine} />);
+    // The same rows and the same text in every cell: the handler adds buttons, not words.
+    expect(rows(taking.container).map((row) => row.cells)).toEqual(before.map((row) => row.cells));
+    // A removed line is addressed on the old side, an added or context line on the new, and
+    // git's no-newline marker has no number and takes no comment.
+    fireEvent.click(taking.getByRole("button", { name: "Comment on old line 15" }));
+    fireEvent.click(taking.getByRole("button", { name: "Comment on new line 15" }));
+    fireEvent.click(taking.getByRole("button", { name: "Comment on new line 16" }));
+    expect(onLine.mock.calls.map(([hunk, side, line]) => [hunk === HUNK, side, line])).toEqual([
+      [true, "old", 15],
+      [true, "new", 15],
+      [true, "new", 16],
+    ]);
+    expect(taking.queryByRole("button", { name: "Comment on old line 14" })).toBeNull();
+    expect(taking.getAllByRole("button")).toHaveLength(4);
   });
 });

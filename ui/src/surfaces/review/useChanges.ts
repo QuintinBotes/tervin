@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
+import { useComments, type CommentTarget } from "./useComments";
 import { useVerdict } from "./useVerdict";
 import type { EmptyProps } from "../../design/tervin/Empty";
 
@@ -288,6 +289,22 @@ export function useChanges() {
     return () => { live = false; };
   }, [threadId, loadedAt, sameProject, pushNotice]);
 
+  /** What Review would draw for `path` in the change set `key` now: the shape a comment is held to. */
+  const hunksOf = (key: string, path: string) => {
+    const held = trees[key];
+    const match = (d: api.FileDiff) => d.path === path || d.old_path === path;
+    const whole = held?.whole.find(match);
+    return whole ? (held!.pending.find(match) ?? whole).hunks : null;
+  };
+  const thread = threadId ? threads[threadId] : undefined;
+  const target: CommentTarget = selectedKey === PROJECT
+    ? { unavailable: "This is your project directory, not a copy of the repo an agent was handed, so no Thread wrote it to send to." }
+    : !threadId ? { unavailable: "No Thread is recorded for this change set, so there is nothing to send to." }
+    : !thread ? { unavailable: "The Thread that wrote this change set is not running in this window." }
+    : thread.paneId ? { unavailable: "Tervin observes this Thread in a pane and cannot send to it." }
+    : { threadId, name: name?.agent ?? thread.title };
+  const comments = useComments({ here, tree: selectedKey, hunksOf, target });
+
   const tree = selectedKey === null ? undefined : trees[selectedKey];
   const files = tree?.whole ?? [];
   const pendingOf = (path: string) => tree?.pending.find((d) => d.path === path) ?? null;
@@ -406,6 +423,7 @@ export function useChanges() {
         attribution: attribution !== null ? attributionLines(attribution.find((a) => a.path === open.path)) : null,
         binary: open.binary ? t("review.binary", { path: open.path }) : null,
         hunks: (openPending ?? open).hunks,
+        onLine: comments.onLine(selectedKey ?? PROJECT, open.path),
         onAccept: openPending && !cannotApply(openPending) ? () => void apply([openPending], true, false) : null,
         onReject: openPending && !cannotApply(openPending) ? () => { setReport(null); setConfirming(openPending.path); } : null,
         confirm: openPending && confirming === openPending.path ? {
@@ -420,6 +438,7 @@ export function useChanges() {
         accepted: pendingOf(d.path) === null,
         onOpen: () => { setReviewFile(d.path); setConfirming(null); },
       })),
+      comments,
       more: !allFiles && others.length > LISTED_FILES ? {
         label: t("review.more", { n: others.length - LISTED_FILES }),
         onPress: () => setAllFiles(true),

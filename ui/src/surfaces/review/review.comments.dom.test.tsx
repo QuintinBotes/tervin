@@ -1,0 +1,217 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * A comment on a diff line, sent to the Thread that wrote the change (spec 043 US1).
+ *
+ * The claims are about what leaves the window on Send: one `thread_send` whose text is the
+ * comments, each beside the line it names, and whose attachments are the hunks those comments
+ * sit on, each once, and nothing else of the change set. A comment whose hunk has changed since
+ * is not sent as if it still applied, and with no Thread to send to the tray says so instead of
+ * promising a later delivery.
+ *
+ * What is stubbed is the IPC boundary. The host half, that a diff attachment reaches a real
+ * agent over a real pipe as its patch and nothing more, is
+ * `a_diff_attachment_reaches_the_agent_as_its_patch_and_nothing_else` in
+ * `crates/agent-runtime/tests/acp_session.rs`.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, waitFor, within, type RenderResult } from "@testing-library/react";
+import * as api from "../../lib/api";
+import { useWorkspace, type ThreadView } from "../../lib/store";
+import { ReviewSurface } from "./ReviewSurface";
+
+const WORKTREE = "/Users/x/Library/Application Support/tervin/worktrees/thr_c0ffee";
+const THREAD = "thr_c0ffee";
+
+const line = (kind: api.DiffLine["kind"], content: string, old: number | null, now: number | null): api.DiffLine =>
+  ({ kind, content, old_lineno: old, new_lineno: now });
+
+/** Two hunks in one file: the first is commented on, the second never is. */
+function twoHunks(first = "let a = 2;"): api.FileDiff {
+  return {
+    path: "src/lib.rs",
+    old_path: null,
+    kind: "modified",
+    binary: false,
+    added_lines: 2,
+    removed_lines: 2,
+    raw_header: ["diff --git a/src/lib.rs b/src/lib.rs"],
+    hunks: [
+      {
+        old_start: 1, old_lines: 2, new_start: 1, new_lines: 2, section: null,
+        lines: [
+          line("removed", "let a = 1;", 1, null),
+          line("added", first, null, 1),
+          line("context", "let b = 0;", 2, 2),
+        ],
+      },
+      {
+        old_start: 40, old_lines: 1, new_start: 40, new_lines: 1, section: "fn far_away()",
+        lines: [
+          line("removed", "SECRET_OLD", 40, null),
+          line("added", "SECRET_NEW", null, 40),
+        ],
+      },
+    ],
+  };
+}
+
+function runningThread(): ThreadView {
+  return {
+    id: THREAD,
+    profileId: "claude",
+    runtimeId: "claude-code",
+    title: "Fix the parser",
+    state: "working",
+    events: [],
+    capabilities: null,
+    permissions: null,
+    info: null,
+    placement: {
+      kind: "isolated",
+      worktree: { path: WORKTREE, cwd: WORKTREE, repo: "/Users/x/proj", branch: "tervin/c0ffee11" },
+      tier: "worktree",
+    },
+  } as unknown as ThreadView;
+}
+
+let diff: api.FileDiff;
+
+beforeEach(() => {
+  diff = twoHunks();
+  vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
+  vi.spyOn(api, "settingsGet").mockResolvedValue(null);
+  vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
+  vi.spyOn(api, "gateList").mockResolvedValue([]);
+  vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+  vi.spyOn(api, "threadWorktrees").mockResolvedValue([
+    { path: WORKTREE, branch: "tervin/c0ffee11", in_use: true, uncommitted: 1 },
+  ]);
+  vi.spyOn(api, "gitDiff").mockImplementation(async (_mode, _path, root) => (root === WORKTREE ? [diff] : []));
+  vi.spyOn(api, "threadSend").mockResolvedValue([]);
+  useWorkspace.setState({
+    reviewFile: null,
+    notices: [],
+    dismissedNotices: [],
+    threads: { [THREAD]: runningThread() },
+    agents: { profiles: [{ id: "claude", name: "Claude Code" }] } as unknown as api.AgentsOverview,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** Mount Review and wait for the agent's change set to be on screen. */
+async function mounted(): Promise<RenderResult> {
+  const view = render(<ReviewSurface />);
+  await waitFor(() => expect(view.queryByRole("button", { name: "Comment on new line 1" })).toBeTruthy());
+  return view;
+}
+
+function comment(view: RenderResult, button: string, text: string) {
+  fireEvent.click(view.getByRole("button", { name: button }));
+  const tray = within(view.getByTestId("review-comments"));
+  fireEvent.change(tray.getByRole("textbox"), { target: { value: text } });
+  fireEvent.click(tray.getByRole("button", { name: "Add comment" }));
+}
+
+describe("a comment on a diff line", () => {
+  it("a_comment_is_addressed_to_the_line_it_was_written_on", async () => {
+    const view = await mounted();
+    fireEvent.click(view.getByRole("button", { name: "Comment on old line 1" }));
+    const tray = within(view.getByTestId("review-comments"));
+    expect(tray.getByLabelText("Comment on src/lib.rs:1 (old)")).toBeTruthy();
+    fireEvent.change(tray.getByRole("textbox"), { target: { value: "Why was this removed?" } });
+    fireEvent.click(tray.getByRole("button", { name: "Add comment" }));
+
+    const row = within(view.getByTestId("review-comment"));
+    expect(row.getByText("src/lib.rs:1 (old)")).toBeTruthy();
+    expect(row.getByText("Why was this removed?")).toBeTruthy();
+  });
+
+  it("send_delivers_exactly_the_comments_in_the_tray_and_only_their_hunks", async () => {
+    const view = await mounted();
+    comment(view, "Comment on new line 1", "Use a constant.");
+    comment(view, "Comment on new line 2", "And here.");
+    fireEvent.click(within(view.getByTestId("review-comments")).getByRole("button", { name: "Send 2 comments to Claude Code" }));
+    await waitFor(() => expect(api.threadSend).toHaveBeenCalledTimes(1));
+
+    const [thread, content, attachments] = vi.mocked(api.threadSend).mock.calls[0]!;
+    expect(thread).toBe(THREAD);
+    expect(content).toBe([
+      "Review comments on your change, each on the line it names. The hunk each was written on is attached.",
+      "",
+      "src/lib.rs:1 (new): Use a constant.",
+      "src/lib.rs:2 (new): And here.",
+    ].join("\n"));
+    // Two comments on one hunk attach it once; the hunk nobody commented on is not sent.
+    expect(attachments).toEqual([{
+      kind: "diff",
+      path: "src/lib.rs",
+      patch: "@@ -1,2 +1,2 @@\n-let a = 1;\n+let a = 2;\n let b = 0;",
+    }]);
+    expect(JSON.stringify(vi.mocked(api.threadSend).mock.calls)).not.toContain("SECRET");
+  });
+
+  it("the_tray_says_sent_to_runtime_at_a_time", async () => {
+    const view = await mounted();
+    comment(view, "Comment on new line 1", "Use a constant.");
+    fireEvent.click(within(view.getByTestId("review-comments")).getByRole("button", { name: "Send 1 comment to Claude Code" }));
+
+    await waitFor(() => expect(view.getByRole("status").textContent).toMatch(/^Sent 1 comment to Claude Code at \d\d:\d\d\.$/));
+    // Sent comments leave the tray; the line that says so stays.
+    expect(view.queryByTestId("review-comment")).toBeNull();
+  });
+
+  it("a_comment_whose_line_moved_is_marked_written_against_an_earlier_diff_and_asked_about", async () => {
+    const view = await mounted();
+    comment(view, "Comment on new line 1", "Use a constant.");
+    // The agent edits the line; Review reads the change set again.
+    diff = twoHunks("let a = 3;");
+    fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() => expect(view.getByText(/Written against an earlier diff/)).toBeTruthy());
+
+    const tray = within(view.getByTestId("review-comments"));
+    const send = tray.getByRole("button", { name: "Send 0 comments to Claude Code" });
+    expect((send as HTMLButtonElement).disabled).toBe(true);
+    expect(tray.getByText("Every comment here was written against an earlier diff. Include one to send it.")).toBeTruthy();
+
+    fireEvent.click(tray.getByRole("checkbox", { name: "Include it when sending" }));
+    fireEvent.click(tray.getByRole("button", { name: "Send 1 comment to Claude Code" }));
+    await waitFor(() => expect(api.threadSend).toHaveBeenCalledTimes(1));
+    const [, content, attachments] = vi.mocked(api.threadSend).mock.calls[0]!;
+    expect(content).toContain("src/lib.rs:1 (new), written against an earlier diff: Use a constant.");
+    // The hunk it was written on, not the one on screen now.
+    expect(JSON.stringify(attachments)).toContain("+let a = 2;");
+  });
+
+  it("a_comment_on_a_file_renamed_since_is_matched_by_its_old_path", async () => {
+    const view = await mounted();
+    comment(view, "Comment on new line 1", "Use a constant.");
+    // The agent renames the file and leaves the hunk as it was: the comment still applies.
+    diff = { ...twoHunks(), path: "src/core.rs", old_path: "src/lib.rs", kind: "renamed" };
+    fireEvent.click(view.getByRole("button", { name: /^Refresh/ }));
+    await waitFor(() => expect(view.getAllByText("src/core.rs").length).toBeGreaterThan(0));
+
+    expect(view.queryByText(/Written against an earlier diff/)).toBeNull();
+    fireEvent.click(within(view.getByTestId("review-comments")).getByRole("button", { name: "Send 1 comment to Claude Code" }));
+    await waitFor(() => expect(api.threadSend).toHaveBeenCalledTimes(1));
+  });
+
+  it("with_no_thread_to_send_to_send_says_why_and_the_comments_are_held_for_the_visit", async () => {
+    useWorkspace.setState({ threads: {} });
+    vi.mocked(api.threadWorktrees).mockResolvedValue([]);
+    vi.mocked(api.gitDiff).mockImplementation(async (_mode, _path, root) => (root === undefined ? [diff] : []));
+    const view = await mounted();
+    comment(view, "Comment on new line 1", "Use a constant.");
+
+    const tray = within(view.getByTestId("review-comments"));
+    expect((tray.getByRole("button", { name: "Send comments" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(tray.getByText(/no Thread wrote it to send to/)).toBeTruthy();
+    expect(tray.getByText("Comments are held in this window until you leave Review or switch projects. They are not saved on the Task.")).toBeTruthy();
+    expect(api.threadSend).not.toHaveBeenCalled();
+  });
+});
