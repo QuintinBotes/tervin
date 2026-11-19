@@ -974,6 +974,19 @@ value and nothing more: a missing field is empty rather than a failed index, and
 this build does not know is kept whole rather than dropped from the list. Fetching the index is an
 outbound site, so it waits for its review (spec 033 T053) and is not in the tree.
 
+### A route names the rule that picked it, and picks only among the person's profiles
+
+`agent-runtime/src/routing.rs` is spec 002's decision of which agent a launch goes to, and it is a
+pure function so the window and a shell decide alike from the same inputs: the Task's title and
+body, the rules in precedence order, `default_profile` and the profiles with their `Located`
+answers. A rule names a runtime id and never a profile, because a profile carries a binary, an
+environment and a permission mode, and a rule a cloned repository wrote may choose none of them; the
+profile is then the person's own, `default_profile` first. Keywords are whole words after case
+folding, so `test` is not in `latest`. A rule naming a runtime no profile runs is skipped with a
+warning, and an unavailable pick keeps its own `Located` sentence with nothing substituted, so
+`Unproven` is never reported as absent. The sentence says which rule or choice picked an agent and
+never that one is better: a rule is a preference.
+
 ### `LaunchConfig.env` uses empty values as removals
 
 A profile clears account-selecting variables so an ambient value cannot decide which account runs.
@@ -2461,11 +2474,19 @@ It opens in the home directory rather than the workspace's project.
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts, `daemon
 start|status|stop`, `ctl list-panes|send-text|read-block|open-tab|list-threads|read-thread|
-read-plan|list-runs|disclosure|list-approvals|answer`, `man`, `completions zsh|bash|fish`, as one table of constants, and
+read-plan|list-runs|disclosure|list-approvals|answer`, `route preview|run`, `man`, `completions zsh|bash|fish`, as one table of constants, and
 everything that speaks about that surface is a function of it: the usage text a refusal prints, the
 roff `tervin man` emits, and the completion scripts. This is the `SURFACES` lesson one layer down,
-so the dispatches in `daemon.rs`, `ctl.rs` and `cli.rs` match on the table's own constants and
-`tests/man_and_completions.rs` holds both directions.
+so the dispatches in `daemon.rs`, `ctl.rs`, `route_cli.rs` and `cli.rs` match on the table's own
+constants and `tests/man_and_completions.rs` holds both directions.
+
+`tervin-app/src/route_cli.rs` is spec 002's `tervin route`, which runs `routing::route` from files
+alone, so a shell needs no running Tervin to ask which agent a task goes to. `run` starts Claude Code
+or Codex with the task as one argv element and never through a shell, and ignores Ctrl-C only after
+the spawn, because an ignored signal survives `exec` and the agent would be deaf to its own. It reads
+no `.tervin/routing.toml` and writes no history: both were reviewed three times and deferred with
+their open findings (`specs/002-agent-routing/plan.md`, "After round 3"), and
+`a_repository_routing_file_decides_nothing_from_a_shell` holds the first.
 
 `tervin-app/src/ctl.rs` is the external control surface, and it holds both ends of the wire on
 purpose, so the verb constants that spell the words are the ones both ends use. The decision that

@@ -840,3 +840,31 @@ briefed in `plans/2026-11-17-031-review-brief-board-schema.txt` and
       T022. done, 2026-11-17.
 - [ ] **The board schema and the arena commands** are reviewed before any code (T002, T003). open.
 
+
+## Spec 002: deterministic agent routing, built 2026-11-19 as far as its reviews allowed
+
+Built test-first on `wave-4-002-routing` from `42145c00`. Both protected surfaces, the board
+schema (`routes`) and the IPC change (`LaunchPreview.route`, `.tervin/routing.toml`,
+`route_rate`, `route_show`), were NO-GO after three rounds each, so none of them is in the tree;
+`specs/002-agent-routing/plan.md`, "After round 3", names the finding each one waits on, and
+each task's own line is in `specs/002-agent-routing/tasks.md`.
+
+- [x] `agent_runtime::routing::route`, a pure function: the first enabled rule whose keyword
+      (whole words, lowercased) or category matches picks a runtime, the profile is the person's
+      own (`default_profile` first), an unavailable pick keeps its own `Located` sentence, and
+      the sentence names the rule or the choice and never ranks. done, 2026-11-19.
+- [x] `[[routing.rule]]` in `agents.toml`, carried forward by a Settings save; an unknown key,
+      a duplicate id or a word that is not plain is a reported error. done, 2026-11-19.
+- [x] `tervin route preview|run` from any shell, against `agents.toml` alone; `run` starts
+      Claude Code or Codex with the task as one argument, never through a shell, and Ctrl-C
+      reaches the agent. Driven through the real binary against fake CLIs. done, 2026-11-19.
+- [ ] **The launch modal does not route**: it still opens on the first profile in the file,
+      ignoring `default_profile`, and shows no rule. Deferred with IPC round 3. open.
+- [ ] **`.tervin/routing.toml` is read by nothing.** Deferred with IPC round 3 (the consent
+      recheck reads the digest and the consent at two moments). open.
+- [ ] **No route is recorded or rated.** Deferred with board schema round 3 (the CLI's open
+      changes a rollback-journal board's mode). open.
+- [ ] **Not observed**: `tervin route run` against the real `claude` and `codex` (only `--help`
+      and `--version` were read, to check the argv form), and anything in the window. open.
+- [x] Issue #258 filed for the pre-existing defect the review found: the launch modal offers a
+      shadowed profile row that never takes effect. done, 2026-11-19.
