@@ -133,6 +133,46 @@ pub fn thread_branch_name(label: &str) -> String {
     }
 }
 
+/// Variables that point `git` at a repository, an index or an object store ahead of the
+/// directory it runs in.
+///
+/// Tervin inherits its environment from whatever started it, and a shell or a hook that
+/// exported `GIT_INDEX_FILE` would otherwise have Review stage a hunk into that index
+/// instead of the repository `confined_to_project` allowed. Everything from `GIT_ALTERNATE…`
+/// to `GIT_COMMON_DIR` is git's own list, the one `git rev-parse --local-env-vars` prints
+/// and git clears when it moves into another repository; `GIT_NAMESPACE` is added because
+/// it narrows which refs every command sees. A `-c` handed down from a parent `git`
+/// (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`) is on git's list for the same reason.
+const REPOSITORY_VARIABLES: [&str; 16] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+];
+
+/// Every `git` this crate starts in a repository, so the repository is the one found
+/// from `cwd` and a credential prompt fails rather than wedging a background refresh.
+pub(crate) fn git(cwd: &Path) -> Command {
+    let mut command = Command::new("git");
+    for var in REPOSITORY_VARIABLES {
+        command.env_remove(var);
+    }
+    command.env("GIT_TERMINAL_PROMPT", "0").current_dir(cwd);
+    command
+}
+
 /// git argument lists in this crate are `&str`; a path has to survive that.
 fn path_arg(path: &Path) -> Result<&str> {
     path.to_str()
@@ -195,12 +235,8 @@ impl GitService {
     // launch writes use `run_write` because a merge reports conflicts on stdout
     // even when it fails, and must not inherit this runner's lock suppression.
     fn run(&self, cwd: &Path, args: &[&str]) -> Result<String> {
-        let output = Command::new("git")
-            // Never prompt: a hung credential prompt inside a background status
-            // refresh would silently wedge the panel.
-            .env("GIT_TERMINAL_PROMPT", "0")
+        let output = git(cwd)
             .env("GIT_OPTIONAL_LOCKS", "0")
-            .current_dir(cwd)
             .args(args)
             .output()
             .map_err(|e| {
@@ -230,19 +266,13 @@ impl GitService {
     /// reports conflicts on stdout with an empty stderr. There is no optional
     /// lock suppression here because these commands are supposed to write.
     fn run_write(&self, cwd: &Path, args: &[&str]) -> Result<Output> {
-        Command::new("git")
-            // Credential prompts must fail instead of wedging a background launch.
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .current_dir(cwd)
-            .args(args)
-            .output()
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    GitError::GitMissing
-                } else {
-                    GitError::Io(e)
-                }
-            })
+        git(cwd).args(args).output().map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                GitError::GitMissing
+            } else {
+                GitError::Io(e)
+            }
+        })
     }
 
     /// The repository root containing `path`, if any.
@@ -414,9 +444,7 @@ impl GitService {
     pub fn diff_untracked(&self, root: &Path, path: &str) -> Result<Option<FileDiff>> {
         // `--no-index` exits 1 when the files differ, which is the normal case
         // here, so a non-zero status is not an error.
-        let output = Command::new("git")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .current_dir(root)
+        let output = git(root)
             .args([
                 "diff",
                 "--no-color",
@@ -836,9 +864,7 @@ impl GitService {
             args.push("--cached");
         }
 
-        let mut child = Command::new("git")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .current_dir(root)
+        let mut child = git(root)
             .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -2504,5 +2530,87 @@ mod tests {
             path.join("a.txt").exists(),
             "force branch deletion removed the worktree"
         );
+    }
+
+    #[test]
+    fn every_variable_git_names_as_repository_local_is_removed() {
+        if !have_git() {
+            return;
+        }
+        // git's own answer to "what must not follow me into another repository", so a
+        // variable a later git adds to it fails here rather than leaking in silently.
+        let out = Command::new("git")
+            .args(["rev-parse", "--local-env-vars"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let listed = String::from_utf8(out.stdout).unwrap();
+        for var in listed.lines() {
+            assert!(
+                REPOSITORY_VARIABLES.contains(&var),
+                "{var} is repository-local to git and is inherited by the git Tervin starts"
+            );
+        }
+    }
+
+    /// Set in the second process by
+    /// [`a_repository_named_in_tervins_environment_is_not_the_one_git_reads_or_writes`].
+    const INHERITED_REPOSITORY_CHILD: &str = "TERVIN_TEST_INHERITED_REPOSITORY";
+
+    #[test]
+    fn a_repository_named_in_tervins_environment_is_not_the_one_git_reads_or_writes() {
+        if !have_git() {
+            return;
+        }
+        // The variables are set on a second run of this test binary rather than on this
+        // process, because every other test here runs in this process at the same time.
+        if let Ok(repo) = std::env::var(INHERITED_REPOSITORY_CHILD) {
+            let repo = Path::new(&repo);
+            let status = svc().status(repo).unwrap();
+            let paths: Vec<&str> = status.files.iter().map(|f| f.path.as_str()).collect();
+            assert_eq!(paths, vec!["a.txt"], "status read another repository");
+            let diffs = svc().diff(repo, DiffMode::Unstaged).unwrap();
+            assert_eq!(diffs.len(), 1, "diff read another repository: {diffs:?}");
+            let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+            svc().apply_patch(repo, &patch, false, true).unwrap();
+            return;
+        }
+
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        repo.write("a.txt", "two\n");
+        let other = TempRepo::new();
+        other.commit_file("b.txt", "other\n", "initial");
+        let elsewhere = scratch();
+        let index = elsewhere.path().join("other.index");
+
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::a_repository_named_in_tervins_environment_is_not_the_one_git_reads_or_writes",
+                "--nocapture",
+            ])
+            .env(INHERITED_REPOSITORY_CHILD, repo.path())
+            .env("GIT_DIR", other.path().join(".git"))
+            .env("GIT_INDEX_FILE", &index)
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "the second process failed:\n{}\n{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr)
+        );
+        // The second process ran the test rather than filtering it out.
+        assert!(
+            String::from_utf8_lossy(&child.stdout).contains("1 passed"),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
+        // The hunk is in the repository's own index, and nothing was written where the
+        // environment pointed.
+        assert_eq!(repo.read_git(&["diff", "--cached", "--name-only"]), "a.txt");
+        assert!(!index.exists(), "a hunk was staged into GIT_INDEX_FILE");
+        assert_eq!(other.read_git(&["status", "--porcelain"]), "");
     }
 }
