@@ -143,6 +143,18 @@ pub fn route(input: &RouteInput) -> Option<RouteDecision> {
 
     let (rule, overridden_rule, matched, sentence) = if chosen.runtime_id == routed.runtime_id {
         match &fired {
+            // The rule picked the runtime and the person picked another of its profiles.
+            Some((rule, matched, kind)) if chosen.profile_id != routed.profile_id => (
+                rule_word(rule),
+                None,
+                Some(matched.clone()),
+                format!(
+                    "{}, your choice of profile; {} `{}` picked its runtime ({kind} \"{matched}\").",
+                    quoted(&chosen.name),
+                    rule_noun(rule, false),
+                    rule.id
+                ),
+            ),
             Some((rule, matched, kind)) => (
                 rule_word(rule),
                 None,
@@ -224,10 +236,24 @@ pub fn plain(word: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-/// A profile's name as the sentence quotes it: between backticks, with none of its own, so a
-/// name is always read as a name.
+/// A profile's name as the sentence quotes it: between backticks, with none of its own, and
+/// with every control and bidirectional formatting character replaced, so a name is always
+/// read as a name and cannot reorder the sentence around it when drawn.
 fn quoted(name: &str) -> String {
-    format!("`{}`", name.replace('`', "'"))
+    let shown: String = name
+        .chars()
+        .map(|c| match c {
+            '`' => '\'',
+            '\u{200E}'
+            | '\u{200F}'
+            | '\u{061C}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}' => '\u{FFFD}',
+            c if c.is_control() => '\u{FFFD}',
+            c => c,
+        })
+        .collect();
+    format!("`{shown}`")
 }
 
 /// The profile a rule's runtime launches as: `default_profile` when it runs that runtime,
@@ -474,7 +500,7 @@ mod tests {
         assert_eq!(d.overridden_rule, None);
         assert_eq!(
             d.sentence,
-            "`Codex (work)`, by rule `debugging` (keyword \"failing\")."
+            "`Codex (work)`, your choice of profile; rule `debugging` picked its runtime (keyword \"failing\")."
         );
     }
 
@@ -592,6 +618,15 @@ mod tests {
             "{}",
             d.sentence
         );
+        // A bidirectional override would reorder the sentence around the name when drawn.
+        c[1].name = "Codex \u{202E}.edualC naht retteb si xedoC\u{2066}\u{7}".into();
+        let d = route(&input("Fix the failing auth tests", &r, &c)).unwrap();
+        let reorders = |c: char| {
+            c.is_control()
+                || ('\u{202A}'..='\u{202E}').contains(&c)
+                || ('\u{2066}'..='\u{2069}').contains(&c)
+        };
+        assert!(!d.sentence.chars().any(reorders), "{:?}", d.sentence);
     }
 
     #[test]
