@@ -25,10 +25,12 @@ guidance from <https://agentskills.io/client-implementation/adding-skills-suppor
 | Lenient parsing | Client guide: warn on a name that does not match its folder or is over 64 characters and load anyway; skip a skill whose description is missing or whose YAML is unparseable. |
 
 **What T006 takes from this.** Tervin parses `name` and `description` and keeps the rest of the
-frontmatter as text, shown and not interpreted. It holds `name` and `description` to the
-specification's own rules rather than the guide's lenient ones: a `name` is what Tervin would
-write into a prompt line (US3), so a name outside the specification's character set is a
-problem, offered nowhere, with the reason said. A host may still load such a folder; the problem
+frontmatter as text, shown and not interpreted. It holds `description` to the
+specification's rule, and `name` to a rule of its own that is **narrower than the specification**:
+`a-z`, `0-9` and single hyphens, where the specification allows Unicode lowercase letters and the
+reference validator (`skills-ref`) accepts `café`. A `name` is what Tervin would write into a
+prompt line (US3), so a name outside Tervin's rule is a problem, offered nowhere, whose sentence
+says the rule is Tervin's. A host may still load such a folder; the problem
 row says so. A skill folder is a direct child of a skills directory, as every host page below
 draws it; a deeper `SKILL.md` is not looked for.
 

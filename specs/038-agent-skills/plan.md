@@ -22,7 +22,8 @@ The protected half is three parts, reviewed in `review-gate.md`: **A**, `roles.s
 column joining spec 012's unnumbered `tools` and `board_rules` under the development stamp;
 **B**, a read-only `skills_list` command for a Settings group; **C**, consent to a project's
 skills recorded in the workspace `kv` table against `Discovered::project_digest`, through one
-`skills_consent` command. Each is built only under a GO.
+`skills_consent` command. Each is built only under a GO. **Part C was taken out after round 2**
+(below, "Review rounds"): no project skill is offered anywhere until it is revisited.
 
 **The launch half is blocked, not deferred here.** The line naming a Role's skills in the composed
 prompt (US3, T019 to T021) joins spec 005's composition of the Role into `launch_prompt`, and 005
@@ -34,11 +35,12 @@ Tervin runs, copies, links and sends nothing from a skill folder.
 
 ## What research settled (T001, T002)
 
-- **The format**: `name` (1 to 64 of `a-z`, `0-9`, `-`; no leading, trailing or doubled hyphen;
-  equal to the folder's name) and `description` (1 to 1024 characters) are required; `license`,
-  `compatibility`, `metadata` and `allowed-tools` are optional. Tervin holds `name` and
-  `description` to the specification, not to the client guide's leniency, because a name is what a
-  launch would write into a prompt line.
+- **The format**: `name` (1 to 64 Unicode lowercase alphanumeric characters and hyphens; no
+  leading, trailing or doubled hyphen; equal to the folder's name) and `description` (1 to 1024
+  characters) are required; `license`, `compatibility`, `metadata` and `allowed-tools` are
+  optional. **Tervin's own rule is narrower**: a name it offers is `a-z`, `0-9` and single
+  hyphens, because a name is what a launch would write into a prompt line; a folder outside that
+  is a problem whose sentence says the rule is Tervin's (review round 1, A2; round 2, A-2).
 - **The directories**: Claude Code reads `~/.claude/skills` and the project's `.claude/skills`;
   Codex reads `.agents/skills` in both places and, observed rather than documented, `~/.codex/skills`;
   Gemini CLI reads `.gemini/skills` and `.agents/skills` in both; Copilot CLI reads `~/.copilot/skills`,
@@ -187,3 +189,24 @@ docs/ARCHITECTURE.md, docs/AGENTS.md, SECURITY.md
 ## Review rounds
 
 Recorded per round under `reviews/`, with what each part's findings changed in `review-gate.md`.
+
+- **Round 1**: A, B and C NO-GO. Every finding answered in the gate; the discovery findings
+  built, each with a test.
+- **Round 2**: A, B and C NO-GO. A and B go to round 3 with their findings answered.
+- **Part C taken out after round 2.** Its findings, recorded here as the cap asks:
+  - *C-1 (P1), consent to bytes not shown.* The sheet listed a script by path and size and the
+    grant covered its bytes; the `SKILL.md` body after the fence was not shown at all. Before
+    consent is revisited, someone has to decide what a sheet must show of a script, a reference
+    and a binary asset, and whether a folder holding something that cannot be shown can be
+    consented to at all. That is put to the owner beside Q1 (T028).
+  - *C-2 (P1), a folder Tervin cannot look into read as absent*; *C-3 (P1), a `SKILL.md` directly
+    in a skills directory skipped*; *C-5 (P2), one budget shared by both scopes*: answered in
+    discovery, which is built (`a_folder_tervin_cannot_look_into_is_named_and_the_listing_is_not_whole`,
+    `a_skill_md_directly_in_a_skills_directory_is_named`,
+    `the_users_files_cannot_push_a_projects_out_of_the_listing`).
+  - *C-4 (P1), a lossy canonical key*: true of `.tervin/`'s `consent_key` today; issue #289.
+  - *C-6 (P2), a picker offering after consent lapsed*: no project skill is offered (part A).
+  - *C-7 (P2), a grant finishing after a withdrawal*: true of `workspace_dir_consent` today;
+    issue #290.
+  - Round 1's C1 to C6 are answered in the gate as round 2 read it; that text is kept there for
+    the revisit.
