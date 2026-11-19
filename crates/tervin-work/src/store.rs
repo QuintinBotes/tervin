@@ -8251,30 +8251,25 @@ mod migration_lock_tests {
         }
         let dir = TempDir::new().expect("a temporary directory");
         let path = a_board_one_version_behind(&dir);
+        // `-bail`, so a BEGIN that fails ends the process and its output rather than leaving
+        // one that holds nothing.
         let mut other = std::process::Command::new(sqlite3)
+            .arg("-bail")
             .arg(&path)
             .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .expect("the second process");
         let mut input = other.stdin.take().expect("its input");
-        std::io::Write::write_all(&mut input, b"BEGIN IMMEDIATE;\n").expect("ask for the lock");
-        // Known held when a probe of our own cannot take it, rather than after a sleep.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        loop {
-            let probe = Connection::open(&path).expect("a probe");
-            probe
-                .busy_timeout(std::time::Duration::ZERO)
-                .expect("no wait");
-            if probe.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").is_err() {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the other process never took the lock"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        let mut output = std::io::BufReader::new(other.stdout.take().expect("its output"));
+        std::io::Write::write_all(&mut input, b"BEGIN IMMEDIATE;\n.print locked\n")
+            .expect("ask for the lock");
+        // Known held when the other process says so, after its BEGIN succeeded. A probe of
+        // our own raced it: sqlite3 waits for no lock, so a BEGIN landing while the probe held
+        // one failed for good, and a probe failing for another reason read as the lock held.
+        let mut said = String::new();
+        std::io::BufRead::read_line(&mut output, &mut said).expect("its line");
+        assert_eq!(said, "locked\n", "the other process did not take the lock");
 
         let err =
             open_waiting(&path, 20, STEP).expect_err("an opener got a lock another process held");

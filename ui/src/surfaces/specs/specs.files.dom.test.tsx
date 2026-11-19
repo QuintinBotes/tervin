@@ -124,7 +124,13 @@ function threadWithPlan(): ThreadView {
 async function mount(rows: api.SpecSummary[]) {
   vi.spyOn(api, "specList").mockResolvedValue(rows);
   const view = render(<SpecsSurface />);
-  await waitFor(() => expect(view.container.querySelector('[data-testid="specs-files"]')).not.toBeNull());
+  // By its rows: the section is drawn before the list has answered, and a test that
+  // reached for a row after the section alone could find none.
+  await waitFor(() => {
+    for (const { slug } of rows) {
+      expect(view.container.querySelector(`[data-testid="spec-row-${slug}"]`)).not.toBeNull();
+    }
+  });
   return view;
 }
 

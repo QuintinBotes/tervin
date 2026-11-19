@@ -5993,28 +5993,24 @@ mod migration_tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let path = schema_1_copy(dir.path());
+        // `-bail`, so a BEGIN that fails ends the process and its output rather than leaving
+        // one that holds nothing.
         let mut other = std::process::Command::new(sqlite3)
+            .arg("-bail")
             .arg(&path)
             .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         let mut input = other.stdin.take().unwrap();
-        std::io::Write::write_all(&mut input, b"BEGIN IMMEDIATE;\n").unwrap();
-        // Known held when a probe of our own cannot take it, rather than after a sleep.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        loop {
-            let probe = Connection::open(&path).unwrap();
-            probe.busy_timeout(std::time::Duration::ZERO).unwrap();
-            if probe.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").is_err() {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the other process never took the lock"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        let mut output = std::io::BufReader::new(other.stdout.take().unwrap());
+        std::io::Write::write_all(&mut input, b"BEGIN IMMEDIATE;\n.print locked\n").unwrap();
+        // Known held when the other process says so, after its BEGIN succeeded. A probe of
+        // our own raced it: sqlite3 waits for no lock, so a BEGIN landing while the probe held
+        // one failed for good, and a probe failing for another reason read as the lock held.
+        let mut said = String::new();
+        std::io::BufRead::read_line(&mut output, &mut said).unwrap();
+        assert_eq!(said, "locked\n", "the other process did not take the lock");
 
         let err = open_waiting(&path, 20).expect_err("an opener got a lock another process held");
         assert_eq!(err.to_string(), the_named_sentence(&path));
