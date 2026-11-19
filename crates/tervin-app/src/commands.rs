@@ -2291,6 +2291,11 @@ pub struct ThreadClaim {
     pub runtime_name: String,
     /// RFC3339, when Tervin recorded the change.
     pub ts: String,
+    /// The key of the Task on this project's board whose Thread this is, if one is.
+    pub task_key: Option<String>,
+    /// The Role that Task holds now: its current assignment, not who made the change.
+    pub role_name: Option<String>,
+    pub role_colour: Option<String>,
 }
 
 /// Who changed one file, and who else did.
@@ -2338,6 +2343,7 @@ pub async fn review_attribution(
     root: Option<String>,
 ) -> Result<Vec<PathAttribution>> {
     let store = state.store.clone();
+    let board = state.work.clone();
     let git = state.git.clone();
     let project = state.project_root();
     let worktrees = state.worktree_roots();
@@ -2355,9 +2361,51 @@ pub async fn review_attribution(
         let rows = store
             .file_attributions(ATTRIBUTION_EVENTS)
             .map_err(CommandError::from)?;
-        Ok(attribute_paths(&repo, rows, &names))
+        let mut claims = attribute_paths(&repo, rows, &names);
+        let key = crate::work::project_key(&project);
+        let tasks = board
+            .tasks(&tervin_work::TaskFilter {
+                project_root: Some(key.clone()),
+                include_archived: true,
+                ..Default::default()
+            })
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        let roles = board
+            .roles(&key)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        name_claims_by_task(&mut claims, &tasks, &roles);
+        Ok(claims)
     })
     .await
+}
+
+/// Each claim's Task key and that Task's current Role, through the Task whose Thread made
+/// the claim (spec 013 FR-003). A Thread no Task launched keeps all three absent.
+pub fn name_claims_by_task(
+    claims: &mut [PathAttribution],
+    tasks: &[tervin_work::Task],
+    roles: &[tervin_work::Role],
+) {
+    for claim in claims
+        .iter_mut()
+        .flat_map(|c| std::iter::once(&mut c.author).chain(c.also.iter_mut()))
+    {
+        let Some(task) = tasks
+            .iter()
+            .find(|t| t.thread_id.as_ref().map(|id| id.as_str()) == Some(claim.thread_id.as_str()))
+        else {
+            continue;
+        };
+        claim.task_key = Some(task.key.clone());
+        if let Some(role) = task
+            .role_id
+            .as_ref()
+            .and_then(|id| roles.iter().find(|r| &r.id == id))
+        {
+            claim.role_name = Some(role.name.clone());
+            claim.role_colour = Some(role.colour.clone());
+        }
+    }
 }
 
 /// The code map, one source on a press (spec 053; `crate::code_map` says what each arm
@@ -2437,6 +2485,9 @@ pub fn attribute_paths(
             thread_id: row.thread_id,
             runtime_id: row.runtime_id,
             ts: row.ts,
+            task_key: None,
+            role_name: None,
+            role_colour: None,
         });
     }
 
@@ -5140,6 +5191,8 @@ pub(crate) async fn launch_thread(
         started.placement,
         started.launched,
         announce,
+        // The composer starts no Task, so its Thread has no Role.
+        None,
     )
     .await?;
     response.attachment_notices = started.attachment_notices;
@@ -5286,6 +5339,7 @@ pub(crate) async fn register_launched_thread(
     placement: ThreadPlacement,
     launched: agent_runtime::runtime::LaunchedSession,
     announce: bool,
+    role: Option<tervin_core::ThreadRole>,
 ) -> Result<ThreadStartResponse> {
     let cwd = placement.cwd().display().to_string();
     // Registered only once the agent is running, and before the first event can
@@ -5299,9 +5353,13 @@ pub(crate) async fn register_launched_thread(
     }
 
     // Persist the Thread so it survives a restart.
-    let mut thread = tervin_core::thread::Thread::new(identity.clone(), cwd.clone(), title.clone());
-    thread.id = thread_id.clone();
-    thread.state = tervin_core::ThreadState::Starting;
+    let mut thread = launched_thread(
+        identity.clone(),
+        thread_id.clone(),
+        cwd.clone(),
+        title.clone(),
+        role,
+    );
     // Recorded on the Thread itself, so a restart can still say where a kept
     // worktree came from. Both fields already existed and were never filled.
     thread.worktree = placement.worktree().map(|w| w.path.display().to_string());
@@ -5347,7 +5405,7 @@ pub(crate) async fn register_launched_thread(
             serde_json::json!({
                 "thread_id":thread_id, "profile_id":profile.id, "runtime_id":profile.runtime_id,
                 "capabilities":capabilities, "permissions":permissions, "placement":placement,
-                "attachment_notices":[], "task_title":title, "cwd":cwd,
+                "attachment_notices":[], "task_title":title, "cwd":cwd, "role":thread.role,
             }),
         );
     }
@@ -5468,6 +5526,22 @@ pub(crate) async fn register_launched_thread(
         placement,
         attachment_notices: Vec::new(),
     })
+}
+
+/// The record a launched Thread is persisted as before its first event: `starting`, under
+/// the Role a board launch names, or none (spec 005, FR-001).
+pub fn launched_thread(
+    identity: tervin_core::AgentIdentity,
+    id: ThreadId,
+    cwd: String,
+    title: String,
+    role: Option<tervin_core::ThreadRole>,
+) -> tervin_core::thread::Thread {
+    let mut thread = tervin_core::thread::Thread::new(identity, cwd, title);
+    thread.id = id;
+    thread.state = tervin_core::ThreadState::Starting;
+    thread.role = role;
+    thread
 }
 
 /// Continue a Thread, and say what happened to what was attached.

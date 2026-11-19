@@ -1390,3 +1390,158 @@ async fn an_ended_acp_pipe_refuses_delivery_before_returning_success() {
         "ACP reported successful dispatch to a pipe it knows has ended: {result:?}"
     );
 }
+
+/// A Block in `thread`'s pane history, with a test summary when one is given.
+fn block_with_tests(
+    thread: &ThreadId,
+    command: &str,
+    tests: Option<block_engine::model::TestSummary>,
+) -> block_engine::model::Block {
+    let mut block = block_engine::model::Block::new(
+        tervin_core::PaneId::new(),
+        tervin_core::SessionId::new(),
+        command,
+        "/fixture",
+        "local",
+    );
+    block.thread_id = Some(thread.clone());
+    block.parsed.tests = tests;
+    block
+}
+
+#[test]
+fn a_gate_review_carries_the_tests_a_block_of_its_thread_reported() {
+    let Some(f) = Fixture::new() else {
+        return;
+    };
+    let task = f.task(true);
+    let thread = task.thread_id.clone().unwrap();
+    let store = block_engine::Store::open_in_memory().unwrap();
+    let summary = block_engine::model::TestSummary {
+        runner: "cargo".into(),
+        passed: 23,
+        failed: 1,
+        skipped: 0,
+    };
+    store
+        .upsert_block(&block_with_tests(
+            &thread,
+            "cargo test",
+            Some(summary.clone()),
+        ))
+        .unwrap();
+    store
+        .upsert_block(&block_with_tests(
+            &ThreadId::new(),
+            "cargo test --other",
+            None,
+        ))
+        .unwrap();
+    let mut rows =
+        work::list_review_gates(&f.board, &f.git, &f.root(), &Default::default()).unwrap();
+    work::describe_review_gates(
+        &mut rows,
+        &f.board,
+        &store,
+        &f.root(),
+        &HashMap::new(),
+        &HashMap::new(),
+    );
+    let row = rows.iter().find(|row| row.task.id == task.id).unwrap();
+    assert_eq!(row.tests.as_ref(), Some(&summary));
+    assert_eq!(row.tests_command.as_deref(), Some("cargo test"));
+}
+
+#[test]
+fn with_no_test_block_tests_is_null_and_never_zero() {
+    let Some(f) = Fixture::new() else {
+        return;
+    };
+    let task = f.task(true);
+    let thread = task.thread_id.clone().unwrap();
+    let store = block_engine::Store::open_in_memory().unwrap();
+    store
+        .upsert_block(&block_with_tests(&thread, "ls", None))
+        .unwrap();
+    // Another Thread's test run is not this Task's.
+    store
+        .upsert_block(&block_with_tests(
+            &ThreadId::new(),
+            "cargo test",
+            Some(block_engine::model::TestSummary {
+                runner: "cargo".into(),
+                passed: 0,
+                failed: 0,
+                skipped: 0,
+            }),
+        ))
+        .unwrap();
+    let mut rows =
+        work::list_review_gates(&f.board, &f.git, &f.root(), &Default::default()).unwrap();
+    work::describe_review_gates(
+        &mut rows,
+        &f.board,
+        &store,
+        &f.root(),
+        &HashMap::new(),
+        &HashMap::new(),
+    );
+    let row = rows.iter().find(|row| row.task.id == task.id).unwrap();
+    assert_eq!(row.tests, None);
+    assert_eq!(row.tests_command, None);
+}
+
+#[test]
+fn a_gate_review_names_the_runtime_last_recorded_and_the_current_role() {
+    use block_engine::run::{Actor, Gate, Outcome, Run};
+    let Some(f) = Fixture::new() else {
+        return;
+    };
+    let task = f.task(true);
+    let store = block_engine::Store::open_in_memory().unwrap();
+    store
+        .append_run(&Run {
+            id: tervin_core::RunId::new(),
+            parent_id: None,
+            actor: Actor::Agent {
+                runtime_id: "codex".into(),
+            },
+            intent: "launch".into(),
+            cwd: "/fixture".into(),
+            repo_root: None,
+            worktree: None,
+            branch: None,
+            started_at: tervin_core::now(),
+            ended_at: tervin_core::now(),
+            exit_code: None,
+            outcome: Outcome::Ok,
+            gate: Gate::Observed,
+            thread_id: None,
+            block_id: None,
+            cost_json: None,
+            task_id: Some(task.id.clone()),
+            spec_hash: None,
+        })
+        .unwrap();
+    let names = HashMap::from([("codex".to_string(), "Codex".to_string())]);
+    let mut rows =
+        work::list_review_gates(&f.board, &f.git, &f.root(), &Default::default()).unwrap();
+    work::describe_review_gates(
+        &mut rows,
+        &f.board,
+        &store,
+        &f.root(),
+        &HashMap::new(),
+        &names,
+    );
+    let row = rows.iter().find(|row| row.task.id == task.id).unwrap();
+    assert_eq!(row.runtime_name.as_deref(), Some("Codex"));
+    assert_eq!(row.runtime_source, Some(work::RuntimeSource::Run));
+    assert_eq!(row.role_name, None, "no Role is held, and none is guessed");
+
+    let live = HashMap::from([(task.thread_id.clone().unwrap(), "claude-code".to_string())]);
+    work::describe_review_gates(&mut rows, &f.board, &store, &f.root(), &live, &names);
+    let row = rows.iter().find(|row| row.task.id == task.id).unwrap();
+    assert_eq!(row.runtime_name.as_deref(), Some("claude-code"));
+    assert_eq!(row.runtime_source, Some(work::RuntimeSource::Thread));
+}

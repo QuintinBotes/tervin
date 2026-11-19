@@ -70,24 +70,6 @@ export function task(over: Partial<api.Task> = {}): api.Task {
   };
 }
 
-export function role(over: Partial<api.Role> = {}): api.Role {
-  return {
-    id: "role_coder",
-    project_root: "/proj",
-    name: "Coder",
-    colour: "",
-    glyph: "coder",
-    default_mode: "single_agent",
-    instructions: "",
-    handoff_rules: [],
-    subagent_policy: "",
-    tools: ["read", "edit", "shell", "web", "mcp", "subagent"],
-    created_at: AT,
-    updated_at: AT,
-    ...over,
-  };
-}
-
 export function sealedRun(over: Partial<api.SealedRun> = {}): api.SealedRun {
   return {
     id: "run_one",

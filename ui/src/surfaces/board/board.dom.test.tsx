@@ -62,6 +62,14 @@ async function open(cards: api.TaskCard[], specs: api.SpecSummary[] = []) {
   vi.spyOn(api, "specList").mockResolvedValue(specs);
   const view = render(<BoardSurface />);
   await waitFor(() => expect(view.container.querySelector('[data-testid="board-surface"]')).not.toBeNull());
+  // The surface draws before the Task list resolves, so a test that opened a card's menu
+  // straight away found no card under load (the gate for 013 on 2026-11-19). One render
+  // draws every card the list returned, so the first one is the wait.
+  if (cards.length > 0) {
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-testid^="board-card-"]')).not.toBeNull(),
+    );
+  }
   return view;
 }
 
@@ -225,6 +233,38 @@ describe("the card", () => {
     expect(screen.getByTestId("board-card-a").hasAttribute("data-dragging")).toBe(false);
     boardPointer("pointerup", 50);
     expect(move).not.toHaveBeenCalled();
+  });
+});
+
+describe("the Role a card is held by (spec 005, FR-007)", () => {
+  it("a_task_with_a_role_draws_the_letter_avatar_titled_with_its_name", async () => {
+    vi.spyOn(api, "roleList").mockResolvedValue([
+      {
+        role: {
+          id: "role_7f", project_root: "/p", name: "tester", colour: "#4ADE80", glyph: "tester",
+          default_mode: "single_agent", instructions: "", handoff_rules: [], subagent_policy: "",
+          tools: ["read"], created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
+        },
+        usage: { live: 1, archived: 0 },
+      },
+    ]);
+    const view = await open([card("a", "backlog", { role_id: "role_7f" })]);
+    const avatar = await waitFor(() => {
+      const found = view.container.querySelector<HTMLElement>('[data-testid="board-role"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(avatar.getAttribute("title")).toBe("tester");
+    // The letter is drawn and the name is said, so neither the shape nor a hue is the statement.
+    expect(avatar.textContent).toBe("TRole: tester");
+  });
+
+  it("a_task_without_one_draws_nothing_in_the_slot", async () => {
+    vi.spyOn(api, "roleList").mockResolvedValue([]);
+    // One naming a Role this project's list does not hold draws nothing either: no id as a word.
+    const view = await open([card("a", "backlog"), card("b", "backlog", { role_id: "role_gone" })]);
+    await act(async () => {});
+    expect(view.container.querySelector('[data-testid="board-role"]')).toBeNull();
   });
 });
 
@@ -1122,7 +1162,15 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
     vi.spyOn(api, "reviewAttribution").mockImplementation(async (root) =>
       (byRoot[root ?? ""] ?? []).map(({ path, thread, runtime }) => ({
         path,
-        author: { thread_id: thread, runtime_id: runtime, runtime_name: runtime, ts: "2026-11-19T09:00:00Z" },
+        author: {
+          thread_id: thread,
+          runtime_id: runtime,
+          runtime_name: runtime,
+          ts: "2026-11-19T09:00:00Z",
+          task_key: null,
+          role_name: null,
+          role_colour: null,
+        },
         also: [],
       })),
     );

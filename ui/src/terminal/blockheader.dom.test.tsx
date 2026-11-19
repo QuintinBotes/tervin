@@ -95,6 +95,14 @@ describe("the Block card's header", () => {
     expect(document.body.textContent).not.toContain("agent");
   });
 
+  it("a_role_written_before_glyphs_were_kept_draws_its_word_and_no_tile", () => {
+    // Spec 005: the shape comes from the Thread's record, and a Role with none is its name
+    // alone. A `custom` tile in its place would be the shape somebody picks.
+    draw({ role: { icon: null, label: "Archaeologist" } });
+    expect(screen.getByText("Archaeologist").className).toBe("block-card-role");
+    expect(document.querySelector(".block-card-avatar")).toBeNull();
+  });
+
   it("closes_the_card_on_this_row_when_there_is_no_body_under_it", () => {
     // The card's other three edges are drawn over the rows below the header, and a Block
     // that is only its own prompt row has none to draw them over, so the row closes the

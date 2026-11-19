@@ -189,6 +189,15 @@ its own `tasks.md`:
   verification as Stint's daemon's and its rules as no gate of Tervin's; a pasted Stint rendering
   is a prompt. No caller until spec 025's route. The Orbit report (T043, blocked on 018's fixture)
   and the Fleet edge remain.
+- [ ] 006, after three review rounds (`wave-4-006-rules-editing`, 2026-11-19), all NO-GO. Shipped:
+  `ApprovalOutcome::AddRule` deleted (round 3 held it), the classifier's allow reason no longer
+  calling a Moderate line "low risk", and the ctl refusal no longer recommending an allow rule. **No
+  rule editor ships**: an in-memory deny-rule editor was built after round 3 and reverted
+  (`c19d2f30`) because no round returned GO for it; a fourth round is the owner's decision.
+  Persistence, "Try a command" (US2) and a repository's `.tervin/policy.yaml` (US3, which waits on a
+  rule scoped to a place) are deferred. Pre-existing defects filed: #260 (banner and menu bar approve
+  a multi-line action after showing its first line), #261 (`settings_set` writes any key).
+  `specs/006-rules-editing/tasks.md` says task by task.
 
 ## Phase 1: deletions and the private repo (spec 12)
 
@@ -325,7 +334,8 @@ two rows and the role ink.
 - [ ] **Six timeline ticks all read "0s"** on a run shorter than a second. open, same frame. A span too short to divide is drawn as six identical labels rather than as fewer.
 - [ ] **A wrapped command line is drawn as the first line of its own output.** open, same frame. A card opens on the `133;B` row and its header covers that row only, so when prompt plus command is wider than the grid the continuation rows between B and the `133;C` row become body rows, each with a receive time. A long prompt and a medium command is enough, which makes it the common case rather than the edge.
 - [ ] **The status strip ellipses fields to one or two letters** — `W…`, `c…`, `St…` — at the width the Terminal actually has with both side columns open. open. A field cut that far says nothing, and is worse than a field left out with the rest still readable.
-- [ ] **Roles seen on screen for the first time, and the form has four defects.** open. A *new* Role's tile hint says it *"was written before Tervin kept a shape"*, which is false for one being created; an empty list draws **two** New role buttons; the section is headed "Roles" twice; and the field labels come in two registers (Name, Accent and Subagent policy large, Tile, Instructions and Default mode small). The refusal to save a Role with no tile worked and said why.
+- [x] **Roles seen on screen for the first time, and the form has four defects.** done 2026-11-19, spec 005 T025 and T026, held by four claims in `settings.roles.dom.test.tsx`: `a_new_forms_tile_hint_never_mentions_a_shape_kept_before` (the hint is keyed on a Role being edited without a shape, not on `form.glyph === null`), `an_empty_list_draws_exactly_one_new_role_control` (the footer's button is not drawn while the empty state carries one), `the_word_roles_is_a_heading_once` (the section under Advanced has no label of its own) and `every_field_label_is_drawn_in_the_label_register_and_names_its_control` (048 had already put the labels in one register; Tile, Default mode and Tools now name their groups). Not observed in the real window: the screen was locked on 2026-11-19. What was found then: A *new* Role's tile hint says it *"was written before Tervin kept a shape"*, which is false for one being created; an empty list draws **two** New role buttons; the section is headed "Roles" twice; and the field labels come in two registers (Name, Accent and Subagent policy large, Tile, Instructions and Default mode small). The refusal to save a Role with no tile worked and said why.
+- [ ] **A Role's instructions in the launch prompt, and the Role on the sealed Run (spec 005 parts B and C).** deferred 2026-11-19 at the IPC review cap (`specs/005-roles/reviews/ipc-round3.md`): one finding, an image probe's output served to MCP and ctl readers inside a task launch's intent, blocks both. What unblocks them is #254 (`disclosure::run_row` serves a launch's whole intent, prompt, error and probe output, while prompt text is withheld); #255 is the finish's foreign-key failure on a Role deleted mid-launch. Built instead on 2026-11-19: the Role on the Thread record (`Thread.role`, every window draws it), `LaunchRole.glyph`, and the Role drawn on the Threads card, Block header, mention row, Agents row, Board card and graph node. Not observed in the real window: the screen was locked.
 - [ ] **Agents offers a live Interrupt on a completed Thread.** open, to check before calling it a defect: the session may be open and able to take a prompt, which would make the control honest and the state line the thing to fix.
 
 **What this round has already cost and is worth writing down.** Every pass before 2026-09-19 asserted
@@ -581,7 +591,7 @@ items are at the end of the note.
 
 - [ ] `fleet_graph` and `fleet_events_since`; graph component with Threads and Roles views; observed edges only. open.
 - [ ] Timeline with replay, Live and Scrubbed. open.
-- [x] Agents table with inbox and deadline kinds. done 2026-09-06 in phase 2c, "Agents is an inbox over a table, and a deadline is a kind" (`ui/src/surfaces/agents/`); what phase 5 adds is the roles column once roles exist.
+- [x] Agents table with inbox and deadline kinds. done 2026-09-06 in phase 2c, "Agents is an inbox over a table, and a deadline is a kind" (`ui/src/surfaces/agents/`); what phase 5 adds is the roles column once roles exist. **The Role reached the row 2026-11-19 (spec 005 T019)**: the host records the Role a board launch used on the Thread (`Thread.role`, T008), and each row draws its glyph and name under the agent's, or "no role"; the `custom` placeholder is gone. Not observed in the real window: the screen was locked.
 - [x] Overview surface. done 2026-11-14, spec 011 T008 to T014 (`ui/src/surfaces/overview/`): Waiting on you, Running now, Gates open, Tasks, Recent runs, Repository and Knowledge, from `gate_list`, `task_list`, `ledger_recent`, `path_index_status` and this window's Threads, with no new command. Not drawn, and said so on the surface: Recent verdicts, which waits on `verdict_recent` and its review, and the span, cost and sparkline of a Thread row (T037). Not driven in the real window (T015 open).
 - [ ] Insights surface with `insights_series`. open.
 - [ ] Configurable stat chips: Cost this week, Average cycle time. open.
@@ -597,13 +607,18 @@ items are at the end of the note.
 
 ## Phase 7: Review in full (spec 10)
 
+Spec 013 on 2026-11-19: the graph, blame, conflict resolution, rebase and stashes were built in
+`git-service` (`6b69a0e3`) and taken out (`81f3594c`) when the IPC review's third round was NO-GO
+for every command that would call them; overlap and the merge queue did not reach GO either. The
+findings are in `specs/013-review-in-full/reviews/`. None of the lines below is done.
+
 - [ ] Commit graph. open.
 - [ ] Three-way merge editor. open.
 - [ ] Interactive rebase through `GIT_SEQUENCE_EDITOR`. open.
 - [ ] Blame naming the agent and Task. open.
 - [ ] Stashes. open.
-- [ ] Pull requests through the GitHub App, with the network notice. open.
-- [ ] Launchpad. open.
+- [ ] Pull requests through the GitHub App, with the network notice. open. An offline draft is built (2026-11-19, `pr_compose`, shown in Review's Verdict band with where `origin` points); sending is spec 015's and not built, and nothing is sent. Not observed in the real app.
+- [ ] Launchpad. open. Review says it needs spec 015's connector and lists nothing.
 - [ ] Conflict prevention: `overlap_report` on card, Changes and Thread panel. open.
 - [ ] A comment on a diff line, sent to the Thread that wrote the change (spec 043 US1). open. Partly built 2026-11-19: `DiffView` takes a line handler, Review holds comments for the visit with the hunk each was written on, and Send is one `thread_send` with each commented hunk attached once; a comment whose hunk has changed is sent only when included. Not built: comments kept on the Task and sent with Send back (a board schema step and `task_verdict`'s reshape, not attempted). Tested at the window's IPC boundary and over a real ACP pipe; not observed in a real window.
 - [ ] Outside reviewers on a Run's diff, findings in one shape (spec 043 US2). open. The shape is built as a pure reader, `crates/tervin-work/src/findings.rs` (2026-11-19). Running a reviewer is not: the IPC review was NO-GO at round 3 (`specs/043-review-loop/reviews/ipc-round3.md`).

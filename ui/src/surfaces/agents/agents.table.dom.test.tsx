@@ -165,3 +165,35 @@ describe("a row's words", () => {
     );
   });
 });
+
+describe("the Role a row names (spec 005, US4)", () => {
+  it("a_thread_with_a_role_draws_its_tile_and_name", () => {
+    useWorkspace.setState({
+      threads: {
+        thr_deck: thread({
+          role: { id: "role_7f", name: "Tester", glyph: "tester", colour: "#4ADE80" },
+        }),
+      },
+    });
+    const view = render(<AgentsSurface />);
+    const role = view.getByTestId("agents-role");
+    expect(role.textContent).toBe("Tester");
+    expect(role.querySelector('[data-role="tester"]')).toBeTruthy();
+  });
+
+  it("a_thread_without_one_draws_no_tile_and_the_words_no_role", () => {
+    useWorkspace.setState({ threads: { thr_deck: thread() } });
+    const view = render(<AgentsSurface />);
+    const role = view.getByTestId("agents-role");
+    expect(role.textContent).toBe("no role");
+    expect(role.querySelector("[data-role]")).toBeNull();
+  });
+
+  it("nothing_in_agents_draws_custom_for_a_thread_with_no_role", () => {
+    // `custom` is a shape somebody picks; a Thread with no Role is not one (R5).
+    useWorkspace.setState({ threads: busy() });
+    const view = render(<AgentsSurface />);
+    expect(view.container.querySelector('[data-role="custom"]')).toBeNull();
+    expect(document.querySelector('[data-role="custom"]')).toBeNull();
+  });
+});

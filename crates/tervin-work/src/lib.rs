@@ -56,8 +56,8 @@ pub mod store;
 
 pub use board_rules::{BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE};
 pub use model::{
-    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role,
-    RoleGlyph, Spec, SpecQuestion, Task, TaskTransition, VerdictCounts, VerdictRecord,
+    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role, Spec,
+    SpecQuestion, Task, TaskTransition, VerdictCounts, VerdictRecord,
 };
 pub use status::{
     can_transition, column_for, legal_targets, status_for, Column, ColumnId, TaskStatus, COLUMNS,
@@ -69,5 +69,6 @@ pub use store::{Filed, Filing, NewCard, RoleUsage, Store, TaskEdit, TaskFilter, 
 // vocabulary, and a second `SpecStatus` defined here would be the drift the one-list
 // rule exists to prevent.
 pub use tervin_core::{
-    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ToolKind, Verdict,
+    ExecutionMode, GateKind, Isolation, RoleGlyph, RoleId, SpecId, SpecStatus, TaskId, ToolKind,
+    Verdict,
 };

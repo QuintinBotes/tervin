@@ -460,11 +460,6 @@ pub enum ApprovalOutcome {
     EditAndRun {
         command: String,
     },
-    /// Approve once and remember a standing rule.
-    AddRule {
-        rule: PolicyRule,
-        run_now: bool,
-    },
 }
 
 /// A standing approval, recorded after a decision.
@@ -672,8 +667,12 @@ impl RulesEngine {
 
         let must_ask = human_once || forced_prompt.is_some() || risk.requires_confirmation();
         if !must_ask {
+            // No level named: "low risk" said of a Moderate line was this sentence's reading
+            // of everything below the confirmation line, and the audit carries it (spec 006,
+            // review rounds 1 and 2).
             return Decision::Allow {
-                reason: "No policy rule matched and the action is low risk.".to_string(),
+                reason: "No policy rule matched, and the classifier does not ask about this line."
+                    .to_string(),
                 matched_rule: None,
             };
         }
@@ -793,23 +792,6 @@ impl RulesEngine {
 
             ApprovalOutcome::EditAndRun { command } => {
                 ResolveResult::ReEvaluate { request, command }
-            }
-
-            ApprovalOutcome::AddRule { rule, run_now } => {
-                self.add_rule(rule.clone());
-                if run_now {
-                    let command = request.action.clone();
-                    ResolveResult::Approved {
-                        request,
-                        command,
-                        scope: ApprovalScope::Once,
-                    }
-                } else {
-                    ResolveResult::Denied {
-                        request,
-                        reason: format!("Rule “{}” added; action not run.", rule.name),
-                    }
-                }
             }
         }
     }
@@ -938,13 +920,9 @@ pub fn once_only_refusal(outcome: &ApprovalOutcome) -> Option<String> {
         ApprovalOutcome::Approve { .. } => {
             Some("This request can only be approved once; nothing standing is made from it.".into())
         }
-        ApprovalOutcome::EditAndRun { .. } => Some(
-            "This agent runs its own command, so an edited one cannot be sent back.".into(),
-        ),
-        ApprovalOutcome::AddRule { .. } => Some(
-            "A rule cannot answer this request. Approve or deny it here, and add rules in Settings."
-                .into(),
-        ),
+        ApprovalOutcome::EditAndRun { .. } => {
+            Some("This agent runs its own command, so an edited one cannot be sent back.".into())
+        }
     }
 }
 
@@ -1121,7 +1099,7 @@ mod tests {
     }
 
     #[test]
-    fn a_once_only_request_cannot_be_approved_for_longer_edited_or_ruled() {
+    fn a_once_only_request_cannot_be_approved_for_longer_or_edited() {
         let e = engine();
         let request = require(human_once(&e, "ls"));
         for refused in [
@@ -1130,16 +1108,6 @@ mod tests {
             },
             ApprovalOutcome::EditAndRun {
                 command: "ls -la".into(),
-            },
-            ApprovalOutcome::AddRule {
-                rule: PolicyRule::new(
-                    "ls",
-                    Pattern::Program {
-                        program: "ls".into(),
-                    },
-                    Effect::Allow,
-                ),
-                run_now: true,
             },
         ] {
             assert!(
@@ -2030,29 +1998,27 @@ mod tests {
     }
 
     #[test]
-    fn adding_a_rule_without_running_does_not_execute() {
+    fn an_answer_naming_a_rule_is_not_an_answer_this_engine_reads() {
+        // Spec 006 deleted `AddRule`, the one route that added a rule unvalidated, unaudited
+        // and possibly allowing: a rule is added in Settings. A window still sending it is
+        // refused before anything is decided.
+        let legacy = r#"{"outcome":"add_rule","rule":{"id":"x","name":"n",
+            "pattern":{"match":"program","program":"ls"},"effect":"allow","reason":"r",
+            "enabled":true},"run_now":true}"#;
+        assert!(serde_json::from_str::<ApprovalOutcome>(legacy).is_err());
+    }
+
+    #[test]
+    fn the_classifiers_allow_does_not_call_a_moderate_line_low_risk() {
         let e = engine();
-        let req = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
-        let rule = PolicyRule::new(
-            "Never clean build",
-            Pattern::Exact {
-                command: "rm -rf build".to_string(),
-            },
-            Effect::Deny,
-        );
-        let result = e.resolve(
-            &req.id,
-            ApprovalOutcome::AddRule {
-                rule,
-                run_now: false,
-            },
-        );
-        assert!(matches!(result, ResolveResult::Denied { .. }));
-        assert_eq!(e.rules().len(), 1);
-        assert!(matches!(
-            e.evaluate("rm -rf build", ActionKind::Command, &ctx()),
-            Decision::Deny { .. }
-        ));
+        // `pkill` is Moderate, which does not ask; it was described as "low risk".
+        match e.evaluate("pkill -f node", ActionKind::Command, &ctx()) {
+            Decision::Allow { reason, .. } => assert_eq!(
+                reason,
+                "No policy rule matched, and the classifier does not ask about this line."
+            ),
+            other => panic!("the premise moved: {other:?}"),
+        }
     }
 
     #[test]
