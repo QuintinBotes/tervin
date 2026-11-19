@@ -835,9 +835,9 @@ export const STRINGS = {
    */
 
   "agents.role.none": "no role",
-  "agents.role.why": "The profile this Thread was started from.",
+  "agents.role.why": "The Role the Task that launched this Thread was given, as it was at launch.",
   "agents.role.none.why":
-    "No profile answers for this Thread, and a runtime id names a program rather than a job. Roles of their own arrive in phase 3.",
+    "This Thread was not launched from a Task with a Role, so none is named. A profile names a configuration and a runtime id a program, and neither is a Role.",
   "agents.spec.none": "no spec",
   "agents.spec.none.why":
     "Nothing in this build writes a spec, so no Thread has one to link to. The Specs surface fills this in phase 3.",
@@ -2035,7 +2035,6 @@ export const STRINGS = {
   // The Roles section. Every count below is two numbers and never one total: archiving a
   // Task leaves its Role on it and the board hides archived cards, so a single figure
   // would name cards the reader cannot go and look at.
-  "settings.label.roles": "Roles",
   // Spec 012's board rules. The hint is the guard, composed (owner answer (e)): the host's
   // `RULE_MOVES_PER_CHANGE`, which bounds rules firing rules inside one change.
   "settings.label.boardRules": "Board rules",

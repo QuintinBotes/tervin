@@ -11,13 +11,15 @@
  * Drawn in the stock Select's own classes, trigger and popup, so it reads as one control.
  */
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface PickerRow {
   id: string;
   label: string;
+  /** A glyph drawn before the label, never in its place: the label stays the row's name. */
+  icon?: ReactNode;
   /** Drawn muted at the right of the row: the runtime, or a gate's summary. */
   note?: string;
   /** Why this row cannot be chosen. Present means unavailable; the text is the reason. */
@@ -184,6 +186,7 @@ export function Picker({ label, groups, value, onChange, placeholder, searchable
                       choose(row);
                     }}
                   >
+                    {row.icon}
                     <span
                       className={cn(
                         "min-w-0 flex-none",

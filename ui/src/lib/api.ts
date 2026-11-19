@@ -2745,6 +2745,8 @@ export interface ThreadStartResponse {
 export interface ThreadLaunched extends ThreadStartResponse {
   task_title: string;
   cwd: string;
+  /** The Role a board launch started it under, as it was then; null from the composer. */
+  role?: ThreadRole | null;
 }
 
 export const threadStart = (request: ThreadStartRequest) =>
@@ -2843,6 +2845,8 @@ export interface StoredThread {
   resume_id?: string | null;
   created_at: string;
   updated_at: string;
+  /** The Role it was launched under, as it was then; absent or null where none was. */
+  role?: ThreadRole | null;
   /**
    * Whether this Thread ever proposed a plan.
    *
@@ -5158,6 +5162,20 @@ export const insightsSeries = (since: string) => invoke<InsightsSeries>("insight
  */
 export type RoleGlyph = "planner" | "coder" | "tester" | "reviewer" | "custom";
 
+/**
+ * The Role a Thread was launched under, as the launch saw it (`tervin_core::ThreadRole`).
+ *
+ * A record and not a link: written once by `task_launch` and never updated, so a Role renamed
+ * or deleted afterwards leaves the Thread saying what it ran as. Every window reads it off the
+ * Thread, which is what lets a window that did not launch it draw it.
+ */
+export interface ThreadRole {
+  id: string;
+  name: string;
+  glyph: RoleGlyph | null;
+  colour: string;
+}
+
 /** A kind of action a Role's tools name: `tervin_core::ToolKind`'s six words. */
 export type ToolKind = "read" | "edit" | "shell" | "web" | "mcp" | "subagent";
 
@@ -5754,6 +5772,8 @@ export interface LaunchRole {
   id: string;
   name: string;
   colour: string;
+  /** Null for a Role written before glyphs were kept: the picker draws its name alone. */
+  glyph: RoleGlyph | null;
   default_mode: ExecutionMode;
 }
 
