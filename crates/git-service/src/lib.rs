@@ -3409,4 +3409,31 @@ mod tests {
         let blob = repo.git_output(&["cat-file", "blob", ":a.txt"]).stdout;
         assert_eq!(blob, b"caf\xe8\nend\n");
     }
+
+    #[test]
+    fn a_path_with_a_tab_in_its_name_reads_as_the_file_it_names() {
+        if !have_git() {
+            return;
+        }
+        // git quotes a tab inside a name as `\t`, and writes a real tab after a name that
+        // holds a space. Unquoting before cutting at the tab read `a<TAB>b.txt` as `a`.
+        let repo = TempRepo::new();
+        repo.commit_file("a\tb.txt", "old\n", "tab");
+        repo.commit_file("with space.txt", "old\n", "space");
+        repo.write("a\tb.txt", "new\n");
+        repo.write("with space.txt", "new\n");
+
+        let mut paths: Vec<String> = svc()
+            .diff(repo.path(), DiffMode::Unstaged)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.path)
+            .collect();
+        paths.sort();
+
+        assert_eq!(
+            paths,
+            vec!["a\tb.txt".to_string(), "with space.txt".to_string()]
+        );
+    }
 }

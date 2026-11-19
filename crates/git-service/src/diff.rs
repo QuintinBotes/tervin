@@ -242,9 +242,11 @@ fn parse_diff_git_paths(line: &str) -> Result<(Option<String>, String)> {
 
 /// Remove git's `a/` or `b/` prefix, and any surrounding quotes.
 fn strip_prefix_marker(s: &str) -> Result<String> {
+    // A real tab ends the name: git writes one after a name that holds a space, and other
+    // diff dialects put a timestamp after it. A tab inside a name is quoted as `\t`, so the
+    // cut comes before the unquoting, which would turn that `\t` into a real one.
+    let s = s.split('\t').next().unwrap_or(s);
     let s = unquote(s.trim())?;
-    // Trailing tab-separated timestamps appear in some diff dialects.
-    let s = s.split('\t').next().unwrap_or(&s).to_string();
     for p in ["a/", "b/", "i/", "w/", "c/", "o/"] {
         if let Some(rest) = s.strip_prefix(p) {
             return Ok(rest.to_string());
