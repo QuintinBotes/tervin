@@ -4,6 +4,21 @@ import { describeError, useWorkspace } from "../../lib/store";
 
 type Disabled = { disabled: true; disabledReason: string } | { disabled: false };
 
+/**
+ * The Verdict row's sub (spec 013 FR-003): each field named as what it is. The Role is the
+ * Task's current assignment, a runtime read from the ledger is the one last recorded, and a
+ * test count is a summary parsed from one Block's output, never a run Tervin watched.
+ */
+function verdictSub(row: api.GateReview): string {
+  const role = row.role_name ? `${row.role_name} (current Role)` : "No Role";
+  const runtime = !row.runtime_name ? "runtime not recorded"
+    : row.runtime_source === "run" ? `${row.runtime_name} (runtime last recorded)` : row.runtime_name;
+  const tests = row.tests && row.tests_command
+    ? `, tests reported in the output of ${row.tests_command}: ${row.tests.passed} passed, ${row.tests.failed} failed`
+    : ", no test run observed";
+  return `${role} on ${runtime}${tests}`;
+}
+
 /** Task identity and checkout identity are different; only gate_list joins them. */
 export function useVerdict(chooseRoot: (path: string) => void) {
   const project = useWorkspace((state) => state.environment?.project_root ?? null);
@@ -147,6 +162,7 @@ export function useVerdict(chooseRoot: (path: string) => void) {
   ] : [];
   return {
     rows, chosen, busy, loading, problem, facts, clearSelection,
+    sub: chosen ? verdictSub(chosen) : null,
     note, onNote: (value: string) => { if (!writing.current && sameProject() && selection.current === selected) setNote(value); },
     empty: !loading && !problem && rows.length === 0,
     picker: rows.length > 0 ? {

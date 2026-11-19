@@ -296,3 +296,87 @@ fn a_relative_path_is_resolved_against_the_directory_its_event_recorded() {
         "the claim with no directory was dropped, not resolved by assumption"
     );
 }
+
+/// Spec 013 FR-003: the Task a claim's Thread belongs to, and the Role that Task holds,
+/// are resolved here from the board, so the window never guesses either.
+#[test]
+fn a_claim_names_the_task_key_the_role_and_the_runtime_resolved_host_side() {
+    use tervin_app::work::{self, RoleDraft, TaskDraft};
+    use tervin_work::{ExecutionMode, RoleGlyph};
+
+    let repo = Repo::new();
+    let store = Store::open_in_memory().unwrap();
+    let launched = ThreadId::new();
+    let unowned = ThreadId::new();
+    let file = repo.path().join("src/lib.rs");
+    store
+        .append_event(&applied("codex", &unowned, &file, &repo.path(), 30), None)
+        .unwrap();
+    store
+        .append_event(
+            &applied("claude-code", &launched, &file, &repo.path(), 2),
+            None,
+        )
+        .unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let board = tervin_work::Store::open(&dir.path().join("board.sqlite3")).unwrap();
+    let project = repo.path().display().to_string();
+    let role = work::save_role(
+        &board,
+        &project,
+        &RoleDraft {
+            id: None,
+            name: "Reviewer".into(),
+            colour: "#3CC9A7".into(),
+            glyph: Some(RoleGlyph::Tester),
+            default_mode: ExecutionMode::SingleAgent,
+            instructions: String::new(),
+            handoff_rules: Vec::new(),
+            subagent_policy: String::new(),
+            tools: vec!["read".into()],
+        },
+        tervin_core::now(),
+    )
+    .unwrap();
+    let mut task = work::create_task(
+        &board,
+        &project,
+        &TaskDraft {
+            spec_id: None,
+            title: "Fix the parser".into(),
+            body: String::new(),
+            role_id: Some(role.role.id.to_string()),
+            execution_mode: None,
+            isolation: None,
+        },
+    )
+    .unwrap()
+    .task;
+    task.thread_id = Some(launched.clone());
+    board.update_task(&task).unwrap();
+
+    let mut rows = attributions(&store, &repo.path(), &known_names());
+    let tasks = board
+        .tasks(&tervin_work::TaskFilter {
+            include_archived: true,
+            ..Default::default()
+        })
+        .unwrap();
+    let roles = board.roles(&tasks[0].project_root).unwrap();
+    tervin_app::commands::name_claims_by_task(&mut rows, &tasks, &roles);
+
+    let author = &rows[0].author;
+    assert_eq!(author.thread_id, launched.as_str());
+    assert_eq!(author.task_key.as_deref(), Some(task.key.as_str()));
+    assert_eq!(author.role_name.as_deref(), Some("Reviewer"));
+    assert_eq!(author.role_colour.as_deref(), Some("#3CC9A7"));
+    assert_eq!(author.runtime_name, "Claude Code");
+    let other = &rows[0].also[0];
+    assert_eq!(other.thread_id, unowned.as_str());
+    assert_eq!(
+        (other.task_key.as_deref(), other.role_name.as_deref()),
+        (None, None),
+        "a Thread no Task launched is named by its runtime alone"
+    );
+}

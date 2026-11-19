@@ -320,6 +320,14 @@ branch comparison. The observed target is refreshed with the listing; the host s
 the clean current project checkout, since a Task does not retain its launch base as a merge
 policy. Per-project strategy settings and an editable commit message remain named absences.
 
+Spec 013 widened two records without changing what either asserts. A `GateReview` also carries
+the Task's Role (its current assignment), the runtime of its Thread (read from a Thread this window
+holds, else the runtime the ledger last recorded for the Task, and `runtime_source` says which), and
+the newest test summary parsed from the output of a Block of its Thread with that Block's command;
+none is a run Tervin watched, and Review's Verdict sub labels each as what it is. A `ThreadClaim`
+gains the key and current Role of the Task whose Thread made it. Both are resolved in the host, so
+nothing in `ui/src` guesses a Role.
+
 Entering `in_review` creates a Pr gate in the same immediate transaction. While it is open,
 moves, launch claims and launch completions cannot take the card out; archive cannot hide it.
 The refusal points to the verdict bar. `request_gate` remains insert-only and `answer_gate`

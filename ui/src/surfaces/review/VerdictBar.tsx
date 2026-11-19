@@ -47,6 +47,7 @@ export function VerdictBar({ verdict }: { verdict: ReturnType<typeof useVerdict>
       {verdict.empty && <p className="text-xs text-muted-foreground">No Task is awaiting a verdict. Move an In progress card to Review and approval on the Board.</p>}
       {verdict.picker && <div className="max-w-md"><Picker {...verdict.picker} /></div>}
       {verdict.chosen && <>
+        {verdict.sub && <p className="text-xs" data-testid="verdict-sub">{verdict.sub}</p>}
         {verdict.facts.map((fact) => <p key={fact} className="text-xs text-muted-foreground">{fact}</p>)}
         <div className="flex max-w-xl flex-col gap-1">
           <label htmlFor={noteId} className="text-xs font-medium text-muted-foreground">Verdict note</label>
