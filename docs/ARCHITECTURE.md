@@ -1191,6 +1191,19 @@ worktree's files per Block that writes nothing the person owns, runs none of the
 programs and leaves with the worktree (`specs/017-checkpoints/review-round3.md`). Nothing in this
 tree writes a checkpoint.
 
+### Conflicts, history, rebase and stashes for Review (spec 013)
+
+`git-service/src/conflict.rs` reads a conflicted file's seven-character blocks and writes nothing:
+`GitService::resolve_block` asks it for the bytes a choice produces and hands git a whole-file
+patch, so the write is `git apply`'s and its context check refuses a file that moved after it was
+read. Beside it in `lib.rs`: `conflicts`, `operation_token` and `operation_continue` /
+`operation_abort` (bound to the operation that was shown), `changed_paths` (what a worktree changed
+since it forked, for overlap), `graph` and `blame` (attributed only by the text of the squash
+trailer), `rebase_plan` / `rebase_run` (a todo of `pick|squash|drop <sha>` lines, the sequence
+editor refusing a branch whose tip or name moved), and stashes listed, shown and applied by object
+id. None of them has an IPC command: spec 013's review of that surface is in
+`specs/013-review-in-full/reviews/`.
+
 ### Who a commit here would be signed with, and why git is asked rather than read
 
 `git-service/src/identity.rs` runs `git config --get user.name` and `--get user.email` in the

@@ -28,15 +28,18 @@
     )
 )]
 
+pub mod conflict;
 pub mod diff;
 pub mod identity;
 pub mod model;
 
+pub use conflict::{Choice, ConflictBlock};
 pub use diff::parse_unified_diff;
 pub use identity::Identity;
 pub use model::{
-    Branch, ChangeKind, Commit, DiffLine, DiffLineKind, DiffMode, FileDiff, FileStatus, Hunk,
-    RepoStatus, StageState, Worktree,
+    BlameGroup, Branch, ChangeKind, Commit, ConflictedFile, DiffLine, DiffLineKind, DiffMode,
+    FileDiff, FileStatus, GraphCommit, Hunk, RebasePlan, RebaseRow, RebaseVerb, RepoStatus,
+    StageState, Stash, Worktree,
 };
 
 use model::{change_kind_from_code, is_null_oid};
@@ -195,11 +198,16 @@ impl GitService {
     // launch writes use `run_write` because a merge reports conflicts on stdout
     // even when it fails, and must not inherit this runner's lock suppression.
     fn run(&self, cwd: &Path, args: &[&str]) -> Result<String> {
-        let output = Command::new("git")
+        self.run_env(cwd, args, &[])
+    }
+
+    fn run_env(&self, cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String> {
+        let output = git_command()
             // Never prompt: a hung credential prompt inside a background status
             // refresh would silently wedge the panel.
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")
+            .envs(env.iter().copied())
             .current_dir(cwd)
             .args(args)
             .output()
@@ -230,9 +238,14 @@ impl GitService {
     /// reports conflicts on stdout with an empty stderr. There is no optional
     /// lock suppression here because these commands are supposed to write.
     fn run_write(&self, cwd: &Path, args: &[&str]) -> Result<Output> {
-        Command::new("git")
+        self.run_write_env(cwd, args, &[])
+    }
+
+    fn run_write_env(&self, cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<Output> {
+        git_command()
             // Credential prompts must fail instead of wedging a background launch.
             .env("GIT_TERMINAL_PROMPT", "0")
+            .envs(env.iter().copied())
             .current_dir(cwd)
             .args(args)
             .output()
@@ -356,23 +369,28 @@ impl GitService {
     /// Surfaced because a commit means something different mid-rebase, and a user
     /// must not be told "3 changed files" without that context.
     fn detect_operation(&self, root: &Path) -> Option<String> {
+        self.operation(root).map(|(_, label)| label.to_string())
+    }
+
+    /// The operation in progress as git's own command name and the label status shows.
+    fn operation(&self, root: &Path) -> Option<(&'static str, &'static str)> {
         let git_dir = self
             .run(root, &["rev-parse", "--absolute-git-dir"])
             .ok()
             .map(|s| PathBuf::from(s.trim()))?;
 
-        let checks: [(&str, &str); 6] = [
-            ("rebase-merge", "Rebase in progress"),
-            ("rebase-apply", "Rebase in progress"),
-            ("MERGE_HEAD", "Merge in progress"),
-            ("CHERRY_PICK_HEAD", "Cherry-pick in progress"),
-            ("REVERT_HEAD", "Revert in progress"),
-            ("BISECT_LOG", "Bisect in progress"),
+        const CHECKS: [(&str, &str, &str); 6] = [
+            ("rebase-merge", "rebase", "Rebase in progress"),
+            ("rebase-apply", "rebase", "Rebase in progress"),
+            ("MERGE_HEAD", "merge", "Merge in progress"),
+            ("CHERRY_PICK_HEAD", "cherry-pick", "Cherry-pick in progress"),
+            ("REVERT_HEAD", "revert", "Revert in progress"),
+            ("BISECT_LOG", "bisect", "Bisect in progress"),
         ];
-        checks
+        CHECKS
             .iter()
-            .find(|(marker, _)| git_dir.join(marker).exists())
-            .map(|(_, label)| label.to_string())
+            .find(|(marker, _, _)| git_dir.join(marker).exists())
+            .map(|(_, command, label)| (*command, *label))
     }
 
     /// Diff for the requested change set.
@@ -416,7 +434,7 @@ impl GitService {
     pub fn diff_untracked(&self, root: &Path, path: &str) -> Result<Option<FileDiff>> {
         // `--no-index` exits 1 when the files differ, which is the normal case
         // here, so a non-zero status is not an error.
-        let output = Command::new("git")
+        let output = git_command()
             .env("GIT_TERMINAL_PROMPT", "0")
             .current_dir(root)
             .args([
@@ -827,9 +845,6 @@ impl GitService {
     /// Applying always goes through `git apply` so its safety checks and
     /// whitespace handling apply, rather than Tervin editing files itself.
     pub fn apply_patch(&self, root: &Path, patch: &str, reverse: bool, cached: bool) -> Result<()> {
-        use std::io::Write as _;
-        use std::process::Stdio;
-
         let mut args: Vec<&str> = vec!["apply"];
         if reverse {
             args.push("--reverse");
@@ -837,11 +852,33 @@ impl GitService {
         if cached {
             args.push("--cached");
         }
+        let output = self.run_stdin(root, &args, patch.as_bytes(), &[])?;
+        if !output.status.success() {
+            return Err(GitError::CommandFailed {
+                args: args.iter().map(|s| s.to_string()).collect(),
+                stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+                stdout: String::new(),
+            });
+        }
+        Ok(())
+    }
 
-        let mut child = Command::new("git")
+    /// A git command fed `input` on stdin, with both streams and the status kept.
+    fn run_stdin(
+        &self,
+        root: &Path,
+        args: &[&str],
+        input: &[u8],
+        env: &[(&str, &str)],
+    ) -> Result<Output> {
+        use std::io::Write as _;
+        use std::process::Stdio;
+
+        let mut child = git_command()
             .env("GIT_TERMINAL_PROMPT", "0")
+            .envs(env.iter().copied())
             .current_dir(root)
-            .args(&args)
+            .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -862,17 +899,726 @@ impl GitService {
             reason = "`.stdin(Stdio::piped())` is on this builder"
         )]
         let stdin = child.stdin.as_mut().expect("stdin was piped");
-        stdin.write_all(patch.as_bytes())?;
+        stdin.write_all(input)?;
+        Ok(child.wait_with_output()?)
+    }
 
-        let output = child.wait_with_output()?;
-        if !output.status.success() {
+    /// A refusal for a partial clone, where git could fetch a missing object from the
+    /// remote to answer. Checked by configuration, so it holds on any version of git.
+    fn offline_only(&self, root: &Path) -> Result<()> {
+        if self
+            .run(root, &["config", "--get", "extensions.partialClone"])
+            .is_ok()
+        {
             return Err(GitError::CommandFailed {
-                args: args.iter().map(|s| s.to_string()).collect(),
-                stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+                args: vec!["config".into(), "extensions.partialClone".into()],
+                stderr: PARTIAL_CLONE.into(),
                 stdout: String::new(),
             });
         }
         Ok(())
+    }
+
+    /// Why a conflicted path is not resolved here, when git could change its bytes between
+    /// what Tervin parsed and what lands in the worktree or index, or could have written
+    /// markers of another length into it.
+    fn unreadable_conflict(&self, root: &Path, path: &str) -> Result<Option<String>> {
+        if std::fs::symlink_metadata(root.join(path)).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Ok(Some(format!(
+                "{path} is a symbolic link; resolve it with git."
+            )));
+        }
+        let attrs = self.run_env(
+            root,
+            &[
+                "check-attr",
+                "-z",
+                "conflict-marker-size",
+                "filter",
+                "ident",
+                "working-tree-encoding",
+                "crlf",
+                "eol",
+                "--",
+                path,
+            ],
+            SAFE_READ,
+        )?;
+        let fields: Vec<&str> = attrs.split('\0').collect();
+        let converted = fields.chunks(3).any(|f| match f {
+            [_, "eol", value] => *value == "crlf",
+            [_, _, value] => !matches!(*value, "unspecified" | "unset" | ""),
+            _ => false,
+        });
+        let config = |key: &str| {
+            self.run(root, &["config", "--get", key])
+                .map(|v| v.trim().to_lowercase())
+                .unwrap_or_default()
+        };
+        if converted
+            || matches!(config("core.autocrlf").as_str(), "true" | "input")
+            || config("core.eol") == "crlf"
+        {
+            return Ok(Some(format!(
+                "{path} has attributes or configuration under which git converts its bytes or writes markers of another length; resolve it with git or an editor."
+            )));
+        }
+        Ok(None)
+    }
+
+    /// Every path git lists as unmerged in `root`, each read for conflict blocks.
+    ///
+    /// Reading is the only thing done to the files: a problem with one (a missing file in
+    /// a modify/delete conflict, an unterminated marker) is that file's `problem` and does
+    /// not hide the others.
+    pub fn conflicts(&self, root: &Path) -> Result<Vec<ConflictedFile>> {
+        self.offline_only(root)?;
+        let paths: Vec<String> = self
+            .status(root)?
+            .files
+            .into_iter()
+            .filter(|f| f.stage == StageState::Conflicted)
+            .map(|f| f.path)
+            .collect();
+        paths
+            .into_iter()
+            .map(|path| {
+                let snapshot = self.conflict_snapshot(root, &path)?;
+                let problem = self.unreadable_conflict(root, &path)?;
+                let mut file = ConflictedFile {
+                    path,
+                    snapshot,
+                    binary: false,
+                    blocks: Vec::new(),
+                    problem,
+                };
+                if file.problem.is_some() {
+                    return Ok(file);
+                }
+                match std::fs::read(root.join(&file.path)) {
+                    Err(e) => {
+                        file.problem = Some(format!(
+                            "{} cannot be read ({e}); one side may have deleted it.",
+                            file.path
+                        ))
+                    }
+                    Ok(bytes) => match conflict::parse(&bytes) {
+                        Ok(conflict::Parsed::Binary) => file.binary = true,
+                        Ok(conflict::Parsed::Text(blocks)) => {
+                            let text = String::from_utf8_lossy(&bytes);
+                            let opened = text.lines().filter(|l| l.starts_with("<<<<<<<")).count();
+                            if opened != blocks.len() {
+                                file.problem = Some(format!(
+                                    "{} has conflict markers longer than seven characters, which Tervin does not read. Resolve it with git or an editor.",
+                                    file.path
+                                ));
+                            }
+                            file.blocks = blocks;
+                        }
+                        Err(problem) => file.problem = Some(problem),
+                    },
+                }
+                Ok(file)
+            })
+            .collect()
+    }
+
+    /// The worktree file's blob id and its index stages, as one string: what a resolution
+    /// is bound to, so a file, a block or a merge that changed since it was drawn is
+    /// refused rather than resolved differently.
+    fn conflict_snapshot(&self, root: &Path, path: &str) -> Result<String> {
+        let worktree = self
+            .run_env(root, &["hash-object", "--", path], SAFE_READ)
+            .map(|oid| oid.trim().to_string())
+            .unwrap_or_else(|_| "absent".into());
+        let stages = self.run_env(root, &["ls-files", "-u", "-z", "--", path], SAFE_READ)?;
+        let stages: Vec<&str> = stages
+            .split('\0')
+            .filter_map(|record| record.split('\t').next())
+            .filter(|entry| !entry.is_empty())
+            .collect();
+        Ok(format!("{worktree} {}", stages.join(" ")))
+    }
+
+    /// The mode of the index entry a resolved file keeps: ours, else theirs.
+    fn conflict_mode(&self, root: &Path, path: &str) -> Result<String> {
+        let stages = self.run_env(root, &["ls-files", "-u", "-z", "--", path], SAFE_READ)?;
+        let mut modes: Vec<(String, String)> = stages
+            .split('\0')
+            .filter_map(|record| {
+                let meta = record.split('\t').next()?;
+                let mut f = meta.split(' ');
+                let mode = f.next()?.to_string();
+                let stage = f.nth(1)?.to_string();
+                Some((stage, mode))
+            })
+            .filter(|(stage, _)| stage == "2" || stage == "3")
+            .collect();
+        modes.sort();
+        modes
+            .into_iter()
+            .next()
+            .map(|(_, mode)| mode)
+            .ok_or_else(|| GitError::CommandFailed {
+                args: vec!["ls-files".into(), "-u".into()],
+                stderr: format!("{path} has neither our nor their side in the index."),
+                stdout: String::new(),
+            })
+    }
+
+    /// git's description of the rebase or merge in progress, used to bind Continue and
+    /// Abort to the operation the person was shown.
+    pub fn operation_token(&self, root: &Path) -> Option<String> {
+        let git_dir = PathBuf::from(
+            self.run(root, &["rev-parse", "--absolute-git-dir"])
+                .ok()?
+                .trim(),
+        );
+        let read = |name: &str| {
+            std::fs::read_to_string(git_dir.join(name))
+                .ok()
+                .map(|s| s.trim().to_string())
+        };
+        let head = self.resolve_commit(root, "HEAD").ok()?;
+        // Every unmerged file as it is now, so a merge restarted against the same commit,
+        // or a resolution edited since, is a different operation from the one shown.
+        let files = self
+            .status(root)
+            .ok()?
+            .files
+            .into_iter()
+            .filter(|f| f.stage == StageState::Conflicted)
+            .map(|f| {
+                self.conflict_snapshot(root, &f.path)
+                    .map(|s| format!("{}={s}", f.path))
+            })
+            .collect::<Result<Vec<_>>>()
+            .ok()?
+            .join(" ");
+        let what = match self.operation(root)? {
+            ("merge", _) => format!("merge {}", read("MERGE_HEAD")?),
+            ("rebase", _) => {
+                let dir = ["rebase-merge", "rebase-apply"]
+                    .into_iter()
+                    .find(|d| git_dir.join(d).exists())?;
+                let step = read(&format!("{dir}/done"))
+                    .map(|done| done.lines().count().to_string())
+                    .or_else(|| read(&format!("{dir}/next")))
+                    .unwrap_or_default();
+                format!(
+                    "rebase {} onto {} step {step}",
+                    read(&format!("{dir}/orig-head"))?,
+                    read(&format!("{dir}/onto"))?
+                )
+            }
+            _ => return None,
+        };
+        Some(format!("{what} at {head} with {files}"))
+    }
+
+    /// The unmerged path `path` names, or a refusal: nothing is read or written for a path
+    /// git does not list as conflicted in `root` at this moment.
+    fn unmerged(&self, root: &Path, path: &str) -> Result<()> {
+        let listed = self
+            .status(root)?
+            .files
+            .iter()
+            .any(|f| f.stage == StageState::Conflicted && f.path == path);
+        if listed {
+            Ok(())
+        } else {
+            Err(GitError::CommandFailed {
+                args: vec!["status".into()],
+                stderr: format!("{path} is not an unmerged path in this checkout."),
+                stdout: String::new(),
+            })
+        }
+    }
+
+    /// Resolve one block of a conflicted file and say whether the file is now staged.
+    ///
+    /// The block at `index` must still hold the `ours` and `theirs` the caller drew, so a
+    /// file that changed since it was shown is refused rather than resolved differently.
+    /// The write is `git apply` of a whole-file patch, never this process opening the file;
+    /// `git add` follows only when no block is left, so a half-resolved file is never
+    /// marked resolved.
+    pub fn resolve_block(
+        &self,
+        root: &Path,
+        path: &str,
+        index: usize,
+        snapshot: &str,
+        choice: &Choice,
+    ) -> Result<bool> {
+        self.unmerged(root, path)?;
+        let refused = |why: String| GitError::CommandFailed {
+            args: vec!["apply".into()],
+            stderr: why,
+            stdout: String::new(),
+        };
+        self.offline_only(root)?;
+        if let Some(problem) = self.unreadable_conflict(root, path)? {
+            return Err(refused(problem));
+        }
+        if self.conflict_snapshot(root, path)? != snapshot {
+            return Err(refused(format!(
+                "{path} changed since its conflicts were shown. Read them again."
+            )));
+        }
+        let bytes = std::fs::read(root.join(path))?;
+        let conflict::Parsed::Text(blocks) = conflict::parse(&bytes).map_err(refused)? else {
+            return Err(refused(
+                "This file is binary: choose ours or theirs for the whole file.".into(),
+            ));
+        };
+        if index >= blocks.len() {
+            return Err(refused(format!("This file has no block {}.", index + 1)));
+        }
+        let old = std::str::from_utf8(&bytes).map_err(|e| refused(e.to_string()))?;
+        let new = conflict::resolve(&bytes, index, choice).map_err(refused)?;
+        // `--whitespace=nowarn` overrides an `apply.whitespace=fix` in the person's config,
+        // which would otherwise write different bytes from the ones they chose.
+        let args = ["apply", "--whitespace=nowarn"];
+        let patch = conflict::whole_file_patch(path, old, &new);
+        check_write(&args, self.run_stdin(root, &args, patch.as_bytes(), &[])?)?;
+        if new
+            .lines()
+            .any(|l| l.starts_with("<<<<<<<") || l.starts_with(">>>>>>>"))
+        {
+            return Ok(false);
+        }
+        // The index gets exactly the resolved bytes, not whatever the worktree holds by the
+        // time `git add` would read it; an edit raced in after the apply stays unstaged.
+        let mode = self.conflict_mode(root, path)?;
+        let with_path = format!("--path={path}");
+        let hash = ["hash-object", "-w", "--stdin", with_path.as_str()];
+        let out = self.run_stdin(root, &hash, new.as_bytes(), &[])?;
+        let oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        check_write(&hash, out)?;
+        // Read again at the last moment: a resolution a pane staged since the snapshot is
+        // refused rather than replaced. The moment between this read and git taking the
+        // index lock is the one nothing outside git can close.
+        let stages_now = self.conflict_snapshot(root, path)?;
+        if stages_now.split_once(' ').map(|(_, s)| s) != snapshot.split_once(' ').map(|(_, s)| s) {
+            return Err(refused(format!(
+                "{path} was staged elsewhere since it was shown; its file holds Tervin's resolution and the index is left as it is."
+            )));
+        }
+        let entry = format!("{mode},{oid},{path}");
+        let update = ["update-index", "--cacheinfo", entry.as_str()];
+        check_write(&update, self.run_write(root, &update)?)?;
+        Ok(true)
+    }
+
+    /// A binary conflicted file taken whole from one side, by git, then staged.
+    pub fn resolve_whole_file(
+        &self,
+        root: &Path,
+        path: &str,
+        snapshot: &str,
+        theirs: bool,
+    ) -> Result<()> {
+        self.unmerged(root, path)?;
+        self.offline_only(root)?;
+        if self.conflict_snapshot(root, path)? != snapshot {
+            return Err(GitError::CommandFailed {
+                args: vec!["checkout".into()],
+                stderr: format!("{path} changed since its conflicts were shown. Read them again."),
+                stdout: String::new(),
+            });
+        }
+        let side = if theirs { "--theirs" } else { "--ours" };
+        let args = ["checkout", side, "--", path];
+        check_write(&args, self.run_write_env(root, &args, LITERAL)?)?;
+        let add = ["add", "--", path];
+        check_write(&add, self.run_write_env(root, &add, LITERAL)?)
+    }
+
+    /// The rebase or merge in progress, or a refusal naming what is in progress instead.
+    fn rebase_or_merge(&self, root: &Path, shown: &str) -> Result<&'static str> {
+        self.offline_only(root)?;
+        if self.operation_token(root).as_deref() != Some(shown) {
+            return Err(GitError::CommandFailed {
+                args: vec!["status".into()],
+                stderr: "The operation in progress is no longer the one shown. Read the conflicts again.".into(),
+                stdout: String::new(),
+            });
+        }
+        match self.operation(root) {
+            Some(("rebase", _)) => Ok("rebase"),
+            Some(("merge", _)) => Ok("merge"),
+            other => Err(GitError::CommandFailed {
+                args: vec!["status".into()],
+                stderr: match other {
+                    Some((_, label)) => format!(
+                        "{label}. Tervin continues or aborts only a rebase or a merge; finish this one with git."
+                    ),
+                    None => "No rebase or merge is in progress here.".into(),
+                },
+                stdout: String::new(),
+            }),
+        }
+    }
+
+    /// `git rebase --continue` or `git merge --continue`, whichever is in progress.
+    ///
+    /// `GIT_EDITOR=true` takes the message git prepared, unedited: no editor can open in
+    /// a process with no terminal, and git's own message is the one the operation wrote.
+    pub fn operation_continue(&self, root: &Path, shown: &str) -> Result<()> {
+        let args = [self.rebase_or_merge(root, shown)?, "--continue"];
+        check_write(
+            &args,
+            self.run_write_env(root, &args, &[("GIT_EDITOR", "true")])?,
+        )
+    }
+
+    /// `git rebase --abort` or `git merge --abort`, whichever is in progress.
+    pub fn operation_abort(&self, root: &Path, shown: &str) -> Result<()> {
+        let args = [self.rebase_or_merge(root, shown)?, "--abort"];
+        check_write(&args, self.run_write(root, &args)?)
+    }
+
+    /// Paths changed in `root`: since it forked from `base` when one is named (committed
+    /// and uncommitted), else uncommitted against HEAD; untracked files in both cases.
+    pub fn changed_paths(&self, root: &Path, base: Option<&str>) -> Result<Vec<String>> {
+        self.offline_only(root)?;
+        let since = match base {
+            Some(base) => self
+                .run_env(
+                    root,
+                    &["merge-base", "HEAD", "--end-of-options", base],
+                    SAFE_READ,
+                )?
+                .trim()
+                .to_string(),
+            None => "HEAD".to_string(),
+        };
+        let mut paths: Vec<String> = self
+            .run_env(
+                root,
+                &[
+                    "diff",
+                    "--name-only",
+                    "-z",
+                    "--end-of-options",
+                    &since,
+                    "--",
+                ],
+                SAFE_READ,
+            )?
+            .split('\0')
+            .chain(
+                self.run_env(
+                    root,
+                    &["ls-files", "--others", "--exclude-standard", "-z"],
+                    SAFE_READ,
+                )?
+                .split('\0'),
+            )
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect();
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
+    }
+
+    /// Up to `limit` commits reachable from `refs`, newest first in topological order,
+    /// each placed in the lane of the first ref (in the order given) whose history
+    /// holds it.
+    pub fn graph(&self, root: &Path, refs: &[String], limit: usize) -> Result<Vec<GraphCommit>> {
+        self.offline_only(root)?;
+        let tips = refs
+            .iter()
+            .map(|r| self.resolve_commit(root, r))
+            .collect::<Result<Vec<_>>>()?;
+        let max = format!("--max-count={limit}");
+        let mut args = vec![
+            "log",
+            "--topo-order",
+            &max,
+            "--format=%H%x09%P%x09%s%x09%b%x1e",
+            "--end-of-options",
+        ];
+        args.extend(tips.iter().map(String::as_str));
+        args.push("--");
+        let raw = self.run_env(root, &args, SAFE_READ)?;
+        let mut rows: Vec<GraphCommit> = raw
+            .split('\u{1e}')
+            .filter(|r| !r.trim().is_empty())
+            .filter_map(|record| {
+                let mut f = record.trim_start_matches('\n').splitn(4, '\t');
+                let sha = f.next()?.to_string();
+                let parents = f
+                    .next()?
+                    .split(' ')
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                let subject = f.next().unwrap_or("").to_string();
+                Some(GraphCommit {
+                    sha,
+                    parents,
+                    subject,
+                    lane: None,
+                    squash_runtime: squash_runtime(f.next().unwrap_or("")),
+                })
+            })
+            .collect();
+        let at: std::collections::HashMap<String, usize> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.sha.clone(), i))
+            .collect();
+        for (lane, tip) in tips.iter().enumerate() {
+            let mut stack = vec![tip.clone()];
+            while let Some(sha) = stack.pop() {
+                let Some(&i) = at.get(&sha) else { continue };
+                if rows[i].lane.is_some() {
+                    continue;
+                }
+                rows[i].lane = Some(lane);
+                stack.extend(rows[i].parents.iter().cloned());
+            }
+        }
+        Ok(rows)
+    }
+
+    /// `git blame --porcelain` of one path, consecutive lines of one commit grouped.
+    pub fn blame(&self, root: &Path, path: &str) -> Result<Vec<BlameGroup>> {
+        self.offline_only(root)?;
+        let raw = self.run_env(root, &["blame", "--porcelain", "--", path], SAFE_READ)?;
+        let mut groups: Vec<BlameGroup> = Vec::new();
+        let mut subjects: std::collections::HashMap<String, String> = Default::default();
+        let mut current: Option<(String, usize)> = None;
+        for line in raw.lines() {
+            if line.starts_with('\t') {
+                continue;
+            }
+            let mut fields = line.split(' ');
+            let first = fields.next().unwrap_or("");
+            if first.len() >= 40 && first.chars().all(|c| c.is_ascii_hexdigit()) {
+                let start = fields.nth(1).and_then(|n| n.parse().ok()).unwrap_or(0);
+                current = Some((first.to_string(), start));
+                match groups.last_mut() {
+                    Some(g) if g.sha == first && g.start + g.lines == start => g.lines += 1,
+                    _ => groups.push(BlameGroup {
+                        sha: first.to_string(),
+                        start,
+                        lines: 1,
+                        subject: String::new(),
+                        squash_runtime: None,
+                    }),
+                }
+            } else if let (Some(subject), Some((sha, _))) =
+                (line.strip_prefix("summary "), &current)
+            {
+                subjects.insert(sha.clone(), subject.to_string());
+            }
+        }
+        let committed: Vec<&str> = {
+            let mut shas: Vec<&str> = groups
+                .iter()
+                .map(|g| g.sha.as_str())
+                .filter(|s| !is_null_oid(s))
+                .collect();
+            shas.sort();
+            shas.dedup();
+            shas
+        };
+        let mut bodies: std::collections::HashMap<String, Option<String>> = Default::default();
+        if !committed.is_empty() {
+            let mut args = vec![
+                "log",
+                "--no-walk=unsorted",
+                "--format=%H%x09%b%x1e",
+                "--end-of-options",
+            ];
+            args.extend(committed.iter().copied());
+            args.push("--");
+            for record in self.run_env(root, &args, SAFE_READ)?.split('\u{1e}') {
+                if let Some((sha, body)) = record.trim_start_matches('\n').split_once('\t') {
+                    bodies.insert(sha.to_string(), squash_runtime(body));
+                }
+            }
+        }
+        for g in &mut groups {
+            g.subject = subjects.get(&g.sha).cloned().unwrap_or_default();
+            g.squash_runtime = bodies.get(&g.sha).cloned().flatten();
+        }
+        Ok(groups)
+    }
+
+    /// The commits `git rebase -i <target>` would replay in `root`, oldest first, all
+    /// picked, with the command and todo path running them would use.
+    pub fn rebase_plan(&self, root: &Path, target: &str, todo_dir: &Path) -> Result<RebasePlan> {
+        self.offline_only(root)?;
+        let target_sha = self.resolve_commit(root, target)?;
+        let head = self.resolve_commit(root, "HEAD")?;
+        // A rebase rewrites the branch checked out; a detached HEAD has none to name.
+        let branch = self
+            .run(root, &["symbolic-ref", "-q", "HEAD"])
+            .map(|b| b.trim().to_string())
+            .map_err(|_| GitError::CommandFailed {
+                args: vec!["symbolic-ref".into(), "HEAD".into()],
+                stderr: "This checkout is on a detached HEAD, so there is no branch to rebase."
+                    .into(),
+                stdout: String::new(),
+            })?;
+        // The order and the set `rebase -i` itself writes into its todo by default.
+        let range = format!("{target_sha}...{head}");
+        let raw = self.run(
+            root,
+            &[
+                "log",
+                "--reverse",
+                "--topo-order",
+                "--no-merges",
+                "--cherry-pick",
+                "--right-only",
+                "--format=%H%x09%s",
+                "--end-of-options",
+                &range,
+                "--",
+            ],
+        )?;
+        let rows = raw
+            .lines()
+            .filter_map(|line| {
+                let (sha, subject) = line.split_once('\t')?;
+                Some(RebaseRow {
+                    sha: sha.to_string(),
+                    subject: subject.to_string(),
+                    verb: RebaseVerb::Pick,
+                })
+            })
+            .collect();
+        let command_line =
+            rebase_invocation(&todo_path(todo_dir, &head), &target_sha, &head, &branch).2;
+        Ok(RebasePlan {
+            target_sha,
+            head_sha: head,
+            branch,
+            rows,
+            command_line,
+        })
+    }
+
+    /// Run the plan with each row's verb, and return the command line that ran.
+    ///
+    /// The plan is read again first and the rows must name exactly its commits in its
+    /// order, so a row cannot be added, removed or moved, and no line but
+    /// `pick|squash|drop <sha>` reaches the todo. A conflict leaves the rebase in progress
+    /// for the person to resolve; the todo file is removed on every path.
+    pub fn rebase_run(
+        &self,
+        root: &Path,
+        target_sha: &str,
+        head_sha: &str,
+        branch: &str,
+        rows: &[(String, RebaseVerb)],
+        todo_dir: &Path,
+    ) -> Result<String> {
+        // One rebase at a time from this process: the todo path is the plan's, and two
+        // runs of one plan would otherwise write one file.
+        static RUNNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = RUNNING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let plan = self.rebase_plan(root, target_sha, todo_dir)?;
+        let same = plan.target_sha == target_sha
+            && plan.head_sha == head_sha
+            && plan.branch == branch
+            && plan.rows.len() == rows.len()
+            && plan
+                .rows
+                .iter()
+                .zip(rows)
+                .all(|(p, (sha, _))| &p.sha == sha);
+        if !same {
+            return Err(GitError::CommandFailed {
+                args: vec!["rebase".into(), "-i".into()],
+                stderr:
+                    "The commits to rebase changed since the plan was read. Read the plan again."
+                        .into(),
+                stdout: String::new(),
+            });
+        }
+        let todo = todo_path(todo_dir, head_sha);
+        let text: String = rows
+            .iter()
+            .map(|(sha, verb)| {
+                let word = match verb {
+                    RebaseVerb::Pick => "pick",
+                    RebaseVerb::Squash => "squash",
+                    RebaseVerb::Drop => "drop",
+                };
+                format!("{word} {sha}\n")
+            })
+            .collect();
+        std::fs::create_dir_all(todo_dir)?;
+        std::fs::write(&todo, text)?;
+        let (env, args, line) = rebase_invocation(&todo, &plan.target_sha, head_sha, branch);
+        let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let ran = self.run_write_env(root, &args, &env);
+        let _ = std::fs::remove_file(&todo);
+        check_write(&args, ran?)?;
+        Ok(line)
+    }
+
+    /// Every stash in `root`, newest first.
+    pub fn stash_list(&self, root: &Path) -> Result<Vec<Stash>> {
+        self.offline_only(root)?;
+        Ok(self
+            .run(root, &["stash", "list", "--format=%gd%x09%H%x09%gs"])?
+            .lines()
+            .filter_map(|line| {
+                let mut f = line.splitn(3, '\t');
+                let index = f
+                    .next()?
+                    .strip_prefix("stash@{")?
+                    .strip_suffix('}')?
+                    .parse()
+                    .ok()?;
+                Some(Stash {
+                    index,
+                    sha: f.next()?.to_string(),
+                    subject: f.next().unwrap_or("").to_string(),
+                })
+            })
+            .collect())
+    }
+
+    /// A stash the list holds now, by the object id the caller saw; nothing else is shown or
+    /// applied, and no `stash@{n}`, which moves when another stash is pushed, is involved.
+    fn listed_stash(&self, root: &Path, sha: &str) -> Result<()> {
+        if self.stash_list(root)?.iter().any(|s| s.sha == sha) {
+            Ok(())
+        } else {
+            Err(GitError::CommandFailed {
+                args: vec!["stash".into()],
+                stderr: format!("{sha} is not a stash here any more. Read the stashes again."),
+                stdout: String::new(),
+            })
+        }
+    }
+
+    pub fn stash_show(&self, root: &Path, sha: &str) -> Result<Vec<FileDiff>> {
+        self.listed_stash(root, sha)?;
+        let raw = self.run_env(
+            root,
+            &["stash", "show", "-p", "--no-color", "--no-ext-diff", sha],
+            SAFE_READ,
+        )?;
+        Ok(parse_unified_diff(&raw))
+    }
+
+    /// `git stash apply <sha>`: the stash stays listed, and a conflict is git's words.
+    pub fn stash_apply(&self, root: &Path, sha: &str) -> Result<()> {
+        self.listed_stash(root, sha)?;
+        let args = ["stash", "apply", sha];
+        check_write(&args, self.run_write(root, &args)?)
     }
 
     /// Detect a browser URL for the repository's remote, for pull-request links.
@@ -880,6 +1626,84 @@ impl GitService {
         let raw = self.run(root, &["remote", "get-url", "origin"]).ok()?;
         normalise_remote_url(raw.trim())
     }
+}
+
+/// What a command in a partial clone answers instead of running.
+const PARTIAL_CLONE: &str = "This repository is a partial clone. Tervin does not run these git commands in it, because git could fetch from its remote to answer.";
+
+/// A `git` process whose repository is the one found from its working directory: the
+/// variables that would point it at another repository, index or object store are not
+/// inherited from whatever started Tervin.
+fn git_command() -> Command {
+    let mut command = Command::new("git");
+    for var in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_NAMESPACE",
+    ] {
+        command.env_remove(var);
+    }
+    command
+}
+
+/// For a git command that names a path: the path is a file name, never pathspec magic, so a
+/// file called `:(top)` is that file.
+const LITERAL: &[(&str, &str)] = &[("GIT_LITERAL_PATHSPECS", "1")];
+
+/// For a read: literal paths, and a partial clone answers with what it has rather than
+/// fetching a missing object from its remote.
+const SAFE_READ: &[(&str, &str)] = &[("GIT_LITERAL_PATHSPECS", "1"), ("GIT_NO_LAZY_FETCH", "1")];
+
+/// The runtime id in the `Co-Authored-By: {id} <{id}@tervin.invalid>` trailer
+/// [`GitService::merge_squash`] writes, read from a commit body.
+pub fn squash_runtime(body: &str) -> Option<String> {
+    body.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix("Co-Authored-By: ")?;
+        let (name, mail) = rest.split_once(" <")?;
+        (mail == format!("{name}@tervin.invalid>")).then(|| name.to_string())
+    })
+}
+
+fn todo_path(dir: &Path, head: &str) -> PathBuf {
+    dir.join(format!("rebase-{}.todo", &head[..head.len().min(12)]))
+}
+
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// The environment, argv and printed line of one `rebase -i`, from one place so the line
+/// a plan shows is the line a run runs.
+fn rebase_invocation(
+    todo: &Path,
+    target_sha: &str,
+    head_sha: &str,
+    branch: &str,
+) -> (Vec<(&'static str, String)>, Vec<String>, String) {
+    // git's own record of the tip and the branch it is rebasing must be the ones the plan
+    // was read at, or the editor fails and git abandons the rebase before replaying anything.
+    let editor = format!(
+        r#"test "$(cat "$(git rev-parse --git-path rebase-merge/orig-head)")" = {} && test "$(cat "$(git rev-parse --git-path rebase-merge/head-name)")" = {} && cp {}"#,
+        shell_quote(head_sha),
+        shell_quote(branch),
+        shell_quote(&todo.display().to_string())
+    );
+    let line = format!(
+        "GIT_SEQUENCE_EDITOR={} GIT_EDITOR=true git rebase -i {target_sha}",
+        shell_quote(&editor)
+    );
+    (
+        vec![
+            ("GIT_SEQUENCE_EDITOR", editor),
+            ("GIT_EDITOR", "true".into()),
+        ],
+        vec!["rebase".into(), "-i".into(), target_sha.into()],
+        line,
+    )
 }
 
 fn check_write(args: &[&str], output: Output) -> Result<()> {
@@ -2508,18 +3332,28 @@ mod tests {
         );
     }
 
+    // ------------------------------------------------------------ spec 013
+
+    /// `main` and `other` both change line two of `a.txt`, and `main` has merged `other`,
+    /// leaving `a.txt` conflicted. git's default marker style, whatever the machine's.
+    fn conflicted_repo(name: &str) -> TempRepo {
+        let repo = TempRepo::new();
+        repo.git(&["config", "merge.conflictStyle", "merge"]);
+        repo.commit_file(name, "one\ntwo\nthree\n", "base");
+        repo.git(&["checkout", "-b", "other"]);
+        repo.commit_file(name, "one\nTHEIRS\nthree\n", "theirs");
+        repo.git(&["checkout", "main"]);
+        repo.commit_file(name, "one\nOURS\nthree\n", "ours");
+        repo.git_allow_failure(&["merge", "other"]);
+        repo
+    }
+
     #[test]
     fn an_unmerged_path_is_its_own_field_even_with_a_space_in_it() {
         if !have_git() {
             return;
         }
-        let repo = TempRepo::new();
-        repo.commit_file("my notes.txt", "one\ntwo\n", "base");
-        repo.git(&["checkout", "-b", "other"]);
-        repo.commit_file("my notes.txt", "one\nTHEIRS\n", "theirs");
-        repo.git(&["checkout", "main"]);
-        repo.commit_file("my notes.txt", "one\nOURS\n", "ours");
-        repo.git_allow_failure(&["merge", "other"]);
+        let repo = conflicted_repo("my notes.txt");
         let status = svc().status(repo.path()).unwrap();
         let conflicted: Vec<&str> = status
             .files
@@ -2528,5 +3362,791 @@ mod tests {
             .map(|f| f.path.as_str())
             .collect();
         assert_eq!(conflicted, vec!["my notes.txt"]);
+    }
+
+    #[test]
+    fn conflicts_lists_every_conflicted_path_with_its_blocks() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let files = svc().conflicts(repo.path()).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "a.txt");
+        assert!(!files[0].binary);
+        assert_eq!(files[0].problem, None);
+        assert_eq!(files[0].blocks.len(), 1);
+        assert_eq!(files[0].blocks[0].ours, "OURS\n");
+        assert_eq!(files[0].blocks[0].theirs, "THEIRS\n");
+        assert!(svc()
+            .operation_token(repo.path())
+            .unwrap()
+            .starts_with("merge "));
+    }
+
+    #[test]
+    fn choosing_theirs_writes_through_apply_patch_and_stage_and_leaves_no_conflicted_path() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let theirs = repo.read_git(&["show", "other:a.txt"]) + "\n";
+        let file = &svc().conflicts(repo.path()).unwrap()[0];
+        let staged = svc()
+            .resolve_block(repo.path(), "a.txt", 0, &file.snapshot, &Choice::Theirs)
+            .unwrap();
+        assert!(staged);
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            theirs
+        );
+        assert_eq!(
+            repo.read_git(&["show", ":a.txt"]) + "\n",
+            theirs,
+            "the index holds the chosen bytes"
+        );
+        let status = svc().status(repo.path()).unwrap();
+        assert!(status
+            .files
+            .iter()
+            .all(|f| f.stage != StageState::Conflicted));
+    }
+
+    #[test]
+    fn a_resolution_against_a_snapshot_that_moved_writes_nothing() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let file = &svc().conflicts(repo.path()).unwrap()[0];
+        // A second block with the same two sides, inserted above the one that was drawn.
+        let before = std::fs::read_to_string(repo.path().join("a.txt")).unwrap();
+        let moved = format!("<<<<<<< HEAD\nOURS\n=======\nTHEIRS\n>>>>>>> other\n{before}");
+        repo.write("a.txt", &moved);
+        let err = svc()
+            .resolve_block(repo.path(), "a.txt", 0, &file.snapshot, &Choice::Theirs)
+            .unwrap_err();
+        assert!(err.to_string().contains("changed since"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            moved
+        );
+    }
+
+    #[test]
+    fn a_file_with_markers_longer_than_seven_is_reported_and_never_staged() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let text = std::fs::read_to_string(repo.path().join("a.txt")).unwrap();
+        repo.write(
+            "a.txt",
+            &format!("{text}<<<<<<<<< HEAD\nx\n=========\ny\n>>>>>>>>> other\n"),
+        );
+        let file = &svc().conflicts(repo.path()).unwrap()[0];
+        assert!(file
+            .problem
+            .as_deref()
+            .unwrap_or("")
+            .contains("longer than seven"));
+        let staged = svc()
+            .resolve_block(repo.path(), "a.txt", 0, &file.snapshot, &Choice::Ours)
+            .unwrap();
+        assert!(!staged);
+        let status = svc().status(repo.path()).unwrap();
+        assert!(status
+            .files
+            .iter()
+            .any(|f| f.stage == StageState::Conflicted));
+    }
+
+    #[test]
+    fn a_path_written_like_pathspec_magic_is_resolved_as_that_one_file() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo(":(top)x");
+        let file = svc().conflicts(repo.path()).unwrap().remove(0);
+        assert_eq!(file.path, ":(top)x");
+        assert!(svc()
+            .resolve_block(repo.path(), ":(top)x", 0, &file.snapshot, &Choice::Both)
+            .unwrap());
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join(":(top)x")).unwrap(),
+            "one\nOURS\nTHEIRS\nthree\n"
+        );
+    }
+
+    #[test]
+    fn continue_runs_the_operation_status_names() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let before = repo.read_git(&["rev-list", "--count", "HEAD"]);
+        let file = &svc().conflicts(repo.path()).unwrap()[0];
+        svc()
+            .resolve_block(repo.path(), "a.txt", 0, &file.snapshot, &Choice::Ours)
+            .unwrap();
+        // The operation as it is shown once the resolution is drawn.
+        let token = svc().operation_token(repo.path()).unwrap();
+        svc().operation_continue(repo.path(), &token).unwrap();
+        assert_eq!(
+            svc().status(repo.path()).unwrap().operation_in_progress,
+            None
+        );
+        assert_eq!(
+            repo.read_git(&["rev-list", "--count", "HEAD"]),
+            (before.parse::<u32>().unwrap() + 2).to_string()
+        );
+        assert_eq!(
+            repo.read_git(&["rev-list", "--parents", "-n", "1", "HEAD"])
+                .split(' ')
+                .count(),
+            3,
+            "a merge commit"
+        );
+    }
+
+    #[test]
+    fn continue_or_abort_of_an_operation_that_is_no_longer_the_one_shown_does_nothing() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let shown = svc().operation_token(repo.path()).unwrap();
+        repo.git(&["merge", "--abort"]);
+        repo.git(&["checkout", "-b", "third", "other~1"]);
+        repo.commit_file("a.txt", "one\nTHIRD\nthree\n", "third");
+        repo.git(&["checkout", "main"]);
+        repo.git_allow_failure(&["merge", "third"]);
+        let now = svc().operation_token(repo.path()).unwrap();
+        assert_ne!(shown, now);
+        let err = svc().operation_abort(repo.path(), &shown).unwrap_err();
+        assert!(err.to_string().contains("no longer the one shown"), "{err}");
+        assert_eq!(
+            svc().operation_token(repo.path()),
+            Some(now),
+            "the merge in progress is untouched"
+        );
+    }
+
+    #[test]
+    fn abort_restores_head_and_another_worktree_is_unchanged() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let head = repo.read_git(&["rev-parse", "HEAD"]);
+        let elsewhere = scratch();
+        let tree = elsewhere.path().join("wt");
+        repo.git(&[
+            "worktree",
+            "add",
+            "-b",
+            "side",
+            tree.to_str().unwrap(),
+            "other",
+        ]);
+        std::fs::write(tree.join("a.txt"), "side edit\n").unwrap();
+        let token = svc().operation_token(repo.path()).unwrap();
+        svc().operation_abort(repo.path(), &token).unwrap();
+        assert_eq!(repo.read_git(&["rev-parse", "HEAD"]), head);
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "one\nOURS\nthree\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(tree.join("a.txt")).unwrap(),
+            "side edit\n"
+        );
+    }
+
+    #[test]
+    fn a_refusal_returns_gits_own_words() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let token = svc().operation_token(repo.path()).unwrap();
+        // Nothing resolved: git refuses to continue, and says why.
+        let err = svc().operation_continue(repo.path(), &token).unwrap_err();
+        let GitError::CommandFailed {
+            args,
+            stderr,
+            stdout,
+        } = &err
+        else {
+            panic!("{err}");
+        };
+        assert_eq!(args, &vec!["merge".to_string(), "--continue".to_string()]);
+        assert!(
+            format!("{stderr}{stdout}")
+                .to_lowercase()
+                .contains("unmerged"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn changed_paths_since_a_fork_include_committed_and_untracked_work() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "base\n", "base");
+        let dir = scratch();
+        let tree = dir.path().join("wt");
+        repo.git(&["worktree", "add", "-b", "agent", tree.to_str().unwrap()]);
+        git_in(&tree, &["config", "user.email", "test@tervin.local"]);
+        git_in(&tree, &["config", "user.name", "Tervin Test"]);
+        std::fs::write(tree.join("a.txt"), "agent\n").unwrap();
+        git_in(&tree, &["commit", "-qam", "agent work"]);
+        std::fs::write(tree.join("new.txt"), "untracked\n").unwrap();
+        repo.commit_file("b.txt", "main moved on\n", "main");
+        assert_eq!(
+            svc().changed_paths(&tree, Some("main")).unwrap(),
+            vec!["a.txt".to_string(), "new.txt".to_string()]
+        );
+        repo.write("c.txt", "uncommitted\n");
+        assert_eq!(
+            svc().changed_paths(repo.path(), None).unwrap(),
+            vec!["c.txt".to_string()]
+        );
+    }
+
+    #[test]
+    fn graph_lists_rev_list_parents_in_topo_order_capped_at_five_hundred() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "0\n", "c0");
+        repo.git(&["checkout", "-b", "task"]);
+        repo.commit_file("t.txt", "1\n", "t1");
+        repo.git(&["checkout", "main"]);
+        repo.commit_file("a.txt", "1\n", "m1");
+        repo.commit_file("a.txt", "2\n", "m2");
+        let rows = svc()
+            .graph(
+                repo.path(),
+                &["refs/heads/main".into(), "refs/heads/task".into()],
+                500,
+            )
+            .unwrap();
+        let subjects: Vec<&str> = rows.iter().map(|r| r.subject.as_str()).collect();
+        assert_eq!(subjects.len(), 4);
+        assert_eq!(subjects.last(), Some(&"c0"), "parents after children");
+        let lane = |s: &str| rows.iter().find(|r| r.subject == s).unwrap().lane;
+        assert_eq!(lane("m2"), Some(0));
+        assert_eq!(
+            lane("c0"),
+            Some(0),
+            "the first ref given claims the shared history"
+        );
+        assert_eq!(lane("t1"), Some(1));
+        let t1 = rows.iter().find(|r| r.subject == "t1").unwrap();
+        let c0 = rows.iter().find(|r| r.subject == "c0").unwrap();
+        assert_eq!(t1.parents, vec![c0.sha.clone()]);
+        let capped = svc()
+            .graph(repo.path(), &["refs/heads/main".into()], 2)
+            .unwrap();
+        assert_eq!(capped.len(), 2);
+    }
+
+    #[test]
+    fn a_squash_merge_squash_made_is_attributed_by_its_trailer_and_an_external_commit_is_not() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        svc()
+            .merge_squash(repo.path(), "feature", &squash_message())
+            .unwrap();
+        repo.commit_file("c.txt", "by hand\n", "a commit nobody's trailer names");
+        let rows = svc()
+            .graph(repo.path(), &["refs/heads/main".into()], 500)
+            .unwrap();
+        assert_eq!(rows[0].squash_runtime, None);
+        assert_eq!(
+            rows[1].squash_runtime.as_deref(),
+            Some(squash_message().runtime_id)
+        );
+        // A trailer naming a mailbox that is not the runtime's own is not the squash's.
+        assert_eq!(
+            squash_runtime("Co-Authored-By: codex <someone@example.com>"),
+            None
+        );
+    }
+
+    #[test]
+    fn blame_porcelain_groups_lines_by_commit() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\ntwo\nthree\n", "first");
+        repo.commit_file("a.txt", "one\nTWO\nthree\nfour\n", "second");
+        let groups = svc().blame(repo.path(), "a.txt").unwrap();
+        let spans: Vec<(usize, usize, &str)> = groups
+            .iter()
+            .map(|g| (g.start, g.lines, g.subject.as_str()))
+            .collect();
+        assert_eq!(
+            spans,
+            vec![
+                (1, 1, "first"),
+                (2, 1, "second"),
+                (3, 1, "first"),
+                (4, 1, "second")
+            ]
+        );
+        assert!(groups.iter().all(|g| g.squash_runtime.is_none()));
+    }
+
+    /// `main` and a `feat` branch three commits ahead, checked out in its own worktree.
+    fn rebase_fixture() -> (TempRepo, tempfile::TempDir, PathBuf) {
+        let repo = TempRepo::new();
+        repo.git(&["config", "merge.conflictStyle", "merge"]);
+        repo.commit_file("base.txt", "0\n", "base");
+        let dir = scratch();
+        let tree = dir.path().join("wt");
+        repo.git(&["worktree", "add", "-b", "feat", tree.to_str().unwrap()]);
+        for (i, name) in ["first", "second", "third"].iter().enumerate() {
+            std::fs::write(tree.join(format!("f{i}.txt")), format!("{name}\n")).unwrap();
+            git_in(&tree, &["add", "."]);
+            git_in(
+                &tree,
+                &[
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "user.name=t",
+                    "commit",
+                    "-qm",
+                    name,
+                ],
+            );
+        }
+        (repo, dir, tree)
+    }
+
+    fn subjects(dir: &Path, range: &str) -> Vec<String> {
+        let out = Command::new("git")
+            .current_dir(dir)
+            .args(["log", "--format=%s", range])
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn the_rebase_plan_lists_target_to_branch_with_pick_for_each() {
+        if !have_git() {
+            return;
+        }
+        let (repo, dir, tree) = rebase_fixture();
+        let plan = svc()
+            .rebase_plan(&tree, "main", &dir.path().join("todo"))
+            .unwrap();
+        let rows: Vec<(&str, RebaseVerb)> = plan
+            .rows
+            .iter()
+            .map(|r| (r.subject.as_str(), r.verb))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("first", RebaseVerb::Pick),
+                ("second", RebaseVerb::Pick),
+                ("third", RebaseVerb::Pick)
+            ]
+        );
+        assert_eq!(plan.target_sha, repo.read_git(&["rev-parse", "main"]));
+    }
+
+    #[test]
+    fn dropping_the_middle_of_three_commits_leaves_two_and_no_trace_of_its_subject() {
+        if !have_git() {
+            return;
+        }
+        let (_repo, dir, tree) = rebase_fixture();
+        let todo = dir.path().join("todo");
+        let plan = svc().rebase_plan(&tree, "main", &todo).unwrap();
+        let rows: Vec<(String, RebaseVerb)> = plan
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                (
+                    r.sha.clone(),
+                    if i == 1 {
+                        RebaseVerb::Drop
+                    } else {
+                        RebaseVerb::Pick
+                    },
+                )
+            })
+            .collect();
+        let ran = svc()
+            .rebase_run(
+                &tree,
+                &plan.target_sha,
+                &plan.head_sha,
+                &plan.branch,
+                &rows,
+                &todo,
+            )
+            .unwrap();
+        assert_eq!(subjects(&tree, "main..HEAD"), vec!["third", "first"]);
+        assert!(!tree.join("f1.txt").exists());
+        assert_eq!(
+            ran, plan.command_line,
+            "the_command_line_shown_is_the_one_run"
+        );
+        assert_eq!(
+            std::fs::read_dir(&todo).unwrap().count(),
+            0,
+            "the todo is removed"
+        );
+    }
+
+    #[test]
+    fn the_command_line_shown_is_the_one_run() {
+        if !have_git() {
+            return;
+        }
+        let (_repo, dir, tree) = rebase_fixture();
+        let todo = dir.path().join("it's here");
+        let plan = svc().rebase_plan(&tree, "main", &todo).unwrap();
+        let rows: Vec<(String, RebaseVerb)> = plan
+            .rows
+            .iter()
+            .map(|r| (r.sha.clone(), RebaseVerb::Pick))
+            .collect();
+        let ran = svc()
+            .rebase_run(
+                &tree,
+                &plan.target_sha,
+                &plan.head_sha,
+                &plan.branch,
+                &rows,
+                &todo,
+            )
+            .unwrap();
+        assert_eq!(ran, plan.command_line);
+        assert!(
+            ran.contains("git rebase -i ")
+                && ran.contains(&plan.target_sha)
+                && ran.contains(&plan.head_sha)
+        );
+        assert_eq!(
+            subjects(&tree, "main..HEAD"),
+            vec!["third", "second", "first"]
+        );
+    }
+
+    #[test]
+    fn a_rebase_whose_tip_moved_after_the_plan_was_read_replays_nothing() {
+        if !have_git() {
+            return;
+        }
+        let (_repo, dir, tree) = rebase_fixture();
+        let todo = dir.path().join("todo");
+        let plan = svc().rebase_plan(&tree, "main", &todo).unwrap();
+        let rows: Vec<(String, RebaseVerb)> = plan
+            .rows
+            .iter()
+            .map(|r| (r.sha.clone(), RebaseVerb::Drop))
+            .collect();
+        std::fs::write(tree.join("late.txt"), "late\n").unwrap();
+        git_in(&tree, &["add", "."]);
+        git_in(
+            &tree,
+            &[
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-qm",
+                "late",
+            ],
+        );
+        let err = svc()
+            .rebase_run(
+                &tree,
+                &plan.target_sha,
+                &plan.head_sha,
+                &plan.branch,
+                &rows,
+                &todo,
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("changed since the plan"), "{err}");
+        assert_eq!(
+            subjects(&tree, "main..HEAD"),
+            vec!["late", "third", "second", "first"]
+        );
+        // The editor's own check, for the moment between the reread and git starting.
+        let (env, args, _) = rebase_invocation(
+            &todo.join("x.todo"),
+            &plan.target_sha,
+            &plan.head_sha,
+            &plan.branch,
+        );
+        std::fs::create_dir_all(&todo).unwrap();
+        std::fs::write(todo.join("x.todo"), "drop deadbeef\n").unwrap();
+        let out = Command::new("git")
+            .current_dir(&tree)
+            .envs(env.iter().map(|(k, v)| (*k, v.as_str())))
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert_eq!(svc().status(&tree).unwrap().operation_in_progress, None);
+        assert_eq!(
+            subjects(&tree, "main..HEAD"),
+            vec!["late", "third", "second", "first"]
+        );
+    }
+
+    #[test]
+    fn a_conflict_during_the_run_leaves_the_operation_for_conflicts() {
+        if !have_git() {
+            return;
+        }
+        let (repo, dir, tree) = rebase_fixture();
+        repo.commit_file("f0.txt", "main's own first\n", "main side");
+        let todo = dir.path().join("todo");
+        let plan = svc().rebase_plan(&tree, "main", &todo).unwrap();
+        let rows: Vec<(String, RebaseVerb)> = plan
+            .rows
+            .iter()
+            .map(|r| (r.sha.clone(), RebaseVerb::Pick))
+            .collect();
+        let err = svc()
+            .rebase_run(
+                &tree,
+                &plan.target_sha,
+                &plan.head_sha,
+                &plan.branch,
+                &rows,
+                &todo,
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("CONFLICT"), "{err}");
+        assert_eq!(
+            svc()
+                .status(&tree)
+                .unwrap()
+                .operation_in_progress
+                .as_deref(),
+            Some("Rebase in progress")
+        );
+        assert_eq!(svc().conflicts(&tree).unwrap()[0].path, "f0.txt");
+        assert!(svc().operation_token(&tree).unwrap().starts_with("rebase "));
+    }
+
+    #[test]
+    fn stash_list_show_and_apply_each_do_one_thing() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "base\n", "base");
+        repo.write("a.txt", "stashed\n");
+        repo.git(&["stash", "push", "-m", "one change"]);
+        let list = svc().stash_list(repo.path()).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].index, 0);
+        assert!(list[0].subject.contains("one change"));
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "base\n",
+            "listing changed nothing"
+        );
+        let shown = svc().stash_show(repo.path(), &list[0].sha).unwrap();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].path, "a.txt");
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "base\n",
+            "showing changed nothing"
+        );
+        svc().stash_apply(repo.path(), &list[0].sha).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "stashed\n"
+        );
+        assert_eq!(
+            svc().stash_list(repo.path()).unwrap().len(),
+            1,
+            "apply keeps the stash"
+        );
+        let err = svc().stash_apply(repo.path(), &"0".repeat(40)).unwrap_err();
+        assert!(err.to_string().contains("not a stash here"), "{err}");
+    }
+
+    #[test]
+    fn a_rebase_on_another_branch_at_the_same_tip_replays_nothing() {
+        if !have_git() {
+            return;
+        }
+        let (_repo, dir, tree) = rebase_fixture();
+        let todo = dir.path().join("todo");
+        let plan = svc().rebase_plan(&tree, "main", &todo).unwrap();
+        assert_eq!(plan.branch, "refs/heads/feat");
+        let rows: Vec<(String, RebaseVerb)> = plan
+            .rows
+            .iter()
+            .map(|r| (r.sha.clone(), RebaseVerb::Drop))
+            .collect();
+        git_in(&tree, &["checkout", "-q", "-b", "scratch"]);
+        let err = svc()
+            .rebase_run(
+                &tree,
+                &plan.target_sha,
+                &plan.head_sha,
+                &plan.branch,
+                &rows,
+                &todo,
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("changed since the plan"), "{err}");
+        // And the editor's own check, for a switch after the reread.
+        let (env, args, _) = rebase_invocation(
+            &todo.join("x.todo"),
+            &plan.target_sha,
+            &plan.head_sha,
+            &plan.branch,
+        );
+        std::fs::create_dir_all(&todo).unwrap();
+        std::fs::write(todo.join("x.todo"), "drop deadbeef\n").unwrap();
+        let out = Command::new("git")
+            .current_dir(&tree)
+            .envs(env.iter().map(|(k, v)| (*k, v.as_str())))
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert_eq!(
+            subjects(&tree, "main..scratch"),
+            vec!["third", "second", "first"]
+        );
+    }
+
+    #[test]
+    fn a_partial_clone_is_refused_before_any_other_git_command() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        repo.git(&["config", "extensions.partialClone", "origin"]);
+        let refused = |r: Result<()>| assert!(r.unwrap_err().to_string().contains("partial clone"));
+        refused(svc().conflicts(repo.path()).map(|_| ()));
+        refused(svc().graph(repo.path(), &["HEAD".into()], 5).map(|_| ()));
+        refused(svc().blame(repo.path(), "a.txt").map(|_| ()));
+        refused(svc().stash_list(repo.path()).map(|_| ()));
+        refused(svc().changed_paths(repo.path(), None).map(|_| ()));
+        refused(svc().operation_abort(repo.path(), "anything"));
+        assert!(repo.path().join(".git/MERGE_HEAD").exists(), "nothing ran");
+    }
+
+    #[test]
+    fn a_conflicted_file_git_would_convert_is_listed_with_a_problem_and_not_resolved() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        repo.write(".gitattributes", "a.txt eol=crlf\n");
+        let file = svc().conflicts(repo.path()).unwrap().remove(0);
+        assert!(
+            file.problem.as_deref().unwrap_or("").contains("converts"),
+            "{file:?}"
+        );
+        assert!(file.blocks.is_empty());
+        let before = std::fs::read(repo.path().join("a.txt")).unwrap();
+        assert!(svc()
+            .resolve_block(repo.path(), "a.txt", 0, &file.snapshot, &Choice::Ours)
+            .is_err());
+        assert_eq!(std::fs::read(repo.path().join("a.txt")).unwrap(), before);
+    }
+
+    #[test]
+    fn a_conflicted_symbolic_link_is_never_followed() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("x", "x\n", "base");
+        repo.git(&["checkout", "-b", "other"]);
+        std::fs::remove_file(repo.path().join("x")).unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", repo.path().join("x")).unwrap();
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-qm", "a link"]);
+        repo.git(&["checkout", "main"]);
+        repo.commit_file("x", "changed\n", "changed");
+        repo.git(&["checkout", "-q", "other"]);
+        repo.git_allow_failure(&["merge", "main"]);
+        let files = svc().conflicts(repo.path()).unwrap();
+        let file = files
+            .iter()
+            .find(|f| f.path == "x")
+            .expect("x is conflicted");
+        if std::fs::symlink_metadata(repo.path().join("x"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+        {
+            assert!(file
+                .problem
+                .as_deref()
+                .unwrap_or("")
+                .contains("symbolic link"));
+            assert!(file.blocks.is_empty());
+        }
+    }
+
+    #[test]
+    fn an_abort_bound_to_a_merge_restarted_and_edited_since_does_nothing() {
+        if !have_git() {
+            return;
+        }
+        let repo = conflicted_repo("a.txt");
+        let shown = svc().operation_token(repo.path()).unwrap();
+        repo.git(&["merge", "--abort"]);
+        repo.git_allow_failure(&["merge", "other"]);
+        repo.write("a.txt", "a resolution typed by hand\n");
+        let err = svc().operation_abort(repo.path(), &shown).unwrap_err();
+        assert!(err.to_string().contains("no longer the one shown"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "a resolution typed by hand\n"
+        );
+    }
+
+    #[test]
+    fn the_git_processes_started_here_do_not_inherit_a_repository() {
+        let command = git_command();
+        let removed: Vec<String> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_none())
+            .map(|(key, _)| key.to_string_lossy().into_owned())
+            .collect();
+        for var in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_COMMON_DIR",
+        ] {
+            assert!(removed.iter().any(|r| r == var), "{var} is inherited");
+        }
     }
 }
