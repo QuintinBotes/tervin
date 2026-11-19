@@ -672,8 +672,12 @@ impl RulesEngine {
 
         let must_ask = human_once || forced_prompt.is_some() || risk.requires_confirmation();
         if !must_ask {
+            // No level named: "low risk" said of a Moderate line was this sentence's reading
+            // of everything below the confirmation line, and the audit carries it (spec 006,
+            // review rounds 1 and 2).
             return Decision::Allow {
-                reason: "No policy rule matched and the action is low risk.".to_string(),
+                reason: "No policy rule matched, and the classifier does not ask about this line."
+                    .to_string(),
                 matched_rule: None,
             };
         }
@@ -2053,6 +2057,19 @@ mod tests {
             e.evaluate("rm -rf build", ActionKind::Command, &ctx()),
             Decision::Deny { .. }
         ));
+    }
+
+    #[test]
+    fn the_classifiers_allow_does_not_call_a_moderate_line_low_risk() {
+        let e = engine();
+        // `pkill` is Moderate, which does not ask; it was described as "low risk".
+        match e.evaluate("pkill -f node", ActionKind::Command, &ctx()) {
+            Decision::Allow { reason, .. } => assert_eq!(
+                reason,
+                "No policy rule matched, and the classifier does not ask about this line."
+            ),
+            other => panic!("the premise moved: {other:?}"),
+        }
     }
 
     #[test]
