@@ -188,6 +188,7 @@ pub fn capabilities() -> Capabilities {
         channel_relay: CapabilityLevel::unsupported(
             "Tervin relays no Muse approval request to another channel. Answer it in this window.",
         ),
+        skills: crate::skills::capability(RUNTIME_ID),
         interrupt: unobserved("MSP has `turn/interrupt`."),
     }
 }

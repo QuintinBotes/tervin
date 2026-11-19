@@ -152,6 +152,12 @@ pub struct Capabilities {
     /// says what it cannot do: no build passes `--channels` yet, so every adapter declares it
     /// absent, and the reason says whether that is the binary's absence or Tervin's.
     pub channel_relay: CapabilityLevel,
+    /// Whether Tervin can say which Agent Skills this runtime loads (spec 038).
+    ///
+    /// `Partial` where a cited row says which directories the host reads, so a skill found in
+    /// one is "in a directory this host is documented to read" and no more; `Supported` only
+    /// once Tervin reads the host's own report of the skills it found, which nothing does yet.
+    pub skills: CapabilityLevel,
     pub interrupt: CapabilityLevel,
 }
 
@@ -177,6 +183,7 @@ impl Capabilities {
             concurrent_turns: CapabilityLevel::Unknown,
             steer: CapabilityLevel::Unknown,
             channel_relay: CapabilityLevel::Unknown,
+            skills: CapabilityLevel::Unknown,
             interrupt: CapabilityLevel::Unknown,
         }
     }
@@ -219,6 +226,10 @@ impl Capabilities {
                 "No adapter for this command, so nothing it asks reaches Tervin to be relayed. \
                  Answer it in the pane.",
             ),
+            skills: CapabilityLevel::unsupported(
+                "No adapter for this command, so Tervin has not confirmed where it loads skills \
+                 from and claims none. Its own documentation names the directories it reads.",
+            ),
             interrupt: CapabilityLevel::partial("Signals the process; the agent may not exit cleanly."),
         }
     }
@@ -246,6 +257,7 @@ impl Capabilities {
             ("Concurrent turns", &self.concurrent_turns),
             ("Steer a running turn", &self.steer),
             ("Channel relay", &self.channel_relay),
+            ("Skills", &self.skills),
             ("Interrupt", &self.interrupt),
         ]
     }

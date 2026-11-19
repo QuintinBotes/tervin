@@ -180,6 +180,7 @@ function capabilities(): api.Capabilities {
     concurrent_turns: { level: "unsupported", reason: "One turn at a time per session." },
     steer: { level: "unknown" },
     channel_relay: { level: "unknown" },
+    skills: { level: "unknown" },
     interrupt: supported,
   };
 }

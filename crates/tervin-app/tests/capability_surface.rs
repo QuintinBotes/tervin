@@ -879,6 +879,26 @@ fn no_runtime_declares_a_steer_before_a_session_has_observed_one() {
 }
 
 #[test]
+fn a_runtime_claims_skills_only_where_the_host_table_cites_its_directories() {
+    // Spec 038, FR-006 and SC-003: `Partial` is "found in a directory this host is documented
+    // to read", which needs a cited row; no host is `Supported` until Tervin reads a host's
+    // own report of the skills it loaded, which nothing does yet.
+    for (runtime, caps) in declared_capability_sets() {
+        let cited = agent_runtime::skills::HOST_SKILL_DIRS
+            .iter()
+            .any(|row| row.runtime_id == runtime);
+        match (&caps.skills, cited) {
+            (CapabilityLevel::Partial { .. }, true)
+            | (CapabilityLevel::Unsupported { .. }, false) => {}
+            (level, _) => panic!(
+                "{runtime} declares skills {level:?} with {} row in the host table",
+                if cited { "a" } else { "no" }
+            ),
+        }
+    }
+}
+
+#[test]
 fn no_runtime_offers_a_channel_relay_while_tervin_passes_no_channels() {
     // Nothing in Tervin passes `--channels` (spec 030 T043 is not built), so no set the app
     // hands the interface may read as a relay a press could turn on, whatever a binary's

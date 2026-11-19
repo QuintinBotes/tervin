@@ -293,6 +293,7 @@ pub fn codex_capabilities() -> Capabilities {
         channel_relay: CapabilityLevel::unsupported(
             "Tervin relays nothing Codex asks to another channel. A request Codex sends Tervin is answered in this window.",
         ),
+        skills: crate::skills::capability("codex"),
         interrupt: CapabilityLevel::Partial {
             note: "Tervin kills the running turn. Codex is not asked to wind down first, because a one-shot invocation has nothing to ask.".to_string(),
         },

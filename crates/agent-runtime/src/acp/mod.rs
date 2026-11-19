@@ -247,7 +247,7 @@ impl AcpRuntime {
     /// asks, Tervin's answer is binding. Which actions it asks about is the
     /// agent's choice, and that is stated in [`AcpSession::permissions`] rather
     /// than hidden behind the capability.
-    fn static_capabilities() -> Capabilities {
+    fn static_capabilities(runtime_id: &str) -> Capabilities {
         Capabilities {
             tier: Tier::Structured,
             // Plans arrive as a `plan` session update.
@@ -309,6 +309,9 @@ impl AcpRuntime {
                 "Tervin relays no ACP permission request to another channel. Answer it in this \
                  window.",
             ),
+            // Per agent rather than per protocol: ACP says nothing about skills, and which
+            // directories an agent reads is that agent's own documentation (spec 038).
+            skills: crate::skills::capability(runtime_id),
             interrupt: CapabilityLevel::Supported,
         }
     }
@@ -658,6 +661,7 @@ impl AcpRuntime {
                 conn: conn.clone(),
                 stop: Mutex::new(None),
                 reaped: reaped_rx,
+                runtime_id: self.spec.runtime_id.clone(),
             };
 
             // An initial mode, where the agent offers modes at all.
@@ -794,13 +798,13 @@ impl AgentRuntime for AcpRuntime {
             version,
             path,
             notes,
-            capabilities: Self::static_capabilities(),
+            capabilities: Self::static_capabilities(&self.spec.runtime_id),
             endpoint: None,
         }
     }
 
     fn capabilities(&self) -> Capabilities {
-        Self::static_capabilities()
+        Self::static_capabilities(&self.spec.runtime_id)
     }
 
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
@@ -1257,6 +1261,8 @@ pub struct AcpSession {
     /// Tells the reaper task to stop waiting patiently and end the process.
     stop: Mutex<Option<oneshot::Sender<()>>>,
     reaped: crate::runtime::Reaped,
+    /// The agent this session is, for the one capability that differs per agent (`skills`).
+    runtime_id: String,
 }
 
 impl AcpSession {
@@ -1510,7 +1516,7 @@ impl AgentSession for AcpSession {
     }
 
     fn capabilities(&self) -> Capabilities {
-        let mut caps = AcpRuntime::static_capabilities();
+        let mut caps = AcpRuntime::static_capabilities(&self.runtime_id);
         // Refined by the handshake rather than assumed.
         if self.conn.shared.load_session.load(Ordering::SeqCst) {
             caps.resume = CapabilityLevel::Supported;
@@ -2626,7 +2632,7 @@ mod tests {
     fn the_permission_bridge_is_declared_supported_because_the_protocol_guarantees_it() {
         // Unlike the Claude Code adapter, this is not version-dependent: if the
         // agent asks, Tervin's answer is binding.
-        let caps = AcpRuntime::static_capabilities();
+        let caps = AcpRuntime::static_capabilities("test-acp");
         assert!(matches!(
             caps.native_permission_bridge,
             CapabilityLevel::Supported
@@ -2635,7 +2641,7 @@ mod tests {
 
     #[test]
     fn capabilities_acp_does_not_carry_are_refused_with_a_reason() {
-        let caps = AcpRuntime::static_capabilities();
+        let caps = AcpRuntime::static_capabilities("test-acp");
         for (name, level) in [
             ("cost_reporting", &caps.cost_reporting),
             ("model_selection", &caps.model_selection),
@@ -2652,7 +2658,7 @@ mod tests {
 
     #[test]
     fn resume_starts_partial_because_it_depends_on_the_agent() {
-        let caps = AcpRuntime::static_capabilities();
+        let caps = AcpRuntime::static_capabilities("test-acp");
         assert!(matches!(caps.resume, CapabilityLevel::Partial { .. }));
     }
 

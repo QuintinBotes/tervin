@@ -446,6 +446,9 @@ impl LocalModelRuntime {
             channel_relay: CapabilityLevel::unsupported(
                 "An endpoint cannot act, so it asks nothing that could be relayed to a channel.",
             ),
+            skills: CapabilityLevel::unsupported(
+                "An endpoint answers and cannot act, so it loads no skill. Launch an agent to use one.",
+            ),
             interrupt: CapabilityLevel::Supported,
         }
     }

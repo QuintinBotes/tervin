@@ -443,6 +443,7 @@ impl ClaudeCodeRuntime {
                  and send the prompt.",
             ),
             channel_relay: relay_from_help(None),
+            skills: crate::skills::capability(RUNTIME_ID),
             interrupt: CapabilityLevel::Supported,
         }
     }
