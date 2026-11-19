@@ -154,10 +154,25 @@ function BoardCard({
             {card.statusWord}
           </Badge>
         )}
-        {(card.criteria || card.meta.length > 0) && (
+        {card.criteria && (
           <span className="text-xs text-muted-foreground" data-testid="board-card-facts">
-            {[card.criteria, ...card.meta].filter(Boolean).join(" · ")}
+            {card.criteria}
           </span>
+        )}
+        {card.port && (
+          <span className="font-mono text-xs text-muted-foreground" data-testid="board-card-port">
+            {card.port}
+          </span>
+        )}
+        {card.shared.length > 0 && (
+          <div
+            className="flex flex-col gap-0.5 rounded-md border p-2 text-xs text-muted-foreground"
+            data-testid="board-card-shared"
+          >
+            {card.shared.map((line) => (
+              <span key={line}>{line}</span>
+            ))}
+          </div>
         )}
         <AgentLine card={card} />
         {(card.openReview || card.openTerminal) && (

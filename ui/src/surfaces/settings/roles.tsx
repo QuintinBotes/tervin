@@ -514,8 +514,8 @@ export function RolesSection() {
                 spellCheck={false}
               />
               <span className="text-xs text-muted-foreground" data-testid="role-handoff-note">
-                Kept and not enforced: nothing in this build reads them, so a rule here is a
-                note to yourself. Phase 6's coordinator is what acts on them.
+                Kept and not enforced: the launch preview reads them to say which pattern a
+                launch runs under, and nothing in this build proposes or launches a handoff.
               </span>
             </label>
 

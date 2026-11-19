@@ -363,10 +363,9 @@ pub struct Role {
     pub instructions: String,
     /// When this Role hands off, and to whom.
     ///
-    /// Stored and not interpreted in phase 3. The coordinator that acts on these is
-    /// phase 6, and nothing in this crate reads them: a rule kept is not a rule
-    /// enforced, and the Roles screen says so rather than implying a handoff will
-    /// happen.
+    /// Read by [`crate::coordinator::pattern`] for the launch preview's sentence, and by
+    /// nothing that acts: no handoff is proposed or launched from them (spec 012, D21),
+    /// and the Roles screen says so rather than implying a handoff will happen.
     pub handoff_rules: Vec<String>,
     /// What this Role's Thread may spawn beneath it, in the words somebody typed.
     ///

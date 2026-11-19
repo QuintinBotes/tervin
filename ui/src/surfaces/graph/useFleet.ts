@@ -117,9 +117,25 @@ export function useFleet(fixedView?: FleetView) {
    * Whether the playhead follows the present. One control: Live on the track. Auto-follow
    * above the graph was the same boolean twice and left with the dock's band (T018).
    */
-  const [live, setLive] = useState(true);
-  const [position, setPosition] = useState(1);
-  const [playing, setPlaying] = useState(false);
+  // A Replay (spec 017 US4) is the Graph surface's; the preview never plays one.
+  const replay = useWorkspace((s) => (fixedView ? null : s.fleetReplay));
+  const endReplay = useWorkspace((s) => s.endReplay);
+  const [live, setLive] = useState(!replay);
+  const [position, setPosition] = useState(replay ? 0 : 1);
+  const [playing, setPlaying] = useState(replay !== null);
+  // A second Replay while the surface is open starts from zero again.
+  useEffect(() => {
+    if (!replay) return;
+    setPosition(0);
+    setLive(false);
+    setPlaying(true);
+  }, [replay]);
+  // The present ends a Replay, however the playhead got there: Live, a scrub to the right
+  // edge, or the end of the track. Read from the store rather than the render, so the
+  // effect cannot end a Replay pressed in the same commit.
+  useEffect(() => {
+    if (live && !fixedView && useWorkspace.getState().fleetReplay) endReplay();
+  }, [live, fixedView, endReplay]);
   // Reset is a new key for the canvas and nothing else (spec 010 T021): it used to put the
   // view, the playhead and Live back too, which are three choices the reader made.
   const [resetKey, setResetKey] = useState(0);
@@ -157,7 +173,10 @@ export function useFleet(fixedView?: FleetView) {
     setLive(true);
   }, [playing, position]);
 
-  const rows = useMemo(() => Object.values(threads), [threads]);
+  const rows = useMemo(
+    () => Object.values(threads).filter((thread) => !replay || thread.id === replay.thread),
+    [threads, replay],
+  );
 
   /**
    * The board's Tasks and Specs, the stored Roles and the sealed Runs: what a Task or Spec box

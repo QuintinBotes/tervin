@@ -978,6 +978,7 @@ it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", asyn
     base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
     mounts: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [], isolation_detail: null, isolation_note: null,
     prompt: "Implement Task a.", launch_unmet: null, approval_note: "Merge approval required.",
+    pattern: { kind: "single", sentence: "Single agent: Agent with no Role; a person gives the verdict.", warnings: [] },
   });
   vi.spyOn(api, "taskLaunch").mockImplementation(async () => {
     vi.mocked(api.taskList).mockResolvedValue([moved]);
@@ -1015,6 +1016,7 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
     branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
     worktree:"/repo/.worktrees/a",mounts:[],cost_basis:"Pricing is phase 4.",isolation_options:[],isolation_detail:null,isolation_note:null,
     prompt:"Implement Task a.",launch_unmet:null,approval_note:"Merge approval required.",
+    pattern:{kind:"single",sentence:"Single agent: Agent with no Role; a person gives the verdict.",warnings:[]},
   });
   vi.spyOn(api,"taskLaunch").mockImplementation(async()=>{
     vi.mocked(api.taskList).mockResolvedValue([moved]);
@@ -1057,8 +1059,14 @@ describe("a Task has a tab", () => {
   const launched = (id: string, over: Partial<api.Task> = {}) =>
     card(id, "in_progress", { worktree: `/wt/terv-${id}`, branch: `terv-${id}`, thread_id: `thr_${id}`, ...over });
 
-  function terminalButton(container: HTMLElement, id: string): HTMLElement | null {
-    const own = container.querySelector(`[data-testid="board-card-${id}"]`)!;
+  /** The card's own "Open terminal", read once the card is mounted: the surface can be up
+   * before its cards are, and a query in between read a card that was not there yet (#257). */
+  async function terminalButton(container: HTMLElement, id: string): Promise<HTMLElement | null> {
+    const own = await waitFor(() => {
+      const found = container.querySelector(`[data-testid="board-card-${id}"]`);
+      expect(found).not.toBeNull();
+      return found!;
+    });
     return [...own.querySelectorAll("button")].find((b) => b.textContent === "Open terminal") ?? null;
   }
 
@@ -1066,7 +1074,7 @@ describe("a Task has a tab", () => {
     vi.spyOn(api, "fsListDir").mockResolvedValue([]);
     const view = await open([launched("a")]);
 
-    fireEvent.click(terminalButton(view.container, "a")!);
+    fireEvent.click((await terminalButton(view.container, "a"))!);
 
     await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
     const s = useWorkspace.getState();
@@ -1087,7 +1095,7 @@ describe("a Task has a tab", () => {
     vi.spyOn(api, "fsListDir").mockResolvedValue([]);
     const view = await open([launched("a")]);
 
-    fireEvent.click(terminalButton(view.container, "a")!);
+    fireEvent.click((await terminalButton(view.container, "a"))!);
 
     await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
     const s = useWorkspace.getState();
@@ -1097,7 +1105,7 @@ describe("a Task has a tab", () => {
   it("pressing_it_again_brings_the_open_tab_forward", async () => {
     vi.spyOn(api, "fsListDir").mockResolvedValue([]);
     const view = await open([launched("a")]);
-    fireEvent.click(terminalButton(view.container, "a")!);
+    fireEvent.click((await terminalButton(view.container, "a"))!);
     await waitFor(() => expect(useWorkspace.getState().tabs).toHaveLength(1));
     const first = useWorkspace.getState().tabs[0]!.id;
     // Somewhere else in between: another tab in front, and the Board up again.
@@ -1107,7 +1115,7 @@ describe("a Task has a tab", () => {
       s.setSurface("board");
     });
 
-    fireEvent.click(terminalButton(view.container, "a")!);
+    fireEvent.click((await terminalButton(view.container, "a"))!);
 
     await waitFor(() => expect(useWorkspace.getState().activeTabId).toBe(first));
     const s = useWorkspace.getState();
@@ -1124,14 +1132,93 @@ describe("a Task has a tab", () => {
       message: "/wt/terv-b cannot be read: No such file or directory (os error 2)",
     });
     const view = await open([card("a", "ready"), launched("b")]);
-    expect(terminalButton(view.container, "a")).toBeNull();
+    expect(await terminalButton(view.container, "a")).toBeNull();
 
-    fireEvent.click(terminalButton(view.container, "b")!);
+    fireEvent.click((await terminalButton(view.container, "b"))!);
 
     await waitFor(() =>
       expect(useWorkspace.getState().notices.some((n) => n.includes("/wt/terv-b"))).toBe(true),
     );
     expect(useWorkspace.getState().tabs).toHaveLength(0);
     expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(0);
+  });
+});
+
+describe("ports and shared files on the card (spec 012, US7)", () => {
+  /** A Task an agent is on, in a worktree of its own, as a launch leaves it. */
+  const live = (id: string, over: Partial<api.Task> = {}) =>
+    card(id, "in_progress", { thread_id: `thr_${id}`, worktree: `/wt/${id}`, ...over });
+
+  /** The one file each worktree's Thread recorded changing, by runtime name. */
+  function attributed(byRoot: Record<string, { path: string; thread: string; runtime: string }[]>) {
+    vi.spyOn(api, "reviewAttribution").mockImplementation(async (root) =>
+      (byRoot[root ?? ""] ?? []).map(({ path, thread, runtime }) => ({
+        path,
+        author: { thread_id: thread, runtime_id: runtime, runtime_name: runtime, ts: "2026-11-19T09:00:00Z" },
+        also: [],
+      })),
+    );
+  }
+
+  /** The Blocks each Thread ran, with the ports their output mentioned. */
+  function blocks(byThread: Record<string, { id: string; ports: number[] }[]>) {
+    vi.spyOn(api, "blocksQuery").mockImplementation(
+      async (filter) => (byThread[filter.thread_id ?? ""] ?? []) as api.BlockSummary[],
+    );
+  }
+
+  const shared = (container: HTMLElement, id: string) =>
+    container.querySelector(`[data-testid="board-card-${id}"] [data-testid="board-card-shared"]`)?.textContent ?? null;
+
+  it("the_card_draws_its_recorded_port_on_its_own_line", async () => {
+    attributed({});
+    blocks({});
+    const measured = card("a", "in_progress", { port: 4001 });
+    measured.criteria = [{ id: "c1", task_id: "a", text: "x", test_name: null, met_at: null }];
+    const view = await open([measured]);
+    const body = view.container.querySelector('[data-testid="board-card-a"]')!;
+    expect(body.querySelector('[data-testid="board-card-port"]')?.textContent).toBe("Port 4001");
+    expect(body.querySelector('[data-testid="board-card-facts"]')?.textContent).toBe("0 of 1 criteria met");
+  });
+
+  it("two_live_tasks_whose_threads_changed_one_file_each_draw_the_overlap_with_the_others_key", async () => {
+    attributed({
+      "/wt/a": [{ path: "src/chain.rs", thread: "thr_a", runtime: "Claude Code" }],
+      "/wt/b": [{ path: "src/chain.rs", thread: "thr_b", runtime: "Codex" }],
+    });
+    blocks({});
+    const view = await open([live("a"), live("b")]);
+    await waitFor(() => expect(shared(view.container, "a")).toContain("1 file also changed by Codex on TERV-b"));
+    expect(shared(view.container, "b")).toContain("1 file also changed by Claude Code on TERV-a");
+  });
+
+  it("two_tasks_recorded_on_one_port_each_say_recorded_and_never_in_use", async () => {
+    attributed({});
+    blocks({});
+    const view = await open([live("a", { port: 3001 }), card("b", "ready", { port: 3001 })]);
+    await waitFor(() => expect(shared(view.container, "a")).toContain("Port 3001 is also recorded on TERV-b"));
+    expect(shared(view.container, "b")).toContain("Port 3001 is also recorded on TERV-a");
+    expect(view.container.textContent).not.toMatch(/in use/i);
+  });
+
+  it("a_port_mentioned_in_another_tasks_block_says_mentioned_and_names_the_block", async () => {
+    attributed({});
+    blocks({ thr_b: [{ id: "b17", ports: [3001] }] });
+    const view = await open([card("a", "ready", { port: 3001 }), live("b")]);
+    await waitFor(() =>
+      expect(shared(view.container, "a")).toContain("Port 3001 is mentioned listening in Block b17 of TERV-b"),
+    );
+    expect(view.container.textContent).not.toMatch(/in use/i);
+  });
+
+  it("a_task_alone_draws_neither_warning", async () => {
+    // Its own file and its own port in its own Block are not shared with anybody.
+    attributed({ "/wt/a": [{ path: "src/chain.rs", thread: "thr_a", runtime: "Claude Code" }] });
+    blocks({ thr_a: [{ id: "a1", ports: [3001] }] });
+    const view = await open([live("a", { port: 3001 }), card("b", "backlog")]);
+    await waitFor(() => expect(api.blocksQuery).toHaveBeenCalled());
+    await act(async () => {});
+    expect(shared(view.container, "a")).toBeNull();
+    expect(shared(view.container, "b")).toBeNull();
   });
 });

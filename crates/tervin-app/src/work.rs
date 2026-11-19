@@ -90,6 +90,11 @@
 //! store's own `DELETE`. What they check beyond that is input the form can get wrong: a
 //! name, a colour and a glyph. See the Role section below.
 //!
+//! *The two `board_rule_*` commands take no path and open no file.* [`board_rule_list`]
+//! and [`board_rule_save`] read and write the board's `board_rules` table, scoped to the
+//! project key of the root `AppState` holds, never one the webview names; the draft
+//! refuses any field it does not name, so a window cannot set a trip, a time or a project.
+//!
 //! *The slug*, on every route including the read ones, goes through [`spec_file`],
 //! which checks it component by component rather than by canonicalising: a Spec saved
 //! for the first time names a file that does not exist, and `confined_to_project`
@@ -741,8 +746,8 @@ pub struct RoleDraft {
     /// the fake parity the design rules reject by name.
     #[serde(default)]
     pub instructions: String,
-    /// When this Role hands off, and to whom. Stored and interpreted by nobody until the
-    /// coordinator phase, which the model's own comment says and the editor repeats.
+    /// When this Role hands off, and to whom. Read by the launch preview's pattern
+    /// sentence and by nothing that acts: no handoff is proposed or launched from them.
     #[serde(default)]
     pub handoff_rules: Vec<String>,
     /// What this Role's Thread may spawn beneath it. Text, for the model's reason.
@@ -1321,6 +1326,27 @@ pub async fn role_delete(
     blocking(move || delete_role(&board, &project, &id)).await
 }
 
+/// This project's board rules. The project is read here, never sent, as `role_list` reads it.
+#[tauri::command]
+pub async fn board_rule_list(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<tervin_work::BoardRule>> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || list_board_rules(&board, &project)).await
+}
+
+/// Create a board rule, or change or turn one of this project's on or off.
+#[tauri::command]
+pub async fn board_rule_save(
+    state: State<'_, Arc<AppState>>,
+    draft: tervin_work::BoardRuleDraft,
+) -> Result<tervin_work::BoardRule> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || save_board_rule(&board, &project, &draft, chrono::Utc::now())).await
+}
+
 // ============================================================ insights (spec 011)
 
 /// The longest window [`read_insights`] answers for, in hours: 31 days.
@@ -1758,13 +1784,9 @@ fn squash_for_verdict(
     }))
 }
 
-/// The one way a Thread's worktree is removed: `git worktree remove` without
-/// `--force`, then the Thread's checkpoint refs, so they leave with the checkout and
-/// stay with a kept one. Callers delete the branch afterwards, if they do.
-///
-/// The Thread is the directory's name: `place_thread` and a Task launch both cut the
-/// checkout as `<worktrees_dir>/<thread-id>`, and `delete_checkpoints` refuses a name
-/// that is not one ref component, so a directory named otherwise deletes nothing.
+/// The one way a Thread's worktree is removed: the quarantine check, then
+/// `git worktree remove` without `--force`. Callers delete the branch afterwards, if
+/// they do.
 pub(crate) fn remove_thread_worktree(
     git: &git_service::GitService,
     repo: &Path,
@@ -1774,15 +1796,7 @@ pub(crate) fn remove_thread_worktree(
     // A checkout a container may still be writing is never retired (008, A1 part 7).
     crate::containers::worktree_quarantine(records, path)?;
     git.remove_worktree(repo, path, false)
-        .map_err(|e| e.to_string())?;
-    if let Some(thread) = path.file_name().and_then(|name| name.to_str()) {
-        // The checkout is gone either way; a ref left behind is a listing nobody
-        // reads, so it is logged rather than reported as a failed removal.
-        if let Err(e) = git.delete_checkpoints(repo, thread) {
-            tracing::warn!(thread, error = %e, "checkpoint refs outlived their worktree");
-        }
-    }
-    Ok(())
+        .map_err(|e| e.to_string())
 }
 
 fn cleanup_approved(
@@ -3350,6 +3364,33 @@ pub fn save_role(
 /// interface states it in the confirmation, and the [`RoleUsageView`] returned here is
 /// what the delete actually unassigned, counted inside the transaction that did it. The
 /// caller reports *this* number afterwards, never the one it showed beforehand.
+/// One project's board rules, in the order they act (spec 012, US6).
+pub fn list_board_rules(board: &Board, project: &str) -> Result<Vec<tervin_work::BoardRule>> {
+    board
+        .board_rules(project)
+        .map_err(|e| CommandError::new("board_unreadable", e))
+}
+
+/// Save a board rule from a person's draft, or say why not (IPC B5). The project, the
+/// times and the trip are the host's; the store's refusals are sentences the row shows.
+pub fn save_board_rule(
+    board: &Board,
+    project: &str,
+    draft: &tervin_work::BoardRuleDraft,
+    at: Timestamp,
+) -> Result<tervin_work::BoardRule> {
+    board
+        .save_board_rule(project, draft, at)
+        .map_err(|e| match e {
+            tervin_work::WorkError::Invalid(why) => CommandError::new("board_rule_refused", why),
+            tervin_work::WorkError::NotFound { .. } => CommandError::new(
+                "no_such_rule",
+                "There is no such rule on this project's board.",
+            ),
+            other => CommandError::new("board_unwritable", other),
+        })
+}
+
 pub fn delete_role(board: &Board, project: &str, id: &RoleId) -> Result<RoleUsageView> {
     board
         .delete_role(project, id)
@@ -3993,6 +4034,9 @@ pub struct LaunchPreview {
     pub prompt: String,
     pub launch_unmet: Option<String>,
     pub approval_note: String,
+    /// The pattern this launch runs under, as the coordinator reads the launched Role's
+    /// rules (spec 012, IPC B2). A sentence to draw; nothing is chosen from it.
+    pub pattern: tervin_work::coordinator::CoordinationPlan,
 }
 
 /// The opaque ticket retains what was reviewed, including the effective profile.
@@ -4062,6 +4106,27 @@ impl Launches {
         }
         Ok(held.remove(at))
     }
+}
+
+/// A Planner's plan opens its Spec's Plan gate (spec 012, T045's answer).
+///
+/// The event pump hands every event a launched Thread emits here; anything but a
+/// `plan.proposed` asks nothing. A Thread no Task under a supervised Spec holds opens
+/// nothing, and neither does a plan while that Spec's gate is already open.
+pub fn observe_planner(
+    board: &Board,
+    thread: &ThreadId,
+    event: &tervin_core::TervinEvent,
+) -> Result<Option<tervin_work::GateRequest>> {
+    if !matches!(
+        event.payload,
+        tervin_core::EventPayload::PlanProposed { .. }
+    ) {
+        return Ok(None);
+    }
+    board
+        .open_plan_gate(thread, chrono::Utc::now())
+        .map_err(|e| CommandError::new("board_unwritable", e))
 }
 
 /// Name the exact commit the launch will check out, from what is already on disk. A
@@ -4226,12 +4291,36 @@ pub fn preview_launch(
     // the card up by that and the two are the same string here. It is the value the Spec
     // was fetched with two statements up, and reading the scope off the row the picker is
     // being built for is what keeps the two from drifting if the lookup ever changes.
-    let in_project = board.roles(&task.project_root)?;
+    let project_roles = board.roles(&task.project_root)?;
     // The row this preview is composed from, kept so the launch sends what was shown.
     let role = role_id
         .as_ref()
-        .and_then(|id| in_project.iter().find(|r| &r.id == id).cloned());
-    let roles: Vec<_> = in_project
+        .and_then(|id| project_roles.iter().find(|r| &r.id == id).cloned());
+    let launched = role.as_ref();
+    let supervised = spec
+        .as_ref()
+        .is_some_and(|s| s.execution_mode == ExecutionMode::SupervisedMultiAgent);
+    let pattern = tervin_work::coordinator::pattern(&tervin_work::coordinator::Launch {
+        // The profile's name, which is what the modal's picker names the runtime by.
+        runtime: profile.name.clone(),
+        role: launched.map(|r| r.name.clone()),
+        rules: launched
+            .map(|r| r.handoff_rules.clone())
+            .unwrap_or_default(),
+        supervised,
+        plan_filed: match &spec {
+            Some(s) if supervised => board.plan_filed(&s.id)?,
+            _ => false,
+        },
+        roles: project_roles
+            .iter()
+            .map(|r| tervin_work::coordinator::RoleTools {
+                name: r.name.clone(),
+                tools: r.tools.clone(),
+            })
+            .collect(),
+    });
+    let roles: Vec<_> = project_roles
         .into_iter()
         .map(|role| LaunchRole {
             id: role.id,
@@ -4258,7 +4347,7 @@ pub fn preview_launch(
     let plan = (isolation != Isolation::Worktree).then(|| plan_for(isolation));
     let plan_unanswered = match &spec {
         Some(s) if s.execution_mode == ExecutionMode::SupervisedMultiAgent => {
-            board.plan_gate_open(&s.id)?
+            board.plan_gate_open(&s.id, &task.id)?
         }
         _ => false,
     };
@@ -4411,6 +4500,7 @@ pub fn preview_launch(
             }
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
+        pattern,
         prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
@@ -5497,7 +5587,7 @@ with open(sys.argv[1], 'a') as lock:
     }
 
     #[test]
-    fn no_thread_worktree_is_removed_except_through_the_function_that_deletes_its_checkpoints() {
+    fn no_thread_worktree_is_removed_except_through_the_function_that_checks_its_quarantine() {
         // Split so this test's own text is not a call it finds.
         let needle = concat!(".remove_", "worktree(");
         fn walk(dir: &Path, found: &mut Vec<(PathBuf, usize)>, needle: &str) {
@@ -5524,8 +5614,8 @@ with open(sys.argv[1], 'a') as lock:
         assert_eq!(
             found,
             [(work, 1)],
-            "a Thread worktree removed anywhere but `remove_thread_worktree` leaves its \
-             checkpoint refs behind; call that function instead"
+            "a Thread worktree removed anywhere but `remove_thread_worktree` skips the \
+             check that a container is not still writing it; call that function instead"
         );
     }
 
@@ -5571,11 +5661,11 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            28,
+            30,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              seven board Task commands, the plan gate, two launch commands, two isolation \
-             commands, three verdict commands, three Role commands, three Run read commands \
-             and insights_series"
+             commands, three verdict commands, three Role commands, two board rule commands, \
+             three Run read commands and insights_series"
         );
 
         let missing: Vec<&String> = commands

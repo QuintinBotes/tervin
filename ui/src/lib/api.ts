@@ -5177,7 +5177,7 @@ export interface Role {
    * box, because a field that silently changes nothing is fake parity.
    */
   instructions: string;
-  /** Stored and interpreted by nobody until the coordinator phase. */
+  /** Read by the launch preview's pattern sentence; nothing proposes or launches a handoff from them. */
   handoff_rules: string[];
   /** What this Role's Thread may spawn beneath it. Text, and read by nobody: `tools` decides. */
   subagent_policy: string;
@@ -5262,6 +5262,42 @@ export const roleList = () => invoke<RoleView[]>("role_list");
  * `no_such_role` for an id this project's board does not hold.
  */
 export const roleSave = (draft: RoleDraft) => invoke<RoleView>("role_save", { draft });
+
+/** Mirrors `tervin_work::BoardRule` (spec 012, US6): when a Task moves into one status, move it to another. */
+export interface BoardRule {
+  id: string;
+  project_root: string;
+  when_status: TaskStatus;
+  move_to: TaskStatus;
+  enabled: boolean;
+  /** When the rule turned itself off, until a person turns it on from a row that showed this. */
+  tripped_at: string | null;
+  /** What the rule's row says about it: the host's, and empty until a trip. */
+  sub: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** What a person may say about a rule. The host owns the rest and refuses any other field. */
+export interface BoardRuleDraft {
+  id?: string;
+  whenStatus: TaskStatus;
+  moveTo: TaskStatus;
+  enabled: boolean;
+  /** The trip the row showed, which is what turning a tripped rule on again needs. */
+  seenTrippedAt?: string;
+}
+
+/** This project's board rules, in the order they act. */
+export const boardRuleList = () => invoke<BoardRule[]>("board_rule_list");
+
+/**
+ * Create a board rule, or change or turn one on or off. Refusals worth drawing:
+ * `board_rule_refused` (a pair no rule may hold, a stale editor turning a tripped rule on)
+ * and `no_such_rule`.
+ */
+export const boardRuleSave = (draft: BoardRuleDraft) =>
+  invoke<BoardRule>("board_rule_save", { draft });
 
 /**
  * Delete a Role, and be told what that actually cost.
@@ -5757,6 +5793,8 @@ export interface LaunchPreview {
   prompt: string;
   launch_unmet: string | null;
   approval_note: string;
+  /** The pattern the coordinator reads from the launched Role's rules: a sentence to draw, never a choice. */
+  pattern: { kind: "single" | "plan" | "maker_checker" | "handoff"; sentence: string; warnings: string[] };
 }
 
 /** Opening the modal fetches before resolving the commit; its trigger says so. */

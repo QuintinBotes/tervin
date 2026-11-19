@@ -704,6 +704,447 @@ fn a_single_agent_spec_requests_no_plan_gate_and_is_not_guarded_by_one() {
     assert!(started);
 }
 
+/// An ACP agent whose one turn proposes a two-step plan through `session/update` and ends.
+const PLANNER: &str = r#"import sys, json
+def send(obj):
+    print(json.dumps(obj), flush=True)
+for line in sys.stdin:
+    r = json.loads(line)
+    m = r.get("method")
+    if m == "initialize":
+        result = {"protocolVersion": 1, "agentCapabilities": {}}
+    elif m == "session/new":
+        result = {"sessionId": "planner"}
+    elif m == "session/prompt":
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "planner",
+              "update": {"sessionUpdate": "plan", "entries": [
+                  {"content": "Mirror the table", "status": "pending"},
+                  {"content": "Write the drag", "status": "pending"}]}}})
+        result = {"stopReason": "end_turn"}
+    else:
+        result = {}
+    if "id" in r:
+        send({"jsonrpc": "2.0", "id": r["id"], "result": result})
+"#;
+
+/// Launch the Task `draft` names with [`PLANNER`] over a real pipe, and hand every event
+/// its turn emitted to the host, as the event pump does. Returns the Thread and its
+/// `plan.proposed`, or `None` without python3.
+fn run_planner(
+    f: &Fixture,
+    draft: &LaunchDraft,
+) -> Option<(tervin_core::ThreadId, tervin_core::TervinEvent)> {
+    let python = tervin_core::binaries::locate("python3")
+        .path()?
+        .to_path_buf();
+    let script = f.root().join("planner.py");
+    std::fs::write(&script, PLANNER).unwrap();
+    let mut prepared = f.preview(draft);
+    assert_eq!(prepared.view.launch_unmet, None);
+    prepared.profile.binary = python.display().to_string();
+    prepared.view.profiles[0].located =
+        Some(tervin_core::binaries::locate(&prepared.profile.binary));
+    let runtime = agent_runtime::acp::AcpRuntime::custom(
+        "fixture",
+        "Fixture",
+        python.display().to_string(),
+        vec![script.display().to_string()],
+    );
+    let executor = tokio::runtime::Runtime::new().unwrap();
+    let mut launched = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        &fixture_options(),
+        &Default::default(),
+        |config| {
+            executor.block_on(runtime.launch(config)).map_err(|e| {
+                tervin_app::commands::CommandError {
+                    code: "launch".into(),
+                    message: e.to_string(),
+                }
+            })
+        },
+    )
+    .unwrap()
+    .launched;
+    let thread = prepared.thread_id.clone();
+    let mut plan = None;
+    executor.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while let Some(event) = launched.events.recv().await {
+                tervin_app::work::observe_planner(&f.board, &thread, &event).unwrap();
+                match &event.payload {
+                    tervin_core::EventPayload::PlanProposed { .. } => plan = Some(event),
+                    tervin_core::EventPayload::ThreadCompleted { .. }
+                    | tervin_core::EventPayload::ThreadFailed { .. } => break,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("the planner's turn never ended");
+    });
+    Some((thread, plan.expect("the planner's turn proposed no plan")))
+}
+
+/// A second Task under `spec`, the kind a plan gate holds.
+fn sibling_under(f: &Fixture, spec: &tervin_core::SpecId) -> LaunchDraft {
+    let draft = f.draft();
+    let id = tervin_core::TaskId::from_external(&draft.task_id);
+    let mut task = f.board.task(&id).unwrap().unwrap();
+    task.spec_id = Some(spec.clone());
+    f.board.update_task(&task).unwrap();
+    draft
+}
+
+fn open_plan_gates(f: &Fixture) -> Vec<tervin_work::GateRequest> {
+    f.board
+        .open_gates()
+        .unwrap()
+        .into_iter()
+        .filter(|gate| gate.kind == tervin_work::GateKind::Plan)
+        .collect()
+}
+
+#[test]
+fn a_plan_proposed_under_a_supervised_spec_opens_one_plan_gate_and_holds_the_specs_other_tasks() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let planner = f.draft();
+    let spec = approved_spec_in(
+        &f,
+        &planner,
+        tervin_work::ExecutionMode::SupervisedMultiAgent,
+    );
+    let other = sibling_under(&f, &spec);
+    let Some((thread, plan)) = run_planner(&f, &planner) else {
+        return;
+    };
+    // The same plan seen again, as a second window's pump or a repeated update would.
+    tervin_app::work::observe_planner(&f.board, &thread, &plan).unwrap();
+
+    let gates = open_plan_gates(&f);
+    assert_eq!(gates.len(), 1, "{gates:?}");
+    assert_eq!(gates[0].spec_id.as_ref(), Some(&spec));
+    assert_eq!(
+        gates[0].task_id.as_ref().map(|t| t.to_string()),
+        Some(planner.task_id.clone())
+    );
+    let held = f.preview(&other);
+    assert_eq!(held.view.launch_unmet.as_deref(), Some(PLAN_FIRST));
+    assert_eq!(refused_launch(&f, &held), PLAN_FIRST);
+}
+
+#[test]
+fn the_planners_own_task_is_not_held_by_the_gate_it_opened() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let planner = f.draft();
+    let spec = approved_spec_in(
+        &f,
+        &planner,
+        tervin_work::ExecutionMode::SupervisedMultiAgent,
+    );
+    let other = sibling_under(&f, &spec);
+    if run_planner(&f, &planner).is_none() {
+        return;
+    }
+    assert_eq!(open_plan_gates(&f).len(), 1);
+    // The planner's Thread has ended: the card is blocked and its claim reconciled, which
+    // is the state a later launch of it starts from.
+    let id = tervin_core::TaskId::from_external(&planner.task_id);
+    f.board
+        .move_task(
+            &id,
+            tervin_work::TaskStatus::Blocked,
+            &tervin_work::MoveActor::Person,
+            None,
+            chrono::Utc::now(),
+        )
+        .unwrap();
+    let mut task = f.board.task(&id).unwrap().unwrap();
+    task.thread_id = None;
+    f.board.update_task(&task).unwrap();
+
+    let again = f.preview(&planner);
+    assert_eq!(again.view.launch_unmet, None);
+    let mut started = false;
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &again,
+        &fixture_options(),
+        &Default::default(),
+        |_| {
+            started = true;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(started, "the gate held the Task whose Thread opened it");
+    assert_eq!(
+        f.preview(&other).view.launch_unmet.as_deref(),
+        Some(PLAN_FIRST)
+    );
+}
+
+#[test]
+fn a_later_plan_reopens_the_gate_over_tasks_already_filed() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let planner = f.draft();
+    let spec = approved_spec_in(
+        &f,
+        &planner,
+        tervin_work::ExecutionMode::SupervisedMultiAgent,
+    );
+    let Some((thread, plan)) = run_planner(&f, &planner) else {
+        return;
+    };
+    let filed = tervin_app::work::approve_plan_gate(
+        &f.board,
+        &f.root().display().to_string(),
+        "plan-1",
+        Some(&spec),
+        &["Mirror the table", "Write the drag"].map(|title| tervin_app::work::ProposedTask {
+            title: title.into(),
+            body: String::new(),
+            role_id: None,
+        }),
+    )
+    .unwrap();
+    assert!(
+        open_plan_gates(&f).is_empty(),
+        "the approval left its gate open"
+    );
+    let first = LaunchDraft {
+        task_id: filed.created[0].task.id.to_string(),
+        ..f.draft()
+    };
+    assert_eq!(f.preview(&first).view.launch_unmet, None);
+
+    // The planner proposes again: the question is open again, over the cards it filed.
+    tervin_app::work::observe_planner(&f.board, &thread, &plan).unwrap();
+    assert_eq!(open_plan_gates(&f).len(), 1);
+    assert_eq!(
+        f.preview(&first).view.launch_unmet.as_deref(),
+        Some(PLAN_FIRST)
+    );
+}
+
+#[test]
+fn a_plan_proposed_under_a_single_agent_spec_opens_nothing() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let planner = f.draft();
+    let spec = approved_spec(&f, &planner);
+    let other = sibling_under(&f, &spec);
+    if run_planner(&f, &planner).is_none() {
+        return;
+    }
+    assert!(open_plan_gates(&f).is_empty());
+    assert_eq!(f.preview(&other).view.launch_unmet, None);
+}
+
+/// A Role of this project with these kinds and these handoff rule lines.
+fn role(f: &Fixture, name: &str, tools: &[tervin_core::ToolKind], rules: &[&str]) -> String {
+    let now = chrono::Utc::now();
+    let role = tervin_work::Role {
+        id: tervin_core::RoleId::new(),
+        project_root: f.root().display().to_string(),
+        name: name.into(),
+        colour: "#3CC9A7".into(),
+        glyph: None,
+        default_mode: tervin_work::ExecutionMode::SingleAgent,
+        instructions: String::new(),
+        handoff_rules: rules.iter().map(|r| r.to_string()).collect(),
+        subagent_policy: String::new(),
+        tools: tools.iter().copied().collect(),
+        created_at: now,
+        updated_at: now,
+    };
+    f.board.save_role(&role).unwrap();
+    role.id.to_string()
+}
+
+/// A Coder holding every kind with `rules`, a Reviewer holding no edit, a Fixer who may,
+/// and a draft launching the Coder.
+fn coder_launch(f: &Fixture, rules: &[&str]) -> LaunchDraft {
+    use tervin_core::ToolKind::*;
+    let coder = role(f, "Coder", &tervin_core::ToolKind::ALL, rules);
+    role(f, "Reviewer", &[Read, Shell], &[]);
+    role(f, "Fixer", &[Read, Edit, Shell], &[]);
+    LaunchDraft {
+        role_id: Some(coder),
+        ..f.draft()
+    }
+}
+
+#[test]
+fn the_preview_carries_the_pattern_sentence_for_its_launch() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = f.preview(&coder_launch(&f, &["to Reviewer when tests pass"]));
+    let wire = serde_json::to_value(&prepared.view).unwrap();
+    assert_eq!(wire["pattern"]["kind"], "maker_checker");
+    assert_eq!(
+        wire["pattern"]["sentence"],
+        "Maker-checker: Coder on Fixture, then Reviewer, whose Role holds no edit, when tests \
+         pass, by the Coder role's rule. Change the rule in Settings. A Role's tools are not \
+         enforced yet. This build does not yet propose or launch a handoff."
+    );
+    assert_eq!(wire["pattern"]["warnings"], serde_json::json!([]));
+
+    let plain = f.preview(&f.draft());
+    assert_eq!(
+        plain.view.pattern.sentence,
+        "Single agent: Fixture with no Role; a person gives the verdict."
+    );
+}
+
+#[test]
+fn a_role_whose_rule_names_no_role_previews_single_with_the_warning() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = f.preview(&coder_launch(&f, &["to Auditor when tests pass"]));
+    let wire = serde_json::to_value(&prepared.view).unwrap();
+    assert_eq!(wire["pattern"]["kind"], "single");
+    assert_eq!(
+        wire["pattern"]["warnings"],
+        serde_json::json!(["rule 'to Auditor when tests pass' names no Role in this project"])
+    );
+    assert!(
+        !prepared.view.pattern.sentence.contains("Auditor"),
+        "{}",
+        prepared.view.pattern.sentence
+    );
+}
+
+#[test]
+fn two_previews_of_one_task_carry_one_pattern() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = coder_launch(&f, &["to Fixer", "nonsense"]);
+    let (first, second) = (f.preview(&draft), f.preview(&draft));
+    assert_ne!(first.view.preview_id, second.view.preview_id);
+    assert_eq!(first.view.pattern, second.view.pattern);
+    assert!(
+        first
+            .view
+            .pattern
+            .sentence
+            .starts_with("Handoff: Coder on Fixture, then Fixer"),
+        "{}",
+        first.view.pattern.sentence
+    );
+}
+
+#[test]
+fn a_task_filed_with_siblings_by_one_plan_previews_single_and_is_never_called_independent() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let spec = approved_spec_in(&f, &draft, tervin_work::ExecutionMode::SupervisedMultiAgent);
+    // Before a plan is filed, the supervised Spec's launch is the one that proposes it.
+    let first = f.preview(&draft);
+    assert_eq!(
+        serde_json::to_value(&first.view).unwrap()["pattern"]["kind"],
+        "plan"
+    );
+
+    let root = f.root().display().to_string();
+    let filed = tervin_app::work::approve_plan_gate(
+        &f.board,
+        &root,
+        "thr_planner@1",
+        Some(&spec),
+        &["Mirror the table", "Write the drag", "Draw the column"].map(|title| {
+            tervin_app::work::ProposedTask {
+                title: title.into(),
+                body: "Needs the one before it.".into(),
+                role_id: None,
+            }
+        }),
+    )
+    .unwrap();
+    let sibling = LaunchDraft {
+        task_id: filed.created[1].task.id.to_string(),
+        ..f.draft()
+    };
+    let pattern = f.preview(&sibling).view.pattern;
+    assert_eq!(
+        serde_json::to_value(&pattern).unwrap()["kind"],
+        "single",
+        "{}",
+        pattern.sentence
+    );
+    assert!(
+        !pattern.sentence.to_lowercase().contains("independent"),
+        "{}",
+        pattern.sentence
+    );
+}
+
+#[test]
+fn the_preview_follows_the_one_rule_handoff_target_names() {
+    // The card's half of this claim is IPC B4's proposal, deferred at the cap (D21);
+    // what is held here is that the preview reads the Role's rules in their order and
+    // names the Role `handoff_target` does, the contract a proposal will read.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let rules = [
+        "to Fixer when the Thread ends",
+        "to Reviewer when tests pass",
+    ];
+    let pattern = f.preview(&coder_launch(&f, &rules)).view.pattern;
+    let roles: Vec<_> = f
+        .board
+        .roles(&f.root().display().to_string())
+        .unwrap()
+        .into_iter()
+        .map(|r| tervin_work::coordinator::RoleTools {
+            name: r.name,
+            tools: r.tools,
+        })
+        .collect();
+    let rules: Vec<String> = rules.map(String::from).to_vec();
+    let (target, _) = tervin_work::coordinator::handoff_target(&rules, &roles).unwrap();
+    assert_eq!(target.name, "Fixer");
+    assert!(
+        pattern.sentence.contains("then Fixer when the Thread ends"),
+        "{}",
+        pattern.sentence
+    );
+    assert_eq!(
+        pattern.warnings,
+        [
+            "rule 'to Reviewer when tests pass' is not followed: this build follows only the \
+          first rule that names a Role in this project"
+        ]
+    );
+}
+
 #[test]
 fn the_launch_seals_the_approved_snapshot_hash_without_rereading_an_edited_spec_file() {
     if !git_service::GitService::new().is_available() {

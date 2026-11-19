@@ -263,15 +263,15 @@ describe("what one card says", () => {
     expect(only.agent.kind === "thread" && only.agent.glyph).toBe("observed");
   });
 
-  it("drops_a_metadata_item_it_has_no_value_for_rather_than_drawing_it_blank", async () => {
+  it("draws_no_port_for_a_task_with_none_rather_than_drawing_it_blank", async () => {
     const view = await board([
       card("bare", "in_progress"),
       card("launched", "in_progress", { port: 4001 }),
     ]);
 
     const cards = view.result.current.columns.find((c) => c.id === "in_progress")!.cards;
-    expect(cards.find((c) => c.id === "bare")!.meta).toEqual([]);
-    expect(cards.find((c) => c.id === "launched")!.meta).toEqual(["Port 4001"]);
+    expect(cards.find((c) => c.id === "bare")!.port).toBeNull();
+    expect(cards.find((c) => c.id === "launched")!.port).toBe("Port 4001");
   });
 
   it("carries_the_criteria_somebody_wrote_as_the_only_denominator_on_the_card", async () => {

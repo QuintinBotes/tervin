@@ -8,8 +8,8 @@
 //! - [`model`] is the rows: a Spec, a Task, what a Task is judged by, who moved it, and
 //!   what is waiting on a person. It holds no SQL.
 //! - [`store`] is the SQLite file, its migration and every query.
-//! - [`coordinator`] is which pattern a launch runs under and which tool kinds its
-//!   Thread holds, as pure functions of facts the caller read. It reads nothing itself.
+//! - [`coordinator`] is which pattern a launch runs under and which handoff rule it
+//!   follows, as pure functions of facts the caller read. It reads nothing itself.
 //! - [`board_rules`] is what a board rule may say and the sentence it carries when its
 //!   guard trips. The cascade that acts on rules is in [`store`], inside the transaction
 //!   of the change that fired it.
