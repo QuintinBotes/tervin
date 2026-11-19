@@ -302,6 +302,8 @@ No review needed. Read the `.tervin/` section of `docs/ARCHITECTURE.md` first.
 
 ---
 
+- [x] T054 **#229, 2026-11-19.** A dropped container launch could confirm a removal the daemon then undid: a client killed after it asked for the container left the daemon finishing that create after `rm -f` and the confirming listing. `isolation::remove_settled` looks again `CREATE_SETTLE` (3 s) later and removes again, wherever a client may have been killed (the launch reaper, a short run past its deadline, the app reaper after it stops a recorded client); a create later than that is not ruled out, never starts, and the startup sweep removes it. `a_create_the_daemon_finishes_after_the_confirmed_removal_is_removed_on_the_second_look` failed with one look and passes with two. The integration test's client now `exec`s the docker CLI as a real one does, and its fixed 3 s sleep after `finish` is gone; `isolation_container` passed 21 of 21 four times alone at load averages of 27 to 48.
+
 ## Dependencies and execution order
 
 - Phase 1 blocks nothing. Each default is built; an answer that differs reopens the named task
