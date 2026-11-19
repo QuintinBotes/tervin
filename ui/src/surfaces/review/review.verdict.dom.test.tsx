@@ -8,7 +8,7 @@ import { useChanges } from "./useChanges";
 
 vi.mock("../../lib/api", async (load) => ({
   ...await load<typeof import("../../lib/api")>(),
-  gateList: vi.fn(), gateAnswer: vi.fn(), taskVerdict: vi.fn(),
+  gateList: vi.fn(), gateAnswer: vi.fn(), taskVerdict: vi.fn(), prCompose: vi.fn(),
 }));
 
 function task(id = "task_a", over: Partial<api.Task> = {}): api.Task {
@@ -262,3 +262,39 @@ it("tests_are_drawn_only_from_an_observed_summary_else_no_test_run_observed", as
   expect(sub).not.toMatch(/\d+ passed/);
 });
 
+// Spec 013 T031: the draft is composed offline and shown in full; nothing offers to send it.
+it("the_draft_is_shown_in_full_with_sends_to_the_destination", async () => {
+  vi.mocked(api.prCompose).mockResolvedValue({
+    title: "task_a: Review task_a", body: "The requested work\n\nSpec: Parser (`.tervin/specs/parser.md`)\n\n# Run trace\n",
+    destination: { kind: "github", repo: "owner/repo" },
+  });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  fireEvent.click(view.getByRole("button", { name: "Draft pull request" }));
+  await waitFor(() => expect(api.prCompose).toHaveBeenCalledWith("task_a"));
+  const group = await view.findByRole("group", { name: "Pull request draft" });
+  await waitFor(() => expect(group.textContent).toContain("Sends to github.com owner/repo."));
+  expect(group.textContent).toContain("task_a: Review task_a");
+  expect(group.querySelector("pre")?.textContent).toBe(
+    "The requested work\n\nSpec: Parser (`.tervin/specs/parser.md`)\n\n# Run trace\n");
+});
+
+it("with_no_github_connector_create_is_absent_and_the_sentence_names_spec_015", async () => {
+  vi.mocked(api.prCompose).mockResolvedValue({ title: "t", body: "b", destination: { kind: "local", path: "/srv/repo.git" } });
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  fireEvent.click(view.getByRole("button", { name: "Draft pull request" }));
+  const group = await view.findByRole("group", { name: "Pull request draft" });
+  await waitFor(() => expect(group.textContent).toContain("a path on this machine, /srv/repo.git"));
+  expect(view.queryByRole("button", { name: /create/i })).toBeNull();
+  expect(group.textContent).toContain("needs the GitHub connector from spec 015");
+});
+
+it("launchpad_says_it_needs_the_connector_and_lists_nothing", async () => {
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const group = view.getByRole("group", { name: "Pull request draft" });
+  expect(group.textContent).toContain("Launchpad");
+  expect(group.textContent).toContain("lists nothing in this build");
+  expect(api.prCompose).not.toHaveBeenCalled();
+});

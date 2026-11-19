@@ -5083,6 +5083,21 @@ export interface GateReview {
 
 export const gateList = () => invoke<GateReview[]>("gate_list");
 
+/** Mirrors `PrDestination` in `crates/tervin-app/src/work.rs`: where `origin` points. */
+export type PrDestination =
+  | { kind: "github"; repo: string }
+  | { kind: "local"; path: string }
+  | { kind: "other"; url: string }
+  | { kind: "none" };
+
+export interface PrDraft {
+  title: string;
+  body: string;
+  destination: PrDestination;
+}
+
+/** A pull-request draft for a Task, composed on this machine. Nothing sends it. */
+export const prCompose = (taskId: string) => invoke<PrDraft>("pr_compose", { taskId });
 export const gateAnswer = (id: string, outcome: Verdict, note?: string) =>
   invoke<Task>("gate_answer", { id, outcome, note });
 export const taskVerdict = (taskId: string, verdict: Verdict, note?: string) =>

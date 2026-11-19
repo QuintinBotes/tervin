@@ -328,6 +328,13 @@ none is a run Tervin watched, and Review's Verdict sub labels each as what it is
 gains the key and current Role of the Task whose Thread made it. Both are resolved in the host, so
 nothing in `ui/src` guesses a Role.
 
+`pr_compose` (spec 013 US5) drafts a pull request for a Task from its Spec, its newest Run's trace
+and `origin`'s configured URL, read with `git remote get-url`, which contacts nothing; a user and
+password in that URL are left out of what is shown. It is offline and sends nothing: there is no
+Create, because sending is spec 015's connector behind its own sheet, and `nothing_leaves_this_machine.rs`
+has no row for it. `pr_compose_makes_no_network_call` holds that with a loopback proxy and an SSH
+command that would each record a connection.
+
 Entering `in_review` creates a Pr gate in the same immediate transaction. While it is open,
 moves, launch claims and launch completions cannot take the card out; archive cannot hide it.
 The refusal points to the verdict bar. `request_gate` remains insert-only and `answer_gate`

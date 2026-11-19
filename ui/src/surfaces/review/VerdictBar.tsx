@@ -59,6 +59,16 @@ export function VerdictBar({ verdict }: { verdict: ReturnType<typeof useVerdict>
           {verdict.actions.map((action) => <Action key={action.verdict}
             onClick={action.onClick} disabled={action.disabled}>{action.label}</Action>)}
         </div>
+        {verdict.pullRequest && <div className="flex max-w-3xl flex-col gap-1" aria-label="Pull request draft" role="group">
+          <Action onClick={verdict.pullRequest.onDraft} disabled={verdict.pullRequest.disabled}>Draft pull request</Action>
+          {verdict.pullRequest.draft && <>
+            <p className="text-xs font-medium">{verdict.pullRequest.draft.title}</p>
+            <p className="text-xs">{verdict.pullRequest.draft.destination}</p>
+            <pre className="m-0 max-h-64 overflow-auto rounded-md border bg-background p-3 font-mono text-xs break-words whitespace-pre-wrap select-text">{verdict.pullRequest.draft.body}</pre>
+          </>}
+          <p className="text-xs text-muted-foreground">{verdict.pullRequest.absent}</p>
+          <p className="text-xs text-muted-foreground">{verdict.pullRequest.launchpad}</p>
+        </div>}
       </>}
     </section>
   );

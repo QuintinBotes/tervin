@@ -877,8 +877,14 @@ impl GitService {
 
     /// Detect a browser URL for the repository's remote, for pull-request links.
     pub fn remote_web_url(&self, root: &Path) -> Option<String> {
+        normalise_remote_url(&self.remote_url(root)?)
+    }
+
+    /// `origin`'s URL as git's configuration spells it. A read of local configuration:
+    /// `git remote get-url` contacts nothing.
+    pub fn remote_url(&self, root: &Path) -> Option<String> {
         let raw = self.run(root, &["remote", "get-url", "origin"]).ok()?;
-        normalise_remote_url(raw.trim())
+        none_if_empty(&raw)
     }
 }
 

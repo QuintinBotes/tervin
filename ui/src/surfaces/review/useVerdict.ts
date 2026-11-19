@@ -19,6 +19,16 @@ function verdictSub(row: api.GateReview): string {
   return `${role} on ${runtime}${tests}`;
 }
 
+/** Where a draft would go, in a sentence. Nothing is sent from this build. */
+function destinationLine(destination: api.PrDestination): string {
+  switch (destination.kind) {
+    case "github": return `Sends to github.com ${destination.repo}.`;
+    case "local": return `origin is a path on this machine, ${destination.path}, not a host.`;
+    case "other": return `origin is ${destination.url}, which is not github.com.`;
+    case "none": return "This repository has no origin remote.";
+  }
+}
+
 /** Task identity and checkout identity are different; only gate_list joins them. */
 export function useVerdict(chooseRoot: (path: string) => void) {
   const project = useWorkspace((state) => state.environment?.project_root ?? null);
@@ -30,6 +40,8 @@ export function useVerdict(chooseRoot: (path: string) => void) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ taskId: string; draft: api.PrDraft } | null>(null);
+  const [drafting, setDrafting] = useState(false);
   const reading = useRef(0);
   const selection = useRef<string | null>(null);
   const writing = useRef(false);
@@ -44,6 +56,7 @@ export function useVerdict(chooseRoot: (path: string) => void) {
     setLoading(true);
     setBusy(false);
     setProblem(null);
+    setDraft(null);
   }
   const sameProject = useCallback(() => {
     const now = useWorkspace.getState();
@@ -75,6 +88,20 @@ export function useVerdict(chooseRoot: (path: string) => void) {
   }, [read]);
 
   const chosen = rows.find((row) => row.task.id === selected) ?? null;
+  async function compose() {
+    if (!chosen || drafting || !sameProject()) return;
+    const taskId = chosen.task.id;
+    setDrafting(true);
+    try {
+      const composed = await api.prCompose(taskId);
+      if (sameProject() && selection.current === taskId) setDraft({ taskId, draft: composed });
+    } catch (error) {
+      if (sameProject()) pushNotice(describeError(error));
+    } finally {
+      setDrafting(false);
+    }
+  }
+  const shownDraft = chosen && draft?.taskId === chosen.task.id ? draft.draft : null;
   function clearSelection() {
     if (!sameProject()) return;
     selection.current = null;
@@ -163,6 +190,16 @@ export function useVerdict(chooseRoot: (path: string) => void) {
   return {
     rows, chosen, busy, loading, problem, facts, clearSelection,
     sub: chosen ? verdictSub(chosen) : null,
+    pullRequest: chosen ? {
+      onDraft: () => { void compose(); },
+      disabled: drafting ? { disabled: true as const, disabledReason: "Composing the draft" } : { disabled: false as const },
+      draft: shownDraft ? {
+        title: shownDraft.title, body: shownDraft.body,
+        destination: destinationLine(shownDraft.destination),
+      } : null,
+      absent: "Create is not built: sending a pull request needs the GitHub connector from spec 015, and nothing is sent from here.",
+      launchpad: "Launchpad, the issues and pull requests across your repositories, needs the same connector from spec 015 and lists nothing in this build.",
+    } : null,
     note, onNote: (value: string) => { if (!writing.current && sameProject() && selection.current === selected) setNote(value); },
     empty: !loading && !problem && rows.length === 0,
     picker: rows.length > 0 ? {
