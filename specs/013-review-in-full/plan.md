@@ -171,3 +171,127 @@ docs/ARCHITECTURE.md, docs/superpowers/TODO.md
 | Seventeen commands | Each is one git operation with its own confinement and its own failure words | One generic "run git" command would put an arbitrary argv behind the IPC surface |
 | A queue table, not an in-memory list | A queue survives a restart and a `stopped` entry must still be there tomorrow | An in-memory queue loses an approval the person already gave |
 | Five tasks blocked on other specs | The gates come from 001, 019, 020 and 022, the send from 015 | Building their pieces here would be second copies |
+
+## Protected surfaces, as built from 2026-11-19
+
+Read against `1caadf1a` (`origin/v3-p4-models`). Spec 048 has merged (#193), so the
+`[UI: after 048 phase N]` tasks are no longer waiting on it. Two surfaces are protected and each
+is reviewed on its own, with a verdict asked per piece so a piece that does not converge is taken
+out without taking the others with it.
+
+### Surface 1: the IPC command surface (T006, T007, T008, T025, T028, T030)
+
+Every command below is registered in `crates/tervin-app/src/lib.rs`'s `generate_handler!` in the
+same commit as its `api.ts` wrapper and its first `invoke()` caller in `ui/src`. Every `root`
+argument goes through `confined_to_project` (the project, or a worktree this process cut and still
+holds in `AppState.worktrees`), and nothing else names a directory. No command passes `--force`
+or `-D`, pushes, fetches or reaches the network. None is classified by Tervin Rules, for the reason
+`git_apply_hunks` gives (`commands.rs`): the subject is a git operation this process composes on a
+person's press, not a command line; each write is a press, and each destructive one is confirmed in
+place first, as Revert hunk is.
+
+- **A. `overlap_report()` → `{ observed_at, rows: [{ path, in: [{ checkout, task_key?, task_id?,
+  role_name?, thread_id?, live }] }], unread: [path] }`**. Read-only. Roots are the project checkout
+  and every path in `AppState.worktrees`; nothing else is read. For a worktree, the changed paths
+  are `git diff --name-only -z <merge-base(HEAD, project branch)>` (committed and uncommitted
+  tracked work since it forked) plus `git ls-files --others --exclude-standard -z`; for the project
+  checkout, its uncommitted paths. `status` alone (the spec's word) misses an agent's committed
+  work, which is most of it. A path is a row when two or more roots changed it. A root is resolved
+  to its Task by `Task.worktree` (canonicalised) and to its Thread by the registry; `live` is the
+  same "session can continue" set `gate_list` uses, and is "not observed running in this window"
+  when false, never "stopped". A root git cannot read is named in `unread` with git's words rather
+  than dropped. No argument at all, so the webview cannot point it anywhere.
+- **B. Conflicts.** `git_conflicts(root?)` → `[{ path, binary, blocks: [{ index, ours, theirs,
+  base? }], problem? }]`, read-only: the paths `git status --porcelain=v2` reports as `u`
+  (unmerged) in that root, and for each, the file read from the worktree and parsed by a new pure
+  `git-service/src/conflict.rs` (7-character markers; `|||||||` base under diff3; a NUL byte is
+  binary and no block is parsed; an unterminated marker is a `problem`, not a guess; a missing
+  file, as in modify/delete, is a `problem`). `git_resolve_block(root?, path, index, ours, theirs,
+  choice: ours | theirs | both | edited { text })` writes: `path` must be one git lists as unmerged
+  in that root at the moment of the call, and the block at `index` must still hold the `ours` and
+  `theirs` the caller drew, else it is refused as changed. The resolved file is written by `git
+  apply` (a one-hunk patch covering the whole file, so its context fails on any byte that moved),
+  never by Tervin opening the file for writing; then `git add -- path` only when no marker is left
+  in the file, so a half-resolved file is never marked resolved. For a binary path the only
+  choices are ours or theirs, run as `git checkout --ours|--theirs -- path` then `git add -- path`.
+  `git_operation_continue(root?)` and `git_operation_abort(root?)` read
+  `status().operation_in_progress` and run `git rebase --continue|--abort` or `git merge
+  --continue|--abort`, refusing any other operation by name; continue runs with `GIT_EDITOR=true`
+  so git's own prepared message is used and no editor opens. Every refusal returns git's stdout and
+  stderr unedited.
+- **C. History.** `git_graph()` → `{ lanes: [{ ref, label }], rows: [{ sha, parents, lane,
+  subject, attribution }] }`, read-only: `git log --topo-order --max-count=500 --format=...` over
+  the project's current branch and every `Task.branch` whose worktree is in the registry; a lane is
+  the first of those refs, in that order, whose history holds the row. `git_blame_with_agent(root?,
+  path)` → `[{ sha, start, lines, summary, attribution }]`, read-only: `git blame --porcelain --
+  path` in the confined root, consecutive lines of one commit grouped. Attribution, for both: a
+  commit whose body carries the `Co-Authored-By: {id} <{id}@tervin.invalid>` trailer
+  `merge_squash` writes, and whose subject begins with the key of a Task on this project's board,
+  names that Task, its Role and the runtime id, and the newest `SealedRun` whose `task_id` is that
+  Task's (the run id `run_trace` opens); every row says "per the commit message", because the
+  trailer and the key are text anyone can write and no record ties a sha to a Run (the verdict
+  stores no commit sha). Anything else reads "no Tervin record for this commit". `git_log` (T024)
+  keys `external` on the same trailer as well as `Tervin-Session:`, which nothing writes.
+- **D. Rebase.** `git_rebase_plan(root)` → `{ target, target_sha, rows: [{ sha, subject, verb:
+  "pick" }], command_line }`, read-only: `root` must be a registry worktree, not the project
+  checkout; `target` is the project's current branch; rows are `git log --reverse
+  target_sha..HEAD`. `git_rebase_run(root, target_sha, rows: [{ sha, verb: pick | squash | drop
+  }])` writes: it re-reads the plan and refuses unless `target_sha` and the row shas, in order,
+  equal it (so no row can be added, removed, reordered or named outside the range, and no `exec`
+  or other verb can be written); writes the todo (`<verb> <sha>` lines only) to
+  `data_dir()/rebase/<uuid>.todo`; runs `git rebase -i <target_sha>` in `root` with
+  `GIT_SEQUENCE_EDITOR` set to `cp '<todo path>'` (shell-quoted) and `GIT_EDITOR=true`; removes the
+  todo afterwards on every path. `command_line` is produced by the same function that builds the
+  environment and argv. A conflict leaves the rebase in progress for B. Reword is not offered:
+  with `GIT_EDITOR=true` it would change nothing, and a reworded message needs a second editor
+  script this plan does not add.
+- **E. Stashes.** `git_stash_list(root?)` → `[{ index, sha, subject }]`; `git_stash_show(root?,
+  index, sha)` → `FileDiff[]` (`git stash show -p`); `git_stash_apply`, `git_stash_pop`,
+  `git_stash_drop(root?, index, sha, confirm)`. Each write first checks `git rev-parse
+  stash@{index}` equals `sha`, so a list that moved under the caller acts on nothing; drop does
+  nothing unless `confirm` is true, which only the in-place confirmation sends.
+- **F. `pr_compose(task_id)`** → `{ title, body, destination }`, read-only and offline: title
+  "{KEY}: {title}", body from the Task's Spec (`read_spec`) and `render_run_trace_markdown` of the
+  Task's newest Run, destination from `git remote get-url origin` parsed to "github.com
+  owner/repo", a `file://` or bare path named as a local path, or the raw URL for any other host.
+  Nothing is sent: there is no Create, and `nothing_leaves_this_machine.rs`'s `OUTBOUND` table is
+  unchanged.
+- **G. Reshaped records.** `ThreadClaim` gains `task_key`, `role_name`, `role_colour` (resolved
+  host-side through the Task whose `thread_id` is the claim's Thread, and its `role_id`), and
+  `GateReview` gains `role_name`, `role_colour`, `runtime_name` (the live Thread's runtime, else
+  the runtime on the Task's newest `SealedRun`, else null, drawn "runtime not recorded") and
+  `tests: TestSummary | null` (the newest Block of the Task's Thread with a test summary, null when
+  none, never zeros). Fields are added, none removed or renamed.
+
+### Surface 2: the merge queue (T003, T014 to T018, its two commands)
+
+A board schema step, two commands and a new Ledger moment. Reviewed separately from surface 1, and
+built only if that review returns GO.
+
+- **Schema step 6** in `crates/tervin-work/src/store.rs` (or the next free number when it lands):
+  `merge_queue (id TEXT PRIMARY KEY, task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id), position
+  INTEGER NOT NULL UNIQUE, state TEXT NOT NULL CHECK (state IN ('queued','merging','stopped',
+  'merged')), reason TEXT, rebased_tip TEXT, plan_id TEXT, enqueued_at TEXT NOT NULL, started_at
+  TEXT, ended_at TEXT)` and `merge_gate_results (queue_id TEXT NOT NULL REFERENCES merge_queue(id),
+  tool TEXT NOT NULL, run_id TEXT, verdict TEXT NOT NULL, observed_exit INTEGER, diff_hash TEXT)`.
+  On open, a row left `merging` is rewritten `stopped` with "The app ended during this step;
+  nothing after the last recorded step is known." and never `merged`.
+- **The Task's status while queued.** Approve on a Task with nothing queued or merging is today's
+  path unchanged (squash, cleanup, Done) plus a `merged` row. With something ahead, Approve answers
+  the Pr gate and records the verdict, the Task stays `in_review` with the gate answered, and a
+  `queued` row is appended; it becomes Done only when its step squashes. A Reject or Send back on a
+  queued Task removes its row first.
+- **A step** (`merge_queue_next`, a press, under `AppState.verdicts`): the head must be `queued`
+  and nothing `merging`. Set `merging`; `git rebase <merge target>` in the Task's worktree; on
+  failure set `stopped` with git's stdout and stderr and leave the rebase in progress for
+  Conflicts; then the tests gate (the newest Block of the Task's Thread with a `TestSummary`;
+  none is "no test run observed" and stops the entry, a failure stops it naming tests); then
+  `squash_for_verdict` with the rebased tip as `source_tip` and `cleanup_approved`, the transition
+  to Done, and `merged`. Tool gates from specs 001, 019, 020, 022 are absent rows until those exist.
+- **The Ledger moment.** Each step appends one `Run` with `task_id`, actor Tervin, intent "merge
+  queue step for {KEY}", `gate: observed`, outcome from the step, through `Store::append_run`, a
+  sixth production call site; `ledger.rs`'s "Two moments, and no others" header is rewritten to
+  name the five that exist and this one.
+- **Commands:** `merge_queue_list()` and `merge_queue_next()`, no path arguments.
+- **Fan-out sets** (T018) are not in this round: the trial merge and the sibling wait add a
+  scratch worktree and a second wait state, and are left for a later round if this one holds.
