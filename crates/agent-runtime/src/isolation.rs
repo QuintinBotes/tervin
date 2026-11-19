@@ -752,7 +752,12 @@ fn run_short(
     }
     let ran = bounded(&mut command, run_by);
     let name = plan.name.as_deref().unwrap_or_default();
-    match (ran, remove(&plan.docker, name, deadline)) {
+    // A client the deadline killed may have left a create in flight at the daemon.
+    let removed = match ran {
+        Ok(_) => remove(&plan.docker, name, deadline),
+        Err(_) => remove_settled(&plan.docker, name, deadline),
+    };
+    match (ran, removed) {
         (ran, Ok(())) => ran,
         (Ok(_), Err(why)) | (Err(why), Err(_)) => Err(format!(
             "container {name} could not be confirmed removed: {why}"
@@ -824,6 +829,33 @@ pub fn remove(docker: &Docker, name: &str, deadline: Instant) -> Result<(), Stri
         return Err(format!("{name} is still listed after `docker rm -f`"));
     }
     Ok(())
+}
+
+/// How long after a confirmed removal the name is looked for again, where the docker client
+/// was killed rather than exited. A client killed after it asked the daemon to create the
+/// container leaves the daemon finishing that create on its own time, after `rm -f` and the
+/// listing that confirmed it: #229 caught three such creates at a load average near 80, each
+/// within the 3 s its test waited. That test looked no longer, so a later one is not ruled
+/// out; it is never started (its client died before `start`), and the startup sweep removes
+/// it at the next launch by its label and its owner's pid.
+pub const CREATE_SETTLE: Duration = Duration::from_secs(3);
+
+/// [`remove`], for a container whose client was killed: confirmed absent, then looked for
+/// again [`CREATE_SETTLE`] later, and removed again if a create the daemon was still
+/// finishing has made it since. `Err` if it is still there after the second removal.
+pub fn remove_settled(docker: &Docker, name: &str, deadline: Instant) -> Result<(), String> {
+    remove_settled_after(docker, name, deadline, CREATE_SETTLE)
+}
+
+fn remove_settled_after(
+    docker: &Docker,
+    name: &str,
+    deadline: Instant,
+    settle: Duration,
+) -> Result<(), String> {
+    remove(docker, name, deadline)?;
+    std::thread::sleep(settle.min(deadline.saturating_duration_since(Instant::now())));
+    remove(docker, name, deadline)
 }
 
 /// `docker info` through the pinned socket: the daemon and its runtime names.
@@ -1811,10 +1843,11 @@ pub async fn after_client_reaped(
         return Ok(());
     };
     let (docker, name) = (container.docker.clone(), container.name.clone());
-    let removed =
-        tokio::task::spawn_blocking(move || remove(&docker, &name, Instant::now() + REMOVE_LIMIT))
-            .await
-            .unwrap_or_else(|e| Err(format!("the removal did not finish: {e}")));
+    let removed = tokio::task::spawn_blocking(move || {
+        remove_settled(&docker, &name, Instant::now() + REMOVE_LIMIT)
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("the removal did not finish: {e}")));
     removed.map_err(|why| container.unconfirmed(worktree, &why))
 }
 
@@ -2512,6 +2545,41 @@ mod tests {
             );
         }
         assert_eq!(calls(dir.path()), Vec::<String>::new(), "docker was run");
+    }
+
+    #[test]
+    fn a_create_the_daemon_finishes_after_the_confirmed_removal_is_removed_on_the_second_look() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_listener, endpoint) = socket_in(dir.path());
+        let made = dir.path().join("made");
+        std::fs::write(&made, "").unwrap();
+        // The daemon as #229 saw it: `rm -f` removes the container and the listing confirms
+        // it gone, then a create the killed client had already asked for lands 20 ms later.
+        let first = format!(
+            "case \"$*\" in\n\
+             *'rm -f'*) rm -f '{made}' ;;\n\
+             *'container ls'*) if [ -e '{made}' ]; then echo tervin-launch-x; fi\n\
+               if [ ! -e '{made}.late' ]; then touch '{made}.late'; (sleep 0.02; touch '{made}') & fi\n\
+               exit 0 ;;\n\
+             esac",
+            made = made.display()
+        );
+        let docker = stand_in(dir.path(), &endpoint, &first);
+        let probe = probe_with(Located::OnPath(docker), &unset, Some(TAG), None, soon());
+        let pinned = probe.pinned().unwrap();
+
+        let settle = Duration::from_millis(200);
+        assert_eq!(
+            remove_settled_after(&pinned, "tervin-launch-x", soon(), settle),
+            Ok(())
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!made.exists(), "the late create is still there");
+        let removals = calls(dir.path())
+            .iter()
+            .filter(|c| c.contains("rm -f"))
+            .count();
+        assert_eq!(removals, 2);
     }
 
     #[test]

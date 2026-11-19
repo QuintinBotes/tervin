@@ -1049,7 +1049,10 @@ async fn a_dropped_launch_stops_and_reaps_its_client_before_removing_the_contain
         return;
     };
     // An app-server-shaped client that creates its container two seconds after it starts
-    // and never answers `initialize`. The launch future is dropped long before either.
+    // and never answers `initialize`. The launch future is dropped long before either. It
+    // `exec`s the docker CLI, as `isolation::wrap` makes a real launch's client, so the
+    // reaper's kill reaches the process that asks for the container: a shell's child CLI
+    // outlived the kill and made the container after the removal (#229).
     let (_dir, dir) = scratch();
     let thread = ThreadId::new();
     let name = format!("tervin-launch-{}", thread.as_str());
@@ -1057,7 +1060,7 @@ async fn a_dropped_launch_stops_and_reaps_its_client_before_removing_the_contain
     std::fs::write(
         &client,
         format!(
-            "#!/bin/sh\nsleep 2\n'{docker}' --host '{socket}' run -d --rm --name {name} {image} sleep 60 >/dev/null\nexec sleep 60\n",
+            "#!/bin/sh\nsleep 2\nexec '{docker}' --host '{socket}' run --rm --name {name} {image} sleep 60\n",
             docker = docker.path.display(),
             socket = docker.destination.socket,
             image = image.digest,
@@ -1113,11 +1116,12 @@ async fn a_dropped_launch_stops_and_reaps_its_client_before_removing_the_contain
     assert_eq!(abandoned.container.name, name);
     // Stop, then the client reaped, then the removal: `finish` returns once the adapter's
     // reaper published, which it does only after the removal it runs once `wait` returned.
+    // `finish` returns after the removal's second look, `CREATE_SETTLE` after the first, so a
+    // create the daemon was still finishing when the client died has been removed too.
     assert_eq!(abandoned.finish().await, Ok(()));
-    tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(
         !listed(&docker, &name),
-        "a container by the launch's name exists after the client's delay passed"
+        "a container by the launch's name exists after its removal was confirmed"
     );
 }
 
