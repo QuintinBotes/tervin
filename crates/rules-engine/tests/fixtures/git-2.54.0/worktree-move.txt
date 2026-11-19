@@ -1,0 +1,11 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--force --relative-paths --no-force -- --no-relative-paths
+## usage
+usage: git worktree move <worktree> <new-path>
+
+    -f, --[no-]force      force move even if worktree is dirty or locked
+    --[no-]relative-paths use relative paths for worktrees
+
+## dry-run
+(none)

@@ -1,0 +1,136 @@
+Low	git status
+Low	git status -sb
+Low	git diff
+Low	git diff --stat main...HEAD
+Low	git diff --cached
+Low	git log --oneline -20
+Low	git log -p -- src/a.ts
+Low	git show HEAD
+Low	git add src/a.ts
+Low	git add -A
+Low	git add .
+Low	git commit -m 'fix the gate'
+Low	git commit -m "fix the gate"
+Low	git fetch
+Low	git fetch origin
+Low	git fetch origin main
+Low	git fetch --all
+Low	git pull
+Low	git pull --ff-only
+Low	git switch topic
+Low	git switch -c feature
+Low	git checkout -b feature
+Low	git checkout main --
+Low	git branch
+Low	git branch -a
+Low	git branch --show-current
+Low	git branch new-branch
+Low	git branch --sort=-committerdate
+Low	git stash list
+Low	git stash show -p
+Low	git stash pop
+Low	git stash apply
+Low	git restore --staged src/a.ts
+Low	git reset src/a.ts
+Low	git reset
+Low	git reset --soft 'HEAD~1'
+Low	git rm --cached x
+Low	git rm -r --cached dir
+Low	git merge --no-ff feature
+Low	git merge --ff-only origin/main
+Low	git merge --continue
+Low	git mv a b
+Low	git rev-parse --show-toplevel
+Low	git rev-parse --abbrev-ref HEAD
+Low	git ls-files
+Low	git remote -v
+Low	git config user.email
+Low	git config --get remote.origin.url
+Low	git worktree list
+Low	git worktree add ../wt -b feature
+Low	git clone https://github.com/org/repo
+Low	git clone --depth 1 https://github.com/org/repo
+Low	git tag
+Low	git tag v1.2.0
+Low	git tag -a v1.2.0 -m 'release'
+Low	git cherry-pick abc1234
+Low	git revert --no-edit abc1234
+Low	git blame -L 10,20 src/a.ts
+Low	git grep -n 'pattern'
+Low	git --no-pager log --oneline -5
+Low	git -C /abs/repo status
+Low	cd /abs/repo && git status
+Low	npm test && git add -A && git commit -m 'fix'
+Low	git log --oneline | head -5
+Low	git log --format=oneline
+Low	git log --date=short
+Low	GIT_PAGER=cat git log
+Low	git -c core.abbrev=12 branch topic
+Low	GIT_EDITOR=: git merge --continue
+Low	git -c color.ui=never diff
+Low	git rm --cached x
+Low	git clean -n
+High	git add "$file"
+High	git commit -m "$msg"
+High	git -C "$dir" status
+High	cd "$dir" && git status
+High	git reset --soft HEAD~1
+High	git diff HEAD~1
+High	git show HEAD^
+High	git stash apply stash@{1}
+High	git add *.ts
+High	set -e; git pull
+High	test -f x && git add x
+High	git commit -m "fix!"
+High	git commit -m fix #12
+High	git stash
+High	git stash push -- src
+High	git stash -u
+High	git config user.email a@b.c
+High	git config --global user.name x
+High	git fetch --depth=1
+High	git fetch origin main:refs/remotes/origin/main
+High	git push -o ci.skip origin main
+High	git push --atomic origin main
+High	git push origin :
+High	git add -f build/out.js
+High	git commit --fixup=abc1234
+High	git merge --squash topic
+High	git merge --quit
+High	git cherry-pick --continue
+High	git revert --continue
+High	git rebase --continue
+High	git checkout -
+High	git rm file
+High	git commit --amend --no-edit
+High	git fetch --all --prune
+High	git pull --rebase
+High	git branch -d merged
+High	git rebase --abort
+High	git co main
+High	printf done; git status
+High	git add a=b
+High	env GIT_PAGER=cat git log
+High	git log --format=%h -1
+High	git for-each-ref --format='%(refname:short)'
+High	git -c commit.gpgsign=false commit -m x
+High	GIT_EDITOR=true git merge --continue
+High	git push
+High	git push origin
+High	git push origin HEAD
+High	git push -u origin HEAD
+High	git push origin main
+High	git push -u origin feature
+High	git push origin HEAD:topic
+High	git push origin refs/heads/main
+High	git fetch origin tag v1
+High	git checkout main
+High	git clean -n -fdx
+High	GIT_CONFIG_GLOBAL=/dev/null git commit -m x
+High	git push origin "${branch:-main}"
+High	git log --grep tmux
+High	git help log
+High	git push --help
+Critical	git push --force origin main
+Critical	git push origin :main
+Critical	git push origin +HEAD

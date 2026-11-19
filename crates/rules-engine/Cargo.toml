@@ -16,6 +16,8 @@ chrono.workspace = true
 regex.workspace = true
 shell-words.workspace = true
 tracing.workspace = true
+# `repository.rs` only: `statfs` for `MNT_LOCAL`, and the `O_NOFOLLOW | O_NONBLOCK` open.
+libc = "0.2"
 
 [dev-dependencies]
 criterion = "0.8.2"

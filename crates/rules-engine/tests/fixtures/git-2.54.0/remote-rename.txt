@@ -1,0 +1,10 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--progress --no-progress
+## usage
+usage: git remote rename [--[no-]progress] <old> <new>
+
+    --[no-]progress       force progress reporting
+
+## dry-run
+(none)

@@ -1,0 +1,17 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+show list exists write delete drop expire
+## usage
+usage: git reflog [show] [<log-options>] [<ref>]
+   or: git reflog list
+   or: git reflog exists <ref>
+   or: git reflog write <ref> <old-oid> <new-oid> <message>
+   or: git reflog delete [--rewrite] [--updateref]
+                         [--dry-run | -n] [--verbose] <ref>@{<specifier>}...
+   or: git reflog drop [--all [--single-worktree] | <refs>...]
+   or: git reflog expire [--expire=<time>] [--expire-unreachable=<time>]
+                         [--rewrite] [--updateref] [--stale-fix]
+                         [--dry-run | -n] [--verbose] [--all [--single-worktree] | <refs>...]
+
+## dry-run
+(none)

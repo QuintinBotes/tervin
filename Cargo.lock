@@ -3717,6 +3717,7 @@ version = "2.2.0"
 dependencies = [
  "chrono",
  "criterion",
+ "libc",
  "parking_lot",
  "regex",
  "serde",

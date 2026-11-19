@@ -1,0 +1,12 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--include-untracked --only-untracked --no-include-untracked
+## usage
+usage: git stash show [-u | --include-untracked | --only-untracked] [<diff-options>] [<stash>]
+
+    -u, --[no-]include-untracked
+                          include untracked files in the stash
+    --only-untracked      only show untracked files in the stash
+
+## dry-run
+(none)

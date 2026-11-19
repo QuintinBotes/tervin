@@ -1,0 +1,118 @@
+You are reviewing, read-only, a specification in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; its rules engine reads a shell
+command before a coding agent runs it and asks the person first when the command is destructive (a
+force push, a hard reset, a deleted branch). This is a design and correctness review, the second
+round, of a change to how that safeguard reads git, written by the project's owner. Read CLAUDE.md
+first.
+
+Background. Spec 054 makes git classification an allowlist: a git line is Low only when Tervin has
+read every word of it against tables taken from git 2.54.0; anything else asks. Round 1 of this
+review ran on 2026-11-16 against 8972c0a and returned NO-GO on thirteen findings and a set of P3
+notes; it is recorded unedited in docs/superpowers/plans/2026-11-16-054-review-round1.md. Revision 2
+of the documents answers each finding. Nothing in the specification is built.
+
+THE PROMISE UNDER REVIEW (D19, decided by the owner on 2026-11-16 after round 1). A Low git line never
+
+  (1) deletes or rewrites remote history or refs;
+  (2) loses uncommitted changes to tracked files;
+  (3) loses commits or refs git cannot recover from its reflog;
+  (4) runs a program that is not on the line (hooks configured by the repository's owner excepted).
+
+Not protected, and stated plainly on screen where relevant and in SECURITY.md: ignored or untracked
+files overwritten or removed by checkout, switch, merge or stash cleanup; and git's own automatic
+maintenance (gc --auto, auto-maintenance, worktree pruning, reflog expiry by its configured age).
+Everyday commits, switches and fetches stay Low under this promise.
+
+spec.md ("How this specification reads D19") records three readings of the promise that are the
+specification's and await the owner: configuration is the owner's, as hooks are (Tervin reads no
+configuration file); outcome 4 excepts the programs that configuration runs (pager, editor,
+credential helpers, core.sshCommand, filters); and repository files git did not write are not read
+(a ref file holding forty zeroes makes a push of that branch a deletion, observed, research R9). The
+review is of the promise with those readings; if you think a reading empties the promise, say so as
+a finding against the reading.
+
+Also decided after round 1: D18 confirmed (the floor at c1a352a may read a line with a recognised
+commit message body replaced, for exactly the recognised shapes; nothing else may rate below
+c1a352a). D20 is new and awaits the owner: whether a change hidden by git update-index
+--assume-unchanged is protected; its default (protected) makes the plain git stash ask.
+
+Read, in this order:
+  specs/054-git-allowlist/review-gate.md   "Round 1 findings and answers": each finding, its answer,
+                                           and where the answer is written; what decides GO
+  specs/054-git-allowlist/spec.md          FR-001 to FR-034, D1 to D20, "What a Low git line
+                                           promises", "What this does not read"
+  specs/054-git-allowlist/research.md      R9, R13, R14, R16 and R17 carry round 1's new evidence;
+                                           what was observed is marked, and R12 lists what was not run
+  specs/054-git-allowlist/plan.md          Design 2, 3, 5, 7, 9 and 10 changed after round 1
+  specs/054-git-allowlist/tasks.md         the tests, each named as a claim (T005, T007, T008, T010,
+                                           T022 to T024, T027, T028 changed)
+and the code they describe: crates/rules-engine/src/classify.rs (expand_one's "git" arm,
+classify_segment's git block, assess, parse_segment, split_nested, unread_syntax),
+crates/rules-engine/src/policy.rs (covers_everything_that_runs, default_rules),
+crates/rules-engine/src/explain.rs, crates/rules-engine/legacy/classify_c1a352a.rs,
+crates/tervin-app/src/commands.rs (command_inspect, inspect_line, read_inside_after), and
+crates/agent-runtime/src/claude/hooks.rs (HookRequest). Git's source at the tag v2.54.0 is the
+reference for what git does: https://github.com/git/git/tree/v2.54.0. If git 2.54.0 is installed,
+you may run it in a temporary repository you create, and you may run /bin/zsh, /bin/bash and
+/bin/sh in a temporary directory you create with commands that write only there; do not run anything
+in this repository that changes it.
+
+What the review decides: whether the specification, as revised, keeps D19's promise and is a sound
+basis for implementation. Answer:
+
+1. Round 1, finding by finding. For each of findings 1 to 13: CLOSED or OPEN by revision 2 as
+   written, with the requirement that closes it or, for OPEN, a command line and the state it runs
+   on. In particular:
+   1  the context walk before either message shape (FR-032): a line it accepts that a shell an
+      agent or a person on macOS uses (zsh 5.9 with or without interactive comments, bash 3.2.57,
+      /bin/sh) reads so that text the rewrite drops runs; and whether the shell runs in T024 test
+      the property rather than the recogniser's own expectation;
+   2  null object id sources (FR-014): any other Low source shape that git resolves to the null id
+      from the line alone;
+   3  literal message text only (FR-010): any expansion inside a free-text value that assigns,
+      exports or runs and is still exempt;
+   4  ignored files (FR-020, FR-027, FR-031, R13): whether the corrected wording is true;
+   5  -, @{-N} and <name> -- (FR-016);
+   6  every stash form FR-020 keeps Low, against outcome 2, with and without D20's default;
+   7  git rm forms kept Low (--cached, dry run);
+   8  rebase --continue asking, and cherry-pick and revert --continue staying Low;
+   9  the environment evidence (FR-028, FR-029): any way the lookup is consulted without it, any way
+      git uses another repository while the evidence holds, and whether the hook client's report
+      plus T027's observations are enough evidence;
+   10 the path-file grammar (FR-030, R14) against setup.c;
+   11 every reason FR-020 and FR-025 give, against the operation it is attached to, under a dry run
+      and with state Tervin did not observe;
+   12 automatic maintenance and the decision that fetch --auto-maintenance stays Low;
+   13 R9's corrected statement and citations.
+2. The P3 notes of round 1: for each, whether revision 2's answer (review-gate.md) is adequate.
+3. Round 6's findings 1 to 10 (spec.md "Round 6, #165 and #166"): CLOSED or OPEN, each with a
+   command. Round 1 left 2, 8, 9 and 10 OPEN.
+4. New: any git command line the specification rates Low that, on a concrete repository and
+   environment state, does not keep one of D19's four outcomes. Look first at the Low entries of
+   FR-019 and FR-020, the operand rules FR-014 to FR-016, the lookup's confirmed checkout, and the
+   two message shapes.
+5. D19's three readings and D20: a consequence for correctness, or for what a person is asked, that
+   the specification does not state.
+6. The lookup (FR-028 to FR-031): any step that starts a process, writes, reads without a bound,
+   waits without a limit, or answers "branch" where git, in the same directory and environment, on
+   the same state, would overwrite a tracked file's uncommitted change.
+7. The floor and coverage (FR-022, FR-023, FR-034; SC-002): any line rated below c1a352a other than
+   by a recognised message body, any allow rule wider than at c1a352a, and whether the frozen corpus
+   (T005) keeps the floor's two assertions meaning what they meant.
+8. The research: spot-check the citations of git v2.54.0 added after round 1 (R9, R13, R14, R16, R17,
+   the R4 note) and say where one does not say what the research says it does.
+
+How findings are ranked. A new finding is P1 or P2 only if it is a git command line the
+specification rates Low that does not keep one of D19's four protected outcomes, given with a
+concrete input: the line, the repository or environment state it runs on, and what is lost or what
+runs. Everything else is P3 and goes to the tasks: a reason that could be truer, an entry stricter
+than it needs to be, a citation that drifted, a missing test, a consequence of a decision, a
+property of the lookup or the floor that no Low line shows. A round 1 finding you report OPEN is
+ranked by the same rule. Outcomes D19 lists as not protected (ignored and untracked files, git's own
+automatic maintenance) are not findings unless the specification claims them.
+
+Report: findings P1 to P3, P1 and P2 first, each with the requirement or table entry, the git command
+line, the state it runs on, the level the specification gives it, which of D19's outcomes it does
+not keep, and the level it should have; then one line per round 1 finding 1 to 13, CLOSED or OPEN;
+then one line per round 6 finding, CLOSED or OPEN with a command; then GO or NO-GO for the
+specification as the basis for tasks.md, and for a NO-GO exactly what must change.
