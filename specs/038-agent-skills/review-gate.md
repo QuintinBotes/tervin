@@ -258,6 +258,14 @@ repository and a real `block_engine::Store`:
 
 ## Findings and resolutions
 
+**Round 3** (`reviews/round3.md`): A and B NO-GO, at the cap. **Both are taken out**, as part C was
+after round 2; plan.md, "Review rounds", records every open finding, and tasks.md defers their
+tasks. Nothing under A or B is built: no `skills_list`, no Settings group, no `roles.skills`. The
+findings that were discovery's are answered in the built module (a home link into the project, a
+user directory inside the project listed as the project's, a read that fails still paying the
+budget, absolute paths), each with a test. The P1 against part A, an editor holding an older copy
+of a Role overwriting a newer save, is true of every Role field today and is issue #292.
+
 **Round 2** (`reviews/round2.md`): A, B and C NO-GO. A-1 (the editor sends `skills` from the
 same change) and A-2 (plan.md and research.md now call the name rule Tervin's) are answered in
 part A and the two documents. B-1 to B-5, and C-2, C-3 and C-5, are answered in discovery, each

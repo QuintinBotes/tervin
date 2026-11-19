@@ -14,16 +14,18 @@ home and the project for skill folders in the directories its host table names, 
 `description`, keeps the rest of the frontmatter as text, counts `scripts/`, and takes a SHA-256
 over every file in the same read (US1). The host table, `HOST_SKILL_DIRS`, is one row per host and
 directory, each citing the vendor page read on 2026-11-19 or the observation taken that day; a
-runtime with no row claims nothing (US2). A `skills` capability on every runtime says `Partial`
-where the table has rows and `Unsupported`, with what to do instead, where it has none: no host is
-`Supported` until Tervin reads a host's own report of its skills.
+runtime with no row claims nothing (US2). A `skills` capability on every runtime is `Unsupported`
+while no surface lists a skill, its reason naming the directories the table cites for that host;
+it can rise to `Partial` only with a listing a person can see, and to `Supported` only once Tervin
+reads a host's own report of its skills.
 
 The protected half is three parts, reviewed in `review-gate.md`: **A**, `roles.skills` as one
 column joining spec 012's unnumbered `tools` and `board_rules` under the development stamp;
 **B**, a read-only `skills_list` command for a Settings group; **C**, consent to a project's
 skills recorded in the workspace `kv` table against `Discovered::project_digest`, through one
 `skills_consent` command. Each is built only under a GO. **Part C was taken out after round 2**
-(below, "Review rounds"): no project skill is offered anywhere until it is revisited.
+(below, "Review rounds"): no project skill is offered anywhere until it is revisited. **Parts A
+and B were taken out after round 3**, at the cap: nothing protected is built.
 
 **The launch half is blocked, not deferred here.** The line naming a Role's skills in the composed
 prompt (US3, T019 to T021) joins spec 005's composition of the Role into `launch_prompt`, and 005
@@ -129,8 +131,8 @@ step; `Role` (`crates/tervin-work/src/model.rs:333`) with no skills; `RoleDraft`
    #254 is closed. T019 to T021 are blocked on it.
 7. **FR-012 says `SURFACES` is twelve**; it is nine since spec 048. No surface is added either way.
 8. **US2.3's "reported by the host" is a discovery report**, not a use: Claude Code's `init` array
-   lists the skills it found, and a use is a `Skill` tool call. The capability stays `Partial` until
-   Tervin reads one of them.
+   lists the skills it found, and a use is a `Skill` tool call. The capability cannot be
+   `Supported` until Tervin reads one of them.
 9. **Spec 048 is finished**, so every `[UI: after 048 phase N]` gate is open. The list is a
    "Skills" group in Settings, Agent tools; the Role picker is in Settings, Advanced, Roles
    (`ui/src/surfaces/settings/roles.tsx`); the per-Thread filter is in `ThreadPanel.tsx`.
@@ -139,11 +141,11 @@ step; `Role` (`crates/tervin-work/src/model.rs:333`) with no skills; `RoleDraft`
 
 | Slot | File | State |
 |---|---|---|
-| Skill list, problems, searched directories | `ui/src/surfaces/settings/skills.tsx`, a group under Agent tools | Built under part B's GO |
-| Consent sheet | the same group | Part C |
-| Role skill picker | `ui/src/surfaces/settings/roles.tsx` | Part A |
+| Skill list, problems, searched directories | `ui/src/surfaces/settings/skills.tsx`, a group under Agent tools | Deferred: part B taken out at round 3 |
+| Consent sheet | the same group | Deferred: part C taken out at round 2 |
+| Role skill picker | `ui/src/surfaces/settings/roles.tsx` | Deferred: part A taken out at round 3 |
 | Skill lines and unresolved names in the launch | `ui/src/components/LaunchModal.tsx` | Blocked (T021) |
-| Per-Thread loadability | `ui/src/components/ThreadPanel.tsx` | After part B |
+| Per-Thread loadability | `ui/src/components/ThreadPanel.tsx` | Deferred with part B |
 
 ## Open questions
 
@@ -193,6 +195,28 @@ Recorded per round under `reviews/`, with what each part's findings changed in `
 - **Round 1**: A, B and C NO-GO. Every finding answered in the gate; the discovery findings
   built, each with a test.
 - **Round 2**: A, B and C NO-GO. A and B go to round 3 with their findings answered.
+- **Round 3**: A and B NO-GO, at the cap. **Both taken out.** Their open findings, recorded here
+  as the cap asks:
+  - *A, round 2's A-1 (P2), still open in the task order*: the required draft field and the
+    editor's support for it have to land in one commit; tasks.md had them in T018 and T022. A
+    revisit plans them as one task.
+  - *A (P1), an older editor overwrites a newer save*: true of every Role field today, issue #292.
+    A revisit needs the save to refuse a draft written against an older row before a list of
+    skills is worth storing.
+  - *B, B-2 (P2), a read error before the budget is debited*; *B-3 (P1), a user directory inside
+    the project listed with user scope*; *the home link (P1), a user directory that resolves into
+    the project listed a second time as the user's*; *B-5 (P2), a relative home*: discovery's, and
+    answered in the built module, each with a test
+    (`a_home_link_into_the_project_does_not_list_a_project_skill_as_the_users`, the scope
+    assertions in `a_committed_link_at_a_users_directory_inside_the_project_is_not_followed`).
+  - *B (P2), the listing's byte bound is per scope while the gate said per listing*: the module
+    says per scope; a revisit's gate says so.
+  - *B (P2), the window drops the `inside_project` state, and keeps the previous project's skills
+    after a project switch*: both in the Settings group, which was drafted and not committed. A
+    revisit draws every state and reads again when the project changes.
+- **What is built, therefore**: discovery, loadability and the `skills` capability, which is
+  `Unsupported` on every runtime because no surface lists a skill; its reason names the
+  directories the table cites for that host.
 - **Part C taken out after round 2.** Its findings, recorded here as the cap asks:
   - *C-1 (P1), consent to bytes not shown.* The sheet listed a script by path and size and the
     grant covered its bytes; the `SKILL.md` body after the fence was not shown at all. Before
