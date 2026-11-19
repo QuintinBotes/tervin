@@ -95,6 +95,12 @@ const H_TASK: &str = "## The task";
 const H_WHERE: &str = "## Where it got to";
 const H_REFUSED: &str = "## Refused actions";
 
+/// The headings of what another tool's packet says that a Tervin Thread has no place for, each
+/// followed by the tool's name. Read back only to say they did not come across.
+const H_DECISIONS_PER: &str = "## Decisions, per ";
+const H_LEFT_OUT_PER: &str = "## Left out, per ";
+const H_ASK_PER: &str = "## Ask of next, per ";
+
 /// What a refusal line ends with once it has come through a hop, written and matched
 /// from one literal for the reason the headings above are.
 ///
@@ -1104,6 +1110,38 @@ impl ContextBundle {
              the handoff before this one",
             origin.as_deref().unwrap_or("the agent before this one")
         ));
+        // The same rule for what another tool's packet held beyond those three, which the
+        // sentence above does not cover: named only where the briefing showed it.
+        let mut producer = None;
+        let mut held = Vec::new();
+        for (heading, what) in [
+            (H_DECISIONS_PER, "its decisions"),
+            (H_LEFT_OUT_PER, "its list of what was left out"),
+            (H_ASK_PER, "its ask of the next agent"),
+        ] {
+            if let Some(name) = text_lines(text).find_map(|line| line.strip_prefix(heading)) {
+                producer.get_or_insert(name.trim_end());
+                held.push(what);
+            }
+        }
+        let handed = text_lines(&where_)
+            .next()
+            .and_then(|line| line.strip_prefix(HANDED_OVER_BY));
+        if let Some(rest) = handed {
+            producer.get_or_insert(rest.split(" (").next().unwrap_or(rest));
+            held.push("its hash and whether it matched");
+        }
+        if let (Some(producer), Some((last, rest))) = (producer, held.split_last()) {
+            let list = if rest.is_empty() {
+                last.to_string()
+            } else {
+                format!("{} and {last}", rest.join(", "))
+            };
+            self.omissions.push(format!(
+                "what the earlier briefing showed as {producer}'s: {list}. None of it came \
+                 across the handoff before this one"
+            ));
+        }
 
         if let Some(refusals) = refusals {
             // Prepended, not appended: the list runs oldest first, and everything
@@ -1326,7 +1364,7 @@ impl ContextBundle {
         if let Some(foreign) = &self.foreign {
             if !foreign.decisions.is_empty() {
                 out.push_str(&format!(
-                    "## Decisions, per {}\n\n",
+                    "{H_DECISIONS_PER}{}\n\n",
                     one_line_name(&foreign.producer)
                 ));
                 for line in &foreign.decisions {
@@ -1335,7 +1373,7 @@ impl ContextBundle {
                 out.push('\n');
             }
             let producer = one_line_name(&foreign.producer);
-            out.push_str(&format!("## Left out, per {producer}\n\n"));
+            out.push_str(&format!("{H_LEFT_OUT_PER}{producer}\n\n"));
             if foreign.left_out.is_empty() {
                 out.push_str("- nothing recorded\n");
             }
@@ -1346,7 +1384,7 @@ impl ContextBundle {
             // read) never starts a line: as a bare paragraph it could read as an origin or a
             // heading.
             out.push_str(&format!(
-                "\n## Ask of next, per {producer}\n\nAsk, per {producer}: {}\n\n",
+                "\n{H_ASK_PER}{producer}\n\nAsk, per {producer}: {}\n\n",
                 foreign.ask_of_next.trim()
             ));
         }
@@ -5201,6 +5239,55 @@ mod tests {
                 prompt.contains(&format!("\nAsk, per Stint: {ask}\n")),
                 "{prompt}"
             );
+        }
+    }
+
+    #[test]
+    fn the_next_hop_names_which_of_stints_own_sections_did_not_come_across() {
+        let no_decisions = stint_edited(|p| {
+            p.insert("decisions".into(), serde_json::json!([]));
+        });
+        let tervins = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: "fix the parser".into(),
+        })]);
+        for (earlier, said) in [
+            (
+                ContextBundle::from_stint(STINT_KILLED).unwrap().to_prompt(),
+                Some(
+                    "what the earlier briefing showed as Stint's: its decisions, its list of what \
+                     was left out, its ask of the next agent and its hash and whether it matched. \
+                     None of it came across the handoff before this one",
+                ),
+            ),
+            (
+                ContextBundle::from_stint(&no_decisions)
+                    .unwrap()
+                    .to_prompt(),
+                Some(
+                    "what the earlier briefing showed as Stint's: its list of what was left out, \
+                     its ask of the next agent and its hash and whether it matched. None of it \
+                     came across the handoff before this one",
+                ),
+            ),
+            (tervins.to_prompt(), None),
+        ] {
+            let next =
+                ContextBundle::from_events(&[event(EventPayload::UserPrompted { text: earlier })]);
+            let shown: Vec<&str> = next
+                .omissions
+                .iter()
+                .map(String::as_str)
+                .filter(|o| o.starts_with("what the earlier briefing showed as"))
+                .collect();
+            assert_eq!(shown, said.into_iter().collect::<Vec<_>>());
+            if let Some(said) = said {
+                assert!(
+                    section(&next.to_prompt(), "## Not included")
+                        .unwrap()
+                        .contains(said),
+                    "{said}"
+                );
+            }
         }
     }
 
