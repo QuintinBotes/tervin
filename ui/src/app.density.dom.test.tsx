@@ -34,7 +34,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, waitFor } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import * as api from "./lib/api";
 import { SIDEBAR_W, sidebarIsRail } from "./App";
@@ -372,6 +372,25 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
 ];
 
 describe.each(SURFACES)("$label, across the three sizes and both themes", (surface) => {
+  // A lazy surface's first open draws the `Suspense` boundary's empty fallback, and the
+  // surface, and its reads' answers, arrive whenever the chunk does: outside `open`'s `act`,
+  // between any two readings a test takes. Opened once here and waited on by its own words,
+  // so every open below is drawn whole inside that `act`, chunk and reads alike.
+  beforeAll(async () => {
+    resetWorkspace();
+    await open(surface.id, 1440);
+    await waitFor(
+      () =>
+        surface.present
+          ? expect(surfaceArea().textContent).toContain(surface.present)
+          : expect(document.querySelector(".xterm")).not.toBeNull(),
+      // A ceiling on the wait, not an expected duration: a first render under load
+      // outlasts waitFor's one second.
+      { timeout: 30_000 },
+    );
+    cleanup();
+  }, 30_000);
+
   describe.each(SIZES)("at $width — $what", ({ width }) => {
     it.each(THEMES)("declares no box wider than the window it is in, under %s", async (theme) => {
       await open(surface.id, width, theme);
