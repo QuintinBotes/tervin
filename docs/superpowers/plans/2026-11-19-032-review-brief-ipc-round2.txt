@@ -1,0 +1,43 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace the owner builds from source for their own machine, and this
+is the owner's own feature, written by the owner. CLAUDE.md asks for a plan and an independent
+design review before the IPC command surface between the window and the host changes. The
+safeguards it is meant to keep: an answer binds to the text the person was shown; a refusal
+writes nothing; nothing is sent to an agent that the person did not see first; and Tervin never
+claims something it did not observe. This is round 2 of 3.
+
+Read: CLAUDE.md (the honesty rule); specs/032-decisions/reviews/ipc-round1.md (your round 1
+verdict, NO-GO); specs/032-decisions/plan.md, section "Protected surfaces", the Round 2 note,
+Part I (the design under review), Part S items 5 to 7 (the store calls it makes), and the table
+"Round 1 findings and what answers each"; specs/032-decisions/contracts/ipc.md. Code: the head of
+branch wave-4-032-decisions; the plan's line numbers are the base 9ca8a96a's (crates/tervin-app/
+src/work.rs: spec_operation :333, questions_for :2203, summarise :2252, row :2314, open_spec :2332,
+read_spec_locked :2347, resolve_spec_question :2677, card :2772, list_tasks :2858, findings_for
+:3455; ui/src/surfaces/specs/useSpecs.ts :474; ui/src/surfaces/specs/SpecFiles.tsx :230 and :452).
+
+What changed since round 1, in short: every check runs before the one write and builds the
+question list without minting; a read failure is its own refusal; a question is its text within
+its Spec (one row per text, deterministic, only that row answerable); an answered row refuses a
+second answer whether a decision, the file's line or the old column answered it; the reply
+carries the Spec read after the commit or None and why, never an error after a commit; the
+count is Option<usize>, None when the file could not be read, and the card reads it under the
+same spec lock the Specs routes take; the launch prompt's Decisions: list is taken out of this
+story; the toast no longer says Approve is available.
+
+Questions. For each, CLOSED or OPEN, and for OPEN a concrete input (files on disk, board rows, a
+sequence of calls, two windows) and what goes wrong:
+Q1. Is each round 1 finding closed by the answer the plan's table gives it?
+Q2. Binding: can an answer be recorded for text other than what the window drew, or a current,
+    unanswered question be refused?
+Q3. Refusals write nothing: does any refusal path in Part I item 1 write (a minted row, an
+    approval taken off, a decision)?
+Q4. The counts: do SpecSummary.open_questions, the blocking findings and TaskCard.open_questions
+    agree for every Spec, and is taking spec_operation inside every card-returning command free of
+    a deadlock or a wait a person would notice?
+Q5. "A question is its text": does drawing two identical bullets as one question hide anything a
+    person needs, or change what approve_spec checks?
+Q6. Honesty: does any planned field or sentence claim something not observed?
+
+Severity: P1 a wrong record or something sent without consent; P2 a wrong answer or refusal a
+person would meet; P3 anything else. Only a P1 or P2 with a concrete input blocks. End with one
+line: GO or NO-GO for Part I, and the blocking findings if NO-GO.

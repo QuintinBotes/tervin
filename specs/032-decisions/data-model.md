@@ -1,6 +1,10 @@
 # Data model: Open questions and the decision record
 
-## decisions (new table, board file, schema step 6)
+## decisions (new table, board file; no schema number)
+
+*(2026-11-19, review round 3)* No numbered step and no stamp change: the batch creates the table on
+a fresh file, and `record_decision` creates it inside its own transaction where it is missing;
+reads find no table as no decisions (plan.md, Protected surfaces, Part S 1).
 
 ```sql
 CREATE TABLE IF NOT EXISTS decisions (
@@ -35,7 +39,8 @@ Rules:
 - Written only by a person's Resolve: `actor` is `MoveActor::Person`, `actor_name` is `""`
   (`model.rs:246-253`). No `tervin ctl` verb, agent route or hook writes one.
 - Plain `INSERT`, never `INSERT OR REPLACE` and never `ON CONFLICT(...) DO UPDATE` (`store.rs:2904-2928`).
-  A unique violation is `WorkError::AlreadyDecided { at }`.
+  A violation of the question key is `WorkError::AlreadyDecided { at }`; an id collision is the
+  original error (plan.md Part S 6).
 - `written_to_file_at` is the only column updated after insert (US2 Save).
 - Outside the Ledger's seal, as `verdicts` (ruling AF).
 
@@ -58,7 +63,10 @@ Seven arms, serde kebab-case wire words: `TervinSpec` "tervin-spec", `SpeckitMar
 `Agent` "agent". Mirrored by `DECISION_SOURCES` in `ui/src/lib/api.ts`; the tag word drawn is
 `spec-kit` for `speckit-marker`, the runtime id for `agent`, none for `tervin-spec`, else the wire word.
 
-## spec_questions (existing table, three new columns)
+## spec_questions (existing table, three new columns, deferred)
+
+*(2026-11-19, review round 2)* Deferred to the story that writes them: nothing in US1 writes or
+reads `source`, `detail` or `task_id` (plan.md Part S 4). The table is unchanged in US1.
 
 | column | type | meaning |
 |---|---|---|
@@ -72,7 +80,12 @@ last fallback for rows minted resolved from a file line (research R2).
 `SpecQuestion` gains `source: DecisionSource`, `detail: Option<serde_json::Value>`,
 `task_id: Option<TaskId>`; `save_question` (`store.rs:1247`) writes them.
 
-## Step 6 backfill
+## Step 6 backfill (not built)
+
+*(2026-11-19, review round 2)* Taken out: the predicate below cannot be made exact on every row an
+older build could have written, and `spec_questions.resolution` stays a source the read draws an
+answer from, so nothing drawn before is lost (plan.md Part S 2). Kept below as the record of what
+was planned.
 
 For each `spec_questions` row with `resolution IS NOT NULL AND resolved_at <> created_at` joined to
 its `specs` row: insert a decision with `source 'tervin-spec'`, `question_ref = id`,
@@ -83,16 +96,21 @@ by `NOT EXISTS`, not by `OR IGNORE` on a different key).
 
 ## View shapes (host, `crates/tervin-app/src/work.rs`)
 
-- `SpecQuestionView` (`work.rs:457`) gains `source`, `text_sha256`, `detail`, `decision:
-  Option<DecisionView>`; `resolution` reads decision answer, then the file's `resolution:` line, then
-  the stored column. A `speckit-marker` row with an unsaved decision stays open (owner decision 2).
-- `DecisionView { answer, chosen_option, decided_at, foreign_id, unblocks, written_to_file_at }`.
-- `TaskCard` (`work.rs:547`) gains `open_questions: usize` and `spec_slug: Option<String>`.
-- `QuestionResolved { decision: DecisionView, still_open: usize, spec: Option<SpecDetail> }` is
-  `question_resolve`'s answer.
+*(2026-11-19, review round 3; plan.md Part I is the authority.)*
+
+- `SpecQuestionView` gains `source`, `text_sha256` and `decision: Option<DecisionView>`;
+  `resolution` reads the decision's answer, then `spec_questions.resolution`, then the bullet's own
+  `resolution:` line, a blank answer from any of them counting as none.
+- `DecisionView { answer, decided_at }`; the US2 and US3 fields arrive with those stories.
+- `SpecSummary.open_questions` is `Option<usize>`, `None` where the file could not be read.
+- `QuestionResolved { decision: DecisionView, spec: Option<SpecDetail>, reread_problem:
+  Option<String> }` is `question_resolve`'s answer.
+- `TaskCard` is unchanged in US1 (deferred, plan.md Part I item 4).
 
 ## State
 
-A question row is `open` until a decision exists for `(project_root, source, question_ref)`
-(and, for `speckit-marker`, until its bullet is in `spec.md`); `decided` after. There is no
-transition out of `decided` (owner decision 4).
+*(2026-11-19, review round 3)* A question row is answered when a decision exists for it, or, where
+none does, when `spec_questions.resolution` or its bullet's own `resolution:` line holds a
+non-blank answer (that order, which is the order an older build drew); open otherwise (and, for
+`speckit-marker`, until its bullet is in `spec.md`). There is no transition out of answered (owner
+decision 4).

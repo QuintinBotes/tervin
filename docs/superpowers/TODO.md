@@ -144,6 +144,18 @@ its own `tasks.md`:
   rounds found are #245 (`read_snapshot` checks a name, then reads a path), #246
   (`replace_beside` has no compare-and-replace) and #252 (`workspace_dir`'s walker opens its root
   by absolute path). Not observed: nothing was drawn, so nothing was looked at in the window.
+- [ ] 032 (open questions and the decision record), blocked 2026-11-19 (`wave-4-032-decisions`):
+  nothing built. Only US1 was buildable on the tree (001's spec-kit reader, 018's `orbit.rs` and
+  `LaunchDraft.purpose`, 024 and 025 are not in it). Its two protected surfaces, the board schema
+  (the `decisions` table) and the IPC (`question_resolve` replacing `spec_resolve_question`), went
+  three Codex design rounds each and ended NO-GO at the cap (`specs/032-decisions/reviews/`), so the
+  feature is out of this pass and every US1 task is deferred with the findings (plan.md "Round 3
+  outcome"). What unblocks it: the integrating session assigns the next board schema number (a
+  stamp rise is the only thing that stops a fresh older build answering a decided question), and
+  the owner decides what a question's identity is when one Spec holds the same text twice (#250).
+  Older defects filed on the way: #247 (Validate keeps stale questions), #249 (an open handle writes
+  after a newer build migrated the board), #250 (duplicate question text), #251 (a blank
+  `resolution:` line counts as answered). Not observed in the real window: no window was driven.
 - [x] 028 T004: a handoff packet gave each command its predecessor's output, because every adapter
   emits output before completion. Output now stays with the command that produced it.
 - [x] 028, three more shipped handoff defects found by its plan's review: a `## Refused actions` line in
