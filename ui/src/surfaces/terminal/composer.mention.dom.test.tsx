@@ -183,13 +183,11 @@ describe("the list that addresses a live Thread", () => {
     ).toEqual(["Claude Code", "claude  code", "Claude Code"]);
   });
 
-  it("draws_no_role_element_and_no_role_word_where_no_role_is_known", async () => {
-    // Ruling R5, and today this is every row in the product: `ThreadView.role` is written by
-    // a launch that had a `LaunchRole` in hand, no `role_*` command is registered on the
-    // host and `save_role` has test callers only, so no Role can exist and every Thread's
-    // role is null. The row then draws the state and nothing before it. A neutral grey tile
-    // would be a mark with nothing to mark and a word like `agent` would be a claim nobody
-    // made — which is why both arms are one test: the failure this prevents is the first.
+  it("a_mention_of_a_thread_with_a_role_says_the_role_and_the_state_and_one_without_says_the_state", async () => {
+    // Ruling R5 and spec 005: `ThreadView.role` is the host's record of a board launch's
+    // Role, and its tile is the record's glyph, never one read off the id (`reviewer` here
+    // names a tile the record does not hold). A Thread without one draws the state alone:
+    // a neutral grey tile would be a mark with nothing to mark.
     useWorkspace.setState({
       threads: {
         thr_a: live({ id: "thr_a", title: "Claude Code" }),
@@ -197,7 +195,7 @@ describe("the list that addresses a live Thread", () => {
           id: "thr_b",
           title: "Gemini CLI",
           state: "waiting_for_permission",
-          role: { id: "reviewer", name: "Reviewer" },
+          role: { id: "reviewer", name: "Reviewer", glyph: "tester", colour: "#4ADE80" },
         }),
       },
       activeThreadId: "thr_a",
@@ -210,6 +208,8 @@ describe("the list that addresses a live Thread", () => {
       { handle: "@claude-code", detail: "Executing", roles: 0 },
       { handle: "@gemini-cli", detail: "Reviewer, waiting for permission", roles: 1 },
     ]);
+    expect(view.container.querySelector('[data-role="tester"]')).toBeTruthy();
+    expect(view.container.querySelector('[data-role="reviewer"]')).toBeNull();
   });
 
   it("filters_on_the_same_token_the_file_list_is_searching_for", async () => {

@@ -168,7 +168,6 @@ import {
   subscribeCards,
 } from "../terminal/blockcards";
 import type { BlockRole, CardView } from "../terminal/blockcards";
-import { ROLE_ICONS, type Role } from "../design/tervin/roles";
 // The sentinel that separates a scrollback trim from the other ways a marker dies. Armed
 // here as well as in `blockcards.ts`, because it is only evidence about the trims that
 // happen after it is registered and a Block's own marker must never be the older of the two.
@@ -4570,9 +4569,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (threadId === null) return null;
       const role = useWorkspace.getState().threads[threadId]?.role ?? null;
       if (role === null) return null;
-      // A role the design has no glyph for is drawn with the fifth, which is what
-      // `custom` is for. The label is still the role's own name.
-      return { icon: role.id in ROLE_ICONS ? (role.id as Role) : "custom", label: role.name };
+      // The record's own glyph, never one read off the id; none draws the word alone.
+      return { icon: role.glyph, label: role.name };
     }
 
     /**
