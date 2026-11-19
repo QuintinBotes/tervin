@@ -1,0 +1,45 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace the owner builds from source for their own machine, and this
+is the owner's own feature, written by the owner. CLAUDE.md asks for a plan and an independent
+design review before the board's SQLite schema changes, because the board file in the user's data
+directory is shared by every build. This is round 3, the last: what is still open after it is
+deferred rather than built, so a finding here decides what ships.
+
+Read: CLAUDE.md; specs/032-decisions/reviews/board-schema-round1.md and board-schema-round2.md
+(your earlier verdicts, both NO-GO); specs/032-decisions/plan.md, section "Protected surfaces":
+the "Round 3, the last" note, Part S (the design under review), Part I items 1, 2 and the
+"Residuals" list, and the table "What answers each blocking finding of round 2";
+specs/032-decisions/data-model.md. GitHub issues #247 and #249 are in this repository (read them
+with the plan's description if you cannot reach GitHub). Code: the head of branch
+wave-4-032-decisions; the plan's line numbers are the base 9ca8a96a's, and the only code changed so
+far is crates/tervin-work/src/model.rs (the Decision and DecisionSource types, unused) and lib.rs.
+
+What changed since round 2, in short: no schema number is claimed at all. The decisions table is
+in the batch for a fresh file, and Store::record_decision creates it inside its own transaction
+where it is missing (the pattern spec 012 uses for roles.tools in save_role), while reads find no
+table as no decisions (the pattern of holds_board_rules). The read keeps today's precedence with a
+decision on top (decision, then spec_questions.resolution, then the bullet's own resolution: line;
+blank counts as none), so every answer an older build drew is drawn the same. A question whose
+text is on more than one bullet or more than one stored row of its Spec cannot be answered here.
+record_decision has no flag: it takes the approval off decision.spec_id whenever one is set, and
+for a tervin-spec decision refuses a question_ref whose row is not that Spec's. The window of an
+older build that writes after this build decided is filed as #249 (the older build cannot be
+changed).
+
+Questions. For each, HOLDS or DOES NOT HOLD, and for DOES NOT HOLD a concrete input (a file's rows
+and stamp, or a sequence of calls) and what goes wrong:
+Q1. Is each blocking finding of round 2 closed by the answer the plan's round-2 table gives it, or
+    (for the older-window case) correctly out of this change's reach?
+Q2. A file stamped 5 or 6 by any build of this branch, of spec 001's parallel branch or of the
+    merged tree: can it reach a state where a read or the first record_decision fails, or where
+    a later numbered step (whoever lands it) would mishandle a decisions table this change
+    created at runtime?
+Q3. Is anything a person answered before this build now drawn differently, counted differently,
+    or answerable a second time through this build's route?
+Q4. record_decision: can it record a decision without taking its own Spec's approval off, take
+    another Spec's off, leave a table half-created, or refuse a first answer?
+Q5. Anything else in Part S that would ship a wrong or unrecoverable state.
+
+Severity: P1 data loss or a wrong record that cannot be repaired; P2 a wrong answer or refusal a
+person would meet; P3 anything else. Only a P1 or P2 with a concrete input blocks. End with one
+line: GO or NO-GO for Part S, and the blocking findings if NO-GO.

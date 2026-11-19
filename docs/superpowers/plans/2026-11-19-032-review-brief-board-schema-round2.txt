@@ -1,0 +1,40 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace the owner builds from source for their own machine, and this
+is the owner's own feature, written by the owner. CLAUDE.md asks for a plan and an independent
+design review before the board's SQLite schema changes, because the board file in the user's data
+directory is shared by every build and a shipped schema number is spent. This is round 2 of 3.
+
+Read: CLAUDE.md; specs/032-decisions/reviews/board-schema-round1.md (your round 1 verdict, NO-GO);
+specs/032-decisions/plan.md, section "Protected surfaces", the Round 2 note, Part S (the design
+under review), Part I items 1, 2 and 7 (the reads that use it), and the table "Round 1 findings and
+what answers each"; specs/032-decisions/data-model.md. Code: the head of branch
+wave-4-032-decisions; the plan's line numbers are the base 9ca8a96a's, and the only code changed on
+the branch so far is crates/tervin-work/src/model.rs (the new Decision and DecisionSource types,
+not yet used) and lib.rs's re-export.
+
+What changed since round 1, in short: no numbered step and no backfill. The decisions table is in
+the CREATE TABLE IF NOT EXISTS batch and SCHEMA_VERSION rises, so any file stamped below the new
+number reaches the batch. spec_questions.resolution stays a source the read draws an answer from,
+so answers written before this build are drawn as before and are not copied into decisions. 012's
+three runtime shape checks (roles.tools, board_rules) are kept, with comments corrected, rather
+than retired. record_decision takes the approval off decision.spec_id only. A question is its text
+within its Spec: one row per text, chosen deterministically, and only that row can be answered.
+
+Questions. For each, HOLDS or DOES NOT HOLD, and for DOES NOT HOLD a concrete input (a file's rows
+and stamp, or a sequence of calls) and what goes wrong:
+Q1. Is each round 1 finding closed by the answer the plan's table gives it?
+Q2. With no step: is there a file shape any build could have left (stamped 5, or stamped 6 by a
+    development build of this branch or of spec 001's parallel branch, or the merged build at 6 or
+    7) that ends stamped current without the decisions table, or that this change makes worse for
+    012's roles.tools or board_rules?
+Q3. With no backfill: is anything a person answered before this build now drawn as open, counted
+    differently, or answerable a second time?
+Q4. record_decision: can it record a decision without taking the approval off the decision's own
+    Spec, take it off another Spec, or refuse a first answer?
+Q5. The "one row per text" rule (plan.md Part I item 2) as the store's ordering supports it:
+    can two windows or two processes record two decisions for one question text in one Spec?
+Q6. Anything else in Part S that would ship a wrong or unrecoverable state.
+
+Severity: P1 data loss or a wrong record that cannot be repaired; P2 a wrong answer or refusal a
+person would meet; P3 anything else. Only a P1 or P2 with a concrete input blocks. End with one
+line: GO or NO-GO for Part S, and the blocking findings if NO-GO.

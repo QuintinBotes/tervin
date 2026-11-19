@@ -6,19 +6,31 @@
 //! the second is entirely opinion — every function here is an argument about what can
 //! honestly be claimed from what was seen.
 //!
-//! ## Two moments, and no others
+//! ## Four moments, and no others
 //!
 //! A row is written once, at the moment the outcome is known, and never updated — the
-//! chain cannot survive a mutation. There are exactly two moments where an outcome
-//! becomes known:
+//! chain cannot survive a mutation. This module owns the first two of the four moments
+//! where an outcome becomes known, and the other two are named here so that this list is
+//! the whole of them (spec 001's review gate, section D, read against every
+//! `append_run` call site on 2026-11-19):
 //!
-//!  1. **A Block finishes.** Something ran and Tervin watched it end.
-//!  2. **A gate refuses.** Something did not run, and Tervin is the reason.
+//!  1. **A Block closes** ([`record_block`]). Something ran and Tervin watched it end; a
+//!     Block that closed without its completion mark says `Unobserved` rather than guess.
+//!  2. **A gate refuses** ([`record_refusal`], called by the agent arbiter in
+//!     `state.rs`). Something did not run, and Tervin is the reason: a Rules denial, or a
+//!     held request that ended unanswered.
+//!  3. **An MCP Ledger tool answers** (`mcp_server.rs`). `tervin mcp` records a supported
+//!     tool call that produced a result, as the actor `External { tool: "mcp" }`: the same
+//!     name for every client, because a process on a pipe cannot prove who it is.
+//!  4. **A Task launch attempt returns** (`task_launch` in `work.rs`). A claimed launch
+//!     records its attempt once it succeeds or fails, a failure before the runtime started
+//!     included, caused by the Task, and by the approved Spec digest where the Task has one.
 //!
-//! Nothing else writes here. In particular, an *allowed* action does not get a row when
-//! it is allowed — it gets one when it finishes, as a Block, because until then there is
-//! no outcome to record and a row saying "allowed" would be a row about a decision rather
-//! than about a thing that happened.
+//! Nothing else writes here; a fifth moment moves this list in the same commit. In
+//! particular, an *allowed* action does not get a row when it is allowed — it gets one
+//! when it finishes, as a Block, because until then there is no outcome to record and a
+//! row saying "allowed" would be a row about a decision rather than about a thing that
+//! happened.
 //!
 //! ## Under-claiming on purpose
 //!
