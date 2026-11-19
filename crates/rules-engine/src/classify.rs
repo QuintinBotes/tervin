@@ -948,6 +948,8 @@ pub(crate) fn without_redirections(text: &str) -> Cow<'_, str> {
         }
         let operator = match c {
             '<' | '>' if char_at(k + 1) == Some('(') => None,
+            // The second `&` of `&&` belongs to the list operator: `a &&>x b` runs `b` after `a`.
+            '&' if k > 0 && chars[k - 1].1 == '&' => None,
             '<' | '>' | '&' => [
                 "<<<", "&>>", "<<", "<>", "<&", ">>", ">&", ">|", "&>", "<", ">",
             ]
@@ -1355,7 +1357,13 @@ fn expand_one(
                     .chain(rest.iter().map(|a| shell_words::quote(a).into_owned()))
                     .collect::<Vec<_>>()
                     .join(" ");
-                expand_text(&script, depth + 1, budget, out, verdict);
+                // `env` splits the string itself and no shell reads it, so a `>` in it is a
+                // word: the shells' reading leaves it as the reading before reads it.
+                let not_a_shell = LineVerdict {
+                    shell_argv: false,
+                    ..*verdict
+                };
+                expand_text(&script, depth + 1, budget, out, &not_a_shell);
             } else {
                 follow(
                     // `-P` is macOS's search path; `-a` is GNU's argv[0].
@@ -4921,6 +4929,8 @@ mod tests {
                 "for ((i=0;i<3;i++)); do a>b; done",
                 "for ((i=0;i<3;i++)); do a ; done",
             ),
+            // Review round 3: `&&` stays a list operator.
+            ("false &&>/dev/null printf x", "false &&  printf x"),
         ] {
             assert_eq!(without_redirections(line), words, "{line}");
         }
@@ -5035,6 +5045,23 @@ mod tests {
         ] {
             as_risky_as(wrapped, bare);
         }
+        // `sudo` is Critical by itself, so its level cannot say the child was read.
+        assert!(expand_shells_line("sudo -nu root rm -rf build")
+            .segments
+            .iter()
+            .any(|s| s.program == "rm"));
+    }
+
+    #[test]
+    fn the_shells_reading_leaves_an_env_split_string_as_env_hands_it_over() {
+        // Review round 3: `env -S` splits its string without a shell, so `>out` is a word.
+        let printf: Vec<Vec<String>> = expand_shells_line("env -S 'printf %s >out'")
+            .segments
+            .into_iter()
+            .filter(|s| s.program == "printf")
+            .map(|s| s.args)
+            .collect();
+        assert_eq!(printf, [["%s", ">out"]]);
     }
 
     #[test]
