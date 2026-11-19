@@ -276,6 +276,12 @@ def turn():
                 "cwd": "/", "status": "declined"}})
         thread = "thr_other" if scenario == "gate-other-thread" else "thr_1"
         note("serverRequest/resolved", {"threadId": thread, "requestId": 600})
+    if scenario == "cwd":
+        # Issue #243's input: each command names a directory of its own.
+        for cid, cwd in (("c5", "/elsewhere/one"), ("c6", "/elsewhere/two")):
+            item = {"id": cid, "type": "commandExecution", "command": "ls", "cwd": cwd}
+            note("item/started", {"threadId": "thr_1", "turnId": "turn_1", "item": dict(item, status="inProgress")})
+            note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": dict(item, status="completed", exitCode=0)})
     if scenario == "die":
         sys.stderr.write("error: You've hit your usage limit.\n")
         sys.stderr.flush()
@@ -722,6 +728,26 @@ async fn a_child_that_dies_mid_turn_fails_the_thread_with_its_last_error_line() 
         })
         .expect("a dead child must fail the Thread");
     assert!(reason.contains("usage limit"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_commands_start_names_the_directory_it_runs_in_and_not_the_one_before() {
+    // Issue #243: a Block takes its directory from its command's start event, which named
+    // the previous command's directory.
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "cwd").await.expect("launch failed");
+    let events = drain(&mut launched).await;
+    let started: Vec<Option<&str>> = events
+        .iter()
+        .filter(|e| matches!(e.payload, EventPayload::CommandStarted { .. }))
+        .map(|e| e.cwd.as_deref())
+        .collect();
+    assert_eq!(
+        started,
+        [Some("/elsewhere/one"), Some("/elsewhere/two")],
+        "a command's start named another directory than the one Codex said it runs in"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
 }
 
 #[tokio::test]
