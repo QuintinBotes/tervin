@@ -282,7 +282,7 @@ describe("the Block card's header", () => {
 });
 
 describe("the checkpoint chip (spec 017 US3)", () => {
-  it("draws_the_designs_title_for_a_written_checkpoint_and_its_own_sentence_for_cp_live", () => {
+  it("draws_a_written_checkpoints_title_with_its_ref_and_its_own_sentence_for_cp_live", () => {
     draw({
       status: "succeeded",
       durationMs: 20,
@@ -291,7 +291,7 @@ describe("the checkpoint chip (spec 017 US3)", () => {
     let chip = document.querySelector(".block-card-checkpoint")!;
     expect(chip.textContent).toBe("cp_4f2c1a0");
     expect(chip.getAttribute("title")).toBe(
-      "Checkpoint cp_4f2c1a0, written when this Block finished. refs/tervin/checkpoints/thr_1/blk_1",
+      "Checkpoint cp_4f2c1a0, written after this Block finished. refs/tervin/checkpoints/thr_1/blk_1",
     );
     cleanup();
 

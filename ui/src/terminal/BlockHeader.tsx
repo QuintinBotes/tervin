@@ -230,15 +230,16 @@ export const BlockHeader = memo(function BlockHeader({
         )}
       </span>
 
-      {/* The checkpoint, at the row's height (R4). `cp_live` says what the design's sentence
-          for the same state says (D:1342), never "written when this Block finished". */}
+      {/* The checkpoint, at the row's height (R4). The design's title says "written when";
+          the host writes it after the Block ends, on a queue, so the title says "after".
+          `cp_live` says the design's sentence for the same state (D:1342). */}
       {checkpoint !== null && (
         <span
           className="block-card-checkpoint"
           title={
             checkpoint === "live"
               ? "No checkpoint until this Block finishes."
-              : `Checkpoint ${checkpoint.id}, written when this Block finished. ${checkpoint.reference}`
+              : `Checkpoint ${checkpoint.id}, written after this Block finished. ${checkpoint.reference}`
           }
         >
           {checkpoint === "live" ? "cp_live" : checkpoint.id}
