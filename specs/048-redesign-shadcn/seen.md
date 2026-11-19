@@ -638,6 +638,7 @@ problem row, as before.
 | Model providers, Isolation defaults, Integrations, Team, Board rules (five absences) | removed: the design draws none of them |
 | Advanced groups: Agents, Bridge | Agent tools groups |
 | Advanced groups: Roles, Keyboard, Shell integration, Hosts, Ledger, macOS, About | Advanced groups |
+| Board rules (spec 012 T033, after this redesign) | Advanced group beside Roles: a row per rule tagged `board`, its sentence and switch, a tripped rule's sub beside it, and the guard's sentence under the heading |
 
 New rows: Theme, Terminal colours, "Your rules" (read-only from `rules_list`: each rule's
 pattern in mono and its effect as Allow, Ask every time or Always deny, "Switched off" for a

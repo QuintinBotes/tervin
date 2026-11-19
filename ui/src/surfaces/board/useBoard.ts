@@ -86,11 +86,15 @@ export interface BoardCardView {
    * same thing with its denominator in words.
    */
   criteria: string | null;
+  /** "Port 4001": the port recorded on the Task at launch, or null before one is. */
+  port: string | null;
   /**
-   * The metadata items this tree has a value for. An item with no value is dropped rather
-   * than drawn blank.
+   * What this card shares with another, one sentence each: files two live Tasks' Threads
+   * each recorded changing, a port two Tasks are recorded on, a port another live Task's
+   * Block mentioned listening on (spec 012, US7). "Recorded" and "mentioned", never "in
+   * use": no socket is probed.
    */
-  meta: string[];
+  shared: string[];
   agent: BoardAgent;
   /** Open the Spec this Task was filed under, or null for a Task filed under none. */
   openSpec: (() => void) | null;
@@ -241,6 +245,76 @@ function repoOf(root: string): string {
   return root.replace(/\/+$/, "").split("/").pop() || root;
 }
 
+/**
+ * How many of a Thread's newest Blocks the port warning reads. A server says it is listening
+ * when it starts, so the newest are where a mention is; a hundred covers a long agent session
+ * and keeps a board read to one bounded query per live Task.
+ */
+const PORT_BLOCKS_PER_THREAD = 100;
+
+/** A Task an agent is on, in a worktree of its own: the ones whose files and ports collide. */
+const isLive = (task: api.Task): boolean =>
+  task.thread_id !== null &&
+  task.worktree !== null &&
+  task.status !== "done" &&
+  task.status !== "cancelled";
+
+/**
+ * What each card shares with another, by Task id (spec 012, US7).
+ *
+ * Files: each live Task's worktree is read on its own (`review_attribution`), and only the
+ * paths its own Thread recorded changing count. A claim recorded in one worktree is never
+ * about another's copy of a file, so two Tasks' Threads never meet in one answer's `also`;
+ * the overlap is the repository-relative paths both worktrees' Threads recorded. Ports: a
+ * number two Tasks are recorded on, and a number a live Task's Block mentioned listening on.
+ * Only recorded or mentioned facts, and the words say which. A read that fails draws no
+ * line, which says nothing either way.
+ */
+async function sharedOn(cards: api.TaskCard[]): Promise<Record<string, string[]>> {
+  const live = cards.map((entry) => entry.task).filter(isLive);
+  const read = await Promise.all(
+    live.map(async (task) => {
+      const [attributed, ran] = await Promise.all([
+        api.reviewAttribution(task.worktree!).catch(() => [] as api.PathAttribution[]),
+        api
+          .blocksQuery({ thread_id: task.thread_id, sort: "newest_first", limit: PORT_BLOCKS_PER_THREAD })
+          .catch(() => [] as api.BlockSummary[]),
+      ]);
+      const own = attributed.flatMap((file) =>
+        [file.author, ...file.also]
+          .filter((claim) => claim.thread_id === task.thread_id)
+          .map((claim) => ({ path: file.path, by: claim.runtime_name })),
+      );
+      return { task, paths: new Set(own.map((o) => o.path)), by: own[0]?.by ?? "", ran };
+    }),
+  );
+  const out: Record<string, string[]> = {};
+  const say = (id: string, line: string) => (out[id] ??= []).push(line);
+  for (const mine of read) {
+    for (const theirs of read) {
+      if (theirs.task.id === mine.task.id) continue;
+      const both = [...mine.paths].filter((path) => theirs.paths.has(path)).length;
+      if (both > 0) {
+        say(mine.task.id, `${both} ${both === 1 ? "file" : "files"} also changed by ${theirs.by} on ${theirs.task.key}`);
+      }
+    }
+  }
+  for (const { task } of cards) {
+    if (task.port === null) continue;
+    for (const { task: other } of cards) {
+      if (other.id !== task.id && other.port === task.port) {
+        say(task.id, `Port ${task.port} is also recorded on ${other.key}`);
+      }
+    }
+    for (const theirs of read) {
+      if (theirs.task.id === task.id) continue;
+      const block = theirs.ran.find((b) => b.ports.includes(task.port!));
+      if (block) say(task.id, `Port ${task.port} is mentioned listening in Block ${block.id} of ${theirs.task.key}`);
+    }
+  }
+  return out;
+}
+
 export function useBoard(): BoardView {
   const threads = useWorkspace((s) => s.threads);
   const pendingApprovals = useWorkspace((s) => s.pendingApprovals);
@@ -324,6 +398,17 @@ export function useBoard(): BoardView {
    * told, which is what it observed; the next launch under it corrects the record.
    */
   const [roleNames, setRoleNames] = useState<Record<string, string>>({});
+  /** [`sharedOn`]'s answer for the cards on screen, by Task id. */
+  const [shared, setShared] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    let current = true;
+    void sharedOn(cards).then((found) => {
+      if (current) setShared(found);
+    });
+    return () => {
+      current = false;
+    };
+  }, [cards]);
 
   /**
    * The project the cards on screen are of, compared during render.
@@ -733,9 +818,8 @@ export function useBoard(): BoardView {
         entry.criteria.length === 0
           ? null
           : `${met} of ${entry.criteria.length} criteria met`,
-      // Update 3 puts the port in this row, and it is the one metadata item with a source
-      // in this tree.
-      meta: task.port === null ? [] : [`Port ${task.port}`],
+      port: task.port === null ? null : `Port ${task.port}`,
+      shared: shared[task.id] ?? [],
       agent:
         task.thread_id === null
           ? { kind: "none" }

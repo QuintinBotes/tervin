@@ -39,6 +39,7 @@ import { t, type StringKey } from "../../lib/strings";
 import { AboutSection } from "./about";
 import { AgentsSection, BridgeSection } from "./agents";
 import { AppearanceSection } from "./appearance";
+import { BoardRulesSection } from "./boardrules";
 import { IsolationSection } from "./isolation";
 import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
@@ -68,6 +69,8 @@ function GroupBody({ id }: { id: string }) {
   switch (id) {
     case "roles":
       return <RolesSection />;
+    case "boardRules":
+      return <BoardRulesSection />;
     case "terminals":
       return <TerminalProfilesSection />;
     case "triggers":

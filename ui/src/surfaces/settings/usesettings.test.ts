@@ -118,6 +118,7 @@ describe("the section model", () => {
       [
         "about",
         "agents",
+        "boardRules",
         "bridge",
         "hosts",
         "isolation",

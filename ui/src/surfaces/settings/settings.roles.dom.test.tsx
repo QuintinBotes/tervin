@@ -255,11 +255,10 @@ describe("what the instructions box admits about itself", () => {
     const note = rendered.getByTestId("role-instructions-note").textContent ?? "";
     expect(note).toContain("read by nothing yet");
     expect(note).toContain("the prompt says the path is unavailable");
-    // The other two fields make the same admission and name the phase that reads them,
-    // which the plan does name — unlike the instructions, where naming one would be a
-    // promise nobody made.
+    // The handoff rules make the same admission and name their one reader, the launch
+    // preview's pattern sentence (spec 012, T012), which acts on nothing.
     expect(rendered.getByTestId("role-handoff-note").textContent).toContain("not enforced");
-    expect(rendered.getByTestId("role-handoff-note").textContent).toContain("Phase 6");
+    expect(rendered.getByTestId("role-handoff-note").textContent).toContain("the launch preview reads them");
   });
 });
 

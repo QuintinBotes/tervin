@@ -1977,6 +1977,8 @@ export const STRINGS = {
   "settings.section.macos": "What Tervin does natively on this machine, and what it does not.",
   "settings.section.roles":
     "What a Task can be launched as, defined per project, and what deleting one would cost.",
+  "settings.section.boardRules":
+    "When a Task moves into one status, move it to another; a rule never launches or ends a Task.",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
@@ -2034,6 +2036,11 @@ export const STRINGS = {
   // Task leaves its Role on it and the board hides archived cards, so a single figure
   // would name cards the reader cannot go and look at.
   "settings.label.roles": "Roles",
+  // Spec 012's board rules. The hint is the guard, composed (owner answer (e)): the host's
+  // `RULE_MOVES_PER_CHANGE`, which bounds rules firing rules inside one change.
+  "settings.label.boardRules": "Board rules",
+  "settings.boardRules.hint":
+    "At most 10 moves per rule after one change. A rule that trips it turns itself off and says so here.",
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":
