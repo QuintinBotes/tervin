@@ -2820,16 +2820,13 @@ pub mod touch_id {
     /// Whether an outcome makes something happen that a fingerprint should stand in front
     /// of.
     ///
-    /// Two of the four do and two do not, each for its own reason rather than for one.
+    /// One of the three does and two do not, each for its own reason rather than for one.
+    /// (A fourth, adding a rule from the sheet, was gated here until spec 006 deleted it: a
+    /// rule is added in Settings.)
     fn changes_what_runs(outcome: &ApprovalOutcome) -> bool {
         match outcome {
             // The action runs.
             ApprovalOutcome::Approve { .. } => true,
-            // The action may run, and either way a standing rule is written that decides
-            // this class of action from now on without asking again. That is a larger
-            // grant than a single approval rather than a smaller one, so `run_now: false`
-            // is gated too.
-            ApprovalOutcome::AddRule { .. } => true,
             // Nothing runs and nothing is granted. Requiring a fingerprint to say no
             // would make the safe answer the one that can fail, and a sensor that would
             // not confirm would leave somebody unable to refuse an action at all.

@@ -189,6 +189,15 @@ its own `tasks.md`:
   verification as Stint's daemon's and its rules as no gate of Tervin's; a pasted Stint rendering
   is a prompt. No caller until spec 025's route. The Orbit report (T043, blocked on 018's fixture)
   and the Fleet edge remain.
+- [ ] 006, after three review rounds (`wave-4-006-rules-editing`, 2026-11-19), all NO-GO. Shipped:
+  `ApprovalOutcome::AddRule` deleted (round 3 held it), the classifier's allow reason no longer
+  calling a Moderate line "low risk", and the ctl refusal no longer recommending an allow rule. **No
+  rule editor ships**: an in-memory deny-rule editor was built after round 3 and reverted
+  (`c19d2f30`) because no round returned GO for it; a fourth round is the owner's decision.
+  Persistence, "Try a command" (US2) and a repository's `.tervin/policy.yaml` (US3, which waits on a
+  rule scoped to a place) are deferred. Pre-existing defects filed: #260 (banner and menu bar approve
+  a multi-line action after showing its first line), #261 (`settings_set` writes any key).
+  `specs/006-rules-editing/tasks.md` says task by task.
 
 ## Phase 1: deletions and the private repo (spec 12)
 
