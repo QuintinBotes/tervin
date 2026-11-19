@@ -607,13 +607,18 @@ items are at the end of the note.
 
 ## Phase 7: Review in full (spec 10)
 
+Spec 013 on 2026-11-19: the graph, blame, conflict resolution, rebase and stashes were built in
+`git-service` (`6b69a0e3`) and taken out (`81f3594c`) when the IPC review's third round was NO-GO
+for every command that would call them; overlap and the merge queue did not reach GO either. The
+findings are in `specs/013-review-in-full/reviews/`. None of the lines below is done.
+
 - [ ] Commit graph. open.
 - [ ] Three-way merge editor. open.
 - [ ] Interactive rebase through `GIT_SEQUENCE_EDITOR`. open.
 - [ ] Blame naming the agent and Task. open.
 - [ ] Stashes. open.
-- [ ] Pull requests through the GitHub App, with the network notice. open.
-- [ ] Launchpad. open.
+- [ ] Pull requests through the GitHub App, with the network notice. open. An offline draft is built (2026-11-19, `pr_compose`, shown in Review's Verdict band with where `origin` points); sending is spec 015's and not built, and nothing is sent. Not observed in the real app.
+- [ ] Launchpad. open. Review says it needs spec 015's connector and lists nothing.
 - [ ] Conflict prevention: `overlap_report` on card, Changes and Thread panel. open.
 
 ## Phase 8: knowledge, memory, connect, Team (spec 9)

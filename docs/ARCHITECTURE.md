@@ -326,6 +326,21 @@ branch comparison. The observed target is refreshed with the listing; the host s
 the clean current project checkout, since a Task does not retain its launch base as a merge
 policy. Per-project strategy settings and an editable commit message remain named absences.
 
+Spec 013 widened two records without changing what either asserts. A `GateReview` also carries
+the Task's Role (its current assignment), the runtime of its Thread (read from a Thread this window
+holds, else the runtime the ledger last recorded for the Task, and `runtime_source` says which), and
+the newest test summary parsed from the output of a Block of its Thread with that Block's command;
+none is a run Tervin watched, and Review's Verdict sub labels each as what it is. A `ThreadClaim`
+gains the key and current Role of the Task whose Thread made it. Both are resolved in the host, so
+nothing in `ui/src` guesses a Role.
+
+`pr_compose` (spec 013 US5) drafts a pull request for a Task from its Spec, its newest Run's trace
+and `origin`'s configured URL, read with `git remote get-url`, which contacts nothing; a user and
+password in that URL are left out of what is shown. It is offline and sends nothing: there is no
+Create, because sending is spec 015's connector behind its own sheet, and `nothing_leaves_this_machine.rs`
+has no row for it. `pr_compose_makes_no_network_call` holds that with a loopback proxy and an SSH
+command that would each record a connection.
+
 Entering `in_review` creates a Pr gate in the same immediate transaction. While it is open,
 moves, launch claims and launch completions cannot take the card out; archive cannot hide it.
 The refusal points to the verdict bar. `request_gate` remains insert-only and `answer_gate`
@@ -1209,6 +1224,15 @@ alongside a worktree: three rounds of design review did not converge on a way to
 worktree's files per Block that writes nothing the person owns, runs none of their configured
 programs and leaves with the worktree (`specs/017-checkpoints/review-round3.md`). Nothing in this
 tree writes a checkpoint.
+
+### Review's conflicts, history, rebase and stashes were built and taken out (spec 013)
+
+The git half of them (`git-service/src/conflict.rs` and about fifteen functions in `lib.rs`) was
+written and tested in `6b69a0e3` and removed in the commit after it. Three rounds of design review
+of the commands that would call them did not converge (`specs/013-review-in-full/reviews/ipc-round3.md`):
+what stays open is binding a write to exactly what the person was shown when git or another process
+can change the file, the index, a ref or a replacement object between the read and the write.
+Nothing in this tree resolves a conflict, rebases, or applies a stash.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 
