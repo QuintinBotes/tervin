@@ -143,7 +143,9 @@ impl GitService {
     pub fn delete_checkpoints(&self, repo: &Path, thread: &str) -> Result<(), GitError> {
         for cp in self.checkpoints(repo, thread)? {
             let name = format!("{CHECKPOINT_PREFIX}{thread}/{}", cp.block_id);
-            let args = ["update-ref", "-d", &name];
+            // `--no-deref`: a symbolic ref under the prefix is deleted as itself, never
+            // followed to the branch it names; the listed value leaves a ref that moved since.
+            let args = ["update-ref", "--no-deref", "-d", &name, &cp.commit];
             crate::check_write(&args, self.run_write(repo, &args)?)?;
         }
         Ok(())
@@ -255,7 +257,9 @@ fn write(
             String::from_utf8_lossy(&out.stdout).trim().to_string()
         }
     };
-    let update = ["update-ref", &reference, &commit];
+    // Create only (the empty old value) and never through a symbolic ref: a name that is
+    // already taken, by anything, refuses rather than moving what it points at.
+    let update = ["update-ref", "--no-deref", &reference, &commit, ""];
     ok(&update, run_bounded(git, worktree, &update, &[], deadline)?)?;
 
     Ok(Checkpoint {
@@ -555,6 +559,42 @@ mod tests {
         assert_eq!(err.to_string(), "No checkpoint: the write exceeded 1 ms");
         assert_eq!(refs(&repo), "", "a refused write left a ref");
         assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_symbolic_ref_planted_under_the_prefix_moves_and_deletes_no_branch() {
+        // Review round 1, finding 1 (P1): publishing and deleting followed a symbolic ref,
+        // so one planted under a Thread's prefix could advance `main`, or delete it when
+        // the Thread's worktree was removed.
+        if !have_git() {
+            return;
+        }
+        let (repo, _dir, wt) = fixture();
+        let main = repo.read_git(&["rev-parse", "refs/heads/main"]);
+        repo.git(&[
+            "symbolic-ref",
+            "refs/tervin/checkpoints/thr_1/blk_1",
+            "refs/heads/main",
+        ]);
+        std::fs::write(wt.join("a.rs"), "fn edited() {}\n").unwrap();
+
+        let err = svc()
+            .write_checkpoint(&wt, THREAD, "blk_1", BUDGET)
+            .unwrap_err();
+        assert!(matches!(err, CheckpointRefusal::Failed(_)), "got {err:?}");
+        assert_eq!(
+            repo.read_git(&["rev-parse", "refs/heads/main"]),
+            main,
+            "the write moved main"
+        );
+
+        svc().delete_checkpoints(repo.path(), THREAD).unwrap();
+        assert_eq!(
+            repo.read_git(&["rev-parse", "--verify", "refs/heads/main"]),
+            main,
+            "the deletion moved or deleted main"
+        );
+        assert_eq!(refs(&repo), "");
     }
 
     #[test]
