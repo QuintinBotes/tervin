@@ -4494,8 +4494,13 @@ pub fn preview_launch(
                 "Choose an agent profile in Settings before launching.",
             )
         })?;
+    // Each id once, as its first profile in file order: every lookup by id, this one's
+    // included, takes the first, so a second row sharing the id is a control that never
+    // takes effect (#258). Settings still lists it, marked shadowed.
+    let mut seen = std::collections::HashSet::new();
     let profile_views: Vec<_> = profiles
         .iter()
+        .filter(|p| seen.insert(p.id.as_str()))
         .map(|p| {
             let conversational = p.endpoint.is_some();
             let located = (!conversational).then(|| tervin_core::binaries::locate(&p.binary));
