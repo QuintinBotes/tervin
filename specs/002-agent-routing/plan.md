@@ -166,13 +166,14 @@ No violations to justify.
 
 Written before their code, for the review CLAUDE.md requires. Two surfaces: the board schema
 (the `routes` table and the store methods that write it) and the IPC command surface (one reply
-reshaped, one reply gaining a count, two commands added). Brief A and brief B under
-`docs/superpowers/plans/2026-11-19-002-review-brief-*.txt`; verdicts under `reviews/`.
+reshaped, two commands added). Briefs under `docs/superpowers/plans/2026-11-19-002-review-brief-*`;
+verdicts under `reviews/`. Round 1 of both was NO-GO; this is the design after it, and "Changed
+after round 1" says what each finding moved.
 
-What is already built and needs no review: `agent_runtime::routing::route` (T002, T003, `fba6df3a`),
-a pure function with no I/O.
+What is already built and needs no review: `agent_runtime::routing::route` (`fba6df3a`,
+`6ac1062e`), a pure function with no I/O, and `[[routing.rule]]` in `agents.toml` (`0c1e6870`).
 
-### Narrowed from the spec before review
+### Narrowed from the spec
 
 Each narrowing takes a claim out rather than adding mechanism.
 
@@ -184,21 +185,33 @@ Each narrowing takes a claim out rather than adding mechanism.
   every `source = window` row, and `show` says "exit not observed". A Thread's ending is not a
   process exit, and the brief says an exit proves nothing about the task (`:243`). Only
   `tervin route --run`, which waits on its own child, records an exit or a signal.
-- **N3. No `version` column.** Nothing on either launch path reads a CLI's version without
-  starting a process; a column that is nearly always null is not recorded.
+- **N3. No `version`, `matched` or `sentence` column.** Nothing on either launch path reads a CLI's
+  version without starting a process. `matched` is by construction words that occur in the Task,
+  and `sentence` repeats them (schema round 1, Q4), so neither is stored: a row says which rule and
+  which runtime, and the sentence lives only in the preview that showed it.
 - **N4. `--run` starts Claude Code and Codex only.** Their interactive argv takes the task as one
   element (`claude <task>`, `codex <task>`). Any other runtime is refused with a sentence: an ACP
   agent, a model endpoint and Muse (spec 003, unregistered) have no interactive CLI form this
   plan has checked.
+- **N5. No Settings rules row (T025).** A count of the rules last loaded would say "2 rules" while
+  the file on disk holds a parse error the watcher refused (IPC round 1, Q7); the error is already
+  reported where every `agents.toml` error is (the startup notice, the reload toast). The sentence
+  in the modal names the rule in force at each launch.
 
 ### A. The board schema: `routes`
 
-1. **One table, in the batch, and no `UPGRADES` entry.** A new table is one more `CREATE TABLE IF
-   NOT EXISTS`, which `UPGRADES`' own comment says needs no step. `SCHEMA_VERSION` rises to **the
-   next free number at merge time** (6 on this branch while neither spec 001 nor 032 has landed a
-   step; the coordinating session renumbers on merge, and the number is never shared with another
-   spec's step). The rise is what makes a file stamped 5 run the batch at all, since `migrate`
-   returns early on a current stamp.
+1. **The table is created by its own writers, and no stamp is written for it on this branch.**
+   Schema round 1 (Q3, P1) showed that "the next free number at merge time" is not safe while
+   specs 001 and 032 are built in parallel against the shared board file: a pre-merge build of
+   another branch can stamp 6 first, and a file at 6 returns before the batch, so this branch's
+   table would never be created on it. So the design is spec 012's, for 012's reason:
+   `SCHEMA_VERSION` stays 5 here; the DDL below is one constant, `ROUTES_TABLE`, run by the batch
+   (so a fresh or migrated file holds it) **and** at the start of every route write's immediate
+   transaction (so a file at any stamp, written by any branch, gains it the first time a route is
+   written, and a write that is then refused rolls it back); reads answer empty or `None` when the
+   table is absent. Recorded as a `shortcut:` naming its removal: when the coordinating session
+   numbers the board's next step, the table is in that step's batch and the per-write `CREATE`
+   and the absence check go.
 
    ```sql
    CREATE TABLE IF NOT EXISTS routes (
@@ -210,9 +223,7 @@ Each narrowing takes a claim out rather than adding mechanism.
        runtime_id      TEXT NOT NULL,
        profile_id      TEXT NOT NULL,
        rule            TEXT NOT NULL,          -- 'default' | 'explicit' | 'rule:<id>' | 'repository rule:<id>'
-       overridden_rule TEXT,
-       matched         TEXT,                   -- the rule's keyword or category, never task text
-       sentence        TEXT NOT NULL,          -- RouteDecision.sentence, as shown
+       overridden_rule TEXT,                   -- a rule id
        cwd             TEXT NOT NULL,
        dirty_at_start  INTEGER,                -- changed files; NULL where not read (every window row)
        started_at      TEXT NOT NULL,
@@ -226,71 +237,103 @@ Each narrowing takes a claim out rather than adding mechanism.
    CREATE INDEX IF NOT EXISTS routes_started ON routes(started_at);
    ```
 
-   No column holds the title, the body or the prompt. `matched` is a word from a rule, which the
-   person or a consented repository wrote; `sentence` is composed from the profile's name, the
-   rule's id and that word.
+   No column holds the title, the body, the prompt, or a word taken from them. Rule ids, runtime ids
+   and profile ids are configuration; a rule id and a runtime id are plain words (`routing::plain`).
 
-2. **How it composes with spec 012's unnumbered additions.** 012 put `board_rules` and
-   `roles.tools` into the batch under the stamp 5, with two runtime shortcuts. Raising the stamp
-   makes a file stamped 5 run the batch, which creates `board_rules` on it: `holds_board_rules`
-   then always answers true and stays correct. `roles.tools` is a column on an existing table, which
-   the batch cannot add, so `save_role`'s `add_column_if_missing` and the read's
-   `InvalidColumnName` arm stay load-bearing after this rise; their comments already name "the
-   tools step" as what retires them, and this change edits neither. The tools step, when it is
-   numbered, is a `Shaped` step of its own.
+2. **How it composes with spec 012's unnumbered additions.** It is the same pattern, and it changes
+   neither of 012's: the stamp does not move, so `holds_board_rules` and the `roles.tools`
+   shortcuts keep the meaning their comments give them, and a later numbered step picks up all
+   three tables in its batch.
 
-3. **Store methods**, each in one immediate transaction that first calls `refuse_a_later_stamp`,
-   as `save_role` does: `record_route(&RouteRecord)` (insert; a second row for one `thread_id` is
-   refused by the index), `finish_route(id, ended_at, exit_code, signal)`,
-   `rate_route(id, rating)` and `rate_thread_route(thread_id, rating)` (both refuse when no row
-   matches), `route(id)`, `thread_route(thread_id)`, `routes()` (newest first),
-   `delete_route(id)`, `clear_routes()`. Nothing in the crate reads `rating` except these readers.
+3. **Store methods.** Writes, each one immediate transaction that calls `refuse_a_later_stamp`
+   and then runs `ROUTES_TABLE`, as `save_role` does its column: `record_route(&RouteRecord)`
+   (insert; `task_id` written as `(SELECT id FROM tasks WHERE id = ?)` so a Task deleted between
+   the launch and the row leaves `NULL` rather than failing the foreign key; a second row for one
+   `thread_id` is refused by the index), `finish_route(id, ended_at, exit_code, signal)`,
+   `rate_route(id, rating)` and `rate_thread_route(thread_id, rating)`, `delete_route(id)`,
+   `clear_routes()`. A write that matches no row returns an error and commits nothing, so the
+   table it created in that transaction is rolled back with it. Reads, each one deferred read
+   transaction that checks the stamp and the table and reads the rows in one snapshot, as
+   `Store::role` does: `route(id)`, `thread_route(thread_id)`, `routes()` (newest first). Nothing
+   in the crate reads `rating` except these readers.
 
 4. **Writers.** `work::attempt_launch` calls `record_route` once its `start` callback returned a
    started process (source `window`, the Task, the Thread, the working directory, the preview's
    retained `RouteDecision`); a failed write is logged and does not fail a launch that already
-   started a process. `tervin route --run` (a separate process, through `Store::open` on
-   `paths::board_db()`, as `tervin mcp` opens the workspace file) records before it spawns and
-   finishes the row after `waitpid`. `tervin route rate|delete|history --clear --yes` write the
-   same way. The app and the CLI are two connections to one WAL file with a five-second busy
-   timeout, as the app and `tervin mcp` already are.
+   started a process (round 1, Q7: holds). `tervin route --run` (a separate process, `Store::open`
+   on `paths::board_db()`) records **after** the spawn returned a child, so a spawn that fails
+   leaves no row, and finishes the row after `waitpid`; a failed record or finish is said on stderr
+   as its own line ("the route was not recorded: ...") and the command still exits with the child's
+   status. `tervin route rate|delete|history --clear --yes` write the same way. The app and the CLI
+   are two connections to one WAL file with a five-second busy timeout, as the app and `tervin mcp`
+   already are. `Store::open` migrates a file below this build's stamp, as every opener does
+   (round 1, Q5): with no stamp rise here, a file the app has opened is already current and a
+   `rate` that matches nothing changes nothing.
 
 ### B. The IPC command surface
 
 1. **`launch_preview`'s reply gains `route: RouteDecision`** (`LaunchPreview.route`), always
-   present in a successful reply because a reply needs a profile. `preview_launch` computes it with
+   present on a successful reply because a reply needs a profile. `preview_launch` computes it with
    `routing::route` from the Task's title and body, the draft's `profile_id` as
-   `Explicit::Profile`, the rules (B3), `default_profile` and every profile with its `Located`. The
-   selected profile, `LaunchPreview.profile_id`, becomes `route.profile_id`: today it is the
-   draft's or `profiles.first()` in file order, which ignores `default_profile` ("Where the spec is wrong or stale", item 3).
-   `LaunchDraft` is unchanged: the modal names a profile only when the person picked one. The
-   existing `launch_unmet` chain runs unchanged on the selected profile, so an unavailable routed
-   profile stops with its own sentence and nothing else is selected. The submit (`task_launch`)
-   takes no route input: `PreparedLaunch.view.route` is what was shown and what `attempt_launch`
-   records.
+   `Explicit::Profile`, the rules (B2), `default_profile`, and the candidates: **each profile id's
+   first profile in file order**, which is the one `preview_launch`'s own lookup and Settings
+   (`ui/src/lib/profiles.ts`, shadowed ids) resolve, so a route can never name an id that launches
+   a different profile (round 1, Q1). The selected profile, `LaunchPreview.profile_id`, becomes
+   `route.profile_id`: today it is the draft's or `profiles.first()` in file order, ignoring
+   `default_profile` ("Where the spec is wrong or stale", item 3). `LaunchDraft` is unchanged: the
+   modal names a profile only when the person picked one. The `launch_unmet` chain is unchanged and
+   runs on the selected profile. Where an earlier gate (an archived Task) speaks first, the
+   selected profile's own `Located` sentence is still drawn, on the runtime line under the picker
+   (`LaunchModal.tsx`, `profile.note`), so the availability reason is never hidden (round 1, Q2).
+   The modal draws `route.sentence` and `route.warnings` only while the preview is current for the
+   draft on screen (`current`), so a picked profile never shows the previous reply's sentence
+   (round 1, Q6).
 
-2. **`agents_overview`'s reply gains `routing_rules: number`**, the count of `[[routing.rule]]` in
-   `agents.toml` as loaded, for the Settings row (T025). A parse error is already reported where
-   every `agents.toml` parse error is (the startup notice, the reload toast).
+2. **Repository rules in the preview, bound to the digest they were read under.** The
+   `launch_preview` command reads `discover(root)` once and passes `.tervin/routing.toml`'s rules
+   from that same listing ahead of the person's only when `read_consent(store, root,
+   listing.digest)` is `Consent::Given`; `Unasked` and `Stale` pass none. The `PreparedLaunch`
+   retains the digest when repository rules were passed, and `attempt_launch` refuses with
+   `stale_preview` before anything is claimed if `discover(root).digest` is no longer that digest
+   or consent to it is no longer `Given` (round 1, Q4). A repository rule may hold only `id`,
+   `categories`, `keywords`, `agent`, `enabled`; the file is a `Problem` naming the key or the id
+   when it holds another key, two rules with one id, or an id, category or agent that is not a
+   plain word (round 1, Q6, Q7). `agent` is matched against runtime ids only, so a profile id
+   selects nothing; a runtime id selects one of the person's own profiles, which is the choice a
+   consented rule is for.
 
-3. **Repository rules in the preview.** The `launch_preview` command passes
-   `.tervin/routing.toml`'s rules (`Member::Routing`, parsed in `block-engine` under the no-write
-   guard) ahead of the person's only when `read_consent(store, root, discover(root).digest)` is
-   `Consent::Given`; `Unasked` and `Stale` pass none. The repository's rules are tagged
-   `RuleSource::Repository`, may hold only `id`, `categories`, `keywords`, `agent`, `enabled`, and
-   are matched against runtime ids only, so a profile id selects nothing.
+3. **The consent screen says what routing enables** (T015). The `.tervin/` listing draws each
+   repository rule (`id`, its keywords and categories, `agent`) and one sentence: consenting lets
+   these rules pick the agent ahead of yours. The digest already covers the file's bytes (round 1,
+   Q7).
 
 4. **`route_rate(thread_id, rating) -> RouteRecord`**, new. `rating` is a closed serde enum
    (`good`, `wrong-agent`, `failed`), so another word is refused at deserialisation. Writes
    `rating` and `rated_at` on the one row with that `thread_id` through `rate_thread_route`, and
    refuses with `no_route` when there is none. A second rating replaces the first. It opens neither
-   `agents.toml` nor `.tervin/`, and no code path reads a rating to change a rule (FR-010).
+   `agents.toml` nor `.tervin/`, and no code path reads a rating to change a rule (round 1, Q5:
+   holds).
 
 5. **`route_show(thread_id) -> RouteRecord | null`**, new, read-only, for the Thread panel's
-   `Route` row (T024). Spec FR-007 said one command; drawing the row before a rating needs a read,
-   and a command that both reads and writes on an optional argument is the alternative this
-   rejects.
+   `Route` row (T024), which draws the row's fields as data (rule, runtime, profile, rating) and
+   composes no sentence of its own. A read beside a write (round 1, Q6: the right shape).
 
 Both new commands are registered in `generate_handler!` with their `invoke()` callers in
 `ui/src/lib/api.ts` and their first caller (`ThreadPanel.tsx`) in the same commit
-(`ipc.registered.test.ts`, `exports.reachable.test.ts`).
+(`ipc.registered.test.ts`, `exports.reachable.test.ts`). `AgentsOverview` is unchanged (N5).
+
+### Changed after round 1
+
+| Finding | Severity | Moved to |
+|---|---|---|
+| Schema Q3: a parallel branch's stamp can skip this table | P1 | A1: created by its writers, no stamp |
+| Schema Q4: `matched` and `sentence` store words from the Task | P1 | N3: both columns dropped |
+| Schema Q5: `rate` of nothing migrates the board | P1 | A1, A3, A4: no stamp rise; a write that matches nothing commits nothing |
+| Schema Q7: a failed finish is lost with the child's status | P2 | A4: said on stderr, exit is the child's |
+| Schema Q8: a row before the spawn; a deleted Task fails the insert; reads take the write lock | P2 | A4, A3 |
+| IPC Q1: a shadowed profile id launches another profile | P1 | B1: first profile per id |
+| IPC Q2: an earlier gate hides the availability sentence | P2 | B1: drawn on the runtime line regardless |
+| IPC Q3: another profile of the default runtime read as explicit | P2 | `6ac1062e` |
+| IPC Q4: a retained preview outlives a changed routing file or withdrawn consent | P1 | B2: digest retained, refused at submit |
+| IPC Q6: a rule id can write a sentence of its own; a stale sentence is drawn | P1 | `6ac1062e`, `0c1e6870`, B2, B1 |
+| IPC Q7: duplicate repository ids; Settings count beside a refused file; consent copy | P2 | B2, N5, B3 |
