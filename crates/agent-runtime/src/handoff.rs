@@ -2267,13 +2267,11 @@ fn parse_refusal(line: &str, earlier: Option<&str>, breaks: bool) -> Refusal {
     let (line, happened_to) = match line.find(CARRIED_SUFFIX) {
         Some(cut) => (
             &line[..cut],
-            refusal_text_back(
-                line[cut + CARRIED_SUFFIX.len()..]
-                    .trim_end()
-                    .trim_end_matches(')')
-                    .trim(),
-                breaks,
-            ),
+            // Only the bracket Tervin closed the clause with: `Codex (app-server)` ends in one too.
+            {
+                let name = line[cut + CARRIED_SUFFIX.len()..].trim_end();
+                refusal_text_back(name.strip_suffix(')').unwrap_or(name), breaks)
+            },
         ),
         None => (line, String::new()),
     };
@@ -5123,6 +5121,34 @@ mod tests {
         }
         for line in lines {
             assert!(prompt.contains(line), "{prompt}");
+        }
+    }
+
+    #[test]
+    fn a_name_a_refusal_happened_to_that_ends_in_a_bracket_reads_back_exactly() {
+        let json = stint_edited(|p| {
+            p.insert(
+                "refusals".into(),
+                serde_json::json!([
+                    {"action": "deploy", "by": "runtime", "carriedFrom": "Codex (app-server)"}
+                ]),
+            );
+        });
+        let mut prompt = ContextBundle::from_stint(&json).unwrap().to_prompt();
+        for hop in 1..=2 {
+            let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+                text: prompt.clone(),
+            })]);
+            assert_eq!(
+                next.refusals[0].carried_from.as_deref(),
+                Some("Codex (app-server)"),
+                "hop {hop}"
+            );
+            prompt = next.to_prompt();
+            assert!(
+                prompt.contains("it happened to Codex (app-server))\n"),
+                "{prompt}"
+            );
         }
     }
 
