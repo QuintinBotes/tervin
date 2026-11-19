@@ -282,11 +282,11 @@ use crate::commands::{blocking, CommandError, Result};
 use crate::state::AppState;
 use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
-use tervin_core::{ThreadId, Timestamp, Verdict};
+use tervin_core::{ThreadId, Timestamp, ToolKind, Verdict};
 use tervin_work::{
     Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, GateWaits, Isolation,
     MoveActor, NewCard, Role, RoleGlyph, RoleId, Spec, SpecId, SpecQuestion, SpecStatus,
@@ -748,14 +748,18 @@ pub struct RoleDraft {
     /// What this Role's Thread may spawn beneath it. Text, for the model's reason.
     #[serde(default)]
     pub subagent_policy: String,
+    /// The kinds of action this Role's Thread may take, as the six words (spec 012, IPC B5).
+    /// Words rather than `ToolKind`, so a word outside the six is refused by name rather
+    /// than as a payload that did not parse. Stored and shown, and not enforced: the check
+    /// that would hold them was deferred (spec 012, plan.md D17).
+    pub tools: Vec<String>,
 }
 
 /// One Task a plan proposed.
 ///
-/// Two fields and no more. A role and a set of criteria are named in section 7's
-/// description of the plan gate and are carried by no event in this tree, so a field for
-/// either would be one nothing fills: [`task_update`] assigns a Role and
-/// [`task_criteria_set`] writes criteria, and both are reachable the moment the card
+/// A title, a body and the Role the person chose for the row. Criteria are named in section
+/// 7's description of the plan gate and are carried by no event in this tree, so a field for
+/// them would be one nothing fills: [`task_criteria_set`] writes criteria once the card
 /// exists.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -763,6 +767,11 @@ pub struct ProposedTask {
     pub title: String,
     #[serde(default)]
     pub body: String,
+    /// The Role chosen on this row in the Specs view (spec 012, IPC B1), or none. Checked
+    /// inside the filing's transaction, and applied only by a new filing: a replay hands
+    /// back the cards as they stand and applies no Role.
+    #[serde(default)]
+    pub role_id: Option<String>,
 }
 
 /// What approving a plan filed.
@@ -2837,6 +2846,10 @@ fn filing_failed(e: tervin_work::WorkError) -> CommandError {
             format!("There is no Spec {id} in this project's board."),
         ),
         tervin_work::WorkError::Invalid(message) => CommandError::new("plan_conflict", message),
+        // A Role to change on the row rather than a write that failed; the sentence names it.
+        e @ tervin_work::WorkError::RoleNotInProject { .. } => {
+            CommandError::new("role_not_in_project", e)
+        }
         other => CommandError::new("board_unwritable", other),
     }
 }
@@ -3133,6 +3146,34 @@ fn checked_colour(colour: &str) -> Result<String> {
     Ok(trimmed.to_string())
 }
 
+/// A draft's tool words as kinds: a word outside the six is refused by name, and so is a
+/// set without `read` (spec 012, plan.md A1, items 2 and 3). Nothing enforces the set yet
+/// (plan.md D17); this decides only what is stored.
+fn checked_tools(words: &[String]) -> Result<BTreeSet<ToolKind>> {
+    let tools = words
+        .iter()
+        .map(|word| {
+            serde_json::from_value(serde_json::Value::String(word.clone())).map_err(|_| {
+                CommandError::new(
+                    "unknown_tool_kind",
+                    format!(
+                        "{word:?} is not a tool kind this build knows. A Role's tools are \
+                         read, edit, shell, web, mcp and subagent."
+                    ),
+                )
+            })
+        })
+        .collect::<Result<BTreeSet<ToolKind>>>()?;
+    if !tools.contains(&ToolKind::Read) {
+        return Err(CommandError::new(
+            "read_required",
+            "Every Role holds read. ACP agents and Codex read files without asking Tervin, \
+             so turning read off could not be held even once a Role's tools are enforced.",
+        ));
+    }
+    Ok(tools)
+}
+
 /// The glyph a save may write, or the refusal.
 ///
 /// **A new Role must name one of the five, and a Role that has one never loses it.** The
@@ -3252,6 +3293,7 @@ pub fn save_role(
         }
     };
     let glyph = checked_glyph(draft.glyph, existing.as_ref())?;
+    let tools = checked_tools(&draft.tools)?;
 
     let role = Role {
         id: existing
@@ -3272,6 +3314,7 @@ pub fn save_role(
         instructions: draft.instructions.clone(),
         handoff_rules: draft.handoff_rules.clone(),
         subagent_policy: draft.subagent_policy.clone(),
+        tools,
         created_at: existing.as_ref().map_or(now, |role| role.created_at),
         updated_at: now,
     };
@@ -3373,7 +3416,11 @@ pub fn approve_plan_gate(
     let cards = tasks
         .iter()
         .map(|proposed| {
-            checked_title(&proposed.title).map(|title| new_card(title, &proposed.body, &blank))
+            checked_title(&proposed.title).map(|title| NewCard {
+                // Checked by the store inside the filing, and applied only by a new one.
+                role_id: proposed.role_id.clone().map(RoleId::from_external),
+                ..new_card(title, &proposed.body, &blank)
+            })
         })
         .collect::<Result<Vec<_>>>()?;
 
@@ -4200,6 +4247,12 @@ pub fn preview_launch(
         )
     };
     let plan = (isolation != Isolation::Worktree).then(|| plan_for(isolation));
+    let plan_unanswered = match &spec {
+        Some(s) if s.execution_mode == ExecutionMode::SupervisedMultiAgent => {
+            board.plan_gate_open(&s.id)?
+        }
+        _ => false,
+    };
     let mut unmet = None;
     if task.archived_at.is_some() {
         unmet = Some("Restore this archived Task before launching.".into());
@@ -4213,6 +4266,8 @@ pub fn preview_launch(
             || !matches!(s.status, SpecStatus::Approved | SpecStatus::Executing)
     }) {
         unmet = Some("Approve the Spec before launching this Task.".into());
+    } else if plan_unanswered {
+        unmet = Some(tervin_work::store::PLAN_GATE_OPEN.into());
     } else if let Some(why) = decided.unmet.clone() {
         unmet = Some(why);
     } else if let Some(why) = plan

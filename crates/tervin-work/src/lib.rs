@@ -1,16 +1,21 @@
 //! The work model: what a Spec and a Task are, where a Task may go next, and the rows
 //! that hold both.
 //!
-//! Three modules and one rule about which is which.
+//! Five modules and one rule about which is which.
 //!
 //! - [`status`] is where a Task can be and where it may go: `TaskStatus`, the transition
 //!   table, and the three columns the board draws. It decides moves and stores nothing.
 //! - [`model`] is the rows: a Spec, a Task, what a Task is judged by, who moved it, and
 //!   what is waiting on a person. It holds no SQL.
 //! - [`store`] is the SQLite file, its migration and every query.
+//! - [`coordinator`] is which pattern a launch runs under and which tool kinds its
+//!   Thread holds, as pure functions of facts the caller read. It reads nothing itself.
+//! - [`board_rules`] is what a board rule may say and the sentence it carries when its
+//!   guard trips. The cascade that acts on rules is in [`store`], inside the transaction
+//!   of the change that fired it.
 //!
 //! **What is here and what is `tervin-core`'s.** The ids, `SpecStatus`, `ExecutionMode`,
-//! `Isolation`, `GateKind` and `Verdict` live in `tervin_core::work`, because a name
+//! `Isolation`, `GateKind`, `ToolKind` and `Verdict` live in `tervin_core::work`, because a name
 //! other crates compile against belongs in the crate that depends on nothing.
 //! `TaskStatus` does not, and the reason is the transition table: a status with a table
 //! of legal moves and a persistence layer beneath it is not vocabulary, and
@@ -40,10 +45,13 @@
     )
 )]
 
+pub mod board_rules;
+pub mod coordinator;
 pub mod model;
 pub mod status;
 pub mod store;
 
+pub use board_rules::{BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE};
 pub use model::{
     mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role,
     RoleGlyph, Spec, SpecQuestion, Task, TaskTransition, VerdictCounts, VerdictRecord,
@@ -58,5 +66,5 @@ pub use store::{Filed, Filing, NewCard, RoleUsage, Store, TaskEdit, TaskFilter, 
 // vocabulary, and a second `SpecStatus` defined here would be the drift the one-list
 // rule exists to prevent.
 pub use tervin_core::{
-    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, Verdict,
+    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ToolKind, Verdict,
 };
