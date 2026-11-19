@@ -293,6 +293,57 @@ fn approving_a_spec_with_an_open_question_is_refused_and_names_the_question() {
 }
 
 #[test]
+fn a_resolution_line_with_nothing_after_it_leaves_the_question_open_and_blocks_approval() {
+    // #251: `resolution:` with nothing after it was stored as an empty answer, so the
+    // question was drawn resolved, counted as answered and raised no finding.
+    let f = Fixture::new();
+    f.write(
+        "blank.md",
+        "## Requirements\n\nSomething.\n\n## Acceptance criteria\n\n- [ ] It works\n\n\
+         ## Open questions\n\n- Which option?\n  resolution:\n",
+    );
+    let id = work::list_specs(&f.board, f.root()).expect("a listing")[0]
+        .id
+        .clone();
+
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    assert_eq!(detail.questions.len(), 1);
+    assert_eq!(
+        detail.questions[0].resolution, None,
+        "a blank resolution line was drawn as an answer"
+    );
+    assert_eq!(detail.summary.open_questions, 1);
+    let result = work::approve_spec(&f.board, f.root(), &id, detail.summary.hash.clone().unwrap())
+        .expect("an answer");
+    assert!(
+        !result.approved,
+        "a Spec whose only question has a blank answer was approved"
+    );
+}
+
+#[test]
+fn a_blank_answer_an_earlier_build_stored_still_reads_as_an_open_question() {
+    // #251's other half: the parser before the fix minted the board's row with "", and
+    // that row outlives the fix.
+    let f = Fixture::new();
+    f.write(
+        "stored.md",
+        "## Requirements\n\nSomething.\n\n## Open questions\n\n- Which option?\n",
+    );
+    let id = work::list_specs(&f.board, f.root()).expect("a listing")[0]
+        .id
+        .clone();
+    let mut row = f.board.questions(&id).expect("the questions").remove(0);
+    row.resolution = Some(String::new());
+    row.resolved_at = Some(tervin_core::now());
+    f.board.save_question(&row).expect("the old parser's row");
+
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    assert_eq!(detail.questions[0].resolution, None);
+    assert_eq!(detail.summary.open_questions, 1);
+}
+
+#[test]
 fn approving_a_spec_promotes_its_backlog_tasks_and_records_the_approval_as_the_mover() {
     let f = Fixture::new();
     // No Open questions section at all, so there is nothing to refuse on.

@@ -2479,9 +2479,12 @@ fn questions_for(
             // The board's answer first, then the file's own `resolution:` line. A
             // question answered in the document is answered; a question answered here
             // is not written back into somebody's committed file.
+            // A blank answer is none: a parser before #251 stored `resolution:` with
+            // nothing after it as "", and those rows are still in boards.
             resolution: row
                 .resolution
                 .clone()
+                .filter(|answer| !answer.trim().is_empty())
                 .or_else(|| question.resolution.clone()),
             resolved_at: row.resolved_at,
             id: row.id,
