@@ -85,7 +85,9 @@ The second reading (`read_as_the_shells_do`) differs in two places, switched by 
    here-document's `<<` and its delimiter, with its body, which is text and is passed over to its
    closing line as the shells do; a process substitution (`<(…)`), which is a word; a redirection
    whose target holds a substitution (`>"$(…)"`), which runs; and one whose target is missing or
-   whose quote is not closed. The same pass is applied to a script read inside the line
+   whose quote is not closed. Nothing inside `((…))` is taken for a redirection: `$((1<<2))` is
+   a shift, and taken for a here-document it would pass over the lines after it as its body.
+   The same pass is applied to a script read inside the line
    (`bash -c`, `eval`, `trap`, `env -S`, a git configuration value) in `expand_text`.
 2. **A wrapper's options are read as getopt reads them.** `after_options` gains the flag: with it,
    a cluster whose first value-taking character is its last takes the next word
@@ -137,8 +139,8 @@ condition and loses none. Each reading has its own expansion budget.
 
 1. A `cdfae268` worktree and the branch, each with the same temporary recorder (not committed),
    classified every line of the frozen corpus (`tests/fixtures/054/corpus.txt`), `added_cases()`
-   (the commit message shapes and their near misses) and 97 probe lines, rounds 1 and 2 included:
-   22,345 lines. **0 lowered, 42 raised**: the three corpus lines above and 39 probe lines.
+   (the commit message shapes and their near misses) and 100 probe lines, rounds 1 and 2 included:
+   22,348 lines. **0 lowered, 44 raised**: the three corpus lines above and 41 probe lines.
 2. `no_line_is_rated_below_the_reading_at_c1a352a` (the floor, and allow-rule coverage against
    that reading) passes.
 3. `every_line_whose_level_changed_from_v3_p4_models_is_on_the_reviewed_list` passes with
@@ -155,7 +157,8 @@ In `classify.rs`, beside `a_redirection_before_the_program_does_not_hide_it`:
 quoted operators, a here-document's body, process substitutions, a target that runs, an open
 quote), `a_quoted_or_escaped_operator_stays_part_of_the_program_s_name`,
 `a_redirection_among_a_command_s_arguments_does_not_reach_its_options` (round 2's quoted target,
-`exec -la </dev/null`, `| sh>&2`, a glued redirection after a here-document and after S2),
+`exec -la </dev/null`, `| sh>&2`, a glued redirection after a here-document, after S2 and after
+`$((1<<2))`),
 `a_combined_exec_option_holding_a_takes_its_value_and_the_program_after_it_is_read` (with the
 quoted `'>'` value and the allow rule),
 `a_cluster_ending_in_a_value_option_is_read_as_getopt_reads_it_for_every_wrapper`,
@@ -167,7 +170,7 @@ first table.
 
 - Anything the splitter itself misreads in both readings: an ANSI-C quote `$'…'` (the line asks,
   as it did), a double-quoted substitution (`echo "$(rm</dev/null -rf ~)"` asks at High, as
-  `echo "$(rm -rf x)"` does), and a quote inside a comment, which hides the next line (#282).
+  `echo "$(rm -rf x)"` does), and a quote inside a comment or a here-document's body, which hides the next line (#282).
 - `[[ a > b ]]` and `(( a > b ))` compare rather than redirect; the pass takes the `>` out of the
   second reading's text, which can lower only that reading.
 - Deny and always-ask rules naming a program still match the current reading only (#279): a rule
