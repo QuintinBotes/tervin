@@ -6,11 +6,13 @@ read-only review before the board's SQLite schema or the IPC command surface in 
 changes. This file is that plan: exactly what changes on each protected surface, what each
 safeguard is for, and what is left out on purpose.
 
-**Revision 2**, after round 1 (`review-round1.md`, NO-GO on all four sections). Round 1's findings
-and what was done about each are the table at the end. Two features were **taken out of this
-build rather than given more mechanism**: the `tasks.md` writer (`tasks_md_save`, T011) and the
-gate runner with its Ledger rows (T018, T019 and the tasks that need them). What remains is
-narrower and is described as it will be built.
+**Revision 3**, after round 2 (`review-round2.md`: NO-GO on A and B, GO on D). Round 1
+(`review-round1.md`) was NO-GO on all four sections. Each round's findings and what was done about
+them are the tables at the end. Four features have been **taken out of this build rather than
+given more mechanism**: the `tasks.md` writer (T011) and the gate runner with its Ledger rows
+(T018 to T023) after round 1, and `task_file` (T031, T032) and the launch's `SPECIFY_*` variables
+(T028) after round 2. What remains is the listing, the read and the import of spec-kit features,
+the board table they need, the dependency guard, and a corrected Ledger header.
 
 Nothing below is built before the round that says GO for it. The parser
 (`crates/block-engine/src/speckit.rs`) is not a protected surface and is built (commit `914612ae`);
@@ -65,7 +67,12 @@ procedural and one in the code:
 1. The rule this branch follows is the rule for every branch with an unshipped step: no build of
    it launches the app against `paths::board_db()` before its number is fixed by a merge. Every
    test opens an in-memory board or a file under a temporary directory. This is recorded for the
-   coordinating session, which merges the wave.
+   coordinating session, which merges the wave. **Observed on 2026-11-19 at 11:35**, read-only
+   (`sqlite3 'file:...?mode=ro' 'PRAGMA user_version'`): the shared
+   `~/Library/Application Support/tervin/board.sqlite3` is stamped 5 and holds none of the in-flight
+   tables (no `board_rules`, `routes` or `speckit_tasks`), last written 2026-11-14. No number has
+   been spent, so round 2's repair-at-a-fresh-number has nothing to repair; whoever merges the wave
+   reads the stamp again before the first build that may run against it.
 2. The feature does not depend on the stamp being honest. `Store::import_speckit` runs the same
    `CREATE TABLE IF NOT EXISTS speckit_tasks` and its index inside its own `Immediate`
    transaction before it writes, and every read of `speckit_tasks` (the guard, the feature's read,
@@ -88,6 +95,11 @@ checked. A dependency reopened after its dependent started does not stop the dep
 when the dependent started, which is what the guard asserts. Round 1's A2 and A3 sequences are both
 of this kind, and the card's sentence and ARCHITECTURE.md say "started", not "in progress".
 
+**The guard is this build's (round 2, A(b)).** A Tervin built before this change does not know it,
+and a pre-012 build does not reread the stamp before a write, so such a build still open against
+the same board can start an imported Task. The claim, in the code and in ARCHITECTURE.md, is that a
+build carrying the guard refuses the start; it says nothing about a binary that predates it.
+
 A dependency is satisfied **only by a Task on this board, in the same project and feature, whose
 status is `done`**. A depended-on T-id with no Task on the board waits (round 1, A4): the sentence
 reads "T014 waits on T012 (not on the board; import tasks.md again to file it)". `depends_on`
@@ -101,16 +113,20 @@ waiting, in T-id order). The transition table is unchanged, which
 
 ## B. The IPC surface
 
-Every new or reshaped command lands in the commit with its first `invoke()` caller
+One command is new (`speckit_import`) and two are reshaped (`spec_list`, `spec_read`). Every new or
+reshaped command lands in the commit with its first `invoke()` caller
 (`ipc.registered.test.ts`, `exports.reachable.test.ts`). None takes a filesystem path from the
 webview.
 
-**The root check (round 1, B2a and B4a).** Every writing command below takes `expected_root`, the
-project the person was looking at. The host reads `state.project_root()` **once**, compares
-`project_key(expected_root)` with `project_key(captured)` (both canonicalised, so a symlinked
-project path and its target are one project), refuses a mismatch with "The project changed since
-this was drawn; nothing was written", and uses the captured root for the rest of the call. The
-webview's `expected_root` is compared and never opened.
+**The root check (round 1, B2a; round 2, B4 P1).** The one writing command left, `speckit_import`,
+takes `expected_key`: the host's canonical project key exactly as the row the person pressed on
+carried it (`SpecSummary.project_root`, which `list_specs` fills with `project_key(root)` when it
+draws the list). At admission the host reads `state.project_root()` once, canonicalises it once,
+and refuses unless `project_key` of that root equals `expected_key` byte for byte, with "The project
+changed since this was drawn; nothing was written". Every read and write after that uses the
+canonical root it computed, never the path again. The webview's value is compared and never
+canonicalised or opened, so round 2's sequence (a symlinked project path repointed from A to B
+between drawing and pressing) is refused: the row carries A's key and the admission computes B's.
 
 **B1. `spec_list` and `spec_read` gain a second source (T006).** `spec_list` keeps `.tervin/specs/`
 first and then lists `specs/NNN-*/` directories that hold a `spec.md`.
@@ -127,32 +143,53 @@ first and then lists `specs/NNN-*/` directories that hold a `spec.md`.
   line with its T-id and tick, the board's Task key and status where imported, and a `conflict`
   sentence where the file and the board disagree (T012): "tasks.md says [ ], board says done", or
   "line changed since import" where the line is no longer byte-equal to the stored `line`; plus the
-  count of lines the grammar could not read. **Read-only**: nothing in Tervin writes `tasks.md`
-  (B3). A conflict is ticked by the person in their editor.
-- **Reads are bound on the descriptor, not the name (round 1, B1b).** Every file is read through
-  `commands::read_inside_after`, which holds the parent directory open (opened refusing a link),
-  asks the kernel where it is, and opens the file relative to it with `O_NOFOLLOW | O_NONBLOCK`,
-  refusing anything that is not a regular file. Its `inside` check here is **equality**: the held
-  directory's real path must be exactly `<canonical root>/specs/<dir>`, so `specs` or `<dir>` being a
-  link, or being moved, is refused. The function gains a byte cap: the opened file's own length is
-  checked against `MAX_MEMBER_BYTES` and the read is `take(MAX_MEMBER_BYTES + 1)`, refused past it,
-  so a file that grows after the check is not read to its end. (The existing `.tervin/specs` reader,
-  `read_snapshot`, has the name-then-read gap round 1 describes; it is a pre-existing defect and is
-  filed as an issue, not changed here.)
-- **Discovery.** `specs` is checked with `symlink_metadata` and must be a real directory; its
-  entries are listed with `read_dir`; a name must match `^\d{3,}-[A-Za-z0-9._-]+$` and be a real
-  directory by `symlink_metadata`; at most `MAX_MEMBERS` (512), with `listing_truncated` set past
-  it. Companions are presence only (`symlink_metadata` of `plan.md`, `tasks.md`, `checklists/`), and
-  no plan or checklist is read.
+  count of lines the grammar could not read. **Read-only**: nothing on a spec-kit row writes
+  `tasks.md` (B3); the general file editor can still save a file a person opens in it, as it can
+  any file. A conflict is ticked by the person.
+- **Every read and the listing are reached from held handles, one component at a time, with no
+  link followed (round 1, B1b; round 2, B1).** `block-engine`'s `workspace_dir.rs` already has this
+  walker for `.tervin/` layouts, reviewed under spec 051: `open_without_links` opens the canonical
+  project root refusing a link, then each component from the handle before it with `O_NOFOLLOW`, and
+  `read_bounded` checks the opened handle is a regular file, refuses past `MAX_MEMBER_BYTES` by its
+  `fstat`, and reads at most one byte more, refusing a file that grew. Two `pub` functions are added
+  there over the same two private ones, and nothing else in that module changes:
+  `read_without_links(root, path)` (the walker, then `read_bounded`) and
+  `list_without_links(root, path)` (the walker ending on a directory, then the names read from that
+  held handle with `rustix::fs::Dir`). `open_without_links` gains one parameter, whether its last
+  component is a file or a directory; its one existing caller passes "file".
+- So the listing is `list_without_links(root, specs)`: the names come from the directory that was
+  opened, and `specs` being a link, or being swapped for one after any check, is refused at the
+  open rather than followed. For each name that `feature_key` accepts, `list_without_links(root,
+  specs/<name>)` gives the feature's own entries, which decide whether it has a `spec.md` (listed
+  only if it does) and the companions' presence (`plan.md`, `tasks.md`, `checklists`), with no
+  second lookup by name. A name reached through a link is not listed, the rule the `.tervin/specs`
+  listing already follows. At most `MAX_MEMBERS` (512) features, with `listing_truncated` past it.
+- **The guarantee, stated for relocation (round 2, B1).** There is no path check to race: every
+  component was a real directory entry, not a link, below the project root at the moment it was
+  opened from its parent, and nothing is resolved by name again afterwards. A directory moved
+  elsewhere after it was opened is still read through its handle, so the bytes read are those of
+  the directory that was reached inside the project; a link planted after the open is never
+  followed, because the file is opened from the held directory with `O_NOFOLLOW`.
+- The existing `.tervin/specs` reader, `read_snapshot`, keeps the name-then-read gap round 1
+  described; it is filed as #245 and not changed here.
 - **Criteria marked by hand (spec Q2's default) is not built**: it needs a board table for the marks.
 
-**B2. `speckit_import(expected_root, feature)` (T009).** A person's press on a spec-kit row.
+**B2. `speckit_import(expected_key, feature)` (T009).** A person's press on a spec-kit row.
 
 - The root check above.
-- **`feature` must equal, byte for byte, one entry name `read_dir` returns for `specs`** (round 1,
-  B2b), so on a case-insensitive volume `001-Factory` cannot import a second set of Tasks for the
-  directory spelled `001-factory`. The stored `feature` is that entry's spelling.
-- Reads `tasks.md` and `spec.md` as B1 does, and parses them (section E).
+- **`feature` must equal, byte for byte, one name `list_without_links` returns for `specs`** (round
+  1, B2b), so on a case-insensitive volume `001-Factory` cannot import a second set of Tasks for
+  the directory spelled `001-factory`. The stored `feature` is that entry's spelling.
+- **A feature's identity is its directory's name as spelled (round 2, B2).** Renaming the
+  directory, a case-only rename included, makes a different feature: the next import files its
+  lines again under the new name, and the Tasks the old name filed stay on the board, linked to
+  the old name, until a person archives or deletes them. The Specs row for the new name says
+  nothing about the old one. This is the rule, stated, rather than a guess at which renames are
+  "the same".
+- **A ticked line is not filed as work.** `- [x]` is done in the file; importing it as
+  `ready_for_agent` would put finished work back on the board. It is counted in the result as
+  `done_in_file`, and no stored dependency names it (a dependency on a ticked line is met).
+- Reads `tasks.md` and `spec.md` with `read_without_links`, and parses them (section E).
 - One `Immediate` transaction in a new `Store::import_speckit`: first the create-if-absent of
   section A, then for each readable task line in file order, skip it if `(project_root, feature,
   t_id)` is already linked, else insert the Task (key minted inside the transaction as `Store::file`
@@ -162,9 +199,10 @@ first and then lists `specs/NNN-*/` directories that hold a `spec.md`.
   and carries the line verbatim, the phase heading, and for a `[US#]` line the story's title and
   Independent Test from `spec.md`. Nothing from the file reaches a path, an environment variable, a
   command or a permission: it becomes a Task's title and body, which are free text a person types.
-- Returns `{ created: TaskCard[], already: number, not_imported: number, replayed: boolean }`;
-  `replayed` is true when every readable line was already linked (SC-004). A line the grammar could
-  not read is counted in `not_imported` and no Task is made from it.
+- Returns `{ created: TaskCard[], already: number, done_in_file: number, not_imported: number,
+  replayed: boolean }`; `replayed` is true when nothing was created and at least one line was
+  already linked (SC-004). A line the grammar could not read is counted in `not_imported` and no
+  Task is made from it.
 
 **B3. `tasks_md_save` is taken out of this build (round 1, B3a to B3c).** Round 1 found three
 ways the planned writer could tick the wrong line or lose an edit: a line rewritten under the same
@@ -176,24 +214,15 @@ does not have, the second writer of a cloned file is not built: T011 is DEFERRED
 line tells the person which lines to tick. The parser's `tick` function, which had no other
 reader, is removed in the same commit as B2.
 
-**B4. `task_file(expected_root, draft, criteria)` (T031).** A Task and its criteria in one
-`Immediate` transaction (a new `Store::create_task_with_criteria`) behind the root check. It closes
-the open item in `docs/superpowers/TODO.md` (filing a Task with its criteria in one call; a writing
-command that takes the project root it was invoked for). Duplicate in `useBoard.ts` moves to it and
-its create-then-criteria-then-delete compensation goes. `task_create` and `task_criteria_set` stay
-for their other callers. Round 1 found the transaction sound; its finding (a symlinked project
-path) is the root check's canonical comparison.
+**B4. `task_file` is taken out of this build (round 2, B4 P1).** Round 2 found the root check as
+first designed could file one project's draft on another's board. The check is fixed above for the
+command that remains; `task_file` itself, its New task sheet and moving Duplicate onto it (T031,
+T032) are DEFERRED, and Duplicate keeps its existing compensated pair.
 
-**B5. `LaunchConfig.env` on a spec-kit Task's launch (T028), checked in the checkout it launches
-in (round 1, B5).** `task_launch` adds `SPECIFY_FEATURE_DIRECTORY=specs/<feature>` and
-`SPECIFY_FEATURE_NO_PERSIST=1` only when all of these hold, checked after the worktree is created
-and before the runtime starts: the Task has a `speckit_tasks` row; `<feature>` matches the pattern;
-and in **the launch worktree**, `specs` and `specs/<feature>` are each a real directory by
-`symlink_metadata`, and the canonical path of `specs/<feature>` starts with the canonical worktree
-path. Otherwise neither variable is set. The values carry nothing from outside the repository: a
-relative path to a directory the check just found inside the checkout, and a flag that makes
-spec-kit's scripts write less. The launch preview lists no environment today and gains no field.
-Tervin never runs `specify`.
+**B5. The `SPECIFY_*` launch variables are taken out of this build (round 2, B5).** Round 2 found
+that the checkout Tervin checks and the root spec-kit resolves the selector against can differ (a
+project below the repository root; a profile setting `SPECIFY_INIT_DIR`). T028 is DEFERRED; no
+launch carries either variable, and `LaunchConfig.env` is unchanged.
 
 ## C. The gate runner is taken out of this build (round 1, C1 to C5)
 
@@ -235,8 +264,8 @@ grammar is spec-kit 1.3.0's as installed:
 
 ## What this plan does not do
 
-- No `tasks.md` writer (B3), no gate runner and no new Ledger row (C, D), no `issue_number` (A), no
-  criteria marked by hand (B1).
+- No `tasks.md` writer (B3), no `task_file` (B4), no `SPECIFY_*` variables (B5), no gate runner
+  and no new Ledger row (C, D), no `issue_number` (A), no criteria marked by hand (B1).
 - Nothing is sent off the machine: US3's issue creation is blocked on spec 015.
 - `specify` is never run, and no `.specify/` script is run.
 
@@ -260,3 +289,15 @@ grammar is spec-kit 1.3.0's as installed:
 | C1 to C5 the runner's policy, lookup, liveness, drain and evidence | P1, P2 | Runner taken out (C) |
 | D1 `EnforcedAllow` from a classifier | P1 | No gate Run is written (C, D) |
 | D2 a real refusal missing from the Ledger | P2 | No gate Run is written (C, D) |
+
+## Round 2 findings and resolutions
+
+| Finding | Severity | Resolution |
+|---|---|---|
+| A(a) a stamp already spent needs a repair at a fresh number | P2 | Observed: the shared board is stamped 5 with no in-flight table, so none is spent; the procedure keeps it so (A) |
+| A(b) an older build still open starts an imported Task unguarded | P2 | The claim is narrowed to "a build carrying the guard refuses the start" (A) |
+| B1 discovery follows a link swapped in; a held directory moved after the path check | P2 | Listing and reads go through `workspace_dir`'s held-handle walker; no path check to race; relocation stated (B1) |
+| B2 a case-only rename imports a second set | P2 | The identity rule is stated: a renamed directory is a different feature (B2) |
+| B4 a repointed symlink files A's draft on B's board | P1 | The key comes from the host's row and is compared exactly; `task_file` taken out (B4) |
+| B5 the checked checkout and spec-kit's root can differ | P2 | Launch variables taken out (B5) |
+| (g) wording of the no-write sentence, and the task order | P3 | Sentence scoped to the spec-kit row; tasks.md updated |
