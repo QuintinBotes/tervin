@@ -296,6 +296,36 @@ Round 1 said GO on part D and NO-GO on A, B and C. Each finding, and the amendme
   from a row carrying a `task_id` (in this build only `attempt_launch` attaches one, through
   `caused_by`) whose intent parses as an object with `kind` `task_launch` and a string `role`.
 
+### Round 2 (`reviews/ipc-round2.md`) and what round 3 asks
+
+Round 2 said GO on parts A and D, and NO-GO on B and C. Closed there: A2, A3, B1 (the delete before
+the claim), B2, C2, C3; N1 and N3 held. Open, and the amendment for each:
+
+- **B1 (P2), a refresh that changes the prompt under a person who read the earlier one.** Amended
+  in `LaunchModal`: it remembers the prompt of the preview it is showing for a draft. When a preview
+  arrives for the *same* draft (a refresh nobody asked for, such as the one after the opening docker
+  read) and its prompt differs, that preview is not launchable: Launch says "The prompt changed
+  after this preview was drawn. Read it again before launching.", and a "Read the new prompt" button
+  beside the sentence brings the prompt into view and clears the hold. A preview for a draft the
+  person changed is drawn as today; a change of field also clears a hold. This covers every part of
+  the prompt, so the same race with criteria or a title edited in another window closes with it.
+- **B3 (P2), the launch error echoing the prompt.** Amended: for an eligible task-launch row,
+  `run_row` withholds `error` as it withholds `prompt`, with `withheld`'s length-and-setting shape:
+  `prompt` under `Wider::PromptText`, and `error` served only when both `PromptText` and
+  `AgentMessages` are on (an adapter's message can carry either), otherwise withheld naming the
+  first of the two that is off. `kind`, `base`, `base_sha`, `mounts`, `isolation_detail` and `role`
+  are served as before; other rows keep their bytes.
+- **N2 (P2), a legacy Role bound to another project between claim and finish.** Amended: the finish
+  writes `role_id = (SELECT id FROM roles WHERE id = ?1 AND project_root IN (?2, ''))` with the
+  Task's own `project_root`, the scope `Store::role` uses, so a Role no longer this project's
+  resolves to none.
+- **N4 (P2), Markdown in a Role's name.** Amended by narrowing: the trace export's prose never prints
+  the name. It says "A Role was recorded at launch; its name is `role` in the record below." or "No
+  Role was recorded on this Run.", and the name appears only inside the fenced JSON record, where
+  serde escapes it as data. The window's `RunTrace` draws it as React text. In the prompt, the tail
+  after `Role instructions (verbatim, to the end of this prompt):` is the instructions, whatever
+  they say, which is what that line states.
+
 ### Not built here, and why
 
 - FR-008 and T024 (one colour per Role, the tile filled in the accent): 048 removed role hues from
