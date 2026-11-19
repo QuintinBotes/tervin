@@ -1,4 +1,4 @@
-**What spec 054 (git as an allowlist) does to this issue.** It is on `spec-054-git-allowlist`, not merged, with code review round 3 still to run. This issue stays open, and it does not close before that branch merges.
+**What spec 054 (git as an allowlist) does to this issue.** It merged into `v3-p4-models` in #235 on 2026-11-19, after three code review rounds (the four P2s of round 3 fixed by raising levels, under the three-round cap). This issue stays open: 054 closes none of its shell-grammar rows.
 
 054 changes which git lines ask. It closes none of the shell-grammar rows here. `VERSION="$(git describe)"` keeps asking, because its substitution is quoted. 054's commit-message relief (D14) reads only Claude Code's two commit-message forms.
 

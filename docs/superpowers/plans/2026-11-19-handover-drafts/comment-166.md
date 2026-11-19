@@ -1,4 +1,4 @@
-**What spec 054 (git as an allowlist) closes here, and what stays open.** It is on `spec-054-git-allowlist`, not merged, with code review round 3 still to run. This issue stays open, and it does not close before that branch merges.
+**What spec 054 (git as an allowlist) closes here, and what stays open.** It merged into `v3-p4-models` in #235 on 2026-11-19. This issue stays open for the rows on lines with no git.
 
 **Closed for git by 054:**
 - Environment that runs a program is closed on the line by FR-009 and FR-010, and across lines for `GIT_*` program variables by D12.
@@ -19,4 +19,4 @@
 
 D37 does not list these for 054. Instead it bounds where such state can reach a Low git line (FR-036). These rows are tracked work outside 054's Low surface.
 
-Under the three-round cap on 054's code review, anything round 3 finds that belongs to the general classifier comes here as an issue of its own.
+Round 3 of 054's code review placed two residuals in the general classifier, filed as #233 (`a=comm; n="${a}ands[git]=1"; echo $((n))`) and #234 (`read n < f; echo $((n))`).
