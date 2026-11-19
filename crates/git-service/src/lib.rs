@@ -200,6 +200,19 @@ pub(crate) fn git(cwd: &Path) -> Command {
     command
 }
 
+/// The start of every diff Review reads. No external diff or textconv, whose output cannot
+/// be applied back as a hunk. Prefixes named, because `diff.noprefix` drops `a/` and `b/`
+/// while `git apply` strips one component regardless, which applied a hunk of `docs/a.txt`
+/// to the repository's own `a.txt`.
+const DIFF: [&str; 6] = [
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
+
 /// Settings under which git starts none of the programs it would otherwise start on its
 /// own, for [`contained`].
 const NO_PROGRAMS: [(&str, &str); 3] = [
@@ -614,13 +627,8 @@ impl GitService {
 
     /// Diff for the requested change set.
     pub fn diff(&self, root: &Path, mode: DiffMode) -> Result<Vec<FileDiff>> {
-        let mut args = vec![
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--find-renames",
-        ];
+        let mut args = DIFF.to_vec();
+        args.push("--find-renames");
         match mode {
             DiffMode::Unstaged => {}
             DiffMode::Staged => args.push("--cached"),
@@ -633,11 +641,7 @@ impl GitService {
                 if stderr.contains("unknown revision")
                     || stderr.contains("ambiguous argument 'HEAD'") =>
             {
-                self.run_bytes(
-                    root,
-                    &["diff", "--no-color", "--no-ext-diff", "--no-textconv"],
-                    &[root],
-                )?
+                self.run_bytes(root, &DIFF, &[root])?
             }
             Err(e) => return Err(e),
         };
@@ -646,9 +650,7 @@ impl GitService {
 
     /// Diff for one path only, which is what the review pane fetches on demand.
     pub fn diff_file(&self, root: &Path, mode: DiffMode, path: &str) -> Result<Option<FileDiff>> {
-        // `--no-textconv` because a textconv's output is for reading and cannot be applied,
-        // and a hunk staged from it would not be the file's.
-        let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
+        let mut args = DIFF.to_vec();
         match mode {
             DiffMode::Unstaged => {}
             DiffMode::Staged => args.push("--cached"),
@@ -663,16 +665,8 @@ impl GitService {
     /// Untracked files have no diff against the index, so their content is shown
     /// as an all-added diff instead of an empty one.
     pub fn diff_untracked(&self, root: &Path, path: &str) -> Result<Option<FileDiff>> {
-        let args = [
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-index",
-            "--",
-            "/dev/null",
-            path,
-        ];
+        let mut args = DIFF.to_vec();
+        args.extend(["--no-index", "--", "/dev/null", path]);
         let Contained {
             mut command,
             emptied,
@@ -1107,7 +1101,9 @@ impl GitService {
         use std::io::Write as _;
         use std::process::Stdio;
 
-        let mut args: Vec<&str> = vec!["apply"];
+        // `nowarn` over whatever `apply.whitespace` says: `fix` would stage bytes other than
+        // the ones Review drew.
+        let mut args: Vec<&str> = vec!["apply", "--whitespace=nowarn"];
         if reverse {
             args.push("--reverse");
         }
@@ -3435,5 +3431,50 @@ mod tests {
             paths,
             vec!["a\tb.txt".to_string(), "with space.txt".to_string()]
         );
+    }
+
+    #[test]
+    fn a_hunk_read_under_diff_noprefix_is_applied_to_the_file_it_names() {
+        if !have_git() {
+            return;
+        }
+        // `diff.noprefix` drops `a/` and `b/`, and `git apply` strips one component anyway:
+        // a hunk of `docs/a.txt` was staged into the repository's own `a.txt`.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "old\n", "top");
+        repo.commit_file("docs/a.txt", "old\n", "docs");
+        repo.git(&["config", "diff.noprefix", "true"]);
+        repo.write("docs/a.txt", "new\n");
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        assert_eq!(diffs[0].path, "docs/a.txt");
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let staged = svc().apply_patch(repo.path(), &patch, false, true);
+
+        assert!(staged.is_ok(), "{staged:?}");
+        assert_eq!(
+            repo.read_git(&["diff", "--cached", "--name-only"]),
+            "docs/a.txt"
+        );
+    }
+
+    #[test]
+    fn a_staged_hunk_keeps_the_whitespace_it_was_drawn_with() {
+        if !have_git() {
+            return;
+        }
+        // `apply.whitespace=fix` in any configuration would strip the trailing space Review
+        // showed, and stage bytes nobody saw.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "old\n", "initial");
+        repo.git(&["config", "apply.whitespace", "fix"]);
+        repo.write("a.txt", "new \n");
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        svc().apply_patch(repo.path(), &patch, false, true).unwrap();
+
+        let staged = repo.git_output(&["cat-file", "blob", ":a.txt"]).stdout;
+        assert_eq!(String::from_utf8_lossy(&staged), "new \n");
     }
 }
