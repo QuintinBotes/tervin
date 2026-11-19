@@ -334,34 +334,33 @@ and review, so US3 waits for it (T017 to T022, T025, T026).
 | F6: the preview states two levels | The allow reason names none; the window labels the decision and the reading apart (engine 4, IPC). |
 | F7: a policy denial attributed to the approver | Gone with the re-check (Narrowed). |
 
-## After round 3: what is built, and what is deferred with its finding
+## After round 3: what ships, and what is deferred with its finding
 
 Round 3 (`reviews/user-rules-round3.md`) returned NO-GO, and it was the last round. Its verdicts on
 the safeguard itself held: **question 1 (the window only tightens) HOLDS, question 2 (every rule is
 recorded before it is in force or out of force, a failed record changes nothing, no gate read waits
 on the record) HOLDS, and question 5 (deleting `AddRule`) HOLDS**; round 2's F2, F6 and F7 and round
-1's P2 2 are CLOSED. Every open P2 is in one of four places, and each is taken out rather than
-answered with more mechanism:
+1's P2 2 are CLOSED. The open P2s:
 
 | Open at round 3 | Where it lives | What happens to it |
 |---|---|---|
-| 1, 2, 3: stored identity, removing the right row, a malformed key at launch | Keeping rules across a restart | **Deferred.** No rule is stored: a rule added in Settings is in force in this Tervin until it quits, and Settings says so beside the form (`a_rule_added_here_is_not_kept_across_a_restart` holds the sentence). With nothing stored, nothing is loaded at launch, so none of the three inputs exists. |
-| 4, 5: preview `cwd` differs from evaluation's; a stale answer under a new line | "Try a command" (US2) | **Deferred**, with `RulesEngine::preview` and the decide split: no engine code is kept for a surface that is not drawn. |
-| 6: a native banner or menu item approves an action whose full text it did not show | The banner and the menu bar extra, which 006 does not change | **Pre-existing**, filed as #260. 006 adds no approval surface and no path to one. |
-| 7: the working tree's `Store` had lost existing methods | An editing slip in the uncommitted tree the review read, not the design | The `Store` change went with persistence; `store.rs` is unchanged from `v3-p4-models`. |
-| P3: the blank-pattern refusal said it would match every line | The refusal's words | Now "A rule needs a pattern." |
+| 1, 2, 3: stored identity, removing the right row, a malformed key at launch | Keeping rules across a restart | **Deferred** with the editor. |
+| 4, 5: preview `cwd` differs from evaluation's; a stale answer under a new line | "Try a command" (US2) | **Deferred**, with `RulesEngine::preview` and the decide split. |
+| 6: a native banner or menu item approves an action whose full text it did not show | The banner and the menu bar extra, which 006 does not change | **Pre-existing**, filed as #260. |
+| 7: the working tree's `Store` had lost existing methods | An editing slip in the uncommitted tree the review read, not the design | Gone: `store.rs` is unchanged from `v3-p4-models`. |
+| P3: the blank-pattern refusal said it would match every line | The refusal's words | Deferred with the editor. |
 
-What is built is therefore the part whose questions held: `RuleSource`; `RulesEngine::edit_rules`
-(the record written under the edit mutex, the swap under the rules lock); `rules_add(RuleDraft)`
-taking deny only and `rules_remove(id)` taking only the person's own, each recording `rule_added` or
-`rule_removed` with the rule's JSON before the swap and refusing the change when the record fails;
-`ApprovalOutcome::AddRule` deleted; the classifier's allow reason naming no level; the ctl refusal no
-longer recommending an allow rule; and Settings' list, form and the sentence saying how long a rule
-lasts and that a request already waiting is still the person's. `rules_list` keeps its shape (a
-list), `settings_set` is unchanged (nothing it could reach is stored; its writing any key, consent
-records included, is pre-existing and filed as #261), and no `Store` method is added.
+**The deny-rule editor was built and taken out.** A slice kept in memory (deny rules only, removal of
+your own only, each change recorded through `RulesEngine::edit_rules` before it took effect, a rule
+lasting until Tervin quits, and Settings saying so) was committed as `996f98e8` on the strength of
+round 3's verdicts on questions 1 and 2. No round returned GO for it, and the owner's rule is to
+build only what a GO covers, so the coordinating session had it reverted (`c19d2f30`). `rules_add`
+and `rules_remove` are back to their unwired one-line bodies, Settings' rules list is read only, and
+every task that slice built is marked deferred in `tasks.md`. A fourth round on it is the owner's
+decision.
 
-Whether this narrowing is what a GO covers is the coordinating session's to confirm: no round
-returned GO on a design as a whole, and the build rests on the round 3 verdicts for questions 1, 2
-and 5, which are about exactly the in-memory add and remove path, with persistence and the preview
-removed so that none of the open findings has anything to attach to.
+**What ships** is what a holding verdict or an honesty fix covers, each its own commit:
+`ApprovalOutcome::AddRule` deleted (`f3a2cd2d`, question 5), the classifier's allow reason naming no
+level (`a9e58292`, round 2's F6 closed), and the ctl refusal no longer recommending an allow rule
+(`8ed9852c`, round 1's P2 8 closed). `settings_set` writing any key, consent records included, is
+pre-existing and filed as #261.
