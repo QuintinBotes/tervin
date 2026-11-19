@@ -1356,9 +1356,13 @@ impl AppState {
         {
             let files = state.files.clone();
             let root = state.project_root();
+            // Taken here, not on the thread: a project change asked for while the thread
+            // waits to run must replace this walk, not be replaced by it.
+            let ticket = files.ticket();
             let indexing = Arc::clone(&state);
             std::thread::spawn(move || {
-                let snapshot = crate::tasks::index_project(&indexing.tasks, &files, &root);
+                let snapshot =
+                    crate::tasks::index_project_with(&indexing.tasks, &files, &root, ticket);
                 tracing::info!(
                     "indexed {} files and {} directories in {}ms{}",
                     snapshot.file_count(),
