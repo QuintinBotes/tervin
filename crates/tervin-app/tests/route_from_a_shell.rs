@@ -1,0 +1,357 @@
+//! `tervin route` from a shell, driven through the real binary (spec 002, SC-003).
+//!
+//! The agents are fake `claude` and `codex` scripts on a temporary `PATH` that write their argv,
+//! one element per line after a count, and their working directory to a log: the real agent CLIs
+//! are never run here. `HOME` is a temporary directory, so `agents.toml`, the workspace database
+//! and the board are this test's own.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use tervin_app::cli;
+
+const AGENTS: &str = r#"default_profile = "claude"
+
+[[profile]]
+id = "claude"
+name = "Claude Code"
+runtime_id = "claude-code"
+binary = "claude"
+
+[[profile]]
+id = "codex"
+name = "Codex"
+runtime_id = "codex"
+binary = "codex"
+
+[[profile]]
+id = "muse"
+name = "Muse"
+runtime_id = "muse"
+binary = "tervin-route-absent-muse"
+
+[[routing.rule]]
+id = "debugging"
+keywords = ["failing", "bug"]
+agent = "codex"
+
+[[routing.rule]]
+id = "docs"
+categories = ["docs"]
+agent = "claude-code"
+"#;
+
+/// A fake agent: records its argv and directory, or, with `TERVIN_FAKE_MODE=trap`, says it is
+/// ready and waits for an interrupt, records it, and dies of it.
+const FAKE: &str = r#"#!/bin/sh
+log="$TERVIN_FAKE_LOG"
+if [ "$TERVIN_FAKE_MODE" = trap ]; then
+  trap 'echo INT >> "$log"; trap - INT; kill -INT $$' INT
+  echo ready >> "$log"
+  while :; do sleep 0.1; done
+fi
+{ echo "$(basename "$0")"; echo "$#"; for a in "$@"; do echo "$a"; done; pwd -P; } > "$log"
+"#;
+
+struct Shell {
+    home: tempfile::TempDir,
+    bin: PathBuf,
+    work: tempfile::TempDir,
+}
+
+impl Shell {
+    fn new() -> Self {
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join("Library/Application Support/tervin");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(config.join("agents.toml"), AGENTS).unwrap();
+        let bin = home.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for name in ["claude", "codex"] {
+            let path = bin.join(name);
+            std::fs::write(&path, FAKE).unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        Self {
+            home,
+            bin,
+            work: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn log(&self) -> PathBuf {
+        self.home.path().join("fake.log")
+    }
+
+    fn work(&self) -> PathBuf {
+        self.work.path().canonicalize().unwrap()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tervin"));
+        command
+            .args(args)
+            .current_dir(self.work.path())
+            .env_clear()
+            .env("HOME", self.home.path())
+            .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
+            .env("SHELL", "/bin/sh")
+            .env("TERVIN_FAKE_LOG", self.log())
+            .stdin(Stdio::null());
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> (i32, String, String) {
+        let out = self.command(args).output().unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    }
+
+    /// The fake's record: its name, its argument count, each argument, its directory.
+    fn launched(&self) -> Option<Vec<String>> {
+        std::fs::read_to_string(self.log())
+            .ok()
+            .map(|text| text.lines().map(str::to_string).collect())
+    }
+
+    fn git(&self, args: &[&str]) {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(self.work.path())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
+            .output()
+            .unwrap()
+            .status;
+        assert!(status.success(), "git {args:?}");
+    }
+}
+
+fn git_present() -> bool {
+    Command::new("git").arg("--version").output().is_ok()
+}
+
+#[test]
+fn an_empty_or_blank_task_exits_usage_and_launches_nothing() {
+    let shell = Shell::new();
+    for verb in [cli::VERB_ROUTE_PREVIEW, cli::VERB_ROUTE_RUN] {
+        for task in ["", "   "] {
+            let (code, _, stderr) = shell.run(&["route", verb, task]);
+            assert_eq!(code, cli::EXIT_USAGE, "{verb} {task:?}: {stderr}");
+            assert!(stderr.contains("no task"), "{stderr}");
+        }
+        let (code, ..) = shell.run(&["route", verb]);
+        assert_eq!(code, cli::EXIT_USAGE);
+    }
+    assert_eq!(shell.launched(), None);
+}
+
+#[test]
+fn a_preview_prints_the_agent_rule_directory_binary_and_warnings_and_starts_nothing() {
+    if !git_present() {
+        return;
+    }
+    let shell = Shell::new();
+    shell.git(&["init", "-q"]);
+    let (code, stdout, stderr) = shell.run(&["route", "preview", "Fix the failing auth tests"]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    assert!(
+        stdout.contains("agent      Codex (codex, profile codex)"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("why        `Codex`, by rule `debugging` (keyword \"failing\")."),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!("directory  {}", shell.work().display())),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!("binary     {}", shell.bin.join("codex").display())),
+        "{stdout}"
+    );
+    assert!(
+        !stdout.contains("warning"),
+        "a clean repository warns of nothing: {stdout}"
+    );
+    assert_eq!(shell.launched(), None, "a preview starts nothing");
+}
+
+#[test]
+fn a_dirty_tree_is_named_with_its_count_of_changed_files() {
+    if !git_present() {
+        return;
+    }
+    let shell = Shell::new();
+    shell.git(&["init", "-q"]);
+    for name in ["a", "b", "c"] {
+        std::fs::write(shell.work.path().join(name), "one").unwrap();
+    }
+    shell.git(&["add", "."]);
+    shell.git(&["commit", "-qm", "one"]);
+    std::fs::write(shell.work.path().join("a"), "two").unwrap();
+    std::fs::write(shell.work.path().join("b"), "two").unwrap();
+    // Untracked alone is not a change to the tree a launch starts from.
+    std::fs::write(shell.work.path().join("new"), "untracked").unwrap();
+    let (_, stdout, _) = shell.run(&["route", "preview", "Implement pagination"]);
+    assert!(
+        stdout.contains("warning    2 changed files in the working tree"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn outside_a_repository_the_warning_says_not_a_git_repository_and_the_route_still_prints() {
+    let shell = Shell::new();
+    let (code, stdout, stderr) = shell.run(&["route", "preview", "Implement pagination"]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    assert!(
+        stdout.contains("why        `Claude Code`, the default: no rule applied."),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("warning    not a Git repository"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn an_explicit_agent_that_is_not_on_either_path_exits_failed_with_its_located_sentence() {
+    let shell = Shell::new();
+    let (code, _, stderr) =
+        shell.run(&["route", "run", "--agent", "muse", "Fix the failing tests"]);
+    assert_eq!(code, cli::EXIT_FAILED, "{stderr}");
+    // NotInstalled or Unproven, whichever the login shell answered: either is that binary's
+    // own sentence, and neither is another agent started in its place.
+    assert!(stderr.contains("`tervin-route-absent-muse`"), "{stderr}");
+    assert_eq!(shell.launched(), None, "nothing else was started");
+    let (code, _, stderr) = shell.run(&["route", "preview", "--agent", "gemini-acp", "x"]);
+    assert_eq!(code, cli::EXIT_FAILED);
+    assert!(
+        stderr.contains("no profile in agents.toml runs `gemini-acp`"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn run_hands_the_task_to_claude_as_one_argv_element_and_never_through_a_shell() {
+    let shell = Shell::new();
+    let task = "Implement pagination; echo pwned $(id) > /tmp/x";
+    let (code, _, stderr) = shell.run(&["route", "run", task]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    let launched = shell.launched().expect("claude was started");
+    assert_eq!(launched[0], "claude");
+    assert_eq!(launched[1], "1", "the task is one argument: {launched:?}");
+    assert_eq!(
+        launched[2], task,
+        "the task arrives byte for byte, unexpanded"
+    );
+    assert_eq!(launched[3], shell.work().display().to_string());
+    assert!(
+        stderr.contains("`Claude Code`, the default: no rule applied."),
+        "the route is said before the agent starts: {stderr}"
+    );
+}
+
+#[test]
+fn run_hands_the_task_to_codex_in_its_documented_form() {
+    let shell = Shell::new();
+    let (code, _, stderr) = shell.run(&["route", "run", "Fix the failing auth tests"]);
+    assert_eq!(code, cli::EXIT_OK, "{stderr}");
+    let launched = shell.launched().expect("codex was started");
+    assert_eq!(launched[..3], ["codex", "1", "Fix the failing auth tests"]);
+}
+
+#[test]
+fn a_category_override_routes_by_category() {
+    let shell = Shell::new();
+    let (_, stdout, _) = shell.run(&[
+        "route",
+        "preview",
+        "--category",
+        "docs",
+        "Write the pagination guide",
+    ]);
+    assert!(
+        stdout.contains("`Claude Code`, by rule `docs` (category \"docs\")."),
+        "{stdout}"
+    );
+    let (_, stdout, _) = shell.run(&[
+        "route",
+        "preview",
+        "--agent",
+        "claude-code",
+        "Fix the failing tests",
+    ]);
+    assert!(
+        stdout.contains("`Claude Code`, your choice. Rule `debugging` would have picked `Codex`."),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn a_task_beginning_with_a_dash_is_refused_rather_than_read_as_an_option() {
+    let shell = Shell::new();
+    let (code, _, stderr) = shell.run(&["route", "run", "-p hello"]);
+    assert_eq!(code, cli::EXIT_USAGE, "{stderr}");
+    assert_eq!(shell.launched(), None);
+}
+
+#[test]
+fn ctrl_c_reaches_the_child_and_tervin_waits_for_it() {
+    use std::os::unix::process::CommandExt;
+    let shell = Shell::new();
+    let mut child = shell
+        .command(&["route", "run", "Fix the failing auth tests"])
+        .env("TERVIN_FAKE_MODE", "trap")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let ready = |log: &Path| std::fs::read_to_string(log).is_ok_and(|t| t.contains("ready"));
+    let started = std::time::Instant::now();
+    while !ready(&shell.log()) {
+        assert!(started.elapsed().as_secs() < 20, "the fake never started");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // What a terminal does on Ctrl-C: SIGINT to the whole foreground group.
+    // SAFETY: a signal to a process group this test created and still owns.
+    let sent = unsafe { libc::kill(-(child.id() as i32), libc::SIGINT) };
+    assert_eq!(sent, 0);
+    let status = child.wait().unwrap();
+    assert_eq!(
+        status.code(),
+        Some(128 + libc::SIGINT),
+        "tervin outlived the interrupt and reported the agent's signal: {status:?}"
+    );
+    let log = std::fs::read_to_string(shell.log()).unwrap();
+    assert!(
+        log.contains("INT"),
+        "the agent received the interrupt: {log}"
+    );
+}
+
+#[test]
+fn a_repository_routing_file_decides_nothing_from_a_shell() {
+    // `.tervin/routing.toml` is deferred with its review's open findings (plan.md, "After round
+    // 3"); until it is built, a file a clone brought must not pick an agent here.
+    let shell = Shell::new();
+    let tervin = shell.work.path().join(".tervin");
+    std::fs::create_dir_all(&tervin).unwrap();
+    std::fs::write(
+        tervin.join("routing.toml"),
+        "[[rule]]\nid = \"pages\"\nkeywords = [\"pagination\"]\nagent = \"codex\"\n",
+    )
+    .unwrap();
+    let (_, stdout, _) = shell.run(&["route", "preview", "Implement pagination"]);
+    assert!(
+        stdout.contains("`Claude Code`, the default: no rule applied."),
+        "{stdout}"
+    );
+}

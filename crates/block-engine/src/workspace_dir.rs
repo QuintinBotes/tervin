@@ -2234,6 +2234,9 @@ highlight = true
             // own module rather than by this one, and it needs the identical claim: a
             // Spec's file arrives with the same clone and is somebody else's text.
             ("spec_file.rs", include_str!("spec_file.rs")),
+            // `specs/NNN-*/` arrives with the same clone (spec 001), and its reader makes
+            // the same claim: it is handed text and hands back values.
+            ("speckit.rs", include_str!("speckit.rs")),
         ];
         let forbidden = [
             "fs::write",
