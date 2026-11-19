@@ -213,19 +213,6 @@ export interface CardMeta {
    * is the only guard `reanchorCard` has left by the time it runs.
    */
   onNormalBuffer: boolean;
-  /**
-   * The Block runs in a Thread's worktree, where the host writes a checkpoint when it ends
-   * (spec 017). What `cp_live` is drawn from while it runs; absent is false.
-   */
-  checkpointed?: boolean;
-}
-
-/** A checkpoint the host wrote for a Block, as `block://checkpoint` named it. */
-export interface CardCheckpoint {
-  /** `cp_` and the commit's first seven hex digits. */
-  id: string;
-  /** The ref, which is what `git checkout <ref> -- .` would take. */
-  reference: string;
 }
 
 /**
@@ -282,11 +269,6 @@ export interface CardView {
   durationMs: number | null;
   /** The shell's exit status, or null while running or when none was reported. */
   exitCode: number | null;
-  /**
-   * The checkpoint the host named, `"live"` while the Block runs in a Thread worktree, or
-   * null: before the host answers, outside a worktree, and after a refused write.
-   */
-  checkpoint: CardCheckpoint | "live" | null;
   /** Rows this Block occupies, its own prompt row included. At least one. */
   rows: number;
   /**
@@ -470,7 +452,6 @@ interface Card {
   status: BlockStatus;
   durationMs: number | null;
   exitCode: number | null;
-  checkpoint: CardCheckpoint | null;
   rows: number;
   header: Held | null;
   element: HTMLElement | null;
@@ -1184,7 +1165,6 @@ export function openCard(
     trimmed: null,
     beganBeforeScrollback: false,
     status: "running",
-    checkpoint: null,
     durationMs: null,
     exitCode: null,
     rows: 1,
@@ -1394,17 +1374,6 @@ export function closeCard(
   notify();
 }
 
-/**
- * The host's answer about a finished Block's checkpoint: the one it wrote, or null for a
- * refused write. A card that is gone has nothing to draw it on.
- */
-export function noteCheckpoint(blockId: string, checkpoint: CardCheckpoint | null): void {
-  const card = cards.get(blockId);
-  if (!card) return;
-  card.checkpoint = checkpoint;
-  notify();
-}
-
 /** Every card on one terminal, oldest first. */
 export function cardsOn(term: Terminal): CardView[] {
   const out: CardView[] = [];
@@ -1420,8 +1389,6 @@ export function cardsOn(term: Terminal): CardView[] {
       status: card.status,
       durationMs: card.durationMs,
       exitCode: card.exitCode,
-      checkpoint:
-        card.checkpoint ?? (card.status === "running" && card.meta.checkpointed ? "live" : null),
       rows: card.rows,
       beganBeforeScrollback: card.beganBeforeScrollback,
       // The two ways the ceiling decides a card's fill, read rather than remembered: the

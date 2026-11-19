@@ -2711,26 +2711,6 @@ export type ThreadPlacement =
   | { kind: "isolated"; worktree: ThreadWorktree; tier: Isolation }
   | { kind: "shared"; path: string; reason: string };
 
-/**
- * `block://checkpoint` (spec 017): the host's answer for a Block that finished in a Thread
- * worktree, after `block://finished`. Exactly one of `checkpoint` and `refusal` is set.
- */
-export interface CheckpointEvent {
-  block_id: string;
-  thread_id: string;
-  checkpoint: {
-    /** `cp_` and the commit's first seven hex digits. */
-    id: string;
-    reference: string;
-    commit: string;
-    tree: string;
-    parent: string;
-    clean: boolean;
-    unchanged_since: string | null;
-  } | null;
-  refusal: string | null;
-}
-
 export interface ThreadStartResponse {
   thread_id: string;
   profile_id: string;

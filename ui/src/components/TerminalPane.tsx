@@ -4561,21 +4561,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // where one is known, and a shell command you typed has none.
         role: blockRole(block.thread_id),
         onNormalBuffer,
-        checkpointed: inThreadWorktree(block.cwd),
       });
       if (ended && endLine !== null) sealCard(term, endLine);
-    }
-
-    /**
-     * The directory is inside a worktree a Thread of this window was placed in, which is where
-     * the host checkpoints a finished Block (spec 017). A Thread from before a restart has no
-     * placement here, so its worktree draws no `cp_live`: an absence, never a wrong claim.
-     */
-    function inThreadWorktree(cwd: string): boolean {
-      return Object.values(useWorkspace.getState().threads).some((thread) => {
-        const root = thread.placement?.kind === "isolated" ? thread.placement.worktree.path : null;
-        return root !== null && (cwd === root || cwd.startsWith(`${root}/`));
-      });
     }
 
     /** The role behind a Thread, in the header's own vocabulary, or null. */
@@ -5911,7 +5898,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
               // registry is holding, and the ceiling is the only thing that makes it
               // differ from the Block's rows once the card has caught up with its output.
               filledRows={card.fillBounded ? card.tints.length : null}
-              checkpoint={card.checkpoint}
             />,
             card.element!,
             card.blockId,

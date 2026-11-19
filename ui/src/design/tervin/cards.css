@@ -40,19 +40,6 @@
     color: var(--terminal-muted);
   }
 
-  /* D:225: mono, .06em, muted, bordered, the chip's 6px corner, at 12px rather than the
-     design's 10.5 (048's type floor). No height: the row's. */
-  .block-card-checkpoint {
-    flex: none;
-    padding: 0 4px;
-    border: 1px solid var(--terminal-border);
-    border-radius: 6px;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    letter-spacing: 0.06em;
-    color: var(--terminal-muted);
-  }
-
   .block-card-state {
     flex: none;
     margin: 0;
