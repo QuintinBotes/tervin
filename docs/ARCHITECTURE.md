@@ -1918,8 +1918,11 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. The original two moments are a Block finishing and a gate refusing; the Board launch also
-records its own completed attempt, as described above. A refusal is
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are four
+moments and `ledger.rs`'s header names each: a Block closing, a gate refusing, an MCP Ledger tool
+answering under its self-reported name, and a Board launch's completed attempt, as described above.
+The header said "two moments, and no others" after the last two had landed, and was corrected
+against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.
 
 **Append-only is a mechanism, not a promise.** Two SQLite triggers abort any `UPDATE` or `DELETE` on
