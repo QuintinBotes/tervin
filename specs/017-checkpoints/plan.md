@@ -4,6 +4,10 @@
 
 **Input**: `specs/017-checkpoints/spec.md`, checked against the tree at `baa2418` (`wave-3-gate-reach`).
 
+**Status, 2026-11-19**: only Replay (US4) is built. The review T003 owed ran three rounds and
+returned NO-GO for the writer, retention, trigger and read; the checkpoint half is deferred and the
+writer built in #180 is taken out. See spec.md, "Status after review", and tasks.md.
+
 ## Summary
 
 When a Block finishes in a Thread's worktree, Tervin writes a checkpoint: a commit of the worktree's

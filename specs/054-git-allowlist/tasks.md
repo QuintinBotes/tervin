@@ -1463,7 +1463,7 @@ rather than seen failing first.
   - **T016's part is cleared** (the owner approved the list on 2026-11-17, and it is committed).
     **[BLOCKED: owner, through T027]** The brief still names each caller's observation from T027,
     which waits on the owner and the coordinating session; T028 is done.
-- [ ] T021 Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
+- [ ] T021 [BLOCKED: posting the comment on #165 waits for the owner's OK; the draft is `docs/superpowers/plans/2026-11-19-handover-drafts/comment-165.md`] The spec.md half is done: "Approval fatigue" holds T016's measured counts and says they replace revision 1's estimate. Was: Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
   and #166 with what 054 closed and what stays open (spec.md "Round 6, #165 and #166"), and add to
   #166 the variables-as-code rows D37 leaves there (`PS4`, `PROMPT_COMMAND`, `BASH_ENV`, `PAGER`,
   `EDITOR`, `VISUAL`, `PATH`, `HOME`, `XDG_CONFIG_HOME`, `ZDOTDIR`, `DYLD_*`, `GIT_*` off FR-011's

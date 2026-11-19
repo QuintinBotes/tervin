@@ -368,3 +368,32 @@ describe("Runs and the observed trace", () => {
     expect(view.queryByText(/database unavailable/)).toBeNull();
   });
 });
+
+/**
+ * Replay (spec 017 US4) from the Runs tab: the design's Replay panel under a Run whose Thread
+ * is named, and nothing under one that names none.
+ */
+describe("Replay", () => {
+  it("replay_plays_the_runs_thread_on_the_graph_and_says_what_a_replay_proves", async () => {
+    traces.alpha = { ...trace("alpha", 2), run: { ...run("alpha", 2), thread_id: "thr_4f2c1a0e99" } };
+    const view = await show();
+    await select(view);
+    const panel = view.getByTestId("run-replay");
+    expect(panel.textContent).toContain("Replay is deterministic");
+    expect(panel.textContent).toContain(
+      "Tervin re-runs the recorded events in order. It calls no model and writes no file, so a replay proves what happened, not what would happen now.",
+    );
+    const sent = calls.length;
+    fireEvent.click(within(panel).getByRole("button", { name: "Replay run_4f2c1a0e" }));
+    expect(useWorkspace.getState().fleetReplay).toEqual({ thread: "thr_4f2c1a0e99" });
+    expect(useWorkspace.getState().surface).toBe("graph");
+    expect(calls.length).toBe(sent);
+  });
+
+  it("draws_no_replay_for_a_run_that_names_no_thread", async () => {
+    traces.alpha = { ...trace("alpha", 2), run: { ...run("alpha", 2), thread_id: null } };
+    const view = await show();
+    await select(view);
+    expect(view.queryByTestId("run-replay")).toBeNull();
+  });
+});

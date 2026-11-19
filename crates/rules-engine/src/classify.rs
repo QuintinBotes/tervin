@@ -5528,6 +5528,8 @@ mod tests {
             "tervin ctl send-text --pane 1 x",
             "tervin ctl open-tab /tmp",
             "tervin ctl frobnicate",
+            "tervin ctl list-approvals",
+            "tervin ctl answer req_1 --reason no",
             "/Applications/Tervin.app/Contents/MacOS/tervin ctl send-text --pane 1 --submit x",
             "nc -U /tmp/d.sock",
             "nc -Uv /tmp/d.sock",
@@ -5662,9 +5664,14 @@ mod tests {
             .filter_map(|l| l.split('"').nth(1))
             .collect();
         let writes = ["send-text", "open-tab"];
+        // Added by spec 030 after FR-037 was reviewed: neither writes into a pane, and no
+        // review has placed either among the reads, so each asks as any verb outside
+        // `CTL_READS` does.
+        let asked = ["list-approvals", "answer"];
         let named: HashSet<&str> = crate::git::CTL_READS
             .iter()
             .chain(writes.iter())
+            .chain(asked.iter())
             .copied()
             .collect();
         assert_eq!(verbs, named, "cli.rs's verbs and FR-037's reads and writes");

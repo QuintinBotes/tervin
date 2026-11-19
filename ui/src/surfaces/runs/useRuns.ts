@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { GATE_LABEL, OUTCOME_LABEL, gateWasEnforceable, ledgerVerify, runList, runTrace, runTraceMarkdown,
   type LedgerVerification, type RunFilter, type SealedRun, type Trace } from "../../lib/api";
 import { writeClipboard } from "../../lib/clipboard";
-import { describeError, noteClipboardText } from "../../lib/store";
+import { describeError, noteClipboardText, useWorkspace } from "../../lib/store";
 import { formatDuration } from "../../lib/time";
 
 // Fifty rows keep this two-panel reader bounded; a full page offers an explicit older page.
@@ -148,7 +148,11 @@ export function useRuns() {
     }
   }, []);
 
+  // Spec 017 US4: plays the Thread's recorded events on the Graph; sends nothing anywhere.
+  const replay = useWorkspace((s) => s.replayThread);
+
   return {
+    replay,
     line: "Runs record what happened; Thread events show what was observed.",
     taskId, specHash, setTaskId, setSpecHash, reading, problem, selectedId,
     trace, traceReading, traceProblem, copying, copyResult, checking, verification,

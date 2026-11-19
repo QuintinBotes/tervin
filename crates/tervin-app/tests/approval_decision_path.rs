@@ -212,6 +212,7 @@ mod approval_decision_path {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Workspace,
             },
+            "user",
         );
         assert_eq!(answer["result"], "once_only", "{answer}");
         assert!(answer["command"].is_null(), "nothing may run: {answer}");
@@ -231,6 +232,7 @@ mod approval_decision_path {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Once,
             },
+            "user",
         );
         assert_eq!(answer["result"], "approved", "{answer}");
         assert_eq!(ws.decisions(ORDINARY).len(), 1);
@@ -250,6 +252,7 @@ mod approval_decision_path {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Once,
             },
+            "user",
         );
 
         assert_eq!(answer["result"], "approved", "{answer}");
@@ -327,6 +330,7 @@ mod approval_decision_path {
             ApprovalOutcome::Deny {
                 reason: Some(SHEET_DENY_REASON.to_string()),
             },
+            "user",
         );
 
         assert_eq!(answer["result"], "denied", "{answer}");
@@ -363,6 +367,44 @@ mod approval_decision_path {
     }
 
     #[test]
+    fn a_decision_records_the_actor_that_took_it_in_both_audit_rows() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        // The actor a socket answer is filed under, built by the frame the socket uses, so
+        // the typographic quotes are the ones `ActionContext::external` writes.
+        let actor = ActionContext::external("telegram-bridge", ws.cwd.clone()).actor;
+        assert_eq!(actor, "external tool \u{201c}telegram-bridge\u{201d}");
+
+        let approved = ws.hold(DESTRUCTIVE);
+        let answer = resolve_request(
+            &ws.state,
+            approved.id.as_str(),
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Once,
+            },
+            &actor,
+        );
+        assert_eq!(answer["result"], "approved", "{answer}");
+        let row = ws.newest_decision(DESTRUCTIVE);
+        assert_eq!(row.decision.as_deref(), Some("approved"), "{row:?}");
+        assert_eq!(row.actor, actor, "{row:?}");
+
+        let denied = ws.hold(ELEVATED);
+        let answer = resolve_request(
+            &ws.state,
+            denied.id.as_str(),
+            ApprovalOutcome::Deny {
+                reason: Some("Refused from outside.".to_string()),
+            },
+            &actor,
+        );
+        assert_eq!(answer["result"], "denied", "{answer}");
+        let row = ws.newest_decision(ELEVATED);
+        assert_eq!(row.decision.as_deref(), Some("denied"), "{row:?}");
+        assert_eq!(row.actor, actor, "{row:?}");
+    }
+
+    #[test]
     fn a_request_can_be_read_before_it_is_answered_and_is_gone_once_it_has_been() {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
@@ -387,6 +429,7 @@ mod approval_decision_path {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Once,
             },
+            "user",
         );
 
         // The case a banner sitting on a lock screen actually hits: the decision was taken
@@ -413,6 +456,7 @@ mod approval_decision_path {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Once,
             },
+            "user",
         );
         let second = resolve_request(
             &ws.state,
@@ -420,6 +464,7 @@ mod approval_decision_path {
             ApprovalOutcome::Deny {
                 reason: Some(SHEET_DENY_REASON.to_string()),
             },
+            "user",
         );
 
         // `unknown`, which is the engine saying it has no such request rather than an error:
@@ -457,6 +502,7 @@ mod approval_decision_path {
             ApprovalOutcome::EditAndRun {
                 command: ELEVATED.to_string(),
             },
+            "user",
         );
 
         assert_eq!(answer["result"], "re_evaluate", "{answer}");
@@ -521,6 +567,7 @@ mod approval_decision_path {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Once,
             },
+            "user",
         );
         assert_eq!(answer["result"], "unknown", "{answer}");
         assert!(
@@ -637,7 +684,7 @@ mod approval_decision_path {
 
             let outcome: ApprovalOutcome = serde_json::from_str(sheet_payload)
                 .expect("the sheet's own payload no longer parses as an outcome");
-            resolve_request(&ws.state, for_sheet.id.as_str(), outcome);
+            resolve_request(&ws.state, for_sheet.id.as_str(), outcome, "user");
             let sheet_row = ws.newest_decision(DESTRUCTIVE);
 
             let answered = answer_from_banner(&ws.state, &press(&for_banner, button));
@@ -1025,6 +1072,7 @@ mod approval_decision_path {
             ApprovalOutcome::Approve {
                 scope: ApprovalScope::Workspace,
             },
+            "user",
         );
         assert_eq!(answer["result"], "once_only", "{answer}");
         assert_eq!(
@@ -1033,7 +1081,7 @@ mod approval_decision_path {
             "a fingerprint was asked for a refused answer"
         );
         // The answer it takes is still confirmed as any High approval is.
-        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
         assert_eq!(answer["result"], "approved", "{answer}");
         assert_eq!(sensor.asked(), 1);
     }
@@ -1065,7 +1113,7 @@ mod approval_decision_path {
             request.risk
         );
 
-        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         assert_eq!(answer["result"], "approved", "{answer}");
         assert_eq!(answer["command"], ELEVATED, "{answer}");
@@ -1097,7 +1145,7 @@ mod approval_decision_path {
         let sensor = scripted(Verdict::Refused(SENSOR_SAID_NO.to_string()));
 
         let request = ws.hold(ELEVATED);
-        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         assert_eq!(answer["result"], "unconfirmed", "{answer}");
         assert!(
@@ -1137,7 +1185,7 @@ mod approval_decision_path {
         let sensor = scripted(Verdict::Confirmed);
 
         let request = ws.hold(ELEVATED);
-        resolve_request(&ws.state, request.id.as_str(), approve_once());
+        resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         let asked = sensor.reasons();
         assert_eq!(asked.len(), 1, "{asked:?}");
@@ -1167,13 +1215,13 @@ mod approval_decision_path {
         // Off: the ordinary path, and the row it leaves.
         let _sensor = scripted(Verdict::Confirmed);
         let plain = ws.hold(ELEVATED);
-        resolve_request(&ws.state, plain.id.as_str(), approve_once());
+        resolve_request(&ws.state, plain.id.as_str(), approve_once(), "user");
         let ungated = ws.newest_decision(ELEVATED);
 
         // On, and confirmed.
         ws.require_touch_id();
         let gated_request = ws.hold(ELEVATED);
-        let answer = resolve_request(&ws.state, gated_request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, gated_request.id.as_str(), approve_once(), "user");
         assert_eq!(answer["result"], "approved", "{answer}");
         let gated = ws.newest_decision(ELEVATED);
 
@@ -1202,7 +1250,7 @@ mod approval_decision_path {
         let sensor = scripted(Verdict::Unavailable(NO_BIOMETRICS.to_string()));
 
         let request = ws.hold(ELEVATED);
-        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         assert_eq!(answer["result"], "unavailable", "{answer}");
         assert_ne!(
@@ -1240,10 +1288,10 @@ mod approval_decision_path {
         scripted(Verdict::Refused(SENSOR_SAID_NO.to_string()));
 
         let request = ws.hold(ELEVATED);
-        resolve_request(&ws.state, request.id.as_str(), approve_once());
+        resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         let sensor = scripted(Verdict::Confirmed);
-        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         assert_eq!(answer["result"], "approved", "{answer}");
         assert_eq!(sensor.asked(), 1);
@@ -1279,6 +1327,7 @@ mod approval_decision_path {
             ApprovalOutcome::Deny {
                 reason: Some(SHEET_DENY_REASON.to_string()),
             },
+            "user",
         );
 
         assert_eq!(answer["result"], "denied", "{answer}");
@@ -1319,6 +1368,7 @@ mod approval_decision_path {
                 ),
                 run_now: false,
             },
+            "user",
         );
 
         assert_eq!(answer["result"], "unconfirmed", "{answer}");
@@ -1360,7 +1410,7 @@ mod approval_decision_path {
             request.risk
         );
 
-        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once(), "user");
 
         assert_eq!(answer["result"], "approved", "{answer}");
         assert_eq!(

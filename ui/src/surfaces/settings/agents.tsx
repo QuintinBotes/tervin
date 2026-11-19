@@ -405,36 +405,47 @@ export function BridgeSection() {
                 key={discoveryKey(d, index)}
                 data-testid="bridge-adapter"
                 data-runtime-id={d.runtime_id}
-                className={`${ITEM} items-baseline`}
+                className="px-3 py-2"
               >
-                {/* The same mark and the same four answers the Agents section's list
-                    carries, read from the same pair, because nothing else on this row says
-                    whether the runtime was found. The row's chip reports the adapter's MCP
-                    level, which is a different fact: an adapter can declare `supported`
-                    and not be found. */}
-                <Mark
-                  on={d.available}
-                  yes={dotLabel(d)}
-                  no={dotLabel(d)}
-                />
-                {/* Truncated for the reason every name column in this panel is: the list
-                    holds an ACP agent registered from the Agents section, whose display
-                    name is whatever the user typed. */}
-                <span
-                  className={`${CLIP} flex-none`}
-                  title={d.display_name}
-                  style={{ width: NAME_COLUMN }}
-                >
-                  {d.display_name}
-                </span>
-                <Badge variant="outline">MCP {d.capabilities.mcp.level}</Badge>
-                {/* The adapter's own sentence, never one composed here. `partial` carries
-                    a note and `unsupported` a reason (the type will not let either exist
-                    without one) and `supported` and `unknown` carry neither, so the
-                    column is empty rather than filled with a sentence Tervin invented. */}
-                <span className={`${NOTE} min-w-0 flex-1 select-text`}>
-                  {capabilityNote(d.capabilities.mcp)}
-                </span>
+                <div className="flex min-w-0 items-baseline gap-2">
+                  {/* The same mark and the same four answers the Agents section's list
+                      carries, read from the same pair, because nothing else on this row says
+                      whether the runtime was found. The row's chip reports the adapter's MCP
+                      level, which is a different fact: an adapter can declare `supported`
+                      and not be found. */}
+                  <Mark
+                    on={d.available}
+                    yes={dotLabel(d)}
+                    no={dotLabel(d)}
+                  />
+                  {/* Truncated for the reason every name column in this panel is: the list
+                      holds an ACP agent registered from the Agents section, whose display
+                      name is whatever the user typed. */}
+                  <span
+                    className={`${CLIP} flex-none`}
+                    title={d.display_name}
+                    style={{ width: NAME_COLUMN }}
+                  >
+                    {d.display_name}
+                  </span>
+                  <Badge variant="outline">MCP {d.capabilities.mcp.level}</Badge>
+                  {/* The adapter's own sentence, never one composed here. `partial` carries
+                      a note and `unsupported` a reason (the type will not let either exist
+                      without one) and `supported` and `unknown` carry neither, so the
+                      column is empty rather than filled with a sentence Tervin invented. */}
+                  <span className={`${NOTE} min-w-0 flex-1 select-text`}>
+                    {capabilityNote(d.capabilities.mcp)}
+                  </span>
+                </div>
+                {/* Whether a held prompt can be answered from a channel outside this window, in
+                    the adapter's words (spec 030 US3.4). Drawn under the row as the MCP servers
+                    list draws a server, and only where the adapter wrote a sentence. */}
+                {capabilityNote(d.capabilities.channel_relay) && (
+                  <div className={`${NOTE} mt-0.5 select-text pl-6`}>
+                    Channel relay {d.capabilities.channel_relay.level}:{" "}
+                    {capabilityNote(d.capabilities.channel_relay)}
+                  </div>
+                )}
               </div>
             ))}
           </div>

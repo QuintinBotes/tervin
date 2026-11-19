@@ -139,7 +139,10 @@ Live: `TERVIN_LIVE_CLAUDE=1` `a_mid_turn_prompt_to_claude_is_read_after_the_turn
 
 ### User Story 2 - A routine launches with fails-closed gates and a named owner (Priority: P1)
 
-A routine is a row of 012's `automations` with `kind: schedule | event`, a `config_json`, an
+*(Amended 2026-11-17: plan.md part B and "Deferred" narrow this story to schedule routines, in a
+`routines` table of 030's own; event routines, fire-now, delete and the "waiting since" sentence
+are deferred. 012 keeps its board rules in its own `board_rules` (012 D7), so there is no shared
+`automations` table.)* A routine is a row of 030's `routines` table with a `config_json`, an
 `owner_name` and `owner_email` from `git_identity` (`commands.rs:2031`) at save, and `enabled`. A
 schedule is `{ at: "HH:MM", days, action: launch_ready_for_agent, profile_id, role_id, isolation }`:
 at `at` on a listed day, while the window is open, it composes a `LaunchDraft` per `ready_for_agent`
@@ -267,20 +270,23 @@ the six counts; `ui/src/surfaces/insights/insights.dom.test.tsx` draws the secti
   result; a refusal is held per `docs/AGENTS.md:399-404`.
 - **FR-003**: `useComposer.ts` derives the sentence and Enter's action from `steer` in one place; no
   new event: a steer is the existing prompt event with the host's own flag kept in `raw`.
-- **FR-004**: `automations` (012 FR-009) gains `kind` values `schedule` and `event` and columns
-  `config_json`, `owner_name`, `owner_email`, `last_fired_at`, `last_fire_sub`; a `routine_fires
-  (id, routine_id, fired_at, outcome, reason, task_id, thread_id)` table; in 012's schema step (5 to
-  6) or the next number, with Constitution IV's plan and adversarial review. A routine is saved and
-  listed through 012's `automation_save` and `automation_list` (one table, one command set,
-  Constitution VII), plus `automation_delete` and `automation_fire_now`, each with an `invoke()`
-  caller (`ipc.registered.test.ts`); `automation_fire_now` is a press and files `Actor::Human`.
-- **FR-005**: A fire composes `LaunchDraft`s and calls `task_launch`; no second launch path, no gate
-  answered, nothing merged, at most `LOOP_GUARD_PER_MINUTE` launches per fire; each launch's Run row
+- **FR-004** *(amended 2026-11-17)*: 030's own board schema step creates `routines`,
+  `routine_fires` (the durable claim of a routine's local date) and `routine_fire_tasks`, and
+  alters no existing table; its number is fixed when the first of 012, 030 and 031 lands; written
+  plan and Codex design review first. A routine is saved and listed through `routine_save` and
+  `routine_list`, each with an `invoke()` caller (`ipc.registered.test.ts`). Fire-now and delete
+  are deferred (plan.md D4, D5).
+- **FR-005**: A fire composes `LaunchDraft`s and runs the Task launch's own `prepare_launch` and
+  `launch_prepared` (amended 2026-11-17); no second launch path, no gate answered, nothing merged,
+  at most `ROUTINE_LAUNCHES_PER_FIRE` (10) launches per fire; each launch's Run row
   is `Actor::Trigger { name: <routine> }` with the gate it met, which changes `attempt_launch`'s
   `Actor::Human` (`work.rs:3831`) for a fire only.
 - **FR-006**: A routine is refused at save and at fire on a host whose declared gate can fail open
   or is absent, naming the host and the spec that lifts it (029 for Claude, 027 for Codex).
-- **FR-007**: Event routines read 015's poll results only; no listener, no webhook; the sub names the
+  *Amended 2026-11-17 (owner answer 2)*: refused on any runtime not declaring
+  `native_permission_bridge: Supported` (ACP today), naming the host and quoting its own
+  capability sentence.
+- **FR-007** *(deferred, plan.md D3)*: Event routines read 015's poll results only; no listener, no webhook; the sub names the
   connector and the last poll time.
 - **FR-008**: `tervin ctl list-approvals` and `answer` as US3 states, after a written plan and an
   adversarial review (they change the approvals and audit path, Constitution IV); `answer` runs
@@ -309,6 +315,8 @@ RoutineFire (outcome `launched | refused | held | failed | missed`); the socket'
   receives a `turn/steer` it did not declare; the three composer sentences are distinct strings.
 - **SC-002**: Across `routines.rs` no fire writes `permission.granted`, no audit `decided` row for a
   request a routine's Thread raised names the routine as its actor, every launch row's actor is the routine.
+  *Amended 2026-11-17 (routines round 1, finding 3)*: Rules' own policy may still allow a request
+  with nobody answering; the claim is that the routine answers none (plan.md part B item 6).
 - **SC-003**: Every socket answer leaves exactly a press's audit rows plus the actor `external tool
   "<name>"`; no `allow_once` passes before decision 3 is taken, nor after it with a differing
   digest, on an unenforceable request, or at High or Critical.
@@ -343,3 +351,8 @@ None. `--channels` is Anthropic's flag; this spec reads its presence and never r
    the owner allows it: below High, with the digest; the audit names the tool either way.
 4. Two design gaps to draw in Claude Design or accept as composed: the New routine sheet (D:1444's
    toast) and the "Routine outcomes" Insights section.
+
+**Answered by the owner on 2026-11-17** ("Accept all six"; plan.md "Decisions" lists all six):
+1 is `event`; 2 is no, a routine may not launch Claude Code, and only an adapter declaring
+`native_permission_bridge: Supported` qualifies (ACP today); 3 is `deny` only, with the grant
+confirmation its own later change (T051); 4 is composed from the component sheet.
