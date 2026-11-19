@@ -62,6 +62,14 @@ async function open(cards: api.TaskCard[], specs: api.SpecSummary[] = []) {
   vi.spyOn(api, "specList").mockResolvedValue(specs);
   const view = render(<BoardSurface />);
   await waitFor(() => expect(view.container.querySelector('[data-testid="board-surface"]')).not.toBeNull());
+  // The surface draws before the Task list resolves, so a test that opened a card's menu
+  // straight away found no card under load (the gate for 013 on 2026-11-19). One render
+  // draws every card the list returned, so the first one is the wait.
+  if (cards.length > 0) {
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-testid^="board-card-"]')).not.toBeNull(),
+    );
+  }
   return view;
 }
 
