@@ -12,13 +12,12 @@ import { describe, expect, it } from "vitest";
 import { formatDuration, formatElapsed } from "../../lib/time";
 import type { ThreadView } from "../../lib/store";
 import { deriveFleet, inspectorRows, type FleetInput } from "./fleet";
-import { event, role, sealedRun, spec, syntheticFleet, task, thread } from "./fleet.fixture";
+import { event, sealedRun, spec, syntheticFleet, task, thread } from "./fleet.fixture";
 
 const NONE: FleetInput = {
   threads: [],
   tasks: [],
   specs: [],
-  roles: [],
   runs: [],
   view: "threads",
   costs: {},
@@ -483,17 +482,18 @@ describe("which Task a Thread is under", () => {
 });
 
 describe("what a node says about its Thread", () => {
-  it("a_role_is_named_and_drawn_by_its_glyph_and_never_by_a_colour", () => {
+  it("a_role_is_named_and_drawn_by_the_glyph_it_was_launched_under_and_never_by_a_colour", () => {
+    // Spec 005, round 1 A2: the node reads the Thread's own record, so a Role re-drawn or
+    // deleted since the launch leaves the node as it was launched, and no live list is read.
     const fleet = deriveFleet({
       ...NONE,
       threads: [
-        thread({ role: { id: "role_coder", name: "Coder" } }),
-        // A Role the board no longer holds: its name is what the launch recorded, and no
-        // glyph is borrowed for it, because `custom` is a role somebody picks.
-        thread({ id: "thr_two", role: { id: "role_gone", name: "Reviewer" } }),
+        thread({ role: { id: "role_coder", name: "Coder", glyph: "coder", colour: "#ff00aa" } }),
+        // Written before glyphs were kept: its name, and no glyph borrowed, because `custom`
+        // is a role somebody picks.
+        thread({ id: "thr_two", role: { id: "role_old", name: "Reviewer", glyph: null, colour: "#ff00aa" } }),
         thread({ id: "thr_three" }),
       ],
-      roles: [role({ colour: "#ff00aa", glyph: "coder" })],
     });
     const node = (id: string) => fleet.nodes.find((n) => n.id === id)!;
     expect([node("thr_one").role, node("thr_one").glyph]).toEqual(["Coder", "coder"]);
