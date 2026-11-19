@@ -44,6 +44,12 @@ start only after the spec named in their phase header lands (plan.md, Dependenci
 
 ## Phase 3: User Story 1 - One answer, one record, from every Tervin-held question (P1) MVP
 
+*(2026-11-19)* The protected-surface reviews narrowed US1 three times (plan.md, Protected surfaces,
+and `reviews/`): no schema number, no backfill, no three `spec_questions` columns, no Board card
+count (T011, T017 and the `TaskCard` half of T013 and T014), no launch-prompt `Decisions:` list
+(the last case of T006 and the `launch_prompt` half of T013), and a toast that does not say Approve
+is available (T010). plan.md is the authority where a task below says more.
+
 **Goal**: Resolve on a `.tervin/specs` question writes one `decisions` row bound to the text shown,
 takes the approval off, refuses a second answer, and the Specs row, the Board card and the launch
 prompt read the record.
