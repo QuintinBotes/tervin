@@ -317,6 +317,47 @@ Each change answers a finding of round 1; anything not named here is as above.
   recorded" when it comes from a Run rather than a live Thread, and tests "reported in the output
   of {command}" (a parsed summary, not a run Tervin observed).
 
+#### Surface 1 after round 2 (`reviews/ipc-round2.md`: G GO, F GO from round 1, the rest NO-GO)
+
+Round 3 is the last. What does not converge there is taken out, not given more mechanism.
+
+- **Every piece: no inherited repository (round 2, 1).** Every git process `git-service` starts
+  has `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`,
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR` and `GIT_NAMESPACE` removed from its
+  environment, so the repository is the one found from the confined directory and nothing else.
+  This applies to the existing commands too, which only narrows them.
+- **Every piece: a partial clone is refused (round 2, 1).** Each command in A to E first runs `git
+  config --get extensions.partialClone` in its root; when it is set, the command answers "This
+  repository is a partial clone. Tervin does not run these git commands in it, because git could
+  fetch from its remote to answer." and runs nothing else (A names the checkout in `unread`). This
+  holds whatever version of git is installed, which `GIT_NO_LAZY_FETCH` alone does not.
+- **A (round 2, 6).** `live` is drawn "its session can continue", the observation it is.
+- **B (round 2, 1 and 2).** A conflicted path that is a symbolic link is listed with the problem
+  "a symbolic link; resolve it with git" and nothing of it is read or resolved. A path is also
+  refused, listed with a problem and given no blocks, when `git check-attr` reports any of
+  `conflict-marker-size`, `filter`, `ident`, `working-tree-encoding` or `crlf` set for it, or
+  `eol=crlf`, or when `core.autocrlf` is `true` or `input` or `core.eol` is `crlf`: in each, git can
+  convert the bytes between what Tervin parsed and what lands in the worktree or the index, or
+  markers of another length can hide in the file. Immediately before `update-index --cacheinfo`,
+  the index stages are read again and must still be the snapshot's, so a resolution a pane staged
+  in the meantime is refused rather than replaced; what remains is the moment between that read
+  and git taking `index.lock`, which nothing outside git can close.
+- **B abort (round 2, 3).** The `operation` token also carries the HEAD at which it was read and,
+  for a rebase, `rebase-merge/done`'s line count, and for a merge the blob ids of every unmerged
+  path's worktree file; a merge aborted and restarted against the same commit, or a resolution
+  edited since, no longer matches. Abort's confirmation adds: "During a rebase, Abort also discards
+  tracked edits made since it began, including ones unrelated to the conflict."
+- **C (round 2, 6).** T024's change to `git_log` is taken out: `Commit.external` keeps reading only
+  `Tervin-Session:`, so the palette's "committed through Tervin" badge is unchanged by this spec
+  and is never earned by a trailer anyone can type. Graph and blame keep their own attribution,
+  labelled "per the commit message".
+- **D (round 2, 4).** The plan records the branch (`git symbolic-ref HEAD`; a detached HEAD is
+  refused), `git_rebase_run` takes it, and the sequence editor also requires
+  `rebase-merge/head-name` to equal it, so switching to another branch at the same tip replays
+  nothing. The todo left by a process killed mid-run stays a P3.
+- **E (round 2, 5).** Show also takes only the object id: `git stash show -p <sha>`, after
+  checking that `sha` is in the list. No command in E takes a `stash@{n}`.
+
 ### Surface 2: the merge queue (T003, T014 to T018, its two commands)
 
 A board schema step, two commands and a new Ledger moment. Reviewed separately from surface 1, and
