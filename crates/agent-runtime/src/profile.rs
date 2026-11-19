@@ -460,8 +460,10 @@ impl ProfileConfig {
         Ok(config)
     }
 
-    /// What makes the rules unusable as written: two with one id, or one naming a profile
-    /// where a runtime id belongs. Refused whole, as a parse error is, rather than dropped.
+    /// What makes the rules unusable as written: two with one id, or a word that is not plain.
+    /// Refused whole, as a parse error is, rather than dropped. A rule naming a profile id is
+    /// not refused here: `agent` is only compared with runtime ids, so it selects nothing and
+    /// the route says so, and a Settings save that adds a profile cannot make the file unreadable.
     fn routing_problem(&self) -> Option<String> {
         let rules = &self.routing.rules;
         if let Some((rule, word)) = rules.iter().find_map(|rule| {
@@ -477,26 +479,11 @@ impl ProfileConfig {
                 rule.id.escape_debug()
             ));
         }
-        if let Some((_, rule)) = rules
+        rules
             .iter()
             .enumerate()
             .find(|(at, rule)| rules[..*at].iter().any(|r| r.id == rule.id))
-        {
-            return Some(format!("two routing rules are named `{}`.", rule.id));
-        }
-        rules.iter().find_map(|rule| {
-            let runtime = |p: &AgentProfile| p.runtime_id == rule.agent;
-            if self.profiles.iter().any(runtime) {
-                return None;
-            }
-            self.profiles.iter().find(|p| p.id == rule.agent).map(|p| {
-                format!(
-                    "routing rule `{}` names `{}`, which is a profile id. A rule names a \
-                         runtime id, such as `{}`.",
-                    rule.id, rule.agent, p.runtime_id
-                )
-            })
-        })
+            .map(|(_, rule)| format!("two routing rules are named `{}`.", rule.id))
     }
 
     /// Read every profile's `binary` here, once, so every launch path is handed one value.
@@ -2316,8 +2303,8 @@ agent = "claude-code"
     }
 
     #[test]
-    fn a_rule_naming_a_profile_id_rather_than_a_runtime_id_is_refused() {
-        let error = routing_file(
+    fn a_rule_naming_a_profile_id_loads_and_is_left_to_select_nothing() {
+        let config = routing_file(
             r#"
 [[routing.rule]]
 id = "debugging"
@@ -2325,20 +2312,10 @@ keywords = ["failing"]
 agent = "claude"
 "#,
         )
-        .expect_err("`claude` is a profile id");
-        assert!(
-            error.contains("`claude`") && error.contains("`claude-code`"),
-            "{error}"
-        );
-        // A profile whose id is also its runtime id names a runtime, and is fine.
-        routing_file(
-            r#"
-[[routing.rule]]
-id = "debugging"
-keywords = ["failing"]
-agent = "codex"
-"#,
-        )
-        .expect("`codex` is a runtime id");
+        .expect("a profile id where a runtime id belongs is not a parse error");
+        // `claude` is a profile here and no profile runs a runtime of that id, so the route
+        // skips the rule with a warning (routing.rs,
+        // a_rule_naming_a_runtime_no_profile_runs_is_skipped_with_a_warning).
+        assert!(!config.profiles.iter().any(|p| p.runtime_id == "claude"));
     }
 }

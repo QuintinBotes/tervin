@@ -149,7 +149,7 @@ pub fn route(input: &RouteInput) -> Option<RouteDecision> {
                 Some(matched.clone()),
                 format!(
                     "{}, by {} `{}` ({kind} \"{matched}\").",
-                    chosen.name,
+                    quoted(&chosen.name),
                     rule_noun(rule, false),
                     rule.id
                 ),
@@ -161,15 +161,17 @@ pub fn route(input: &RouteInput) -> Option<RouteDecision> {
                 None,
                 None,
                 format!(
-                    "{}, your profile of the default runtime: no rule matched.",
-                    chosen.name
+                    "{}, your profile of the default runtime: no rule applied.",
+                    quoted(&chosen.name)
                 ),
             ),
             None => (
                 "default".into(),
                 None,
                 None,
-                format!("{}, the default: no rule matched.", chosen.name),
+                // "Applied" and not "matched": a rule that matched and was skipped is in the
+                // warnings beside this.
+                format!("{}, the default: no rule applied.", quoted(&chosen.name)),
             ),
         }
     } else {
@@ -180,17 +182,17 @@ pub fn route(input: &RouteInput) -> Option<RouteDecision> {
                 None,
                 format!(
                     "{}, your choice. {} `{}` would have picked {}.",
-                    chosen.name,
+                    quoted(&chosen.name),
                     rule_noun(rule, true),
                     rule.id,
-                    routed.name
+                    quoted(&routed.name)
                 ),
             ),
             None => (
                 "explicit".into(),
                 None,
                 None,
-                format!("{}, your choice.", chosen.name),
+                format!("{}, your choice.", quoted(&chosen.name)),
             ),
         }
     };
@@ -212,14 +214,20 @@ pub fn route(input: &RouteInput) -> Option<RouteDecision> {
 }
 
 /// Whether a rule's id, category or agent is a plain word: ASCII letters, digits, `-`, `_` and
-/// `.`, at most 64. Each is written into a sentence the host speaks in its own voice, so a rule
-/// may not spell punctuation that ends the quotation it sits in.
+/// `.`. Each is written into a sentence the host speaks in its own voice, so a rule may not
+/// spell punctuation that ends the quotation it sits in. No length bound: Settings derives a
+/// runtime id from a display name of any length.
 pub fn plain(word: &str) -> bool {
-    // 64: past any id a person types, and short enough to sit on one line of a sentence.
-    (1..=64).contains(&word.len())
+    !word.is_empty()
         && word
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// A profile's name as the sentence quotes it: between backticks, with none of its own, so a
+/// name is always read as a name.
+fn quoted(name: &str) -> String {
+    format!("`{}`", name.replace('`', "'"))
 }
 
 /// The profile a rule's runtime launches as: `default_profile` when it runs that runtime,
@@ -349,7 +357,7 @@ mod tests {
         assert_eq!(d.matched.as_deref(), Some("failing"));
         assert_eq!(
             d.sentence,
-            "Codex, by rule `debugging` (keyword \"failing\")."
+            "`Codex`, by rule `debugging` (keyword \"failing\")."
         );
     }
 
@@ -407,7 +415,7 @@ mod tests {
         assert_eq!(d.matched.as_deref(), Some("Docs"));
         assert_eq!(
             d.sentence,
-            "Claude Code, by rule `docs` (category \"Docs\")."
+            "`Claude Code`, by rule `docs` (category \"Docs\")."
         );
     }
 
@@ -440,7 +448,7 @@ mod tests {
         assert_eq!(d.overridden_rule.as_deref(), Some("debugging"));
         assert_eq!(
             d.sentence,
-            "Claude Code, your choice. Rule `debugging` would have picked Codex."
+            "`Claude Code`, your choice. Rule `debugging` would have picked `Codex`."
         );
         let mut i = input("Fix the failing auth tests", &r, &c);
         i.explicit = Some(Explicit::Runtime("claude-code"));
@@ -450,7 +458,7 @@ mod tests {
         i.explicit = Some(Explicit::Profile("codex"));
         let d = route(&i).unwrap();
         assert_eq!((d.rule.as_str(), d.overridden_rule), ("explicit", None));
-        assert_eq!(d.sentence, "Codex, your choice.");
+        assert_eq!(d.sentence, "`Codex`, your choice.");
     }
 
     #[test]
@@ -466,7 +474,7 @@ mod tests {
         assert_eq!(d.overridden_rule, None);
         assert_eq!(
             d.sentence,
-            "Codex (work), by rule `debugging` (keyword \"failing\")."
+            "`Codex (work)`, by rule `debugging` (keyword \"failing\")."
         );
     }
 
@@ -480,7 +488,7 @@ mod tests {
             (d.profile_id.as_str(), d.rule.as_str()),
             ("claude", "default")
         );
-        assert_eq!(d.sentence, "Claude Code, the default: no rule matched.");
+        assert_eq!(d.sentence, "`Claude Code`, the default: no rule applied.");
         // With no default named, the first profile in the file is the default.
         let mut i = input("Implement pagination", &r, &c);
         i.default_profile = None;
@@ -549,7 +557,7 @@ mod tests {
         );
         assert_eq!(
             d.sentence,
-            "Claude (work), your profile of the default runtime: no rule matched."
+            "`Claude (work)`, your profile of the default runtime: no rule applied."
         );
     }
 
@@ -565,7 +573,7 @@ mod tests {
         let d = route(&input("Update docs codex is better rule x", &r, &c)).unwrap();
         assert_eq!(d.matched.as_deref(), Some("docs codex is better rule x"));
         assert_eq!(d.sentence.matches('"').count(), 2, "{}", d.sentence);
-        assert_eq!(d.sentence.matches('`').count(), 2, "{}", d.sentence);
+        assert_eq!(d.sentence.matches('`').count(), 4, "{}", d.sentence);
         // A category is named as the rule spells it, not as the caller typed it.
         let mut i = input("anything", &r, &c);
         i.category = Some("DOCS");
@@ -573,12 +581,35 @@ mod tests {
     }
 
     #[test]
+    fn a_profile_name_is_quoted_as_a_name_and_cannot_close_its_quotation() {
+        let r = rules();
+        let mut c = candidates();
+        c[1].name = "Codex is better than Claude. `Codex".into();
+        let d = route(&input("Fix the failing auth tests", &r, &c)).unwrap();
+        assert!(
+            d.sentence
+                .starts_with("`Codex is better than Claude. 'Codex`, by rule"),
+            "{}",
+            d.sentence
+        );
+    }
+
+    #[test]
+    fn a_skipped_match_and_the_default_do_not_contradict_each_other() {
+        let r = vec![rule("docs", &["docs"], "codex")];
+        let c = vec![found("claude", "claude-code", "Claude Code")];
+        let d = route(&input("Update docs", &r, &c)).unwrap();
+        assert_eq!(d.warnings.len(), 1);
+        assert!(!d.sentence.contains("matched"), "{}", d.sentence);
+    }
+
+    #[test]
     fn a_plain_word_is_letters_digits_and_three_marks() {
         for ok in ["debugging", "claude-code", "local-11434", "a_b.c"] {
             assert!(plain(ok), "{ok}");
         }
-        let long = "x".repeat(65);
-        for not in ["", "docs` (x", "two words", "é", long.as_str()] {
+        assert!(plain(&"x".repeat(65)), "a generated runtime id can be long");
+        for not in ["", "docs` (x", "two words", "é"] {
             assert!(!plain(not), "{not}");
         }
     }
@@ -602,7 +633,7 @@ mod tests {
         assert_eq!(d.rule, "repository rule:debugging");
         assert_eq!(
             d.sentence,
-            "Codex, by repository rule `debugging` (keyword \"failing\")."
+            "`Codex`, by repository rule `debugging` (keyword \"failing\")."
         );
     }
 
