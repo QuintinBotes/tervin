@@ -187,159 +187,166 @@ T019 (`clarifications_write`), T024 (`question_list`, `orbit decide`) and T030 (
 "clarify"`) wait for the producer specs, because a plan for a reader that does not exist would be a
 review of a guess. Line numbers are `9ca8a96a`'s.
 
-### Part S: the board schema step and the store
+**Round 2.** Both parts were NO-GO in round 1 (`reviews/board-schema-round1.md`,
+`reviews/ipc-round1.md`). Every finding is answered below, mostly by narrowing: the backfill, the
+numbered step and the launch prompt's `Decisions:` list are taken out rather than given more
+machinery. The dispositions are listed after Part I.
 
-1. **The number.** The next free `SCHEMA_VERSION` at merge time: 6 on this branch, whose base is
-   at 5 (`crates/tervin-work/src/store.rs:56`). Spec 001 also plans a board step in parallel; this
-   one is never shared with it. If 001 lands first, this entry is renumbered 7 and nothing inside
-   it changes, because every statement in it is true of a file that already holds what it installs
-   (below). No build from this branch is launched against the shared `paths::board_db()`: the
-   tests open temporary files only, so no file on this machine is stamped 6 by this branch.
-2. **One `UPGRADES` entry, `Upgrade::Shaped(add_decisions)`**, written also into the batch so a
-   fresh file is created holding it (`store.rs:778`), in this order:
-   - **012's `roles.tools`, numbered here.** `add_column_if_missing(conn, "roles", "tools",
-     "TEXT NOT NULL DEFAULT '<ROLE_TOOLS_DEFAULT>'")`. 012 put `tools` and `board_rules` in the
-     batch under the development stamp with three `shortcut:` lines to remove "once the step is
-     numbered and the stamp rises" (`store.rs:2208`, `:3379-3388`, `:3730-3734`). This step raises
-     the stamp, so a file an earlier build stamped 5 now reaches the batch, which creates
-     `board_rules` whole (`CREATE TABLE IF NOT EXISTS`, no step needed, as 012 plan.md A2 item 1
-     said), and reaches this line, which gives `roles` the column with all six as its default,
-     the meaning 012's reader already gives a missing column. The three shortcuts are removed:
-     `holds_board_rules` and its call in `rules_of`; `save_role`'s `add_column_if_missing`;
-     `role_from_row`'s `InvalidColumnName` arm. 012's fixtures that make "a file an earlier build
-     stamped 5" (`a_file_before_the_tools_step`, `store.rs` tests; `a_board_file_stamped_before_
-     board_rules_still_moves_its_cards`, `crates/tervin-work/tests/board_rule_cascade.rs:533`)
-     today drop the column or table and leave the stamp at `SCHEMA_VERSION`; they also write
-     `user_version = 5`, which is the file they describe, and the cascade test additionally asserts
-     the table exists after the open. If 001 lands first and numbers 012's step itself, this line
-     finds the column and adds nothing.
-   - `CREATE TABLE IF NOT EXISTS spec_questions` at its schema-5 shape, for the reason step 5
-     repeats `roles` (`store.rs:172-181`): a step runs before the batch.
-   - `CREATE TABLE IF NOT EXISTS decisions` exactly as data-model.md, and its three indexes, the
-     unique one `decisions_question ON decisions(project_root, source, question_ref)`. Created by
-     the step as well as the batch because the backfill below writes it, and "a step may not
-     depend on a table the batch creates in the same commit" (`store.rs:772-775`).
-   - **No `spec_questions.source`, `.detail` or `.task_id` in this step** (a narrowing of T004
-     and T005). Nothing in US1 writes or reads them: every row US1 knows is a `.tervin/specs`
-     question, so its source is a constant, and options, a run's Task and evidence arrive with
-     US3 and US4, whose readers are not in the tree. They arrive in the step of the story that
-     writes them.
-   - **The backfill (plan open question 5), board answers only.** For every `spec_questions`
-     row with `resolution IS NOT NULL AND resolved_at IS NOT NULL AND resolved_at <> created_at`,
-     joined to its `specs` row: one `decisions` row with `id = mint_id("dec")`, `project_root =
-     specs.project_root`, `source = 'tervin-spec'`, `question_ref = spec_questions.id`,
-     `question = text`, `question_sha256 = spec_hash(text)` computed in Rust with `sha2` (the
-     crate already depends on it, `crates/tervin-work/Cargo.toml:16-20`; `block_engine::run::
-     spec_hash` is lowercase hex SHA-256 of the UTF-8 bytes), `answer = resolution`, `spec_id`,
-     `actor_kind = 'person'`, `actor_name = ''`, `created_at = resolved_at`, every other column
-     NULL or its default; inserted only `WHERE NOT EXISTS` a row on the unique key. Why that
-     predicate: `questions_for` mints a row already answered from a file's `resolution:` line with
-     `created_at` and `resolved_at` both `now` (`crates/tervin-app/src/work.rs:2221-2228`), and
-     `resolve_question` is the only other writer of `resolved_at` (`store.rs:1377-1390`), with a
-     later instant, and timestamps are stored as `to_rfc3339()` at nanosecond precision
-     (`store.rs:3483`), so equality is the file's answer and inequality is a person's Resolve.
-     Copying the first kind would record a decision nobody made. A file answer that a person then
-     answered again on the board has a later `resolved_at` and is backfilled with the person's
-     answer, which is what they pressed. `spec_questions.resolution` and `resolved_at` are left as
-     they are, and stay the read's last fallback (Part I item 2), so every answer drawn before the
-     step is drawn after it.
-3. **The batch** gains the same `decisions` table and indexes, beside `verdicts`, with a comment
-   that it is outside the Ledger's seal for ruling AF's reason.
-4. **`WorkError::AlreadyDecided { at: Timestamp }`.**
-5. **`Store::record_decision(&Decision, invalidate: Option<&SpecId>, at) -> Result<()>`**: one
-   `Immediate` transaction, `refuse_a_later_stamp` first (`store.rs:3368`), a plain `INSERT INTO
-   decisions` (never `OR REPLACE`, never `ON CONFLICT(...) DO UPDATE`, `store.rs:3440-3481`), then,
-   where `invalidate` names a Spec, the same `UPDATE specs SET status = 'clarifying', spec_hash =
-   NULL, updated_at = ?` `invalidate_approval` runs (`store.rs:1303-1316`), refusing
-   `SpecNotFound` when it changes no row; commit. A unique violation (`is_a_duplicate`) reads the
-   existing row's `created_at` inside the same transaction and returns `AlreadyDecided { at }`
-   with nothing written: the insert precedes the update, so a refused second answer cannot take an
-   approval off. Today the two writes are two statements in the opposite order
-   (`work.rs:2707-2714`).
-6. **Reads**: `Store::question(id) -> Option<SpecQuestion>`; `Store::decision(project_root,
-   source, question_ref) -> Option<Decision>`; `Store::decisions_for_spec(&SpecId) ->
-   Vec<Decision>` in `created_at` order. No `decisions_for_task`: nothing in US1 writes
-   `decisions.task_id`.
-7. **Model** (`crates/tervin-work/src/model.rs`): `DecisionSource`, seven arms, kebab-case wire
-   words (data-model.md), and `Decision` as data-model.md with `actor: MoveActor`; a stored source
-   word this build does not know is reported as `WorkError::Unreadable`, as a glyph is
-   (`unwire`, `store.rs:3425`), never read as another source. `SpecQuestion` is unchanged.
-8. **Tests first** (T003), each against a real file: a schema-5 file built by a real fresh store
-   then given `user_version = 5` and the decisions table dropped, holding one board-answered and
-   one file-answered question; `a_board_written_at_schema_five_keeps_every_board_answer_as_one_
-   decision`, `a_question_answered_by_its_file_line_is_not_recorded_as_a_persons_decision`,
-   `a_step_six_that_fails_partway_leaves_the_file_at_five` (the pattern of
-   `a_failed_migration_leaves_no_tables_behind_to_be_stamped_current_later`),
-   `a_second_decision_on_one_question_is_refused_and_takes_no_approval_off`,
-   `a_decision_outlives_its_task_and_its_spec`, and the fresh-file stamp test asserting the new
-   version; plus 012's three fixtures moved to `user_version = 5` as item 2 says.
+### Part S: the board schema and the store
+
+1. **No `UPGRADES` entry; the `decisions` table in the batch; `SCHEMA_VERSION` rises** to the next
+   free number at merge time (6 on this branch, `crates/tervin-work/src/store.rs:56`). A new table
+   is what the batch exists for, and a file stamped below the new number reaches the batch
+   (`store.rs:703`), so no step is needed (012 plan.md A2 item 1 states the same mechanism). The
+   table is data-model.md's, with its three indexes, the unique one `decisions_question ON
+   decisions(project_root, source, question_ref)`, beside `verdicts`, outside the Ledger's seal for
+   ruling AF's reason. With no step there is no shape that only this branch's step writes, so two
+   branches raising the stamp in parallel cannot leave a file missing this table: whichever number
+   the merge gives it, a file below it runs the batch. The one shape a development build of this
+   branch could write that the other order would mishandle is a shared `paths::board_db()` stamped
+   6 by it; no build of this branch is launched against that file (the tests open temporary files
+   only, and this session drives no window).
+2. **No backfill** (plan open question 5, answered by removing it). `spec_questions.resolution`
+   keeps every answer a build before this one wrote, whoever wrote it, and stays a source the read
+   draws an answer from (Part I item 2). The record starts with the first Resolve this build takes.
+   Round 1 showed the predicate that would have told a person's answer from a file's
+   (`resolved_at <> created_at`) cannot be made exact on every row an older build could have
+   written, and that a window of an older build left open across the upgrade writes the old
+   column after any backfill has run. Reading the column as an answer covers both: nothing drawn
+   before is lost, and nothing is attributed to a person that the row cannot show a person chose.
+3. **012's three shortcuts stay, their comments corrected, and why.** `roles.tools` is a column on
+   a table that already exists, so only a numbered step can add it, and a step's number is exactly
+   what two branches building in parallel cannot both own (round 1, Q2). The runtime shape checks
+   (`save_role` adds the column, `role_from_row` reads a missing one as all six,
+   `holds_board_rules` reads a missing table as no rules; `store.rs:2208`, `:3730`, `:3377-3388`)
+   hold under any merge order, so this change does not take them out; it corrects their comments,
+   which say the stamp stays at 5, and the two ARCHITECTURE.md paragraphs that say the same
+   (`docs/ARCHITECTURE.md:233-236`, `:246-248`). 012's fixture `a_file_before_the_tools_step`
+   writes `user_version = 5`, which is the file it names, and the comment on
+   `a_board_file_stamped_before_board_rules_still_moves_its_cards`
+   (`crates/tervin-work/tests/board_rule_cascade.rs:533`) says what the case now is.
+4. **No `spec_questions.source`, `.detail` or `.task_id`** (a narrowing of FR-001, T004, T005 and
+   data-model.md, which say so in the same commit). Nothing in US1 writes or reads them; they
+   arrive with the story that writes them, as that story's own step.
+5. **`WorkError::AlreadyDecided { at: Timestamp }`.**
+6. **`Store::record_decision(&Decision, take_approval_off: bool, at) -> Result<()>`.** One
+   `Immediate` transaction, `refuse_a_later_stamp` first (`store.rs:3368`); a plain `INSERT INTO
+   decisions` (never `OR REPLACE`, never `ON CONFLICT(...) DO UPDATE`); then, when
+   `take_approval_off`, the `UPDATE specs SET status = 'clarifying', spec_hash = NULL, updated_at`
+   that `invalidate_approval` runs (`store.rs:1303-1316`) **on `decision.spec_id`**, the only Spec
+   it can name: `take_approval_off` with no `spec_id` is `WorkError::Invalid`, and an update that
+   changes no row is `SpecNotFound`, each rolling the insert back. A unique violation reads the
+   row on the question key inside the transaction: found, `AlreadyDecided { at: its created_at }`;
+   not found (the minted id collided with another question's row), the original error. The insert
+   precedes the update, so a refused answer takes no approval off.
+7. **Reads**: `Store::question(id)`; `Store::decision(project_root, source, question_ref)`;
+   `Store::decisions_for_spec(&SpecId)` in `created_at, rowid` order; `Store::questions` orders by
+   `created_at, rowid`, so the row a text maps to is the same on every read. `Store::resolve_question`
+   is removed: nothing writes `spec_questions.resolution` on a Resolve any more.
+8. **Model**: `DecisionSource` (seven arms, kebab-case words) and `Decision`, as data-model.md, in
+   `crates/tervin-work/src/model.rs`; a stored source word this build does not know is reported as
+   `WorkError::Unreadable` (`unwire`, `store.rs:3425`), never read as another source.
+9. **Tests first** (T003), on real files: the fresh-file test asserts the stamp is the last
+   number and the table and its unique index exist;
+   `a_board_written_at_schema_five_gains_the_record_and_keeps_every_answer_where_it_was` (a file
+   stamped 5 with one board answer and one file answer and no `decisions`: opened, the table exists
+   and is empty, both `spec_questions` rows are unchanged); `a_second_decision_on_one_question_is_
+   refused_and_takes_no_approval_off`; `a_decision_on_a_spec_that_is_gone_writes_nothing`;
+   `a_decision_with_no_spec_takes_no_approval_off_and_writes_nothing`;
+   `a_decision_outlives_its_task_and_its_spec`; `a_minted_id_that_collides_is_not_reported_as_
+   already_decided`; `a_source_word_this_build_does_not_know_is_reported_and_never_read_as_another`.
+   T003's `a_question_answered_by_its_file_line_is_not_recorded_as_a_persons_decision` and
+   `a_step_six_that_fails_partway_leaves_the_file_at_five` have no subject without a backfill or a
+   step; the existing `a_failed_migration_leaves_no_tables_behind_to_be_stamped_current_later`
+   already holds the batch and the stamp to one transaction.
 
 ### Part I: US1's IPC
 
-1. **`question_resolve`** replaces `spec_resolve_question` (`work.rs:1044`, registered at
-   `crates/tervin-app/src/lib.rs:1240`) in `generate_handler!`, `ui/src/lib/api.ts:4987` and every
-   caller, in one commit. Arguments: `source: DecisionSource`, `questionRef: string`,
-   `shownSha256: string`, `answer: string`. **No `chosenOption` in US1** (a narrowing of
-   contracts/ipc.md): a `.tervin/specs` question offers no options, so the field would be input
-   nothing checks; it arrives with the story that offers options. Order, under the existing
-   `spec_operation` lock (`work.rs:333`), each refusal writing nothing:
-   1. `source` other than `tervin-spec` → `source_not_built`, "Answering a <tag> question here is
-      not built yet; spec NNN adds it." (001 for `speckit-marker`, 018 for `clarify` and `orbit`,
-      024 `utopia`, 025 `stint`, 003 `agent`).
-   2. trimmed `answer` empty → `empty_resolution`, today's sentence (`work.rs:2685-2691`).
-   3. `Store::question(questionRef)` absent → `no_such_question`, today's sentence.
-   4. `row(board, root, &question.spec_id)` (`work.rs:2314`) → `no_such_spec` for another
-      project's Spec, unchanged.
-   5. `open_spec` (`work.rs:2332`) and parse; the question is current only if a parsed question's
-      text equals the row's text **and** `spec_hash(row.text) == shownSha256`; otherwise
-      `question_changed`, "This question changed after it was shown. Read it again." (A row's
-      text is fixed at mint, `questions_for` matches rows by text, so an edit to the question on
-      disk leaves the row's text absent from the file.)
-   6. `record_decision` with `MoveActor::Person`, `invalidate = Some(spec_id)`, `chosen_option`,
-      `task_id`, `foreign_id`, `written_to_file_at` NULL, `unblocks` `[]`; `AlreadyDecided { at }`
-      → `already_decided`, "Decided at HH:MM. To change it, write the question again in the
-      spec." with `at` in `chrono::Local`.
-   Answer: `QuestionResolved { decision: DecisionView, still_open: usize, spec: SpecDetail }`, the
-   Spec read again under the same lock (`read_spec_locked`); `still_open` is
-   `spec.summary.open_questions`. `spec` is not optional in US1: every source US1 answers has one.
-2. **`SpecQuestionView`** (`work.rs:474`) gains `source: DecisionSource` (always `tervin-spec` in
-   US1), `text_sha256: String` (`spec_hash(text)`, so the UI never hashes) and `decision:
-   Option<DecisionView>`, where `DecisionView { answer, decided_at }` (narrowed from data-model.md:
-   the other four fields belong to US2 and US3). `resolution` reads the decision's answer, then the
-   file's `resolution:` line, then `spec_questions.resolution`; `resolved_at` reads the decision's
-   `created_at`, then the stored column. `questions_for` (`work.rs:2203`) reads
-   `decisions_for_spec` once per call.
-3. **One count.** `fn open_questions(views: &[SpecQuestionView]) -> usize` is the only count:
-   `summarise` (`work.rs:2295`), the blocking findings in `findings_for` (`work.rs:3553`) and the
-   card read it. `questions_for` gains a `mint: bool`: the Specs reads mint a row for a question
-   the board has not seen (today's behaviour, under the lock); the card's read does not mint and
-   takes no lock (it writes nothing, so it cannot deadlock a caller that holds the lock or race a
-   mint), and counts an unseen question as open, which it is.
-4. **`TaskCard`** (`work.rs:564`, `api.ts:5275`) gains `open_questions: usize` and `spec_slug:
-   Option<String>`, filled by `card` (`work.rs:2772`) for every command that returns a card, from
-   the Task's Spec through `open_spec` and item 3's read; `list_tasks` (`work.rs:2858`) memoises
-   by `spec_id` so a board reads each Spec's file once per call. A Task with no Spec has 0 and
-   `None`. A Spec whose file cannot be read counts 0: the card then draws nothing, which is an
-   absence rather than a sentence saying nothing is open, and the Specs surface carries the
-   file's problem.
-5. **The launch prompt's `Decisions:` list** (US1 scenario 4). `preview_launch` (`work.rs:4073`)
-   reads `decisions_for_spec(task.spec_id)` once, keeps those whose question is still among the
-   questions parsed from the Spec's file at preview (the file decides which questions exist, the
-   rule `questions_for` follows; a decision whose question was rewritten is history, and sending
-   it would hand the agent an answer the person replaced), and carries the lines on
-   `PreparedLaunch` (`work.rs:3999`) beside `review_note`; `launch_prompt` (`work.rs:4409`)
-   appends `\nDecisions:\n- <question> -> <answer>` per decision, in `created_at` order, and
-   nothing when there are none. `attempt_launch` rebuilds the prompt from the carried lines
-   (`work.rs:4701`), so the prompt sent is the one shown in the modal, and a decision recorded
-   after the preview is not in it. Only the question and the answer cross, both of which the
-   person wrote or answered on screen; no other file content. This is the only new file read
-   on the launch path, and it reads the Spec through the same `open_spec` door every Spec route
-   takes.
-6. **Removed in the same commit**: `spec_resolve_question`, `resolve_spec_question`,
-   `specResolveQuestion`; the four doc comments that name them (`crates/tervin-core/src/work.rs:125`,
-   `crates/tervin-work/src/model.rs:104`, `crates/tervin-work/src/status.rs:338`, the module
-   doc's path list, `work.rs:43`) name `question_resolve`.
-7. **Tests that change claim** (plan Findings 2): the resolve arm of `approval_interleaving`
+1. **`question_resolve`** replaces `spec_resolve_question` (`crates/tervin-app/src/work.rs:1044`,
+   registered at `crates/tervin-app/src/lib.rs:1240`) in `generate_handler!`, `ui/src/lib/api.ts:4987`
+   and every caller, in one commit. Arguments: `source`, `questionRef`, `shownSha256`, `answer`; no
+   `chosenOption` (no source US1 answers offers options). Under the existing `spec_operation` lock
+   (`work.rs:333`), and **every check before the one write, with nothing written on any refusal**:
+   1. `source` other than `tervin-spec`: `source_not_built`, "Answering a <word> question here is
+      not built yet; spec NNN adds it." (001 `speckit-marker`, 018 `clarify` and `orbit`, 024
+      `utopia`, 025 `stint`, 003 `agent`).
+   2. trimmed `answer` empty: `empty_resolution`, today's sentence (`work.rs:2685-2691`).
+   3. `Store::question(questionRef)` absent: `no_such_question`, today's sentence.
+   4. `row(board, root, &question.spec_id)` (`work.rs:2314`): `no_such_spec` for another project's
+      Spec, unchanged.
+   5. `open_spec` (`work.rs:2332`); a snapshot with a read problem: `spec_unreadable`, "This Spec's
+      file could not be read: <problem>. Nothing was recorded." (round 1, IPC Q1's second
+      finding: a read failure is not a change).
+   6. The questions as the Specs surface draws them (item 2), built **without minting**: the
+      question is current only if that list holds a row whose id is `questionRef` and
+      `spec_hash` of its text is `shownSha256`; otherwise `question_changed`, "This question changed
+      after it was shown. Read it again."
+   7. That row already answered: `already_decided`, "Decided at HH:MM. To change it, write the
+      question again in the spec." where a decision or the old column holds the answer (its
+      moment, in `chrono::Local`), or "Answered in the spec's file. To change it, write the question
+      again in the spec." where the file's `resolution:` line does.
+   8. `Store::record_decision` with `MoveActor::Person`, `take_approval_off = true`; its
+      `AlreadyDecided { at }` (a second process that won the race) maps to item 7's first sentence.
+   The reply is `QuestionResolved { decision: DecisionView, spec: Option<SpecDetail>,
+   reread_problem: Option<String> }`: the Spec read again after the commit, or, where that read
+   fails, `None` and why. The commit is never reported as a failure because a read after it failed
+   (round 1, IPC Q3).
+2. **One list of a Spec's questions** (`questions_for`, `work.rs:2203`), which every count reads.
+   **A question is its text within its Spec**: two bullets with the same text are one question,
+   drawn once, in the order of its first appearance, so there is no second occurrence a window could
+   have drawn and a person could have meant (round 1, schema Q5 and IPC Q1). The row a text maps to
+   is the first stored row with that text in `created_at, rowid` order; a minting read mints once
+   per text. Each row's `resolution` is the decision's answer, else the file's `resolution:` line,
+   else `spec_questions.resolution`; `resolved_at` is the decision's moment, or none for a file
+   line, or the stored moment for the old column (round 1, IPC Q7's P3). New fields:
+   `source: DecisionSource` (always `tervin-spec` here), `text_sha256` (`spec_hash` of the text, so
+   the window never hashes), and `decision: Option<DecisionView { answer, decided_at }>`. Built
+   with `mint: false`, a question the board has never seen takes the file's own `resolution:` line,
+   as a minted row would (round 1, IPC Q4's first finding), and is only counted, never returned.
+3. **One count, `Option<usize>`.** `SpecSummary.open_questions` (`work.rs:430`) and the new
+   `TaskCard.open_questions` are `None` where the Spec's file could not be read and the number of
+   unanswered rows of item 2's list otherwise; `findings_for` (`work.rs:3553`) blocks on the same
+   rows. `None` is drawn as nothing: the Specs row shows the file's problem, which it already does.
+   `ui/src/surfaces/specs/SpecFiles.tsx:230` reads it null-safe, and `ui/src/surfaces/graph/
+   fleet.fixture.ts:130` is a fixture of the type.
+4. **`TaskCard`** (`work.rs:564`, `api.ts:5275`) gains `open_questions: Option<usize>` and
+   `spec_slug: Option<String>`, filled by `card` (`work.rs:2772`) for every command that returns a
+   card, **under `spec_operation`**, taken once per call (in `list_tasks`, `work.rs:2858`, once for
+   the whole board, memoised by `spec_id`), so a card's count is read from one file and one board
+   state no Tervin writer can change between the two reads (round 1, IPC Q4's second finding). No
+   `card` caller holds the lock already (checked: `create_task`, `update_task`, `move_task`,
+   `archive_task`, `set_task_criteria`, `approve_plan`). A Task with no Spec is `Some(0)` and `None`.
+5. **No `Decisions:` list in the launch prompt in this story** (round 1, IPC Q5). Which decisions
+   belong in a prompt is a question about the document the agent receives, the Spec at the pinned
+   base, and the modal can refresh a prompt under a collapsed disclosure; answering both is more
+   than US1 needs. US1 scenario 4 and T006's launch-prompt test are deferred with that finding.
+6. **The toast** says only what the reply shows: "Question resolved. N still open." or "Question
+   resolved. Nothing is open." (no claim that Approve is available, round 1 IPC Q7), or, with no
+   Spec read back, "Question resolved. The Spec could not be read again: <why>".
+7. **Removed in the same commit**: `spec_resolve_question`, `resolve_spec_question`,
+   `specResolveQuestion`, and the doc comments that name them (`crates/tervin-core/src/work.rs:125`,
+   `crates/tervin-work/src/model.rs:104`, `crates/tervin-work/src/status.rs:338`, the module doc's
+   path list at `work.rs:43`).
+8. **Tests that change claim** (plan Findings 2): the resolve arm of `approval_interleaving`
    becomes `a_second_answer_arriving_inside_an_in_flight_approval_waits_and_is_refused`;
    `resolving_a_question_cannot_mutate_another_specs_review_state` becomes
    `resolving_a_question_takes_off_only_its_own_specs_approval`.
+
+### Round 1 findings and what answers each
+
+| Finding | Answer |
+|---|---|
+| Schema Q2 (P2): two parallel step 6 shapes | No step (Part S 1); no development build of this branch stamps the shared board file. |
+| Schema Q3 (P2): equal timestamps defeat the backfill predicate | No backfill (Part S 2); the old column is read as an answer. |
+| Schema Q5 (P2), IPC Q1 (P1): one text, two rows; occurrence lost | A question is its text: one row per text, deterministic, and only that row is answerable (Part I 1.6, 2). |
+| Schema Q7 (P2): an older window writes the old column after the upgrade | The old column is read as an answer, and an answered row refuses a second answer (Part I 1.7, 2). |
+| Schema Q7 (P2): `invalidate` can name another Spec | The update targets `decision.spec_id` only (Part S 6). |
+| Schema Q7 (P3): a minted id collision read as already decided | Looked up on the question key; otherwise the original error (Part S 6). |
+| Schema Q6 (P3): the three columns are still in FR-001 and data-model.md | Both say they are deferred, in the same commit. |
+| IPC Q1 (P2): an unreadable file refused as changed | `spec_unreadable` (Part I 1.5). |
+| IPC Q3 (P1): an error after the commit | The reply carries `spec: None` and why (Part I 1). |
+| IPC Q4 (P2): the unseen-question count ignores the file's line | The non-minting list reads it (Part I 2). |
+| IPC Q4 (P2): a lock-free card mixes two states; an unreadable count says 0 | The card reads under the lock; the count is `None` when unreadable (Part I 3, 4). |
+| IPC Q5 (P1, P2): a refreshed preview sends an unseen decision; the filter reads another document | No `Decisions:` list in US1 (Part I 5). |
+| IPC Q7 (P2): the toast claims Approve is available | It does not (Part I 6). |
+| IPC Q7 (P3): a file-line answer carries the mint moment | `resolved_at` is none for a file line (Part I 2). |

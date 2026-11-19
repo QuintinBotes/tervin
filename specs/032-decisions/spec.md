@@ -263,6 +263,8 @@ row with `source: "agent"`.
 - **FR-001**: One `decisions` table in the board file (Key Entities), outside the Ledger's seal as
   `verdicts` is (ruling AF); `SCHEMA_VERSION` rises to the next free number (6 at `4a5c3a9`) with a
   `Shaped` step that creates the table, adds the three `spec_questions` columns and backfills.
+  *(2026-11-19, review round 2: the table is created by the batch with no step, the three
+  columns arrive with the story that writes them, and there is no backfill; plan.md Part S.)*
   Plan and adversarial Codex review before code (Constitution IV; `CLAUDE.md:20-22`).
 - **FR-002**: A decision is written only from a person's Resolve press, carries `MoveActor::Person`
   with an empty name, and binds to `shown_sha256`; a mismatch writes nothing.

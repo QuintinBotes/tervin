@@ -1,6 +1,9 @@
 # Data model: Open questions and the decision record
 
-## decisions (new table, board file, schema step 6)
+## decisions (new table, board file, created by the batch at the next schema number)
+
+*(2026-11-19, review round 2)* No numbered step: the table is new, so the batch creates it on a
+fresh file and on any file stamped below the new number (plan.md, Protected surfaces, Part S 1).
 
 ```sql
 CREATE TABLE IF NOT EXISTS decisions (
@@ -58,7 +61,10 @@ Seven arms, serde kebab-case wire words: `TervinSpec` "tervin-spec", `SpeckitMar
 `Agent` "agent". Mirrored by `DECISION_SOURCES` in `ui/src/lib/api.ts`; the tag word drawn is
 `spec-kit` for `speckit-marker`, the runtime id for `agent`, none for `tervin-spec`, else the wire word.
 
-## spec_questions (existing table, three new columns)
+## spec_questions (existing table, three new columns, deferred)
+
+*(2026-11-19, review round 2)* Deferred to the story that writes them: nothing in US1 writes or
+reads `source`, `detail` or `task_id` (plan.md Part S 4). The table is unchanged in US1.
 
 | column | type | meaning |
 |---|---|---|
@@ -72,7 +78,12 @@ last fallback for rows minted resolved from a file line (research R2).
 `SpecQuestion` gains `source: DecisionSource`, `detail: Option<serde_json::Value>`,
 `task_id: Option<TaskId>`; `save_question` (`store.rs:1247`) writes them.
 
-## Step 6 backfill
+## Step 6 backfill (not built)
+
+*(2026-11-19, review round 2)* Taken out: the predicate below cannot be made exact on every row an
+older build could have written, and `spec_questions.resolution` stays a source the read draws an
+answer from, so nothing drawn before is lost (plan.md Part S 2). Kept below as the record of what
+was planned.
 
 For each `spec_questions` row with `resolution IS NOT NULL AND resolved_at <> created_at` joined to
 its `specs` row: insert a decision with `source 'tervin-spec'`, `question_ref = id`,
