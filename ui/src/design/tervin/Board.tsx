@@ -122,6 +122,16 @@ function BoardCard({
           />
         </span>
         <div className="flex items-center gap-3">
+          {card.role && (
+            <span
+              data-testid="board-role"
+              title={card.role.name}
+              className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground"
+            >
+              <span aria-hidden>{card.role.letter}</span>
+              <span className="sr-only">Role: {card.role.name}</span>
+            </span>
+          )}
           <span className="min-w-0 flex-1 font-mono text-xs text-muted-foreground">
             {card.repo}
             {/* The key is the delete dialog's name for the Task; the design draws the repo alone. */}

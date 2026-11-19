@@ -60,6 +60,11 @@ export type BoardAgent =
       go: () => void;
     };
 
+/** A Role's avatar from its name: the first letter, drawn beside the name said in words. */
+function roleOf(name: string | undefined): BoardCardView["role"] {
+  return name ? { name, letter: [...name][0]!.toUpperCase() } : null;
+}
+
 /** One card, with every word it draws already decided. */
 export interface BoardCardView {
   id: string;
@@ -92,6 +97,11 @@ export interface BoardCardView {
    */
   meta: string[];
   agent: BoardAgent;
+  /**
+   * The Role the Task holds now, by the name this project's list gives it, or null: none, or
+   * one the list does not hold (D:132's letter avatar; never an id as a word).
+   */
+  role: { name: string; letter: string } | null;
   /** Open the Spec this Task was filed under, or null for a Task filed under none. */
   openSpec: (() => void) | null;
   /** Assign an agent: the launch consent dialog. Null where a launch is not the next step. */
@@ -293,6 +303,8 @@ export function useBoard(): BoardView {
    */
   const reading = useRef(0);
   const [cards, setCards] = useState<api.TaskCard[]>([]);
+  /** This project's Role names by id, read beside the cards; null where the read failed. */
+  const [roleNames, setRoleNames] = useState<Record<string, string> | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -333,6 +345,7 @@ export function useBoard(): BoardView {
     setDeletingId(null);
     setLaunching(null);
     setFocus(null);
+    setRoleNames(null);
   }
 
   /**
@@ -358,9 +371,11 @@ export function useBoard(): BoardView {
      */
     const wanted = () => reading.current === mine;
     try {
-      const found = await api.taskList();
+      // A Role list that cannot be read costs the avatars and nothing else.
+      const [found, roles] = await Promise.all([api.taskList(), api.roleList().catch(() => null)]);
       if (!wanted()) return;
       setCards(found);
+      setRoleNames(roles && Object.fromEntries(roles.map((view) => [view.role.id, view.role.name])));
       setProblem(null);
     } catch (e: unknown) {
       if (!wanted()) return;
@@ -654,6 +669,7 @@ export function useBoard(): BoardView {
       status: task.status,
       column,
       repo: repoOf(task.project_root),
+      role: roleOf(task.role_id === null ? undefined : roleNames?.[task.role_id]),
       // `null` is an answer, "no word": the column title says it.
       statusWord: STATUS_WORD[task.status],
       ended,

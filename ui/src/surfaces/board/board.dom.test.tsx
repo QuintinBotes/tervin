@@ -228,6 +228,38 @@ describe("the card", () => {
   });
 });
 
+describe("the Role a card is held by (spec 005, FR-007)", () => {
+  it("a_task_with_a_role_draws_the_letter_avatar_titled_with_its_name", async () => {
+    vi.spyOn(api, "roleList").mockResolvedValue([
+      {
+        role: {
+          id: "role_7f", project_root: "/p", name: "tester", colour: "#4ADE80", glyph: "tester",
+          default_mode: "single_agent", instructions: "", handoff_rules: [], subagent_policy: "",
+          tools: ["read"], created_at: "2026-09-01T09:00:00Z", updated_at: "2026-09-01T09:00:00Z",
+        },
+        usage: { live: 1, archived: 0 },
+      },
+    ]);
+    const view = await open([card("a", "backlog", { role_id: "role_7f" })]);
+    const avatar = await waitFor(() => {
+      const found = view.container.querySelector<HTMLElement>('[data-testid="board-role"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(avatar.getAttribute("title")).toBe("tester");
+    // The letter is drawn and the name is said, so neither the shape nor a hue is the statement.
+    expect(avatar.textContent).toBe("TRole: tester");
+  });
+
+  it("a_task_without_one_draws_nothing_in_the_slot", async () => {
+    vi.spyOn(api, "roleList").mockResolvedValue([]);
+    // One naming a Role this project's list does not hold draws nothing either: no id as a word.
+    const view = await open([card("a", "backlog"), card("b", "backlog", { role_id: "role_gone" })]);
+    await act(async () => {});
+    expect(view.container.querySelector('[data-testid="board-role"]')).toBeNull();
+  });
+});
+
 describe("what the board says it cannot do", () => {
   it("an_in_review_card_opens_review_and_no_column_offers_a_control_that_cannot_work", async () => {
     const view = await open([card("a", "backlog"), card("b", "in_review")]);
