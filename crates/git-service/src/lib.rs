@@ -309,7 +309,9 @@ impl GitService {
                     }
                 }
                 'u' => {
-                    if let Some(path) = rest.split(' ').nth(8) {
+                    // `<XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`: the path is the
+                    // tenth field and the rest of the record, spaces included.
+                    if let Some(path) = rest.splitn(10, ' ').nth(9) {
                         status.files.push(FileStatus {
                             path: path.to_string(),
                             original_path: None,
@@ -2504,5 +2506,27 @@ mod tests {
             path.join("a.txt").exists(),
             "force branch deletion removed the worktree"
         );
+    }
+
+    #[test]
+    fn an_unmerged_path_is_its_own_field_even_with_a_space_in_it() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("my notes.txt", "one\ntwo\n", "base");
+        repo.git(&["checkout", "-b", "other"]);
+        repo.commit_file("my notes.txt", "one\nTHEIRS\n", "theirs");
+        repo.git(&["checkout", "main"]);
+        repo.commit_file("my notes.txt", "one\nOURS\n", "ours");
+        repo.git_allow_failure(&["merge", "other"]);
+        let status = svc().status(repo.path()).unwrap();
+        let conflicted: Vec<&str> = status
+            .files
+            .iter()
+            .filter(|f| f.stage == StageState::Conflicted)
+            .map(|f| f.path.as_str())
+            .collect();
+        assert_eq!(conflicted, vec!["my notes.txt"]);
     }
 }
