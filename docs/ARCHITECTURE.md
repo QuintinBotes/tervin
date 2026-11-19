@@ -1690,7 +1690,9 @@ fourth save of project text through that helper, beside the project file, the pl
 notebook. `read_snapshot` is ruling R19 and is the only reader: `symlink_metadata`, a regular-file
 check, `MAX_MEMBER_BYTES` read from the entry rather than from the bytes, and then exactly one read,
 from which the parsed sections, the editor's text and the digest are all derived, because two reads
-of a file somebody is editing are two documents. The temporary file has two defences and they are
+of a file somebody is editing are two documents. A save parses the text it wrote rather than reading
+the file back by path, which followed a `.tervin/specs` swapped for a link after the write and
+stored another file's frontmatter (#216). The temporary file has two defences and they are
 separate so that each can be exercised: `temp_path` mints a name carrying a fresh uuid, so a
 planted link is never the path a save touches and two windows never race on one name, and
 `replace_beside` creates it with `O_CREAT | O_EXCL | O_NOFOLLOW` relative to the held directory,

@@ -2745,9 +2745,14 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
             held,
         )
     })?;
+    #[cfg(test)]
+    tests::spec_checkpoint(tests::SpecPoint::Written);
 
-    let snapshot = read_snapshot(&path);
-    let parsed = snapshot.parsed();
+    // The text this save wrote, parsed, and not the file read back by path: a
+    // `.tervin/specs` swapped for a link after the write would have handed the row another
+    // file's frontmatter (#216). The read below refuses that link and reports the save
+    // refused.
+    let parsed = block_engine::spec_file::parse_str(text);
     // The header may have been edited too, so the row follows the file rather than
     // keeping what it was adopted with. The slug does not: renaming a Spec's file is not
     // something a text edit may do from inside the document. Neither does the project
@@ -5612,6 +5617,9 @@ mod tests {
         /// A save has reached `.tervin/specs` and has not yet checked the file, taken the
         /// approval off or written anything.
         Walked,
+        /// A save's write has returned, both location samples taken, and nothing has been
+        /// read back.
+        Written,
     }
 
     type SpecHook = Box<dyn Fn(SpecPoint)>;
@@ -6154,6 +6162,75 @@ with open(sys.argv[1], 'a') as lock:
         assert_eq!(
             std::fs::read_to_string(root.join(".tervin.old/specs/demo.md")).unwrap(),
             "## Requirements\n\nOriginal.\n"
+        );
+    }
+
+    /// A project with `.tervin/specs/demo.md` reading "Inside.", a directory outside it
+    /// holding a `demo.md` with a title of its own, and the Spec listed.
+    fn inside_and_outside() -> (tempfile::TempDir, tempfile::TempDir, Board, SpecId) {
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let specs = project.path().join(".tervin/specs");
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::write(specs.join("demo.md"), "## Requirements\n\nInside.\n").unwrap();
+        std::fs::write(
+            elsewhere.path().join("demo.md"),
+            "---\ntitle: Outside title\n---\n## Requirements\n\nOutside secret.\n",
+        )
+        .unwrap();
+        let board = Board::open(&project.path().join("board.sqlite3")).unwrap();
+        let id = list_specs(&board, project.path()).unwrap()[0].id.clone();
+        (project, elsewhere, board, id)
+    }
+
+    /// `act`, run the first time `point` is reached and never again.
+    fn once(act: impl Fn() + 'static) -> impl Fn() + 'static {
+        let done = std::cell::Cell::new(false);
+        move || {
+            if !done.replace(true) {
+                act();
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_keeps_no_frontmatter_from_outside_when_its_directory_is_swapped_after_the_write() {
+        // #216, the review's sequence: the write lands in the held directory and its second
+        // sample passes; then `.tervin/specs` is renamed away and the committed
+        // `escape -> /outside` moved to its name. The read-back by path followed it and the
+        // outside file's title reached the board.
+        let (project, elsewhere, board, id) = inside_and_outside();
+        let root = project.path();
+        let specs = root.join(".tervin/specs");
+        let escape = root.join("escape");
+        std::os::unix::fs::symlink(elsewhere.path(), &escape).unwrap();
+
+        let saved = at_spec_point(
+            SpecPoint::Written,
+            once(move || {
+                std::fs::rename(&specs, specs.with_extension("old")).unwrap();
+                std::fs::rename(&escape, &specs).unwrap();
+            }),
+            || {
+                save_spec_text(
+                    &board,
+                    root,
+                    &id,
+                    "---\ntitle: Edited here\n---\n## Requirements\n\nChanged.\n",
+                )
+            },
+        );
+
+        let row = board.spec(&id).unwrap().unwrap();
+        assert_ne!(
+            row.title, "Outside title",
+            "a save stored a title read from outside the project"
+        );
+        saved.expect_err("a save whose read-back met a link was reported done");
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin/specs.old/demo.md")).unwrap(),
+            "---\ntitle: Edited here\n---\n## Requirements\n\nChanged.\n"
         );
     }
 }
