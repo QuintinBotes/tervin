@@ -159,7 +159,7 @@ that will draw the field.
 
 ## Dependencies and execution order
 
-- Done: T001, T002, T003, T004, T005, T006, T007, T008, T015, T016, T031, T032. Decided by the owner on 2026-11-17: T037 to T041, T045.
+- Done: T001, T002, T003, T004, T005, T006, T007, T008, T015, T016, T031, T032; on 2026-11-19 (branch `wave-4-012-coordinator-2`), T011, T012, T033, T034, T035, T046, T047. Decided by the owner on 2026-11-17: T037 to T041, T045.
 - Deferred whole at the cap (plan.md D17 to D21): T018 to T021, T025, T026; T022, T024 and T029 with their other blocks kept; T044's refused write.
 - T046 builds T045's answer; nothing blocks it. T048 and T049 are documents only; nothing blocks them.
 - US1: T005, T006 (IPC round 3 B1 GO); T009, T010 after 048 phase 4, spec 005 T018 and T006. T008's refusal is reachable once T046 is built.
