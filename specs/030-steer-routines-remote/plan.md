@@ -647,6 +647,21 @@ its reason. A deferred item is not built here and is not claimed anywhere in the
   is why a guard across windows needs durable rows counted in one transaction. A routine fires at
   most once per local date and launches at most ten per fire (part B item 2), so no single routine
   can trip a per-minute guard; a count across routines is mechanism, and is taken out.
+- **D8. Routines, the whole of US2's schedule half, and US4 with it** (T017 to T024, T027, T028,
+  T031, T046 to T049). Routines round 3, the last under the cap, was NO-GO on two P2s
+  (`reviews/routines-review-round3.md`), and its reasons are recorded here as it worded them:
+  - **R3.1:** "Routines leave spec 030 because admission accepts relative executable locations
+    that can launch a different program after the shared launch changes directory to the
+    worktree."
+  - **R3.2 / R2.3a:** "Routines leave spec 030 because synchronizing only the claim transaction
+    leaves later macOS checkpoints and WAL reuse able to erase that claim after power loss,
+    permitting another launch for the same local date."
+
+  Nothing of part B is in the tree: no schema step, no `routines.rs`, no `routine_save` or
+  `routine_list`, and `prepare_launch` and `launch_prepared` were not extracted. Part B stays
+  in this plan as the record of three rounds; a later spec that reopens routines starts from it
+  and from these two findings, with a review of its own. US4 counts routine outcomes, so it
+  leaves with them.
 
 ## Project Structure
 

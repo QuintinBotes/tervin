@@ -755,7 +755,7 @@ What is not claimed:
       row, the strip reading supported after a first answer in `pnpm app`). Steps 1 to 6 were,
       on 2026-11-16. open.
 
-## Spec 030: steering a running turn (US1), built 2026-11-17
+## Spec 030: steering a running turn (US1) and deny-only answers (US3), built 2026-11-17
 
 Built test-first on `wave-4-030-steer` from `74c3a12`. US2 (routines), US3 (answering over the
 control socket) and US4 (routine outcomes) touch the board schema, the IPC surface and the
@@ -770,6 +770,16 @@ and on specs 012, 015, 016 and 011; each task's own line is in
       each rises to supported for the session on the host's own word. done, 2026-11-17.
 - [x] The composer's placeholder says what the send chord does mid-turn, and the word "steer"
       is drawn only where the runtime declared it. done, 2026-11-17.
+- [x] US3, deny-only: `tervin ctl list-approvals` and `tervin ctl answer` over the existing
+      socket, an actor through `resolve_request` into both audit rows, the relay's absence as a
+      capability row, and "Answerable from" on the approval sheet, which names the socket only
+      while one is bound. Reviewed GO in round 2 of brief A. done, 2026-11-17 and 2026-11-19.
+- [x] Decision 3 (2026-11-07) holds: the socket can refuse a held request and cannot allow one,
+      until a confirmation an agent cannot give is built (T051, its own later change). done.
+- [x] Routines (US2's schedule half) and their Insights counts (US4) left 030 at the review cap:
+      round 3 was NO-GO on a relative executable path and on checkpoints after the claim losing
+      the full flush. Nothing of them is in the tree; plan.md D8 holds both findings. recorded,
+      2026-11-19.
 
 What is not claimed:
 
