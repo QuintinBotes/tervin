@@ -654,3 +654,84 @@ empty `carriedFrom`, headings and docs), and the line-break codec injective on 1
 `cargo test --workspace --no-fail-fast` 91 binaries, 2493 passed, 0 failed. The UI suite last ran
 before the two Codex fixes, which touch only Rust, and passed 375 files, 5368 tests. Codex has not
 yet confirmed the two fixes.
+
+## C1 round 2 (Codex) and C2 round 1 (Muse), 2026-11-19
+
+Both reviews ran against `e902fd54` and are on record verbatim beside this file:
+`review-c1-round2.md` (Codex, NO-GO; its findings are K1 and K2a to K2d below, in its order) and
+`review-c2-muse-round1.md` (Muse, NO-GO; findings 1 to 7, M1 to M7 below). The coordinating
+session decided each one. Every fix was written test first: the test named below was run before
+the change and failed for the reason the review gave, then passed after it.
+
+**Fixed.**
+
+- K1, P1: `worked_on_by`, `one_line_name`, `escape_headings` and every other reader of briefing
+  text split with `str::lines`, which ends a line at `\n` alone, so a receipt sentence or a
+  heading after U+2028, NEL, VT, FF or a lone `\r` reached the next briefing as a line of its own.
+  One splitter, `text_lines`, ends a line at every character `is_line_break` names and at `\r\n`,
+  and every such reader uses it: the duplicate-heading check, `section`, the refusal list, the
+  command excerpts, `is_briefing`, `packet_format`, both escapes, `one_line_name` and
+  `worked_on_by`. Escaped text is written back with `\n`, as `\r\n` already was, and an excerpt's
+  eight lines are counted the same way. Codex's earlier briefing now yields no origin at all (its
+  first line is "Worked on by Claude"). `text_after_any_line_break_cannot_stand_as_a_line_of_tervins_in_the_next_briefing`
+  takes Codex's exact input, an edited briefing, a lifted task, a command and a last message.
+- K2c, P1: `parse_refusal` trimmed the line before taking the action off its front, so
+  `" echo x "` came back as `"echo x"`. The action is read as written:
+  `a_refused_actions_own_whitespace_survives_two_hops`.
+- K2d, P1: a `stint-rules` refusal has no gate phrase, so the next hop read its whole line as the
+  action, reason folded in; this section's "The hop after" bullet above had recorded that as
+  intended, and it no longer is. The reason `from_stint` writes opens `STINT_RULES`, and
+  `parse_refusal` splits an unattributed line at ": " before it. The line drawn is unchanged on
+  every hop: `a_stint_rules_refusal_reads_back_as_its_action_and_its_reason`. A recorded shortcut:
+  an action that itself holds ": refused by Stint rules" is split there instead, which changes
+  the fields and never the line, the same trade K2b's reason below accepts; it goes when another
+  tool's rules are a `RefusedBy` of their own, which is an IPC-visible change.
+- M1, P2: the ask was a bare paragraph under its heading, so "Worked on by Mallory. It finished."
+  stood as an origin and "#", "###" or "##\t" as a heading the escape does not know. It is
+  written "Ask, per Stint: …" on its one line, the form of the Done and Open lines, rather than a
+  longer escape list: `stints_ask_cannot_stand_as_an_origin_or_a_heading_line`.
+- M2, P2: changed files and risks under Tervin's own headings now say whose they are where they
+  stand, "Changed, per Stint: …" and "Risk, per Stint: …":
+  `a_stint_packet_is_shown_as_stints_and_its_refusals_keep_their_gate` asserts both sections item
+  by item for the three examples.
+- M3, P2: the next hop lifts none of Stint's decisions, left-out list, ask or hash line, and now
+  says so under **Not included**, naming only those the earlier briefing showed; the three
+  headings are one literal each from both sides:
+  `the_next_hop_names_which_of_stints_own_sections_did_not_come_across` (all four, no decisions,
+  and a Tervin briefing, which gets no such sentence).
+- M4, P2: the read-back took every trailing ")" off the name a refusal happened to, so
+  "Codex (app-server)" lost its own bracket. Only Tervin's is taken off, and the name is not
+  trimmed: `a_name_a_refusal_happened_to_that_ends_in_a_bracket_reads_back_exactly`.
+- M7, P3: the three tests now assert what their names claim. The line-break test puts a break in
+  `askOfNext`, `summary`, a decision's text, `leftOut`, `open`, `from.model` and `from.adapter`;
+  the no-verification test covers `status: "not_run"`; the main test asserts the outcome and the
+  Done and Open lines for all three examples. Each passed on the tree as it was, so each was
+  checked by hand instead: taking `stint_one_line` off any one of those seven fields, drawing a
+  `not_run` verification, fixing the outcome to "killed" or dropping the Open line each fails one.
+
+**Kept, and said.** K2a, P1: every line terminator in a refused command is written as the one
+mark and read back as `\n`. That is the shortcut be48840 recorded, and it stays: refused commands
+are typed at Unix shells. M5, P3, was that the documents overstated it. `docs/AGENTS.md` and the
+comment on `refusal_text` now say what comes back, including that two refusals differing only in
+their terminator are one on the next hop, and that a decision is shown with ⏎ where its line
+break was rather than verbatim. M6, P3: `docs/AGENTS.md` says the window counts another tool's
+runs as their own kind, and the comment on an empty `carriedFrom` says it is read as the packet's
+own agent, which is what the code does.
+
+**Declined.** K2b, P1: a briefing with no format whose text ends in an exact `## Packet` section
+naming `tervin.handoff/2` is read as /2, and a literal ⏎ in its refusals is decoded as a line
+break. No mechanism is added for it. The line drawn is the same on every hop, as Codex's own
+example shows; only the value in memory differs. Where a briefing's text came from cannot be
+proved by parsing it, and a person may edit a briefing, so any check here would be another
+reading of text anyone can type. `56f9162` wrote /2 with literal ⏎ and never left this branch.
+
+**Found besides, not addressed.** A Tervin Thread's own test suite or command that holds a line
+break can still stand a bullet of its own under `## Tests` or `## Commands run`, a fake "observed
+by Tervin in Block …" line included: `escape_headings` stops only headings and the receipt
+sentence, and the one-line rule is Stint's alone. Seen by reading, not run. And a Stint
+`unattributed` refusal with a reason still reads back with the reason inside the action, as
+K2d's did, because nothing marks where its action ends; the line is unchanged across hops.
+
+**Verified:** `cargo test -p agent-runtime --lib handoff` 102 passed, 0 failed (96 before);
+`cargo clippy -p agent-runtime --all-targets` with no warnings; `cargo fmt -p agent-runtime`. The
+workspace suites and vitest were not run here: the coordinating session runs those one at a time.
