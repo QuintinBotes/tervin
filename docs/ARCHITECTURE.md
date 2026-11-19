@@ -730,6 +730,33 @@ Splitting happens on `&&`, `||`, `;`, `|`, and inside `$()` and backticks, befor
 safe command. **Grants key on the exact normalised action**, so approving `rm -rf build` never
 licenses `rm -rf /`.
 
+### Git is read as an allowlist
+
+`rules-engine/src/git.rs` reads a git command against git 2.54.0's own option tables (spec 054),
+because a list of dangerous forms did not converge: seven review rounds each found more destructive
+git lines rated Low. The question is turned round. A git line is Low only when every word on it is
+plain text the shells hand to the program unchanged (no variable, substitution, glob, brace, `~` or
+`=` outside three places), nothing else on the line can change the shell git runs in, and every word
+of the git command was consumed by an everyday Low entry of its subcommand's table or a Low operand
+shape. Anything else asks, with a reason that says what Tervin did not read rather than what git would
+do. No push is Low, because local text cannot establish which refs a push changes on the remote.
+`rules-engine/src/git_others.rs` is generated from the captured tables and holds, per subcommand,
+every option git lists that the everyday table does not name, each not read as safe, so the tables
+cover git's whole list and a test holds them to it both ways. Beside git, the same module makes three
+things ask on every line: a builtin that sets shell state (`setopt`, `set -a`, `typeset -i`), a GIT_*
+variable that names a program, and a line whose text names a way into a terminal session outside the
+gate (`tmux`, `nc`, `tervin ctl send-text`, the daemon's socket). What is not read, configuration files
+and the shell as it stood before the line among them, is written down in `SECURITY.md`; the floor at
+`c1a352a` still holds every line.
+
+`rules-engine/src/repository.rs` is the one place the crate reads the disk. For `git checkout
+<name>`, the one line no table can settle, it answers whether `name` is a local branch with no path of
+that name, by reading git's ref files the way git's files backend does: no process, since running git
+can run a repository's `core.fsmonitor`, opens that refuse a link or a FIFO, bounds on every read, and
+a 100 ms wait after which the answer is "not confirmed". Only `classify_in` and `inspect_in` reach it,
+and only for a caller that observed both the directory and the absence of `GIT_DIR` and its kin;
+`classify` and `inspect` still read nothing.
+
 ### A level cannot say where a command is pointed
 
 `rules-engine/src/blast.rs` answers a different question about the same string, because the risk

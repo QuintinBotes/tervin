@@ -163,7 +163,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Ten rows, eight of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// Eleven rows, eight of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -182,12 +182,12 @@ struct Site {
 /// "dev-only" would be more machinery than one honest row.
 ///
 /// The seventh is spec 037's: `git fetch --all`, which a launch runs and a preview used
-/// to. The eighth and ninth reach nothing. They are the two files that hold one of git's
-/// network verbs as a word to *recognise*, and they are rows for the reason the fixture
-/// is: the sweep reads text, and a verb that starts being run in either file is the edit
-/// this list is for.
+/// to. The eighth, ninth and tenth reach nothing. They are the three files that hold one of
+/// git's network verbs as a word to *recognise*, spec 054's reader of git commands among
+/// them, and they are rows for the reason the fixture is: the sweep reads text, and a verb
+/// that starts being run in any of them is the edit this list is for.
 ///
-/// The tenth is spec 009's provider test: one `GET` to a provider's own list route, sent
+/// The eleventh is spec 009's provider test: one `GET` to a provider's own list route, sent
 /// only when a person presses the button that names the host and the variable first.
 const OUTBOUND: &[Site] = &[
     Site {
@@ -304,9 +304,25 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/rules-engine/src/classify.rs",
-        constructs: &["\"clone\"", "\"fetch\"", "\"push\""],
+        constructs: &["\"fetch\"", "\"push\""],
         reaches: "nowhere. The classifier reads a command somebody else is about to run \
-                  and matches these words in it to rate the risk. It spawns nothing.",
+                  and matches these words in it (`gem push`, `docker push`, the `fetch` \
+                  downloader) to rate the risk; git's own are `git.rs`'s since spec 054. \
+                  It spawns nothing.",
+        carries: "nothing.",
+    },
+    Site {
+        path: "crates/rules-engine/src/git.rs",
+        constructs: &[
+            "\"clone\"",
+            "\"fetch\"",
+            "\"ls-remote\"",
+            "\"pull\"",
+            "\"push\"",
+        ],
+        reaches: "nowhere. Spec 054's reader of git commands names these as subcommands in \
+                  git's own option tables, to rate a command somebody else is about to run. \
+                  It spawns nothing.",
         carries: "nothing.",
     },
     Site {
@@ -704,8 +720,9 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 11] = [
+    const NUMERAL: [&str; 12] = [
         "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+        "Eleven",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(
