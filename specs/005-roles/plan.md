@@ -326,6 +326,30 @@ the claim), B2, C2, C3; N1 and N3 held. Open, and the amendment for each:
   after `Role instructions (verbatim, to the end of this prompt):` is the instructions, whatever
   they say, which is what that line states.
 
+### Round 3 and the cap (`reviews/ipc-round3.md`)
+
+Round 3 said GO on parts A and D and NO-GO on B and C, on one shared finding (R2, P2): an image
+agent's `--version` line, sealed as `isolation_detail.agent_in_image` in a task launch's intent, is
+served to MCP and ctl readers, so a disclosure fix that withholds `prompt` and `error` still leaves
+a route for text equal to a Role's instructions. Every other round 2 finding closed. At the cap, by
+the rule that a review that does not converge takes the feature out rather than adding mechanism:
+
+- **Built: parts A and D.** One change to A, because the re-read it named is part B's: the Thread's
+  record is the Role the preview resolved and the person consented to, retained in
+  `PreparedLaunch`, as part A item 3 otherwise says.
+- **D1, deferred: part B** (the Role's instructions in the prompt, the claim's binding of the Role,
+  the modal's hold on a changed prompt, `run_row` withholding a launch's prompt and error). Owner
+  decision 13 stands and is not built. What unblocks it: issue #254 (`run_row` serves a task
+  launch's whole intent, prompt, error and image probe output, to outside readers while prompt text
+  is withheld; pre-existing), closed first, then a re-plan from round 3 with the amendments above.
+  The prompt keeps saying "Role path: unavailable", and the Roles editor keeps saying the text is
+  read by nothing, which stays true.
+- **D2, deferred: part C** (the Role's name in the sealed intent, `Trace.role`, the trace export
+  and `RunTrace`), for the same blocker. The trace export and `RunTrace` keep their sentences that
+  no Role is recorded on a Run.
+- **D3, filed: issue #255**, the finish's foreign-key failure on a Role deleted between preview and
+  finish (pre-existing; round 1 B2), whose fix is part B's.
+
 ### Not built here, and why
 
 - FR-008 and T024 (one colour per Role, the tile filled in the accent): 048 removed role hues from
