@@ -170,9 +170,8 @@ export function useFleet(fixedView?: FleetView) {
   const [work, setWork] = useState<{
     tasks: api.Task[];
     specs: api.SpecSummary[];
-    roles: api.Role[];
     runs: api.SealedRun[];
-  }>({ tasks: [], specs: [], roles: [], runs: [] });
+  }>({ tasks: [], specs: [], runs: [] });
   /**
    * A stored Thread's events, read through `thread_events` once per Thread (spec 010 T046), so
    * a window relaunched over finished work draws its track. Only on the Graph surface: the
@@ -197,7 +196,6 @@ export function useFleet(fixedView?: FleetView) {
       if (!gone) setWork((was) => ({ ...was, ...patch }));
     };
     api.taskList().then((cards) => keep({ tasks: cards.map((card) => card.task) }), () => {});
-    api.roleList().then((views) => keep({ roles: views.map((view) => view.role) }), () => {});
     api.specList().then((specs) => keep({ specs }), () => {});
     api.runList({ limit: RUN_LIST_LIMIT }).then((runs) => keep({ runs }), () => {});
     return () => {

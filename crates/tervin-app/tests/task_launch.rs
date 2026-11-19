@@ -2564,3 +2564,138 @@ fn a_gvisor_launch_is_refused_when_runsc_went_away_after_the_preview() {
         error.message
     );
 }
+
+// ---------------------------------------------------------------- spec 005: Roles
+
+/// A Role saved in the fixture's project through the command's own function, and its id.
+fn role_in(
+    f: &Fixture,
+    name: &str,
+    glyph: Option<tervin_work::RoleGlyph>,
+    instructions: &str,
+) -> String {
+    let saved = tervin_app::work::save_role(
+        &f.board,
+        f.root().to_str().unwrap(),
+        &tervin_app::work::RoleDraft {
+            id: None,
+            name: name.into(),
+            colour: "#4ADE80".into(),
+            glyph,
+            default_mode: tervin_core::ExecutionMode::SingleAgent,
+            instructions: instructions.into(),
+            handoff_rules: Vec::new(),
+            subagent_policy: String::new(),
+            tools: ["read", "edit", "shell", "web", "mcp", "subagent"]
+                .iter()
+                .map(|w| w.to_string())
+                .collect(),
+        },
+        chrono::Utc::now(),
+    )
+    .unwrap();
+    saved.role.id.to_string()
+}
+
+/// Launch with a runtime that starts nothing, and hand back the attempt.
+fn launched(
+    f: &Fixture,
+    prepared: &tervin_app::work::PreparedLaunch,
+) -> tervin_app::work::LaunchAttempt<()> {
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        prepared,
+        &fixture_options(),
+        &Default::default(),
+        |_| Ok(()),
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_preview_offers_each_roles_glyph() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    role_in(&f, "tester", Some(tervin_work::RoleGlyph::Tester), "");
+    let preview = f.preview(&f.draft());
+    let wire = serde_json::to_value(&preview.view.roles).unwrap();
+    assert_eq!(wire[0]["name"], "tester");
+    assert_eq!(wire[0]["glyph"], "tester");
+}
+
+#[test]
+fn a_task_launched_under_a_role_carries_that_role_on_its_stored_thread() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let role = role_in(&f, "tester", Some(tervin_work::RoleGlyph::Tester), "");
+    let mut draft = f.draft();
+    draft.role_id = Some(role.clone());
+    let prepared = f.preview(&draft);
+    let attempt = launched(&f, &prepared);
+    let stored = block_engine::Store::open_in_memory().unwrap();
+    stored
+        .upsert_thread(&tervin_app::commands::launched_thread(
+            tervin_core::AgentIdentity::tervin(),
+            prepared.thread_id.clone(),
+            "/fixture".into(),
+            "Implement launch".into(),
+            attempt.role.clone(),
+        ))
+        .unwrap();
+    // `threads_recent`'s own read, and the field as it crosses the wire.
+    let read = stored.list_threads(10).unwrap();
+    assert_eq!(
+        serde_json::to_value(&read[0].role).unwrap(),
+        serde_json::json!({"id": role, "name": "tester", "glyph": "tester", "colour": "#4ADE80"})
+    );
+}
+
+#[test]
+fn a_thread_launched_without_a_role_has_none() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let prepared = f.preview(&f.draft());
+    assert_eq!(launched(&f, &prepared).role, None);
+}
+
+#[test]
+fn a_role_renamed_after_launch_leaves_the_threads_role_as_it_was_launched() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let role = role_in(&f, "tester", Some(tervin_work::RoleGlyph::Tester), "");
+    let mut draft = f.draft();
+    draft.role_id = Some(role.clone());
+    let attempt = launched(&f, &f.preview(&draft));
+    let renamed = tervin_app::work::RoleDraft {
+        id: Some(role.clone()),
+        name: "verifier".into(),
+        colour: "#7C5CFF".into(),
+        glyph: Some(tervin_work::RoleGlyph::Reviewer),
+        default_mode: tervin_core::ExecutionMode::SingleAgent,
+        instructions: String::new(),
+        handoff_rules: Vec::new(),
+        subagent_policy: String::new(),
+        tools: vec!["read".into()],
+    };
+    tervin_app::work::save_role(
+        &f.board,
+        f.root().to_str().unwrap(),
+        &renamed,
+        chrono::Utc::now(),
+    )
+    .unwrap();
+    let snapshot = attempt.role.expect("launched under a Role");
+    assert_eq!(snapshot.name, "tester");
+    assert_eq!(snapshot.glyph, Some(tervin_work::RoleGlyph::Tester));
+    assert_eq!(snapshot.colour, "#4ADE80");
+}

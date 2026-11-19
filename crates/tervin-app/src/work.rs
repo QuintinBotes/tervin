@@ -3854,6 +3854,8 @@ pub struct LaunchRole {
     pub id: RoleId,
     pub name: String,
     pub colour: String,
+    /// `None` for a Role written before glyphs were kept: the picker draws its name alone.
+    pub glyph: Option<RoleGlyph>,
     pub default_mode: ExecutionMode,
 }
 #[derive(Debug, Clone, Serialize)]
@@ -4006,6 +4008,8 @@ pub struct PreparedLaunch {
     spec_path: Option<String>,
     notes_path: String,
     review_note: Option<String>,
+    /// The Role the preview resolved, as it read it; `None` where the launch has none.
+    role: Option<Role>,
     repo: PathBuf,
     /// The ref `view.base_sha` was read from, so the launch can read it again.
     base_ref: String,
@@ -4222,13 +4226,18 @@ pub fn preview_launch(
     // the card up by that and the two are the same string here. It is the value the Spec
     // was fetched with two statements up, and reading the scope off the row the picker is
     // being built for is what keeps the two from drifting if the lookup ever changes.
-    let roles: Vec<_> = board
-        .roles(&task.project_root)?
+    let in_project = board.roles(&task.project_root)?;
+    // The row this preview is composed from, kept so the launch sends what was shown.
+    let role = role_id
+        .as_ref()
+        .and_then(|id| in_project.iter().find(|r| &r.id == id).cloned());
+    let roles: Vec<_> = in_project
         .into_iter()
         .map(|role| LaunchRole {
             id: role.id,
             name: role.name,
             colour: role.colour,
+            glyph: role.glyph,
             default_mode: role.default_mode,
         })
         .collect();
@@ -4403,7 +4412,7 @@ pub fn preview_launch(
         }, isolation_detail, isolation_note: decided.line, worktree,
         cost_basis:COST_BASIS.into(), isolation_options,
         prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, role, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet, mount_sources: plan.as_ref().map_or_else(Vec::new, |_| extra_mounts(docker).iter().map(|m| m.host.clone()).collect()), plan })
 }
 
 fn launch_prompt(
@@ -4460,6 +4469,8 @@ fn record_outcome(
 
 pub struct LaunchAttempt<T> {
     pub task: Task,
+    /// The Role this launch ran under, as the preview showed it: the Thread's record.
+    pub role: Option<tervin_core::ThreadRole>,
     pub worktree: crate::state::ThreadWorktree,
     /// The retained Plan's tier, or `Worktree` when there is none: what the placement says.
     pub tier: Isolation,
@@ -4800,7 +4811,13 @@ pub fn attempt_launch<T>(
                     problems.push(e);
                 }
             }
-            Ok(LaunchAttempt {task, worktree, tier, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
+            let role = prepared.role.as_ref().map(|role| tervin_core::ThreadRole {
+                id: role.id.clone(),
+                name: role.name.clone(),
+                glyph: role.glyph,
+                colour: role.colour.clone(),
+            });
+            Ok(LaunchAttempt {task, role, worktree, tier, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
         }
         Err(error) => {
             let error: CommandError = error;
@@ -5229,6 +5246,7 @@ pub async fn task_launch(
     }
     let attempt = attempt?;
     let problem = attempt.problem.clone();
+    let role = attempt.role.clone();
     let placement = crate::commands::ThreadPlacement::Isolated {
         worktree: attempt.worktree,
         tier: attempt.tier,
@@ -5243,6 +5261,7 @@ pub async fn task_launch(
         placement,
         attempt.launched,
         true,
+        role,
     )
     .await;
     if let Some(problem) = problem {

@@ -713,6 +713,7 @@ export default function App() {
           storedOnly: false,
           interruptedByRestart: undefined,
           placement: thread.placement,
+          role: thread.role ?? null,
         });
         for (const notice of thread.attachment_notices) store().pushNotice(notice);
         void store().refreshThreadInfo(thread.thread_id);
