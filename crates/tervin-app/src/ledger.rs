@@ -20,10 +20,11 @@
 //!     `state.rs`). Something did not run, and Tervin is the reason: a Rules denial, or a
 //!     held request that ended unanswered.
 //!  3. **An MCP Ledger tool answers** (`mcp_server.rs`). `tervin mcp` records a supported
-//!     tool call that produced a result, under the client's self-reported name.
+//!     tool call that produced a result, as the actor `External { tool: "mcp" }`: the same
+//!     name for every client, because a process on a pipe cannot prove who it is.
 //!  4. **A Task launch attempt returns** (`task_launch` in `work.rs`). A claimed launch
 //!     records its attempt once it succeeds or fails, a failure before the runtime started
-//!     included, caused by the Task and the Spec approval it was claimed under.
+//!     included, caused by the Task, and by the approved Spec digest where the Task has one.
 //!
 //! Nothing else writes here; a fifth moment moves this list in the same commit. In
 //! particular, an *allowed* action does not get a row when it is allowed — it gets one
