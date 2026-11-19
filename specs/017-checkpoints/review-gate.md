@@ -1,258 +1,230 @@
 # Review gate: spec 017, checkpoints
 
 **Written**: 2026-11-19 (T003), on branch `wave-4-017-checkpoints` cut from `origin/v3-p4-models`
-at `8219d6f8`; amended the same day after round 1. Every `file:line` below was read on that branch
-that day; each is given with its symbol. **Blocks**: T006, T007, T009, T012, T013 (and T015, which
-commits with T013).
+at `8219d6f8`; amended after round 1 and again after round 2 the same day. Every `file:line` below
+was read on that branch that day; each is given with its symbol. **Blocks**: T006, T007, T009,
+T012, T013 (and T015, which commits with T013).
 
-**Status**: round 1 ran at `29c4c9a7` and is recorded verbatim in
-[review-round1.md](review-round1.md): **NO-GO for c and d, GO for e**, with two P1 and seven P2
-findings, three of them against the built writer and retention (a, b). This file is amended for
-round 2: every section below states the design as it now stands, each change marked **R1-n** after
-the finding it answers, and "Round 1 findings and answers" at the end lists them. Several answers
-**remove** mechanism (the writer no longer reuses a commit, the trigger no longer keeps a lock per
-path or a timed wait, the read no longer joins by directory). **Briefs**: round 1
-`docs/superpowers/plans/2026-11-19-017-review-brief.txt`, round 2
-`docs/superpowers/plans/2026-11-19-017-review-brief-round2.txt`, both for a read-only Codex run
-(`codex exec --sandbox read-only`, allowed by the owner on 2026-11-14).
+**Status.** Round 1 ran at `29c4c9a7` ([review-round1.md](review-round1.md)): NO-GO for the trigger
+and the read, GO for the store predicate. Round 2 ran at `b6af749f`
+([review-round2.md](review-round2.md)): NO-GO for the writer, retention, trigger and read as amended,
+GO for the store predicate; it closed round 1's P1 on symbolic refs, and that fix is built
+(`98e3a908`, test `a_symbolic_ref_planted_under_the_prefix_moves_and_deletes_no_branch`).
 
-## Why this is reviewed
+**Round 3 is the last round**, and this version follows the rule for a review that does not
+converge: **take the feature out rather than add mechanism.** Rounds 1 and 2 kept finding ways for
+a write *into the person's repository* to reach something the person owns (a branch through a
+symbolic ref, a configured program, a mirror push, the index's backing files, another checkout's
+index). Each answer added a guard. This version removes the thing being guarded: **a checkpoint is
+no longer written into the project's repository at all.** It goes into a repository Tervin owns,
+one per Thread, under Tervin's data directory, read through git's environment with no person's
+configuration in it. Four things are taken out of the spec and deferred, each with the finding that
+took it out (section "Taken out"). What is left is smaller than round 2's design, not larger.
 
-`CLAUDE.md` names the IPC command surface in `tervin-app` and the SQLite schema in `block-engine`
-as protected. This change adds one IPC command and one query predicate (no schema change). The
-writer it wires is not on `CLAUDE.md`'s list, but it writes objects and a ref into the person's own
-repository on every Block that finishes in a Thread worktree, so the same review covers it.
+**Briefs** (each for `codex exec --sandbox read-only`, allowed by the owner on 2026-11-14): round 1
+`docs/superpowers/plans/2026-11-19-017-review-brief.txt`, round 2 `...-round2.txt`, round 3
+`...-round3.txt`, all in `docs/superpowers/plans/` with the prefix `2026-11-19-017-review-brief`.
 
-## What is under review
+## What is under review in round 3
 
-| Item | Subject | Tasks | State |
-|---|---|---|---|
-| a | The writer, `GitService::write_checkpoint` | T004, T005, T008 | built in #180; **amended design** (R1-1, R1-2, R1-3, R1-4, R1-5, R1-8) to be built before c |
-| b | Retention: one removal function deletes a Thread's refs | T010, T011 | built in #180; **amended design** (R1-1, R1-6) to be built before c |
-| c | The trigger, `crates/tervin-app/src/checkpoints.rs` (new) | T006, T007, T009 | not built |
-| d | The IPC read `checkpoint_list { threadId }` (new) | T012, T013 | not built |
-| e | `Store::list_runs` gains a `thread_id` predicate | T012, T013 | not built; **GO in round 1** |
+| Item | Subject | State |
+|---|---|---|
+| A | The writer, replaced: a Thread's checkpoints in Tervin's own store | the built writer (#180) is deleted and replaced |
+| B | Retention, replaced: the store is a directory Tervin deletes | `remove_thread_worktree`'s ref deletion is replaced |
+| C | The trigger: agent Blocks only, one writer thread, a bounded queue | not built |
+| D | `checkpoint_list { threadId }`: reads Tervin's store only | not built |
 
-### a. The writer, as amended
+The store predicate (round 1 and 2's item e) is built and GO, but D no longer needs it (see
+"Taken out"), so it is **reverted** rather than left as a parameter nothing passes.
 
-`write` in `crates/git-service/src/checkpoint.rs`. **Every** git child the writer or
-`delete_checkpoints` starts goes through `run_bounded` (`lib.rs:909`) and carries, before its
-subcommand, `-c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.splitIndex=false`
-(**R1-2**, **R1-3**), and the environment `GIT_TERMINAL_PROMPT=0`, `GIT_NO_LAZY_FETCH=1`
-(**R1-5**), with `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`,
-`GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_NAMESPACE`, `GIT_CONFIG_PARAMETERS`
-and `GIT_CONFIG_COUNT` removed from what Tervin's own process would otherwise pass on (**R1-5**); the
-writer sets `GIT_INDEX_FILE` itself where it means to. The children, at one deadline:
+### A. The writer: a store Tervin owns
 
-1. `git config --name-only --get-regexp ^filter\.` (exit 1, no names, is the ordinary answer):
-   every configured filter driver. **R1-2.**
-2. `git rev-parse --git-dir --git-common-dir HEAD HEAD^{tree}`. The canonicalised common dir must
-   equal the canonicalised `<repo>/.git` of the registered `ThreadWorktree.repo`, which the caller
-   now passes (`write_checkpoint(worktree, repo, thread, block, budget)`); otherwise the write is
-   refused with "No checkpoint: the worktree's directory no longer belongs to the repository it was
-   cut from." A repository whose `.git` is not a directory at its root (`--separate-git-dir`) is
-   refused by the same check: an absence, never a write elsewhere. **R1-5.**
-3. The worktree's own index (`<git-dir>/index`) is copied to `<git-dir>/tervin-checkpoint-<pid>.index`
-   with `O_EXCL` (`OpenOptions::create_new`), so a leftover from a killed process is never reused:
-   it is removed and the write refused once ("No checkpoint: a temporary index from an earlier
-   attempt was in the way; it has been removed."). `<git-dir>` is the linked worktree's own
-   administrative directory under the main repository's `.git/worktrees/<name>/`, never a checkout
-   and never `$TMPDIR`; `git worktree remove` deletes that directory, so even a leftover leaves with
-   the worktree. A `Drop` guard removes the file and its `.lock` on every exit. **R1-3.**
-4. `GIT_INDEX_FILE=<tmp> git <-c as above> -c filter.<name>.clean= -c filter.<name>.process= -c
-   filter.<name>.required=true ... add -A`, those three `-c` per driver name from step 1. A file that
-   would be cleaned by a configured filter makes `add` fail with git's own
-   "fatal: <path>: clean filter '<name>' failed" **without running the filter's program** (observed
-   on git 2.54.0: a `clean` command that appends to a file did not run, and `add` exited 128; with
-   no such file in the worktree the same `add` exited 0). The write is then refused with "No
-   checkpoint: a changed file uses the clean filter '<name>', which a checkpoint does not run." A
-   driver name containing `=` or a newline is refused before any `-c` is built. **R1-2.**
-5. `GIT_INDEX_FILE=<tmp> git write-tree`.
-6. `git commit-tree <tree> -p <HEAD> --no-gpg-sign -m "tervin checkpoint <unix ms>\n\nBlock:
-   <b>\nThread: <t>\n"`, author and committer `Tervin <checkpoint@tervin.invalid>` through the
-   environment. The subject carries the capture time in milliseconds, which is what the read orders
-   by and dates against (**R1-8**). **Every Block gets its own commit**: the reuse of the newest
-   checkpoint's commit is removed with `latest()`, so a commit's message and date always describe the
-   capture that wrote it (the tree is reused by git anyway, so an unchanged worktree costs one small
-   commit object and no blob). `Checkpoint.unchanged_since` is removed; "unchanged" is the read's
-   comparison of trees (d). **R1-8.**
-7. `git update-ref --no-deref <ref> <commit> ""`, with the empty old value, so it only
-   **creates**: a ref that already exists under that name
-   (a symbolic ref planted there, or anything else) makes it fail and nothing is followed or moved.
-   **R1-1.** If the deadline expires during this step, the ref is read back with
-   `git rev-parse --verify --quiet <ref>` (`--no-deref` writes cannot have made it symbolic) before
-   anything is said: it names this commit (the write is reported as written) or it does not (the
-   refusal stands). **R1-4.**
+The store for Thread `t` is `<data_dir>/checkpoints/<t>.git` (`tervin_core::paths::data_dir()`,
+the directory that already holds `worktrees/`), a bare repository Tervin creates. `t` must be
+`[A-Za-z0-9_-]+` (`ref_component`, kept). One branch, `refs/heads/checkpoints`, whose
+**first-parent chain is the capture order**: each checkpoint's commit has the previous checkpoint
+as its only parent.
 
-**Never written**: `HEAD`, `refs/heads/*`, `refs/tags/*`, `refs/stash`, any existing ref, the
-worktree's index or its backing files, any working file. **Written**: loose objects, one new ref under
-`refs/tervin/checkpoints/`, and a transient file in the worktree's administrative directory.
-**No program the repository configures runs**: hooks and fsmonitor are off, and a configured clean
-or process filter refuses the write instead of running (**R1-2**). With those excluded, `add`,
-`write-tree`, `commit-tree` and `update-ref` start no child of their own, which is what makes the
-direct-child kill sufficient (**R1-4**, answering the descendant case by removing the descendants).
+**Every git child the writer and the read start runs in one fixed environment**: `env_clear()`,
+then only `PATH` (Tervin's own), `LC_ALL=C`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`,
+`GIT_TERMINAL_PROMPT=0`, `GIT_NO_LAZY_FETCH=1`, and the `GIT_DIR`, `GIT_WORK_TREE` and author and
+committer variables each step names. So no `GIT_TRACE*`, `GIT_CONFIG*`, `GIT_DIR` or anything
+else Tervin's own process inherited reaches git (round 2: the `GIT_CONFIG` probe mismatch, the
+`GIT_TRACE2_EVENT` write), and no system or global configuration is read (round 2: named hooks in
+`hook.<name>.*`, `core.hooksPath`, `core.fsmonitor`, filters, `init.templateDir`).
 
-### b. Retention, as amended
+Children, all at one deadline (`budget`), except the last:
 
-`work::remove_thread_worktree(git, repo, path, records)`: quarantine check; then, holding the
-writer's process-wide lock (c.4), `git worktree remove` without `--force`, then
-`delete_checkpoints(repo, <directory name>)`. Amended:
+1. **Read the worktree's commit**: `git -C <worktree> rev-parse --path-format=absolute
+   --git-common-dir HEAD HEAD^{tree}`. This is the **only** child that runs in the project's
+   repository, and it reads the project's own repository configuration (it must, to find refs).
+   `rev-parse` runs no hook, no filter and no fsmonitor; it writes nothing.
+2. **Create the store if absent**: `git init --bare --quiet --template= <store>`. The empty template
+   gives it no `hooks/` directory; with system and global configuration off, its configuration is
+   the three lines `git init` writes. Then, in Rust, `<store>/objects/info/alternates` is written
+   with `<common-dir>/objects`, every time, so unchanged tracked files' blobs are read from the
+   project's object store and never copied (observed below).
+3. **Stage**: `GIT_DIR=<store> GIT_WORK_TREE=<worktree> git -c
+   core.excludesFile=<common-dir>/info/exclude add -A`. The index is the **store's own**
+   (`<store>/index`), kept between checkpoints as git's stat cache, so the project's index and its
+   backing files are never opened (round 1 and 2, finding 3). Ignored means: the worktree's
+   `.gitignore` files and the repository's `info/exclude`. **The person's global
+   `core.excludesFile` is not consulted** (global configuration is off), so a file ignored only
+   there is captured; the spec and `SECURITY.md` say so. No filter driver is defined anywhere this
+   git reads, so a `filter=` attribute in `.gitattributes` names an undefined driver and the file is
+   stored as it is on disk: **no configured program runs** (round 1 and 2, finding 2). Consequence,
+   stated: a file git-lfs would clean is captured as its full contents, so in a git-lfs repository
+   a checkpoint's tree never equals HEAD's.
+4. `GIT_DIR=<store> git write-tree`.
+5. `GIT_DIR=<store> git rev-parse --verify --quiet refs/heads/checkpoints` (exit 1 is "no previous
+   checkpoint").
+6. `GIT_DIR=<store> git commit-tree <tree> [-p <previous>] --no-gpg-sign -m "tervin checkpoint\n\n
+   Block: <b>\nHead: <commit>\nHead-Tree: <tree>\n"`, author and committer
+   `Tervin <checkpoint@tervin.invalid>`. HEAD is a trailer, not a parent, so nothing that walks the
+   store ever walks into the project's history.
+7. **Publish**, with its own fixed one-second deadline rather than what is left of `budget`
+   (round 2, finding 4: reserved time): `GIT_DIR=<store> git update-ref refs/heads/checkpoints <new>
+   <previous or "">`, a compare-and-swap. The store has no hooks and reads no configuration that
+   could add one, so this is one ref write. If it is killed, `rev-parse` (another second) reads the
+   ref back: `<new>` is reported written, `<previous>` is reported refused, and anything else,
+   including a read-back that fails, is reported as **unconfirmed** ("Checkpoint unconfirmed:
+   publishing it did not finish in time."), never as refused.
 
-- each deletion is `git update-ref --no-deref -d <ref> <listed commit>`, so a symbolic ref under the
-  prefix is deleted as itself and never followed to a branch, and a ref that moved since the listing
-  is left alone (**R1-1**);
-- a failed deletion no longer stops the loop: every ref is attempted and the first error returned
-  after (**R1-6**);
-- **recovery** (**R1-6**): the same call then lists every ref under `refs/tervin/checkpoints/` in
-  that repository and deletes, the same way, the refs of any Thread whose directory
-  `<worktrees_dir>/<thread>` (`path.parent()`) does not exist and which is not in the registry. So
-  refs left by an app exit between the two steps, or by a deletion that failed, leave at the next
-  removal of any Thread worktree of that repository. A kept worktree's directory exists, so its
-  refs are never swept;
-- a failure is still logged rather than returned, because the checkout is already gone and calling
-  the removal failed would be false; the recovery is what makes the log not the end of it.
+**Never written in the project's repository: anything.** No object, no ref, no index, no file in
+its `.git` or in the worktree. The project's repository is read by step 1 and, through the
+alternates file, by object reads. A push from the project's repository, mirror or not, cannot
+reach a checkpoint, because none is in it (round 1 and 2, finding 2's mirror push).
 
-### c. The trigger, as amended
+Observed on git 2.54.0 (Apple Git-157), this machine, 2026-11-19, with the environment above: a
+repository configuring `filter.x.clean` as a program that appends to a file, and a worktree with
+`*.dat filter=x` and a changed `x.dat`: `add -A` into a store exited 0, the program did not run,
+and `x.dat` was stored as its contents; a `.gitignore`d file and an `info/exclude`d file were not
+staged; the worktree's `.git` file was not staged; of 200 tracked files and three changed or new,
+the store held 3 loose objects. On this repository's own tree (1,784 tracked files), a first
+`add -A` into a fresh store took 0.70 s and a second 0.04 s, with the 1-minute load average at 110.
 
-A new `crates/tervin-app/src/checkpoints.rs`:
+### B. Retention: a directory Tervin deletes
 
-```rust
-pub const CHECKPOINT_BUDGET: Duration = Duration::from_secs(5);
-/// How many writes may wait for the writer; more is refused (R1-9).
-const QUEUE: usize = 32;
-pub fn after_finish(state: &Arc<AppState>, app: &AppHandle, block: &Block);
-pub(crate) fn hold() -> MutexGuard<'static, ()>;    // the writer's one lock
-pub(crate) fn refusals(thread: &str) -> Vec<(String, String)>;
-pub(crate) fn forget(thread: &str);
-```
+- `work::remove_thread_worktree`: after `git worktree remove` (unchanged, without `--force`)
+  succeeds, it takes the writer's lock (C.4) and `remove_dir_all`s the Thread's store. A kept
+  worktree keeps its store. **No git child runs for retention**, so round 2's finding on the
+  removal path running configured programs no longer concerns the checkpoint (the existing
+  `git worktree remove`, which runs `status`, is unchanged and is not 017's: issue #241). `delete_checkpoints` is deleted.
+- **After a crash between the two steps**, the store is left in Tervin's data directory. At launch,
+  one pass removes every store whose `<worktrees_dir>/<t>` does not exist. A worktree the person
+  moved with `git worktree move` loses its checkpoints at the next launch: they describe a path
+  that no longer exists, and they are Tervin's records, not the person's repository. The spec says
+  so.
+- A store Tervin fails to delete is logged; it is Tervin's data, and nothing in the person's
+  repository depends on it.
 
-1. **Where it is called.** As before, after `block://finished` is emitted on both finish paths:
-   `handle_block_events`'s detached thread (after the emit, outside the persist `match`), and
-   `agent_blocks::apply` (after its emit; both callers), whose first argument becomes
-   `&Arc<AppState>`.
-2. **Qualification is in memory and on the caller's thread** (**R1-9**, **R1-5**): `ended_at` set,
-   `host == "local"` (the value both the PTY builder and `agent_blocks` write for a local Block, so
-   an SSH Block reporting the same path never qualifies), and the Block's `cwd` string, as a `Path`,
-   `starts_with` a registered `ThreadWorktree.path` (component-wise, so `/w/thr_1` does not match
-   `/w/thr_10`). **No `canonicalize`, no filesystem call**: the registered path is git's own
-   resolved answer, and a `cwd` that reaches the worktree only through a symlink alias does not
-   qualify (an absence, never a write elsewhere). A Block that does not qualify costs a registry
-   read and nothing else.
-3. **Admission is bounded and does not block** (**R1-9**): one writer thread for the process,
-   started on first use, reading a `std::sync::mpsc::sync_channel(QUEUE)`. A qualifying Block is
-   `try_send`; a full queue emits, at once, the refusal "No checkpoint: 32 checkpoints were already
-   waiting to be written." So no thread is spawned per finish, the agent event loop never waits, and
-   the PTY finish worker's resources are untouched.
-4. **One lock**: the writer thread holds a process-wide `Mutex<()>` across each write, and
-   `remove_thread_worktree` holds the same lock across its removal and its ref deletions. Under the
-   lock the writer re-reads the registry for the Thread and checks with `symlink_metadata` that the
-   registered path is still a directory and not a symlink; if either fails, nothing is written and
-   **no event is sent** (the worktree is gone or is not the one registered; issue #238 is why the
-   missing directory is not left to git). So a write and a removal are strictly ordered: a write
-   that runs first has its ref deleted by the removal; a write that runs second finds no
-   registration and writes nothing (**R1-6**). The per-path map and the timed lock wait are
-   removed.
-5. **The budget.** `write_checkpoint(worktree, repo, thread, block, CHECKPOINT_BUDGET)`. Five
-   seconds, a bound on the writer thread's occupancy and disk work, not on latency, since nothing
-   waits; above the non-held hook's 3.5 s `HOLD_BUDGET`. Time spent queued is not in it: the queue's
-   bound is its length (**R1-4**: an attempt is bounded by QUEUE x 5 s of wait and 5 s of work).
-6. **The event.** `block://checkpoint`: `{ block_id, thread_id, checkpoint: { id: "cp_<7 hex>",
-   reference, commit, tree, parent, clean } | null, refusal: string | null }`, exactly one of the
-   two set. The chip's title says "written after this Block finished" (**R1-8**: the capture is
-   asynchronous), not the design's "written when". A refusal is remembered in memory for the
-   session, keyed by Thread, so `checkpoint_list` can draw it; `forget(thread)` drops them when the
-   Thread's worktree is removed.
+### C. The trigger
 
-### d. `checkpoint_list { threadId }`, as amended
+`crates/tervin-app/src/checkpoints.rs`:
 
-A `#[tauri::command]` in `commands.rs`, registered in `generate_handler!`, with its one caller
-`checkpointList(threadId)` in `ui/src/lib/api.ts` committed with the Runs panel. Reads only; runs
-on `blocking`.
+1. **Only agent Blocks**, from `agent_blocks::apply` (both callers), after its `block://finished`
+   emit. **A Block the person's shell ran is not checkpointed**: round 2 showed a remote shell can
+   report the host string `local` and the registered path, and nothing in a PTY Block proves it ran
+   on this machine. An agent Block's command was run by an agent Tervin launched here.
+2. **Admission on the event loop is one `try_send`** to a `sync_channel(32)` read by one writer
+   thread: no registry read, no lock, no filesystem call, no thread spawned per Block (round 2,
+   finding 9). The job carries the Block id, `thread_id`, `cwd`, `status` and the moment it was
+   queued. A full queue sends, at once, the refusal "No checkpoint: 32 earlier checkpoints were
+   still waiting to be written."
+3. **The writer thread decides whether it qualifies**: `thread_id` is set and has a registered
+   worktree (the registry read happens here, on this thread); the `cwd` is inside **that Thread's
+   own** worktree path (component-wise `Path::starts_with` on the registered path, no
+   `canonicalize`); and the status is `succeeded`, `failed` or `interrupted`. **`unknown` is not
+   checkpointed**: the bridge stamps it both on a close it did not observe (a second start, a
+   Thread ending, a disconnect) and on a completion that reported no status, and the two cannot be
+   told apart (round 2, synthetic close). A job that waited longer than `CHECKPOINT_BUDGET` in the
+   queue is refused with "No checkpoint: it waited more than 5 s behind earlier checkpoints.", since
+   it would record a later state than its Block left.
+4. **One lock** (`Mutex<()>`, process-wide): the writer holds it across a write; retention holds it
+   across the store's deletion. Under it the writer checks `symlink_metadata(<registered path>)` is
+   a directory and not a symlink; otherwise it writes nothing and sends nothing. Order: a write that
+   runs first has its store deleted by the removal; a write that runs after the worktree is gone
+   finds no directory and does not create a store.
+5. `CHECKPOINT_BUDGET = 5 s`: nothing waits on the write, so it bounds the writer thread's
+   occupancy and disk work; above the non-held hook's 3.5 s `HOLD_BUDGET`.
+6. **The event** `block://checkpoint { block_id, thread_id, checkpoint: { id: "cp_<7 hex>", commit,
+   tree, head, clean } | null, refusal: string | null }`. The Runs panel refreshes on it; nothing
+   else reads it (an agent Block has no card in a pane, see "Taken out"). A refusal is remembered in
+   memory, **at most 20 per Thread**, oldest dropped, and dropped with the store.
 
-1. **Which checkout** (**R1-5**, **R1-7**). Only a worktree **registered in this window**
-   (`AppState.thread_worktree(&id)`, which carries `repo`) is read, and only after the same checks
-   as c.4 and a.2 (a directory, not a symlink; the common dir is `<repo>/.git`). Replies:
-   - `{ kind: "none" }` when the Thread's record says Tervin cut no worktree for it
-     (`Thread.worktree` is null): "This Thread has no worktree of its own, and only a Thread's own
-     worktree is checkpointed.";
-   - `{ kind: "unavailable" }` for every other case without a verified registered worktree (never
-     registered in this window, removed, unmounted, replaced): "This Thread's worktree is not open
-     in this window, so its checkpoints are not read here." The spec's "removed on <date>" and
-     "ran in the project checkout" are dropped: nothing records a removal date, and a missing
-     directory is not evidence of removal;
-   - `{ kind: "rows", rows, more }` otherwise.
-2. **The refs**: one `for-each-ref --format=%(refname) %(objectname) %(tree) %(parent)
-   %(contents:subject)` under the Thread's prefix; a row is kept only when `objectname`, `tree` and
-   `parent` are 40 or 64 hex digits and the subject parses as `tervin checkpoint <unix ms>`; a ref
-   that does not is not a checkpoint this writer made and is not drawn (**R1-7**). Ordered by the
-   capture time in the subject, which is capture order because the writer is one thread (**R1-8**).
-   **Bounded** (**R1-9**): the newest 100 captures are read further; `more` says there were more.
-3. **Per row, at most two children for the page as a whole plus one per changed row**: one
-   `git rev-parse <parent>^{tree} ...` for the distinct parents; then for each row whose tree differs
-   from both its parent's tree and the previous capture's tree, `git diff-tree -r --no-renames
-   --ignore-submodules=none --shortstat <previous capture's commit or the parent> <commit>` (plumbing,
-   explicit options, so `diff.*` configuration cannot empty it) (**R1-7**). Same `-c` and environment
-   as a. **At most 100 `diff-tree` children per call.**
-4. **`change`**, exactly one of: `{ kind: "same_as_head" }` when the tree equals its parent's tree
-   (copy: "Same files as the commit it was on." **R1-7**: tree equality with the parent, not a claim
-   about the index or `git status`); `{ kind: "unchanged_since", id }` when it equals the previous
-   capture's tree; `{ kind: "changed", files, insertions, deletions }` from the shortstat; or
-   `{ kind: "unknown" }` when the shortstat was empty for distinct trees or could not be read,
-   which draws no sentence.
-5. **The Blocks**, joined **by the ref's Block id**: `store.get_block(id)` for each row on the page
-   (at most 100); `command`, `status`, `exit_code`, `ended_at`, and `parsed.tests` are sent, never
-   output. A row whose Block is not in the store is still a row, with `block: null`, and draws "a
-   Block this window did not record" (**R1-8**: no directory query, no limit applied before the join).
-6. **`refused_after`**: true when a Run of the Thread with `outcome == refused`
-   (`store.list_runs(.., thread_id = Some(t), 200, cursor)`, paged until a short page, e) started
-   **after this capture's time and before the next capture's** (**R1-8**: capture times, not Block
-   start or end); false otherwise. Remembered refusals (c.6) are rows with `checkpoint: null` and the
-   refusal sentence, placed by their Block's `ended_at` when the Block is in the store, else last.
+### D. `checkpoint_list { threadId }`
 
-### e. `Store::list_runs` gains `thread_id` (GO in round 1)
+A `#[tauri::command]` registered in `generate_handler!`, its one caller `checkpointList` in
+`ui/src/lib/api.ts`, committed with the Runs panel. Reads only, on `blocking`, and **one read at a
+time** (a process-wide `Mutex<()>` of its own, so a read never waits on a write).
 
-`run_list_query` gains `thread_id = ?` beside `task_id` and `spec_hash`, on the existing column and
-its `runs_thread` index. No schema change. `RunFilter` and `run_list` are not changed.
+1. The store for `threadId` (validated by `ref_component`; anything else is an error naming the id).
+   No store: `{ kind: "none" }` when the Thread's record has no worktree ("This Thread has no
+   worktree of its own, and only a Thread's own worktree is checkpointed."), else `{ kind: "rows",
+   rows: [] }` ("No checkpoints yet. One is written when an agent command finishes in this
+   Thread's worktree.").
+2. **One child**, bounded: `GIT_DIR=<store> git log --first-parent -n 101 --no-renames
+   --ignore-submodules=none --shortstat --format=<id, tree, commit date, the Block, Head and
+   Head-Tree trailers> refs/heads/checkpoints`, in the fixed environment. The store's own
+   configuration is `git init`'s, so no `diff.*` setting can change the stat. The 101st entry only
+   sets `more`. **At most one more child**: when the page reaches the chain's root, `git diff-tree
+   --shortstat --no-renames --ignore-submodules=none -r <Head-Tree> <root tree>` gives the root's
+   change against the commit it was on. Every id is checked to be 40 or 64 hex digits before use.
+3. **Order is the chain**, never a clock (round 2, finding 8). The row's time is the commit date,
+   drawn and never compared.
+4. **`change`, exactly one of**: `same_as_head` when the tree equals its `Head-Tree` ("Same tree as
+   the commit it was on."; a tree statement: a submodule is its recorded commit, and a file git-lfs
+   would clean is its contents); `unchanged_since { id }` when it equals the previous row's tree;
+   `changed { files, insertions, deletions }` from the shortstat; `unknown` when the stat is empty
+   for different trees or unreadable, drawing no sentence.
+5. **Blocks are joined by the Block trailer and attributed**: `store.get_block(id)`, kept only when
+   its `thread_id` is `threadId`; otherwise the row has `block: null` and says the command was not
+   read (round 2, finding 7). `command`, `status`, `exit_code`, `ended_at` and the parsed tests are
+   sent; output never is.
+6. Remembered refusals (C.6) are sent as their own list, not interleaved, each with its Block's
+   command when the Block is the Thread's.
 
-## What could go wrong (the author's list, with round 1's dispositions)
+Per call: one lock, at most two git children, at most 100 `get_block` reads, an answer of at most
+100 rows and 20 refusals.
 
-1. Configured programs: hooks and fsmonitor off, filters refused (a.4). Round 1: OPEN; answered.
-2. Descendants surviving the kill: no child starts one once (1) holds (a, last paragraph). Round 1:
-   OPEN; answered by removing the descendants.
-3. An untracked, unignored secret is captured into the local object store and outlives its ref
-   until `gc`; **a push configured to mirror every ref (`remote.<name>.mirror`) sends
-   `refs/tervin/*` and what they reach**. `SECURITY.md` and the spec say both, and no longer claim
-   "only by a refspec a person types" (**R1-2**). Keeping checkpoints out of the project's object
-   store (a separate repository) is not built: it is the mechanism this review would otherwise add,
-   and the honest sentence is the smaller change. Round 1: OPEN.
-4. Large-file disk cost: CLOSED in round 1.
-5. A command that changes directory: CLOSED in round 1.
-6. Writes after completion, and a capture that waited in the queue: the copy says "after", the read
-   dates by capture time (c.6, d.6). Round 1: OPEN; answered.
-7. Read fan-out: bounded at 100 rows and 100 `diff-tree` children per call (d.2, d.3). Round 1:
-   OPEN; answered.
-8. (new) The ignore rule: a file that is already tracked is captured even if a later ignore pattern
-   matches it, as git stages it; the documents say "ignored and untracked" (round 1 P3).
+## Taken out, and deferred with the finding that took each out
 
-## Round 1 findings and answers
+1. **The person's own shell commands** (PTY Blocks) are not checkpointed: round 2, finding 5's
+   remote-shell counterexample. With them goes **US3, the header chip** (an agent Block has no
+   card in a pane, so no chip would ever be drawn), and with it `cp_live`; the chip commits are
+   reverted.
+2. **"The last point before the gate refused"** (`refused_after`): round 2, finding 8 showed the
+   ledger's wall clock and a capture's cannot be ordered without a shared clock. The store predicate
+   it needed is reverted.
+3. **"The worktree was removed on <date>" and "ran in the project checkout"**: round 1 and 2,
+   finding 7; nothing records a removal date, and an absent store is not evidence of how the
+   Thread ran.
+4. **Checkpoints in the project's repository** (`refs/tervin/checkpoints/*`, the copied index, the
+   ref deletion on removal): every round 1 and 2 finding against the writer and retention.
 
-| Finding | Severity | Answer | Where |
-|---|---|---|---|
-| 1. A symbolic ref under the prefix moves or deletes a branch | P1 | `update-ref --no-deref` with the empty old value (create only) to publish; `--no-deref -d <ref> <listed commit>` to delete | a.7, b |
-| 2. Filters, hooks, a mirror push | P1 | hooks and fsmonitor off; a configured clean or process filter refuses the write without running (observed); the mirror push stated in `SECURITY.md` and the spec rather than prevented | a, a.4, list item 3 |
-| 3. `TMPDIR` in a checkout; split index | P2 | the temporary index lives in the worktree's own administrative directory, created exclusively, removed by `Drop` and by `git worktree remove`; `core.splitIndex=false` | a.3, a |
-| 4. The deadline: descendants, a blocking hook, pipes, the copy | P2 | no descendants once hooks and filters are excluded; an expired publish is read back before anything is said; queue wait bounded by its length | a.7, c.5 |
-| 5. The path can select a different checkout; `GIT_DIR`; SSH Blocks; lazy fetch | P2 | in-memory qualification without canonicalising; `host == "local"`; a symlink or unregistered path refused under the lock; the common dir checked against the registered repo; the repository selectors removed from the environment; `GIT_NO_LAZY_FETCH=1` | a, a.2, c.2, c.4, d.1 |
-| 6. Removal can succeed with live refs | P2 | every ref attempted; a sweep of refs whose Thread directory is gone at each removal in the repository; the busy-lock refusal removed with the timed wait | b, c.4 |
-| 7. Clean, shortstat, removed, project checkout without the fact | P2 | "Same files as the commit it was on"; plumbing `diff-tree` with explicit options; `unknown` draws nothing; `none` and `unavailable` say only what the record and the registry show | d.1, d.3, d.4 |
-| 8. Unchanged, baselines and `refused_after` against the wrong point | P2 | capture time in the subject, capture order from one writer; no commit reuse; Blocks joined by id; refusals dated against captures; the chip's title says "after" | a.6, c.6, d.2, d.5, d.6 |
-| 9. Unbounded aggregate work | P2 | no thread per finish: one writer, a 32-slot queue, `try_send`; the read bounded at 100 rows | c.2, c.3, d.2, d.3 |
-| P3 tasks alignment; tracked-but-ignored | P3 | tasks.md amended with these designs; the documents qualify the ignore rule | tasks.md, list item 8 |
+## What could go wrong (the author's list for round 3)
 
-## Questions for round 2
+1. A first checkpoint of a large worktree hashes every file; past 5 s it is refused, and since the
+   store's index is written only by a finished `add`, every attempt on that worktree is refused the
+   same way. Said by the refusal; measured for this repository above and in T020.
+2. An untracked, unignored secret (or one ignored only by the person's global excludes file) is
+   copied into Tervin's data directory and stays there until the Thread's worktree is removed.
+   `SECURITY.md` says so. It is never in the project's repository.
+3. Alternates: if the project's repository prunes an object a checkpoint's tree uses (after a
+   history rewrite and `gc`), reading that checkpoint fails; the read says the store could not be
+   read, and the rows that could not be read are not drawn.
+4. `git worktree remove`'s own `status` child reads the project's configuration and can run its
+   fsmonitor; that is the existing removal path, unchanged by this spec, and filed as #241. The
+   missing-directory sentence in the shared runners is #238.
 
-1. Does each answer above close its finding? For each, CLOSED or OPEN with a concrete input.
-2. Does any amendment introduce a new way to write outside `refs/tervin/checkpoints/` and the
-   object store, to run a configured program, to send anything off the machine, or to say a
-   sentence the facts do not support?
-3. GO or NO-GO for building a (amended), b (amended), c, d and e as written here.
+## Questions for round 3
+
+1. Does any child, in any repository state or inherited environment, write to the project's
+   repository or worktree, or run a program the project's or the person's configuration names?
+2. Do B and C.4 together ever leave a store for a removed worktree past the next launch, or delete
+   one for a worktree that still exists at its registered path?
+3. Is any sentence in D.1 and D.4, or the unconfirmed outcome in A.7, produced for a state it does
+   not describe?
+4. Is admission (C.2) ever blocking on the agent event loop, and is every per-call cost in D
+   bounded?
+5. GO or NO-GO for A, B, C and D as written.
