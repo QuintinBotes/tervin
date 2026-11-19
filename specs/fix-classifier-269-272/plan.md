@@ -12,6 +12,35 @@ before any word is split. Revision 2 had answered round 1 (`review-round1.md`, N
 in-expansion design lowered lines, by reading the line twice, whole, and taking the higher level;
 that stands. The two tables at the end say where each finding is answered.
 
+## Where it stands after round 3 (the last)
+
+Round 3 (`review-round3.md`) returned **NO-GO**, and the brief allows no fourth round, so the
+branch ships what the rounds found sound and says what is not.
+
+**GO, confirmed by rounds 2 and 3:** no line is rated lower than at `cdfae268` (the level is the
+higher of two whole readings, then the `c1a352a` floor); the issues' own lines, and every input
+rounds 1 and 2 named, reach the level of the command they run; an allow rule no longer covers a
+line whose shells' reading runs something it does not name.
+
+**Not GO, and still open on #269 and #272.** Each was Low at `cdfae268` and is Low on the branch;
+none is lowered by it. They need a reading that carries each redirection's kind and target
+beside the words, rather than this pass, which can only remove a redirection or leave it:
+
+- `exec -la <$(printf %s /dev/null) custom /bin/rm -rf -- x` (#269): a redirection whose target
+  holds a substitution is left in place, so it fills `-a`'s value and `custom` is the program.
+- `/bin/rm<<EOF -rf -- x`, then `EOF` (#272): a here-document opener is left in place, so
+  `rm<<EOF` is the program.
+- `true # <<EOF`, then `/bin/rm</dev/null -rf -- x` (#272): the pass does not know comments, takes
+  the commented `<<EOF` for an opener and passes over the rest as its body (see also #282).
+- `sh<./script.sh` (#272): the first reading misses `sh`, and the second takes the input
+  redirection out, which is the evidence that `sh` runs a script.
+- `gh</dev/null pr merge 1`: read as `gh` now, and Low because `gh pr merge` is (#280).
+
+**Made after round 3 and not reviewed** (`ffdf1d93`): round 3's two defects in the pass, both
+fixed by making the second reading do less, which cannot lower a line: the second `&` of `&&>`
+is no longer read as the start of `&>`, and an `env -S` string, which no shell reads, is left as
+`env` hands it over. Measured again afterwards: 22,351 lines, 0 lowered.
+
 ## What is wrong
 
 Both issues are the classifier taking the wrong word for the program, which hands every rule an
@@ -125,7 +154,7 @@ Measured on the branch:
   -i'` (Low to High: with the redirection out, `-i` is the first word `awk` is handed, which its
   option table reads as a file of program text; macOS `awk` rejects `-i`, so this is the table's
   conservative answer rather than what runs); `echo $(x=--force; time psql > out ()` (Low to High:
-  `psql ()` is read as a function definition; the line does not parse in bash or `/bin/sh`).
+  the classifier's function check reads `psql ()`; bash, `/bin/sh` and zsh all reject the line).
 
 ## Nothing is rated lower: the claim and how it is checked
 
@@ -139,8 +168,8 @@ condition and loses none. Each reading has its own expansion budget.
 
 1. A `cdfae268` worktree and the branch, each with the same temporary recorder (not committed),
    classified every line of the frozen corpus (`tests/fixtures/054/corpus.txt`), `added_cases()`
-   (the commit message shapes and their near misses) and 100 probe lines, rounds 1 and 2 included:
-   22,348 lines. **0 lowered, 44 raised**: the three corpus lines above and 41 probe lines.
+   (the commit message shapes and their near misses) and 103 probe lines, rounds 1 to 3 included:
+   22,351 lines. **0 lowered, 44 raised**: the three corpus lines above and 41 probe lines.
 2. `no_line_is_rated_below_the_reading_at_c1a352a` (the floor, and allow-rule coverage against
    that reading) passes.
 3. `every_line_whose_level_changed_from_v3_p4_models_is_on_the_reviewed_list` passes with
@@ -218,3 +247,18 @@ first table.
 | P2/P3 plan: the `awk -i` and `psql` explanations | Corrected above. |
 | P3 `<(` marker | No inference from it remains; `rm<(true)` runs no `rm` in the target shells. |
 | P3 smallest change: one quote-aware pass | Change 1 is that pass. Precise decoding is limited to getopt clusters of options already in each table. |
+
+## Round 3 findings
+
+| Finding | Answer |
+| --- | --- |
+| #269 open: `exec -la <$(printf %s /dev/null) custom /bin/rm …` | Not GO; above. |
+| #272 open: `/bin/rm<<EOF …`; `true # <<EOF` then a glued `rm`; `gh</dev/null pr merge 1` | Not GO; above. #280 for `gh`. |
+| Floor, pipelines, D12, FR-035, FR-037, beside-git, allow coverage, budget | Confirmed: no lowering. |
+| P2 introduced: `false &&>/dev/null printf x` became `false & printf x` | Fixed after the round (`ffdf1d93`), unreviewed. |
+| P2 introduced: an `env -S` string's `>out` taken out | Fixed after the round (`ffdf1d93`), unreviewed. |
+| P1 `sh<./script.sh` Low; P1 `true>./file` Low | Not GO for the first (above); #281 for the second. |
+| P1 `ionice --class 3`, P1 `xargs -I FLAG`, P2 `env -iS`, P2 `echo "$(…)"`, P3 `command -pv`, P3 `rm<(true)` | As in rounds 1 and 2: #276, #278, #277, existing design, over-asks, runs no `rm`. |
+| P3 the `psql ()` explanation | Corrected. |
+| P3 the `sudo` case cannot show its child was read | The test now asserts the program `rm`. |
+| P3 scope: carry each redirection's kind and target | The way to close what is not GO; not done here. |
