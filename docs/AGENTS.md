@@ -19,6 +19,54 @@ A practical guide to the part that is genuinely different from other terminals.
 | OpenAI's Codex, asked before it leaves its sandbox | **Codex** | Held open over `codex app-server`: each command it asks to run outside its sandbox comes to you, to allow once or deny; file changes and network access it asks for are declined. What the sandbox allows runs unasked and is observed. See below. |
 | A tool with no protocol at all | **a managed pane** | Full terminal fidelity, no structured events, and the Bridge panel says so. |
 
+## Which agent a task goes to: `tervin route`
+
+Routing rules are your preferences, written in `agents.toml`; a rule says which runtime a task
+whose words match should go to, and the answer names the rule that picked it. It is not a claim
+that one agent is better, and nothing ranks agents.
+
+```toml
+[[routing.rule]]
+id = "debugging"              # letters, digits, -, _ and .
+keywords = ["failing", "bug"] # whole words, any one of them, case-insensitive
+categories = ["debug"]        # matched only by tervin route --category
+agent = "codex"               # a runtime id, never a profile id
+enabled = true                # the default
+```
+
+Rules are read top to bottom and the first that matches picks the runtime; with none, the
+default is `default_profile`'s runtime. The profile is then yours: `default_profile` when it runs
+that runtime, else the first profile in the file that does. A rule naming a runtime no profile
+runs, a profile id included, is skipped and the answer says so. An unknown key, two rules with
+one id, or an id, category or agent that is not a plain word makes the file a reported error,
+as any typo in `agents.toml` is, rather than a rule that quietly never fires. Keywords are
+matched after lowercasing; `STRASSE` does not match `Straße`, and decomposed text can split a
+word.
+
+```sh
+tervin route preview "Fix the failing auth tests"   # prints the agent, the rule, the binary; starts nothing
+tervin route run "Fix the failing auth tests"       # starts that agent's own CLI here
+tervin route run --agent claude-code "..."          # your choice; the rule it set aside is named
+```
+
+`run` starts the agent's own interactive CLI in the current directory with your terminal, the
+task as one argument and never through a shell, with the profile's binary, arguments and
+environment, and exits with the agent's status. Ctrl-C goes to the agent and `tervin` waits for
+it. It starts Claude Code and Codex only, in the form each one's `--help` documents, checked by
+hand on 2026-11-19 against Claude Code 2.1.328 (`claude [options] [command] [prompt]`) and
+codex-cli 0.169.0 (`codex [OPTIONS] [PROMPT]`); no prompt was sent to either. A task beginning
+with `-` is refused, because the agent would read it as an option. Started in a Tervin pane, the
+agent is a bare process there: observed, not gated. A profile's `permission_mode` is not passed,
+so the agent runs under its own settings.
+
+What is not built, after three rounds of design review that did not converge
+(`specs/002-agent-routing/plan.md`, "After round 3"):
+
+- **The launch modal does not route.** It still opens on the first profile in the file and
+  shows no rule.
+- **A repository's `.tervin/routing.toml` is read by nothing**, from the window or a shell.
+- **No route is recorded**, so there is no history to list or rate, in the window or a shell.
+
 ## Codex
 
 Offered as a profile when `codex` is on PATH, under Settings › Agents. The offer states

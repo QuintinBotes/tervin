@@ -41,6 +41,7 @@ pub mod query;
 pub mod run;
 pub mod saved;
 pub mod spec_file;
+pub mod speckit;
 pub mod store;
 pub mod trigger;
 pub mod workflow;
