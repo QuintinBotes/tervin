@@ -161,20 +161,47 @@ describe("what the primary button claims pressing it does", () => {
       }),
     );
     expect(result.current.primary.label).toBe("Hold");
-    // Partial support is not support, so no Stop; and the note is on the control it is
-    // about rather than dropped.
+    // An unsupported interrupt is why there is no Stop, and its reason is on the control
+    // it is about rather than dropped.
     const stopped = over(
       thread({
         info: { accepts_input: false, turn_active: true } as api.ThreadInfo,
         capabilities: caps({
           concurrent_turns: { level: "unknown" },
-          interrupt: { level: "partial", note: "The turn stops after the tool call in flight." },
+          interrupt: { level: "unsupported", reason: "This runtime cannot stop a turn it started." },
         }),
       }),
     );
     expect(stopped.current.primary.label).toBe("Start Thread");
     expect(stopped.current.primary.disabled).toBe(true);
-    expect(stopped.current.primary.reason).toContain("after the tool call in flight");
+    expect(stopped.current.primary.reason).toContain("cannot stop a turn it started");
+  });
+
+  it("a_partial_interrupt_offers_stop_and_says_its_note", () => {
+    // Partial is "works, with a caveat the interface must show": the control is drawn and
+    // the caveat travels with it, rather than the control being treated as absent.
+    const note = "Tervin sends `session/cancel`; no ACP agent has been seen ending a turn on it.";
+    const result = over(
+      thread({
+        info: { accepts_input: true, turn_active: true } as api.ThreadInfo,
+        capabilities: caps({ interrupt: { level: "partial", note } }),
+      }),
+    );
+    expect(result.current.primary.label).toBe("Stop");
+    expect(result.current.primary.stops).toBe(true);
+    expect(result.current.primary.disabled).toBe(false);
+    expect(result.current.stopNote).toBe(note);
+  });
+
+  it("a_supported_interrupt_offers_stop_with_no_note", () => {
+    const result = over(
+      thread({
+        info: { accepts_input: true, turn_active: true } as api.ThreadInfo,
+        capabilities: caps({ interrupt: { level: "supported" } }),
+      }),
+    );
+    expect(result.current.primary.stops).toBe(true);
+    expect(result.current.stopNote).toBeNull();
   });
 
   it("refuses_an_empty_box_on_both_routes_without_a_reason_to_explain", () => {

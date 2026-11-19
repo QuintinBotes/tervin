@@ -186,6 +186,8 @@ impl ShellCompletions {
     fn observed(candidates: Vec<ShellCompletion>) -> Self {
         Self {
             candidates,
+            // Observed per answer: reached only after a completion ran, as in a real bash in
+            // `bash_offers_the_branch_when_a_completion_for_git_is_registered`.
             support: CapabilityLevel::Supported,
             help_program: None,
         }
