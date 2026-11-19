@@ -3752,6 +3752,29 @@ pub fn add_acp_agent(
         ));
     }
 
+    // Registering replaces the adapter under this id, and a Thread this window holds may
+    // have been launched from it: two names can reduce to one id ("Helper", "HELPER"), and
+    // every reader of the registry about that Thread would then describe the other agent
+    // (#133). Its session would run on unchanged, which is what makes the misdescription
+    // quiet.
+    if let Some(held) = state
+        .threads
+        .read()
+        .values()
+        .find(|thread| thread.runtime_id == runtime_id)
+    {
+        return Err(CommandError::new(
+            "agent_in_use",
+            format!(
+                "`{}` would be added under the id `{runtime_id}`, which a Thread of `{}` \
+                 this window still holds was started from, and that Thread would then be \
+                 described as this agent. Stop that Thread first, or add this one under \
+                 another name.",
+                profile.name, held.identity.display_name
+            ),
+        ));
+    }
+
     {
         let arbiter = state.arbiter();
         state.agents.write().add_acp_agent(spec, arbiter);

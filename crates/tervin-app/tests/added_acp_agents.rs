@@ -18,7 +18,7 @@ use std::time::Duration;
 use tervin_app::commands::{
     add_acp_agent, resolve_launch, start_thread_agent, CommandError, ThreadStartRequest,
 };
-use tervin_app::state::AppState;
+use tervin_app::state::{AppState, ThreadRuntime};
 use tervin_app::work::{
     attempt_launch, create_task, launch_isolation, preview_launch, LaunchDraft, TaskDraft,
 };
@@ -588,4 +588,83 @@ async fn adding_an_agent_under_a_built_in_id_is_refused_and_the_built_in_is_kept
         "Gemini CLI",
         "the built-in adapter was replaced by the refused agent"
     );
+}
+
+#[tokio::test]
+async fn adding_an_agent_under_the_id_a_held_thread_was_launched_from_is_refused_until_it_stops() {
+    // #133: "Helper" and "HELPER" both become `helper-acp`, so the second Add replaced the
+    // adapter the first's running Thread was started from, and every reader of the registry
+    // about that Thread then described the replacement. Launched through `resolve_launch`
+    // and `start_thread_agent`, and held as `register_launched_thread` holds it.
+    let Some(world) = World::start(CLAUDE_ONLY) else {
+        return;
+    };
+    let id = world
+        .add("Helper", &["--acp"])
+        .expect("Add refused the fixture");
+    let resolved = resolve_launch(&world.state, Some(&id), None, None).unwrap();
+    let mut request = ThreadStartRequest {
+        profile_id: Some(id.clone()),
+        cwd: Some(world.project.display().to_string()),
+        prompt: String::new(),
+        attachments: Vec::new(),
+        model: None,
+        effort: None,
+        permission_mode: None,
+        task_title: None,
+        resume_id: None,
+        share_worktree: false,
+    };
+    let started = tokio::time::timeout(
+        LAUNCH,
+        start_thread_agent(
+            &world.state,
+            &resolved.profile,
+            resolved.runtime.as_ref(),
+            &mut request,
+            None,
+        ),
+    )
+    .await
+    .expect("the launch timed out")
+    .expect("the launch failed");
+    let session: Arc<dyn agent_runtime::runtime::AgentSession> = started.launched.session.into();
+    world.state.threads.write().insert(
+        started.thread_id.clone(),
+        ThreadRuntime {
+            session: session.clone(),
+            profile_id: id.clone(),
+            runtime_id: id.clone(),
+            identity: resolved.runtime.identity(),
+            cwd: world.project.clone(),
+        },
+    );
+
+    let refusal = world
+        .add("HELPER", &["--acp", "--other"])
+        .expect_err("Add replaced the adapter a held Thread was launched from");
+    assert!(
+        refusal.message.contains("Helper") && refusal.message.contains("Stop"),
+        "the refusal does not name the running agent and what to do: {}",
+        refusal.message
+    );
+    let adapter = world.state.agents.read().get(&id).unwrap();
+    assert_eq!(adapter.identity().display_name, "Helper");
+    assert_eq!(world.state.profiles.read().get(&id).unwrap().name, "Helper");
+    let located = world
+        .state
+        .thread_locations()
+        .into_iter()
+        .find(|l| l.thread_id == started.thread_id.as_str())
+        .expect("the held Thread has no location");
+    assert_eq!(located.runtime_name, "Helper");
+
+    // Stopped, as `thread_stop` stops a Thread no Task owns, the same Add goes through.
+    session.shutdown().await.unwrap();
+    world.state.threads.write().remove(&started.thread_id);
+    world
+        .add("HELPER", &["--acp", "--other"])
+        .expect("Add was refused with nothing held");
+    let adapter = world.state.agents.read().get(&id).unwrap();
+    assert_eq!(adapter.identity().display_name, "HELPER");
 }
