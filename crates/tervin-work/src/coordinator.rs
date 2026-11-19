@@ -1,15 +1,16 @@
-//! Which pattern a launch runs under, and which tool kinds its Thread holds (spec 012).
+//! Which pattern a launch runs under, and which handoff rule a Role's launch follows
+//! (spec 012).
 //!
 //! **Pure, and that is the whole design.** Every function here takes the facts the
 //! caller already read (the Spec's mode, whether its plan is filed, the launched Role's
-//! rule lines, the project's Roles and their tool sets, the Rules denials) and returns a
-//! value. No file, no database, no model: the launch preview calls this on every change
-//! to the form, and two previews of one launch must say the same sentence, which only a
-//! function of its inputs can promise.
+//! rule lines, the project's Roles and their tool sets) and returns a value. No file, no
+//! database, no model: the launch preview calls this on every change to the form, and
+//! two previews of one launch must say the same sentence, which only a function of its
+//! inputs can promise.
 //!
 //! Nothing here launches, proposes or enforces anything. The pattern is a sentence the
-//! modal draws and chooses nothing from; the tool set is what the host is asked to hold,
-//! and whether it held is the adapter's to say.
+//! modal draws and chooses nothing from. A Thread's tool set is its Role's, with no
+//! Rules subtraction (plan.md D12), and nothing checks a call against it yet (D17).
 
 use std::collections::BTreeSet;
 use tervin_core::ToolKind;
@@ -17,7 +18,9 @@ use tervin_core::ToolKind;
 /// When a Role's rule hands off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum When {
-    /// A Block of the Thread reported no failed tests, or a `test.completed` did.
+    /// The maker's Thread's newest Block finished, exited 0 and reported tests passing
+    /// and none failing. Not a `test.completed`: an event and a Block share no order, so
+    /// an event cannot say a later run did not fail (plan.md D15).
     TestsPass,
     /// `thread.completed`. A rule naming no condition means this one.
     ThreadEnds,
@@ -91,6 +94,9 @@ pub struct RoleTools {
 }
 
 /// What a launch knows about itself when it asks which pattern it is.
+///
+/// No count of the Tasks a plan filed beside this one: sharing a plan says nothing about
+/// whether they depend on each other, and no dependency is recorded (plan.md D11).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     /// The runtime's name as the person reads it, "Claude Code".
@@ -103,19 +109,16 @@ pub struct Launch {
     pub supervised: bool,
     /// A plan has been approved for that Spec.
     pub plan_filed: bool,
-    /// Tasks filed by the same plan as this one that it does not depend on.
-    pub independent_siblings: usize,
     /// Every Role in the project, with its tool set.
     pub roles: Vec<RoleTools>,
 }
 
-/// The five patterns, first match wins in this order of precedence.
+/// The four patterns. Their wire words are the launch preview's `pattern.kind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatternKind {
     MakerChecker,
     Handoff,
     Plan,
-    FanOut,
     Single,
 }
 
@@ -124,80 +127,103 @@ pub struct CoordinationPlan {
     pub kind: PatternKind,
     /// The sentence the launch modal draws, in spec 002's form.
     pub sentence: String,
-    /// Rules that read and name no Role in this project, one sentence each.
+    /// Rules that read and are not followed, one sentence each: a rule naming no Role
+    /// in this project, and every rule after the one followed.
     pub warnings: Vec<String>,
+}
+
+/// A Role's rule lines, read once, so the rule followed and the warnings about the
+/// others come from one pass and cannot disagree.
+struct Read<'a> {
+    followed: Option<(&'a RoleTools, When)>,
+    warnings: Vec<String>,
+    unreadable: Vec<String>,
+}
+
+fn read_rules<'a>(rules: &[String], roles: &'a [RoleTools]) -> Read<'a> {
+    let mut read = Read {
+        followed: None,
+        warnings: Vec::new(),
+        unreadable: Vec::new(),
+    };
+    for line in rules.iter().filter(|line| !line.trim().is_empty()) {
+        match parse_rule(line) {
+            HandoffRule::Unreadable { text } => read.unreadable.push(text),
+            HandoffRule::To { role, when } => {
+                match (roles.iter().find(|r| r.name == role), read.followed) {
+                    (None, _) => read.warnings.push(format!(
+                        "rule '{}' names no Role in this project",
+                        line.trim()
+                    )),
+                    (Some(target), None) => read.followed = Some((target, when)),
+                    (Some(_), Some(_)) => read.warnings.push(format!(
+                        "rule '{}' is not followed: this build follows only the first rule \
+                         that names a Role in this project",
+                        line.trim()
+                    )),
+                }
+            }
+        }
+    }
+    read
+}
+
+/// The rule a launch under this Role follows: the first line that reads and names a
+/// Role in the project, whatever that Role may do. The one contract the launch preview
+/// and a handoff proposal both read, so the two never name different Roles (plan.md
+/// D13). Later rules are kept, and [`pattern`] names each as not followed.
+pub fn handoff_target<'a>(
+    rules: &[String],
+    roles: &'a [RoleTools],
+) -> Option<(&'a RoleTools, When)> {
+    read_rules(rules, roles).followed
 }
 
 /// Which pattern a launch runs under.
 ///
-/// Precedence, first match wins: a rule naming a Role whose set lacks `edit` is
-/// maker-checker; one naming a Role that may edit is a handoff; a supervised Spec with no
-/// filed plan is plan-first; two or more independent siblings from one plan is fan-out;
-/// otherwise a single agent.
+/// The followed rule decides first: maker-checker when its Role holds no `edit`, a
+/// handoff when it does. Without one, a supervised Spec with no filed plan is plan-first,
+/// and anything else is a single agent.
 pub fn pattern(launch: &Launch) -> CoordinationPlan {
-    let mut warnings = Vec::new();
-    let mut unreadable = Vec::new();
-    let mut targets = Vec::new();
-    for line in launch.rules.iter().filter(|line| !line.trim().is_empty()) {
-        match parse_rule(line) {
-            HandoffRule::Unreadable { text } => unreadable.push(text),
-            HandoffRule::To { role, when } => match launch.roles.iter().find(|r| r.name == role) {
-                Some(target) => targets.push((target, when)),
-                None => warnings.push(format!(
-                    "rule '{}' names no Role in this project",
-                    line.trim()
-                )),
-            },
-        }
-    }
-
+    let read = read_rules(&launch.rules, &launch.roles);
     let who = match &launch.role {
         Some(role) => format!("{role} on {}", launch.runtime),
         None => format!("{} with no Role", launch.runtime),
     };
-    let by = launch.role.as_deref().unwrap_or_default();
-    let then = |kind: PatternKind, label: &str, target: &RoleTools, when: When| {
-        let read_only = match kind {
-            PatternKind::MakerChecker => " (read-only)",
-            _ => "",
-        };
+    let (kind, mut sentence) = if let Some((target, when)) = read.followed {
         let when = match when {
             When::TestsPass => "when tests pass",
             When::ThreadEnds => "when the Thread ends",
         };
-        format!(
-            "{label}: {who}, then {}{read_only} {when}, by the {by} role's rule. Change the \
-             rule in Settings.",
-            target.name
+        // The Role's set, not what the agent will do: on Codex a Role without edit is
+        // not held yet (T023), so "read-only" would describe an outcome nobody checked.
+        let (kind, label, then) = if target.tools.contains(&ToolKind::Edit) {
+            (
+                PatternKind::Handoff,
+                "Handoff",
+                format!("{} {when}", target.name),
+            )
+        } else {
+            (
+                PatternKind::MakerChecker,
+                "Maker-checker",
+                format!("{}, whose Role holds no edit, {when}", target.name),
+            )
+        };
+        let by = launch.role.as_deref().unwrap_or_default();
+        (
+            kind,
+            format!(
+                "{label}: {who}, then {then}, by the {by} role's rule. Change the rule in \
+                 Settings."
+            ),
         )
-    };
-
-    let checker = targets
-        .iter()
-        .find(|(target, _)| !target.tools.contains(&ToolKind::Edit));
-    let (kind, mut sentence) = if let Some((target, when)) = checker {
-        let kind = PatternKind::MakerChecker;
-        (kind, then(kind, "Maker-checker", target, *when))
-    } else if let Some((target, when)) = targets.first() {
-        let kind = PatternKind::Handoff;
-        (kind, then(kind, "Handoff", target, *when))
     } else if launch.supervised && !launch.plan_filed {
         (
             PatternKind::Plan,
             "Plan first: this Spec is supervised and no plan is filed; this launch proposes \
              one."
                 .to_string(),
-        )
-    } else if launch.independent_siblings >= 2 {
-        // Not "they merge as a set": that is spec 013's merge queue, which is not built,
-        // and today each Task merges on its own verdict.
-        (
-            PatternKind::FanOut,
-            format!(
-                "Fan-out: one of {} independent Tasks from one plan; merging them as a set is \
-                 spec 013's and not built, so each merges on its own verdict.",
-                launch.independent_siblings + 1
-            ),
         )
     } else {
         (
@@ -206,16 +232,16 @@ pub fn pattern(launch: &Launch) -> CoordinationPlan {
         )
     };
 
-    if !unreadable.is_empty() {
-        let quoted: Vec<String> = unreadable.iter().map(|t| format!("'{t}'")).collect();
-        let noun = if unreadable.len() == 1 {
+    if !read.unreadable.is_empty() {
+        let quoted: Vec<String> = read.unreadable.iter().map(|t| format!("'{t}'")).collect();
+        let noun = if read.unreadable.len() == 1 {
             "rule"
         } else {
             "rules"
         };
         sentence.push_str(&format!(
             " {} {noun} not understood: {}",
-            unreadable.len(),
+            read.unreadable.len(),
             quoted.join(", ")
         ));
     }
@@ -223,58 +249,8 @@ pub fn pattern(launch: &Launch) -> CoordinationPlan {
     CoordinationPlan {
         kind,
         sentence,
-        warnings,
+        warnings: read.warnings,
     }
-}
-
-/// Why a kind is not in a Thread's set.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Source {
-    /// The Role does not hold it.
-    Role,
-    /// A Rules policy denying the whole kind, by the rule's name.
-    Rule { name: String },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Removed {
-    pub kind: ToolKind,
-    pub source: Source,
-}
-
-/// The kinds a Thread launches with, and every kind it does not, each with why.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ThreadTools {
-    pub kinds: BTreeSet<ToolKind>,
-    pub removed: Vec<Removed>,
-}
-
-/// A Thread's set: the Role's, minus every kind a Rules denial covers.
-///
-/// Only ever a subtraction. Nothing outside the Role's set can enter it, so a profile, a
-/// `.tervin/` file or a rule naming a kind the Role lacks narrows nothing and widens
-/// nothing. A kind the Role lacks is credited to the Role even where a rule also denies
-/// it, because the Role is where a person would change it.
-pub fn thread_tools(role: &BTreeSet<ToolKind>, denied: &[(ToolKind, String)]) -> ThreadTools {
-    let mut kinds = BTreeSet::new();
-    let mut removed = Vec::new();
-    for kind in ToolKind::ALL {
-        let source = if !role.contains(&kind) {
-            Some(Source::Role)
-        } else {
-            denied
-                .iter()
-                .find(|(denied, _)| *denied == kind)
-                .map(|(_, name)| Source::Rule { name: name.clone() })
-        };
-        match source {
-            Some(source) => removed.push(Removed { kind, source }),
-            None => {
-                kinds.insert(kind);
-            }
-        }
-    }
-    ThreadTools { kinds, removed }
 }
 
 #[cfg(test)]
@@ -302,7 +278,6 @@ mod tests {
             rules: rules.iter().map(|r| r.to_string()).collect(),
             supervised: false,
             plan_filed: false,
-            independent_siblings: 0,
             roles: vec![
                 role("Coder", &ToolKind::ALL),
                 role("Reviewer", &[Read, Shell]),
@@ -381,8 +356,8 @@ mod tests {
         assert_eq!(plan.kind, PatternKind::MakerChecker);
         assert_eq!(
             plan.sentence,
-            "Maker-checker: Coder on Claude Code, then Reviewer (read-only) when tests pass, \
-             by the Coder role's rule. Change the rule in Settings."
+            "Maker-checker: Coder on Claude Code, then Reviewer, whose Role holds no edit, \
+             when tests pass, by the Coder role's rule. Change the rule in Settings."
         );
         assert!(plan.warnings.is_empty());
     }
@@ -396,9 +371,69 @@ mod tests {
             "Handoff: Coder on Claude Code, then Fixer when the Thread ends, by the Coder \
              role's rule. Change the rule in Settings."
         );
-        // Maker-checker outranks a handoff whatever order the rules are written in.
+        // The first rule followed decides, whatever the later ones' Roles may do.
         let both = pattern(&coder(&["to Fixer", "to Reviewer when tests pass"]));
-        assert_eq!(both.kind, PatternKind::MakerChecker);
+        assert_eq!(both.kind, PatternKind::Handoff);
+    }
+
+    #[test]
+    fn the_first_readable_rule_naming_a_role_is_the_one_followed_and_later_ones_are_named() {
+        // D13's input: the preview took Reviewer and a card reading the lines in order
+        // took Fixer. One contract now, the first line that reads and names a Role here.
+        let launch = coder(&[
+            "nonsense",
+            "to Auditor",
+            "to Fixer when the Thread ends",
+            "to Reviewer when tests pass",
+        ]);
+        let target = handoff_target(&launch.rules, &launch.roles).expect("Fixer is a Role here");
+        assert_eq!(
+            (target.0.name.as_str(), target.1),
+            ("Fixer", When::ThreadEnds)
+        );
+        let plan = pattern(&launch);
+        assert_eq!(plan.kind, PatternKind::Handoff, "{}", plan.sentence);
+        assert!(plan.sentence.contains("then Fixer"), "{}", plan.sentence);
+        assert_eq!(
+            plan.warnings,
+            [
+                "rule 'to Auditor' names no Role in this project",
+                "rule 'to Reviewer when tests pass' is not followed: this build follows only \
+                 the first rule that names a Role in this project",
+            ]
+        );
+        assert_eq!(handoff_target(&["to Auditor".into()], &launch.roles), None);
+    }
+
+    #[test]
+    fn a_task_from_a_plan_is_never_called_independent() {
+        // Three Tasks one plan filed, whose bodies may say each needs the one before:
+        // sharing a plan says nothing about independence (D11).
+        let mut launch = coder(&[]);
+        launch.supervised = true;
+        launch.plan_filed = true;
+        let plan = pattern(&launch);
+        assert_eq!(plan.kind, PatternKind::Single);
+        assert!(
+            !plan.sentence.to_lowercase().contains("independent"),
+            "{}",
+            plan.sentence
+        );
+    }
+
+    #[test]
+    fn a_maker_checker_sentence_describes_the_targets_role_and_not_its_outcome() {
+        // On Codex a Role without edit is not held yet (T023), so "(read-only)" would
+        // describe an outcome; the Role's own set is what is known.
+        let plan = pattern(&coder(&["to Reviewer when tests pass"]));
+        assert_eq!(plan.kind, PatternKind::MakerChecker);
+        assert!(
+            plan.sentence
+                .contains("then Reviewer, whose Role holds no edit, when tests pass"),
+            "{}",
+            plan.sentence
+        );
+        assert!(!plan.sentence.contains("read-only"), "{}", plan.sentence);
     }
 
     #[test]
@@ -413,25 +448,6 @@ mod tests {
         );
         launch.plan_filed = true;
         assert_eq!(pattern(&launch).kind, PatternKind::Single);
-    }
-
-    #[test]
-    fn two_independent_siblings_from_one_plan_are_fan_out() {
-        let mut launch = coder(&[]);
-        launch.independent_siblings = 3;
-        let plan = pattern(&launch);
-        assert_eq!(plan.kind, PatternKind::FanOut);
-        assert_eq!(
-            plan.sentence,
-            "Fan-out: one of 4 independent Tasks from one plan; merging them as a set is \
-             spec 013's and not built, so each merges on its own verdict."
-        );
-        launch.independent_siblings = 1;
-        assert_eq!(
-            pattern(&launch).kind,
-            PatternKind::Single,
-            "one sibling is a pair, not a fan"
-        );
     }
 
     #[test]
@@ -489,86 +505,14 @@ mod tests {
     fn equal_inputs_give_equal_plans_and_sentences() {
         let mut supervised = coder(&[]);
         supervised.supervised = true;
-        let mut fan = coder(&[]);
-        fan.independent_siblings = 2;
         for launch in [
             coder(&["to Reviewer when tests pass"]),
             coder(&["to Fixer"]),
             coder(&["to Auditor", "nonsense"]),
             supervised,
-            fan,
             coder(&[]),
         ] {
             assert_eq!(pattern(&launch), pattern(&launch.clone()));
-        }
-    }
-
-    #[test]
-    fn a_threads_set_is_the_role_minus_rule_denials() {
-        let tools = thread_tools(
-            &set(&[Read, Edit, Shell, Web]),
-            &[(Web, "no-web".into()), (Mcp, "no-mcp".into())],
-        );
-        assert_eq!(tools.kinds, set(&[Read, Edit, Shell]));
-    }
-
-    #[test]
-    fn every_subtraction_names_its_source() {
-        let tools = thread_tools(&set(&[Read, Shell, Web]), &[(Web, "no-web".into())]);
-        assert_eq!(
-            tools.removed,
-            [
-                Removed {
-                    kind: Edit,
-                    source: Source::Role
-                },
-                Removed {
-                    kind: Web,
-                    source: Source::Rule {
-                        name: "no-web".into()
-                    }
-                },
-                Removed {
-                    kind: Mcp,
-                    source: Source::Role
-                },
-                Removed {
-                    kind: Subagent,
-                    source: Source::Role
-                },
-            ]
-        );
-        // A kind the Role lacks is the Role's to give back, even where a rule denies it.
-        let both = thread_tools(&set(&[Read]), &[(Edit, "no-edit".into())]);
-        assert!(both.removed.contains(&Removed {
-            kind: Edit,
-            source: Source::Role
-        }));
-    }
-
-    #[test]
-    fn nothing_is_ever_added_to_a_roles_set() {
-        // Every one of the 64 Roles there can be, against denials that name every kind
-        // and none: the Thread's set is inside the Role's, and every kind is either held
-        // or removed with a source, never both and never neither.
-        let everything: Vec<(ToolKind, String)> = ToolKind::ALL
-            .iter()
-            .map(|k| (*k, format!("deny-{k:?}")))
-            .collect();
-        for bits in 0u8..64 {
-            let held: BTreeSet<ToolKind> = ToolKind::ALL
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| bits & (1 << i) != 0)
-                .map(|(_, k)| *k)
-                .collect();
-            for denied in [&[][..], &everything[..2], &everything[..]] {
-                let tools = thread_tools(&held, denied);
-                assert!(tools.kinds.is_subset(&held), "{held:?} gained a kind");
-                let removed: BTreeSet<ToolKind> = tools.removed.iter().map(|r| r.kind).collect();
-                assert!(tools.kinds.is_disjoint(&removed));
-                assert_eq!(tools.kinds.len() + removed.len(), ToolKind::ALL.len());
-            }
         }
     }
 }

@@ -209,8 +209,10 @@ overrules decision 28's Ledger sentence: a decision about work is not a command 
 so this flow adds nothing to the sealed chain.
 
 `coordinator.rs` is spec 012's coordinator, and it is pure: the pattern a launch runs under
-(single, plan first, fan-out, maker-checker, handoff), the reading of a Role's handoff rule
-lines, and a Thread's tool set as the Role's minus what a Rules denial covers. Every input
+(single, plan first, maker-checker, handoff), the reading of a Role's handoff rule lines, and
+`handoff_target`, the first readable rule naming a Role in the project, which is the one rule a
+launch follows and the one any reader of a handoff reads. There is no fan-out, because sharing
+a plan says nothing about independence, and no Rules subtraction from a Role's tools. Every input
 is a fact the caller already read and handed in, because the launch preview asks on every
 change to the form and two previews of one launch must say one sentence, which only a
 function of its arguments can promise. Nothing in it launches, proposes or enforces: the
