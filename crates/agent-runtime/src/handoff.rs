@@ -278,12 +278,15 @@ impl Refusal {
 /// Stint packet saying ", stopped by Tervin Rules" would become a wall of Tervin's. So the text
 /// goes on one line, with each line break written as a visible [`LINE_BREAK`] (a refused
 /// `cd /tmp` then `rm -rf x` is not the command `cd /tmp rm -rf x`), and every marker in it gets
-/// one more backslash in front. [`refusal_text_back`] undoes both: two different texts stay two
-/// different lines, which the chain's de-duplication by line depends on, and a hop leaves the
-/// text as it found it.
-// shortcut: every line terminator (`\r\n`, `\r`, and the Unicode ones of [`is_line_break`])
-// is read back as `\n`; refused commands are typed at Unix shells, where the difference is not
-// one a person makes.
+/// one more backslash in front. [`refusal_text_back`] undoes both, except which terminator a
+/// break was (the shortcut below): two texts that differ in anything else stay two different
+/// lines, which the chain's de-duplication by line depends on, and a hop leaves the text as it
+/// found it with every break a `\n`.
+// shortcut: every line terminator (`\r\n`, `\r`, and the Unicode ones of [`is_line_break`]) is
+// written as the one mark and read back as `\n`, so two refusals that differ only in which one
+// they held are one line, and one refusal, on the next hop; refused commands are typed at Unix
+// shells, where the difference is not one a person makes. Upgrade if a refused command's own
+// terminator ever has to survive a hop.
 fn refusal_text(text: &str) -> String {
     shift_marker_escapes(text, true, true)
 }
@@ -505,7 +508,8 @@ pub struct ForeignPacket {
     pub handed_over_by: String,
     /// The producer's account of progress, as further lines of `## Where it got to`.
     pub progress: Vec<String>,
-    /// The producer's decisions, verbatim with their ids, under `## Decisions, per <producer>`.
+    /// The producer's decisions in its words, with their ids, under `## Decisions, per
+    /// <producer>`: each on one line, a line break in one shown as a [`LINE_BREAK`].
     pub decisions: Vec<String>,
     /// What the leaving agent did not do or did not look at, under `## Left out, per
     /// <producer>`. Empty is
@@ -1743,7 +1747,8 @@ impl ContextBundle {
                     None => None,
                     Some(_) => Some(stint_text_or_empty(r, "reason", 200)?.to_string()),
                 };
-                // The schema sets no minimum, so an empty name is allowed and names nobody.
+                // The schema sets no minimum, so an empty name is allowed; like an absent one, it
+                // is read as the packet's own agent.
                 let carried_from = match r.get("carriedFrom") {
                     None => adapter.to_string(),
                     Some(_) => match stint_text_or_empty(r, "carriedFrom", usize::MAX)? {

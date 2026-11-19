@@ -858,7 +858,9 @@ Tervin hosts. Anything else is "as reported by" the agent, with the exit status 
 under the list says reported lines are the agent's own account. A count comes only from a test
 result an adapter reported from the whole output it held: Tervin never adds up the excerpts it
 kept, and never reads a count out of an agent's message. A packet with no test result says so
-under **Not included**, and the record in the window counts the runs observed and reported.
+under **Not included**. The record in the window counts the runs Tervin observed and the runs
+the agent reported, and, when another tool's packet carried any, the runs that tool made, as a
+kind of their own.
 
 The packet ends with a **Packet** section: "Format tervin.handoff/2. Built by Tervin from Thread
 … at …", the time to the second, which is the time the receipt records. It is never cut, and it
@@ -878,22 +880,28 @@ got to** opens "Handed over by Stint (stint.handoff/1, task …, hash sha256:…
 hash verified" or "packet hash does not match its bytes". When Stint's daemon ran a verification,
 it is one test line "run by Stint's daemon", with a sentence saying it is that tool's record and
 Tervin did not see the process exit; when it did not, there is no test line and **Not included**
-says so. Its decisions appear verbatim under **Decisions, per Stint**, and its left-out list and
-its ask under **Left out, per Stint** and **Ask of next, per Stint**. What maps onto Tervin's own
-sections, as the spec maps it, goes under Tervin's headings: its task line opens "Stint task", its
-done and open lines say "per Stint", its changed files are listed with their line counts, and its
-risks are listed under **Problems still open**. Every Stint string is put on one line, with a line
-break shown as ⏎, so none can start a line of its own beside Tervin's. Stint's rules are never
-drawn as Tervin's:
-a refusal by `stint-rules` is attributed to no gate, and its reason begins "refused by Stint
-rules:", so a later hop cannot mistake it for a wall Tervin Rules will put up again. Its cost and
+says so. Its decisions appear in Stint's words under **Decisions, per Stint**, and its left-out
+list and its ask under **Left out, per Stint** and **Ask of next, per Stint**, the ask on a line
+that opens "Ask, per Stint:". What maps onto Tervin's own sections, as the spec maps it, goes under
+Tervin's headings and says it is Stint's where it stands: its task line opens "Stint task", its
+done and open lines say "per Stint", each changed file is listed with its line counts after
+"Changed, per Stint:", and each risk under **Problems still open** after "Risk, per Stint:". Every
+Stint string is put on one line, with a line break shown as ⏎, so none can start a line of its own
+beside Tervin's; a decision that held a line break is shown with ⏎ where it was, not byte for
+byte. The next hop lifts none of Stint's decisions, left-out list, ask or hash line, and its **Not
+included** names whichever of them the earlier briefing showed. Stint's rules are never drawn as
+Tervin's: a refusal by `stint-rules` is attributed to no gate, and its reason begins "refused by
+Stint rules:", so a later hop cannot mistake it for a wall Tervin Rules will put up again, and
+reads the action and that reason back apart. Its cost and
 diff range stay in the packet file, and **Not included** says so. Nothing in the app calls the
 reader yet: the route that fetches a packet from Stint is spec 025's. A Stint rendering pasted
 into a composer ("handed over through Stint") is a prompt, not a briefing, so its "- none" under
 **Refused actions** is never read back as a refusal. Text inside a refusal, from Stint or from
-anywhere, is written on one line, with a line break shown as ⏎ and restored on the next hop, and
-any wording in it that names a gate or the agent a refusal happened to is escaped with a
-backslash, so a later hop cannot read it as attribution.
+anywhere, is written on one line, with a line break shown as ⏎ and restored on the next hop as a
+plain line break: a `\r\n`, a lone `\r` or a Unicode line separator comes back as `\n`, so two
+refused commands that differed only in which of those they held arrive as one. Any wording in it
+that names a gate or the agent a refusal happened to is escaped with a backslash, so a later hop
+cannot read it as attribution.
 
 What a bundle leaves out, and says it left out:
 
