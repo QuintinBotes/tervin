@@ -1682,13 +1682,15 @@ impl ContextBundle {
             decisions.push(format!("{id}: {text}"));
         }
 
+        // Files and risks go under Tervin's own headings, so each says whose it is where it stands,
+        // as the Done and Open lines do.
         let mut files_touched = Vec::new();
         for f in stint_array(obj, "changedFiles", 50)? {
             let f = f.as_object().ok_or_else(|| stint_bad("changedFiles"))?;
             let path = stint_one_line(stint_text(f, "path", usize::MAX)?);
             let added = stint_count(f, "added")?;
             let removed = stint_count(f, "removed")?;
-            files_touched.push(format!("{path} +{added} -{removed}"));
+            files_touched.push(format!("Changed, per Stint: {path} +{added} -{removed}"));
         }
 
         // Optional in the schema, so absent is no refusals; carried across hops by Stint, so
@@ -1808,7 +1810,10 @@ impl ContextBundle {
             outcome: format!("Stint recorded the run as ended: {ended}."),
             files_touched,
             tests,
-            problems: risks,
+            problems: risks
+                .iter()
+                .map(|r| format!("Risk, per Stint: {r}"))
+                .collect(),
             refusals,
             omissions,
             foreign: Some(ForeignPacket {
@@ -4474,9 +4479,25 @@ mod tests {
 
     #[test]
     fn a_stint_packet_is_shown_as_stints_and_its_refusals_keep_their_gate() {
-        for json in [STINT_KILLED, STINT_COMPLETED, STINT_CAPPED] {
+        let four = "- Changed, per Stint: src/app.ts +3 -0\n\
+                    - Changed, per Stint: src/lib/limiter.ts +26 -0\n\
+                    - Changed, per Stint: src/routes/webhooks.ts +6 -0\n\
+                    - Changed, per Stint: test/limiter.test.ts +23 -0";
+        let three = four.rsplit_once('\n').unwrap().0;
+        for (json, files) in [
+            (STINT_KILLED, four),
+            (STINT_COMPLETED, four),
+            (STINT_CAPPED, three),
+        ] {
             let bundle = ContextBundle::from_stint(json).unwrap();
             let prompt = bundle.to_prompt();
+            // Under Tervin's own headings, each item says whose it is where it stands.
+            assert_eq!(section(&prompt, "## Files involved").unwrap(), files);
+            assert_eq!(
+                section(&prompt, "## Problems still open").unwrap(),
+                "- Risk, per Stint: Limiter state is in memory and resets on restart\n\
+                 - Risk, per Stint: The limit of 60 per minute is hard-coded"
+            );
             let where_ = section(&prompt, H_WHERE).unwrap();
             assert!(
                 where_.starts_with(
