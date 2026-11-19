@@ -347,6 +347,9 @@ const MV_OVERWRITE: Rule = Rule {
 pub(crate) struct LineVerdict {
     pub(crate) plain: Result<(), usize>,
     pub(crate) beside: Result<(), &'static str>,
+    /// Whether the line is being read as the shells hand each program its words (#269, #272):
+    /// see `classify::LineText::shell_argv`.
+    pub(crate) shell_argv: bool,
 }
 
 impl LineVerdict {
@@ -354,6 +357,7 @@ impl LineVerdict {
     pub(crate) const PLAIN: LineVerdict = LineVerdict {
         plain: Ok(()),
         beside: Ok(()),
+        shell_argv: false,
     };
 
     /// The verdict for a text read as a line of its own, inside `outer`: a git segment in it
@@ -361,7 +365,10 @@ impl LineVerdict {
     pub(crate) fn of(text: &str, marks: bool, segments: &[Segment], outer: LineVerdict) -> Self {
         LineVerdict {
             plain: outer.plain.and(plain_line(text, marks)),
-            beside: outer.beside.and(line_beside_git(segments)),
+            beside: outer
+                .beside
+                .and(line_beside_git(segments, outer.shell_argv)),
+            shell_argv: outer.shell_argv,
         }
     }
 }
@@ -641,7 +648,7 @@ fn git_reads(name: &str) -> bool {
 
 /// The command a builtin that is also a wrapper runs: `command`, `exec` and `builtin` change
 /// nothing in the shell themselves and are judged by what they run (FR-009's first form).
-fn behind_a_builtin_wrapper(seg: &Segment) -> Option<Segment> {
+fn behind_a_builtin_wrapper(seg: &Segment, shell_argv: bool) -> Option<Segment> {
     let argv = match seg.name.as_str() {
         "command"
             if !seg
@@ -650,10 +657,10 @@ fn behind_a_builtin_wrapper(seg: &Segment) -> Option<Segment> {
                 .take_while(|a| a.starts_with('-'))
                 .any(|a| a == "-v" || a == "-V") =>
         {
-            after_options(&seg.args, &[], 0)
+            after_options(&seg.args, &[], 0, shell_argv)
         }
-        "builtin" => after_options(&seg.args, &[], 0),
-        "exec" => after_options(&seg.args, &["-a"], 0),
+        "builtin" => after_options(&seg.args, &[], 0, shell_argv),
+        "exec" => after_options(&seg.args, &["-a"], 0, shell_argv),
         _ => None,
     }?;
     child_of(seg, &argv)
@@ -662,19 +669,22 @@ fn behind_a_builtin_wrapper(seg: &Segment) -> Option<Segment> {
 /// FR-009: `Ok` when every segment of a line that is not a git command is one of the three
 /// forms that cannot change the shell git runs in. `segments` are the line's own, as split,
 /// assignment-only segments included.
-pub(crate) fn line_beside_git(segments: &[Segment]) -> Result<(), &'static str> {
-    if segments.iter().all(may_stand_beside_git) {
+pub(crate) fn line_beside_git(segments: &[Segment], shell_argv: bool) -> Result<(), &'static str> {
+    if segments
+        .iter()
+        .all(|seg| may_stand_beside_git(seg, shell_argv))
+    {
         Ok(())
     } else {
         Err(BESIDE_REASON)
     }
 }
 
-fn may_stand_beside_git(seg: &Segment) -> bool {
+fn may_stand_beside_git(seg: &Segment, shell_argv: bool) -> bool {
     // Copied only where a wrapper is looked through, which few segments have.
     let mut seg = std::borrow::Cow::Borrowed(seg);
     let mut depth = 0;
-    while let Some(inner) = behind_a_builtin_wrapper(&seg) {
+    while let Some(inner) = behind_a_builtin_wrapper(&seg, shell_argv) {
         depth += 1;
         if depth > 8 {
             return false;
