@@ -1368,4 +1368,27 @@ mod tests {
         store.kv_set(ENABLED_KEY, "on").unwrap();
         assert!(enabled(&store));
     }
+
+    #[test]
+    fn tools_list_names_no_acting_tool_that_extensibility_md_does_not_record() {
+        // Spec 040 FR-010: an MCP tool that acts exists only after `docs/EXTENSIBILITY.md`
+        // records its verb's argument. The two tools that only read are named here, and
+        // `what_it_hands_over_carries_no_output_no_files_and_no_environment` holds what they
+        // serve; any other name has to be on the page's record line.
+        const READS: [&str; 2] = ["tervin_recent_runs", "tervin_verify_ledger"];
+        const RECORD: &str = "**Acting MCP tools recorded here:";
+        let page = include_str!("../../../docs/EXTENSIBILITY.md");
+        let line = page
+            .lines()
+            .find(|l| l.starts_with(RECORD))
+            .expect("docs/EXTENSIBILITY.md has no acting-tools record line");
+        let recorded: Vec<&str> = line.split('`').skip(1).step_by(2).collect();
+        for tool in tools().as_array().unwrap() {
+            let name = tool["name"].as_str().unwrap();
+            assert!(
+                READS.contains(&name) || recorded.contains(&name),
+                "{name} is served and EXTENSIBILITY.md records no argument for it"
+            );
+        }
+    }
 }
