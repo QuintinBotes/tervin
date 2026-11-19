@@ -2033,7 +2033,6 @@ export const STRINGS = {
   // The Roles section. Every count below is two numbers and never one total: archiving a
   // Task leaves its Role on it and the board hides archived cards, so a single figure
   // would name cards the reader cannot go and look at.
-  "settings.label.roles": "Roles",
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":

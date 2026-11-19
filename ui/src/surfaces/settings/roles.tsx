@@ -196,7 +196,9 @@ export function RolesSection() {
 
   return (
     <div className="tv flex min-w-0 flex-col">
-      <Group label={t("settings.label.roles")} hint={t("settings.roles.hint")}>
+      {/* No label of its own: the Advanced row that opens this is named Roles already. */}
+      <div className="flex min-w-0 flex-col gap-2 border-t py-3">
+        <div className="max-w-[68ch] text-xs text-muted-foreground">{t("settings.roles.hint")}</div>
         {unread && (
           <div className="text-xs text-foreground" data-testid="roles-unread">
             Tervin could not read this project's Roles, so none are listed. This says
@@ -344,6 +346,8 @@ export function RolesSection() {
         )}
 
         <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+          {/* The empty state carries the one New role control while the list is empty. */}
+          {!(roles !== null && roles.length === 0 && !unread) && (
           <SettingsButton
             variant="ghost"
             size="inline"
@@ -358,12 +362,13 @@ export function RolesSection() {
           >
             New role
           </SettingsButton>
+          )}
           <span className="text-xs text-muted-foreground">
             Kept in the board's database, per project. A Role written before Tervin scoped
             them is offered everywhere until it is saved from one project.
           </span>
         </div>
-      </Group>
+      </div>
 
       {form && (
         <Group
@@ -384,6 +389,7 @@ export function RolesSection() {
             <div className="flex flex-col gap-1" data-testid="role-glyph">
               <span className="text-xs font-medium text-muted-foreground">Tile</span>
               <ChoiceRow<TileChoice>
+                label="Tile"
                 options={
                   // The sixth option exists only where it is already true, so a Role cannot
                   // newly acquire "no tile" from this form. The host refuses it anyway; this
@@ -395,9 +401,11 @@ export function RolesSection() {
                 value={form.glyph ?? NO_TILE}
                 onChange={(id) => setForm({ ...form, glyph: id === NO_TILE ? null : id })}
                 why={
-                  form.glyph === null
+                  // Only a Role being edited can be without a shape and saved: the form never
+                  // offers "no tile" to a new one.
+                  form.editing !== null && form.glyph === null
                     ? "This Role was written before Tervin kept a shape, and keeps having none unless you pick one. Custom is the shape for a Role the other four do not describe."
-                    : "The shape and its colour are the design's. The accent below is yours."
+                    : "The shape is the design's and the accent below is yours."
                 }
               />
               {form.glyph && (
@@ -432,6 +440,7 @@ export function RolesSection() {
             <div className="flex flex-col gap-1" data-testid="role-mode">
               <span className="text-xs font-medium text-muted-foreground">Default mode</span>
               <ChoiceRow
+                label="Default mode"
                 options={MODES}
                 value={form.defaultMode}
                 onChange={(defaultMode) => setForm({ ...form, defaultMode })}
@@ -439,7 +448,7 @@ export function RolesSection() {
               />
             </div>
 
-            <div className="flex flex-col gap-1" data-testid="role-tools">
+            <div className="flex flex-col gap-1" data-testid="role-tools" role="group" aria-label="Tools">
               <span className="text-xs font-medium text-muted-foreground">Tools</span>
               {ROLE_TOOL_KINDS.map((kind) =>
                 kind === "read" ? (

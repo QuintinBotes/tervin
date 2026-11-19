@@ -64,6 +64,11 @@ async function rolesSection() {
   return rendered;
 }
 
+/** The one control that opens a new Role's form, whether the list is empty or not. */
+function newRole(rendered: ReturnType<typeof render>) {
+  return rendered.getByRole("button", { name: "New role" });
+}
+
 describe("what the Roles section says before anything exists", () => {
   it("names_the_control_that_fills_the_list_rather_than_reporting_a_blank", async () => {
     const rendered = await rolesSection();
@@ -72,7 +77,6 @@ describe("what the Roles section says before anything exists", () => {
     // The way out, and it is a control on the same screen rather than a specification: a
     // Role is a row somebody creates here, unlike a Spec, which is a committed file.
     expect(empty.textContent).toContain("New role");
-    expect(rendered.getByTestId("role-new")).toBeTruthy();
   });
 
   it("a_read_that_failed_is_not_drawn_as_a_project_with_no_roles", async () => {
@@ -139,7 +143,7 @@ describe("creating and editing a Role", () => {
     // the host owns are absent, and absent is the assertion — a webview that could name a
     // project root could write into another project's board.
     const rendered = await rolesSection();
-    fireEvent.click(rendered.getByTestId("role-new"));
+    fireEvent.click(newRole(rendered));
     fireEvent.change(rendered.getByTestId("role-name"), { target: { value: "  Refactorer  " } });
     fireEvent.change(rendered.getByTestId("role-colour"), { target: { value: "#7C5CFF" } });
     fireEvent.click(rendered.getByText("Custom"));
@@ -194,7 +198,7 @@ describe("creating and editing a Role", () => {
     // too, and that is the rule — this is the control agreeing with it, which is why the
     // sentence names `Custom` rather than reporting a missing field.
     const rendered = await rolesSection();
-    fireEvent.click(rendered.getByTestId("role-new"));
+    fireEvent.click(newRole(rendered));
     fireEvent.change(rendered.getByTestId("role-name"), { target: { value: "Refactorer" } });
     fireEvent.change(rendered.getByTestId("role-colour"), { target: { value: "#7C5CFF" } });
     fireEvent.click(rendered.getByTestId("role-save"));
@@ -219,7 +223,7 @@ describe("creating and editing a Role", () => {
     fireEvent.click(rendered.getByTestId("role-edit-role_1"));
     expect(rendered.queryByText("No tile")).toBeNull();
 
-    fireEvent.click(rendered.getByTestId("role-new"));
+    fireEvent.click(newRole(rendered));
     expect(rendered.queryByText("No tile")).toBeNull();
   });
 
@@ -231,7 +235,7 @@ describe("creating and editing a Role", () => {
       new Error('"rebeccapurple" is not a colour this build can draw.'),
     );
     const rendered = await rolesSection();
-    fireEvent.click(rendered.getByTestId("role-new"));
+    fireEvent.click(newRole(rendered));
     fireEvent.change(rendered.getByTestId("role-name"), { target: { value: "Refactorer" } });
     fireEvent.change(rendered.getByTestId("role-colour"), { target: { value: "rebeccapurple" } });
     fireEvent.click(rendered.getByText("Custom"));
@@ -251,7 +255,7 @@ describe("what the instructions box admits about itself", () => {
     // database)" and `LaunchRole` does not carry this field, so a box with no sentence
     // under it would be a control that appears to change what an agent is told.
     const rendered = await rolesSection();
-    fireEvent.click(rendered.getByTestId("role-new"));
+    fireEvent.click(newRole(rendered));
     const note = rendered.getByTestId("role-instructions-note").textContent ?? "";
     expect(note).toContain("read by nothing yet");
     expect(note).toContain("the prompt says the path is unavailable");
@@ -293,7 +297,7 @@ describe("a Role's tools, stored and not enforced yet", () => {
     // The check that would hold a Role to its tools was deferred (spec 012, plan.md D17), so
     // the switches are stored and shown and must not read as a gate.
     const rendered = await rolesSection();
-    fireEvent.click(rendered.getByTestId("role-new"));
+    fireEvent.click(newRole(rendered));
     const note = rendered.getByTestId("role-tools-note").textContent ?? "";
     expect(note).toContain("Not enforced yet");
     expect(note).toContain("a Role without edit can still edit");
@@ -378,5 +382,52 @@ describe("deleting a Role", () => {
     expect(api.roleDelete).not.toHaveBeenCalled();
     expect(rendered.queryByTestId("role-confirm-role_1")).toBeNull();
     expect(rendered.queryByTestId("role-deleted")).toBeNull();
+  });
+});
+
+describe("the editor's four defects (spec 005, US5)", () => {
+  it("a_new_forms_tile_hint_never_mentions_a_shape_kept_before", async () => {
+    // A new form has no glyph yet, which is not the state of a Role saved before Tervin kept
+    // one: the sentence about that Role is for that Role alone.
+    const rendered = await rolesSection();
+    fireEvent.click(newRole(rendered));
+    const tile = rendered.getByTestId("role-glyph").textContent ?? "";
+    expect(tile).not.toContain("written before");
+    expect(tile).not.toContain("kept a shape");
+    expect(tile).toContain("The shape is the design's");
+  });
+
+  it("an_empty_list_draws_exactly_one_new_role_control", async () => {
+    const rendered = await rolesSection();
+    await rendered.findByTestId("roles-empty");
+    expect(rendered.getAllByRole("button", { name: "New role" })).toHaveLength(1);
+  });
+
+  it("the_word_roles_is_a_heading_once", async () => {
+    // The Advanced row is named Roles and opens onto this section; a second "Roles" inside
+    // it names the same thing twice.
+    vi.mocked(api.roleList).mockResolvedValue([view()]);
+    const rendered = await rolesSection();
+    await rendered.findByTestId("role-role_1");
+    const exact = rendered.getAllByText((_, element) =>
+      element !== null &&
+      element.children.length === 0 &&
+      element.textContent?.trim() === "Roles",
+    );
+    expect(exact).toHaveLength(1);
+  });
+
+  it("every_field_label_is_drawn_in_the_label_register_and_names_its_control", async () => {
+    const rendered = await rolesSection();
+    fireEvent.click(newRole(rendered));
+    const register = rendered.getByText("Name").className;
+    for (const label of ["Tile", "Default mode", "Tools", "Instructions", "Handoff rules · one per line"]) {
+      expect(rendered.getByText(label).className, label).toBe(register);
+    }
+    // Each label is its control's name, so a screen reader hears the field it is in.
+    expect(rendered.getByRole("group", { name: "Tile" })).toBeTruthy();
+    expect(rendered.getByRole("group", { name: "Default mode" })).toBeTruthy();
+    expect(rendered.getByRole("group", { name: "Tools" })).toBeTruthy();
+    expect(rendered.getByRole("textbox", { name: /^Instructions/ })).toBeTruthy();
   });
 });
