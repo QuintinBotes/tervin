@@ -14,9 +14,9 @@
  * directly the way the old file mounted the Deck.
  */
 
-import { beforeEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/react";
-import type * as api from "../../lib/api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render } from "@testing-library/react";
+import * as api from "../../lib/api";
 import { useWorkspace, type CostPoint, type ThreadView } from "../../lib/store";
 import { ThreadsColumn } from "./ThreadsColumn";
 
@@ -48,6 +48,10 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
     ...over,
   };
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 beforeEach(() => {
   cleanup();
@@ -93,24 +97,40 @@ function costEvent(snapshot: Record<string, unknown>): api.TervinEvent {
 }
 
 describe("the role a card names", () => {
-  it("draws_no_role_word_at_all_for_a_thread_that_has_no_role_behind_it", () => {
+  it("draws_no_tile_and_no_role_word_for_a_thread_that_has_no_role_behind_it", () => {
     // Ruling R5, as the element rather than as the decision. A Thread started by typing in
     // the composer has no role, and a grey "Custom" beside it would be Tervin answering a
-    // question nobody asked it: an empty label is a claim. The avatar stays, because a
-    // mark is not a word and the profile and runtime are named beside it in full.
+    // question nobody asked it.
     useWorkspace.setState({ threads: { thr_deck: thread() } });
     const view = render(<ThreadsColumn />);
     expect(view.queryByTestId("threads-role")).toBeNull();
+    expect(view.container.querySelector("[data-role]")).toBeNull();
     expect(view.getByTestId("threads-who").textContent).toBe("claude-code");
   });
 
-  it("draws_it_where_the_task_that_launched_the_thread_carried_one", () => {
-    useWorkspace.setState({
-      threads: { thr_deck: thread({ role: { id: "tester", name: "Tester" } }) },
+  it("a_window_that_did_not_launch_the_thread_draws_its_role", async () => {
+    // Spec 005, US1: the host writes the Role onto the Thread row, so a window that only read
+    // the row back (a relaunch, or a second window) draws the tile and the word.
+    vi.spyOn(api, "threadsRecent").mockResolvedValue([
+      {
+        id: "thr_deck",
+        agent: { runtime_id: "claude-code", display_name: "Claude Code" },
+        state: "completed",
+        task_title: "fix the parser",
+        cwd: "/repo",
+        created_at: "2026-01-01T09:00:00Z",
+        updated_at: "2026-01-01T09:41:00Z",
+        has_plan: false,
+        role: { id: "role_7f", name: "Tester", glyph: "tester", colour: "#4ADE80" },
+      },
+    ]);
+    useWorkspace.setState({ threads: {} });
+    await act(async () => {
+      await useWorkspace.getState().loadRecentThreads();
     });
     const view = render(<ThreadsColumn />);
     expect(view.getByTestId("threads-role").textContent).toBe("Tester");
-    expect(view.getByTestId("threads-who").textContent).toBe("Tester · claude-code");
+    expect(view.container.querySelector('[data-role="tester"]')).toBeTruthy();
   });
 });
 

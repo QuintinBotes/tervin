@@ -296,10 +296,17 @@ describe("the three columns that are an absence first", () => {
     expect(by.get("unplaced")!.isolationClass).toBe("meta dim");
   });
 
-  it("says_no_role_where_no_profile_answers_and_never_borrows_the_runtime_id", () => {
-    // A runtime id names a program rather than a job. Roles of their own arrive in phase 3,
-    // and until then the profile is the nearest thing a Thread has to one.
-    seed([thread({ id: "named", profileId: "p1" }), thread({ id: "bare", profileId: undefined })], {
+  it("the_role_word_is_the_threads_role_and_never_the_profile_or_the_runtime_id", () => {
+    // Spec 005, FR-006: a Thread has a Role of its own now, the host's record of the board
+    // launch. A profile names a configuration and a runtime id a program; neither is a job.
+    seed([
+      thread({
+        id: "named",
+        profileId: "p1",
+        role: { id: "role_7f", name: "Tester", glyph: null, colour: "#4ADE80" },
+      }),
+      thread({ id: "bare", profileId: "p1" }),
+    ], {
       agents: {
         profiles: [
           { id: "p1", name: "Reviewer", runtime_id: "claude-code" },
@@ -308,9 +315,12 @@ describe("the three columns that are an absence first", () => {
     });
     const { result } = renderHook(() => useAgents());
     const by = new Map(result.current.rows.map((row) => [row.id, row]));
-    expect(by.get("named")!.roleWord).toBe("Reviewer");
+    expect(by.get("named")!.roleWord).toBe("Tester");
+    expect(by.get("named")!.role).toBeNull();
     expect(by.get("bare")!.roleWord).toBe("no role");
-    expect(by.get("bare")!.roleWord).not.toBe("claude-code");
+    expect(by.get("bare")!.role).toBeNull();
+    // The profile is still the agent's name, and it is not the role.
+    expect(by.get("bare")!.agent).toBe("Reviewer");
   });
 
   it("says_no_spec_on_every_row_because_nothing_in_this_build_writes_one", () => {

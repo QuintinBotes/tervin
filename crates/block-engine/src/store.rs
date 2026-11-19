@@ -5634,6 +5634,47 @@ mod migration_tests {
     }
 
     #[test]
+    fn a_thread_stored_before_its_role_field_reads_back_with_no_role_and_keeps_one_through_a_state_change(
+    ) {
+        // Spec 005: `Thread.role` rides in the JSON column with no step, so a row written
+        // before the key existed must read as "no Role", and `set_thread_state`'s
+        // `json_set` must leave a recorded one where the launch put it.
+        let store = Store::open_in_memory().unwrap();
+        let mut old: serde_json::Value =
+            serde_json::from_str(&thread_json("thr_before", None)).unwrap();
+        old.as_object_mut().unwrap().remove("role");
+        store
+            .conn
+            .lock()
+            .execute(
+                "INSERT INTO threads (id, updated_at, state, json) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    "thr_before",
+                    "2026-07-01T00:00:00Z",
+                    "\"idle\"",
+                    old.to_string()
+                ],
+            )
+            .unwrap();
+        let mut launched: tervin_core::thread::Thread =
+            serde_json::from_str(&thread_json("thr_role", None)).unwrap();
+        launched.role = Some(tervin_core::ThreadRole {
+            id: tervin_core::RoleId::from_external("role_t".to_string()),
+            name: "tester".into(),
+            glyph: Some(tervin_core::RoleGlyph::Tester),
+            colour: "#4ADE80".into(),
+        });
+        store.upsert_thread(&launched).unwrap();
+        store
+            .set_thread_state(&launched.id, tervin_core::ThreadState::Completed)
+            .unwrap();
+        let read = store.list_threads(10).unwrap();
+        let by = |id: &str| read.iter().find(|t| t.id.as_str() == id).unwrap();
+        assert_eq!(by("thr_before").role, None);
+        assert_eq!(by("thr_role").role, launched.role);
+    }
+
+    #[test]
     fn opening_twice_is_harmless() {
         // `ALTER TABLE ADD COLUMN` fails on a column that already exists, so the
         // second open is the one that would break.

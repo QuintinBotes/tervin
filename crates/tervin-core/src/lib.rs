@@ -45,7 +45,8 @@ pub use risk::{Answering, RiskAssessment, RiskCategory, RiskLevel};
 pub use task::{Task, TaskKind, TaskProgress, TaskState};
 pub use thread::{AgentIdentity, ThreadState};
 pub use work::{
-    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ToolKind, Verdict,
+    ExecutionMode, GateKind, Isolation, RoleGlyph, RoleId, SpecId, SpecStatus, TaskId, ThreadRole,
+    ToolKind, Verdict,
 };
 
 /// Wall-clock instant used across every module, so timeline ordering is

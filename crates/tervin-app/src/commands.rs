@@ -5140,6 +5140,8 @@ pub(crate) async fn launch_thread(
         started.placement,
         started.launched,
         announce,
+        // The composer starts no Task, so its Thread has no Role.
+        None,
     )
     .await?;
     response.attachment_notices = started.attachment_notices;
@@ -5286,6 +5288,7 @@ pub(crate) async fn register_launched_thread(
     placement: ThreadPlacement,
     launched: agent_runtime::runtime::LaunchedSession,
     announce: bool,
+    role: Option<tervin_core::ThreadRole>,
 ) -> Result<ThreadStartResponse> {
     let cwd = placement.cwd().display().to_string();
     // Registered only once the agent is running, and before the first event can
@@ -5299,9 +5302,13 @@ pub(crate) async fn register_launched_thread(
     }
 
     // Persist the Thread so it survives a restart.
-    let mut thread = tervin_core::thread::Thread::new(identity.clone(), cwd.clone(), title.clone());
-    thread.id = thread_id.clone();
-    thread.state = tervin_core::ThreadState::Starting;
+    let mut thread = launched_thread(
+        identity.clone(),
+        thread_id.clone(),
+        cwd.clone(),
+        title.clone(),
+        role,
+    );
     // Recorded on the Thread itself, so a restart can still say where a kept
     // worktree came from. Both fields already existed and were never filled.
     thread.worktree = placement.worktree().map(|w| w.path.display().to_string());
@@ -5347,7 +5354,7 @@ pub(crate) async fn register_launched_thread(
             serde_json::json!({
                 "thread_id":thread_id, "profile_id":profile.id, "runtime_id":profile.runtime_id,
                 "capabilities":capabilities, "permissions":permissions, "placement":placement,
-                "attachment_notices":[], "task_title":title, "cwd":cwd,
+                "attachment_notices":[], "task_title":title, "cwd":cwd, "role":thread.role,
             }),
         );
     }
@@ -5468,6 +5475,22 @@ pub(crate) async fn register_launched_thread(
         placement,
         attachment_notices: Vec::new(),
     })
+}
+
+/// The record a launched Thread is persisted as before its first event: `starting`, under
+/// the Role a board launch names, or none (spec 005, FR-001).
+pub fn launched_thread(
+    identity: tervin_core::AgentIdentity,
+    id: ThreadId,
+    cwd: String,
+    title: String,
+    role: Option<tervin_core::ThreadRole>,
+) -> tervin_core::thread::Thread {
+    let mut thread = tervin_core::thread::Thread::new(identity, cwd, title);
+    thread.id = id;
+    thread.state = tervin_core::ThreadState::Starting;
+    thread.role = role;
+    thread
 }
 
 /// Continue a Thread, and say what happened to what was attached.

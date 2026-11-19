@@ -176,8 +176,9 @@ export const BlockHeader = memo(function BlockHeader({
         $
       </span>
       {/* The role pair: the role's glyph and its word, with no hue of its own (phase 7
-          retired the role colours). Both elements or neither. */}
-      {role !== null && (
+          retired the role colours). The word wherever there is a Role; the glyph where its
+          record has one. */}
+      {role !== null && role.icon !== null && (
         <span className="block-card-avatar" aria-hidden="true">
           <RoleIcon role={role.icon} size={11} />
         </span>

@@ -173,6 +173,14 @@ pub struct Thread {
     /// Thread. The records themselves live in their own stores and are joined
     /// on demand, so a Thread row stays small.
     pub counts: ThreadCounts,
+    /// The Role a board launch started this Thread under, as it was then (spec 005).
+    ///
+    /// Written once by `task_launch` and never updated, so it is a record rather than a
+    /// link: `None` for a Thread the composer started, a pane observed, or a row written
+    /// before the field, and no reader guesses one. `serde(default)` is the whole of the
+    /// migration, since the row is the `threads.json` column.
+    #[serde(default)]
+    pub role: Option<crate::work::ThreadRole>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -213,6 +221,7 @@ impl Thread {
             updated_at: now,
             cost: CostSnapshot::default(),
             counts: ThreadCounts::default(),
+            role: None,
         }
     }
 }

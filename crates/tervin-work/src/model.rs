@@ -19,6 +19,8 @@ use tervin_core::{
     ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
     ToolKind, Verdict,
 };
+// In `tervin-core` since spec 005, so a Thread's record can name it; kept reachable here.
+pub use tervin_core::RoleGlyph;
 
 /// A fresh identifier for a row this crate owns outright.
 ///
@@ -324,28 +326,6 @@ pub struct TaskTransition {
     /// Why, where the mover said. A Send back's note lands here and in the verdict.
     pub note: Option<String>,
     pub at: Timestamp,
-}
-
-/// Which of the design's five glyphs a Role is drawn with.
-///
-/// **A separate fact from [`Role::colour`], and closed where the colour is open.** The
-/// tile's shape is the design's vocabulary — `ROLE_ICONS` in `ui/src/design/glow/icons.tsx`
-/// is a five-way table and `RoleTile` takes nothing else — while the colour is the user's,
-/// which is why one is an enum here and the other stays a free string. Deriving the shape
-/// from the name would be guessing, and the interface already refuses `Custom` as a
-/// stand-in for "we could not say".
-///
-/// A sixth shape is a product decision that lands in the design first and costs a
-/// migration here, which is the price of the column being closed rather than free text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RoleGlyph {
-    Planner,
-    Coder,
-    Tester,
-    Reviewer,
-    /// The design's own escape hatch, and a choice somebody made rather than a default.
-    Custom,
 }
 
 /// A Role: what a Task is launched as.
