@@ -854,7 +854,8 @@ fn expand_reading(command: &str, shell_argv: bool) -> Expanded {
 /// (`rm'<x'`, `exec -la '>' …`) and a quoted target is taken whole, blanks and all. Left where
 /// they are: a here-document's `<<` and its body, which is text rather than words and is
 /// passed over to its closing line; a process substitution, which is a word; and a
-/// redirection whose target holds a substitution, which runs.
+/// redirection whose target holds a substitution, which runs. Nothing inside `((…))` is one:
+/// `$((1<<2))` shifts, and read as a here-document it would pass over the lines after it.
 pub(crate) fn without_redirections(text: &str) -> Cow<'_, str> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let byte = |k: usize| chars.get(k).map_or(text.len(), |&(i, _)| i);
@@ -894,6 +895,8 @@ pub(crate) fn without_redirections(text: &str) -> Cow<'_, str> {
     let mut escaped = false;
     // Here-documents opened on this line, whose bodies begin after its newline.
     let mut bodies: Vec<(String, bool)> = Vec::new();
+    // How many `((` are open: arithmetic, `$((…))`, `((…))` and `for ((…))`.
+    let mut arithmetic = 0usize;
     let mut k = 0;
     while k < chars.len() {
         let c = chars[k].1;
@@ -906,6 +909,20 @@ pub(crate) fn without_redirections(text: &str) -> Cow<'_, str> {
                 None if c == '\\' => escaped = true,
                 None => quote = Some(c),
             }
+            k += 1;
+            continue;
+        }
+        if c == '(' && char_at(k + 1) == Some('(') {
+            arithmetic += 1;
+            k += 2;
+            continue;
+        }
+        if c == ')' && char_at(k + 1) == Some(')') && arithmetic > 0 {
+            arithmetic -= 1;
+            k += 2;
+            continue;
+        }
+        if arithmetic > 0 {
             k += 1;
             continue;
         }
@@ -4899,6 +4916,11 @@ mod tests {
             ("ls >\"$(rm -rf ~)\"", "ls >\"$(rm -rf ~)\""),
             ("echo 'a>b' \\> \"c<d\"", "echo 'a>b' \\> \"c<d\""),
             ("ls > 'unterminated", "ls > 'unterminated"),
+            ("echo $((1<<2)) >x", "echo $((1<<2))  "),
+            (
+                "for ((i=0;i<3;i++)); do a>b; done",
+                "for ((i=0;i<3;i++)); do a ; done",
+            ),
         ] {
             assert_eq!(without_redirections(line), words, "{line}");
         }
@@ -4948,6 +4970,8 @@ mod tests {
         }
         // After a here-document, whose body is left as it is.
         as_risky_as("cat <<EOF\na>b\nEOF\nrm</dev/null -rf ~", "rm -rf ~");
+        // A shift is not a here-document, whose body would pass over the next line.
+        as_risky_as("echo $((1<<2))\nrm</dev/null -rf ~", "rm -rf ~");
         as_risky_as(&format!("{}\nrm</dev/null -rf ~", s2(S2_BODY)), "rm -rf ~");
     }
 
