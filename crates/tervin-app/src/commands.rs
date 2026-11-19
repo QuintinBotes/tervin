@@ -2485,125 +2485,6 @@ pub fn rules_list(state: State<'_, Arc<AppState>>) -> Vec<rules_engine::PolicyRu
     state.rules.rules()
 }
 
-/// What the window sends to add a rule (spec 006).
-///
-/// Never an id or a source: the host assigns both, and `deny_unknown_fields` refuses a
-/// draft that carries either rather than ignoring it, so a window cannot mark its own
-/// rule built in or reuse another rule's id.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RuleDraft {
-    pub name: String,
-    pub pattern: rules_engine::Pattern,
-    pub effect: rules_engine::Effect,
-    /// Shown when the rule decides; the engine's "Matched rule “name”." when absent.
-    #[serde(default)]
-    pub reason: Option<String>,
-}
-
-/// Why `rule` is not one the window may put in force, or `None`.
-///
-/// **Deny only.** A deny rule decides before grants and holds nothing, so it can neither
-/// answer for a person nor seed a standing grant. An ask rule can do the second (spec 006,
-/// review round 1: a Workspace approval of a line only the rule held outlives the rule as
-/// a grant), and an allow rule answers before the classifier; neither is added here.
-pub fn rule_refusal(rule: &rules_engine::PolicyRule) -> Option<CommandError> {
-    if rule.name.trim().is_empty() {
-        return Some(CommandError::new("rule_name", "A rule needs a name."));
-    }
-    if rule.pattern.text().trim().is_empty() {
-        return Some(CommandError::new("rule_pattern", "A rule needs a pattern."));
-    }
-    if let Some(error) = rule.pattern.regex_error() {
-        return Some(CommandError::new(
-            "rule_regex",
-            format!("The pattern is not a regular expression this engine can read: {error}"),
-        ));
-    }
-    if rule.effect != rules_engine::Effect::Deny {
-        return Some(CommandError::new(
-            "deny_only",
-            "Rules added here deny. A rule that asks or allows can change what is let \
-             through without asking, so this build does not add one from the window.",
-        ));
-    }
-    None
-}
-
-/// The rule a draft becomes, or why it does not.
-pub fn rule_from_draft(
-    draft: RuleDraft,
-) -> std::result::Result<rules_engine::PolicyRule, CommandError> {
-    let mut rule = rules_engine::PolicyRule::new(draft.name.trim(), draft.pattern, draft.effect);
-    if let Some(reason) = draft.reason.filter(|r| !r.trim().is_empty()) {
-        rule.reason = reason.trim().to_string();
-    }
-    match rule_refusal(&rule) {
-        Some(refusal) => Err(refusal),
-        None => Ok(rule),
-    }
-}
-
-/// The audit row a change to a person's rule writes: who, the pattern, the phase, the
-/// effect, and the rule itself as JSON.
-fn record_rule_change(
-    store: &block_engine::Store,
-    rule: &rules_engine::PolicyRule,
-    phase: &str,
-) -> std::result::Result<(), CommandError> {
-    let json = serde_json::to_string(rule)?;
-    store.append_audit(
-        None,
-        "user",
-        rule.pattern.text(),
-        phase,
-        Some("deny"),
-        Some("tervin"),
-        None,
-        None,
-        Some(&json),
-    )?;
-    Ok(())
-}
-
-/// The body of [`rules_add`]: validated, recorded, and only then in force
-/// (`RulesEngine::edit_rules`). A failed audit write refuses the change with the store's
-/// error, and nothing is recorded or in force.
-///
-/// Kept for as long as this Tervin runs and no longer: keeping a rule across a restart is
-/// deferred (spec 006, review round 3), and Settings says so beside the form.
-pub fn add_user_rule(
-    state: &AppState,
-    draft: RuleDraft,
-) -> std::result::Result<rules_engine::PolicyRule, CommandError> {
-    let rule = rule_from_draft(draft)?;
-    state.rules.edit_rules(|set| {
-        record_rule_change(&state.store, &rule, "rule_added")?;
-        set.push(rule.clone());
-        Ok::<_, CommandError>(())
-    })?;
-    Ok(rule)
-}
-
-/// The body of [`rules_remove`]: `false` for an id this Tervin does not hold, with nothing
-/// written; refused for a built-in rule; otherwise recorded, and only then out of force.
-pub fn remove_user_rule(state: &AppState, id: &str) -> std::result::Result<bool, CommandError> {
-    state.rules.edit_rules(|set| {
-        let Some(i) = set.iter().position(|r| r.id == id) else {
-            return Ok(false);
-        };
-        if set[i].source != rules_engine::RuleSource::User {
-            return Err(CommandError::new(
-                "built_in_rule",
-                "This rule ships with Tervin and cannot be removed.",
-            ));
-        }
-        record_rule_change(&state.store, &set[i], "rule_removed")?;
-        set.remove(i);
-        Ok(true)
-    })
-}
-
 #[tauri::command]
 pub fn rules_pending(state: State<'_, Arc<AppState>>) -> Vec<ApprovalRequest> {
     state.rules.pending_requests()
@@ -3472,21 +3353,14 @@ pub fn not_decided(answer: &serde_json::Value) -> Option<&'static str> {
     }
 }
 
-/// Add a deny rule from Settings (spec 006). See [`add_user_rule`].
 #[tauri::command]
-pub async fn rules_add(
-    state: State<'_, Arc<AppState>>,
-    draft: RuleDraft,
-) -> Result<rules_engine::PolicyRule> {
-    let state = state.inner().clone();
-    blocking(move || add_user_rule(&state, draft)).await
+pub fn rules_add(state: State<'_, Arc<AppState>>, rule: rules_engine::PolicyRule) {
+    state.rules.add_rule(rule);
 }
 
-/// Remove a rule the person added (spec 006). See [`remove_user_rule`].
 #[tauri::command]
-pub async fn rules_remove(state: State<'_, Arc<AppState>>, id: String) -> Result<bool> {
-    let state = state.inner().clone();
-    blocking(move || remove_user_rule(&state, &id)).await
+pub fn rules_remove(state: State<'_, Arc<AppState>>, id: String) -> bool {
+    state.rules.remove_rule(&id)
 }
 
 #[tauri::command]

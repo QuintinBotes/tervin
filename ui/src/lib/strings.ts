@@ -1825,25 +1825,8 @@ export const STRINGS = {
   "settings.off": "Off",
   "settings.rules.title": "Your rules",
   "settings.rules.readOnly":
-    "Rules you add here deny a command whenever it is put to Tervin Rules: by an agent Tervin gates, a workflow step, a trigger or tervin ctl. Built-in rules ship with Tervin and cannot be removed.",
+    "These are read from the rules engine. Tervin cannot add or change a rule from here yet.",
   "settings.rules.none": "No rules are configured.",
-  "settings.rules.whose.builtIn": "Built in",
-  "settings.rules.whose.yours": "Yours",
-  "settings.rules.remove": "Remove",
-  "settings.rules.add": "Add deny rule",
-  "settings.rules.form.name": "Name",
-  "settings.rules.form.match": "Matches",
-  "settings.rules.form.pattern": "Pattern",
-  "settings.rules.form.reason": "Reason the agent is told",
-  "settings.rules.form.reasonDefault": "Matched rule “name”.",
-  "settings.rules.form.effect":
-    "Always deny. Rules added here only refuse; asking and allowing are not added from the window in this build.",
-  "settings.rules.kind.prefix": "Starts with",
-  "settings.rules.kind.exact": "Exact",
-  "settings.rules.kind.program": "Program",
-  "settings.rules.kind.regex": "Regex",
-  "settings.rules.contract":
-    "A rule you add is in force in this Tervin until it quits: keeping rules across a restart is not built yet. A rule decides what is asked after it is added; a request already waiting for you is still yours to answer.",
   "settings.rules.unread":
     "Tervin could not read its rules, so none are listed. The engine still applies its own copy. {reason}",
   "settings.rules.effect.allow": "Allow",

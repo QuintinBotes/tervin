@@ -769,22 +769,6 @@ Splitting happens on `&&`, `||`, `;`, `|`, and inside `$()` and backticks, befor
 safe command. **Grants key on the exact normalised action**, so approving `rm -rf build` never
 licenses `rm -rf /`.
 
-### A rule added in Settings only denies, and is recorded before it decides anything
-
-Spec 006 lets a person add rules from the window, and narrows what that can do to the one
-direction that cannot let anything through: `rules_add` takes a `RuleDraft` (no id, no source;
-`deny_unknown_fields` refuses one that carries either) and refuses every effect but `deny`, because
-a deny rule decides before grants and holds nothing, while an ask rule can seed a standing grant that
-outlives it and an allow rule answers before the classifier. `rules_remove` takes only a rule whose
-`RuleSource` is `user`; the six in `default_rules()` are `built_in` and cannot be removed or switched
-off from the window. `RulesEngine::edit_rules` is the order: the change is recorded (`rule_added` or
-`rule_removed`, the rule's JSON in `detail`) under a mutex of its own, and swapped into the set under
-the rules lock only once the record returned, so no evaluation sees a rule without its row and none
-waits on the write. A failed record refuses the change. Two things are not built, each deferred at
-review round 3 with its finding: keeping a rule across a restart (a rule added here is in force until
-Tervin quits, and Settings says so) and the dry run. `ApprovalOutcome::AddRule`, which added a rule
-unvalidated and unaudited from an answer nothing in the window sent, was deleted.
-
 ### Git is read as an allowlist
 
 `rules-engine/src/git.rs` reads a git command against git 2.54.0's own option tables (spec 054),

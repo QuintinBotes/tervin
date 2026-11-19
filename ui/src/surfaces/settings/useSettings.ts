@@ -146,29 +146,6 @@ export function rulePattern(pattern: Record<string, unknown>): string {
   }
 }
 
-/** How a rule the form writes matches, in the order the form offers them. */
-export type RuleKind = api.RulePattern["match"];
-export const RULE_KINDS: ReadonlyArray<{ id: RuleKind; label: StringKey }> = [
-  { id: "prefix", label: "settings.rules.kind.prefix" },
-  { id: "exact", label: "settings.rules.kind.exact" },
-  { id: "program", label: "settings.rules.kind.program" },
-  { id: "regex", label: "settings.rules.kind.regex" },
-];
-
-/** The pattern the form's kind and text are, tagged as the host reads it. */
-export function rulePatternOf(kind: RuleKind, text: string): api.RulePattern {
-  switch (kind) {
-    case "exact":
-      return { match: "exact", command: text };
-    case "prefix":
-      return { match: "prefix", prefix: text };
-    case "program":
-      return { match: "program", program: text };
-    case "regex":
-      return { match: "regex", pattern: text };
-  }
-}
-
 /** A rule's effect as the word the design uses. */
 export function ruleEffect(effect: api.PolicyRule["effect"]): string {
   const key: Record<api.PolicyRule["effect"], StringKey> = {

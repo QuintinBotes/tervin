@@ -93,25 +93,6 @@ pub enum Pattern {
 }
 
 impl Pattern {
-    /// The text the pattern is written as, whichever kind it is.
-    pub fn text(&self) -> &str {
-        match self {
-            Self::Exact { command } => command,
-            Self::Prefix { prefix } => prefix,
-            Self::Program { program } => program,
-            Self::Regex { pattern } => pattern,
-        }
-    }
-
-    /// The `regex` crate's own words for a pattern that does not compile, which matches
-    /// nothing; `None` for one that compiles and for every other kind.
-    pub fn regex_error(&self) -> Option<String> {
-        match self {
-            Self::Regex { pattern } => regex::Regex::new(pattern).err().map(|e| e.to_string()),
-            _ => None,
-        }
-    }
-
     fn matches(&self, command: &str) -> bool {
         let normalised = normalise(command);
         match self {
@@ -196,18 +177,6 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
             .is_some_and(|commands| !commands.is_empty() && commands.iter().all(|c| at_c1a352a(c)))
 }
 
-/// Where a rule came from, which is what decides who may take it away.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RuleSource {
-    /// Written by the person on this machine. The default, because a rule sent without a
-    /// source was written by somebody, and only a build marks its own.
-    #[default]
-    User,
-    /// Shipped in [`default_rules`].
-    BuiltIn,
-}
-
 /// A user- or policy-defined rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicyRule {
@@ -218,9 +187,6 @@ pub struct PolicyRule {
     /// Shown verbatim when the rule decides something.
     pub reason: String,
     pub enabled: bool,
-    /// Matching never reads it; removing does.
-    #[serde(default)]
-    pub source: RuleSource,
 }
 
 impl PolicyRule {
@@ -233,7 +199,6 @@ impl PolicyRule {
             pattern,
             effect,
             enabled: true,
-            source: RuleSource::User,
         }
     }
 }
@@ -548,10 +513,6 @@ fn place_of(ctx: &ActionContext) -> Option<PathBuf> {
 /// Policy, approvals, and the in-flight request set.
 pub struct RulesEngine {
     rules: RwLock<Vec<PolicyRule>>,
-    /// Held for the length of a change to `rules`, and never by an evaluation: an edit's
-    /// record is written under this rather than under `rules`, so a gate read waits for a
-    /// swap and never for the record.
-    editing: parking_lot::Mutex<()>,
     grants: RwLock<Vec<Grant>>,
     pending: RwLock<HashMap<RequestId, Pending>>,
 }
@@ -566,7 +527,6 @@ impl RulesEngine {
     pub fn new() -> Self {
         Self {
             rules: RwLock::new(Vec::new()),
-            editing: parking_lot::Mutex::new(()),
             grants: RwLock::new(Vec::new()),
             pending: RwLock::new(HashMap::new()),
         }
@@ -577,12 +537,10 @@ impl RulesEngine {
     }
 
     pub fn add_rule(&self, rule: PolicyRule) {
-        let _editing = self.editing.lock();
         self.rules.write().push(rule);
     }
 
     pub fn remove_rule(&self, id: &str) -> bool {
-        let _editing = self.editing.lock();
         let mut rules = self.rules.write();
         let before = rules.len();
         rules.retain(|r| r.id != id);
@@ -590,7 +548,6 @@ impl RulesEngine {
     }
 
     pub fn set_rule_enabled(&self, id: &str, enabled: bool) -> bool {
-        let _editing = self.editing.lock();
         let mut rules = self.rules.write();
         match rules.iter_mut().find(|r| r.id == id) {
             Some(rule) => {
@@ -599,25 +556,6 @@ impl RulesEngine {
             }
             None => false,
         }
-    }
-
-    /// Change the rule set, putting the change in force only once `record` has returned.
-    ///
-    /// `record` is handed a copy of the set to change and is where the caller writes down
-    /// what it is about to do (spec 006: the audit row). An `Err` leaves the set as it was.
-    /// Edits are serialised on a mutex of their own, so the copy is still the set in force
-    /// when it is swapped in, and the rules lock is taken only for the swap: no evaluation
-    /// sees the change before its record exists, every evaluation after the swap sees it,
-    /// and none waits on the record.
-    pub fn edit_rules<T, E>(
-        &self,
-        record: impl FnOnce(&mut Vec<PolicyRule>) -> Result<T, E>,
-    ) -> Result<T, E> {
-        let _editing = self.editing.lock();
-        let mut next = self.rules.read().clone();
-        let out = record(&mut next)?;
-        *self.rules.write() = next;
-        Ok(out)
     }
 
     /// Decide what should happen to an action.
@@ -1006,7 +944,6 @@ pub fn default_rules() -> Vec<PolicyRule> {
     let ask = |name: &str, pattern: Pattern, reason: &str| {
         let mut rule = PolicyRule::new(name, pattern, Effect::RequireApproval);
         rule.reason = reason.to_string();
-        rule.source = RuleSource::BuiltIn;
         rule
     };
 
@@ -2072,38 +2009,6 @@ mod tests {
     }
 
     #[test]
-    fn a_request_waiting_when_a_deny_rule_arrives_is_still_the_persons_to_answer() {
-        // Spec 006, review round 2: a decision already taken, or waiting for a person, is not
-        // revisited by a rule added after it; the next evaluation is the rule's.
-        let e = engine();
-        let held = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
-        e.edit_rules(|rules| {
-            rules.push(PolicyRule::new(
-                "Never clean build",
-                Pattern::Exact {
-                    command: "rm -rf build".to_string(),
-                },
-                Effect::Deny,
-            ));
-            Ok::<(), ()>(())
-        })
-        .unwrap();
-        assert!(matches!(
-            e.resolve(
-                &held.id,
-                ApprovalOutcome::Approve {
-                    scope: ApprovalScope::Once
-                }
-            ),
-            ResolveResult::Approved { .. }
-        ));
-        assert!(matches!(
-            e.evaluate("rm -rf build", ActionKind::Command, &ctx()),
-            Decision::Deny { .. }
-        ));
-    }
-
-    #[test]
     fn the_classifiers_allow_does_not_call_a_moderate_line_low_risk() {
         let e = engine();
         // `pkill` is Moderate, which does not ask; it was described as "low risk".
@@ -2153,70 +2058,5 @@ mod tests {
                 "{cmd} did not require approval"
             );
         }
-    }
-
-    // ------------------------------------------------ spec 006: sources and edits
-
-    #[test]
-    fn a_rule_sent_without_a_source_reads_back_as_the_users() {
-        let sent = r#"{"id":"a","name":"n","pattern":{"match":"program","program":"rm"},
-                      "effect":"deny","reason":"r","enabled":true}"#;
-        let rule: PolicyRule = serde_json::from_str(sent).unwrap();
-        assert_eq!(rule.source, RuleSource::User);
-    }
-
-    #[test]
-    fn every_default_rule_is_built_in_and_a_new_rule_is_the_users() {
-        assert!(default_rules()
-            .iter()
-            .all(|r| r.source == RuleSource::BuiltIn));
-        let mine = PolicyRule::new(
-            "mine",
-            Pattern::Program {
-                program: "rm".into(),
-            },
-            Effect::Deny,
-        );
-        assert_eq!(mine.source, RuleSource::User);
-    }
-
-    fn no_shred() -> PolicyRule {
-        PolicyRule::new(
-            "No shred",
-            Pattern::Program {
-                program: "shred".into(),
-            },
-            Effect::Deny,
-        )
-    }
-
-    #[test]
-    fn an_edit_whose_record_fails_changes_nothing() {
-        let e = engine();
-        let refused: Result<(), &str> = e.edit_rules(|rules| {
-            rules.push(no_shred());
-            Err("the record was refused")
-        });
-        assert_eq!(refused, Err("the record was refused"));
-        assert!(e.rules().is_empty());
-        assert!(!matches!(
-            e.evaluate("shred x", ActionKind::Command, &ctx()),
-            Decision::Deny { .. }
-        ));
-    }
-
-    #[test]
-    fn an_edit_is_in_force_once_its_record_has_returned_and_not_before() {
-        let e = engine();
-        let during = e.edit_rules(|rules| {
-            rules.push(no_shred());
-            // The record is written here, and nothing is in force yet.
-            Ok::<_, ()>(e.rules().len())
-        });
-        assert_eq!(during, Ok(0));
-        assert!(matches!(
-            e.evaluate("shred x", ActionKind::Command, &ctx()),
-            Decision::Deny { .. }
-        ));
     }
 }

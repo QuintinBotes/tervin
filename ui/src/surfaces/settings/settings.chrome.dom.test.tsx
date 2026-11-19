@@ -147,9 +147,8 @@ describe("a choice among alternatives", () => {
 
     // Tab position, the `+` button, the composer's three modes and the renderers in
     // Appearance; the disclosure level and clipboard writes, inline in Approvals since
-    // Settings became one page, and how a rule you add matches (spec 006). The explorer's
-    // two sides appear only while it is shown.
-    expect(lists().length, "a choice row on the page lost its control").toBe(7);
+    // Settings became one page. The explorer's two sides appear only while it is shown.
+    expect(lists().length, "a choice row on the page lost its control").toBe(6);
     for (const list of lists()) {
       const options = [...list.querySelectorAll("[aria-pressed]")];
       expect(options.length, "a choice offers nothing to choose between").toBeGreaterThan(1);
@@ -164,7 +163,7 @@ describe("a choice among alternatives", () => {
         appearance: { ...useWorkspace.getState().appearance, explorerVisible: true },
       });
     });
-    expect(lists().length, "the explorer's two sides do not say which one is current").toBe(8);
+    expect(lists().length, "the explorer's two sides do not say which one is current").toBe(7);
 
     // The theme's three, the terminal colours' two, and the palette grid's previews.
     const pressed = [...dialog.querySelectorAll("[aria-pressed]")].filter(

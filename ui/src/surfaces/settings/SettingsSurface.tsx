@@ -25,7 +25,6 @@ import {
   Fold,
   ObservedNote,
   OnOff,
-  RuleForm,
   RulesTable,
   Segmented,
   SettingsNote,
@@ -49,13 +48,10 @@ import { RolesSection } from "./roles";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
 import {
-  RULE_KINDS,
   SETTINGS_SECTIONS,
   groupsOf,
   ruleEffect,
   rulePattern,
-  rulePatternOf,
-  type RuleKind,
   systemAppearanceNote,
   type SettingsSectionId,
 } from "./useSettings";
@@ -147,58 +143,16 @@ function ThemeRows() {
   );
 }
 
-/**
- * The rules `rules_list` returns and the form that adds a deny rule (spec 006). A row
- * leaves or arrives only when the host has answered and the list is read again, so the
- * list is always the engine's and never the form's guess at it.
- */
+/** The rules `rules_list` returns, read only: nothing in this build saves a rule (spec 006). */
 function YourRules() {
   const [rules, setRules] = useState<api.PolicyRule[] | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<RuleKind>("prefix");
-  const [text, setText] = useState("");
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
-
-  const reload = () =>
-    api
-      .rulesList()
-      .then((read) => {
-        setRules(read);
-        setUnread(null);
-      })
-      .catch((e) => setUnread(describeError(e)));
   useEffect(() => {
-    void reload();
+    void api
+      .rulesList()
+      .then(setRules)
+      .catch((e) => setUnread(describeError(e)));
   }, []);
-
-  const add = async () => {
-    setBusy(true);
-    setRefusal(null);
-    try {
-      await api.rulesAdd({ name, pattern: rulePatternOf(kind, text), effect: "deny", reason: reason.trim() || null });
-      setName("");
-      setText("");
-      setReason("");
-      await reload();
-    } catch (e) {
-      setRefusal(describeError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const remove = async (id: string) => {
-    setRefusal(null);
-    try {
-      await api.rulesRemove(id);
-    } catch (e) {
-      setRefusal(describeError(e));
-    }
-    await reload();
-  };
-
   return (
     <>
       <SettingsRow label={t("settings.rules.title")} description={t("settings.rules.readOnly")} />
@@ -215,26 +169,9 @@ function YourRules() {
             name: r.name === rulePattern(r.pattern) ? "" : r.name,
             effect: ruleEffect(r.effect),
             enabled: r.enabled,
-            whose: t(r.source === "user" ? "settings.rules.whose.yours" : "settings.rules.whose.builtIn"),
-            onRemove: r.source === "user" ? () => void remove(r.id) : undefined,
           }))}
         />
       )}
-      <RuleForm
-        kinds={RULE_KINDS.map((k) => ({ id: k.id, label: t(k.label) }))}
-        kind={kind}
-        onKind={setKind}
-        name={name}
-        onName={setName}
-        text={text}
-        onText={setText}
-        reason={reason}
-        onReason={setReason}
-        onAdd={() => void add()}
-        busy={busy}
-        refusal={refusal}
-      />
-      <SettingsNote testId="settings-rules-contract">{t("settings.rules.contract")}</SettingsNote>
     </>
   );
 }
