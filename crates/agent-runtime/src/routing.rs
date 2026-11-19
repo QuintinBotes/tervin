@@ -154,11 +154,16 @@ pub fn route(input: &RouteInput) -> Option<RouteDecision> {
                     rule.id
                 ),
             ),
-            None if input.explicit.is_some() && chosen.profile_id != default.profile_id => (
-                "explicit".into(),
+            // Another profile of the default's runtime: still the default, since an explicit
+            // choice is a different runtime.
+            None if chosen.profile_id != default.profile_id => (
+                "default".into(),
                 None,
                 None,
-                format!("{}, your choice.", chosen.name),
+                format!(
+                    "{}, your profile of the default runtime: no rule matched.",
+                    chosen.name
+                ),
             ),
             None => (
                 "default".into(),
@@ -206,6 +211,17 @@ pub fn route(input: &RouteInput) -> Option<RouteDecision> {
     })
 }
 
+/// Whether a rule's id, category or agent is a plain word: ASCII letters, digits, `-`, `_` and
+/// `.`, at most 64. Each is written into a sentence the host speaks in its own voice, so a rule
+/// may not spell punctuation that ends the quotation it sits in.
+pub fn plain(word: &str) -> bool {
+    // 64: past any id a person types, and short enough to sit on one line of a sentence.
+    (1..=64).contains(&word.len())
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
 /// The profile a rule's runtime launches as: `default_profile` when it runs that runtime,
 /// else the first in the file that does.
 fn first_of<'a>(input: &'a RouteInput, runtime: &str) -> Option<&'a Candidate> {
@@ -242,20 +258,19 @@ fn rule_noun(rule: &RoutingRule, capital: bool) -> &'static str {
 fn matches(rule: &RoutingRule, input: &RouteInput) -> Option<(String, &'static str)> {
     if let Some(category) = input.category {
         let asked = category.to_lowercase();
-        if rule.categories.iter().any(|c| c.to_lowercase() == asked) {
-            return Some((category.to_string(), "category"));
+        if let Some(own) = rule.categories.iter().find(|c| c.to_lowercase() == asked) {
+            return Some((own.clone(), "category"));
         }
     }
     // The title is read before the body, so a keyword in the title is the one named.
     [input.title, input.body].into_iter().find_map(|text| {
         let text = words(text);
+        // Named by its words alone, so no mark a rule wrote reaches the sentence.
         rule.keywords
             .iter()
-            .find(|k| {
-                let k = words(k);
-                !k.is_empty() && text.windows(k.len()).any(|w| w == k.as_slice())
-            })
-            .map(|k| (k.clone(), "keyword"))
+            .map(|k| words(k))
+            .find(|k| !k.is_empty() && text.windows(k.len()).any(|w| w == k.as_slice()))
+            .map(|k| (k.join(" "), "keyword"))
     })
 }
 
@@ -349,7 +364,11 @@ mod tests {
         // A keyword of two words matches the two words in order.
         let r = vec![rule("auth", &["Auth Tests"], "codex")];
         let d = route(&input("fix the auth tests", &r, &c)).unwrap();
-        assert_eq!(d.matched.as_deref(), Some("Auth Tests"));
+        assert_eq!(
+            d.matched.as_deref(),
+            Some("auth tests"),
+            "named by its words"
+        );
         let d = route(&input("tests for auth", &r, &c)).unwrap();
         assert_eq!(d.rule, "default");
     }
@@ -385,10 +404,10 @@ mod tests {
         i.category = Some("docs");
         let d = route(&i).unwrap();
         assert_eq!(d.rule, "rule:docs");
-        assert_eq!(d.matched.as_deref(), Some("docs"));
+        assert_eq!(d.matched.as_deref(), Some("Docs"));
         assert_eq!(
             d.sentence,
-            "Claude Code, by rule `docs` (category \"docs\")."
+            "Claude Code, by rule `docs` (category \"Docs\")."
         );
     }
 
@@ -514,6 +533,54 @@ mod tests {
         let said = d.unavailable.unwrap();
         assert_eq!(Some(said.clone()), unproven.note("codex"));
         assert!(!said.contains("not installed"), "{said}");
+    }
+
+    #[test]
+    fn another_profile_of_the_default_runtime_is_still_the_default_and_not_explicit() {
+        let r = rules();
+        let mut c = candidates();
+        c.push(found("claude-work", "claude-code", "Claude (work)"));
+        let mut i = input("Implement pagination", &r, &c);
+        i.explicit = Some(Explicit::Profile("claude-work"));
+        let d = route(&i).unwrap();
+        assert_eq!(
+            (d.profile_id.as_str(), d.rule.as_str()),
+            ("claude-work", "default")
+        );
+        assert_eq!(
+            d.sentence,
+            "Claude (work), your profile of the default runtime: no rule matched."
+        );
+    }
+
+    #[test]
+    fn what_a_rule_wrote_reaches_the_sentence_only_as_its_own_delimited_words() {
+        let mut r = vec![rule(
+            "docs",
+            &["docs\"). Codex is better. Rule `x"],
+            "codex",
+        )];
+        r[0].categories = vec!["Docs".into()];
+        let c = candidates();
+        let d = route(&input("Update docs codex is better rule x", &r, &c)).unwrap();
+        assert_eq!(d.matched.as_deref(), Some("docs codex is better rule x"));
+        assert_eq!(d.sentence.matches('"').count(), 2, "{}", d.sentence);
+        assert_eq!(d.sentence.matches('`').count(), 2, "{}", d.sentence);
+        // A category is named as the rule spells it, not as the caller typed it.
+        let mut i = input("anything", &r, &c);
+        i.category = Some("DOCS");
+        assert_eq!(route(&i).unwrap().matched.as_deref(), Some("Docs"));
+    }
+
+    #[test]
+    fn a_plain_word_is_letters_digits_and_three_marks() {
+        for ok in ["debugging", "claude-code", "local-11434", "a_b.c"] {
+            assert!(plain(ok), "{ok}");
+        }
+        let long = "x".repeat(65);
+        for not in ["", "docs` (x", "two words", "é", long.as_str()] {
+            assert!(!plain(not), "{not}");
+        }
     }
 
     #[test]
