@@ -15,8 +15,9 @@
 //! repository's configuration names, which an agent working in it can write. Those run
 //! [`contained`]: no fsmonitor, no hook, no signature check, no textconv, and no filter
 //! whose program the repository's own configuration names. The person's own global and
-//! system filters still run, so git-lfs keeps working. A squash or a launch the person
-//! approved runs with everything in force (`run_write`).
+//! system filters still run, so git-lfs keeps working. Nor does such a `git` fetch an
+//! object a partial clone lacks from its remote. A squash or a launch the person approved
+//! runs with everything in force (`run_write`).
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -86,6 +87,12 @@ pub enum GitError {
         "git stopped at a file the {driver} filter converts. This repository's own configuration names that filter's program, and Tervin does not run it on its own behalf; run git in a terminal to use it. git said: {stderr}"
     )]
     FilterNotRun { driver: String, stderr: String },
+    /// git needed an object a partial clone does not hold, and [`contained`] does not let
+    /// it fetch one from the remote.
+    #[error(
+        "this repository is a partial clone and git needed an object it does not hold. Tervin does not fetch from the remote on its own behalf; fetch it in a terminal, or run git there. git said: {stderr}"
+    )]
+    NotFetched { stderr: String },
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -264,6 +271,10 @@ fn contained(cwd: &Path, args: &[&str], config_from: &[&Path]) -> Contained {
     let mut command = git(cwd);
     command
         .env("GIT_OPTIONAL_LOCKS", "0")
+        // A partial clone fetches a missing object from its remote on demand, and a
+        // refresh is nobody asking to reach the network. Read by git 2.44 and later; an
+        // older git still fetches.
+        .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_CONFIG_COUNT", settings.len().to_string());
     // As variables rather than `-c`, which splits at the first `=` and so cannot name a
     // driver with `=` in it. git hands them on to the git processes it starts itself.
@@ -310,9 +321,15 @@ fn program_keys(dir: &Path) -> Vec<(Vec<u8>, Vec<u8>)> {
     keys
 }
 
-/// git's refusal of a file whose filter [`contained`] emptied, said as what it is. git
-/// writes `clean filter 'x' failed` and `smudge filter x failed`.
-fn filter_not_run(emptied: &[String], stderr: &str) -> Option<GitError> {
+/// git stopping at something [`contained`] turned off, said as what it is: a filter it
+/// emptied (git writes `clean filter 'x' failed` and `smudge filter x failed`), or an
+/// object a partial clone would have fetched.
+fn contained_refusal(emptied: &[String], stderr: &str) -> Option<GitError> {
+    if stderr.contains("lazy fetching disabled") {
+        return Some(GitError::NotFetched {
+            stderr: stderr.to_string(),
+        });
+    }
     emptied
         .iter()
         .find(|driver| {
@@ -418,7 +435,7 @@ impl GitService {
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            if let Some(refused) = filter_not_run(&emptied, &stderr) {
+            if let Some(refused) = contained_refusal(&emptied, &stderr) {
                 return Err(refused);
             }
             if stderr.contains("not a git repository") {
@@ -643,7 +660,7 @@ impl GitService {
         // that, git stopped: a file it could not read, or a filter it was not let run.
         if !matches!(output.status.code(), Some(0 | 1)) {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            return Err(filter_not_run(&emptied, &stderr).unwrap_or_else(|| {
+            return Err(contained_refusal(&emptied, &stderr).unwrap_or_else(|| {
                 GitError::CommandFailed {
                     args: args.iter().map(|s| s.to_string()).collect(),
                     stderr,
@@ -1085,7 +1102,7 @@ impl GitService {
         let output = child.wait_with_output()?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            return Err(filter_not_run(&emptied, &stderr).unwrap_or_else(|| {
+            return Err(contained_refusal(&emptied, &stderr).unwrap_or_else(|| {
                 GitError::CommandFailed {
                     args: args.iter().map(|s| s.to_string()).collect(),
                     stderr,
@@ -3102,5 +3119,68 @@ mod tests {
             !ran(marks.path(), "configured-hook"),
             "a hook.<name>.command ran"
         );
+    }
+
+    #[test]
+    fn a_partial_clone_is_read_without_fetching_from_its_remote() {
+        if !have_git() {
+            return;
+        }
+        // A blobless clone over file://, so the remote is real and answers a fetch.
+        let source = TempRepo::new();
+        source.commit_file("a.txt", "one\n", "first");
+        source.commit_file("a.txt", "two\n", "second");
+        source.git(&["config", "uploadpack.allowFilter", "true"]);
+        source.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+        let place = scratch();
+        let clone = place.path().join("clone");
+        // The fixture's own git never fetches lazily, so only the service's could.
+        let offline = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(dir)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .env("GIT_NO_LAZY_FETCH", "1")
+                .args(args)
+                .output()
+                .unwrap();
+            (
+                out.status.success(),
+                String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            )
+        };
+        let url = format!("file://{}", source.path().display());
+        let (cloned, _) = offline(
+            place.path(),
+            &[
+                "clone",
+                "--quiet",
+                "--no-checkout",
+                "--filter=blob:none",
+                &url,
+                "clone",
+            ],
+        );
+        assert!(cloned);
+        assert!(offline(&clone, &["reset", "--quiet"]).0);
+        let (_, blob) = offline(&clone, &["rev-parse", "HEAD:a.txt"]);
+        let held = || offline(&clone, &["cat-file", "-e", &blob]).0;
+        assert!(
+            !held(),
+            "the clone already holds the blob, so nothing would fetch"
+        );
+        std::fs::write(clone.join("a.txt"), "edited\n").unwrap();
+
+        let answer = svc().diff(&clone, DiffMode::Unstaged);
+
+        assert!(!held(), "a Review read fetched from the remote");
+        match answer {
+            Err(error @ GitError::NotFetched { .. }) => {
+                let sentence = error.to_string();
+                assert!(sentence.contains(&blob), "{sentence}");
+                assert!(sentence.contains("partial clone"), "{sentence}");
+            }
+            other => panic!("the read answered {other:?}"),
+        }
     }
 }
