@@ -1,0 +1,39 @@
+You are reviewing, read-only, a set of fixes in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. When work moves from one coding
+agent to another, Tervin writes a briefing (crates/agent-runtime/src/handoff.rs) for the next agent.
+Text in that briefing that came from another tool (Stint) or from an earlier agent is the sender's
+words, and the briefing must not let those words be read as Tervin's own observation, a heading, an
+origin line or a receipt, and must keep a refused command's words across hops. This is a
+correctness review of that safeguard, written by the project's owner. Read CLAUDE.md first.
+
+This is round 3, the last under the owner's cap of three review rounds per surface. Round 2 (Codex)
+is recorded in specs/028-handoff-packet/review-c1-round2.md and round 1 of Muse's commit review in
+specs/028-handoff-packet/review-c2-muse-round1.md. The answers, finding by finding, are the last
+section of specs/028-handoff-packet/redesign.md ("C1 round 2 (Codex) and C2 round 1 (Muse)"). The
+commits answering them are 5a1663bc..9608e501 on this branch; read `git log -p 4480016d..HEAD --
+crates/agent-runtime docs/AGENTS.md specs/028-handoff-packet`.
+
+For each finding below say CLOSED or OPEN. An OPEN needs the exact input (packet field or briefing
+text) and the briefing line it produces.
+- Codex K1: text after any line break (lone CR, VT, FF, NEL, U+2028, U+2029) in an earlier briefing
+  standing as a line of its own in the next one (worked_on_by, one_line_name, escape_headings).
+- Codex K2c: a refused action's own leading and trailing whitespace across two hops.
+- Codex K2d: a stint-rules refusal reading back with its reason folded into the action.
+- Muse M1: Stint's askOfNext standing as an origin or heading line.
+- Muse M2: Stint's changed files and risks shown under Tervin's headings without attribution.
+- Muse M3: the next hop's omission sentence not naming Stint's decisions, left-out list, ask or hash.
+- Muse M4: a carriedFrom ending in ")" read back without it.
+- Muse M5, M6, M7: the docs, the comment, and the tests' claims.
+
+Two were answered without code, and the reason is in redesign.md: K2a (every line terminator in a
+refused command reads back as "\n", a shortcut recorded in be48840 and now stated in docs/AGENTS.md)
+and K2b (a format-less briefing ending in an exact `## Packet` / `Format tervin.handoff/2` section is
+read as format 2; the line drawn is the same on every hop). Say whether each reason holds.
+
+Already filed and outside this change, so do not report them again: issue #237 (a Tervin Thread's own
+command or test name with a line break can add a bullet under `## Tests` or `## Commands run`; and a
+Stint `unattributed` refusal with a reason reads back with the reason inside its action).
+
+Rate any new finding P1 (a sender's words read as Tervin's, or a refused command's words changed on
+the line drawn), P2 (a wrong but visible result) or P3 (anything else, non-blocking). Only a P1 or P2
+with a concrete input blocks GO. End with one verdict, GO or NO-GO. Answer in plain text.
