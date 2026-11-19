@@ -366,7 +366,7 @@ export function ThreadsColumn() {
                       onClick={(event) => event.stopPropagation()}
                       onKeyDown={(event) => event.stopPropagation()}
                     >
-                      <RowMenu items={card.kebab} disabledReason={card.kebabReason} />
+                      <RowMenu items={card.kebab} disabledReason={card.kebabReason} footer={card.kebabNote} />
                     </span>
                   </div>
 

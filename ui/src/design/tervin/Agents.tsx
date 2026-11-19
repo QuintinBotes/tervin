@@ -239,6 +239,12 @@ export function AgentRowView({ row }: { row: AgentRow }) {
             {t("agents.stop")}
           </Button>
         )}
+        {/* A partial interrupt's caveat as text beside Stop, not a tooltip on it. */}
+        {row.stop && row.stopNote && (
+          <span className="text-xs text-muted-foreground" data-testid="agents-stop-note">
+            {row.stopNote}
+          </span>
+        )}
         {row.review && (
           <Button variant="outline" size="sm" onClick={row.review} title={t("agents.reviewChanges.why")} data-testid="agents-review">
             {t("agents.reviewChanges")}

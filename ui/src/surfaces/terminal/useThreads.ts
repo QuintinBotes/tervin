@@ -291,6 +291,8 @@ export interface ThreadCard {
   onKillCancel: () => void;
   kebab: RowMenuItem[];
   kebabReason: string;
+  /** A partial interrupt's caveat, drawn at the menu's foot while Pause is offered. */
+  kebabNote: string | null;
   onOpen: () => void;
   /** Middle click: opens the Thread's tab without taking the keyboard off this list. */
   onOpenBackground: () => void;
@@ -416,11 +418,13 @@ export function useThreads() {
           : null;
       const interrupted = thread.interruptedByRestart;
       // The runtime's own answer about whether a turn can be stopped, and never a guess
-      // from which runtime it is. `supported` and nothing weaker: a capability is
-      // upgraded by evidence rather than by an absence, so a runtime that has said
+      // from which runtime it is. `supported` or `partial`, never silence: a capability
+      // is upgraded by evidence rather than by an absence, so a runtime that has said
       // nothing has not said a turn can be interrupted, and the row says so instead of
-      // offering a press that may do nothing.
-      const stoppable = thread.capabilities?.interrupt?.level === "supported";
+      // offering a press that may do nothing. `partial` works with a caveat, which the
+      // menu's foot says (`kebabNote`).
+      const interrupt = thread.capabilities?.interrupt;
+      const stoppable = interrupt?.level === "supported" || interrupt?.level === "partial";
       // A stored row is a record rather than a session: there is no process to end, and
       // the two are different acts. Forgetting the record is the whole-column control.
       const live = thread.storedOnly !== true;
@@ -596,6 +600,7 @@ export function useThreads() {
           : stoppable
             ? t("threads.kebab.reason.window")
             : t("threads.kebab.reason.both"),
+        kebabNote: live && interrupt?.level === "partial" ? interrupt.note : null,
         onOpen: () => open(thread, true),
         onOpenBackground: () => open(thread, false),
         onRenameStart: () => setRenaming({ id: thread.id, value: thread.title }),

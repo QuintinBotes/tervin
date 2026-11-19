@@ -425,4 +425,21 @@ describe("a control that offers reasoning only where reasoning can arrive", () =
     expect(queryByTestId("thread-reasoning-unsupported")).toBeNull();
     expect(getByText("Show reasoning").getAttribute("title")).toBe(note);
   });
+
+  it("a_partial_reasoning_capability_offers_the_toggle_and_says_its_note", async () => {
+    // A caveat a pointer has to find is a caveat most readers never get: the note is text
+    // beside the control, as an unsupported one's reason already is.
+    vi.spyOn(api, "threadInfo").mockResolvedValue(info(true));
+    const note = "Tervin shows the thought passages an agent sends as reasoning. No ACP agent has been seen sending one.";
+    useWorkspace.setState({
+      activeThreadId: "thr_reason",
+      threads: {
+        thr_reason: thread(recordedReasoningRun(), true, withReasoning({ level: "partial", note })),
+      },
+    });
+
+    const { getByText, getByTestId } = render(<ThreadPanel />);
+    expect(getByText("Show reasoning")).toBeTruthy();
+    expect(getByTestId("thread-reasoning-partial").textContent).toBe(note);
+  });
 });

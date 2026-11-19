@@ -1354,9 +1354,11 @@ Tervin's half only.
   in `crates/shell-integration/tests/real_shells.rs`; fish and PowerShell tests return early
   where those shells are absent, and spec 037 T075 records both as checked by reading only.
 
-The two `interrupt` rows are read by the interface: Stop is drawn only on `supported`
-(`useComposer.ts`, `useThreads.ts` and the Agents surface's `useAgents.ts`), so a Claude Code
-or ACP Thread no longer offers Stop, and the composer shows the note where Stop was.
+The two `interrupt` rows are read by the interface, and `Partial` there means what the type
+says, works with a caveat: the composer's Stop, the Threads list's Pause and the Agents
+surface's Stop are drawn for `supported` and `partial`, and a partial note is drawn as text
+beside the control (`a_partial_interrupt_offers_stop_and_says_its_note`). Only `unsupported`
+and `unknown` hide them.
 
 ### What this does not cover
 
