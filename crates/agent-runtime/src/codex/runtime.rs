@@ -244,7 +244,13 @@ pub fn codex_capabilities() -> Capabilities {
         plan_mode: CapabilityLevel::Partial {
             note: "Codex reports a plan when it makes one, but `codex exec` has no way to ask for plan mode.".to_string(),
         },
+        // Observed: `a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`
+        // (tests/codex_app_server.rs, live, codex-cli 0.169.0) and, on `exec`,
+        // `codex_exec_starts_each_command_in_a_fresh_shell` (tests/fresh_shell.rs, live,
+        // 2026-11-16).
         resume: CapabilityLevel::Supported,
+        // Observed: the two `codex_*_starts_each_command_in_a_fresh_shell` runs (live, codex-cli
+        // 0.169.0, 2026-11-16) read each command Codex ran from this stream, on both transports.
         tool_events: CapabilityLevel::Supported,
         file_edits: CapabilityLevel::Supported,
         // The one that matters most, and the one an integration is most tempted to
@@ -274,6 +280,7 @@ pub fn codex_capabilities() -> Capabilities {
         cost_reporting: CapabilityLevel::Partial {
             note: "Codex reports token counts, never money. Tervin shows the tokens rather than deriving a price from a list that changes.".to_string(),
         },
+        // Observed: the 2026-11-16 live runs launched codex-cli 0.169.0 with `gpt-6-luna`.
         model_selection: CapabilityLevel::Supported,
         remote_execution: CapabilityLevel::Unknown,
         // Real, but worth qualifying: each turn is a fresh process resuming the thread.
@@ -412,6 +419,8 @@ impl AgentRuntime for CodexRuntime {
             );
         }
         crate::runtime::LaunchOptions {
+            // Observed in tests/shutdown_wait.rs:
+            // `codex_shutdown_reaps_the_active_turn_and_stops_its_writes_before_returning`.
             observed_termination: tervin_core::CapabilityLevel::Supported,
             models,
             models_absent,

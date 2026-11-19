@@ -173,6 +173,8 @@ fn pty_level(platform: Platform) -> CapabilityLevel {
              this build opens one. Every pane depends on this, so the application does \
              not start here.",
         ),
+        // Observed on macOS: `a_real_shell_receives_input_and_returns_output`
+        // (terminal-core/tests/pty_roundtrip.rs) drives a real zsh over a PTY.
         other => observed(
             other,
             "Tervin opens a real pseudo-terminal through portable-pty and owns the read \
@@ -193,6 +195,8 @@ fn control_socket_level(platform: Platform) -> CapabilityLevel {
              translation would be guessing about who can connect. The Claude Code hook \
              uses the same socket, so the gate goes with it.",
         ),
+        // Observed on macOS: `the_control_socket_is_owner_only_in_an_owner_only_directory`
+        // (tervin-app/tests/external_control.rs).
         other => observed(
             other,
             "A Unix domain socket, off by default, with its directory at 0700 and the \
@@ -233,6 +237,7 @@ fn biometrics_level(platform: Platform) -> CapabilityLevel {
 /// out loud.
 fn webview_rendering_level(platform: Platform) -> CapabilityLevel {
     match platform {
+        // Observed on macOS: every journey in tests/e2e drives the real window.
         Platform::Macos => observed(
             platform,
             "The window is a WKWebView and Tervin configures nothing about how it draws.",
@@ -365,6 +370,8 @@ pub fn support_on(platform: Platform) -> Support {
                      on any Unix, and that is the full-fidelity path rather than a \
                      workaround.",
                 ),
+                // Observed on macOS: `an_attach_round_trips_the_sessions_windows_and_panes`
+                // (session-manager/tests/tmux_control.rs), against tmux 3.7c.
                 other => observed(other, "Tervin speaks tmux control mode."),
             },
         },

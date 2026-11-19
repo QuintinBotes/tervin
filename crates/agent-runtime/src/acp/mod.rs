@@ -250,7 +250,9 @@ impl AcpRuntime {
     fn static_capabilities() -> Capabilities {
         Capabilities {
             tier: Tier::Structured,
-            // Plans arrive as a `plan` session update.
+            // Plans arrive as a `plan` session update. Observed:
+            // `a_full_turn_produces_the_expected_event_stream` (tests/acp_session.rs) reads a
+            // `plan.proposed` from a scripted agent over a real pipe.
             plan_mode: CapabilityLevel::Supported,
             // Refined per session: only an agent that declares `loadSession` can
             // actually be resumed.
@@ -258,8 +260,13 @@ impl AcpRuntime {
                 "Resuming works only with agents that declare `loadSession`; \
                  Tervin checks during the handshake.",
             ),
+            // Observed: `a_full_turn_produces_the_expected_event_stream`, the same pipe.
             tool_events: CapabilityLevel::Supported,
+            // Observed: `the_filesystem_capability_is_confined_to_the_project` finds the file
+            // Tervin wrote for the agent on disk and its `patch.applied` on the timeline.
             file_edits: CapabilityLevel::Supported,
+            // Observed: `a_denied_permission_is_actually_denied`, where the agent records the
+            // reject option it received, and `a_command_the_rules_refuse_is_never_started`.
             native_permission_bridge: CapabilityLevel::Supported,
             mcp: CapabilityLevel::partial(
                 "MCP servers can be passed to the agent when a session starts. \
@@ -274,9 +281,10 @@ impl AcpRuntime {
             subagents: CapabilityLevel::Unknown,
             // `session/update` carries `agent_thought_chunk`, which is text and is
             // buffered into one `agent.message { is_reasoning: true }` per passage —
-            // `thoughts_are_marked_as_reasoning` in `acp/normalize.rs` drives a real
-            // stream and reads it back. An agent that never sends one produces no
-            // reasoning rows, which is an empty Thread rather than a broken control.
+            // `thoughts_are_marked_as_reasoning` in `acp/normalize.rs` feeds one chunk to the
+            // normaliser and reads it back; no pipe test or real agent has sent one. An agent
+            // that never sends one produces no reasoning rows, which is an empty Thread rather
+            // than a broken control.
             reasoning_text: CapabilityLevel::Supported,
             image_input: CapabilityLevel::partial(
                 "Images are sent when the agent declares image prompt support.",
@@ -293,6 +301,8 @@ impl AcpRuntime {
                 "Runs as a local process. Remote work happens through the pane's own \
                  session.",
             ),
+            // Observed: `a_sent_prompt_names_the_one_event_it_produced` runs a second turn on
+            // the same session over a real pipe.
             multi_turn: CapabilityLevel::Supported,
             // Said before it is hit rather than discovered by hitting it: this is
             // the refusal in `AcpSession::send_input`, in words.
@@ -727,6 +737,8 @@ impl AcpRuntime {
 impl AgentRuntime for AcpRuntime {
     fn launch_options(&self) -> crate::runtime::LaunchOptions {
         crate::runtime::LaunchOptions {
+            // Observed: `acp_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes`
+            // (tests/shutdown_wait.rs) returns only once a real child is reaped.
             observed_termination: CapabilityLevel::Supported,
             ..Default::default()
         }
@@ -1513,6 +1525,8 @@ impl AgentSession for AcpSession {
         let mut caps = AcpRuntime::static_capabilities();
         // Refined by the handshake rather than assumed.
         if self.conn.shared.load_session.load(Ordering::SeqCst) {
+            // Observed: `acp_terminal_create_keeps_no_shell_between_commands`
+            // (tests/fresh_shell.rs) resumes through `session/load` in a new agent process.
             caps.resume = CapabilityLevel::Supported;
         } else {
             caps.resume = CapabilityLevel::unsupported(

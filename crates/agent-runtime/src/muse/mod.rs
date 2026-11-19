@@ -1555,7 +1555,8 @@ impl AgentSession for MuseSession {
         let mut declared = capabilities();
         // Raised per session, as the Claude hook's is, and only on the evidence: a person's
         // decision Muse attributes to Tervin's own command, on the schema these parsers
-        // were read on.
+        // were read on. The rise is held by
+        // `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`.
         if self.shared.bridge_confirmed.load(Ordering::SeqCst) {
             declared.native_permission_bridge = match self.shared.drift.lock().clone() {
                 None => CapabilityLevel::Supported,
@@ -1566,6 +1567,7 @@ impl AgentSession for MuseSession {
             };
         }
         if self.shared.steered.load(Ordering::SeqCst) {
+            // Observed per session: raised only once Muse said a steer landed.
             declared.steer = CapabilityLevel::Supported;
         }
         declared
