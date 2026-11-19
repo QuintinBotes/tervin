@@ -9,6 +9,14 @@
 //!
 //! Machine-readable formats (`--porcelain=v2 -z`) are used everywhere so paths
 //! containing spaces, quotes, or newlines parse exactly.
+//!
+//! **Except for programs, on Tervin's own behalf.** A refresh, a Review read or a hunk the
+//! person stages is a `git` Tervin starts without anyone asking for whatever program a
+//! repository's configuration names, which an agent working in it can write. Those run
+//! [`contained`]: no fsmonitor, no hook, no signature check, no textconv, and no filter
+//! whose program the repository's own configuration names. The person's own global and
+//! system filters still run, so git-lfs keeps working. A squash or a launch the person
+//! approved runs with everything in force (`run_write`).
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -72,6 +80,12 @@ pub enum GitError {
     /// `Worktree` to return would be reporting a checkout nobody has seen.
     #[error("git created a worktree on branch {branch} but did not list it")]
     WorktreeNotListed { branch: String },
+    /// git stopped at a file whose filter [`contained`] emptied, because the repository's
+    /// own configuration names the filter's program.
+    #[error(
+        "git stopped at a file the {driver} filter converts. This repository's own configuration names that filter's program, and Tervin does not run it on its own behalf; run git in a terminal to use it. git said: {stderr}"
+    )]
+    FilterNotRun { driver: String, stderr: String },
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -177,6 +191,140 @@ pub(crate) fn git(cwd: &Path) -> Command {
     command
 }
 
+/// Settings under which git starts none of the programs it would otherwise start on its
+/// own, for [`contained`].
+const NO_PROGRAMS: [(&str, &str); 3] = [
+    // `status`, and every command that refreshes the index, asks it what changed.
+    ("core.fsmonitor", "false"),
+    // Every hook in a hooks directory: `worktree add` runs post-checkout, an index write
+    // runs post-index-change, a ref update runs reference-transaction. A hook set as
+    // `hook.<name>.command` is not stopped by this and is turned off by name.
+    ("core.hooksPath", "/dev/null"),
+    // `log` verifies a signed commit with `gpg.program` when this is on.
+    ("log.showSignature", "false"),
+];
+
+/// The settings that name a filter's program or a hook's command, read by [`contained`].
+const PROGRAM_KEYS: &str = r"^(filter\..+\.(clean|smudge|process)|hook\..+\.command)$";
+
+/// The commands here that read or write a file's content, where a filter runs, or write
+/// the index or a ref, where a hook runs. Only these pay for reading [`PROGRAM_KEYS`].
+const RUNS_PROGRAMS: [&str; 7] = [
+    "status", "diff", "add", "apply", "restore", "worktree", "branch",
+];
+
+/// A `git` started on Tervin's own behalf, and the filter drivers it emptied.
+struct Contained {
+    command: Command,
+    emptied: Vec<String>,
+}
+
+/// A `git` that runs no program a repository's configuration names (see the crate's
+/// header), for `args` in `cwd`.
+///
+/// A hook is turned off whatever configured it. A filter is emptied only where the
+/// repository's own configuration (local or worktree scope, and what they include) names
+/// its program, and is marked required, so git refuses a file that needed it rather than
+/// reading or writing that file unconverted. `config_from` is every directory whose
+/// configuration the command reads: `cwd`, and for `worktree remove` the worktree its
+/// `status` child runs in.
+fn contained(cwd: &Path, args: &[&str], config_from: &[&Path]) -> Contained {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let mut settings: Vec<(Vec<u8>, &str)> = NO_PROGRAMS
+        .iter()
+        .map(|(key, value)| (key.as_bytes().to_vec(), *value))
+        .collect();
+    let mut emptied = Vec::new();
+    if args
+        .first()
+        .is_some_and(|verb| RUNS_PROGRAMS.contains(verb))
+    {
+        for (scope, key) in config_from.iter().flat_map(|dir| program_keys(dir)) {
+            if let Some(name) = key
+                .strip_prefix(b"hook.")
+                .and_then(|rest| rest.strip_suffix(b".command"))
+            {
+                settings.push(([b"hook.", name, b".enabled"].concat(), "false"));
+            } else if matches!(scope.as_slice(), b"local" | b"worktree") {
+                // `filter.<driver>.<clean|smudge|process>`, and a driver's name may hold dots.
+                let Some(driver) = key
+                    .strip_prefix(b"filter.")
+                    .and_then(|rest| rest.get(..rest.iter().rposition(|b| *b == b'.')?))
+                else {
+                    continue;
+                };
+                settings.push(([b"filter.", driver, b".required"].concat(), "true"));
+                emptied.push(String::from_utf8_lossy(driver).into_owned());
+                settings.push((key, ""));
+            }
+        }
+    }
+
+    let mut command = git(cwd);
+    command
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_CONFIG_COUNT", settings.len().to_string());
+    // As variables rather than `-c`, which splits at the first `=` and so cannot name a
+    // driver with `=` in it. git hands them on to the git processes it starts itself.
+    for (i, (key, value)) in settings.iter().enumerate() {
+        command
+            .env(
+                format!("GIT_CONFIG_KEY_{i}"),
+                std::ffi::OsStr::from_bytes(key),
+            )
+            .env(format!("GIT_CONFIG_VALUE_{i}"), value);
+    }
+    command.args(args);
+    Contained { command, emptied }
+}
+
+/// Every setting under [`PROGRAM_KEYS`] in `dir`'s configuration, as `(scope, key)`.
+///
+/// Read through git with includes followed, so a key set in an included file is found
+/// under its includer's scope. A read that fails answers nothing: the command that follows
+/// reads the same configuration and fails on it the same way. A git older than 2.26 has no
+/// `--show-scope`, and one older than 2.31 does not read `GIT_CONFIG_COUNT`; on either,
+/// [`contained`] turns nothing off.
+fn program_keys(dir: &Path) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let Ok(output) = git(dir)
+        .args([
+            "config",
+            "--show-scope",
+            "--includes",
+            "--null",
+            "--get-regexp",
+            PROGRAM_KEYS,
+        ])
+        .output()
+    else {
+        return Vec::new();
+    };
+    // `--null` writes each setting as `scope NUL key LF value NUL`.
+    let mut fields = output.stdout.split(|b| *b == 0);
+    let mut keys = Vec::new();
+    while let (Some(scope), Some(setting)) = (fields.next(), fields.next()) {
+        let key = setting.split(|b| *b == b'\n').next().unwrap_or_default();
+        keys.push((scope.to_vec(), key.to_vec()));
+    }
+    keys
+}
+
+/// git's refusal of a file whose filter [`contained`] emptied, said as what it is. git
+/// writes `clean filter 'x' failed` and `smudge filter x failed`.
+fn filter_not_run(emptied: &[String], stderr: &str) -> Option<GitError> {
+    emptied
+        .iter()
+        .find(|driver| {
+            stderr.contains(&format!("filter '{driver}' failed"))
+                || stderr.contains(&format!("filter {driver} failed"))
+        })
+        .map(|driver| GitError::FilterNotRun {
+            driver: driver.clone(),
+            stderr: stderr.to_string(),
+        })
+}
+
 /// Why a `git` could not be started in `cwd`.
 ///
 /// `spawn` reports a working directory that is not there with the same `NotFound` as a
@@ -253,16 +401,26 @@ impl GitService {
 
     // Read callers only consume successful stdout. Keep that contract here;
     // launch writes use `run_write` because a merge reports conflicts on stdout
-    // even when it fails, and must not inherit this runner's lock suppression.
+    // even when it fails, and must not inherit this runner's lock suppression or its
+    // refusal to run the programs a repository configures.
     fn run(&self, cwd: &Path, args: &[&str]) -> Result<String> {
-        let output = git(cwd)
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .args(args)
-            .output()
-            .map_err(|e| spawn_failed(cwd, e))?;
+        self.run_reading(cwd, args, &[cwd])
+    }
+
+    /// [`Self::run`], reading the configuration of every directory in `config_from` for
+    /// the programs [`contained`] turns off.
+    fn run_reading(&self, cwd: &Path, args: &[&str], config_from: &[&Path]) -> Result<String> {
+        let Contained {
+            mut command,
+            emptied,
+        } = contained(cwd, args, config_from);
+        let output = command.output().map_err(|e| spawn_failed(cwd, e))?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            if let Some(refused) = filter_not_run(&emptied, &stderr) {
+                return Err(refused);
+            }
             if stderr.contains("not a git repository") {
                 return Err(GitError::NotARepository(cwd.display().to_string()));
             }
@@ -278,7 +436,9 @@ impl GitService {
 
     /// Unlike `run`, writes retain both streams and the exit status: git merge
     /// reports conflicts on stdout with an empty stderr. There is no optional
-    /// lock suppression here because these commands are supposed to write.
+    /// lock suppression here because these commands are supposed to write, and the
+    /// repository's hooks, filters and signing stay in force: these are the squash and
+    /// the launch the person approved, and `merge_squash` promises its hooks.
     fn run_write(&self, cwd: &Path, args: &[&str]) -> Result<Output> {
         git(cwd)
             .args(args)
@@ -416,7 +576,13 @@ impl GitService {
 
     /// Diff for the requested change set.
     pub fn diff(&self, root: &Path, mode: DiffMode) -> Result<Vec<FileDiff>> {
-        let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--find-renames"];
+        let mut args = vec![
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--find-renames",
+        ];
         match mode {
             DiffMode::Unstaged => {}
             DiffMode::Staged => args.push("--cached"),
@@ -429,7 +595,10 @@ impl GitService {
                 if stderr.contains("unknown revision")
                     || stderr.contains("ambiguous argument 'HEAD'") =>
             {
-                self.run(root, &["diff", "--no-color", "--no-ext-diff"])?
+                self.run(
+                    root,
+                    &["diff", "--no-color", "--no-ext-diff", "--no-textconv"],
+                )?
             }
             Err(e) => return Err(e),
         };
@@ -438,7 +607,9 @@ impl GitService {
 
     /// Diff for one path only, which is what the review pane fetches on demand.
     pub fn diff_file(&self, root: &Path, mode: DiffMode, path: &str) -> Result<Option<FileDiff>> {
-        let mut args = vec!["diff", "--no-color", "--no-ext-diff"];
+        // `--no-textconv` because a textconv's output is for reading and cannot be applied,
+        // and a hunk staged from it would not be the file's.
+        let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
         match mode {
             DiffMode::Unstaged => {}
             DiffMode::Staged => args.push("--cached"),
@@ -453,20 +624,33 @@ impl GitService {
     /// Untracked files have no diff against the index, so their content is shown
     /// as an all-added diff instead of an empty one.
     pub fn diff_untracked(&self, root: &Path, path: &str) -> Result<Option<FileDiff>> {
-        // `--no-index` exits 1 when the files differ, which is the normal case
-        // here, so a non-zero status is not an error.
-        let output = git(root)
-            .args([
-                "diff",
-                "--no-color",
-                "--no-ext-diff",
-                "--no-index",
-                "--",
-                "/dev/null",
-                path,
-            ])
-            .output()
-            .map_err(|e| spawn_failed(root, e))?;
+        let args = [
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-index",
+            "--",
+            "/dev/null",
+            path,
+        ];
+        let Contained {
+            mut command,
+            emptied,
+        } = contained(root, &args, &[root]);
+        let output = command.output().map_err(|e| spawn_failed(root, e))?;
+        // `--no-index` exits 1 when the files differ, which is the normal case here. Past
+        // that, git stopped: a file it could not read, or a filter it was not let run.
+        if !matches!(output.status.code(), Some(0 | 1)) {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(filter_not_run(&emptied, &stderr).unwrap_or_else(|| {
+                GitError::CommandFailed {
+                    args: args.iter().map(|s| s.to_string()).collect(),
+                    stderr,
+                    stdout: String::new(),
+                }
+            }));
+        }
         let raw = String::from_utf8_lossy(&output.stdout).to_string();
         Ok(parse_unified_diff(&raw).into_iter().next().map(|mut file| {
             // `--no-index` against `/dev/null` writes `new file mode`, which the parser
@@ -771,7 +955,8 @@ impl GitService {
             args.push("--force");
         }
         args.push(path_arg(path)?);
-        self.run(root, &args)?;
+        // Its `status` child runs in `path`, under that worktree's configuration too.
+        self.run_reading(root, &args, &[root, path])?;
         Ok(())
     }
 
@@ -876,8 +1061,11 @@ impl GitService {
             args.push("--cached");
         }
 
-        let mut child = git(root)
-            .args(&args)
+        let Contained {
+            mut command,
+            emptied,
+        } = contained(root, &args, &[root]);
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -896,11 +1084,14 @@ impl GitService {
 
         let output = child.wait_with_output()?;
         if !output.status.success() {
-            return Err(GitError::CommandFailed {
-                args: args.iter().map(|s| s.to_string()).collect(),
-                stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-                stdout: String::new(),
-            });
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(filter_not_run(&emptied, &stderr).unwrap_or_else(|| {
+                GitError::CommandFailed {
+                    args: args.iter().map(|s| s.to_string()).collect(),
+                    stderr,
+                    stdout: String::new(),
+                }
+            }));
         }
         Ok(())
     }
@@ -2650,5 +2841,266 @@ mod tests {
         assert!(sentence.contains(&gone_dir), "{sentence}");
         assert!(!sentence.contains("PATH"), "{sentence}");
         assert!(svc().is_available(), "and git is still there");
+    }
+
+    /// A program that records that it ran in `dir`, then runs `then`, for a program a
+    /// repository's configuration names and git must not start on Tervin's behalf.
+    #[cfg(unix)]
+    fn marking_program(dir: &Path, name: &str, then: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        let mark = dir.join(format!("{name}.ran"));
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\necho \"$*\" >> '{}'\n{then}\n", mark.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.display().to_string()
+    }
+
+    fn ran(dir: &Path, name: &str) -> bool {
+        dir.join(format!("{name}.ran")).exists()
+    }
+
+    /// HEAD rewritten as a commit carrying a signature, so `log` has one to check.
+    fn sign_head(repo: &TempRepo) {
+        let tree = repo.read_git(&["rev-parse", "HEAD^{tree}"]);
+        let parent = repo.read_git(&["rev-parse", "HEAD"]);
+        let text = format!(
+            "tree {tree}\nparent {parent}\nauthor T <t@t> 1700000000 +0000\ncommitter T <t@t> 1700000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n iQ==\n -----END PGP SIGNATURE-----\n\nsigned\n"
+        );
+        let file = repo.path().join(".git/signed-commit");
+        std::fs::write(&file, text).unwrap();
+        let commit = repo.read_git(&["hash-object", "-t", "commit", "-w", file.to_str().unwrap()]);
+        repo.git(&["update-ref", "refs/heads/main", &commit]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_refresh_runs_no_program_the_repositorys_configuration_names() {
+        if !have_git() {
+            return;
+        }
+        // The Git panel's refresh, Review's read and the log, against a repository an agent
+        // has configured: each answers, and none starts what the configuration names.
+        let repo = TempRepo::new();
+        repo.commit_file("a.conv", "one\n", "initial");
+        repo.commit_file(".gitattributes", "*.conv diff=conv\n", "attributes");
+        sign_head(&repo);
+        let marks = scratch();
+        let fsmonitor = marking_program(marks.path(), "fsmonitor", "exit 1");
+        let textconv = marking_program(marks.path(), "textconv", "cat \"$1\"");
+        let gpg = marking_program(marks.path(), "gpg", "exit 1");
+        repo.git(&["config", "core.fsmonitor", &fsmonitor]);
+        repo.git(&["config", "diff.conv.textconv", &textconv]);
+        repo.git(&["config", "log.showSignature", "true"]);
+        repo.git(&["config", "gpg.program", &gpg]);
+        repo.write("a.conv", "two\n");
+
+        let status = svc().status(repo.path()).unwrap();
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let file = svc()
+            .diff_file(repo.path(), DiffMode::WorkingTree, "a.conv")
+            .unwrap();
+        let log = svc().log(repo.path(), 5, None).unwrap();
+
+        let started: Vec<&str> = ["fsmonitor", "textconv", "gpg"]
+            .into_iter()
+            .filter(|program| ran(marks.path(), program))
+            .collect();
+        assert!(started.is_empty(), "started {started:?}");
+        assert_eq!(status.files.len(), 1, "{status:?}");
+        assert_eq!(diffs.len(), 1);
+        assert!(file.is_some());
+        assert_eq!(log.len(), 3);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn removing_a_thread_worktree_runs_no_program_its_configuration_names() {
+        if !have_git() {
+            return;
+        }
+        // The issue's own route: `git worktree remove` runs `git status` in the worktree,
+        // under that worktree's configuration as well as the repository's.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        repo.commit_file(".gitattributes", "a.txt filter=mark\n", "attributes");
+        let scratch = scratch();
+        let path = scratch.path().join("thread-1");
+        svc()
+            .add_worktree(repo.path(), &path, "tervin/thread-1")
+            .unwrap();
+        let marks = tempfile::tempdir().unwrap();
+        let fsmonitor = marking_program(marks.path(), "fsmonitor", "exit 1");
+        let clean = marking_program(marks.path(), "clean", "exec cat");
+        repo.git(&["config", "extensions.worktreeConfig", "true"]);
+        git_in(
+            &path,
+            &["config", "--worktree", "filter.mark.clean", &clean],
+        );
+        git_in(&path, &["config", "core.fsmonitor", &fsmonitor]);
+        // The same bytes with a new mtime, so `status` hashes the file, through the
+        // filter, to call it unchanged.
+        std::fs::write(path.join("a.txt"), "one\n").unwrap();
+
+        let answer = svc().remove_worktree(repo.path(), &path, false);
+
+        assert!(!ran(marks.path(), "fsmonitor"), "fsmonitor ran");
+        assert!(
+            !ran(marks.path(), "clean"),
+            "the worktree's clean filter ran"
+        );
+        match answer {
+            Ok(()) => assert!(!path.exists()),
+            Err(GitError::FilterNotRun { driver, .. }) => {
+                assert_eq!(driver, "mark");
+                assert!(
+                    path.join("a.txt").exists(),
+                    "a refusal deleted the worktree"
+                );
+            }
+            Err(other) => panic!("removal answered {other:?}"),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_filter_the_repository_names_is_refused_in_review_and_the_sentence_says_why() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        repo.commit_file(".gitattributes", "a.txt filter=mark\n", "attributes");
+        repo.commit_file("b.txt", "one\n", "unfiltered");
+        let marks = scratch();
+        let clean = marking_program(marks.path(), "clean", "exec cat");
+        repo.git(&["config", "filter.mark.clean", &clean]);
+        repo.write("a.txt", "two\n");
+        repo.write("b.txt", "two\n");
+        repo.write("c.txt", "untracked\n");
+
+        let refusals = [
+            (
+                "diff",
+                svc().diff(repo.path(), DiffMode::Unstaged).map(|_| ()),
+            ),
+            ("stage", svc().stage(repo.path(), &["a.txt".to_string()])),
+        ];
+        for (site, answer) in refusals {
+            match answer {
+                Err(error @ GitError::FilterNotRun { .. }) => {
+                    let sentence = error.to_string();
+                    assert!(sentence.contains("mark"), "{sentence}");
+                    assert!(sentence.contains("own configuration"), "{sentence}");
+                }
+                other => panic!("{site} answered {other:?}"),
+            }
+        }
+        assert!(
+            !ran(marks.path(), "clean"),
+            "the repository's clean filter ran"
+        );
+        assert_eq!(repo.read_git(&["diff", "--cached", "--name-only"]), "");
+        // A file no filter touches is read as before.
+        assert!(svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "b.txt")
+            .unwrap()
+            .is_some());
+        assert!(svc()
+            .diff_untracked(repo.path(), "c.txt")
+            .unwrap()
+            .is_some());
+    }
+
+    /// Set in the second process by
+    /// [`a_filter_the_persons_own_configuration_names_still_runs`].
+    const GLOBAL_FILTER_CHILD: &str = "TERVIN_TEST_GLOBAL_FILTER";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_filter_the_persons_own_configuration_names_still_runs() {
+        if !have_git() {
+            return;
+        }
+        // git-lfs installs its filter in the global configuration; Review must still read
+        // a file through it. The variable is set on a second run of this binary.
+        if let Ok(repo) = std::env::var(GLOBAL_FILTER_CHILD) {
+            let diffs = svc().diff(Path::new(&repo), DiffMode::Unstaged).unwrap();
+            assert_eq!(diffs.len(), 1, "{diffs:?}");
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        repo.commit_file(".gitattributes", "a.txt filter=mark\n", "attributes");
+        repo.write("a.txt", "two\n");
+        let marks = scratch();
+        let clean = marking_program(marks.path(), "clean", "exec cat");
+        let global = marks.path().join("gitconfig");
+        std::fs::write(&global, format!("[filter \"mark\"]\n\tclean = {clean}\n")).unwrap();
+
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::a_filter_the_persons_own_configuration_names_still_runs",
+                "--nocapture",
+            ])
+            .env(GLOBAL_FILTER_CHILD, repo.path())
+            .env("GIT_CONFIG_GLOBAL", &global)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+        assert!(ran(marks.path(), "clean"), "the global filter did not run");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cutting_a_thread_worktree_runs_no_hook_the_repository_installed() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let marks = scratch();
+        let hook = marking_program(marks.path(), "configured-hook", "exit 0");
+        install_hook(
+            &repo,
+            "post-checkout",
+            &format!(
+                "#!/bin/sh\ntouch '{}'\n",
+                marks.path().join("post-checkout.ran").display()
+            ),
+        );
+        repo.git(&["config", "hook.mark.command", &hook]);
+        repo.git(&["config", "hook.mark.event", "post-checkout"]);
+        repo.git(&[
+            "config",
+            "--add",
+            "hook.mark.event",
+            "reference-transaction",
+        ]);
+        let scratch = scratch();
+        let path = scratch.path().join("thread-1");
+
+        svc()
+            .add_worktree(repo.path(), &path, "tervin/thread-1")
+            .unwrap();
+
+        assert!(path.join("a.txt").exists());
+        assert!(
+            !ran(marks.path(), "post-checkout"),
+            "the hooks directory's hook ran"
+        );
+        assert!(
+            !ran(marks.path(), "configured-hook"),
+            "a hook.<name>.command ran"
+        );
     }
 }
