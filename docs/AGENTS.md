@@ -891,15 +891,17 @@ beside Tervin's; a decision that held a line break is shown with ⏎ where it wa
 byte. The next hop lifts none of Stint's decisions, left-out list, ask or hash line, and its **Not
 included** names whichever of them the earlier briefing showed. Stint's rules are never drawn as
 Tervin's: a refusal by `stint-rules` is attributed to no gate, and its reason begins "refused by
-Stint rules:", so a later hop cannot mistake it for a wall Tervin Rules will put up again, and
-reads the action and that reason back apart. Its cost and
+Stint rules:", so a later hop cannot mistake it for a wall Tervin Rules will put up again. The next
+hop reads that reason back as part of the action's text; the line drawn is the same (#239). Its cost and
 diff range stay in the packet file, and **Not included** says so. Nothing in the app calls the
 reader yet: the route that fetches a packet from Stint is spec 025's. A Stint rendering pasted
 into a composer ("handed over through Stint") is a prompt, not a briefing, so its "- none" under
 **Refused actions** is never read back as a refusal. Text inside a refusal, from Stint or from
 anywhere, is written on one line, with a line break shown as ⏎ and restored on the next hop as a
 plain line break: a `\r\n`, a lone `\r` or a Unicode line separator comes back as `\n`, so two
-refused commands that differed only in which of those they held arrive as one. Any wording in it
+refused commands that differed only in which of those they held arrive as one. That changes the
+command's bytes, and a shell does not treat them alike (`printf '%s' 'a\rb'` writes a carriage
+return), so the next agent is shown a command that differs from the refused one in its line breaks. Any wording in it
 that names a gate or the agent a refusal happened to is escaped with a backslash, so a later hop
 cannot read it as attribution.
 

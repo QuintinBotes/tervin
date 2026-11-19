@@ -678,7 +678,7 @@ the change and failed for the reason the review gave, then passed after it.
 - K2c, P1: `parse_refusal` trimmed the line before taking the action off its front, so
   `" echo x "` came back as `"echo x"`. The action is read as written:
   `a_refused_actions_own_whitespace_survives_two_hops`.
-- K2d, P1: a `stint-rules` refusal has no gate phrase, so the next hop read its whole line as the
+- K2d, P1 (**reverted after round 3**, see below): a `stint-rules` refusal has no gate phrase, so the next hop read its whole line as the
   action, reason folded in; this section's "The hop after" bullet above had recorded that as
   intended, and it no longer is. The reason `from_stint` writes opens `STINT_RULES`, and
   `parse_refusal` splits an unattributed line at ": " before it. The line drawn is unchanged on
@@ -710,8 +710,11 @@ the change and failed for the reason the review gave, then passed after it.
   `not_run` verification, fixing the outcome to "killed" or dropping the Open line each fails one.
 
 **Kept, and said.** K2a, P1: every line terminator in a refused command is written as the one
-mark and read back as `\n`. That is the shortcut be48840 recorded, and it stays: refused commands
-are typed at Unix shells. M5, P3, was that the documents overstated it. `docs/AGENTS.md` and the
+mark and read back as `\n`. That is the shortcut be48840 recorded, and it stays. (This paragraph
+first said it stays because refused commands are typed at Unix shells; round 3 showed that does not
+make them equal: `printf '%s' 'a\rb'` writes `61 0d 62` and its LF form `61 0a 62`. It stays as a
+change to the command's bytes that is said, not as one that makes no difference.) M5, P3, was that
+the documents overstated it. `docs/AGENTS.md` and the
 comment on `refusal_text` now say what comes back, including that two refusals differing only in
 their terminator are one on the next hop, and that a decision is shown with ⏎ where its line
 break was rather than verbatim. M6, P3: `docs/AGENTS.md` says the window counts another tool's
@@ -735,3 +738,30 @@ K2d's did, because nothing marks where its action ends; the line is unchanged ac
 **Verified:** `cargo test -p agent-runtime --lib handoff` 102 passed, 0 failed (96 before);
 `cargo clippy -p agent-runtime --all-targets` with no warnings; `cargo fmt -p agent-runtime`. The
 workspace suites and vitest were not run here: the coordinating session runs those one at a time.
+
+## Round 3 on the C1 and C2 fixes (2026-11-19, Codex), the last under the cap: NO-GO, and what was done
+
+Recorded verbatim in `review-c1-c2-round3.md`, against `9608e501`. Closed: K2d, M1 to M7. Round 3 is
+the last of three on this surface, so nothing below was reviewed again. The owner's rule decided each:
+take a change out rather than add mechanism, and defer what is still open with its finding. #239
+holds the four deferred items with their inputs.
+
+- **New P1, introduced by the K2d fix: reverted.** The split at ": refused by Stint rules" took
+  part of an `unattributed` action that held those words and dropped its trailing space, so the
+  line drawn changed on the next hop. K2d's own finding changed only the fields read back, never
+  the line. The fix (`d6e17984`) is reverted, with its test, and K2d is deferred (#239, item 4):
+  the proper fix is a `RefusedBy` for another tool's rules, which is an IPC-visible change.
+- **K1, still open as a variant (P1): deferred** (#239, item 1). The fix closed round 2's example,
+  and its splitter now also finds a heading after a U+2028 in an older briefing's last message,
+  which today's writer would have escaped. Only briefings written before this change can hold one.
+  Kept, because reverting it reopens round 2's example in every briefing, not only old ones.
+- **K2c, still open as a variant (P1): deferred** (#239, item 2): the section reader trims the
+  last refused action before the parser sees it.
+- **New P2, the hash line: deferred** (#239, item 3): a bare "Handed over by Stint" line is
+  enough for **Not included** to name a hash that was never shown.
+- **K2a: the rationale corrected** in the paragraph above and in `docs/AGENTS.md`. The shortcut
+  stands.
+- **K2b: the reason held** in round 3.
+
+**Verified after the revert:** `cargo test -p agent-runtime --lib handoff` 101 passed, 0 failed (102
+before the revert, less the one reverted test). The workspace gates run with the wave 0 merge.
