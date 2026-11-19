@@ -78,6 +78,7 @@ None stops Phase 3. Each states the default the other tasks build.
   Measured by `times_the_insights_reads_at_one_and_ten_thousand_rows` (ignored, run by hand in release): medians of 0.53 and 0.44 ms at 1,000 rows, 6.4 and 5.6 ms at 10,000, on a machine at load average 96. Not measured, and said so: other projects' rows in the file, the window's side, contention, an idle machine.
 - [ ] T020 [P] `docs/superpowers/TODO.md`: Usage done with what it draws and what it does not; 048 T113's "Usage" line answered; the two follow-up notes in `review-gate.md` recorded as open work. Warden requirements for Usage's claims.
 - [ ] T021 The NUL-byte sweep with `bash`, then the gates from the full runs only.
+- [ ] T022 [DEFERRED: no design draws a stat strip or a configurable chip since spec 048 (plan.md, decision 4), and a week's cost cannot be added up from stored usage reports, which do not say whether their counts are running totals (plan.md, "What Usage says it cannot show", 1); a design that draws one and a report that says which it is unblock it. Added 2026-11-19 from `docs/superpowers/TODO.md` Phase 5] The v3 spec's configurable stat chips and "Cost this week". Cycle time is T006.
 
 ---
 
