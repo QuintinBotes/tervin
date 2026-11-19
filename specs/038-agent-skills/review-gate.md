@@ -1,0 +1,230 @@
+# Review gate: Agent Skills (T003)
+
+**Written**: 2026-11-19, against `4ee9e946` (`origin/v3-p4-models`) plus this branch's
+`agent_runtime::skills` (`crates/agent-runtime/src/skills.rs`, tested in
+`crates/agent-runtime/tests/skill_discovery.rs`).
+
+`CLAUDE.md` requires a written plan and a Codex review before the board's SQLite schema or the
+IPC command surface changes. This file is that plan. The read-only discovery module is not a
+protected surface and is built; the review reads it because two of the parts below serve it.
+
+Three parts, each answered GO or NO-GO on its own. At most three rounds per part; a part with no
+GO after round 3 is taken out and its tasks are deferred with the findings. The launch half
+(the prompt line and the `LaunchPreview` reshape, T019 to T021) is **not** in this review: it
+rides on spec 005's composition of the Role into the launch prompt, which 005 deferred at its
+own review cap until issue #254 is closed, so there is no prompt line to review yet.
+
+## Part A. The board schema: `roles.skills` (T017, T018, T022)
+
+**What changes.** A Role names the skills it asks for. One column on `roles` in the board's own
+file (`crates/tervin-work/src/store.rs`), beside spec 012's `tools`:
+
+```sql
+skills TEXT NOT NULL DEFAULT '[]'   -- a JSON array of skill names, in the order the person chose
+```
+
+**How it relates to spec 012's unnumbered additions.** 012 put `roles.tools` and the
+`board_rules` table into the `CREATE` batch with no `UPGRADES` entry and kept `SCHEMA_VERSION` at
+5, the development stamp, because the next number is fixed when the first of the specs that want
+one lands (012 plan.md, part A, "Round 3, at the cap"). This column joins them under the same
+stamp and the same rule, and adds no number of its own:
+
+1. The batch's `CREATE TABLE IF NOT EXISTS roles` gains `skills` after `tools`. A fresh file is
+   created holding it.
+2. A file an earlier build stamped 5 returns from `migrate` before the batch and has no
+   `skills` column. `role_from_row` reads a missing column as an empty list (the arm 012 wrote
+   for `tools`: `rusqlite::Error::InvalidColumnName`), and `save_role` adds the column with
+   `add_column_if_missing(&tx, "roles", "skills", "TEXT NOT NULL DEFAULT '[]'")` inside its
+   immediate transaction, after `refuse_a_later_stamp` and beside the `tools` call, before it
+   writes. Both are `shortcut:` comments naming the landing step.
+3. **The landing step.** Whichever commit raises the stamp to the next free number writes the
+   `Upgrade::Shaped` step 012 planned (repeat `CREATE TABLE IF NOT EXISTS roles` at its schema-5
+   shape, then `add_column_if_missing` for `tools`), and adds the same call for `skills`. It then
+   deletes both shortcuts in both places. `add_column_if_missing` finds the column already there
+   on a file a development build saved a Role to, so the step is correct on all three shapes a
+   file stamped 5 can have: no `tools` and no `skills`; `tools` only (a 012 build saved a Role);
+   both. This plan writes that sentence into the comment above `SCHEMA_VERSION` so the landing
+   commit cannot miss it.
+4. An older build at 5 meets the column the way 012's item 4 says a pre-tools build meets
+   `tools`: its `save_role` upsert names no `skills`, so it leaves the column as it found it, and
+   a Role it inserts takes `'[]'`, which is that build's own meaning of a Role (it names none).
+5. Every read and write of `roles` already reads the stamp first in its own transaction (012,
+   part A1, item 4). Nothing here changes that.
+
+**The model.** `Role.skills: Vec<String>` and `RoleDraft.skills: Vec<String>`. **Required on
+the draft, with no `#[serde(default)]`** (round 1, A1): an omitted field and an empty list mean
+different things for an existing Role, and a default would let a draft that never mentioned
+skills erase them. `tools` is required for the same reason. A draft without `skills` fails to
+deserialize and saves nothing. `save_role` in `crates/tervin-app/src/work.rs` checks the draft's
+list before it builds the Role, and refuses the save naming the first offender:
+
+- each name passes `agent_runtime::skills::name_rule`, public for this, the rule a folder is held
+  to: 1 to 64 characters of `a-z`, `0-9` and `-`, no leading or trailing hyphen, no `--`.
+  **This is Tervin's rule and narrower than the specification**, which allows Unicode lowercase
+  letters (round 1, A2); every sentence that applies it says so. A name is what a launch would
+  write into a prompt line, and a line is no place for whatever characters a stranger typed;
+- no name twice;
+- at most 32 names, a constant with its reason (a Role naming more than a host's whole catalog
+  budget holds is a list nobody chose by hand; Codex's budget is "8,000 characters" and a skill's
+  listing is about 100 tokens).
+
+A name is **not** checked against the skills on disk at save. A skill can be deleted after a
+Role names it, so the launch has to report an unresolved name anyway (spec US3.2), and a save
+refused because a folder moved would lose what the person typed.
+
+**What reads it.** Only the Roles editor (T022, a picker over `skills_list`, offering parsed
+skills and, for a project's, only those under `Consent::Given`; the stored list is drawn even if
+a name is not on disk now, marked "not found"). No launch reads it: the line in the prompt is
+T020, blocked with spec 005's composition. The editor says so: "Named on this Role. Not written
+into a launch prompt yet."
+
+**A name on a Role is not consent** (round 1, C5). The picker offers from the `skills_list` it
+read when it opened, and `role_save` checks syntax only, so a Role can keep naming a project
+skill whose consent has since gone stale or been withdrawn. Nothing in this build acts on the
+name. T020, when it is unblocked, re-reads discovery and consent at launch and writes a project
+skill's name into the prompt only under `Given` then; any other name is reported unresolved.
+
+**Tests first, against a real board file** (`crates/tervin-work/src/store.rs`):
+`a_role_keeps_the_skills_it_names_across_a_reopen`;
+`a_board_file_before_the_skills_column_reads_every_role_as_naming_none` (a real file built at the
+schema-5 shape without `tools` or `skills`, stamped 5, a Role row inserted by hand: `roles` reads
+it with `skills: []` and `tools` all six; then a save adds the column, and a reopen reads the
+saved list); `a_file_a_012_build_saved_to_gains_skills_at_its_next_save` (the shape with `tools`
+and without `skills`). In `crates/tervin-app/src/work.rs`'s tests:
+`a_role_naming_a_skill_outside_the_specifications_characters_is_refused_by_name`,
+`a_role_naming_one_skill_twice_is_refused`.
+
+**Same commit**: ARCHITECTURE.md's paragraph on a Role's `tools` gains `skills`; CLAUDE.md's "at
+schema 5" is unchanged, because the stamp is.
+
+## Part B. IPC: `skills_list` (T009, T011)
+
+**The command.** `#[tauri::command] pub async fn skills_list(state) -> Result<SkillsView>` in
+`crates/tervin-app/src/commands.rs`, beside `project_instructions`, which it copies in shape:
+`blocking`, the open project's root from `state.project_root()`, `dirs::home_dir()` with `/` as
+the fallback `project_instructions` already uses. Registered in `generate_handler!` in
+`crates/tervin-app/src/lib.rs`; its first caller, `skillsList()` in `ui/src/lib/api.ts` read by the
+Settings section, lands in the same commit.
+
+```rust
+pub struct SkillsView {
+    pub discovered: agent_runtime::skills::Discovered,   // skills, problems, searched, project_digest
+    pub hosts: &'static [agent_runtime::skills::HostDir], // the table, with its citations
+    pub project_root: String,                              // abbreviated, as project_instructions
+}
+// Part C adds `consent: Consent` and `project_key: String` (the canonical absolute root).
+// Part B is built without them if B has a GO and C does not.
+```
+
+**What crosses to the window**, and nothing else: for each skill, its name, description,
+absolute folder, scope, skills directory, the runtimes whose rows cover that directory, every
+file's relative path and size, the count under `scripts/`, the frontmatter text between its
+fences (at most the 256 KiB a `SKILL.md` may be), and the digest; for each problem, the folder
+and the sentence; for each searched directory, its absolute path and state. **No file's contents
+beyond the frontmatter**: not the `SKILL.md` body, not a script, not a reference.
+
+**What it does not do.** It writes nothing, runs nothing and sends nothing: discovery has no
+write or process route (`no_route_here_writes_or_runs_anything`), and the command adds none. The
+view is not on any path to the MCP server or `tervin ctl`: neither reads `skills_list`, and
+`disclosure.rs` is unchanged. Nothing about it leaves the machine.
+
+**Bounds** are discovery's, each a constant with its reason in `skills.rs`: 256 KiB per
+`SKILL.md`, 8 MiB per other file (hashed while read, never held), 512 files and 6 levels per
+folder, 256 skill folders and 2,000 entries of any kind per directory, and **64 MiB read across
+the whole listing** (round 1, B1). Past an entry bound the directory is `Partial`; past the byte
+budget each folder left is a problem saying so.
+
+**Links and hidden entries.** A project's links are refused and named, at `.claude`, at
+`.claude/skills`, at a folder, at `SKILL.md` and at any entry inside; the user's own are followed
+(module header). A hidden entry is skipped only in the user's directories, where `.system` and
+`.trash` are a host's; in a project a hidden link is named like any other (round 1, B2). **A user
+directory that resolves inside the open project** (a home opened as a project) is not read as the
+user's at all: its state is `inside_project`, and the project's pass reads it by the project's
+rules, so a committed link is never followed by the user pass (round 1, B2).
+
+**Names that are not UTF-8.** A folder or file name that is not UTF-8 makes the folder a problem
+(round 1, C1: two such names can read as one), and every path in the view serialises lossily, so
+one such path cannot fail the whole answer (round 1, B3).
+
+**Host claims.** The table no longer has a Codex row for `~/.codex/skills`: it was observed, is
+undocumented, and moves with `CODEX_HOME`, which the row could not follow (round 1, B4). A folder
+named `synced`, or one starting `anthropic-skills`, is not claimed for Claude Code, which
+documents both as reserved in its personal and project locations (round 1, B4).
+
+**The frontmatter** is parsed and shown exactly as written between the fences, trailing lines
+included, and a description is counted as written: 1 to 1,024 characters, not all blank (round
+1, B5).
+
+**Also crossing** (round 1, B6, P3): each problem's and each searched directory's `scope`, an
+unreadable directory's `detail` (an error kind, or the refused link named relative to the
+project), and `project_whole` (part C).
+
+**Tests**: the discovery tests above, against real directories; in `commands.rs`'s tests,
+`the_skills_view_carries_no_file_body` (a `SKILL.md` body and a script holding a marker string:
+the serialised view does not contain it); a DOM test of the section (T010).
+
+## Part C. IPC and storage: consent to a project's skills (T023, T024, T025)
+
+**The record.** A `kv` row in the workspace store (no table, no column, no `block-engine` schema
+change), keyed `skills.consent:<canonical project root>` and holding `{ digest, at }`, the shape
+`ConsentRecord` already has. Its own key rather than `.tervin/`'s, because the bytes are
+different: a pull that rewrites a workflow must not make a skill stale, nor the reverse.
+
+`state.rs` generalises rather than copies: `consent_key`, `read_consent`, `record_consent` and
+`forget_consent` gain a `prefix` through `*_under(prefix, ...)` functions, and the four existing
+functions keep their signatures and call those with `WORKSPACE_CONSENT_PREFIX`, so no existing
+caller changes. `SKILLS_CONSENT_PREFIX = "skills.consent:"` sits beside it.
+
+**The command.** `#[tauri::command] pub async fn skills_consent(state, project: String,
+granted: bool, digest: String) -> Result<SkillsView>`, the shape of `workspace_dir_consent` with
+one more argument. `project` is `SkillsView::project_key`, the canonical absolute root the list
+was read from; the command refuses with `project_changed`, granting or withdrawing nothing, when
+the window's project is not that one now (round 1, C3). To grant, it runs discovery again and
+refuses with `skills_changed` ("A skill in this project changed while you were reading it.
+Nothing was consented to; the list has been read again.") when the project digest is not the one
+the person was shown, and with `skills_incomplete` when `project_whole` is false (below); it
+records the digest from that same read. To withdraw, it deletes the record whatever the files
+say. One command rather than two, as `.tervin/` has (round 1, C6: tasks.md now says one).
+
+`SkillsView` gains `consent: Consent` and `project_key: String`.
+
+**The rules.** `Stale` acts as `Unasked` for anything that acts on it. The digest is
+`Discovered::project_digest`: every project directory's state, every project skill's digest and
+every project problem, keyed by path relative to the project root, and nothing of the user's
+(`a_users_skill_does_not_move_the_project_digest`). A refused link's `detail` names it relative
+to the project, so two paths to one checkout read one digest (round 1, C4).
+
+**Consent can be given only to a whole listing** (round 1, C2). `Discovered::project_whole` is
+true when no project directory is `Partial` or `Unreadable` and the project has no problem at
+all; only then does the digest cover every byte of every skill folder in the project
+(`a_changed_byte_in_a_script_changes_the_digest`). While it is false the grant is refused with
+`skills_incomplete` and the sheet says which folders stop it, so a 257th skill, a folder over a
+bound or a file Tervin could not read can never sit outside a grant. A listing that becomes
+partial after a grant changes the digest (its state word or its problems are in it), so the
+grant reads `Stale`.
+
+**What consent enables in this build.** One thing: the Roles editor offers a project skill only
+under `Given` (Part A). The launch line that would also read it is blocked (T020). The row says
+the limit in words: "This host may load it from the project whatever is decided here." Consent
+governs what Tervin offers and, later, what it names in a prompt; it cannot stop a host.
+
+**Tests first**, in a new `crates/tervin-app/tests/skills_consent.rs` against a real temporary git
+repository and a real `block_engine::Store`:
+`a_project_skill_consent_is_given_for_the_bytes_it_was_shown`,
+`a_changed_byte_in_a_script_makes_consent_stale`,
+`a_pull_that_rewrites_a_skill_makes_its_consent_stale` (a real `git pull` from a second clone),
+`consent_to_skills_and_consent_to_tervin_dir_are_independent`,
+`a_consent_recorded_against_a_digest_no_longer_on_disk_is_refused`,
+`forgetting_consent_returns_to_unasked`.
+
+## Findings and resolutions
+
+**Round 1** (`reviews/round1.md`): A, B and C NO-GO. Every finding is answered above, at the
+place it changed: A1 (the draft's `skills` is required), A2 (the name rule is Tervin's and says
+so), B1 (an entry bound and a listing byte budget), B2 (a user directory inside the project; a
+hidden link in a project), B3 and C1 (names that are not UTF-8), B4 (no `~/.codex/skills` row;
+Claude Code's reserved names), B5 (frontmatter as written; description counted as written), B6
+(the crossing list), C2 (consent only to a whole listing), C3 (the project named in the call),
+C4 (a link named relative to the project), C5 (a name on a Role is not consent; the launch
+re-reads), C6 (one command, in tasks.md too). Built in discovery, which is not protected, with a
+test per finding in `crates/agent-runtime/tests/skill_discovery.rs` and `skills.rs`.
