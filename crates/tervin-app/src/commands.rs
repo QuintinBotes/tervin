@@ -5435,8 +5435,14 @@ pub(crate) async fn register_launched_thread(
 
                 let store = store.clone();
                 let event = event.clone();
+                let board = app_state.work.clone();
+                let planner = thread_id.clone();
                 // Persisting is blocking; keep it off the event loop.
                 let _ = tokio::task::spawn_blocking(move || {
+                    // A Planner's plan opens its supervised Spec's Plan gate (spec 012, T045).
+                    if let Err(e) = crate::work::observe_planner(&board, &planner, &event) {
+                        tracing::warn!("could not open the plan gate: {}", e.message);
+                    }
                     store.append_event(&event, body.as_deref())
                 })
                 .await;

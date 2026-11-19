@@ -4063,6 +4063,27 @@ impl Launches {
     }
 }
 
+/// A Planner's plan opens its Spec's Plan gate (spec 012, T045's answer).
+///
+/// The event pump hands every event a launched Thread emits here; anything but a
+/// `plan.proposed` asks nothing. A Thread no Task under a supervised Spec holds opens
+/// nothing, and neither does a plan while that Spec's gate is already open.
+pub fn observe_planner(
+    board: &Board,
+    thread: &ThreadId,
+    event: &tervin_core::TervinEvent,
+) -> Result<Option<tervin_work::GateRequest>> {
+    if !matches!(
+        event.payload,
+        tervin_core::EventPayload::PlanProposed { .. }
+    ) {
+        return Ok(None);
+    }
+    board
+        .open_plan_gate(thread, chrono::Utc::now())
+        .map_err(|e| CommandError::new("board_unwritable", e))
+}
+
 /// Name the exact commit the launch will check out, from what is already on disk. A
 /// preview reaches no remote: it runs on every change to the form, and a fetch is an
 /// outbound call nobody pressed a button for. `attempt_launch` fetches, and refuses a
@@ -4278,7 +4299,7 @@ pub fn preview_launch(
     let plan = (isolation != Isolation::Worktree).then(|| plan_for(isolation));
     let plan_unanswered = match &spec {
         Some(s) if s.execution_mode == ExecutionMode::SupervisedMultiAgent => {
-            board.plan_gate_open(&s.id)?
+            board.plan_gate_open(&s.id, &task.id)?
         }
         _ => false,
     };

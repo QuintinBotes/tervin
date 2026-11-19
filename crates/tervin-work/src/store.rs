@@ -1851,7 +1851,7 @@ impl Store {
             // Here as well as in the preview, because a gate opened after the preview was
             // read is only seen by a check inside the claim's own transaction.
             if spec.execution_mode == ExecutionMode::SupervisedMultiAgent
-                && plan_gate_open(&tx, id)?
+                && plan_gate_open(&tx, id, Some(&expected.id))?
             {
                 return Err(WorkError::Invalid(PLAN_GATE_OPEN.into()));
             }
@@ -2756,10 +2756,53 @@ impl Store {
         .transpose()
     }
 
-    /// Whether a Spec's Plan gate is waiting on somebody: the task list it asks about has
-    /// not been approved, so nothing under a supervised Spec may launch (spec 012 US1).
-    pub fn plan_gate_open(&self, spec: &SpecId) -> Result<bool> {
-        plan_gate_open(&self.conn.lock(), spec)
+    /// Whether a Spec's Plan gate is waiting on somebody for `task`: the task list it asks
+    /// about has not been approved, so nothing under a supervised Spec may launch (spec 012
+    /// US1), except the Task whose Planner opened the gate, which it does not hold.
+    pub fn plan_gate_open(&self, spec: &SpecId, task: &TaskId) -> Result<bool> {
+        plan_gate_open(&self.conn.lock(), spec, Some(task))
+    }
+
+    /// Open a supervised Spec's Plan gate for the plan its Planner proposed (spec 012, T045),
+    /// unless one is already open.
+    ///
+    /// The Planner is the Thread a Task under a `supervised_multi_agent` Spec holds as its
+    /// `thread_id`; a plan from any other Thread opens nothing. The gate names that Spec and
+    /// that Task. Read and written in one immediate transaction, so two windows seeing one
+    /// plan open one gate between them.
+    pub fn open_plan_gate(&self, planner: &ThreadId, at: Timestamp) -> Result<Option<GateRequest>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let held: Option<(String, String)> = tx
+            .query_row(
+                "SELECT tasks.id, specs.id FROM tasks JOIN specs ON specs.id = tasks.spec_id
+                  WHERE tasks.thread_id = ?1 AND specs.execution_mode = ?2",
+                params![planner.as_str(), wire(ExecutionMode::SupervisedMultiAgent)?],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((task, spec)) = held else {
+            return Ok(None);
+        };
+        let spec = SpecId::from_external(spec);
+        if plan_gate_open(&tx, &spec, None)? {
+            return Ok(None);
+        }
+        let gate = GateRequest {
+            id: mint_id("gate"),
+            kind: GateKind::Plan,
+            task_id: Some(TaskId::from_external(task)),
+            spec_id: Some(spec),
+            thread_id: None,
+            summary: "Approve this task list".into(),
+            deadline_kind: DeadlineKind::NothingWaiting,
+            requested_at: at,
+            answered_at: None,
+            answer: None,
+        };
+        insert_gate(&tx, &gate)?;
+        tx.commit()?;
+        Ok(Some(gate))
     }
 
     /// Whether any plan has been approved under this Spec, which is what the coordinator
@@ -2982,11 +3025,18 @@ fn median(mut durations: Vec<u64>) -> Option<u64> {
 /// preview and in the claim alike.
 pub const PLAN_GATE_OPEN: &str = "Approve the plan for this Spec first.";
 
-fn plan_gate_open(conn: &Connection, spec: &SpecId) -> Result<bool> {
+/// Whether an open Plan gate on `spec` holds `task`: every one does but the gate its own
+/// Planner opened, which names it. `None` asks whether any is open at all.
+fn plan_gate_open(conn: &Connection, spec: &SpecId, task: Option<&TaskId>) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT count(*) > 0 FROM gate_requests
-          WHERE spec_id = ?1 AND kind = ?2 AND answered_at IS NULL",
-        params![spec.as_str(), wire(GateKind::Plan)?],
+          WHERE spec_id = ?1 AND kind = ?2 AND answered_at IS NULL
+            AND (?3 IS NULL OR task_id IS NULL OR task_id != ?3)",
+        params![
+            spec.as_str(),
+            wire(GateKind::Plan)?,
+            task.map(TaskId::as_str)
+        ],
         |row| row.get(0),
     )?)
 }
