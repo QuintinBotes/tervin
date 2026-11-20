@@ -765,3 +765,15 @@ holds the four deferred items with their inputs.
 
 **Verified after the revert:** `cargo test -p agent-runtime --lib handoff` 101 passed, 0 failed (102
 before the revert, less the one reverted test). The workspace gates run with the wave 0 merge.
+
+## After the cap: #237 and #239 (2026-11-20)
+
+Both issues were taken up on `fix-misc-issues` under a review cap of their own, recorded in
+`specs/fix-misc-issues/` (`plan.md`, and `review-round<N>.md` verbatim; round 3 said NO-GO). What
+landed: every reader of a briefing finds Tervin's structure at `\n` alone and takes a value out of
+one of its lines whole or not at all; the refusal list is read as written, and a reason exactly as
+written after its `": "`; the hash line is read only in the form `from_stint` writes; a format is
+named only by a last `## Packet` section in the writer's words; and every per-item field that came
+from outside is written on one line. What did not: K2d and #237's second item (a refusal with a
+reason and no gate reads back with the reason in its action), whose fix needed a format 3 that round
+3 still found a way into, and an indented hash line. Both are on #239 with their inputs.

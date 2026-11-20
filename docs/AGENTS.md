@@ -926,7 +926,10 @@ result an adapter reported from the whole output it held: Tervin never adds up t
 kept, and never reads a count out of an agent's message. A packet with no test result says so
 under **Not included**. The record in the window counts the runs Tervin observed and the runs
 the agent reported, and, when another tool's packet carried any, the runs that tool made, as a
-kind of their own.
+kind of their own. A test suite's name is put on one line with the rest of its test line, and
+so are a command, a file path, a plan step and a diagnostic, with a line break shown as ⏎: text a
+runtime reported cannot add a line of its own under **Tests** or **Commands run** that reads as
+Tervin's observation.
 
 The packet ends with a **Packet** section: "Format tervin.handoff/2. Built by Tervin from Thread
 … at …", the time to the second, which is the time the receipt records. It is never cut, and it
@@ -934,7 +937,10 @@ counts in the estimate. A receiving Tervin reads only the format from it, never 
 came from: anyone can type that line, so whether a Thread began from a packet Tervin handed over
 comes only from the receipt Tervin recorded when it sent one. A briefing with no such section is
 the first format and is read as before; one naming a format this Tervin does not read is read the
-same way, and **Not included** says so.
+same way, and **Not included** says so. Only a **Packet** section that is the briefing's last, in
+the words Tervin writes it in, names a format. Tervin's own lines in a briefing are found at a plain
+line break alone, which is the only one it writes between them, so a heading after a Unicode line
+separator in an older briefing's text is that text and not a section.
 
 A packet from **Stint** (`stint.handoff/1`) can be read too, by `ContextBundle::from_stint`; it
 is shown as Stint's, not as Tervin's. Its version is checked, every key Stint's schema requires
