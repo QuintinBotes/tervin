@@ -286,6 +286,14 @@ def turn():
         sys.stderr.write("error: You've hit your usage limit.\n")
         sys.stderr.flush()
         os._exit(3)
+    if scenario == "die-late":
+        # Issue #131: the exit was reported before the last stderr line was read. A helper
+        # holding the same stderr writes the line just after this process is gone, which is
+        # the order a loaded machine produced.
+        import subprocess
+        subprocess.Popen(["/bin/sh", "-c", "sleep 0.5; echo \"error: You've hit your usage limit.\" >&2"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        os._exit(3)
     note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {"id": "c2", "type": "commandExecution", "command": "cargo test", "cwd": "/", "status": "completed", "exitCode": 0, "durationMs": 5, "aggregatedOutput": "ok"}})
     note("account/somethingNew", {"x": 1})
     note("turn/completed", {"threadId": "thr_1", "turn": {"id": "turn_1", "status": "completed", "items": []}})
@@ -715,10 +723,10 @@ async fn a_send_dropped_before_codex_answers_does_not_leave_the_session_refusing
     let _ = session.shutdown_and_wait().await;
 }
 
-#[tokio::test]
-async fn a_child_that_dies_mid_turn_fails_the_thread_with_its_last_error_line() {
-    let Some(peer) = Peer::new() else { return };
-    let mut launched = launch(&peer, "die").await.expect("launch failed");
+/// Why the Thread failed, for a peer that dies in `scenario`.
+async fn failed_because(scenario: &str) -> Option<String> {
+    let peer = Peer::new()?;
+    let mut launched = launch(&peer, scenario).await.expect("launch failed");
     let events = drain(&mut launched).await;
     let reason = events
         .iter()
@@ -727,6 +735,24 @@ async fn a_child_that_dies_mid_turn_fails_the_thread_with_its_last_error_line() 
             _ => None,
         })
         .expect("a dead child must fail the Thread");
+    Some(reason)
+}
+
+#[tokio::test]
+async fn a_child_that_dies_mid_turn_fails_the_thread_with_its_last_error_line() {
+    let Some(reason) = failed_because("die").await else {
+        return;
+    };
+    assert!(reason.contains("usage limit"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_last_error_line_read_after_the_exit_is_still_the_reason_given() {
+    // Issue #131: under load the exit was handled before the last stderr line was read, and
+    // the Thread said "exited (exit status: 3)" instead of why.
+    let Some(reason) = failed_because("die-late").await else {
+        return;
+    };
     assert!(reason.contains("usage limit"), "{reason}");
 }
 
