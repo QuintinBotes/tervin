@@ -17,7 +17,12 @@ members = [
 [workspace.package]
 version = "2.2.0"
 edition = "2021"
-rust-version = "1.82"
+# The highest `rust-version` in the locked graph: `time` 0.3.55, `ignore` 0.4.33, `plist`
+# 1.10.0, `darling` 0.23.0 and `serde_with` 3.21.0 each declare 1.88. The workspace was
+# checked on 1.88 with `cargo +1.88 check --workspace --all-targets` on 2026-11-20. Every crate
+# inherits it, which until then none did: cargo applied no MSRV at all and warned that the field
+# was unused.
+rust-version = "1.88"
 license = "MIT"
 
 [workspace.dependencies]

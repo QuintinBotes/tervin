@@ -706,7 +706,10 @@ because discovering it later is the failure:
       page (with the outline moved 6px inward), the dashed amber ring appeared. The tab's `[>]`
       mark paints. `[data-split] [data-pane][data-focused]` is drawn the same way and is likely
       hidden the same way; not photographed on its own. This is spec 036's drawing, not 039's,
-      and is not fixed here. open.
+      and is not fixed here. *2026-11-20, #204:* both are now drawn on `[data-pane-ring]`, the
+      pane's last child, positioned after the surface (`app.attention.dom.test.tsx`,
+      `paints_the_ring_and_the_focus_hairline_after_the_terminal_surface`); not photographed,
+      the screen was locked. open until a window shows it.
 - [ ] **The pane head's label is elided at ordinary widths.** In a two-pane tab of a 1440px
       window with both side panels open, the label showed 49 of its 263 pixels, `[>] b…`, so
       the provenance words were whole on the tab and in the spoken name and not on the head.

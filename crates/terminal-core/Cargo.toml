@@ -2,6 +2,7 @@
 name = "terminal-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "PTY sessions, OSC escape-sequence tap, and shell-integration signal extraction."
 

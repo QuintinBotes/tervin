@@ -106,12 +106,6 @@ pub const CLAUDE_ACP_RUNTIME_ID: &str = "claude-code-acp";
 
 const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// How long a failed container launch waits, once its docker client was reaped, for the
-/// client's stderr to close so its own last line can be said. The pipe closes when the
-/// process goes, so this is the reader catching up, not the client; two seconds is ample
-/// for that and bounds a launch error that would otherwise wait on an inherited pipe.
-const STDERR_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
-
 /// Largest file Tervin will read on an agent's behalf.
 ///
 /// A bigger file is refused with its size rather than streamed, because an agent
@@ -712,7 +706,11 @@ impl AcpRuntime {
                 }
                 // A container launch that failed before the agent spoke most often failed
                 // in the docker client, whose own last line is the reason (008 T022).
-                let _ = tokio::time::timeout(STDERR_DRAIN, stderr_closed.wait_for(|c| *c)).await;
+                let _ = tokio::time::timeout(
+                    crate::runtime::STDERR_DRAIN,
+                    stderr_closed.wait_for(|c| *c),
+                )
+                .await;
                 let said: Vec<String> = shared
                     .diagnostics
                     .lock()

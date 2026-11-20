@@ -4500,10 +4500,9 @@ fn recorded_plan_path(
     store: &block_engine::Store,
     id: &tervin_core::ThreadId,
 ) -> Result<Option<String>> {
-    let events = store.thread_events(id, 5000)?;
+    let events = store.thread_events_from_newest(id, "plan.proposed", 1)?;
     Ok(events
         .iter()
-        .rev()
         .find(|e| {
             matches!(
                 e.payload,
@@ -5425,19 +5424,9 @@ pub(crate) async fn register_launched_thread(
         let task_title = thread.task_title.clone();
         let mut events = launched.events;
         tokio::spawn(async move {
-            // Pointer to body, for events not yet seen. The runtime sends a payload
-            // before the event that references it, so this is normally empty or
-            // holds one entry; it is drained on the way past rather than by its own
-            // task, which would race the event it belongs to.
-            let mut bodies: std::collections::HashMap<String, String> =
-                std::collections::HashMap::new();
+            let mut bodies = agent_runtime::runtime::RawBodies::default();
 
             while let Some(event) = events.recv().await {
-                if let Some(rx) = raw_rx.as_mut() {
-                    while let Ok((pointer, body)) = rx.try_recv() {
-                        bodies.insert(pointer, body);
-                    }
-                }
                 let _ = app.emit("thread://event", &event);
 
                 // A command an agent ran is the same kind of thing as one you ran, so it
@@ -5485,17 +5474,7 @@ pub(crate) async fn register_launched_thread(
                 // this the pointer on the event names nothing, and the first
                 // question asked of a surprising event — what did the runtime
                 // really send? — cannot be answered after the fact.
-                let body = event
-                    .raw
-                    .as_ref()
-                    .and_then(|raw| bodies.remove(&raw.pointer));
-
-                // Anything still held belongs to an event that never arrived. Rare,
-                // but this map outlives every event in the session, so it is capped
-                // rather than left to grow.
-                if bodies.len() > 64 {
-                    bodies.clear();
-                }
+                let body = raw_rx.as_mut().and_then(|raws| bodies.take(raws, &event));
 
                 let store = store.clone();
                 let event = event.clone();

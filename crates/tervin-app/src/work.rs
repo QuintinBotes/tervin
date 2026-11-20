@@ -4503,11 +4503,17 @@ pub fn preview_launch(
         .filter(|p| seen.insert(p.id.as_str()))
         .map(|p| {
             let conversational = p.endpoint.is_some();
-            let located = (!conversational).then(|| tervin_core::binaries::locate(&p.binary));
+            // In the profile's own environment, as the adapter's spawn resolves it: the Task's
+            // assembly starts the path found here (#221).
+            let env = p.resolved_env();
+            let located =
+                (!conversational).then(|| tervin_core::binaries::locate_for(&p.binary, &env));
             let lifecycle_unmet = options.get(&p.runtime_id).and_then(lifecycle_refusal);
-            let note = lifecycle_unmet
-                .clone()
-                .or_else(|| located.as_ref().and_then(|found| found.note(&p.binary)));
+            let note = lifecycle_unmet.clone().or_else(|| {
+                located
+                    .as_ref()
+                    .and_then(|found| tervin_core::binaries::note_for(found, &p.binary, &env))
+            });
             let mut models = options
                 .get(&p.runtime_id)
                 .map(|o| o.models.clone())

@@ -868,10 +868,13 @@ fn read_plan(deps: &CtlDeps, thread_id: &str) -> Value {
         Ok(None) => return error(format!("No Thread {thread_id} in this workspace.")),
         Err(e) => return error(format!("Thread {thread_id} could not be read: {e}.")),
     }
-    let events = match deps
-        .store
-        .thread_events(&id, crate::disclosure::MOST_EVENTS)
-    {
+    // From the newest plan on, so a Thread longer than the read still answers with it and
+    // with the approval after it (#211).
+    let events = match deps.store.thread_events_from_newest(
+        &id,
+        "plan.proposed",
+        crate::disclosure::MOST_EVENTS,
+    ) {
         Ok(events) => events,
         Err(e) => {
             return error(format!(
