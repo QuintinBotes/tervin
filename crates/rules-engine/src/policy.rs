@@ -946,6 +946,11 @@ pub fn default_rules() -> Vec<PolicyRule> {
         rule.reason = reason.to_string();
         rule
     };
+    // `git`, then git's own options, each an option word and at most one value word, then the
+    // subcommand (#152): `git -C ../other push --force` was answered by a grant the rule never
+    // matched. With no option it is the `git\s+` each rule began with, so it matches every line
+    // the old head did, and `(?s)` lets it cross a newline as `\s+` did.
+    let git = r#"(?is)git(?:\s+-\S*(?:\s+(?:'[^']*'|"[^"]*"|[^-\s]\S*))?)*\s+"#;
 
     vec![
         ask(
@@ -958,21 +963,25 @@ pub fn default_rules() -> Vec<PolicyRule> {
         ask(
             "Force push",
             Pattern::Regex {
-                pattern: r"git\s+push\b.*(--force\b|--mirror\b|\s-f\b)".to_string(),
+                // A short cluster holding `f` (`-uf`), and a refspec forced by `+`, quoted or
+                // escaped.
+                pattern: format!(
+                    r#"{git}push\b.*(--force|--mirror\b|\s-[a-z]*f|\s['"\\]?\+[^\s'"])"#
+                ),
             },
             "Overwrites history on the remote.",
         ),
         ask(
             "Hard reset",
             Pattern::Regex {
-                pattern: r"git\s+reset\b.*--hard".to_string(),
+                pattern: format!(r"{git}reset\b.*--hard"),
             },
             "Discards uncommitted work irrecoverably.",
         ),
         ask(
             "Git clean",
             Pattern::Regex {
-                pattern: r"git\s+clean\b.*-[a-zA-Z]*[fdx]".to_string(),
+                pattern: format!(r"{git}clean\b.*-[a-z]*[fdx]"),
             },
             "Deletes untracked files that Git cannot restore.",
         ),
@@ -2058,5 +2067,108 @@ mod tests {
                 "{cmd} did not require approval"
             );
         }
+    }
+
+    /// What each line asks for under a standing workspace grant for exactly its text, where a
+    /// default rule that matches is the only thing that still asks (#152).
+    fn under_its_own_grant(line: &str) -> Decision {
+        let e = engine();
+        for rule in default_rules() {
+            e.add_rule(rule);
+        }
+        let project = tempfile::tempdir().unwrap();
+        let here = in_project(project.path());
+        e.grants.write().push(granted_here(line, &here));
+        e.evaluate(line, ActionKind::Command, &here)
+    }
+
+    #[track_caller]
+    fn the_rule_asks(line: &str, reason: &str) {
+        match under_its_own_grant(line) {
+            Decision::RequireApproval { request } => {
+                assert_eq!(request.reason, reason, "`{line}`")
+            }
+            other => panic!("`{line}` was answered by its grant: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_force_push_rule_sees_through_git_s_own_options_and_short_clusters() {
+        for line in [
+            "git push --force origin main",
+            "git -C ../other push --force origin main",
+            "git -C 'my dir' push --force origin main",
+            "git -c user.name=x push --force origin main",
+            "git --no-pager push --force origin main",
+            "git push -uf origin main",
+            "git push origin +main",
+            "git push origin '+main'",
+            "git push origin \\+main",
+            "GIT push --force origin main",
+            "git push --force-with-lease origin main",
+            "git push --mirror origin",
+        ] {
+            the_rule_asks(line, "Overwrites history on the remote.");
+        }
+        // A push the rule does not name, or prose that only mentions one, is the grant's.
+        for line in [
+            "git push -u origin main",
+            "git push origin main",
+            "printf '%s\\n' 'git status push --force'",
+        ] {
+            assert!(
+                matches!(under_its_own_grant(line), Decision::Allow { .. }),
+                "`{line}`"
+            );
+        }
+    }
+
+    #[test]
+    fn the_hard_reset_and_clean_rules_see_through_git_s_own_options() {
+        for line in ["git -C repo reset --hard", "git -c a.b=c reset --hard HEAD"] {
+            the_rule_asks(line, "Discards uncommitted work irrecoverably.");
+        }
+        for line in [
+            "git -C repo clean -fdx",
+            "git clean -X",
+            "git --no-pager clean -f",
+        ] {
+            the_rule_asks(line, "Deletes untracked files that Git cannot restore.");
+        }
+        assert!(matches!(
+            under_its_own_grant("git -C x status"),
+            Decision::Allow { .. }
+        ));
+    }
+
+    #[test]
+    fn each_git_rule_matches_every_line_its_regex_before_152_matched() {
+        // #152 is raise-only: every line of spec 054's frozen corpus that a rule's regex matched
+        // before still matches it, so nothing asked about before is answered by a grant now.
+        let before = [
+            ("Force push", r"git\s+push\b.*(--force\b|--mirror\b|\s-f\b)"),
+            ("Hard reset", r"git\s+reset\b.*--hard"),
+            ("Git clean", r"git\s+clean\b.*-[a-zA-Z]*[fdx]"),
+        ];
+        let lines: Vec<String> = include_str!("../tests/fixtures/054/corpus.txt")
+            .lines()
+            .map(|l| l.replace("\\n", "\n"))
+            .collect();
+        let rules = default_rules();
+        let mut matched = 0;
+        for (name, old) in before {
+            let old = regex::Regex::new(old).unwrap();
+            let rule = rules.iter().find(|r| r.name == name).unwrap();
+            for line in &lines {
+                if old.is_match(line) {
+                    matched += 1;
+                    assert!(
+                        rule.pattern.matches(line),
+                        "{name} no longer matches `{line}`"
+                    );
+                }
+            }
+        }
+        assert!(matched > 100, "only {matched} corpus lines matched before");
     }
 }
