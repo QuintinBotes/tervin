@@ -28,6 +28,8 @@
 //! - [`profile`] — multiple installs or accounts of the same runtime.
 //! - [`registry`] — discovery across adapters and generic agents.
 //! - [`routing`] — which runtime a launch goes to, and the rule that picked it (spec 002).
+//! - [`skills`] — Agent Skills folders on this machine and in the project, listed with the
+//!   hosts documented to read each directory and fingerprinted for consent; never run (spec 038).
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -62,6 +64,7 @@ pub mod profile;
 pub mod registry;
 pub mod routing;
 pub mod runtime;
+pub mod skills;
 
 pub use acp::{known_acp_agents, AcpAgentSpec, AcpRuntime};
 pub use claude::ClaudeCodeRuntime;

@@ -31,9 +31,10 @@ tree — but one command shape that reproduces the lockfile is worth more than t
 half do. `pnpm typecheck` needs it either way: the script body is `pnpm typecheck:ui &&
 pnpm typecheck:e2e`.
 
-Builds with Rust 1.82, the MSRV `Cargo.toml` declares, and Node 20+. Verified on Rust
-1.97.1 and Node 22, which is what CI runs; the lower bounds are declared rather than
-exercised. Unix-like OS, and macOS is the tested platform.
+Builds with Rust 1.88, the MSRV `Cargo.toml` declares, and Node 20+. Verified on Rust
+1.97.1 and Node 22, which is what CI runs. Rust 1.88 is exercised by `cargo +1.88 check
+--workspace --all-targets`, a type check rather than a build or a test run; Node 20 is
+declared rather than exercised. Unix-like OS, and macOS is the tested platform.
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before a substantial change. It
 explains why the boundaries are where they are, which will save you from a

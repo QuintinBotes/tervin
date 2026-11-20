@@ -58,6 +58,7 @@ function codexCapabilities(): api.Capabilities {
     concurrent_turns: { level: "unsupported", reason: CODEX_REFUSAL },
     steer: { level: "unknown" },
     channel_relay: { level: "unknown" },
+    skills: { level: "unknown" },
     interrupt: { level: "partial", note: "Tervin kills the running turn." },
   };
 }

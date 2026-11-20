@@ -797,8 +797,11 @@ fails too.
 Splitting happens on `&&`, `||`, `;`, `|`, and inside `$()` and backticks, before any pattern runs.
 
 **Unparseable is `Moderate` and unenforceable, never `Low`.** A command Tervin cannot inspect is not a
-safe command. **Grants key on the exact normalised action**, so approving `rm -rf build` never
-licenses `rm -rf /`.
+safe command. **A workspace grant keys on the exact action text, the host, the runtime actor and
+the place**, which is the Thread's own worktree or the project root that holds the request's
+directory, resolved through links; a task grant keys on the text, the actor and the Thread. So
+approving `rm -rf build` never licenses `rm -rf /`, nor `rm -rf build` in another project or from
+another runtime.
 
 ### Git is read as an allowlist
 
@@ -1140,6 +1143,32 @@ Discovery reads names and sizes and never contents; contents are read when a use
 file, or when Tervin injects one into a runtime that reads nothing, and both are explicit actions.
 The search is bounded by directories visited rather than by depth, because a depth limit of three
 set `truncated` on every real repository, and a caveat that is always on stops carrying information.
+
+### A skill is listed with the hosts documented to read its directory, and never run
+
+`agent-runtime/src/skills.rs` (spec 038) finds Agent Skills, folders holding a `SKILL.md`, in the
+directories each host documents, and sits beside `instructions.rs` for that module's reason: the
+useful part is which runtime will read what was found. `HOST_SKILL_DIRS` is one row per host and
+directory, each citing the vendor page or the observation it came from and the date, and it is the
+one list: the directories searched are its rows, and a runtime with no row answers `NotConfirmed`
+rather than a guess. Every claim in it is in `specs/038-agent-skills/research.md`.
+
+It reads and parses only, held by its own `no_route_here_writes_or_runs_anything`: a skill's
+`scripts/` are counted and never run, and nothing is copied or linked into a host's directory.
+A skill's digest is a SHA-256 over every file in the folder, keyed by relative path and taken in
+the read that listed it, and the project's digest folds every project skill and problem: what a
+consent would be recorded against, as `.tervin/`'s is, once one is built. A project's skills
+follow no link and open each file with `O_NOFOLLOW`, as `.tervin/` does; the user's own
+directories follow links, because skill installers link into them, except a user directory that
+lies or resolves inside the project, which is read as the project's. A `name` is held to a rule of
+Tervin's own, narrower than the specification's, because a name is what a launch would write into
+a prompt line.
+
+**Nothing calls it yet, and the capability says so.** The command that would list skills in
+Settings, the Role column that would name them and the consent to a project's bytes were each
+taken out at spec 038's review cap (`specs/038-agent-skills/plan.md`, "Review rounds"), so every
+runtime's `skills` capability is `Unsupported`, its reason naming the directories the table cites
+for that host.
 
 ### A model endpoint is named by what answered, not by the port it was found on
 

@@ -138,6 +138,7 @@ const NOT_OURS: Record<string, string> = {
   "SILENT.md": "the second invented path in the same fixture",
   "RENDERING.md": "written by scripts/testbed.sh into the testbed repository, not this one",
   "GEMINI.md": "the instructions file Gemini's CLI reads, a convention Tervin parses",
+  "SKILL.md": "the file every Agent Skills folder holds, which agent-runtime/src/skills.rs parses",
   "TERVIN.md": "the strategy document ROADMAP.md was written against, and it says so",
   "NOTES.md": "a file tests/e2e/fixture.ts writes into the throwaway fixture repository",
 };

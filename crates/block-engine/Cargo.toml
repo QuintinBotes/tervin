@@ -2,6 +2,7 @@
 name = "block-engine"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Tervin Blocks: command/output grouping, metadata, persistence, and full-text search."
 
@@ -24,7 +25,7 @@ toml = "1.1.4"
 # Warp's workflow format is YAML, and `workflow.rs` says why reading someone else's
 # format beats inventing one. `serde_norway` rather than `serde_yaml` because upstream
 # was archived in 2024: this is the maintained fork of it, API for API, and it declares
-# an MSRV of 1.71.1 which is inside the 1.82 this workspace claims. It pulls in
+# an MSRV of 1.71.1 which is inside the 1.88 this workspace claims. It pulls in
 # `unsafe-libyaml-norway`, a machine translation of libyaml, so the parser reading files
 # out of a cloned repository is not memory-safe Rust; what that means for a hostile file
 # was measured rather than assumed, in `a_yaml_bomb_is_rejected_rather_than_expanded` and
