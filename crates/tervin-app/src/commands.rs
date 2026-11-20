@@ -4826,13 +4826,8 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
 /// the store for as long as the agent runs, so a forget let through came back in part:
 /// events with no row, under the Thread the person asked to delete. Stop releases the
 /// session, and the Deck offers Forget only on a row that is a record.
-///
-/// Only a session that can still record is a reason to refuse: one whose agent has exited
-/// and takes no more prompts writes nothing, and the window offers no End Thread for it, so
-/// refusing there would leave a record the person can neither stop nor delete (review
-/// round 1, `specs/fix-thread-issues/review-round1.md`).
 pub fn forget_thread(state: &AppState, id: &ThreadId) -> Result<usize> {
-    if state.threads.read().get(id).is_some_and(still_records) {
+    if state.threads.read().contains_key(id) {
         return Err(CommandError::new(
             "thread_running",
             "Tervin still holds this Thread's agent, which would go on recording into what \
@@ -4856,12 +4851,7 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
 ///
 /// Refused while any Thread's session is held, for [`forget_thread`]'s reason.
 pub fn forget_all_threads(state: &AppState) -> Result<usize> {
-    let held = state
-        .threads
-        .read()
-        .values()
-        .filter(|held| still_records(held))
-        .count();
+    let held = state.threads.read().len();
     if held > 0 {
         return Err(CommandError::new(
             "thread_running",
@@ -4874,13 +4864,6 @@ pub fn forget_all_threads(state: &AppState) -> Result<usize> {
         ));
     }
     Ok(state.handoff_snapshots.forget_all(&state.store)?)
-}
-
-/// Whether a held session can still append to its Thread: the condition under which the
-/// Thread header offers End Thread (`running || accepts_input`), so a refusal always comes
-/// with a way to stop.
-fn still_records(held: &ThreadRuntime) -> bool {
-    held.session.is_running() || held.session.accepts_input()
 }
 
 /// The Threads this project has run, most recently touched first.
