@@ -1,0 +1,13 @@
+This is a design and correctness review of one change to Tervin, a terminal workspace the owner builds and uses on their own machine. CLAUDE.md asks for a written plan and a review before any change to the IPC command surface in crates/tervin-app. Treat this brief as the plan.
+
+The change is commit 0c05d174 on branch fix-thread-issues. It fixes issue #133: "Registering an agent can replace the adapter a running Thread was started from". `git show 0c05d174` shows the change, and the commit message gives the reasoning. The issue is described in docs/superpowers/feedback/2026-11-tervin.md, if GitHub cannot be reached.
+
+What changed: `add_acp_agent`, the body of the Settings command that adds an ACP agent, now refuses while a Thread registered in `AppState::threads` carries the same runtime id. The refusal names the running agent and what to do. With nothing held, Add replaces as before. The command's name, arguments and success reply are unchanged.
+
+Please read the change and the code around it, then answer each question below.
+1. Does the refusal hold for every way a held Thread can be using that runtime id? Consider a Thread mid-launch (not yet registered), a Task launch, a Thread whose session has exited but is still registered, and an id differing only in case or normalisation. Name any input where the second Add still replaces the adapter a running Thread uses.
+2. Can the refusal leave the person unable to change an added agent's command? For example, a registered session that cannot be stopped from the window. This is the case round 1 of the #130 review found for Forget, recorded in specs/fix-thread-issues/review-round1.md.
+3. Do the UI's callers show the refusal's sentence, rather than failing silently or claiming the agent was added?
+4. Anything else in the change that is incorrect.
+
+Rate each finding P1, P2 or P3. A P1 or P2 needs a concrete input or sequence; anything else is P3. Say which findings are pre-existing. End with GO or NO-GO for merging this commit.
