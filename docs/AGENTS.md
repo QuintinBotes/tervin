@@ -926,7 +926,10 @@ result an adapter reported from the whole output it held: Tervin never adds up t
 kept, and never reads a count out of an agent's message. A packet with no test result says so
 under **Not included**. The record in the window counts the runs Tervin observed and the runs
 the agent reported, and, when another tool's packet carried any, the runs that tool made, as a
-kind of their own.
+kind of their own. A test suite's name is put on one line with the rest of its test line, and
+so are a command, a file path, a plan step and a diagnostic, with a line break shown as ⏎: text a
+runtime reported cannot add a line of its own under **Tests** or **Commands run** that reads as
+Tervin's observation.
 
 The packet ends with a **Packet** section: "Format tervin.handoff/2. Built by Tervin from Thread
 … at …", the time to the second, which is the time the receipt records. It is never cut, and it
