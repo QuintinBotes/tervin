@@ -1561,6 +1561,34 @@ impl Store {
         Ok((events, rows_read, stored as usize))
     }
 
+    /// A Thread's events from its newest of `kind` on, in insertion order, at most `limit`.
+    ///
+    /// For a question about a Thread's latest something, its plan above all. Searching the
+    /// oldest `limit` events backwards answered from an older one in a Thread longer than
+    /// the limit (#211). Empty when the Thread has none of that kind.
+    pub fn thread_events_from_newest(
+        &self,
+        thread_id: &ThreadId,
+        kind: &str,
+        limit: usize,
+    ) -> Result<Vec<tervin_core::TervinEvent>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            r#"SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
+               FROM events WHERE thread_id = ?1 AND rowid >=
+                 (SELECT MAX(rowid) FROM events WHERE thread_id = ?1 AND kind = ?2)
+               ORDER BY rowid ASC LIMIT ?3"#,
+        )?;
+        let rows = stmt.query_map(params![thread_id.as_str(), kind, limit as i64], |row| {
+            Ok(row_to_event(row))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.extend(row?);
+        }
+        Ok(out)
+    }
+
     /// Which Thread changed which file, newest first.
     ///
     /// `patch.applied` and `file.changed` are the only two events that say a file's

@@ -9,6 +9,15 @@
 //!
 //! Machine-readable formats (`--porcelain=v2 -z`) are used everywhere so paths
 //! containing spaces, quotes, or newlines parse exactly.
+//!
+//! **Except for programs, on Tervin's own behalf.** A refresh, a Review read or a hunk the
+//! person stages is a `git` Tervin starts without anyone asking for whatever program a
+//! repository's configuration names, which an agent working in it can write. Those run
+//! [`contained`]: no fsmonitor, no hook, no signature check, no textconv, and no filter
+//! whose program the repository's own configuration names. The person's own global and
+//! system filters still run, so git-lfs keeps working. Nor does such a `git` fetch an
+//! object a partial clone lacks from its remote. A squash or a launch the person approved
+//! runs with everything in force (`run_write`).
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -47,6 +56,10 @@ use std::process::{Command, Output};
 pub enum GitError {
     #[error("`git` was not found on PATH")]
     GitMissing,
+    /// The directory git was to run in is not there, which `spawn` reports with the same
+    /// error kind as a missing program; [`spawn_failed`] tells the two apart.
+    #[error("the directory {0} does not exist, so git was not run in it")]
+    DirectoryMissing(String),
     #[error("not a git repository: {0}")]
     NotARepository(String),
     #[error("git {args:?} failed: {stderr}{stdout}")]
@@ -60,7 +73,9 @@ pub enum GitError {
     /// A path that cannot be spelled as UTF-8 cannot be handed to `git` through
     /// this crate's `&str` argument lists. Refusing is the only honest option:
     /// lossy conversion would send git a *different* path and report success for
-    /// work done somewhere else.
+    /// work done somewhere else. The same holds for a path git prints: decoded lossily,
+    /// `a\xff` and `a\xfe` would be one name for two files, naming neither. It is spelled
+    /// here with its bytes escaped.
     #[error("path is not valid UTF-8: {0}")]
     NonUtf8Path(String),
     /// `git worktree add` reported success and `git worktree list` does not show
@@ -68,6 +83,18 @@ pub enum GitError {
     /// `Worktree` to return would be reporting a checkout nobody has seen.
     #[error("git created a worktree on branch {branch} but did not list it")]
     WorktreeNotListed { branch: String },
+    /// git stopped at a file whose filter [`contained`] emptied, because the repository's
+    /// own configuration names the filter's program.
+    #[error(
+        "git stopped at a file the {driver} filter converts. This repository's own configuration names that filter's program, and Tervin does not run it on its own behalf; run git in a terminal to use it. git said: {stderr}"
+    )]
+    FilterNotRun { driver: String, stderr: String },
+    /// git needed an object a partial clone does not hold, and [`contained`] does not let
+    /// it fetch one from the remote.
+    #[error(
+        "this repository is a partial clone and git needed an object it does not hold. Tervin does not fetch from the remote on its own behalf; fetch it in a terminal, or run git there. git said: {stderr}"
+    )]
+    NotFetched { stderr: String },
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -133,6 +160,231 @@ pub fn thread_branch_name(label: &str) -> String {
     }
 }
 
+/// Variables that point `git` at a repository, an index or an object store ahead of the
+/// directory it runs in.
+///
+/// Tervin inherits its environment from whatever started it, and a shell or a hook that
+/// exported `GIT_INDEX_FILE` would otherwise have Review stage a hunk into that index
+/// instead of the repository `confined_to_project` allowed. Everything from `GIT_ALTERNATE…`
+/// to `GIT_COMMON_DIR` is git's own list, the one `git rev-parse --local-env-vars` prints
+/// and git clears when it moves into another repository; `GIT_NAMESPACE` is added because
+/// it narrows which refs every command sees. A `-c` handed down from a parent `git`
+/// (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`) is on git's list for the same reason.
+const REPOSITORY_VARIABLES: [&str; 16] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+];
+
+/// Every `git` this crate starts in a repository, so the repository is the one found
+/// from `cwd` and a credential prompt fails rather than wedging a background refresh.
+pub(crate) fn git(cwd: &Path) -> Command {
+    let mut command = Command::new("git");
+    for var in REPOSITORY_VARIABLES {
+        command.env_remove(var);
+    }
+    command.env("GIT_TERMINAL_PROMPT", "0").current_dir(cwd);
+    command
+}
+
+/// The start of every diff Review reads. No external diff or textconv, whose output cannot
+/// be applied back as a hunk. Prefixes named, because `diff.noprefix` drops `a/` and `b/`
+/// while `git apply` strips one component regardless, which applied a hunk of `docs/a.txt`
+/// to the repository's own `a.txt`.
+const DIFF: [&str; 6] = [
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
+
+/// Settings under which git starts none of the programs it would otherwise start on its
+/// own, for [`contained`].
+const NO_PROGRAMS: [(&str, &str); 3] = [
+    // `status`, and every command that refreshes the index, asks it what changed.
+    ("core.fsmonitor", "false"),
+    // Every hook in a hooks directory: `worktree add` runs post-checkout, an index write
+    // runs post-index-change, a ref update runs reference-transaction. A hook set as
+    // `hook.<name>.command` is not stopped by this and is turned off by name.
+    ("core.hooksPath", "/dev/null"),
+    // `log` verifies a signed commit with `gpg.program` when this is on.
+    ("log.showSignature", "false"),
+];
+
+/// The settings that name a filter's program or a hook's command, read by [`contained`].
+const PROGRAM_KEYS: &str = r"^(filter\..+\.(clean|smudge|process)|hook\..+\.command)$";
+
+/// The commands here that read or write a file's content, where a filter runs, or write
+/// the index or a ref, where a hook runs. Only these pay for reading [`PROGRAM_KEYS`].
+const RUNS_PROGRAMS: [&str; 7] = [
+    "status", "diff", "add", "apply", "restore", "worktree", "branch",
+];
+
+/// A `git` started on Tervin's own behalf, and the filter drivers it emptied.
+struct Contained {
+    command: Command,
+    emptied: Vec<String>,
+}
+
+/// A `git` that runs no program a repository's configuration names (see the crate's
+/// header), for `args` in `cwd`.
+///
+/// A hook is turned off whatever configured it. A filter is emptied only where the
+/// repository's own configuration (local or worktree scope, and what they include) names
+/// its program, and is marked required, so git refuses a file that needed it rather than
+/// reading or writing that file unconverted. `config_from` is every directory whose
+/// configuration the command reads: `cwd`, and for `worktree remove` the worktree its
+/// `status` child runs in.
+fn contained(cwd: &Path, args: &[&str], config_from: &[&Path]) -> Contained {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let mut settings: Vec<(Vec<u8>, &str)> = NO_PROGRAMS
+        .iter()
+        .map(|(key, value)| (key.as_bytes().to_vec(), *value))
+        .collect();
+    let mut emptied = Vec::new();
+    if args
+        .first()
+        .is_some_and(|verb| RUNS_PROGRAMS.contains(verb))
+    {
+        for (scope, key) in config_from.iter().flat_map(|dir| program_keys(dir)) {
+            if let Some(name) = key
+                .strip_prefix(b"hook.")
+                .and_then(|rest| rest.strip_suffix(b".command"))
+            {
+                settings.push(([b"hook.", name, b".enabled"].concat(), "false"));
+            } else if matches!(scope.as_slice(), b"local" | b"worktree") {
+                // `filter.<driver>.<clean|smudge|process>`, and a driver's name may hold dots.
+                let Some(driver) = key
+                    .strip_prefix(b"filter.")
+                    .and_then(|rest| rest.get(..rest.iter().rposition(|b| *b == b'.')?))
+                else {
+                    continue;
+                };
+                settings.push(([b"filter.", driver, b".required"].concat(), "true"));
+                emptied.push(String::from_utf8_lossy(driver).into_owned());
+                settings.push((key, ""));
+            }
+        }
+    }
+
+    let mut command = git(cwd);
+    command
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        // A partial clone fetches a missing object from its remote on demand, and a
+        // refresh is nobody asking to reach the network. Read by git 2.44 and later; an
+        // older git still fetches.
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_CONFIG_COUNT", settings.len().to_string());
+    // As variables rather than `-c`, which splits at the first `=` and so cannot name a
+    // driver with `=` in it. git hands them on to the git processes it starts itself.
+    for (i, (key, value)) in settings.iter().enumerate() {
+        command
+            .env(
+                format!("GIT_CONFIG_KEY_{i}"),
+                std::ffi::OsStr::from_bytes(key),
+            )
+            .env(format!("GIT_CONFIG_VALUE_{i}"), value);
+    }
+    command.args(args);
+    Contained { command, emptied }
+}
+
+/// Every setting under [`PROGRAM_KEYS`] in `dir`'s configuration, as `(scope, key)`.
+///
+/// Read through git with includes followed, so a key set in an included file is found
+/// under its includer's scope. A read that fails answers nothing: the command that follows
+/// reads the same configuration and fails on it the same way. A git older than 2.26 has no
+/// `--show-scope`, and one older than 2.31 does not read `GIT_CONFIG_COUNT`; on either,
+/// [`contained`] turns nothing off.
+fn program_keys(dir: &Path) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let Ok(output) = git(dir)
+        .args([
+            "config",
+            "--show-scope",
+            "--includes",
+            "--null",
+            "--get-regexp",
+            PROGRAM_KEYS,
+        ])
+        .output()
+    else {
+        return Vec::new();
+    };
+    // `--null` writes each setting as `scope NUL key LF value NUL`.
+    let mut fields = output.stdout.split(|b| *b == 0);
+    let mut keys = Vec::new();
+    while let (Some(scope), Some(setting)) = (fields.next(), fields.next()) {
+        let key = setting.split(|b| *b == b'\n').next().unwrap_or_default();
+        keys.push((scope.to_vec(), key.to_vec()));
+    }
+    keys
+}
+
+/// git stopping at something [`contained`] turned off, said as what it is: a filter it
+/// emptied (git writes `clean filter 'x' failed` and `smudge filter x failed`), or an
+/// object a partial clone would have fetched.
+fn contained_refusal(emptied: &[String], stderr: &str) -> Option<GitError> {
+    if stderr.contains("lazy fetching disabled") {
+        return Some(GitError::NotFetched {
+            stderr: stderr.to_string(),
+        });
+    }
+    emptied
+        .iter()
+        .find(|driver| {
+            stderr.contains(&format!("filter '{driver}' failed"))
+                || stderr.contains(&format!("filter {driver} failed"))
+        })
+        .map(|driver| GitError::FilterNotRun {
+            driver: driver.clone(),
+            stderr: stderr.to_string(),
+        })
+}
+
+/// A name git printed that is not UTF-8, spelled with its bytes escaped (`a\xff`).
+pub(crate) fn non_utf8(bytes: &[u8]) -> GitError {
+    GitError::NonUtf8Path(bytes.escape_ascii().to_string())
+}
+
+/// `-z` output as its records, each read strictly, because each names a path.
+fn utf8_records(raw: &[u8]) -> Result<Vec<&str>> {
+    raw.split(|b| *b == 0)
+        .map(|record| std::str::from_utf8(record).map_err(|_| non_utf8(record)))
+        .collect()
+}
+
+/// Why a `git` could not be started in `cwd`.
+///
+/// `spawn` reports a working directory that is not there with the same `NotFound` as a
+/// program that is not there, because the child's `chdir` fails before git runs. Asking
+/// the directory afterwards is what keeps a Thread worktree removed a moment ago from
+/// being reported as git missing from PATH.
+fn spawn_failed(cwd: &Path, e: std::io::Error) -> GitError {
+    if e.kind() != std::io::ErrorKind::NotFound {
+        GitError::Io(e)
+    } else if !cwd.is_dir() {
+        GitError::DirectoryMissing(cwd.display().to_string())
+    } else {
+        GitError::GitMissing
+    }
+}
+
 /// git argument lists in this crate are `&str`; a path has to survive that.
 fn path_arg(path: &Path) -> Result<&str> {
     path.to_str()
@@ -193,26 +445,32 @@ impl GitService {
 
     // Read callers only consume successful stdout. Keep that contract here;
     // launch writes use `run_write` because a merge reports conflicts on stdout
-    // even when it fails, and must not inherit this runner's lock suppression.
+    // even when it fails, and must not inherit this runner's lock suppression or its
+    // refusal to run the programs a repository configures.
     fn run(&self, cwd: &Path, args: &[&str]) -> Result<String> {
-        let output = Command::new("git")
-            // Never prompt: a hung credential prompt inside a background status
-            // refresh would silently wedge the panel.
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .current_dir(cwd)
-            .args(args)
-            .output()
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    GitError::GitMissing
-                } else {
-                    GitError::Io(e)
-                }
-            })?;
+        String::from_utf8(self.run_bytes(cwd, args, &[cwd])?).map_err(|e| non_utf8(e.as_bytes()))
+    }
+
+    /// [`Self::run`] for output that is only drawn, never handed back to git as a name: a
+    /// commit's subject in whatever encoding its author wrote.
+    fn run_lossy(&self, cwd: &Path, args: &[&str]) -> Result<String> {
+        Ok(String::from_utf8_lossy(&self.run_bytes(cwd, args, &[cwd])?).into_owned())
+    }
+
+    /// [`Self::run`]'s output as git wrote it, reading the configuration of every
+    /// directory in `config_from` for the programs [`contained`] turns off.
+    fn run_bytes(&self, cwd: &Path, args: &[&str], config_from: &[&Path]) -> Result<Vec<u8>> {
+        let Contained {
+            mut command,
+            emptied,
+        } = contained(cwd, args, config_from);
+        let output = command.output().map_err(|e| spawn_failed(cwd, e))?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            if let Some(refused) = contained_refusal(&emptied, &stderr) {
+                return Err(refused);
+            }
             if stderr.contains("not a git repository") {
                 return Err(GitError::NotARepository(cwd.display().to_string()));
             }
@@ -223,26 +481,19 @@ impl GitService {
             });
         }
 
-        Ok(String::from_utf8_lossy(&output.stdout).to_string())
+        Ok(output.stdout)
     }
 
     /// Unlike `run`, writes retain both streams and the exit status: git merge
     /// reports conflicts on stdout with an empty stderr. There is no optional
-    /// lock suppression here because these commands are supposed to write.
+    /// lock suppression here because these commands are supposed to write, and the
+    /// repository's hooks, filters and signing stay in force: these are the squash and
+    /// the launch the person approved, and `merge_squash` promises its hooks.
     fn run_write(&self, cwd: &Path, args: &[&str]) -> Result<Output> {
-        Command::new("git")
-            // Credential prompts must fail instead of wedging a background launch.
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .current_dir(cwd)
+        git(cwd)
             .args(args)
             .output()
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    GitError::GitMissing
-                } else {
-                    GitError::Io(e)
-                }
-            })
+            .map_err(|e| spawn_failed(cwd, e))
     }
 
     /// The repository root containing `path`, if any.
@@ -261,7 +512,7 @@ impl GitService {
 
     /// Full repository status.
     pub fn status(&self, root: &Path) -> Result<RepoStatus> {
-        let raw = self.run(
+        let raw = self.run_bytes(
             root,
             &[
                 "status",
@@ -270,6 +521,7 @@ impl GitService {
                 "--untracked-files=normal",
                 "-z",
             ],
+            &[root],
         )?;
 
         let mut status = RepoStatus {
@@ -279,7 +531,7 @@ impl GitService {
 
         // Records are NUL-separated; a rename record is followed by a second
         // NUL-terminated field holding the original path.
-        let mut records = raw.split('\0').peekable();
+        let mut records = utf8_records(&raw)?.into_iter().peekable();
         while let Some(record) = records.next() {
             if record.is_empty() {
                 continue;
@@ -377,29 +629,30 @@ impl GitService {
 
     /// Diff for the requested change set.
     pub fn diff(&self, root: &Path, mode: DiffMode) -> Result<Vec<FileDiff>> {
-        let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--find-renames"];
+        let mut args = DIFF.to_vec();
+        args.push("--find-renames");
         match mode {
             DiffMode::Unstaged => {}
             DiffMode::Staged => args.push("--cached"),
             DiffMode::WorkingTree => args.push("HEAD"),
         }
         // A repository with no commits has no HEAD to diff against.
-        let raw = match self.run(root, &args) {
+        let raw = match self.run_bytes(root, &args, &[root]) {
             Ok(raw) => raw,
             Err(GitError::CommandFailed { stderr, .. })
                 if stderr.contains("unknown revision")
                     || stderr.contains("ambiguous argument 'HEAD'") =>
             {
-                self.run(root, &["diff", "--no-color", "--no-ext-diff"])?
+                self.run_bytes(root, &DIFF, &[root])?
             }
             Err(e) => return Err(e),
         };
-        Ok(parse_unified_diff(&raw))
+        parse_unified_diff(&raw)
     }
 
     /// Diff for one path only, which is what the review pane fetches on demand.
     pub fn diff_file(&self, root: &Path, mode: DiffMode, path: &str) -> Result<Option<FileDiff>> {
-        let mut args = vec!["diff", "--no-color", "--no-ext-diff"];
+        let mut args = DIFF.to_vec();
         match mode {
             DiffMode::Unstaged => {}
             DiffMode::Staged => args.push("--cached"),
@@ -407,38 +660,44 @@ impl GitService {
         }
         args.push("--");
         args.push(path);
-        let raw = self.run(root, &args)?;
-        Ok(parse_unified_diff(&raw).into_iter().next())
+        let raw = self.run_bytes(root, &args, &[root])?;
+        Ok(parse_unified_diff(&raw)?.into_iter().next())
     }
 
     /// Untracked files have no diff against the index, so their content is shown
     /// as an all-added diff instead of an empty one.
     pub fn diff_untracked(&self, root: &Path, path: &str) -> Result<Option<FileDiff>> {
-        // `--no-index` exits 1 when the files differ, which is the normal case
-        // here, so a non-zero status is not an error.
-        let output = Command::new("git")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .current_dir(root)
-            .args([
-                "diff",
-                "--no-color",
-                "--no-ext-diff",
-                "--no-index",
-                "--",
-                "/dev/null",
-                path,
-            ])
-            .output()?;
-        let raw = String::from_utf8_lossy(&output.stdout).to_string();
-        Ok(parse_unified_diff(&raw).into_iter().next().map(|mut file| {
-            // `--no-index` against `/dev/null` writes `new file mode`, which the parser
-            // reads as `Added` — the word this codebase uses for a file that has been
-            // staged. Untracked is what it actually is, and it is the marker the
-            // inspector's changed-file footer already draws for the same path, so the
-            // two lists agree by eye as well as by path.
-            file.kind = ChangeKind::Untracked;
-            file
-        }))
+        let mut args = DIFF.to_vec();
+        args.extend(["--no-index", "--", "/dev/null", path]);
+        let Contained {
+            mut command,
+            emptied,
+        } = contained(root, &args, &[root]);
+        let output = command.output().map_err(|e| spawn_failed(root, e))?;
+        // `--no-index` exits 1 when the files differ, which is the normal case here. Past
+        // that, git stopped: a file it could not read, or a filter it was not let run.
+        if !matches!(output.status.code(), Some(0 | 1)) {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(contained_refusal(&emptied, &stderr).unwrap_or_else(|| {
+                GitError::CommandFailed {
+                    args: args.iter().map(|s| s.to_string()).collect(),
+                    stderr,
+                    stdout: String::new(),
+                }
+            }));
+        }
+        Ok(parse_unified_diff(&output.stdout)?
+            .into_iter()
+            .next()
+            .map(|mut file| {
+                // `--no-index` against `/dev/null` writes `new file mode`, which the parser
+                // reads as `Added` — the word this codebase uses for a file that has been
+                // staged. Untracked is what it actually is, and it is the marker the
+                // inspector's changed-file footer already draws for the same path, so the
+                // two lists agree by eye as well as by path.
+                file.kind = ChangeKind::Untracked;
+                file
+            }))
     }
 
     /// Every untracked file in the worktree, as all-added diffs.
@@ -456,8 +715,13 @@ impl GitService {
     pub fn diff_untracked_all(&self, root: &Path, limit: usize) -> Result<Vec<FileDiff>> {
         // `-z` because a path may contain a newline, and `ls-files` would otherwise quote
         // it into something that is no longer the path on disk.
-        let raw = self.run(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
-        raw.split('\0')
+        let raw = self.run_bytes(
+            root,
+            &["ls-files", "--others", "--exclude-standard", "-z"],
+            &[root],
+        )?;
+        utf8_records(&raw)?
+            .into_iter()
             .filter(|path| !path.is_empty())
             .take(limit)
             .filter_map(|path| self.diff_untracked(root, path).transpose())
@@ -507,7 +771,9 @@ impl GitService {
     }
 
     pub fn branches(&self, root: &Path) -> Result<Vec<Branch>> {
-        let raw = self.run(
+        // Lossy: a subject is only drawn, and a branch name git cannot read back as
+        // UTF-8 names no ref when handed to git, which git then refuses.
+        let raw = self.run_lossy(
             root,
             &[
                 "for-each-ref",
@@ -733,7 +999,8 @@ impl GitService {
             args.push("--force");
         }
         args.push(path_arg(path)?);
-        self.run(root, &args)?;
+        // Its `status` child runs in `path`, under that worktree's configuration too.
+        self.run_bytes(root, &args, &[root, path])?;
         Ok(())
     }
 
@@ -770,7 +1037,7 @@ impl GitService {
         limit: usize,
         tervin_marker: Option<&str>,
     ) -> Result<Vec<Commit>> {
-        let raw = self.run(
+        let raw = self.run_lossy(
             root,
             &[
                 "log",
@@ -826,11 +1093,19 @@ impl GitService {
     ///
     /// Applying always goes through `git apply` so its safety checks and
     /// whitespace handling apply, rather than Tervin editing files itself.
-    pub fn apply_patch(&self, root: &Path, patch: &str, reverse: bool, cached: bool) -> Result<()> {
+    pub fn apply_patch(
+        &self,
+        root: &Path,
+        patch: &[u8],
+        reverse: bool,
+        cached: bool,
+    ) -> Result<()> {
         use std::io::Write as _;
         use std::process::Stdio;
 
-        let mut args: Vec<&str> = vec!["apply"];
+        // `nowarn` over whatever `apply.whitespace` says: `fix` would stage bytes other than
+        // the ones Review drew.
+        let mut args: Vec<&str> = vec!["apply", "--whitespace=nowarn"];
         if reverse {
             args.push("--reverse");
         }
@@ -838,21 +1113,16 @@ impl GitService {
             args.push("--cached");
         }
 
-        let mut child = Command::new("git")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .current_dir(root)
-            .args(&args)
+        let Contained {
+            mut command,
+            emptied,
+        } = contained(root, &args, &[root]);
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    GitError::GitMissing
-                } else {
-                    GitError::Io(e)
-                }
-            })?;
+            .map_err(|e| spawn_failed(root, e))?;
 
         // `.stdin(Stdio::piped())` is set on the builder above, and `spawn` fills
         // `child.stdin` in exactly that case. Nothing has taken it since: `child` is
@@ -862,15 +1132,18 @@ impl GitService {
             reason = "`.stdin(Stdio::piped())` is on this builder"
         )]
         let stdin = child.stdin.as_mut().expect("stdin was piped");
-        stdin.write_all(patch.as_bytes())?;
+        stdin.write_all(patch)?;
 
         let output = child.wait_with_output()?;
         if !output.status.success() {
-            return Err(GitError::CommandFailed {
-                args: args.iter().map(|s| s.to_string()).collect(),
-                stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-                stdout: String::new(),
-            });
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(contained_refusal(&emptied, &stderr).unwrap_or_else(|| {
+                GitError::CommandFailed {
+                    args: args.iter().map(|s| s.to_string()).collect(),
+                    stderr,
+                    stdout: String::new(),
+                }
+            }));
         }
         Ok(())
     }
@@ -2512,6 +2785,705 @@ mod tests {
             path.join("a.txt").exists(),
             "force branch deletion removed the worktree"
         );
+    }
+
+    #[test]
+    fn every_variable_git_names_as_repository_local_is_removed() {
+        if !have_git() {
+            return;
+        }
+        // git's own answer to "what must not follow me into another repository", so a
+        // variable a later git adds to it fails here rather than leaking in silently.
+        let out = Command::new("git")
+            .args(["rev-parse", "--local-env-vars"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let listed = String::from_utf8(out.stdout).unwrap();
+        for var in listed.lines() {
+            assert!(
+                REPOSITORY_VARIABLES.contains(&var),
+                "{var} is repository-local to git and is inherited by the git Tervin starts"
+            );
+        }
+    }
+
+    /// Set in the second process by
+    /// [`a_repository_named_in_tervins_environment_is_not_the_one_git_reads_or_writes`].
+    const INHERITED_REPOSITORY_CHILD: &str = "TERVIN_TEST_INHERITED_REPOSITORY";
+
+    #[test]
+    fn a_repository_named_in_tervins_environment_is_not_the_one_git_reads_or_writes() {
+        if !have_git() {
+            return;
+        }
+        // The variables are set on a second run of this test binary rather than on this
+        // process, because every other test here runs in this process at the same time.
+        if let Ok(repo) = std::env::var(INHERITED_REPOSITORY_CHILD) {
+            let repo = Path::new(&repo);
+            let status = svc().status(repo).unwrap();
+            let paths: Vec<&str> = status.files.iter().map(|f| f.path.as_str()).collect();
+            assert_eq!(paths, vec!["a.txt"], "status read another repository");
+            let diffs = svc().diff(repo, DiffMode::Unstaged).unwrap();
+            assert_eq!(diffs.len(), 1, "diff read another repository: {diffs:?}");
+            let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+            svc().apply_patch(repo, &patch, false, true).unwrap();
+            return;
+        }
+
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        repo.write("a.txt", "two\n");
+        let other = TempRepo::new();
+        other.commit_file("b.txt", "other\n", "initial");
+        let elsewhere = scratch();
+        let index = elsewhere.path().join("other.index");
+
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::a_repository_named_in_tervins_environment_is_not_the_one_git_reads_or_writes",
+                "--nocapture",
+            ])
+            .env(INHERITED_REPOSITORY_CHILD, repo.path())
+            .env("GIT_DIR", other.path().join(".git"))
+            .env("GIT_INDEX_FILE", &index)
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "the second process failed:\n{}\n{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr)
+        );
+        // The second process ran the test rather than filtering it out.
+        assert!(
+            String::from_utf8_lossy(&child.stdout).contains("1 passed"),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
+        // The hunk is in the repository's own index, and nothing was written where the
+        // environment pointed.
+        assert_eq!(repo.read_git(&["diff", "--cached", "--name-only"]), "a.txt");
+        assert!(!index.exists(), "a hunk was staged into GIT_INDEX_FILE");
+        assert_eq!(other.read_git(&["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn a_directory_that_is_gone_is_reported_as_gone_and_never_as_git_missing() {
+        if !have_git() {
+            return;
+        }
+        // A Thread worktree removed a moment before a refresh reads it: git is installed,
+        // and the sentence must not send anyone to reinstall it.
+        let scratch = scratch();
+        let gone = scratch.path().join("removed-worktree");
+        let gone_dir = gone.display().to_string();
+
+        let answers = [
+            ("run", svc().status(&gone).map(|_| ())),
+            ("run_write", svc().delete_branch_force(&gone, "tervin/x")),
+            ("apply", svc().apply_patch(&gone, b"", false, true)),
+            (
+                "diff --no-index",
+                svc().diff_untracked(&gone, "a.txt").map(|_| ()),
+            ),
+        ];
+        for (site, answer) in answers {
+            match answer {
+                Err(GitError::DirectoryMissing(dir)) => assert_eq!(dir, gone_dir, "{site}"),
+                other => panic!("{site} answered {other:?} for a missing directory"),
+            }
+        }
+        let sentence = svc().status(&gone).unwrap_err().to_string();
+        assert!(sentence.contains(&gone_dir), "{sentence}");
+        assert!(!sentence.contains("PATH"), "{sentence}");
+        assert!(svc().is_available(), "and git is still there");
+    }
+
+    /// A program that records that it ran in `dir`, then runs `then`, for a program a
+    /// repository's configuration names and git must not start on Tervin's behalf.
+    #[cfg(unix)]
+    fn marking_program(dir: &Path, name: &str, then: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        let mark = dir.join(format!("{name}.ran"));
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\necho \"$*\" >> '{}'\n{then}\n", mark.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.display().to_string()
+    }
+
+    fn ran(dir: &Path, name: &str) -> bool {
+        dir.join(format!("{name}.ran")).exists()
+    }
+
+    /// HEAD rewritten as a commit carrying a signature, so `log` has one to check.
+    fn sign_head(repo: &TempRepo) {
+        let tree = repo.read_git(&["rev-parse", "HEAD^{tree}"]);
+        let parent = repo.read_git(&["rev-parse", "HEAD"]);
+        let text = format!(
+            "tree {tree}\nparent {parent}\nauthor T <t@t> 1700000000 +0000\ncommitter T <t@t> 1700000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n iQ==\n -----END PGP SIGNATURE-----\n\nsigned\n"
+        );
+        let file = repo.path().join(".git/signed-commit");
+        std::fs::write(&file, text).unwrap();
+        let commit = repo.read_git(&["hash-object", "-t", "commit", "-w", file.to_str().unwrap()]);
+        repo.git(&["update-ref", "refs/heads/main", &commit]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_refresh_runs_no_program_the_repositorys_configuration_names() {
+        if !have_git() {
+            return;
+        }
+        // The Git panel's refresh, Review's read and the log, against a repository an agent
+        // has configured: each answers, and none starts what the configuration names.
+        let repo = TempRepo::new();
+        repo.commit_file("a.conv", "one\n", "initial");
+        repo.commit_file(".gitattributes", "*.conv diff=conv\n", "attributes");
+        sign_head(&repo);
+        let marks = scratch();
+        let fsmonitor = marking_program(marks.path(), "fsmonitor", "exit 1");
+        let textconv = marking_program(marks.path(), "textconv", "cat \"$1\"");
+        let gpg = marking_program(marks.path(), "gpg", "exit 1");
+        repo.git(&["config", "core.fsmonitor", &fsmonitor]);
+        repo.git(&["config", "diff.conv.textconv", &textconv]);
+        repo.git(&["config", "log.showSignature", "true"]);
+        repo.git(&["config", "gpg.program", &gpg]);
+        repo.write("a.conv", "two\n");
+
+        let status = svc().status(repo.path()).unwrap();
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let file = svc()
+            .diff_file(repo.path(), DiffMode::WorkingTree, "a.conv")
+            .unwrap();
+        let log = svc().log(repo.path(), 5, None).unwrap();
+
+        let started: Vec<&str> = ["fsmonitor", "textconv", "gpg"]
+            .into_iter()
+            .filter(|program| ran(marks.path(), program))
+            .collect();
+        assert!(started.is_empty(), "started {started:?}");
+        assert_eq!(status.files.len(), 1, "{status:?}");
+        assert_eq!(diffs.len(), 1);
+        assert!(file.is_some());
+        assert_eq!(log.len(), 3);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn removing_a_thread_worktree_runs_no_program_its_configuration_names() {
+        if !have_git() {
+            return;
+        }
+        // The issue's own route: `git worktree remove` runs `git status` in the worktree,
+        // under that worktree's configuration as well as the repository's.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        repo.commit_file(".gitattributes", "a.txt filter=mark\n", "attributes");
+        let scratch = scratch();
+        let path = scratch.path().join("thread-1");
+        svc()
+            .add_worktree(repo.path(), &path, "tervin/thread-1")
+            .unwrap();
+        let marks = tempfile::tempdir().unwrap();
+        let fsmonitor = marking_program(marks.path(), "fsmonitor", "exit 1");
+        let clean = marking_program(marks.path(), "clean", "exec cat");
+        repo.git(&["config", "extensions.worktreeConfig", "true"]);
+        git_in(
+            &path,
+            &["config", "--worktree", "filter.mark.clean", &clean],
+        );
+        git_in(&path, &["config", "core.fsmonitor", &fsmonitor]);
+        // The same bytes with a new mtime, so `status` hashes the file, through the
+        // filter, to call it unchanged.
+        std::fs::write(path.join("a.txt"), "one\n").unwrap();
+
+        let answer = svc().remove_worktree(repo.path(), &path, false);
+
+        assert!(!ran(marks.path(), "fsmonitor"), "fsmonitor ran");
+        assert!(
+            !ran(marks.path(), "clean"),
+            "the worktree's clean filter ran"
+        );
+        match answer {
+            Ok(()) => assert!(!path.exists()),
+            Err(GitError::FilterNotRun { driver, .. }) => {
+                assert_eq!(driver, "mark");
+                assert!(
+                    path.join("a.txt").exists(),
+                    "a refusal deleted the worktree"
+                );
+            }
+            Err(other) => panic!("removal answered {other:?}"),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_filter_the_repository_names_is_refused_in_review_and_the_sentence_says_why() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        repo.commit_file(".gitattributes", "a.txt filter=mark\n", "attributes");
+        repo.commit_file("b.txt", "one\n", "unfiltered");
+        let marks = scratch();
+        let clean = marking_program(marks.path(), "clean", "exec cat");
+        repo.git(&["config", "filter.mark.clean", &clean]);
+        repo.write("a.txt", "two\n");
+        repo.write("b.txt", "two\n");
+        repo.write("c.txt", "untracked\n");
+
+        let refusals = [
+            (
+                "diff",
+                svc().diff(repo.path(), DiffMode::Unstaged).map(|_| ()),
+            ),
+            ("stage", svc().stage(repo.path(), &["a.txt".to_string()])),
+        ];
+        for (site, answer) in refusals {
+            match answer {
+                Err(error @ GitError::FilterNotRun { .. }) => {
+                    let sentence = error.to_string();
+                    assert!(sentence.contains("mark"), "{sentence}");
+                    assert!(sentence.contains("own configuration"), "{sentence}");
+                }
+                other => panic!("{site} answered {other:?}"),
+            }
+        }
+        assert!(
+            !ran(marks.path(), "clean"),
+            "the repository's clean filter ran"
+        );
+        assert_eq!(repo.read_git(&["diff", "--cached", "--name-only"]), "");
+        // A file no filter touches is read as before.
+        assert!(svc()
+            .diff_file(repo.path(), DiffMode::Unstaged, "b.txt")
+            .unwrap()
+            .is_some());
+        assert!(svc()
+            .diff_untracked(repo.path(), "c.txt")
+            .unwrap()
+            .is_some());
+    }
+
+    /// Set in the second process by
+    /// [`a_filter_the_persons_own_configuration_names_still_runs`].
+    const GLOBAL_FILTER_CHILD: &str = "TERVIN_TEST_GLOBAL_FILTER";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_filter_the_persons_own_configuration_names_still_runs() {
+        if !have_git() {
+            return;
+        }
+        // git-lfs installs its filter in the global configuration; Review must still read
+        // a file through it. The variable is set on a second run of this binary.
+        if let Ok(repo) = std::env::var(GLOBAL_FILTER_CHILD) {
+            let diffs = svc().diff(Path::new(&repo), DiffMode::Unstaged).unwrap();
+            assert_eq!(diffs.len(), 1, "{diffs:?}");
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        repo.commit_file(".gitattributes", "a.txt filter=mark\n", "attributes");
+        repo.write("a.txt", "two\n");
+        let marks = scratch();
+        let clean = marking_program(marks.path(), "clean", "exec cat");
+        let global = marks.path().join("gitconfig");
+        std::fs::write(&global, format!("[filter \"mark\"]\n\tclean = {clean}\n")).unwrap();
+
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::a_filter_the_persons_own_configuration_names_still_runs",
+                "--nocapture",
+            ])
+            .env(GLOBAL_FILTER_CHILD, repo.path())
+            .env("GIT_CONFIG_GLOBAL", &global)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+        assert!(ran(marks.path(), "clean"), "the global filter did not run");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cutting_a_thread_worktree_runs_no_hook_the_repository_installed() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let marks = scratch();
+        let hook = marking_program(marks.path(), "configured-hook", "exit 0");
+        install_hook(
+            &repo,
+            "post-checkout",
+            &format!(
+                "#!/bin/sh\ntouch '{}'\n",
+                marks.path().join("post-checkout.ran").display()
+            ),
+        );
+        repo.git(&["config", "hook.mark.command", &hook]);
+        repo.git(&["config", "hook.mark.event", "post-checkout"]);
+        repo.git(&[
+            "config",
+            "--add",
+            "hook.mark.event",
+            "reference-transaction",
+        ]);
+        let scratch = scratch();
+        let path = scratch.path().join("thread-1");
+
+        svc()
+            .add_worktree(repo.path(), &path, "tervin/thread-1")
+            .unwrap();
+
+        assert!(path.join("a.txt").exists());
+        assert!(
+            !ran(marks.path(), "post-checkout"),
+            "the hooks directory's hook ran"
+        );
+        assert!(
+            !ran(marks.path(), "configured-hook"),
+            "a hook.<name>.command ran"
+        );
+    }
+
+    #[test]
+    fn a_partial_clone_is_read_without_fetching_from_its_remote() {
+        if !have_git() {
+            return;
+        }
+        // A blobless clone over file://, so the remote is real and answers a fetch.
+        let source = TempRepo::new();
+        source.commit_file("a.txt", "one\n", "first");
+        source.commit_file("a.txt", "two\n", "second");
+        source.git(&["config", "uploadpack.allowFilter", "true"]);
+        source.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+        let place = scratch();
+        let clone = place.path().join("clone");
+        // The fixture's own git never fetches lazily, so only the service's could.
+        let offline = |dir: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(dir)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .env("GIT_NO_LAZY_FETCH", "1")
+                .args(args)
+                .output()
+                .unwrap();
+            (
+                out.status.success(),
+                String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            )
+        };
+        let url = format!("file://{}", source.path().display());
+        let (cloned, _) = offline(
+            place.path(),
+            &[
+                "clone",
+                "--quiet",
+                "--no-checkout",
+                "--filter=blob:none",
+                &url,
+                "clone",
+            ],
+        );
+        assert!(cloned);
+        assert!(offline(&clone, &["reset", "--quiet"]).0);
+        let (_, blob) = offline(&clone, &["rev-parse", "HEAD:a.txt"]);
+        let held = || offline(&clone, &["cat-file", "-e", &blob]).0;
+        assert!(
+            !held(),
+            "the clone already holds the blob, so nothing would fetch"
+        );
+        std::fs::write(clone.join("a.txt"), "edited\n").unwrap();
+
+        let answer = svc().diff(&clone, DiffMode::Unstaged);
+
+        assert!(!held(), "a Review read fetched from the remote");
+        match answer {
+            Err(error @ GitError::NotFetched { .. }) => {
+                let sentence = error.to_string();
+                assert!(sentence.contains(&blob), "{sentence}");
+                assert!(sentence.contains("partial clone"), "{sentence}");
+            }
+            other => panic!("the read answered {other:?}"),
+        }
+    }
+
+    #[test]
+    fn staging_a_hunk_of_a_crlf_file_stages_its_carriage_returns() {
+        if !have_git() {
+            return;
+        }
+        // The index holds `old\n` and the working copy `new\r\n`: the hunk the person
+        // looked at adds `new\r`, and that is what must reach the index.
+        let repo = TempRepo::new();
+        repo.git(&["config", "core.autocrlf", "false"]);
+        repo.commit_file("a.txt", "old\n", "initial");
+        repo.write("a.txt", "new\r\n");
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        svc().apply_patch(repo.path(), &patch, false, true).unwrap();
+
+        let staged = repo.git_output(&["cat-file", "blob", ":a.txt"]).stdout;
+        assert_eq!(String::from_utf8_lossy(&staged), "new\r\n");
+    }
+
+    #[test]
+    fn reverting_a_hunk_of_a_crlf_file_restores_the_bytes_the_index_holds() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.git(&["config", "core.autocrlf", "false"]);
+        repo.commit_file("a.txt", "one\r\ntwo\r\n", "initial");
+        repo.write("a.txt", "one\r\nTWO\r\n");
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let reverted = svc().apply_patch(repo.path(), &patch, true, false);
+
+        assert!(reverted.is_ok(), "{reverted:?}");
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "one\r\ntwo\r\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_mode_change_is_neither_staged_nor_reverted_with_a_hunk() {
+        if !have_git() {
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt;
+        // A hunk is lines. The executable bit changed beside it is a change of its own,
+        // and one made after the diff was drawn is not one the person looked at.
+        let lines: String = (1..=20).map(|i| format!("line {i}\n")).collect();
+        let edited = lines.replace("line 2\n", "CHANGED 2\n");
+        let executable = |repo: &TempRepo| {
+            let file = repo.path().join("a.txt");
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+
+        let staged = TempRepo::new();
+        staged.git(&["config", "core.fileMode", "true"]);
+        staged.commit_file("a.txt", &lines, "initial");
+        staged.write("a.txt", &edited);
+        executable(&staged);
+        let diffs = svc().diff(staged.path(), DiffMode::Unstaged).unwrap();
+        assert!(diffs[0]
+            .raw_header
+            .iter()
+            .any(|l| l.starts_with("new mode")));
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        svc()
+            .apply_patch(staged.path(), &patch, false, true)
+            .unwrap();
+        let entry = staged.read_git(&["ls-files", "-s", "a.txt"]);
+        assert!(entry.starts_with("100644 "), "the mode was staged: {entry}");
+        assert_eq!(
+            staged.read_git(&["diff", "--cached", "--name-only"]),
+            "a.txt",
+            "and the hunk was"
+        );
+
+        let reverted = TempRepo::new();
+        reverted.git(&["config", "core.fileMode", "true"]);
+        reverted.commit_file("a.txt", &lines, "initial");
+        reverted.write("a.txt", &edited);
+        executable(&reverted);
+        let diffs = svc().diff(reverted.path(), DiffMode::Unstaged).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        svc()
+            .apply_patch(reverted.path(), &patch, true, false)
+            .unwrap();
+        let file = reverted.path().join("a.txt");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), lines);
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o111,
+            0o111,
+            "the executable bit was reverted with the hunk"
+        );
+    }
+
+    /// An index entry named by `name`'s bytes, which macOS's file systems refuse to hold
+    /// on disk when they are not UTF-8, as a repository cloned elsewhere can carry them.
+    #[cfg(unix)]
+    fn index_entry(repo: &TempRepo, name: &[u8]) {
+        use std::os::unix::ffi::OsStrExt;
+        let blob = repo.path().join(".git/entry-content");
+        std::fs::write(&blob, "content\n").unwrap();
+        let id = repo.read_git(&["hash-object", "-w", blob.to_str().unwrap()]);
+        let mut info = format!("100644,{id},").into_bytes();
+        info.extend_from_slice(name);
+        let out = Command::new("git")
+            .current_dir(repo.path())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .args(["update-index", "--add", "--cacheinfo"])
+            .arg(std::ffi::OsStr::from_bytes(&info))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn two_paths_whose_names_are_not_utf8_are_never_reported_as_one() {
+        if !have_git() {
+            return;
+        }
+        // `a\xff` and `a\xfe` both decoded lossily to `a\u{FFFD}`: one name for two files,
+        // which a later command handed back would name neither of.
+        let repo = TempRepo::new();
+        repo.commit_file("b.txt", "one\n", "initial");
+        index_entry(&repo, b"a\xff");
+        index_entry(&repo, b"a\xfe");
+
+        let answers = [
+            ("status", svc().status(repo.path()).map(|s| s.files.len())),
+            (
+                "diff",
+                svc().diff(repo.path(), DiffMode::Staged).map(|d| d.len()),
+            ),
+        ];
+        for (site, answer) in answers {
+            match answer {
+                Err(GitError::NonUtf8Path(named)) => assert!(
+                    named.contains("a\\xff") || named.contains("a\\xfe"),
+                    "{site} named {named}"
+                ),
+                other => panic!("{site} answered {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_path_git_quotes_in_a_diff_reads_as_the_file_it_names() {
+        if !have_git() {
+            return;
+        }
+        // git writes `"a/caf\303\251.txt"` in a diff's header; the name is `café.txt`.
+        let repo = TempRepo::new();
+        repo.commit_file("café.txt", "one\n", "initial");
+        repo.write("café.txt", "two\n");
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let status = svc().status(repo.path()).unwrap();
+
+        assert_eq!(diffs.len(), 1);
+        assert_eq!(diffs[0].path, "café.txt");
+        assert_eq!(diffs[0].path, status.files[0].path);
+    }
+
+    #[test]
+    fn a_hunk_of_a_file_that_is_not_utf8_stages_its_own_bytes() {
+        if !have_git() {
+            return;
+        }
+        // Latin-1 text: `\xe9` is é. Read lossily, the hunk went back as U+FFFD's bytes.
+        let repo = TempRepo::new();
+        std::fs::write(repo.path().join("a.txt"), b"caf\xe9\nend\n").unwrap();
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-m", "initial"]);
+        std::fs::write(repo.path().join("a.txt"), b"caf\xe8\nend\n").unwrap();
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let staged = svc().apply_patch(repo.path(), &patch, false, true);
+
+        assert!(staged.is_ok(), "{staged:?}");
+        let blob = repo.git_output(&["cat-file", "blob", ":a.txt"]).stdout;
+        assert_eq!(blob, b"caf\xe8\nend\n");
+    }
+
+    #[test]
+    fn a_path_with_a_tab_in_its_name_reads_as_the_file_it_names() {
+        if !have_git() {
+            return;
+        }
+        // git quotes a tab inside a name as `\t`, and writes a real tab after a name that
+        // holds a space. Unquoting before cutting at the tab read `a<TAB>b.txt` as `a`.
+        let repo = TempRepo::new();
+        repo.commit_file("a\tb.txt", "old\n", "tab");
+        repo.commit_file("with space.txt", "old\n", "space");
+        repo.write("a\tb.txt", "new\n");
+        repo.write("with space.txt", "new\n");
+
+        let mut paths: Vec<String> = svc()
+            .diff(repo.path(), DiffMode::Unstaged)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.path)
+            .collect();
+        paths.sort();
+
+        assert_eq!(
+            paths,
+            vec!["a\tb.txt".to_string(), "with space.txt".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_hunk_read_under_diff_noprefix_is_applied_to_the_file_it_names() {
+        if !have_git() {
+            return;
+        }
+        // `diff.noprefix` drops `a/` and `b/`, and `git apply` strips one component anyway:
+        // a hunk of `docs/a.txt` was staged into the repository's own `a.txt`.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "old\n", "top");
+        repo.commit_file("docs/a.txt", "old\n", "docs");
+        repo.git(&["config", "diff.noprefix", "true"]);
+        repo.write("docs/a.txt", "new\n");
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        assert_eq!(diffs[0].path, "docs/a.txt");
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        let staged = svc().apply_patch(repo.path(), &patch, false, true);
+
+        assert!(staged.is_ok(), "{staged:?}");
+        assert_eq!(
+            repo.read_git(&["diff", "--cached", "--name-only"]),
+            "docs/a.txt"
+        );
+    }
+
+    #[test]
+    fn a_staged_hunk_keeps_the_whitespace_it_was_drawn_with() {
+        if !have_git() {
+            return;
+        }
+        // `apply.whitespace=fix` in any configuration would strip the trailing space Review
+        // showed, and stage bytes nobody saw.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "old\n", "initial");
+        repo.git(&["config", "apply.whitespace", "fix"]);
+        repo.write("a.txt", "new \n");
+
+        let diffs = svc().diff(repo.path(), DiffMode::Unstaged).unwrap();
+        let patch = diffs[0].patch_for_hunks(&[0]).unwrap();
+        svc().apply_patch(repo.path(), &patch, false, true).unwrap();
+
+        let staged = repo.git_output(&["cat-file", "blob", ":a.txt"]).stdout;
+        assert_eq!(String::from_utf8_lossy(&staged), "new \n");
     }
 
     #[test]
