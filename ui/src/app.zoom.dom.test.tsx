@@ -171,6 +171,70 @@ const ROUTES: [string, (panes: Three) => Promise<void>][] = [
   ],
 ];
 
+/**
+ * Where the keyboard is, where xterm draws its focused cursor, and where the focus line is
+ * drawn, are one answer (#188, items 1 and 2).
+ *
+ * Seen in the real window through the e2e harness on spec 051's branch: two panes wearing
+ * xterm's `.xterm.focus` after a directional focus, and a focus line that only a
+ * `mousedown` moved. Neither was looked at on screen here; the screen was locked.
+ */
+describe("the focus line follows the keyboard", () => {
+  async function sideBySide(): Promise<{ first: string; second: string }> {
+    await panesReady(1);
+    const first = Object.values(useWorkspace.getState().panes).find((p) => p.cwd === ".")!.id;
+    const second = shell(`/right-${run}`);
+    await act(async () => useWorkspace.getState().splitFocusedPane("row", second));
+    await panesReady(2);
+    await act(async () => useWorkspace.getState().setActivePane(first));
+    await settle();
+    return { first, second: second.id };
+  }
+
+  /** The live terminal's text area, which is where xterm takes the keyboard. */
+  function keyboardOf(container: HTMLElement, paneId: string): HTMLTextAreaElement {
+    const area = container.querySelector<HTMLTextAreaElement>(
+      `[data-pane="${paneId}"] .xterm-helper-textarea`,
+    );
+    if (!area) throw new Error(`pane ${paneId} has no terminal`);
+    return area;
+  }
+
+  it("a_directional_focus_leaves_one_terminal_drawn_focused", async () => {
+    const { container } = await mountApp();
+    const { first, second } = await sideBySide();
+    expect(document.activeElement).toBe(keyboardOf(container, first));
+
+    pressKey(document.body, "ArrowRight", { meta: true, alt: true });
+    await settle();
+
+    expect(activeTab().activePaneId).toBe(second);
+    expect(document.activeElement).toBe(keyboardOf(container, second));
+    const drawn = [...container.querySelectorAll(".xterm.focus")];
+    expect(drawn.map((el) => el.closest("[data-pane]")!.getAttribute("data-pane"))).toEqual([
+      second,
+    ]);
+  });
+
+  it("focus_that_arrives_without_a_mousedown_moves_the_focus_line_with_it", async () => {
+    // A Tab press, an assistive technology, or a script: anything that puts the keyboard
+    // in a pane's terminal without the surface seeing a mousedown first.
+    const { container } = await mountApp();
+    const { first, second } = await sideBySide();
+
+    await act(async () => keyboardOf(container, second).focus());
+    await settle();
+
+    expect(document.activeElement).toBe(keyboardOf(container, second));
+    expect(activeTab().activePaneId).toBe(second);
+    const lined = [...container.querySelectorAll("[data-pane][data-focused]")].map((el) =>
+      el.getAttribute("data-pane"),
+    );
+    expect(lined).toEqual([second]);
+    expect(lined).not.toContain(first);
+  });
+});
+
 describe("a zoom never hides where the keyboard is", () => {
   it.each(ROUTES)("focusing_a_pane_hidden_by_a_zoom_ends_the_zoom, by %s", async (_, move) => {
     const { container } = await mountApp();

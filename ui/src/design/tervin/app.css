@@ -429,13 +429,21 @@ kbd {
   }
 }
 
-[data-split] [data-pane][data-focused] {
+/* The pane's edge marks are drawn on the last child `PaneTree` gives every pane: an outline on
+   the pane itself is painted under `.terminal-surface`, which is positioned and opaque (#204). */
+[data-pane-ring] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+[data-split] [data-pane][data-focused] > [data-pane-ring] {
   outline: 1.5px solid var(--primary);
   outline-offset: -1px;
 }
 
 /* Waiting on you is the attention colour, and the pane header says it in words too. */
-[data-pane][data-wants-you] {
+[data-pane][data-wants-you] > [data-pane-ring] {
   outline: 1.5px dashed var(--attention);
   outline-offset: -1px;
 }
