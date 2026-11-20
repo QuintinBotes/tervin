@@ -81,12 +81,19 @@ while True: time.sleep(1)
         )
     });
     assert!(process_exists(&pid), "fixture child must really be running");
-    assert!(
-        std::fs::metadata(dir.path().join("heartbeat"))
-            .unwrap()
-            .len()
-            > 0
-    );
+    // Waited for rather than asserted at launch: the writer is a thread the fixture starts
+    // beside its protocol loop, and under load the handshake can finish before it is first
+    // scheduled (#132). What matters below is that it was writing before shutdown. Ten
+    // seconds is the launch's own bound above.
+    let heartbeat = dir.path().join("heartbeat");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while std::fs::metadata(&heartbeat).map_or(0, |m| m.len()) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the fixture's writer never wrote"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 
     let result = tokio::time::timeout(
         Duration::from_secs(10),
