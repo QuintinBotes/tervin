@@ -110,6 +110,7 @@ function capabilities(mcp: api.CapabilityLevel): api.Capabilities {
     concurrent_turns: unknown,
     steer: unknown,
     channel_relay: unknown,
+    skills: unknown,
     interrupt: unknown,
   };
 }

@@ -131,6 +131,8 @@ const CAPABILITY_IN_PROSE: Record<string, RegExp | null> = {
   steer: /\bsteer(?:s|ed|ing)?\b/i,
   // A bullet saying a runtime's prompts are relayed to a channel is the claim this bounds.
   channel_relay: /\brelay(?:s|ed|ing)?\b/i,
+  // A bullet saying a runtime loads a skill is the claim this capability exists to bound.
+  skills: /\bskills?\b/i,
   interrupt: null,
 };
 
