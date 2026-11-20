@@ -365,7 +365,9 @@ impl CheckedDir {
     }
 
     /// `name` in it, opened for reading, refusing a symbolic link rather than reading what it
-    /// names.
+    /// names. Without blocking, so a FIFO put at the name is opened and can then be refused
+    /// as not a regular file rather than waited on for a writer that never comes; a regular
+    /// file reads the same either way.
     pub fn open_file(&self, name: &std::ffi::OsStr) -> std::io::Result<std::fs::File> {
         use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
         let c = c_name(name)?;
@@ -374,7 +376,7 @@ impl CheckedDir {
             libc::openat(
                 self.fd.as_raw_fd(),
                 c.as_ptr(),
-                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
             )
         })
         .map_err(|e| link_or(&self.path.join(name), e))?;

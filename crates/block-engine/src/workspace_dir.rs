@@ -523,6 +523,23 @@ pub enum Trouble {
 /// Never fails: a project with no `.tervin/`, an unreadable one and a full one are all
 /// answers rather than errors, and the caller has to render all three anyway.
 pub fn discover(project_root: &Path) -> Workspace {
+    discover_after(project_root, &mut |_| {})
+}
+
+/// The moments in a discovery at which a test acts as another process would: a race cannot
+/// be scheduled, so the tests stand in these gaps instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moment {
+    /// The project root's device and inode have been read and the root not yet opened.
+    RootAdmitted,
+    /// A member has been admitted and nothing of it opened.
+    Admitted,
+    /// The directory holding a layout is held and the file in it not yet opened.
+    ParentHeld,
+}
+
+/// [`discover`], with `moment` run at each [`Moment`].
+fn discover_after(project_root: &Path, moment: &mut dyn FnMut(Moment)) -> Workspace {
     let root = project_root.join(DIR_NAME);
     let mut out = Workspace {
         present: root.is_dir(),
@@ -548,6 +565,11 @@ pub fn discover(project_root: &Path) -> Workspace {
         return out;
     }
 
+    // The project root, held once for every layout this discovery reads, so each is reached
+    // from this handle and a directory above the project swapped for a link while discovery
+    // runs cannot start a walk in another tree (#252).
+    let anchor = hold_root(project_root, moment);
+
     // A budget shared across every member, so no single directory can spend the whole
     // walk and leave the others unlisted.
     let mut budget = MAX_MEMBERS;
@@ -572,7 +594,7 @@ pub fn discover(project_root: &Path) -> Workspace {
                 &mut fingerprint,
                 &out.root,
                 &path,
-                read_member(&path, member, &out.root, project_root),
+                read_member(&path, member, &out.root, project_root, &anchor, moment),
             )
             .map_or_else(|p| out.problems.push(p), |f| out.entries.push(f));
         }
@@ -589,7 +611,7 @@ pub fn discover(project_root: &Path) -> Workspace {
                 &mut fingerprint,
                 &out.root,
                 &path,
-                read_member(&path, member, &out.root, project_root),
+                read_member(&path, member, &out.root, project_root, &anchor, moment),
             )
             .map_or_else(|p| out.problems.push(p), |f| out.entries.push(f));
         }
@@ -738,6 +760,8 @@ fn read_member(
     member: Member,
     directory_root: &Path,
     project_root: &Path,
+    anchor: &Result<OwnedFd, Trouble>,
+    moment: &mut dyn FnMut(Moment),
 ) -> Result<(Found, [u8; 32]), Problem> {
     let trouble = |trouble| Problem {
         path: path.to_path_buf(),
@@ -752,8 +776,12 @@ fn read_member(
     // time with no link followed at any of them (spec 051, T039). Every other member keeps
     // the link admission above — a link that resolves inside `.tervin/` — and the race on
     // an ancestor that comes with opening by path, which this spec does not close.
+    moment(Moment::Admitted);
     let opened = match member {
-        Member::Layout => open_without_links(directory_root, path),
+        Member::Layout => anchor
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|root| open_without_links(root.as_fd(), directory_root, path, moment)),
         _ => {
             open_read_only(None, path, Kind::File, Link::Follow).map_err(|e| Trouble::Unreadable {
                 detail: e.to_string(),
@@ -1006,21 +1034,62 @@ fn open_read_only(
     Ok(openat(at.unwrap_or(CWD), name, flags, Mode::empty())?)
 }
 
-/// Open a layout from `.tervin/` held open, one component at a time, following no link.
+/// Open the project root, refusing a root that is not the directory whose device and inode
+/// were read a moment before (#252).
+///
+/// The root is reached through a link where the project was opened through one, as a person
+/// opens a project; what is refused is a root that changed between the two looks, which is a
+/// directory above it swapped for a link to somewhere else. A swap before the first look is
+/// the project being somewhere else, and discovery then reads that one whole, digest included.
+fn hold_root(project_root: &Path, moment: &mut dyn FnMut(Moment)) -> Result<OwnedFd, Trouble> {
+    let unreadable = |e: std::io::Error| Trouble::Unreadable {
+        detail: e.to_string(),
+    };
+    let admitted = rustix::fs::stat(project_root).map_err(|e| unreadable(e.into()))?;
+    moment(Moment::RootAdmitted);
+    let root =
+        open_read_only(None, project_root, Kind::Directory, Link::Follow).map_err(unreadable)?;
+    let held = rustix::fs::fstat(&root).map_err(|e| unreadable(e.into()))?;
+    if (held.st_dev, held.st_ino) != (admitted.st_dev, admitted.st_ino) {
+        return Err(Trouble::Unreadable {
+            detail: "the project directory was replaced while it was being opened, so nothing \
+                     below it was read"
+                .to_string(),
+        });
+    }
+    Ok(root)
+}
+
+/// Open a layout from the held project root, one component at a time, following no link.
 ///
 /// `O_NOFOLLOW` covers only the last component of a path, so a path opened in one call
 /// would still follow a link in place of `layouts/` or a directory under it. Opened a
 /// component at a time from the directory before it, each with `O_NOFOLLOW`, no component
 /// below the project root is a link, and none can be swapped for one between the checks
 /// because each is reached from a handle already held (spec 051 review round 1, (a)3).
-fn open_without_links(directory_root: &Path, path: &Path) -> Result<OwnedFd, Trouble> {
-    use rustix::fs::{statat, AtFlags, FileType, CWD};
+/// `.tervin` is the first of them, reached from `root` rather than opened by its absolute
+/// path, which followed a link at any directory above it (#252).
+///
+/// **What it promises, and the one sample that makes it so.** A held directory keeps its
+/// identity across a move, and a directory moved out of the project can have its file
+/// replaced where it went before the file is opened from the handle. So once the file is
+/// open the same names are walked again from `root`, and the directory they reach must be
+/// the one the file came from, by device and inode, or the file is not used (#252). That is
+/// a sample after the open and not a watch: a directory moved out and back between the two
+/// walks is not seen.
+fn open_without_links(
+    root: BorrowedFd<'_>,
+    directory_root: &Path,
+    path: &Path,
+    moment: &mut dyn FnMut(Moment),
+) -> Result<OwnedFd, Trouble> {
+    use rustix::fs::{fstat, statat, AtFlags, FileType};
     use std::path::Component;
     // A refused open says it met a link only by asking the entry without following it:
     // `O_NOFOLLOW` answers a file link with `ELOOP` and, on macOS, a directory link with
     // `ENOTDIR`, so the error alone does not tell a link from anything else.
-    let refused = |at: Option<BorrowedFd<'_>>, name: &Path, e: std::io::Error| match statat(
-        at.unwrap_or(CWD),
+    let refused = |at: BorrowedFd<'_>, name: &Path, e: std::io::Error| match statat(
+        at,
         name,
         AtFlags::SYMLINK_NOFOLLOW,
     ) {
@@ -1035,27 +1104,41 @@ fn open_without_links(directory_root: &Path, path: &Path) -> Result<OwnedFd, Tro
     let relative = path
         .strip_prefix(directory_root)
         .map_err(|_| malformed("it is not under .tervin/"))?;
-    let mut dir = open_read_only(None, directory_root, Kind::Directory, Link::Refuse)
-        .map_err(|e| refused(None, directory_root, e))?;
-    let mut components = relative.components().peekable();
-    while let Some(component) = components.next() {
+    let mut names = vec![Path::new(DIR_NAME)];
+    for component in relative.components() {
         let Component::Normal(name) = component else {
             return Err(malformed("its path holds a component that is not a name"));
         };
-        let name = Path::new(name);
-        let kind = if components.peek().is_none() {
-            Kind::File
-        } else {
-            Kind::Directory
-        };
-        let next = open_read_only(Some(dir.as_fd()), name, kind, Link::Refuse)
-            .map_err(|e| refused(Some(dir.as_fd()), name, e))?;
-        if kind == Kind::File {
-            return Ok(next);
-        }
-        dir = next;
+        names.push(Path::new(name));
     }
-    Err(malformed("it names no file"))
+    let Some((file, dirs)) = names.split_last().filter(|(_, dirs)| !dirs.is_empty()) else {
+        return Err(malformed("it names no file"));
+    };
+    let walk = || -> Result<OwnedFd, Trouble> {
+        let mut dir: Option<OwnedFd> = None;
+        for name in dirs {
+            let at = dir.as_ref().map_or(root, AsFd::as_fd);
+            dir = Some(
+                open_read_only(Some(at), name, Kind::Directory, Link::Refuse)
+                    .map_err(|e| refused(at, name, e))?,
+            );
+        }
+        dir.ok_or_else(|| malformed("it names no directory"))
+    };
+    let parent = walk()?;
+    moment(Moment::ParentHeld);
+    let opened = open_read_only(Some(parent.as_fd()), file, Kind::File, Link::Refuse)
+        .map_err(|e| refused(parent.as_fd(), file, e))?;
+    let identity = |dir: &OwnedFd| fstat(dir).ok().map(|stat| (stat.st_dev, stat.st_ino));
+    let held = identity(&parent);
+    if held.is_none() || walk().ok().and_then(|again| identity(&again)) != held {
+        return Err(Trouble::Unreadable {
+            detail: "the directory holding it moved while it was being opened, so it was not \
+                     used"
+                .to_string(),
+        });
+    }
+    Ok(opened)
 }
 
 /// Read an opened member, refusing anything that is not a regular file, and never more
@@ -2107,7 +2190,15 @@ highlight = true
         let project = project.to_path_buf();
         std::thread::spawn(move || {
             let root = project.join(DIR_NAME);
-            let _ = tx.send(read_member(&path, member, &root, &project));
+            let anchor = hold_root(&project, &mut |_| {});
+            let _ = tx.send(read_member(
+                &path,
+                member,
+                &root,
+                &project,
+                &anchor,
+                &mut |_| {},
+            ));
         });
         rx.recv_timeout(std::time::Duration::from_secs(5))
             .expect("the read waited on the FIFO for a writer")
@@ -2317,6 +2408,105 @@ highlight = true
         assert!(
             body.contains("OFlags::RDONLY"),
             "the opener's flags are not read-only"
+        );
+    }
+
+    /// [`discover`], with `act` run the first time `at` is reached.
+    fn discover_acting(root: &Path, at: Moment, act: impl FnOnce()) -> Workspace {
+        let mut act = Some(act);
+        discover_after(root, &mut |reached| {
+            if reached == at {
+                if let Some(act) = act.take() {
+                    act();
+                }
+            }
+        })
+    }
+
+    /// Two projects at the same place below two directories, each with one layout named
+    /// for its project: `<base>/work/project` and `<base>/other/project`.
+    fn two_projects() -> (TempDir, PathBuf) {
+        let base = TempDir::new().expect("a temporary directory");
+        for (dir, name) in [("work", "ours"), ("other", "theirs")] {
+            let layouts = base.path().join(dir).join("project/.tervin/layouts");
+            fs::create_dir_all(&layouts).expect("the layouts directory");
+            fs::write(
+                layouts.join("main.json"),
+                format!(r#"{{"name":"{name}","panes":[]}}"#),
+            )
+            .expect("a layout");
+        }
+        let ours = base.path().join("work/project");
+        (base, ours)
+    }
+
+    fn layout_names(found: &Workspace) -> Vec<&str> {
+        found.of(Member::Layout).map(|e| e.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_layout_is_not_read_from_another_project_when_a_directory_above_the_root_is_swapped_for_a_link(
+    ) {
+        // #252 (1): the walk opened `.tervin` by its absolute path, and `O_NOFOLLOW` covers
+        // only the last component, so a directory above the project swapped for a link to a
+        // tree holding another project at the same place started the walk in that project.
+        let (base, ours) = two_projects();
+        let (work, other) = (base.path().join("work"), base.path().join("other"));
+        let found = discover_acting(&ours, Moment::Admitted, || {
+            fs::rename(&work, base.path().join("work.old")).expect("move the directory away");
+            std::os::unix::fs::symlink(&other, &work).expect("a link in its place");
+        });
+        assert!(
+            !layout_names(&found).contains(&"theirs"),
+            "a layout was read from another project: {:?}",
+            layout_names(&found)
+        );
+    }
+
+    #[test]
+    fn a_layout_is_not_read_from_a_directory_moved_out_of_the_project_after_it_was_held() {
+        // #252 (2): each directory is reached from a held handle and keeps its identity across
+        // a move, but its file can be replaced where it went before it is opened, and was then
+        // read though it was never below the project.
+        let p = Project::new();
+        p.write(
+            ".tervin/layouts/main.json",
+            r#"{"name":"inside","panes":[]}"#,
+        );
+        let elsewhere = TempDir::new().expect("somewhere else");
+        let (layouts, moved) = (
+            p.root().join(".tervin/layouts"),
+            elsewhere.path().join("layouts"),
+        );
+        let found = discover_acting(p.root(), Moment::ParentHeld, || {
+            fs::rename(&layouts, &moved).expect("move the directory out");
+            fs::write(moved.join("next"), r#"{"name":"outside","panes":[]}"#).expect("write");
+            fs::rename(moved.join("next"), moved.join("main.json")).expect("replace the file");
+        });
+        assert!(
+            !layout_names(&found).contains(&"outside"),
+            "a layout was read from a directory outside the project: {:?}",
+            layout_names(&found)
+        );
+    }
+
+    #[test]
+    fn a_project_root_replaced_between_its_two_looks_reads_no_layout() {
+        // #252 (1), the root's own check: its device and inode are read and then it is opened,
+        // and a directory above it swapped for a link between the two is refused.
+        let (base, ours) = two_projects();
+        let (work, other) = (base.path().join("work"), base.path().join("other"));
+        let found = discover_acting(&ours, Moment::RootAdmitted, || {
+            fs::rename(&work, base.path().join("work.old")).expect("move the directory away");
+            std::os::unix::fs::symlink(&other, &work).expect("a link in its place");
+        });
+        assert_eq!(layout_names(&found), Vec::<&str>::new());
+        assert!(
+            found.problems.iter().any(|p| p
+                .sentence()
+                .contains("was replaced while it was being opened")),
+            "{:?}",
+            found.problems
         );
     }
 }
