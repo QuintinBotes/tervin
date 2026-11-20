@@ -235,6 +235,8 @@ describe("the composer, while a turn is in flight", () => {
     const thread = codexThread({ accepts_input: true, turn_active: true });
     const caps = codexCapabilities();
     caps.concurrent_turns = { level: "unknown" };
+    // And no Stop to offer instead: a partial interrupt draws one, which is not this case.
+    caps.interrupt = { level: "unknown" };
     thread.capabilities = caps;
     useWorkspace.setState({ activeThreadId: "thr_codex", threads: { thr_codex: thread } });
 

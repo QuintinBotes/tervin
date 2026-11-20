@@ -561,7 +561,9 @@ impl GitService {
                     }
                 }
                 'u' => {
-                    if let Some(path) = rest.split(' ').nth(8) {
+                    // `<XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`: the path is the
+                    // tenth field and the rest of the record, spaces included.
+                    if let Some(path) = rest.splitn(10, ' ').nth(9) {
                         status.files.push(FileStatus {
                             path: path.to_string(),
                             original_path: None,
@@ -1148,8 +1150,14 @@ impl GitService {
 
     /// Detect a browser URL for the repository's remote, for pull-request links.
     pub fn remote_web_url(&self, root: &Path) -> Option<String> {
+        normalise_remote_url(&self.remote_url(root)?)
+    }
+
+    /// `origin`'s URL as git's configuration spells it. A read of local configuration:
+    /// `git remote get-url` contacts nothing.
+    pub fn remote_url(&self, root: &Path) -> Option<String> {
         let raw = self.run(root, &["remote", "get-url", "origin"]).ok()?;
-        normalise_remote_url(raw.trim())
+        none_if_empty(&raw)
     }
 }
 
@@ -3476,5 +3484,27 @@ mod tests {
 
         let staged = repo.git_output(&["cat-file", "blob", ":a.txt"]).stdout;
         assert_eq!(String::from_utf8_lossy(&staged), "new \n");
+    }
+
+    #[test]
+    fn an_unmerged_path_is_its_own_field_even_with_a_space_in_it() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("my notes.txt", "one\ntwo\n", "base");
+        repo.git(&["checkout", "-b", "other"]);
+        repo.commit_file("my notes.txt", "one\nTHEIRS\n", "theirs");
+        repo.git(&["checkout", "main"]);
+        repo.commit_file("my notes.txt", "one\nOURS\n", "ours");
+        repo.git_allow_failure(&["merge", "other"]);
+        let status = svc().status(repo.path()).unwrap();
+        let conflicted: Vec<&str> = status
+            .files
+            .iter()
+            .filter(|f| f.stage == StageState::Conflicted)
+            .map(|f| f.path.as_str())
+            .collect();
+        assert_eq!(conflicted, vec!["my notes.txt"]);
     }
 }

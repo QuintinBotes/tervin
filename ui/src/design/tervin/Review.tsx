@@ -10,9 +10,10 @@
  * first, because what it discards is in no commit and not in the index.
  */
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/strings";
 import type { useChanges } from "@/surfaces/review/useChanges";
@@ -201,10 +202,12 @@ export function ChangeSetDetail({
           {file.binary ? (
             <p className="m-0 px-3.5 py-2 text-sm text-muted-foreground">{file.binary}</p>
           ) : (
-            <DiffView hunks={file.hunks} />
+            <DiffView hunks={file.hunks} onLine={file.onLine} />
           )}
         </article>
       )}
+
+      <CommentTray comments={detail.comments} />
 
       {(detail.others.length > 0 || detail.more) && (
         <div data-testid="review-others" className="flex flex-col overflow-hidden rounded-xl border bg-card">
@@ -235,5 +238,79 @@ export function ChangeSetDetail({
         </div>
       )}
     </>
+  );
+}
+
+type Disabled = { disabled: true; disabledReason: string } | { disabled: false };
+
+/** A control whose reason for being disabled is drawn beside it, never only in a tooltip. */
+function WithReason({ disabled, children }: { disabled: Disabled; children: (describedBy?: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-2">
+      {children(disabled.disabled ? id : undefined)}
+      {disabled.disabled && <span id={id} className="text-xs text-muted-foreground">{disabled.disabledReason}</span>}
+    </span>
+  );
+}
+
+/**
+ * Comments on lines of this change set, and Send to the Thread that wrote it (spec 043 US1).
+ * Drawn only once there is something in it: a line pressed, a comment held, or a send's answer.
+ */
+export function CommentTray({ comments }: { comments: Detail["comments"] }) {
+  const field = useId();
+  const { draft, rows, send, held, sent, problem } = comments;
+  if (!draft && rows.length === 0 && !sent && !problem) return null;
+  return (
+    <section aria-label="Comments" data-testid="review-comments"
+      className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-2.5 text-sm select-text">
+      {draft && (
+        <div className="flex flex-col gap-1">
+          <label htmlFor={field} className="text-xs font-medium text-muted-foreground">{draft.label}</label>
+          <Input id={field} value={draft.text} onChange={(event) => draft.onText(event.target.value)} />
+          <div className="flex flex-wrap items-center gap-2">
+            <WithReason disabled={draft.add ? { disabled: false } : { disabled: true, disabledReason: "Write the comment first" }}>
+              {(describedBy) => (
+                <Button variant="outline" size="sm" disabled={!draft.add} aria-describedby={describedBy}
+                  onClick={() => draft.add?.()}>
+                  Add comment
+                </Button>
+              )}
+            </WithReason>
+            <Button variant="ghost" size="sm" onClick={draft.cancel}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {rows.map((row) => (
+        <div key={row.key} data-testid="review-comment" className="flex flex-col gap-0.5">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="font-mono text-xs text-muted-foreground">{row.address}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{row.text}</span>
+            <Button variant="ghost" size="sm" onClick={row.remove}>Remove</Button>
+          </div>
+          {row.stale && <span className="text-xs text-muted-foreground">{row.stale}</span>}
+          {row.include && (
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <input type="checkbox" checked={row.include.checked}
+                onChange={(event) => row.include!.onChange(event.target.checked)} />
+              Include it when sending
+            </label>
+          )}
+        </div>
+      ))}
+      {held && <p className="m-0 text-xs text-muted-foreground">{held}</p>}
+      {send && (
+        <WithReason disabled={send.disabled}>
+          {(describedBy) => (
+            <Button size="sm" disabled={send.disabled.disabled} aria-describedby={describedBy} onClick={send.onPress}>
+              {send.label}
+            </Button>
+          )}
+        </WithReason>
+      )}
+      {sent && <p role="status" className="m-0 text-xs text-muted-foreground">{sent}</p>}
+      {problem && <p role="alert" className="m-0 text-xs text-destructive">{problem}</p>}
+    </section>
   );
 }

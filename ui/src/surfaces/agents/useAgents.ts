@@ -345,6 +345,8 @@ export interface AgentRow {
   observedAt: string | null;
   /** Interrupt the turn in flight, where the runtime said it can be. Null otherwise. */
   stop: (() => void) | null;
+  /** A partial interrupt's caveat, drawn as text beside Stop. Null otherwise. */
+  stopNote: string | null;
   /** Open Review on the worktree Tervin gave it, for a finished agent. Null otherwise. */
   review: (() => void) | null;
   /**
@@ -593,6 +595,13 @@ export function useAgents() {
           : []),
       ];
 
+      const interrupt = view.capabilities?.interrupt;
+      const stoppable =
+        group === "working" &&
+        !outside &&
+        view.storedOnly !== true &&
+        (interrupt?.level === "supported" || interrupt?.level === "partial");
+
       return {
         id: view.id,
         role: view.role?.glyph ?? null,
@@ -654,22 +663,20 @@ export function useAgents() {
                 time: new Date(lastAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
               })
             : null,
-        // The runtime's own answer about whether a turn can be stopped, and only `supported`:
-        // a runtime that has said nothing has not said a turn can be interrupted. Never on an
-        // agent Tervin did not start, which it has no channel to, nor on a stored record.
-        stop:
-          group === "working" &&
-          !outside &&
-          view.storedOnly !== true &&
-          view.capabilities?.interrupt?.level === "supported"
-            ? () => {
-                void api
-                  .threadInterrupt(view.id)
-                  .catch((e: unknown) =>
-                    s.pushNotice(t("thread.interrupt.failed", { reason: describeError(e) })),
-                  );
-              }
-            : null,
+        // The runtime's own answer about whether a turn can be stopped, `supported` or
+        // `partial` (works, with the caveat in `stopNote`): a runtime that has said nothing
+        // has not said a turn can be interrupted. Never on an agent Tervin did not start,
+        // which it has no channel to, nor on a stored record.
+        stop: stoppable
+          ? () => {
+              void api
+                .threadInterrupt(view.id)
+                .catch((e: unknown) =>
+                  s.pushNotice(t("thread.interrupt.failed", { reason: describeError(e) })),
+                );
+            }
+          : null,
+        stopNote: stoppable && interrupt?.level === "partial" ? interrupt.note : null,
         // Review reads the worktrees Tervin cut, so the route is offered where Tervin placed
         // this agent in one, and not as a claim that it changed anything.
         review:

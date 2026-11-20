@@ -128,9 +128,18 @@ pub struct FileIndex {
     ///
     /// A ticket book rather than a statistic: nothing reads the number, and what it is
     /// for is that a walk can tell afterwards whether it is still the newest request.
-    /// See [`FileIndex::rebuild`], which is the only thing that touches it.
+    /// See [`FileIndex::ticket`], which is the only thing that moves it.
     requested: Arc<AtomicU64>,
 }
+
+/// A rebuild's place in the order of requests, taken when the walk is asked for.
+///
+/// Taken by the caller rather than by the walk, because a walk can start long after it
+/// was asked for: the startup walk is a thread of its own, and under load it began after
+/// a project change's walk had taken a newer ticket, so the newer walk was dropped and
+/// the index kept the project the window had left (`project_root_follows.rs`, 2026-11-19).
+#[derive(Debug)]
+pub struct Ticket(u64);
 
 impl FileIndex {
     pub fn new() -> Self {
@@ -158,7 +167,18 @@ impl FileIndex {
     /// holding the other's files, and `@path` completion then offers paths from a
     /// project nothing on screen names.
     pub fn rebuild(&self, root: &Path) -> Arc<Snapshot> {
-        let ticket = self.requested.fetch_add(1, Ordering::SeqCst) + 1;
+        self.rebuild_with(self.ticket(), root)
+    }
+
+    /// The next place in the order of rebuilds, for a walk that will start later.
+    pub fn ticket(&self) -> Ticket {
+        Ticket(self.requested.fetch_add(1, Ordering::SeqCst) + 1)
+    }
+
+    /// [`FileIndex::rebuild`] in the place `ticket` holds: a walk asked for later replaces
+    /// this one's result whichever of the two starts or finishes first.
+    pub fn rebuild_with(&self, ticket: Ticket, root: &Path) -> Arc<Snapshot> {
+        let ticket = ticket.0;
         let snapshot = Arc::new(walk(root));
 
         let mut current = self.snapshot.write();
@@ -876,6 +896,32 @@ mod tests {
             // nothing.
             assert_eq!(walked.root, first.path());
         }
+    }
+
+    #[test]
+    fn a_walk_asked_for_first_and_started_last_does_not_replace_the_later_request() {
+        // The startup walk's shape: asked for when the state is built, started when its
+        // thread gets to run. A project change in between is asked for later and must
+        // win even though its walk starts, and finishes, first.
+        let index = FileIndex::new();
+        let startup = project();
+        let changed = tempfile::tempdir().unwrap();
+        std::fs::write(changed.path().join("only.txt"), b"x").unwrap();
+
+        let asked_first = index.ticket();
+        index.rebuild(changed.path());
+        let walked = index.rebuild_with(asked_first, startup.path());
+
+        assert_eq!(
+            index.snapshot().root,
+            changed.path(),
+            "a walk asked for before the project change replaced it by starting after it"
+        );
+        assert_eq!(
+            walked.root,
+            startup.path(),
+            "the late walk still reports what it found"
+        );
     }
 
     #[test]

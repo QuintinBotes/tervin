@@ -207,6 +207,17 @@ fn make_room(tasks: &mut VecDeque<Task>) {
 /// this walk was running, in which case [`FileIndex::rebuild`] declines to install and
 /// the newer one answers for the index — see the ordering rule written down there.
 pub fn index_project(tasks: &Tasks, files: &FileIndex, root: &Path) -> Arc<Snapshot> {
+    index_project_with(tasks, files, root, files.ticket())
+}
+
+/// [`index_project`] in a place in the order of rebuilds taken earlier, for a walk that
+/// runs on a thread of its own and may start after a later request (the startup walk).
+pub fn index_project_with(
+    tasks: &Tasks,
+    files: &FileIndex,
+    root: &Path,
+    ticket: file_index::Ticket,
+) -> Arc<Snapshot> {
     let id = tasks.start(TaskKind::ProjectIndex, format!("Index {}", root.display()));
 
     // Asked before the walk rather than read off the result. `FileIndex::rebuild`
@@ -215,7 +226,7 @@ pub fn index_project(tasks: &Tasks, files: &FileIndex, root: &Path) -> Arc<Snaps
     // afterwards from one with nothing in it — and calling that success is the fake
     // this slice exists to refuse.
     let missing = !root.is_dir();
-    let snapshot = files.rebuild(root);
+    let snapshot = files.rebuild_with(ticket, root);
 
     if missing {
         tasks.failed(

@@ -23,7 +23,7 @@ const FILE: FileDiff = {
 };
 const CLAIM: PathAttribution = {
   path: FILE.path,
-  author: { thread_id: "thr_c0ffee3f2a", runtime_id: "claude", runtime_name: "Claude Code", ts: "2026-09-01T10:00:00Z" },
+  author: { thread_id: "thr_c0ffee3f2a", runtime_id: "claude", runtime_name: "Claude Code", ts: "2026-09-01T10:00:00Z", task_key: null, role_name: null, role_colour: null },
   also: [],
 };
 const TREE: KeptWorktree = { path: "/tmp/review-agent", branch: "tervin/agent", in_use: true, uncommitted: 2 };

@@ -275,3 +275,54 @@ describe("the composer, while a turn runs", () => {
     expect(new Set([steered.placeholder, joined.placeholder, held.placeholder]).size).toBe(3);
   });
 });
+
+/**
+ * `Partial` is "works, with a caveat the interface must show verbatim". A Stop drawn only
+ * for `supported` treated the caveat as an absence, which is the type's own words turned
+ * round: the control is drawn, and the caveat is text beside it rather than a tooltip.
+ */
+describe("the Stop a partial interrupt offers", () => {
+  const note = "Tervin sends `session/cancel`; no ACP agent has been seen ending a turn on it.";
+
+  function partialThread(): ThreadView {
+    const capabilities = {
+      ...acpCapabilities(),
+      concurrent_turns: { level: "unknown" },
+      interrupt: { level: "partial", note },
+    } as unknown as api.Capabilities;
+    return {
+      ...workingThread(),
+      capabilities,
+      info: { ...info(true), capabilities },
+    } as ThreadView;
+  }
+
+  it("a_partial_interrupt_offers_stop_and_says_its_note", async () => {
+    vi.spyOn(api, "threadInfo").mockResolvedValue(partialThread().info as api.ThreadInfo);
+    const interrupt = vi.spyOn(api, "threadInterrupt").mockResolvedValue(undefined);
+    useWorkspace.setState({ activeThreadId: "thr_acp", threads: { thr_acp: partialThread() } });
+
+    const { getByTestId, container } = render(<Composer />);
+    const stop = getByTestId("composer-send") as HTMLButtonElement;
+    expect(stop.textContent).toBe("Stop");
+    expect(stop.disabled).toBe(false);
+    // Text on the page, not only an attribute a pointer has to find.
+    const said = container.querySelector('[data-slot="composer-stop-note"]');
+    expect(said?.textContent).toBe(note);
+    expect(stop.getAttribute("aria-describedby")).toBe(said?.id);
+
+    fireEvent.click(stop);
+    await waitFor(() => expect(interrupt).toHaveBeenCalledWith("thr_acp"));
+  });
+
+  it("a_supported_interrupt_offers_stop_and_draws_no_note", () => {
+    const capabilities = { ...acpCapabilities(), concurrent_turns: { level: "unknown" } } as unknown as api.Capabilities;
+    const thread = { ...workingThread(), capabilities, info: { ...info(true), capabilities } } as ThreadView;
+    vi.spyOn(api, "threadInfo").mockResolvedValue(thread.info as api.ThreadInfo);
+    useWorkspace.setState({ activeThreadId: "thr_acp", threads: { thr_acp: thread } });
+
+    const { getByTestId, container } = render(<Composer />);
+    expect(getByTestId("composer-send").textContent).toBe("Stop");
+    expect(container.querySelector('[data-slot="composer-stop-note"]')).toBeNull();
+  });
+});
