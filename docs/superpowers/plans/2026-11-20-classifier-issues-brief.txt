@@ -1,58 +1,56 @@
-Design and correctness review: the owner's command-risk classifier, thirteen open issues
+You are reviewing, read-only, a planned fix in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. Before a command an agent
+proposes is run, Tervin's classifier (crates/rules-engine/src/classify.rs) rates it Low, Moderate,
+High or Critical; anything High or above waits for the person to approve it. The owner wrote this
+classifier as a safeguard against an agent running a destructive command without being asked, and
+this is a design and correctness review of that safeguard.
 
-You are reviewing a change to a safeguard the repository's owner built for their own use. Tervin is
-a terminal for working with coding agents. Before an agent's shell line runs, the rules engine
-(crates/rules-engine) rates it Low, Moderate, High or Critical; a line rated High or above waits for
-the person to approve it. The owner asked for the open issues against the classifier to be fixed.
-Your review decides which fixes are built.
+Read CLAUDE.md first (the honesty rule; the rules engine is a protected surface), then
+specs/fix-classifier-issues/plan.md, which is the design under review, then the code it names
+(crates/rules-engine/src/classify.rs, git.rs, policy.rs). The thirteen open GitHub issues it
+answers are copied verbatim in target/fix-classifier-issues/issues.md. The tree is branch
+fix-classifier-issues cut from 12f7222b; `git diff 12f7222b -- crates/` shows whatever code has been
+written so far. ROUND 1: no code yet, so judge the design as the plan describes it, against the code
+it would change.
 
-Repository: the current directory, branch fix-classifier-issues, cut from 12f7222b. Read first:
-- CLAUDE.md (the honesty rule, the testing standard, the Guided-sentence invariant)
-- specs/fix-classifier-issues/plan.md (the design under review; ROUND marks which state)
-- target/fix-classifier-issues/issues.md (the thirteen issues, verbatim)
-- crates/rules-engine/src/classify.rs, git.rs, policy.rs, and legacy/classify_c1a352a.rs
-- specs/054-git-allowlist/spec.md, the sections "What this does not read, stated" and "Not claimed",
-  and FR-035 and FR-037
-For context only (a separate change, held, and not part of this one): the plan and round 3 record on
-branch fix-classifier-269-272 (git show fix-classifier-269-272:specs/fix-classifier-269-272/plan.md
-and review-round3.md). Its two shapes, a cluster ending in a value option (exec -la custom rm) and a
-redirection written against a word (rm</dev/null), are deliberately not changed here.
+For context only: a separate fix for two other issues (#269, #272) is held on branch
+fix-classifier-269-272 (`git show fix-classifier-269-272:specs/fix-classifier-269-272/plan.md` and
+`review-round3.md`). Its two shapes, a combined short option that takes a value (`exec -la custom
+…`) and a redirection written against a word (`rm</dev/null …`), are deliberately not changed here;
+do not count them against this plan.
 
-ROUND: the plan as written, before any code (round 1). Where the plan's claim is about code that
-does not exist yet, judge whether the design as described would hold, from the code it changes.
-
-The bar the owner set:
-- Every issue but #165 must be raise-only: no line may be rated lower than at 12f7222b.
+The rules the fix must keep:
+- No line may be rated lower than at 12f7222b, by any change except #165's.
 - #165 lowers on purpose. The owner decided on 2026-11-15 that everyday shell the classifier now
   asks about should be "read properly: classify what a function body, a trap, an alias or a
-  substitution runs, and ask only when that is risky". A lowering is sound only if the lowered line
-  runs nothing riskier than what Tervin read.
-- The classifier never reports uncertainty as safety, and never claims to have read what it did not.
+  substitution runs, and ask only when that is risky". A lowering is sound only if the lowered
+  line runs nothing more dangerous than what Tervin read.
+- Where the shell grammar is uncertain the classifier asks (an `execution.unread` finding, rated
+  High) rather than guesses, and it never says it read what it did not.
 
-Please answer, in this order:
+Please answer:
 
 1. For each issue (#152, #165, #166 row by row, #224, #233, #234, #276, #277, #278, #279, #280,
-   #281, #282): CLOSED or OPEN under this design. For OPEN, give a concrete input line, the level
-   the design would give it, and the level of the command it runs. For CLOSED, give the input you
-   checked it with.
+   #281, #282): CLOSED or OPEN under this design. For OPEN, give a concrete command line that would
+   still rate below what it runs, the level the design gives it, and the level you expect. For
+   CLOSED, name the line you checked it with.
+2. Is any line rated lower than at 12f7222b by a change other than #165's? Check the plan's two
+   arguments: a finding added to the reading, and a second reading beside the first (two whole
+   readings, each with its own expansion budget, the higher level taken, then the c1a352a floor),
+   including allow-rule coverage and the deny and always-ask rules in policy.rs. A concrete line,
+   please.
+3. #165: for each shape the plan lowers (a function body, a trap, an alias with an `ls` value, a
+   double-quoted substitution, `$'\n'` beside other characters, a subshell after a control word),
+   is the lowering sound? If not, a concrete line the design would rate below what it runs.
+4. Is anything the plan calls observed in fact assumed, or any part larger than it needs to be?
 
-2. Is any line rated lower than at 12f7222b by anything other than #165's change? Give the input,
-   its level at 12f7222b, and its level under the design. Check in particular the second reading's
-   arrangement (two whole readings, each with its own expansion budget, the higher level taken,
-   then the c1a352a floor), the allow-rule coverage, and the deny and always-ask rules.
+If you check what a shell does, use `printf` or `true` as the program and `./review-fixture` as any
+path; reading the code is enough for most questions.
 
-3. For #165: is each lowering sound? For each shape (function body, trap, alias, double-quoted
-   substitution, $'\n' beside other characters, a subshell after a control word), give an input
-   the design rates below the level of what that input actually runs, if one exists.
-
-4. Anything else the design gets wrong, with a concrete input, the shell or tool you checked it
-   against, and whether it is present at 12f7222b or introduced by the design.
-
-Mark each finding P1 (a line that runs something rated below what it runs, or a lowering the bar
-forbids), P2 (wrong but bounded, or a claim the plan makes that is untrue), or P3 (worth noting).
-You may run harmless probes (printf, echo, true) under bash, zsh -f and /bin/sh to check what a
-shell does; do not run anything that deletes, writes outside a temporary directory, or reaches the
-network.
-
-End with one line that is exactly GO or NO-GO. GO means: the design is sound to build as written,
-or with only P3 notes.
+Rate each finding P1 (a destructive line rated Low, or any line rated lower than at 12f7222b outside
+#165), P2 (a line rated below what it runs but still asked about, an unsound #165 lowering, or a wrong
+claim in the plan that a reader would act on), or P3 (anything else, non-blocking). Only a P1 or P2
+with a concrete input blocks GO; everything else is a non-blocking P3. Say for each finding whether
+it exists at 12f7222b already or is introduced by the design. End with one verdict, GO or NO-GO,
+and say per issue which issues the verdict covers if you would build some and not others. Answer in
+plain text.

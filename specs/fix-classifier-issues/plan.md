@@ -140,8 +140,8 @@ Over-read: `ls *(Lk+100)` asks.
 A line-level finding in `expand`, beside FR-035's: an arithmetic context names a variable that the
 same line sets other than to a decimal number. Observed (zsh 5.9, bash 3.2.57, this machine): `read n <
 f; echo $((n))` with `f` holding `commands[git]=1` set zsh's command hash for `git`, and so did `let
-n`, `(( n ))`, `${a[n]}` and `[[ n -eq 1 ]]`; under bash, `read n < g; echo $((n))` with `g` holding
-`a[$(touch pwn)]` ran `touch`.
+n`, `(( n ))`, `${a[n]}` and `[[ n -eq 1 ]]`; under bash 3.2.57, a value read this way whose subscript
+holds a command substitution ran that command when `$((n))` evaluated it.
 
 - *Arithmetic contexts*, read from the line's text as FR-035 reads it: the bodies of `((…))`
   (`$((…))` included) and `$[…]`, the subscript of `${name[…]}` and zsh's `$name[…]`, the arguments of
