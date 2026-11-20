@@ -488,10 +488,11 @@ impl ProfileConfig {
 
     /// Read every profile's `binary` here, once, so every launch path is handed one value.
     ///
-    /// Trimmed, and on a built-in ACP id a blank one becomes that built-in's own program. The
-    /// Thread, the Task preview and the Task assembly each used to read the raw string their own
-    /// way, and code review rounds 3 to 5 each found one more spelling they disagreed on: a
-    /// trailing space, then a blank, then a file named " " that the Task found on PATH. A blank
+    /// Trimmed, and on a built-in ACP id or a structured adapter's a blank one becomes that
+    /// adapter's own program. The Thread, the Task preview and the Task assembly each used to read
+    /// the raw string their own way, and code review rounds 3 to 5 each found one more spelling
+    /// they disagreed on: a trailing space, then a blank, then a file named " " that the Task found
+    /// on PATH; #221 found a blank `codex` that a Thread started and a Task looked up as "". A blank
     /// binary on any other runtime stays blank, because an endpoint legitimately has none.
     ///
     /// Applied on both ways in: the file, here, and Settings, in [`Self::replacing_profiles`].
@@ -500,11 +501,18 @@ impl ProfileConfig {
         for profile in &mut self.profiles {
             profile.binary = profile.binary.trim().to_string();
             if profile.binary.is_empty() {
-                if let Some(spec) = built_ins
+                let own = built_ins
                     .iter()
                     .find(|spec| spec.runtime_id == profile.runtime_id)
-                {
-                    profile.binary = spec.binary.clone();
+                    .map(|spec| spec.binary.clone())
+                    .or_else(|| match profile.runtime_id.as_str() {
+                        crate::claude::RUNTIME_ID => Some(crate::claude::default_binary()),
+                        "codex" => Some(crate::codex::runtime::DEFAULT_BINARY.to_string()),
+                        crate::muse::RUNTIME_ID => Some(crate::muse::BINARY.to_string()),
+                        _ => None,
+                    });
+                if let Some(binary) = own {
+                    profile.binary = binary;
                 }
             }
         }
@@ -1196,6 +1204,12 @@ name = "LM Studio"
 runtime_id = "lm-studio"
 binary = ""
 endpoint = "http://127.0.0.1:1234/v1"
+
+[[profile]]
+id = "codex-blank"
+name = "Codex"
+runtime_id = "codex"
+binary = ""
 "#,
         )
         .unwrap();
@@ -1216,6 +1230,11 @@ endpoint = "http://127.0.0.1:1234/v1"
             binary("lm-studio").as_deref(),
             Some(""),
             "an endpoint runs no program, and was given one"
+        );
+        assert_eq!(
+            binary("codex-blank").as_deref(),
+            Some("codex"),
+            "a blank binary on a structured adapter is not read as that adapter's own program (#221)"
         );
 
         // Settings is the other way in, and reads it the same.

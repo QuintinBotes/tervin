@@ -532,7 +532,7 @@ pub async fn open(
     });
 
     tokio::spawn(read_stdout(stdout, shared.clone()));
-    {
+    let stderr_read = {
         let shared = shared.clone();
         tokio::spawn(async move {
             // Diagnostics about the runtime, never protocol: stdout is the protocol.
@@ -549,8 +549,8 @@ pub async fn open(
                 }
                 shared.note(Severity::Warning, line);
             }
-        });
-    }
+        })
+    };
 
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
     let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
@@ -566,6 +566,7 @@ pub async fn open(
                 status = child.wait() => Some(status),
                 _ = stop_rx => None,
             };
+            let unasked = finished.is_some();
             let status = match finished {
                 Some(status) => status,
                 None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
@@ -578,6 +579,12 @@ pub async fn open(
             };
             shared.running.store(false, Ordering::SeqCst);
             shared.pending.lock().clear();
+            // Its reason is read from stderr, here and by a launch waiting on `reaped`, so the
+            // last line is in before either looks (#131). A stop that was asked for says no
+            // reason and does not wait.
+            if unasked {
+                let _ = tokio::time::timeout(crate::runtime::STDERR_DRAIN, stderr_read).await;
+            }
             let (published, _) =
                 crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
             let _ = reaped_tx.send(Some(published));

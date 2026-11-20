@@ -290,6 +290,13 @@ function PaneLeaf({
           }}
         />
       )}
+      {/*
+        The focus hairline and the ring, drawn by `tervin/app.css` on this layer rather than
+        on the pane itself. An outline on `[data-pane]` is painted before its positioned
+        children, and `.terminal-surface` is positioned and opaque, so it covered both (#204).
+        Last, so it is painted after the well and the dimming layer.
+      */}
+      <div data-pane-ring aria-hidden />
     </div>
   );
 }

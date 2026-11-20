@@ -1,0 +1,12 @@
+Design and correctness review, round 3 and the last, of two safeguards in the owner's own project, Tervin. Read-only, at the current working directory. Nothing is implemented yet: this reviews a written plan. (The working tree has unrelated edits for other issues; the plan's subjects are not yet changed.)
+
+Read specs/fix-ui-and-flaky-issues/plan.md in full. The section that is now the proposal is "Round 3 amendments"; it narrows both designs again in answer to specs/fix-ui-and-flaky-issues/review-round2.md, which you wrote. Where round 3 drops something from rounds 1 and 2, the drop is the proposal. CLAUDE.md's "The honesty rule" and "Load-bearing invariants" are the standard.
+
+Code to check against: crates/tervin-app/src/commands.rs (`first_line`, `answer_from_banner`, `BannerAnswer::Ignored`, `not_decided`), crates/tervin-app/src/macos.rs (`menu_bar::request_item`, `menu_bar::answer`, `MenuAnswer::Ignored`, `notify::approval::banner`), crates/tervin-app/src/lib.rs (`menu_label`, the `Ignored` arms), ui/src/lib/steprunner.ts (`lineCount`, `CONTROL`, `submittableAsOneCommand`, the preflight loop, the post-edit check, the write, `isThisStep`), ui/src/lib/triggers.ts, crates/block-engine/src/notebook.rs and workflow.rs (what a step's command can contain), and the three approval components named in the amendment.
+
+Questions:
+1. #260: with the press answered as `Ignored`, is there a concrete action that the banner or menu can still approve while drawing it differently from what `resolve_request` releases? Does reusing `Ignored` leave any state a person would notice as wrong?
+2. #223: is there a concrete step (from a workflow, a notebook, a trigger, or an edit at the sheet) for which the bytes written differ from the one listed line plus one CR, or for which a multi-line step is written?
+3. Is the out-of-scope paragraph for the window's rendering an honest boundary for this change, given that the change sends no new requests to those surfaces?
+
+Severity: P1 (unseen or unconsented text can still be approved or submitted through what this change touches, with a concrete input), P2 (a concrete input under which the change is wrong in a way a person would notice, or a missing case the planned tests would not catch), P3 (minor). Only a P1 or P2 with a concrete input, in what this change touches, blocks. End with exactly one line, "VERDICT: GO" or "VERDICT: NO-GO", followed by the blocking findings if NO-GO.

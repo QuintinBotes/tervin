@@ -104,6 +104,11 @@ def run_steps():
                 cond.wait_for(lambda: count(step["wait"]) >= step.get("count", 1), timeout=20)
         elif "sleep" in step:
             time.sleep(step["sleep"])
+        elif "late_stderr" in step:
+            # A helper holding the same stderr writes this line after the host is gone (#131).
+            import subprocess
+            subprocess.Popen(["/bin/sh", "-c", 'sleep 0.5; echo "$0" >&2', step["late_stderr"]],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         elif "exit" in step:
             # The host gone mid-turn: stdout closes with nothing after the last line sent.
             os._exit(step["exit"])
@@ -1271,6 +1276,29 @@ fn kept_unknown_items(
         .filter(|e| matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type == "muse/futureKind"))
         .map(|e| serde_json::from_str(&bodies[&e.raw.as_ref().unwrap().pointer]).unwrap())
         .collect()
+}
+
+#[tokio::test]
+async fn a_last_error_line_read_after_the_exit_is_still_the_reason_given() {
+    // Issue #131, which Codex's app-server showed under load: the exit was handled before the
+    // last stderr line was read, so the reason was the exit status instead of the host's words.
+    let steps = json!([
+        // The launch's last call, so the exit below does not end the launch itself.
+        {"wait": "skill/list"},
+        {"sleep": 0.2},
+        {"late_stderr": "error: the session store is locked by another muse"},
+        {"exit": 3},
+    ]);
+    let (_peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::ThreadFailed { .. })
+    })
+    .await;
+    let Some(EventPayload::ThreadFailed { reason, .. }) = events.last().map(|e| &e.payload) else {
+        unreachable!("events_until stops on the failure")
+    };
+    assert!(reason.contains("session store is locked"), "{reason}");
 }
 
 #[tokio::test]

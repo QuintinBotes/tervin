@@ -1537,7 +1537,8 @@ describe("the focus ring", () => {
     // The two that remained were `PaneTree`'s focused-pane marker, and they were an
     // exemption a test had to enumerate by file *and line number* to keep honest — the
     // assertion moved every time something above it in the file did. The marker is now
-    // `[data-pane][data-focused]` in `tervin/app.css`, where the argument for it lives beside
+    // `[data-pane][data-focused] > [data-pane-ring]` in `tervin/app.css` (a layer above the
+    // well since #204), where the argument for it lives beside
     // the rule: 1.5px at `outline-offset: -1`, not the focus ring's 2px at `+2`, because
     // it says which pane has the keyboard rather than which control a press acts on. The
     // box carried `--radius-well` so the ring followed the well's corner instead of cutting
@@ -1552,7 +1553,7 @@ describe("the focus ring", () => {
     // And the marker did not simply vanish, which is what an empty list above would
     // otherwise be indistinguishable from: the rule that replaced those two lines, and
     // the component still saying which pane is focused.
-    const marker = /\[data-pane\]\[data-focused\]\s*\{([^}]*)\}/.exec(PAGE_CSS);
+    const marker = /\[data-pane\]\[data-focused\] > \[data-pane-ring\]\s*\{([^}]*)\}/.exec(PAGE_CSS);
     if (!marker) throw new Error("tervin/app.css no longer marks the focused pane");
     expect(marker[1]).toContain("outline: 1.5px solid var(--primary)");
     expect(marker[1]).toContain("outline-offset: -1px");

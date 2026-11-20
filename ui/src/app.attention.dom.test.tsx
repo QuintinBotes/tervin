@@ -25,6 +25,7 @@ import {
   setWindowWidth,
 } from "./app.harness";
 import { nextPaneWantingYou, useWorkspace, type Pane, type ThreadView } from "./lib/store";
+import { PAGE_CSS } from "./design/pagesheets.testkit";
 
 let spawnCount = 0;
 let handlers: Map<string, (payload: unknown) => void>;
@@ -241,6 +242,61 @@ describe("the menu bar extra (spec 050)", () => {
     expect(Object.values(useWorkspace.getState().panes).some((p) => p.bell)).toBe(false);
     const s = useWorkspace.getState();
     expect(s.tabs.find((t) => t.id === s.activeTabId)!.activePaneId).toBe(first);
+  });
+});
+
+/**
+ * Where the ring and the focus hairline are painted (#204).
+ *
+ * jsdom paints nothing, so what is held is the order CSS 2.1 Appendix E paints in: a box's
+ * own outline is drawn before its positioned descendants, and `.terminal-surface` is
+ * positioned and opaque, so an outline on `[data-pane]` itself is painted under the well.
+ * The mark has to be drawn by a positioned element that comes after the well, and after the
+ * dimming layer, which is the last thing the pane drew before. The page's own sheets are
+ * loaded so the computed outline is the one the window would apply.
+ *
+ * Not observed: a photograph of the ring in the real window. The screen was locked.
+ */
+describe("the marks drawn on a pane's edge", () => {
+  function painted(pane: Element, outline: string): Element[] {
+    return [pane, ...pane.querySelectorAll("*")].filter((el) =>
+      getComputedStyle(el).outline.includes(outline),
+    );
+  }
+
+  function assertPaintedAboveTheWell(pane: Element, outline: string): void {
+    const marks = painted(pane, outline);
+    expect(marks, `nothing in the pane draws ${outline}`).toHaveLength(1);
+    const [mark] = marks as [HTMLElement];
+    expect(mark, "the pane's own outline is painted under its positioned well").not.toBe(pane);
+    const well = pane.querySelector(".terminal-surface")!;
+    expect(getComputedStyle(well).position).toBe("relative");
+    expect(well.contains(mark)).toBe(false);
+    expect(mark.parentElement).toBe(pane);
+    // Last, so it follows the well and the dimming layer in the order positioned boxes paint.
+    expect(pane.lastElementChild).toBe(mark);
+    const style = getComputedStyle(mark);
+    expect(style.position).toBe("absolute");
+    expect(style.pointerEvents).toBe("none");
+  }
+
+  it("paints_the_ring_and_the_focus_hairline_after_the_terminal_surface", async () => {
+    const sheet = document.createElement("style");
+    sheet.textContent = PAGE_CSS;
+    document.head.append(sheet);
+    try {
+      backend();
+      useWorkspace.getState().setAppearance({ inactivePaneDim: 0.3 });
+      const { container } = await mountApp();
+      const { first, second } = await twoPanes();
+      await notify("backend-/split");
+
+      const pane = (id: string) => container.querySelector(`[data-pane="${id}"]`)!;
+      assertPaintedAboveTheWell(pane(second), "1.5px dashed var(--attention)");
+      assertPaintedAboveTheWell(pane(first), "1.5px solid var(--primary)");
+    } finally {
+      sheet.remove();
+    }
   });
 });
 

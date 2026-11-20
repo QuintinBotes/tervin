@@ -1,0 +1,37 @@
+You are reviewing a design for correctness, in the owner's own repository (Tervin, a terminal
+workspace; Rust host plus React UI). Read-only. The working tree is this repository on branch
+`fix-spec-board-issues`.
+
+Read `specs/fix-spec-board-issues/plan.md`: five planned changes, A to E, each tied to a GitHub
+issue (#292, #290, #247, #258, #249). Then read the code each one names:
+
+- A: `crates/tervin-app/src/work.rs` (`RoleDraft`, `save_role`, `role_save`),
+  `crates/tervin-work/src/store.rs` (`Store::save_role`, `Store::role`, `refuse_a_later_stamp`,
+  `rfc3339`), `ui/src/surfaces/settings/useSettings.ts` (`roleFormOf`, `roleFromForm`),
+  `ui/src/surfaces/settings/roles.tsx`.
+- B: `crates/tervin-app/src/commands.rs` (`workspace_dir_consent`), `crates/tervin-app/src/state.rs`
+  (`consent_key`, `read_consent`, `record_consent`, `forget_consent`),
+  `crates/block-engine/src/store.rs` (`kv_set`, `kv_get`, `kv_delete`, the `kv` table).
+- C: `crates/tervin-app/src/work.rs` (`spec_validate`, `validate_spec`, `read_spec_locked`),
+  `ui/src/surfaces/specs/useSpecs.ts` (`adopt`, `revalidate`), `ui/src/lib/api.ts` (`specValidate`).
+- D: `crates/tervin-app/src/work.rs` (`preview_launch`, `profile_views`), `ui/src/lib/profiles.ts`.
+- E: every public writing method of `crates/tervin-work/src/store.rs`.
+
+For each of A to E answer: does the design do what its issue asks (`gh issue view <n>` is not
+available to you; the plan states each issue), is there a concrete input under which it writes the
+wrong thing, loses a person's edit, accepts what it says it refuses, or refuses a correct action,
+and is the stated remaining window accurate. Also say whether any repository consistency test is
+likely to need to move with it (`ui/src/ipc.registered.test.ts`, `ui/src/exports.reachable.test.ts`,
+`crates/tervin-app/tests/capability_surface.rs` and similar).
+
+Rate each finding P1 (wrong outcome with a concrete input), P2 (a real gap with a concrete input),
+or P3 (wording or test strength). Give the concrete input for any P1 or P2. End with one line per
+section, `A: GO` or `A: NO-GO`, and so on to E.
+
+Round 2: `specs/fix-spec-board-issues/review-round1.md` holds the first round's findings. A, B, C
+and E were revised in the plan to answer them; check each revision against the finding it answers
+as well as afresh. D and E were GO in round 1 and are included only for the revised wording of E.
+
+Round 3: `specs/fix-spec-board-issues/review-round2.md` holds the second round's findings. A, B
+and C were revised again to answer them. D and E were GO in rounds 1 and 2; give them a line
+each. This is the last round.
