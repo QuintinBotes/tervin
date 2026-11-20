@@ -659,12 +659,15 @@ async fn adding_an_agent_under_the_id_a_held_thread_was_launched_from_is_refused
         .expect("the held Thread has no location");
     assert_eq!(located.runtime_name, "Helper");
 
-    // Stopped, as `thread_stop` stops a Thread no Task owns, the same Add goes through.
+    // An agent that has exited records nothing, and the window may offer no way to stop
+    // it, so its registration left behind does not block the edit (review round 1): the
+    // same Add goes through with the session still in the registry.
     session.shutdown().await.unwrap();
-    world.state.threads.write().remove(&started.thread_id);
+    assert!(!session.is_running() && !session.accepts_input());
+    assert!(world.state.threads.read().contains_key(&started.thread_id));
     world
         .add("HELPER", &["--acp", "--other"])
-        .expect("Add was refused with nothing held");
+        .expect("Add was refused for an agent that had exited");
     let adapter = world.state.agents.read().get(&id).unwrap();
     assert_eq!(adapter.identity().display_name, "HELPER");
 }
