@@ -1,189 +1,212 @@
 # Implementation Plan: Review Voice inside Tervin
 
-**Branch**: `020-review-voice` | **Date**: 2026-11-15 | **Spec**: [spec.md](spec.md)
+**Branch**: `020-review-voice` | **Date**: 2026-11-15, brought up to the code on 2026-11-19 | **Spec**: [spec.md](spec.md)
 
-**Input**: `specs/020-review-voice/spec.md`, checked against the tree at `2336885` (`plans-018-022`, cut
-from `plans-001-013-014-015`) and against review-voice 1.25.0 as installed on this machine.
+**Input**: `specs/020-review-voice/spec.md`, first checked against the tree at `2336885` (`plans-018-022`)
+and review-voice 1.25.0; re-read on 2026-11-19 against `aaad4352` (`origin/v3-p4-models`, wave 5 branch
+`wave-5-020-review-voice`) and review-voice **1.27.0**, which is the contract now (see "The contract,
+pinned to 1.27.0").
 
 ## Summary
 
-Tervin spawns the review-voice bundle as a process and draws what it prints. A new
+The design: Tervin spawns the review-voice bundle as a process and draws what it prints. A new
 `crates/tervin-app/src/review_voice.rs` builds every argv Tervin may send, resolves `node` through
-`tervin_core::binaries` and the bundle from a Settings value, bounds a review at 45 minutes, records
-each spawn as a Ledger Run, and parses `review --json`, `explain --json`, `policy`, `post-check` and
-`post`'s preview. The Review surface gains a "Review voice" section whose rows are review-voice's
-findings, labelled with the run id; each row's buttons are one `feedback` process (US1, US2). Posting
-is one `post --confirm` after a sheet that shows `post`'s own preview (US4). The voice's policies are
-rows in Settings (US6). The merge-queue gate (US3) and the local review (US5) wait on two things that
-do not exist: spec 013's queue and a `review --base` in review-voice, which 1.25.0 still lacks.
+`tervin_core::binaries` and the bundle from a Settings value, checks the bundle's own `--version`
+against the pinned contract, bounds every spawn, and hands back what review-voice printed. Nothing of
+review-voice runs in Tervin's process, as `docs/EXTENSIBILITY.md` requires: it is a Node process on the
+far side of argv and stdout, and its agents are `claude` processes it starts itself, outside Tervin
+Rules.
 
-Nothing of review-voice runs in Tervin's process, as `docs/EXTENSIBILITY.md` requires: it is a Node
-process on the far side of argv, stdin and stdout, and its agents are `claude` processes it starts
-itself, outside Tervin Rules, which the consent sheet says.
+**What changed on 2026-11-19.** review-voice 1.27.0 has `review --base <ref>` (its issue #410), the
+local review spec US5 asked for: a branch review reads nothing from GitHub. This plan first put US1 on
+it ("Review with Review Voice" on a change set's commits), with US2's finding rows and a consent sheet,
+and took that design to review with five IPC commands. **Three rounds of review left none of
+them** (`review-gate.md`, `reviews/`): round 1 took out the branch review, `feedback` and `explain`,
+with four P1 and nine P2 findings, three of which need a change in review-voice; round 2 took `policy
+rollback` out; round 3, the last, found NO-GO for the two left, `review_voice_status` and
+`review_voice_policy` (US6, the voice's policies in Settings), and they were taken out too ("After
+round 3" below). **This wave builds no code.** What it leaves is this plan and tasks.md brought up to
+1.27.0 and to the tree at `aaad4352`, the gate with three rounds of findings, the owner's list of
+changes in review-voice those findings ask for, and the US6 host half as round 3 read it in the
+branch's history (`19098f64`, removed in `e6b1ccfa`).
 
-Protected, each covered by one `review-gate.md` (T003): seven new IPC commands; three new outbound
-call sites (`review` reads GitHub and sends the diff to Claude through `claude -p`, `queue` reads
-GitHub, `post` writes to GitHub), each a row in `nothing_leaves_this_machine.rs` and `SECURITY.md`;
-a new `append_run` call site; the consent record. No SQLite schema changes: consent and the last run
-id per Task are `kv` rows, as `.tervin/` consent already is (`state.rs`, `record_consent`).
+The pull-request form of US1 still needs a pull request number Tervin does not hold (spec 015 US1) and
+a captured fixture (T002). Posting (US4) is not built. The merge-queue gate (US3) waits on spec 013's
+queue, which has none of its tasks done at `aaad4352`.
+
+Protected, and covered by `review-gate.md` (T003) and its review: what each command would have added
+to the IPC surface. Nothing protected changed.
 
 ## Technical Context
 
-**Language/Version**: Rust 1.82 MSRV, verified on 1.97.1; TypeScript for the Review section, the
-posting sheet and the Settings rows. review-voice needs Node 22 or newer; this machine has
-`/Users/quintinbotes/.nvm/versions/node/v26.13.1/bin/node`, which a `.app` launched from Finder does
-not see on its own PATH (the `binaries` case `OnLoginPath`).
+**Language/Version**: Rust 1.82 MSRV, verified on 1.97.1; TypeScript for the Review section and the
+Settings group. review-voice needs Node 22 or newer; this machine has
+`/opt/homebrew/opt/node@22/bin/node` (22.23.5) and an nvm Node 26, neither of which a `.app` launched
+from Finder sees on its own PATH (the `binaries` case `OnLoginPath`).
 
-**Primary Dependencies**: none new in Tervin. review-voice 1.25.0 is the contract read.
+**Primary Dependencies**: none new in Tervin. review-voice 1.27.0 is the contract.
 
-**Storage**: none new. `kv` keys `review-voice-consent:<canonical root>` (digest and time, the shape
-`ConsentRecord` already has) and `review-voice-run:<task id>` (the last run id). review-voice's own
-SQLite store under `~/Library/Application Support/review-voice/` is the record of findings and
-feedback; Tervin never copies a finding into its own tables except through spec 043's `findings`
-table when that lands (T027). `REVIEW_VOICE_DATA_DIR` is set by tests only.
+**Storage**: none new, then or now. The design read one `kv` key, `review_voice.bundle` (the bundle
+path, written by Settings through `settings_set`). review-voice's own SQLite store under `~/Library/Application
+Support/review-voice/` is the record of findings, feedback and policies; Tervin copies nothing out of
+it. The design named that store once, canonically, and never created it (round 1, P2 11; round 2, P2 4);
+round 3 found the canonical default could differ from review-voice's own lexical one (P2 4).
 
-**Testing**: a fixture executable on a test PATH that replays JSON captured from a real 1.25.0 run and
-records its argv (`crates/tervin-app/tests/fixtures/review-voice/`); the real bundle offline with
-`REVIEW_VOICE_DATA_DIR=<tmp>` for `record`, `feedback`, `explain`, `calibrate`, `policy`, `status`,
-returning early and naming the path when no bundle resolves; one live test behind
-`TERVIN_LIVE_REVIEW_VOICE=1`, which needs the owner's Claude session and a GitHub credential;
-`pnpm exec vitest run --maxWorkers=4` for the surfaces.
+**Testing**: the real 1.27.0 bundle, offline, for everything that was built and reviewed
+(`19098f64`). A branch review
+(`review --base`) reads no GitHub, and `REVIEW_VOICE_FAKE_AGENTS=<dir>` serves each agent's answer
+from a file instead of calling `claude` (`src/agents/runner.ts:61-63`: with the variable set the
+fake answers and nothing falls through to a billed model), so a real review runs end to end in a
+temporary repository with a temporary `REVIEW_VOICE_DATA_DIR`, records a real run, and that run is
+what `calibrate` and `policy` act on. The four agent answers, inline in
+`crates/tervin-app/tests/review_voice_store.rs`, are hand-written to review-voice's own schemas and say
+so; everything else in those tests is review-voice's own output. Tests return early, naming the
+path they looked at, when no bundle resolves (`TERVIN_REVIEW_VOICE_BUNDLE`, else the newest under
+`~/.claude*/plugins/cache/review-voice/review-voice/`). The pull-request form and posting still need a
+capture from a real run (T002, owner).
 
-**Constraints**: Tervin never passes `--post` to `review` and never spawns `watch`, `reply`, `sync`,
-`outcomes`, `purge` or `decline`; `post` carries `--confirm` only from an answered sheet whose preview
-digest still matches; a finding, tier, reach, verifier word or policy state is drawn only from a run
-Tervin spawned or from `policy show`; a `held` finding is never drawn as blocking; no Tervin verdict
-comes from a finding.
+**Constraints** (the design's, for when it returns): four verbs and no others (`--version`, `status`,
+`policy show` and `approve <id>`, `calibrate`), in a cleared environment, at `/`, with `/var/empty` as
+`PATH`; a policy state drawn only from `policy show` or `calibrate`'s own output; `calibrate` only on a
+press.
 
-**Scale/Scope**: one new module, edits to `commands.rs`, `lib.rs`, `ledger.rs`'s header,
-`nothing_leaves_this_machine.rs`, two surfaces, four documents.
+**Scale/Scope**: documents only on this branch.
 
 ## Constitution Check
 
 | Principle | Status | How this plan meets it |
 |---|---|---|
-| I Honesty | Pass | Every row says "per review-voice run <id>"; no run reads "Not reviewed yet", never "clean"; an absent `review --base` is an absence row in the queue, never a pass; `Unproven` is drawn as the `Located` sentence. |
-| II Real-thing testing | Pass with a stated gap | The real bundle runs offline for the voice and the policies. `review` and `post` reach GitHub and Claude, so they are tested against a fixture replaying a captured real run, and once live behind `TERVIN_LIVE_REVIEW_VOICE=1`. The capture itself waits on the owner (T002). |
-| III Consent | Pass with required review | The sheet shows `conventions`' output and the file list before the first run; consent is to the digest of that text; `REVIEW_VOICE_NO_COMMANDS=1` until the trusted config's bytes are consented to. |
-| IV Gate integrity | Pass with required review | Seven IPC commands, three outbound sites, one `append_run` site, consent: T003 before every `[REVIEW]` task. The agents run outside Rules and the sheet says so; Tervin claims no gate over them. |
-| VII One list | Pass | `FEEDBACK_ACTIONS` is mirrored once, in `review_voice.rs`, and a test compares it with the bundle's own refusal of an eighth word. The never-spawned verbs are one constant a source scan reads. |
-| VIII Smallest change | Pass | `record_consent`'s pattern, `settings_get`, `append_run`, `binaries::locate` and 013's `GateRow` are reused; no schema step. |
+| I Honesty | Pass (design) | Every policy row is `policy show`'s own fields; `calibrate`'s answer says "stored as pending" only for a version its `policies[]` names; a refusal is review-voice's stderr with its exit; `Unproven` is drawn as the `Located` sentence; reading the store waits for a press, because every review-voice command opens and can migrate it. |
+| II Real-thing testing | Pass (design) | The real 1.27.0 bundle ran offline in every host test of `19098f64`, against a store its own `review --base` and `feedback` made. Only the agents' answers are canned, and the test file says so. The Settings group's test stubs the two commands with payloads captured from the real bundle. |
+| III Consent | Not engaged | Nothing built sends anything anywhere; the consent sheet went out with the branch review. |
+| IV Gate integrity | Pass | Five commands proposed, three rounds of review, none given GO, none built. |
+| VII One list | Pass | `ALLOWED_VERBS` is the one list of what may be spawned, and a test holds every argv to it; `BUNDLE_KEY` is spelled once per language and the Settings test reads the Rust file to hold the pair. |
+| VIII Smallest change | Pass | `settings_set`, `binaries::locate_cached`, `blocking` and the Settings group pattern are reused; no schema step. |
+
+## The contract, pinned to 1.27.0
+
+Read on 2026-11-19 from `~/.claude-work/plugins/cache/review-voice/review-voice/1.27.0/`
+(`plugin.json` `version` 1.27.0; `node dist/review-voice.mjs --version` printed `1.27.0`), beside the
+1.25.0 install in the same cache, by `diff -r` of the two `src/` trees and by running the bundle.
+`MIN_VERSION` is 1.27.0: the first version with `review --base`, and the version every test here ran
+against. It is a pin to what Tervin tested, not a claim that 1.26 lacks anything else.
+
+**New in 1.27.0 and used:**
+
+- `review --base <ref> [--repository o/r] [--mode ...] [--out <dir>] [--config <path>] [--json]`
+  (`help.ts:335-341`, `cli.ts:450-469`, `review/driver.ts:251-279`). HEAD of the working directory
+  is reviewed against its merge base with `<ref>`; nothing is read from GitHub; there is no thread
+  (an empty `thread.json` is written), no follow-ups, carry, verdict or post (`stages` reads
+  `verdict: no pull request`, `post: no pull request`); the configuration and conventions are read at
+  the merge base; the run is recorded with `pullNumber: null` and named
+  `<owner>-<repo>-base-<ref>-<sha8>`. `--pr` with `--base` exits 2, and so do `--post`, `--since`,
+  `--full` and `--no-recheck-thread`. `--expect-head` is honoured (`driver.ts:1577`, exit 3). A ref
+  that does not resolve exits 2 with `--base <ref> does not resolve to a commit in this checkout, or
+  HEAD does not.` Observed: a branch review in a temporary repository with fake agents exited 0 with
+  one finding and one held entry, `verdict: null`, `reviewUrl: null`, `costUsd: null`.
+- The agents still call the model in a branch review (`help.ts:341`): only the GitHub half is gone.
+
+**Not in 1.27.0:** `review --staged`. The spec asked for `review --base <ref> [--staged]`; `--staged`
+exists on `diff` only. A branch review covers committed work on HEAD, never the index or the working
+tree, and the section says so.
+
+**Changed and not used here:** `check-verification --out`, `check-intent --summary`, `challenge
+--cwd/--head/--post-narrowed` and the `answered` verdict field, `conventions` printing `searched` and a
+stderr line when it finds nothing, `validate-output`'s "or"/"nor" check. `post` now looks for a stale
+request for changes to dismiss on every verdict that is not an approval, not only on one capped for a
+human (`publish/post.ts:565-570`, review-voice #455), which US4's sheet must name when it is built.
+
+**Unchanged from 1.25.0 and re-run on 1.27.0**: `status` (text), `policy show` (JSON `policies[]`, each
+`{policyId, scopeType, scopeKey, version, contentYaml, active, generatedAt, approvedAt, provenance[]}`),
+`policy approve <id>` (`Approved policy version <n>.`, exit 1 `No policy <id>.`), `policy rollback
+<version>` (exit 1 `No approved policy at version <n> in scope global:owner.`), `--scope` (exit 2 on a bad
+value), `calibrate` (`{policies[{policyId, version, scope, active}], blocked[], proposals[]}`, or
+`{proposals: [], note}` with no feedback), `feedback <run-id:rv_NN> <action>` (`Recorded <action> for
+<id>.`, exit 1 `No finding <id> in that review. Available: ...` or `No review run <id>.` or `A rewrite
+needs the replacement text.`, exit 2 `Unknown action ...`), the upsert on `(review_run_id, finding_id,
+action)` (two dismissals of one finding left one row with the second reason), `explain --json` (prints
+`No review has been recorded yet.` as text and exits 0 on an empty store). All observed on a temporary
+store; nothing here touched the owner's store, GitHub or Claude.
+
+**A stale line in review-voice's own help, for the owner (T031):** `review --help` still lists `--pr <n>
+the pull request number (required)` under Flags while its usage line offers `--base`; the top-level
+`review` help (`help.ts:335`) is the corrected one.
 
 ## Spec claims checked against the tree
 
-Verified by symbol at `2336885`: `GateKind { Spec, Plan, Pr }` (`crates/tervin-core/src/work.rs`);
+Verified by symbol at `aaad4352`: `GateKind { Spec, Plan, Pr }` (`crates/tervin-core/src/work.rs`);
 `Actor { Human, Agent, Trigger, External }` (`crates/block-engine/src/run.rs`); `Located` with
 `Unproven { reason }` (`crates/tervin-core/src/binaries.rs`); `Store::append_run`
-(`crates/block-engine/src/store.rs`); `confined_to_project` (`crates/tervin-app/src/commands.rs`);
-`settings_get` and `settings_set`; `consent_key`, `read_consent`, `record_consent`
-(`crates/tervin-app/src/state.rs`); `ReviewSurface` drawing `DiffView` per hunk
-(`ui/src/surfaces/review/ReviewSurface.tsx`); `SettingsSectionId` and `SETTINGS_SECTIONS`
-(`ui/src/surfaces/settings/useSettings.ts`); `OUTBOUND_CONSTRUCTS` in
-`crates/tervin-app/tests/nothing_leaves_this_machine.rs`, which names `Command::new("ssh")` and similar
-literals and states that a runtime-assembled `Command::new(&program)` is invisible to it.
+(`crates/block-engine/src/store.rs`) and its four moments in `crates/tervin-app/src/ledger.rs`'s header;
+`confined_to_project` (`crates/tervin-app/src/commands.rs`); `settings_get` and `settings_set`;
+`consent_key`, `read_consent`, `record_consent` (`crates/tervin-app/src/state.rs`); `GitService::
+resolve_commit` (`crates/git-service/src/lib.rs`); the Review surface drawn by `ui/src/design/tervin/
+Review.tsx` over `useChanges.ts` (048 phase 5); `SETTINGS_SECTIONS` and the Advanced section's groups
+(`ui/src/surfaces/settings/useSettings.ts`, 048 phase 6); `OUTBOUND_CONSTRUCTS` and `OUTBOUND` in
+`crates/tervin-app/tests/nothing_leaves_this_machine.rs`, eleven sites, with SECURITY.md held to the count.
 
-### Review-voice checked on this machine
+### Neighbours at `aaad4352`
 
-- **Version read**: 1.25.0. The Claude Code install at
-  `~/.claude-work/plugins/cache/review-voice/review-voice/1.25.0/` (`plugin.json` `version`, and
-  `node dist/review-voice.mjs --version` printed `1.25.0`). The checkout `~/Projects/review-voice` is at
-  `495efa3` on `fix/skill-and-agents` (`review-voice--v1.25.0-16-g495efa3`, two files modified);
-  `origin/main` is `cb575ac`, also 1.25.0. No review-voice install exists under
-  `~/.codex/plugins/cache/`, so the spec's "Codex holds 1.21.1" no longer holds here.
-- **Read**: `--help` for every command (1,198 lines, read in full), `src/review/driver.ts`
-  (`ReviewReport`, `NO_FINDINGS`, `review.txt`), `src/cli/feedback.ts`, `src/cli/explain.ts`,
-  `src/store/feedback.ts`, `src/store/paths.ts`, `src/publish/gate.ts`, `src/policy/versions.ts`,
-  `src/policy/compile.ts`, `src/agents/runner.ts`, `src/contract/limits.ts`, all of the 1.25.0 cache.
-  No review, sync, post or queue was run.
-- **Holds as the spec says**: `review --pr <n>` required, `--repository`, `--mode
-  fast|standard|thorough|auto`, `--expect-head`, `--out`, `--json`; review exit codes 0, 2, 3, 4, 6, 7,
-  8; `ReviewReport`'s `exitCode, runId, head, runDir, scope, plan, findings[{findingId, severity, path,
-  line, text}], held, verdict, posted, carried, reviewUrl, costUsd, seconds, stages, notes`;
-  `feedback <rv_NN|run-id:rv_NN> <action> [--reason] [--replacement]` with the seven actions and exit 0,
-  1, 2; "Recorded <action> for <findingId>." (`cli/feedback.ts:31`); the upsert `ON CONFLICT
-  (review_run_id, finding_id, action)` (`store/feedback.ts:82`); `MIN_LABELLED = 20`, `MIN_PRECISION =
-  0.8` (`publish/gate.ts`); `dataDirectory` honouring `REVIEW_VOICE_DATA_DIR`, else `~/Library/Application
-  Support/review-voice` on macOS; `REVIEW_VOICE_AGENT_RUNNER=fake` with `REVIEW_VOICE_FAKE_AGENTS=<dir>`
-  (`agents/runner.ts:65`); `REVIEW_VOICE_NO_COMMANDS=1`; the no-findings text `No actionable findings.`
-  (`contract/limits.ts:68`, `NO_FINDINGS` in `driver.ts:138`); `status` text only; `queue --json` as
-  `{ entries, notReached, outsideAllowlist, truncated }`; `policy approve` refusing a version with a
-  rule whose `activatable` is false and naming each `blockedBecause` (`policy/versions.ts:223-229`).
+- **Spec 048** finished its build phases: Review was redrawn in phase 5 and Settings in phase 6, so
+  every `[UI: after 048 phase N]` gate below is open. Its remaining open tasks are real-window checks.
+- **Spec 013** (`ui/src/surfaces/review` in full: the merge queue, Launchpad, `merge_gate_results`):
+  0 of 43 tasks done. US3 and the Launchpad stay BLOCKED on it.
+- **Spec 043** (one findings table): 0 of 37 tasks done. T027 stays BLOCKED.
+- **Spec 004** (host plugin lists) and **015 US1** (the GitHub sheet, a pull request number): not built.
 
-### Already built
+### 1.25.0 notes that still hold
 
-Nothing. No file under `crates/` or `ui/src` names review-voice (`git grep -i review-voice` is empty).
-The pieces it composes are built: `binaries::locate`, `append_run`, `confined_to_project`,
-`record_consent`, `settings_get`, `DiffView`. Its neighbours are not: spec 013 (merge queue, Launchpad)
-has 0 of its tasks done, spec 004 (host plugin lists) and spec 043 (one findings table) have a spec only,
-spec 015 US1 (the GitHub sheet) has 0 done.
+From the 2026-11-15 reading of 1.25.0, still true of 1.27.0: `post` is not the plugin's only write
+(`reply --confirm` is the other); `post` exits 0, 1, 2, 3, 4, 5, 6, 8; `post-check` exists and exits 0;
+`calibrate` stores one pending version per scope and lists unapprovable rules in `blocked[]`; the config
+a review reads is the base commit's, never the head's; `review --json` carries `category?`, `lane`,
+`ruleId`, `heldQueue?`, `configSource`, `provenance`, `families` and `failure`; the validated review
+`post` needs on stdin is `<runDir>/review.txt` (observed in a 1.27.0 branch run's directory).
 
-### Where the spec is wrong or stale
+## Scope of wave 5
 
-1. **Versions.** The spec read 1.21.1 on `origin/main` and a 1.14.0 checkout; both are 1.25.0 now, and
-   the checkout is a feature branch with local edits. The pin moves to 1.25.0, the version the fixture is
-   captured from (T005).
-2. **`post` is not the plugin's only write.** `reply --pr <n> --confirm` posts a reply under its own
-   comments, "one of the plugin's two writes" in `post --help`. Tervin never spawns `reply`; it joins
-   the never-spawned list (T010).
-3. **`post`'s exit codes** are 0 sent, previewed or carried; 1 the send failed; 2 refused; 3 head moved;
-   4 CI running; **5 CI red**; 6 CI needs a rerun; 8 thread changed with `{refused: "thread-changed",
-   findings: [...]}`. The spec lists neither 1 nor 5.
-4. **There is a `post-check` command** (JSON, exit 0 always: "not permitted is an answer, not a
-   failure"). The sheet reads the posting gate's reasons from it rather than inferring them (US4).
-5. **`calibrate` changed.** It stores one pending version *per scope*, prints `policies[{policyId,
-   version, scope}]`, and lists a rule that cannot be approved in `blocked[]` with its reason instead of
-   storing it inactive. So a rule below the bar never reaches a pending version, and US6's
-   `a_proposal_below_the_bar_is_refused_by_review_voice...` becomes a `blocked[]` row with no Approve.
-   `policy show` and `rollback` take `--scope global|path:<glob>`, so the Settings rows are per scope.
-   `policy` exits 2 on a bad invocation as well as 1 on a refusal.
-6. **The config a review reads is not the checkout's.** `review --pr` reads `--config`, else an absolute
-   `REVIEW_VOICE_CONFIG`, else `.review-voice/config.yaml` *at the pull request's base commit*, and never
-   the head's. The bytes consented to for `REVIEW_VOICE_NO_COMMANDS` are therefore the base commit's
-   file, read with `git show <base>:.review-voice/config.yaml`, not the working tree's.
-7. **`review --json` gained fields**: `findings[].category?`, `heldQueue?`, `configSource`, `provenance`,
-   `families`, and `failure { code, stage, mode, risk, reasons, facts }` when a run could not complete.
-   A report with `failure` set draws review-voice's reasons and no finding row.
-8. **`explain --json` with no recorded run prints the text line "No review has been recorded yet."** and
-   exits 0 (`cli/explain.ts:31-33`), so the JSON parse must accept that line as the empty answer.
-   `explain --json` prints the stored run detail as it is; which fields carry reach and the verifier
-   verdict is pinned by the captured fixture, not here.
-9. **`review` and `queue` reach the network too.** The spec puts only `post`'s spawn site in the
-   enumeration table. `review --pr` reads GitHub and sends the diff, conventions and redacted precedent
-   to Claude through `claude -p`; `queue` reads GitHub search. All three are rows (T010).
-10. **`review --base` does not exist in 1.25.0** (`review --help`: `--pr <n>` "required"; `--base` and
-   `--staged` exist on `diff` only). US5 and US3's real gate stay blocked on a change in review-voice.
-11. **The validated review `post` needs on stdin is `<runDir>/review.txt`** (`driver.ts:1166`); the spec
-   left it to the fixture. The fixture still confirms it.
-12. **Under spec 048** there is no Policy panel (D:1462): Settings is one page of seven sections, and a
-   composed group goes in Advanced as 012 placed its board rules. Review is redrawn in 048 phase 5,
-   Settings in phase 6.
+Proposed to the review on 2026-11-19, and what it left:
+
+| Command | Spawns | Reaches | After review |
+|---|---|---|---|
+| `review_voice_status` | `--version`, `status`, `policy show` | the local store | taken out after round 3, P2 1 to 6 |
+| `review_voice_policy` | `calibrate`, `policy approve <id>` | the local store, written | taken out after round 3, P2 1 to 4 and 7; `policy rollback` taken out in round 2 |
+| `review_voice_feedback` | `feedback <run>:<rv_NN> <action> [--reason] [--replacement]` | the local store, written | taken out in round 1: no caller without the run |
+| `review_voice_explain` | `explain --run <id> --json` | the local store | taken out in round 1, P2 4 and 6 |
+| `review_voice_run` | `conventions --ref <merge base>`, then `review --base <sha> --mode auto --expect-head <sha> --json` | Claude, through `claude -p` | taken out in round 1, P1 7 to 10, P2 3, 12, 13 |
+
+**Not built in this wave**, each with its reason in tasks.md: everything, because the review took
+every command out; and beyond the review, the
+pull-request form of US1 and all of US4 (no pull request number in Tervin until 015 US1; the `post`
+preview reads GitHub, so its fixture is the owner's capture, T002); US3 and the Launchpad (013); T027
+(043); T028 (004).
 
 ## Where each interface task lands after spec 048
 
-| Slot | 048 screen | 048 phase |
+| Slot | 048 screen | Status |
 |---|---|---|
-| "Review voice" section, finding rows, Why panel, consent sheet | Review, as 048 phase 5 redraws it over `useChanges.ts` | 5 |
-| Posting sheet | Review, as a Dialog | 5 |
-| Merge-queue gate row, Launchpad rows | Review, inside spec 013's queue and Launchpad | 5, after 013 |
-| Bundle path, policy rows, corpus row | Settings, Advanced, a "Review Voice" group | 6 |
+| "Review voice" section, finding rows, Why panel, consent sheet | Review, inside `ChangeSetDetail` over `useChanges.ts` | gate open (048 phase 5 landed); DEFERRED by review round 1 |
+| Posting sheet | Review, as a Dialog | not built (US4) |
+| Merge-queue gate row, Launchpad rows | Review, inside spec 013's queue and Launchpad | BLOCKED: 013 |
+| Bundle path, policy rows, corpus row | Settings, Advanced, a "Review Voice" group | gate open (048 phase 6 landed); written and not committed, DEFERRED by review round 3 |
 
 ## Open questions
 
-Spec decisions and new ones, each with this plan's default:
+Spec decisions and new ones, each with this plan's default (none is built in this wave):
 
 - **Q1 (Decision 1)** Where the voice's policy rows sit, now that 048 has no Policy panel. Default:
   Settings, Advanced, a "Review Voice" group beside the bundle path. T033.
-- **Q2 (Decision 2)** Which bundle runs. Default: the newest a host reports once spec 004 US3 lists
-  them; until then the path in Settings; never the checkout, which is a feature branch with local edits.
-  T034.
-- **Q3 (new)** Will the owner add `review --base <ref> [--staged] --json` to review-voice? Default: yes,
-  as the spec's "Changes outside this repository" asks; until then US3 is an absence row and US5 is
-  not offered. T035.
-- **Q4 (new)** The fixture must be captured from a real `review --pr` run, which spends the owner's
-  Claude quota and reads GitHub with the owner's credential. Which pull request? Default: the newest
-  open pull request of `QuintinBotes/tervin`, run by the owner. T002, T032.
-- **Q5 (new)** The section, sheet and rows are composed, not drawn by 048's pack. Default: composed,
-  listed in 048's `seen.md`. T036.
+- **Q2 (Decision 2)** Which bundle runs. Default: the path in Settings until spec 004 US3 lists a host's
+  plugins; never the checkout. T034.
+- **Q3 (closed by review-voice 1.27.0)** `review --base` exists. `--staged` does not, and the branch
+  review covers commits only. T035.
+- **Q4** The pull-request fixture must be captured from a real `review --pr` run, which spends the
+  owner's Claude quota and reads GitHub. Which pull request? Default: the newest open pull request of
+  `QuintinBotes/tervin`, run by the owner. T002, T032.
+- **Q5** The section and rows are composed, not drawn by 048's pack. Default: composed. T036.
+- **Q6 (new, for when the branch review returns)** Which base a change set is reviewed against.
+  Default: a Field filled with `main`; a Thread worktree records no base of its own (`ThreadWorktree`
+  in `state.rs`). T040, DEFERRED with the branch review.
 
 ## Project Structure
 
@@ -194,26 +217,60 @@ specs/020-review-voice/
 ├── spec.md
 ├── plan.md          # this file
 ├── review-gate.md   # written by T003
+├── reviews/         # the Codex verdicts, verbatim, one file per round
 └── tasks.md
 ```
 
 ### Source Code (repository root)
 
+None on this branch. What the reviewed design built, at `19098f64`:
+
 ```text
-crates/tervin-app/src/review_voice.rs        # NEW: argv, bounds, parse, spawn, consent, Ledger Run
-crates/tervin-app/src/{commands,lib,ledger}.rs   # seven commands; ledger.rs header names the new site
-crates/tervin-app/tests/review_voice.rs      # NEW: fixture executable on a test PATH
-crates/tervin-app/tests/review_voice_store.rs  # NEW: the real bundle, offline, temp store
-crates/tervin-app/tests/fixtures/review-voice/ # NEW: captured 1.25.0 output and a /bin/sh replayer
-crates/tervin-app/tests/nothing_leaves_this_machine.rs   # three rows
-ui/src/surfaces/review/{ReviewSurface.tsx,useReviewVoice.ts,PostSheet.tsx}
-ui/src/surfaces/settings/ (Advanced, Review Voice group), ui/src/lib/{api,strings}.ts
-docs/ARCHITECTURE.md, docs/AGENTS.md, SECURITY.md, docs/PERFORMANCE.md
+crates/tervin-app/src/review_voice.rs        # resolution, the bounded spawn, the two commands' bodies
+crates/tervin-app/tests/review_voice_store.rs  # the real bundle, offline, temp store and repo
 ```
+
+and, never committed because its two commands do not exist, a Settings group
+(`ui/src/surfaces/settings/reviewvoice.tsx`) with its dom test.
+
+## After round 3
+
+Round 3 (`reviews/round3.md`) found no P1 and these P2 findings, each with a concrete input; the gate
+("Taken out after round 3") has the table, and the owner's list ("For the owner") has the changes in
+review-voice they point to:
+
+1. A quit between `spawn` and the pid's registration leaves a child the exit sweep never sees, and no
+   flag stops a spawn after the sweep (A and B).
+2. A hard NFS mount under the data directory holds `canonicalize` and the wait after `SIGKILL`, and
+   so the press (A and B).
+3. A bundle path with `..` through a symlink is fingerprinted at one file and run by Node from another
+   (A and B).
+4. With `HOME` holding `..` through a symlink, Tervin's canonical default store and review-voice's
+   lexical one differ (A and B).
+5. Save ran the read, which can migrate the store without the read's own press (A).
+6. `policy show` drops zero-width characters from scope keys, so two scopes display alike, and a row
+   whose provenance is null breaks the group (A and B).
+7. A stale Approve on a superseded version re-activates it: review-voice 1.27.0's `policy approve`
+   does not check that the version is still pending (B).
+
+Still open from round 2: a store moved between `status` and `policy show` read as one store (P2 4),
+and a replaced bundle's valid output drawn as the probed version's (P2 7). Closed by round 3: round
+2's 1, 2, 5, 6 and 8. Judged P3: a `setsid` descendant, a store moved before a single open, invalid
+UTF-8 shown with the replacement character.
+
+The rule for a third NO-GO is to take the commands out rather than add mechanism. Tervin alone could
+answer 3, 4 and 5 and the crash half of 6 with small changes, and 1 with a supervisor that owns
+spawning through the app's exit, which is the mechanism the rule declines. 2 has no answer in user
+space short of not reading that filesystem. 7, the label half of 6 and round 2's moved store need
+review-voice: a `policy approve` that checks "still pending" in its transaction, lossless scope
+labels, and a store open that never creates. With those, a fourth round would read a smaller design
+than round 3's, not a larger one.
 
 ## Complexity Tracking
 
 | Departure | Why | Simpler alternative rejected because |
 |---|---|---|
-| Fixture replay for `review` and `post` instead of the real tool | Both reach GitHub and Claude; the real call is behind `TERVIN_LIVE_REVIEW_VOICE=1` | Running them in the default suite spends the owner's quota and needs a credential, which `CLAUDE.md` gates |
-| Fourteen of 39 tasks blocked (six on the owner, three on review-voice's missing `review --base`, the rest on specs 004, 013 and 043) | US3 and US5 need review-voice's `review --base` and spec 013's queue; bundle discovery is spec 004; the one findings table is spec 043 | Building a local review inside Tervin would be a second reviewer, and a copy of 013's queue breaks the one-list rule |
+| Canned agent answers in the store tests | The agents are `claude -p` processes billed to the owner; `REVIEW_VOICE_FAKE_AGENTS` is review-voice's own seam for exactly this | A live review spends the owner's quota, which this wave may not do |
+| Most of the spec taken out | The review's findings on the branch review, `feedback`, `explain` and `rollback` each asked for mechanism or for a change in review-voice | The rule for a review that does not converge is to take a command out rather than add mechanism |
+| The pull-request form and posting left for later | Tervin holds no pull request number, and their fixtures need GitHub | A hand-typed PR number would be a second, unreviewed route to GitHub writes |
+| US3 blocked | The queue is spec 013's, with 0 of 43 tasks done | A copy of 013's queue breaks the one-list rule |

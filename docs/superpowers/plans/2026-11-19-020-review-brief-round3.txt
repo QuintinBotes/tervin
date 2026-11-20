@@ -1,0 +1,50 @@
+You are reviewing, read-only, a design and its code in the repository in the current directory.
+Change no file. Tervin is a terminal workspace for the owner's own machine; the owner wrote this
+feature, and the program it integrates, review-voice, is also the owner's own (a Claude Code
+plugin). Tervin's first rule is that it never claims a capability it does not have. Read CLAUDE.md
+first.
+
+This is round 3, the last, of a design and correctness review of specification 020. Rounds 1 and 2
+are in specs/020-review-voice/reviews/. Two IPC commands are left, both for Settings, both reaching
+nothing but review-voice's own SQLite store:
+- A, review_voice_status(): on a press of "Read review-voice's store", runs `node <bundle>
+  --version`, then `status` and `policy show`;
+- B, review_voice_policy(request): `calibrate` on a press of Propose rules, or `policy approve <id>`
+  on a press of Approve on a pending version. Roll back is taken out.
+
+Read specs/020-review-voice/review-gate.md, section "Round 3: A and B as amended after round 2"
+first; round 2's design under it stands where round 3 does not change it. Then the built code,
+crates/tervin-app/src/review_voice.rs, which is the whole host half, and its tests there and in
+crates/tervin-app/tests/review_voice_store.rs. The two IPC commands are not written yet and will do
+only this, inside the existing blocking() helper in crates/tervin-app/src/commands.rs:
+  review_voice_status: let dir = review_voice::data_dir(std::env::var_os("REVIEW_VOICE_DATA_DIR")
+    .as_deref(), dirs::home_dir().as_deref()); let setting = store.kv_get("review_voice.bundle");
+    return review_voice::status(setting.as_deref(), dir) as JSON.
+  review_voice_policy(request: PolicyRequest): the same dir and setting, then
+    review_voice::policy(setting.as_deref(), dir, &request), an Err becoming a CommandError.
+and lib.rs's RunEvent::Exit arm (lib.rs:1386) will call review_voice::stop_all() beside
+connection_profiles::forwards_stop_all(). The Settings group is
+ui/src/surfaces/settings/reviewvoice.tsx. Check against review-voice 1.27.0's source at
+~/.claude-work/plugins/cache/review-voice/review-voice/1.27.0/src/ where needed. Do not run
+review-voice.
+
+Questions:
+1. Round 2's findings 1 to 9: for each, does the round 3 change close it for A and B? Answer CLOSED
+   or OPEN; where the gate itself says a part is not closed (finding 3's setsid descendant,
+   finding 4's file moved away between the check and the open), say whether that residual is a P1 or
+   P2 with a concrete input, or a P3.
+2. Is there a new P1 or P2 in round 3's code: the cleared environment, exit_status and
+   exit_status_after_kill, the direct SIGKILL, the RUNNING list and stop_all, STORE_LOCK, the bundle
+   identity check, data_dir's canonicalisation?
+3. GO or NO-GO for A, and for B.
+
+Severity: a P1 or P2 needs a concrete input (an IPC call with its arguments, a store's contents, an
+environment, an order of events, a bundle's output) and what Tervin would then do or claim. Only a
+P1 or P2 with a concrete input blocks GO; anything else is a non-blocking P3. Do not report a finding
+that depends on the webview itself being compromised: the webview is Tervin's own interface and
+already writes every kv row through settings_set. A finding that needs the owner to replace their
+own files or programs while a press is running is P3 unless Tervin would then claim something false
+that it could have known was false.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for A and for B, and
+for a NO-GO exactly what must change first.
