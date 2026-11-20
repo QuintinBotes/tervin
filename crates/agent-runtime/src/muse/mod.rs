@@ -38,7 +38,7 @@ use tokio::sync::{mpsc, oneshot};
 
 pub const RUNTIME_ID: &str = "muse";
 pub const DISPLAY_NAME: &str = "Muse Code";
-const BINARY: &str = "muse";
+pub(crate) const BINARY: &str = "muse";
 
 /// The variable the launcher reads before it checks for an update (research R1).
 pub const NO_AUTO_UPDATE: (&str, &str) = ("MUSE_NO_AUTO_UPDATE", "1");
@@ -459,6 +459,7 @@ impl MuseRuntime {
             stopped: AtomicBool::new(false),
             active_turn: Mutex::new(None),
             steered: AtomicBool::new(false),
+            model_changed: AtomicBool::new(false),
             arbiter: self.arbiter.clone(),
             stop: Mutex::new(None),
             waiting: Mutex::new(HashMap::new()),
@@ -469,7 +470,7 @@ impl MuseRuntime {
             prompts: Mutex::new(HashMap::new()),
         });
         tokio::spawn(read_stdout(stdout, shared.clone()));
-        {
+        let stderr_read = {
             let shared = shared.clone();
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
@@ -485,8 +486,8 @@ impl MuseRuntime {
                     }
                     shared.note(Severity::Warning, line);
                 }
-            });
-        }
+            })
+        };
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
         let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
         {
@@ -496,6 +497,7 @@ impl MuseRuntime {
                     status = child.wait() => Some(status),
                     _ = stop_rx => None,
                 };
+                let unasked = finished.is_some();
                 let status = match finished {
                     Some(status) => status,
                     None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
@@ -508,6 +510,11 @@ impl MuseRuntime {
                 };
                 shared.running.store(false, Ordering::SeqCst);
                 shared.pending.lock().clear();
+                // As the Codex app-server's reaper: the reason is read from stderr, so the last
+                // line is in before anything looks (#131).
+                if unasked {
+                    let _ = tokio::time::timeout(crate::runtime::STDERR_DRAIN, stderr_read).await;
+                }
                 let _ =
                     reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
                 if shared.stopped.load(Ordering::SeqCst) {
@@ -622,6 +629,10 @@ struct Shared {
     active_turn: Mutex<Option<String>>,
     /// Set when Muse reported a prompt as steered (`userMessage.steered`) in this session.
     steered: AtomicBool,
+    /// Set, under the metadata lock, once `session/modelChanged` has named a model. The
+    /// start answer is read by the launch task after the reader has handed it over, and
+    /// the reader may already have applied a change sent straight after it (#230).
+    model_changed: AtomicBool,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
     stop: Mutex<Option<oneshot::Sender<()>>>,
     /// Approvals put to the gate and not yet settled, by id, with what each asks for.
@@ -854,7 +865,9 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                         }
                     }
                     "session/modelChanged" => {
-                        shared.metadata.lock().model = params["modelId"].as_str().map(String::from);
+                        let mut metadata = shared.metadata.lock();
+                        metadata.model = params["modelId"].as_str().map(String::from);
+                        shared.model_changed.store(true, Ordering::SeqCst);
                     }
                     _ => {}
                 }
@@ -1345,10 +1358,13 @@ impl MuseSession {
                 .pointer("/session/workspaceRoot")
                 .and_then(Value::as_str)
                 .map(String::from);
-            metadata.model = started
-                .pointer("/session/modelId")
-                .and_then(Value::as_str)
-                .map(String::from);
+            // A model Muse has already said it changed to is newer than the start answer.
+            if !shared.model_changed.load(Ordering::SeqCst) {
+                metadata.model = started
+                    .pointer("/session/modelId")
+                    .and_then(Value::as_str)
+                    .map(String::from);
+            }
             metadata.permission_mode = Some(mode.to_string());
         }
         let event = shared.normalizer.lock().event(
@@ -1556,7 +1572,8 @@ impl AgentSession for MuseSession {
         let mut declared = capabilities();
         // Raised per session, as the Claude hook's is, and only on the evidence: a person's
         // decision Muse attributes to Tervin's own command, on the schema these parsers
-        // were read on.
+        // were read on. The rise is held by
+        // `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`.
         if self.shared.bridge_confirmed.load(Ordering::SeqCst) {
             declared.native_permission_bridge = match self.shared.drift.lock().clone() {
                 None => CapabilityLevel::Supported,
@@ -1567,6 +1584,7 @@ impl AgentSession for MuseSession {
             };
         }
         if self.shared.steered.load(Ordering::SeqCst) {
+            // Observed per session: raised only once Muse said a steer landed.
             declared.steer = CapabilityLevel::Supported;
         }
         declared

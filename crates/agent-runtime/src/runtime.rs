@@ -939,6 +939,14 @@ impl LaunchOptions {
 /// The receiver is the `event_stream()` of the specified interface. It is handed
 /// out once, at launch, because a Thread has exactly one consumer — the store,
 /// which fans out to the UI.
+/// How long a child's stderr is given to close, once the child is gone, before a reason is read
+/// from it: an exit nobody asked for, or a container launch whose docker client failed. The pipe
+/// closes when the process goes, so this is the reader catching up, not the child; without the
+/// wait an exit was reported before its last line was read, which a loaded machine produced
+/// (#131). Two seconds is ample for that and bounds a child that handed the pipe to a process of
+/// its own.
+pub(crate) const STDERR_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// The one line of stderr worth putting in front of the user when a turn dies.
 ///
 /// Codex writes tracing to stderr as well as errors, so neither the first line nor the
@@ -979,6 +987,47 @@ fn no_questions(what: &str) -> RuntimeError {
 pub struct LaunchedSession {
     pub session: Box<dyn AgentSession>,
     pub events: mpsc::UnboundedReceiver<TervinEvent>,
+}
+
+/// The raw bodies a session has sent, held until the event that points at each arrives.
+///
+/// The consumer's half of [`AgentSession::take_raw_stream`]: the host's event pump pairs each
+/// event with its body through this, so the rule can be driven without a window.
+#[derive(Default)]
+pub struct RawBodies(std::collections::HashMap<String, String>);
+
+impl RawBodies {
+    /// The body `event` points at, or `None` where it points at none or it never came.
+    ///
+    /// Read from `raws` only as far as that body. Every runtime sends a payload before the
+    /// event that references it, so it is already queued, and what lies past it belongs to
+    /// events not here yet. Draining the whole queue instead held a burst's bodies here,
+    /// and the cap below then dropped all but the first (#203). Read on the way past rather
+    /// than by a task of its own, which would race the event it belongs to.
+    pub fn take(
+        &mut self,
+        raws: &mut mpsc::UnboundedReceiver<(String, String)>,
+        event: &TervinEvent,
+    ) -> Option<String> {
+        let wanted = &event.raw.as_ref()?.pointer;
+        if let Some(body) = self.0.remove(wanted) {
+            return Some(body);
+        }
+        while let Ok((pointer, body)) = raws.try_recv() {
+            if &pointer == wanted {
+                return Some(body);
+            }
+            // What is read past was sent ahead of a body an event has now claimed: one a
+            // producer published ahead of its neighbour's, claimed next, or one whose event
+            // never came. Capped, because the second kind would otherwise grow for the life
+            // of the session.
+            if self.0.len() >= 64 {
+                self.0.clear();
+            }
+            self.0.insert(pointer, body);
+        }
+        None
+    }
 }
 
 /// Where a prompt from the composer goes: into the running turn where the session says it

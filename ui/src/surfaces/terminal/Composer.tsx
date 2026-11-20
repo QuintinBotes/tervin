@@ -135,6 +135,7 @@ export function Composer() {
   const profileMenuOpen = useWorkspace((s) => s.profileMenuOpen);
   const reasonId = useId();
   const reason = composer.primary.reason;
+  const stopNoteId = useId();
   const [focused, setFocused] = useState(false);
 
   /**
@@ -150,6 +151,7 @@ export function Composer() {
     Boolean(composer.attachmentsLead) ||
     Boolean(composer.heldLine) ||
     Boolean(composer.note) ||
+    Boolean(composer.stopNote) ||
     profileMenuOpen;
   const sendChord = keymap.keysFor("composer.send");
 
@@ -424,8 +426,8 @@ export function Composer() {
         <Button
           // `stops` and not the label: the label is localised, so a string comparison
           // would have left the button primary-coloured while it stopped a turn in any
-          // other locale. The condition itself stays `useComposer`'s — a Stop is offered
-          // only where the runtime declares `interrupt: supported`, which R9 keeps.
+          // other locale. The condition itself stays `useComposer`'s: a Stop is offered
+          // where the runtime declares `interrupt` supported or partial, never on silence.
           variant={composer.primary.stops ? "destructive" : "default"}
           // The word stays: an icon-only primary is the silent control the design system
           // rejects, and this label is a claim about what the press does.
@@ -435,10 +437,21 @@ export function Composer() {
           // is joined to it by `aria-describedby`, and the sentence takes a line of its own
           // under the band below.
           {...(reason !== null || composer.primary.disabled ? { disabled: true } : {})}
-          aria-describedby={reason ? reasonId : undefined}
+          aria-describedby={reason ? reasonId : composer.stopNote ? stopNoteId : undefined}
         >
           {composer.primary.label}
         </Button>
+        {/* A partial interrupt's caveat, as text on the line under the band rather than a
+            title: Stop is offered and this is what the runtime said it amounts to. */}
+        {composer.stopNote ? (
+          <span
+            id={stopNoteId}
+            data-slot="composer-stop-note"
+            className="order-1 basis-full text-xs text-muted-foreground"
+          >
+            {composer.stopNote}
+          </span>
+        ) : null}
         {/* An empty reason is not a line: the primary is disabled for the whole time the
             prompt is empty, with no sentence, because "type something first" is the box's
             own placeholder rather than a refusal. */}

@@ -2291,6 +2291,11 @@ pub struct ThreadClaim {
     pub runtime_name: String,
     /// RFC3339, when Tervin recorded the change.
     pub ts: String,
+    /// The key of the Task on this project's board whose Thread this is, if one is.
+    pub task_key: Option<String>,
+    /// The Role that Task holds now: its current assignment, not who made the change.
+    pub role_name: Option<String>,
+    pub role_colour: Option<String>,
 }
 
 /// Who changed one file, and who else did.
@@ -2338,6 +2343,7 @@ pub async fn review_attribution(
     root: Option<String>,
 ) -> Result<Vec<PathAttribution>> {
     let store = state.store.clone();
+    let board = state.work.clone();
     let git = state.git.clone();
     let project = state.project_root();
     let worktrees = state.worktree_roots();
@@ -2355,9 +2361,51 @@ pub async fn review_attribution(
         let rows = store
             .file_attributions(ATTRIBUTION_EVENTS)
             .map_err(CommandError::from)?;
-        Ok(attribute_paths(&repo, rows, &names))
+        let mut claims = attribute_paths(&repo, rows, &names);
+        let key = crate::work::project_key(&project);
+        let tasks = board
+            .tasks(&tervin_work::TaskFilter {
+                project_root: Some(key.clone()),
+                include_archived: true,
+                ..Default::default()
+            })
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        let roles = board
+            .roles(&key)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        name_claims_by_task(&mut claims, &tasks, &roles);
+        Ok(claims)
     })
     .await
+}
+
+/// Each claim's Task key and that Task's current Role, through the Task whose Thread made
+/// the claim (spec 013 FR-003). A Thread no Task launched keeps all three absent.
+pub fn name_claims_by_task(
+    claims: &mut [PathAttribution],
+    tasks: &[tervin_work::Task],
+    roles: &[tervin_work::Role],
+) {
+    for claim in claims
+        .iter_mut()
+        .flat_map(|c| std::iter::once(&mut c.author).chain(c.also.iter_mut()))
+    {
+        let Some(task) = tasks
+            .iter()
+            .find(|t| t.thread_id.as_ref().map(|id| id.as_str()) == Some(claim.thread_id.as_str()))
+        else {
+            continue;
+        };
+        claim.task_key = Some(task.key.clone());
+        if let Some(role) = task
+            .role_id
+            .as_ref()
+            .and_then(|id| roles.iter().find(|r| &r.id == id))
+        {
+            claim.role_name = Some(role.name.clone());
+            claim.role_colour = Some(role.colour.clone());
+        }
+    }
 }
 
 /// The code map, one source on a press (spec 053; `crate::code_map` says what each arm
@@ -2437,6 +2485,9 @@ pub fn attribute_paths(
             thread_id: row.thread_id,
             runtime_id: row.runtime_id,
             ts: row.ts,
+            task_key: None,
+            role_name: None,
+            role_colour: None,
         });
     }
 
@@ -4449,10 +4500,9 @@ fn recorded_plan_path(
     store: &block_engine::Store,
     id: &tervin_core::ThreadId,
 ) -> Result<Option<String>> {
-    let events = store.thread_events(id, 5000)?;
+    let events = store.thread_events_from_newest(id, "plan.proposed", 1)?;
     Ok(events
         .iter()
-        .rev()
         .find(|e| {
             matches!(
                 e.payload,
@@ -4705,7 +4755,7 @@ pub fn save_plan_text(
     }
 
     let (target, root) = authorised_plan(&path, project_root, thread_worktree, plans_directories)?;
-    replace_beside(&target, text, None, &|dir, _| dir.starts_with(&root))?;
+    replace_beside(&target, text, None, None, &|dir, _| dir.starts_with(&root))?;
     Ok(path)
 }
 
@@ -5374,19 +5424,9 @@ pub(crate) async fn register_launched_thread(
         let task_title = thread.task_title.clone();
         let mut events = launched.events;
         tokio::spawn(async move {
-            // Pointer to body, for events not yet seen. The runtime sends a payload
-            // before the event that references it, so this is normally empty or
-            // holds one entry; it is drained on the way past rather than by its own
-            // task, which would race the event it belongs to.
-            let mut bodies: std::collections::HashMap<String, String> =
-                std::collections::HashMap::new();
+            let mut bodies = agent_runtime::runtime::RawBodies::default();
 
             while let Some(event) = events.recv().await {
-                if let Some(rx) = raw_rx.as_mut() {
-                    while let Ok((pointer, body)) = rx.try_recv() {
-                        bodies.insert(pointer, body);
-                    }
-                }
                 let _ = app.emit("thread://event", &event);
 
                 // A command an agent ran is the same kind of thing as one you ran, so it
@@ -5434,17 +5474,7 @@ pub(crate) async fn register_launched_thread(
                 // this the pointer on the event names nothing, and the first
                 // question asked of a surprising event — what did the runtime
                 // really send? — cannot be answered after the fact.
-                let body = event
-                    .raw
-                    .as_ref()
-                    .and_then(|raw| bodies.remove(&raw.pointer));
-
-                // Anything still held belongs to an event that never arrived. Rare,
-                // but this map outlives every event in the session, so it is capped
-                // rather than left to grow.
-                if bodies.len() > 64 {
-                    bodies.clear();
-                }
+                let body = raw_rx.as_mut().and_then(|raws| bodies.take(raws, &event));
 
                 let store = store.clone();
                 let event = event.clone();
@@ -7523,9 +7553,13 @@ pub fn write_project_text(
     // this, saving a `755` hook or an `executable.sh` from the panel would silently
     // drop its execute bit and the next run of it would fail as "permission denied"
     // with nothing on screen having said an edit changed that.
-    replace_beside(&target, text, Some(meta.permissions()), &|dir, _| {
-        inside_project(dir, project_root, thread_worktrees)
-    })?;
+    replace_beside(
+        &target,
+        text,
+        Some(meta.permissions()),
+        Some(expected.as_bytes()),
+        &|dir, _| inside_project(dir, project_root, thread_worktrees),
+    )?;
 
     Ok(WrittenFile {
         path: target.display().to_string(),
@@ -7564,12 +7598,20 @@ pub fn write_project_text(
 /// gap. So the kernel is asked again, once, after the rename. That is a sample and not a
 /// watch: a directory moved out and back between the two samples is not detected, and
 /// the save reports success. A directory found outside on the second sample is answered
-/// by an attempt to unlink the destination name in it and a refusal. The unlink is by
-/// name, so a competing process that renamed the new file first leaves it where it put
-/// it, and whatever then has the name is what goes; any error from the unlink is in the
-/// refusal. The refusal also says whether a file had that name before the rename, since
-/// by then the rename has replaced it. That is detection after the fact, of a process
-/// that could already write to both places.
+/// with a refusal, and with the file that had the name before the save put back over what
+/// the save wrote: it was given a second name in the held directory just before the rename,
+/// a hard link, and is renamed back (#246). Where there was no file, or the link could not
+/// be made, the destination name is unlinked instead, by name, so a competing process that
+/// renamed the new file first leaves it where it put it; any error from either is in the
+/// refusal, which says which happened. That is detection after the fact, of a process that
+/// could already write to both places.
+///
+/// **`expected` makes it a compare-and-replace, for a caller that read the file first**
+/// (#246). What has the name is read again through the held directory just before the
+/// rename, and a save over a file that is no longer what the caller was shown is refused
+/// with `changed_on_disk` and writes nothing. The window from that read to the rename is
+/// left: a rename does not depend on what it replaces. `None` keeps a save that has no
+/// such expectation as it was.
 ///
 /// `inside` is handed both the kernel's name for the held directory and that directory's
 /// own `fstat`, taken on the descriptor the writes go through. A caller that decides by
@@ -7583,9 +7625,10 @@ pub(crate) fn replace_beside(
     target: &Path,
     text: &str,
     permissions: Option<std::fs::Permissions>,
+    expected: Option<&[u8]>,
     inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
 ) -> Result<()> {
-    replace_beside_after(target, text, permissions, inside, |_| {})
+    replace_beside_after(target, text, permissions, expected, inside, |_| {})
 }
 
 /// [`replace_beside`], with `interference` run where another process could act: after
@@ -7600,10 +7643,11 @@ fn replace_beside_after(
     target: &Path,
     text: &str,
     permissions: Option<std::fs::Permissions>,
+    expected: Option<&[u8]>,
     inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
     interference: impl FnOnce(&Path),
 ) -> Result<()> {
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
 
@@ -7685,23 +7729,99 @@ fn replace_beside_after(
     })
     .map_or_else(|e| e.kind() != std::io::ErrorKind::NotFound, |_| true);
 
-    let renamed = written.map_err(|e| failed(e, &temp)).and_then(|()| {
-        // SAFETY: `dir` is open and both names are NUL-terminated strings that outlive
-        // the call.
-        retrying(|| unsafe {
-            libc::renameat(
-                dir.as_raw_fd(),
-                temp_c.as_ptr(),
-                dir.as_raw_fd(),
-                name_c.as_ptr(),
-            )
+    // **Compare, then replace (#246).** A caller that read the file hands over what it read,
+    // and what has the name now is read again through the held directory, as late as this:
+    // another program's save landing after the caller's check is refused rather than
+    // replaced. The window left is from this read to the `renameat` below, which no
+    // rename can close; a rename is not conditional on what it replaces.
+    let changed = match (&written, expected) {
+        (Ok(()), Some(expected)) => {
+            // SAFETY: `dir` is open and `name_c` is a NUL-terminated string that outlives
+            // the call.
+            let now = retrying(|| unsafe {
+                libc::openat(
+                    dir.as_raw_fd(),
+                    name_c.as_ptr(),
+                    libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+                )
+            })
+            .and_then(|fd| {
+                // SAFETY: `fd` was returned by the `openat` above and nothing else owns it.
+                let file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+                if !file.metadata()?.is_file() {
+                    return Err(std::io::Error::other("not a regular file"));
+                }
+                let mut now = Vec::new();
+                file.take(expected.len() as u64 + 1).read_to_end(&mut now)?;
+                Ok(now)
+            });
+            !now.is_ok_and(|now| now == expected)
+        }
+        _ => false,
+    };
+
+    // **The file being replaced is kept aside until the save is known to be inside (#246).**
+    // A second name for it, made in the held directory, so a directory found outside on the
+    // second sample below gets it back under its own name rather than losing it. A hard
+    // link and not a copy: no byte of it is read or written, and a filesystem that refuses
+    // one leaves the save as it was before, saying so if the directory then moves.
+    let aside_name = crate::work::temp_path(Path::new(""), &name.to_string_lossy());
+    let aside_c = c_string(aside_name.as_os_str())?;
+    let kept = (replaces && !changed && written.is_ok())
+        .then(|| {
+            // SAFETY: `dir` is open and both names are NUL-terminated strings that outlive
+            // the call. No `AT_SYMLINK_FOLLOW`: the entry itself gets the second name.
+            retrying(|| unsafe {
+                libc::linkat(
+                    dir.as_raw_fd(),
+                    name_c.as_ptr(),
+                    dir.as_raw_fd(),
+                    aside_c.as_ptr(),
+                    0,
+                )
+            })
         })
-        .map_err(|e| failed(e, target))
-    });
+        .transpose();
+    let unkeep = || {
+        if matches!(kept, Ok(Some(_))) {
+            // SAFETY: as for the link. A failure leaves a uuid-named second link to the
+            // file, as a failed cleanup of the temporary file leaves that file.
+            let _ = retrying(|| unsafe { libc::unlinkat(dir.as_raw_fd(), aside_c.as_ptr(), 0) });
+        }
+    };
+
+    let renamed = if changed {
+        Err(CommandError::new(
+            "changed_on_disk",
+            format!(
+                "{} changed on disk after it was opened here, and before this save would have \
+                 replaced it. Nothing was written.",
+                target.display()
+            ),
+        ))
+    } else {
+        Ok(())
+    };
+    let renamed = renamed
+        .and(written.map_err(|e| failed(e, &temp)))
+        .and_then(|()| {
+            // SAFETY: `dir` is open and both names are NUL-terminated strings that outlive
+            // the call.
+            retrying(|| unsafe {
+                libc::renameat(
+                    dir.as_raw_fd(),
+                    temp_c.as_ptr(),
+                    dir.as_raw_fd(),
+                    name_c.as_ptr(),
+                )
+            })
+            .map_err(|e| failed(e, target))
+        });
     if let Err(error) = renamed {
         // SAFETY: as for the rename. A failure here leaves a uuid-named file behind
         // and is not worth replacing the error that explains why.
         let _ = retrying(|| unsafe { libc::unlinkat(dir.as_raw_fd(), temp_c.as_ptr(), 0) });
+        unkeep();
         return Err(error);
     }
 
@@ -7709,15 +7829,51 @@ fn replace_beside_after(
     // when it was asked, and it is asked again now that the file is in it.
     let now = held_directory_path(&dir);
     if now.as_ref().is_ok_and(|real| inside(real, &held)) {
+        unkeep();
         return Ok(());
     }
-    // SAFETY: `dir` is open and `name_c` is a NUL-terminated string that outlives the
-    // call.
-    let removed = retrying(|| unsafe { libc::unlinkat(dir.as_raw_fd(), name_c.as_ptr(), 0) });
     let went = match &now {
         Ok(real) => format!("was moved to {}", real.display()),
         Err(e) => format!("could not be found again ({e})"),
     };
+    // The file that was there goes back under its name, over what the save wrote, which is
+    // gone with that rename. Where it was not kept aside, the name is unlinked as before.
+    if let Ok(Some(_)) = kept {
+        // SAFETY: `dir` is open and both names are NUL-terminated strings that outlive
+        // the call.
+        let restored = retrying(|| unsafe {
+            libc::renameat(
+                dir.as_raw_fd(),
+                aside_c.as_ptr(),
+                dir.as_raw_fd(),
+                name_c.as_ptr(),
+            )
+        });
+        let left = match restored {
+            Ok(_) => format!(
+                "Tervin put back the {} that was in that directory before the save, in place \
+                 of what the save wrote.",
+                name.to_string_lossy()
+            ),
+            Err(e) => format!(
+                "Tervin could not put back the {0} that was there before the save ({e}); it \
+                 is still in that directory as {1}, and {0} holds what the save wrote.",
+                name.to_string_lossy(),
+                aside_name.display()
+            ),
+        };
+        return Err(CommandError::new(
+            "write_failed",
+            format!(
+                "{} {went} while this save was in flight, which is outside where Tervin \
+                 writes. {left}",
+                parent.display()
+            ),
+        ));
+    }
+    // SAFETY: `dir` is open and `name_c` is a NUL-terminated string that outlives the
+    // call.
+    let removed = retrying(|| unsafe { libc::unlinkat(dir.as_raw_fd(), name_c.as_ptr(), 0) });
     let left = match (&removed, replaces) {
         (Err(e), _) => format!(
             "Tervin could not unlink {} there, the name it had written to: {e}.",
@@ -7725,8 +7881,11 @@ fn replace_beside_after(
         ),
         (Ok(_), true) => format!(
             "Tervin unlinked {0} there, the name it had written to. The {0} that was in \
-             that directory before was replaced by the save and is gone with it.",
-            name.to_string_lossy()
+             that directory before was replaced by the save and is gone with it, because it \
+             could not be kept aside ({1}).",
+            name.to_string_lossy(),
+            kept.err()
+                .map_or_else(|| "no second name was made".to_string(), |e| e.to_string())
         ),
         (Ok(_), false) => format!(
             "Tervin unlinked {} there, the name it had written to; no file had that name \
@@ -7831,6 +7990,7 @@ fn replace_beside_after(
     target: &Path,
     _text: &str,
     _permissions: Option<std::fs::Permissions>,
+    _expected: Option<&[u8]>,
     _inside: &dyn Fn(&Path, &std::fs::Metadata) -> bool,
     _interference: impl FnOnce(&Path),
 ) -> Result<()> {
@@ -10247,7 +10407,10 @@ fn save_notebook(
     }
 
     let target = tervin_directory_inside(root, &target, path, NOTEBOOK_SAVE)?;
-    replace_beside(&target, &text, None, &|dir, _| inside_tervin(root, dir)).map_err(|e| {
+    replace_beside(&target, &text, None, None, &|dir, _| {
+        inside_tervin(root, dir)
+    })
+    .map_err(|e| {
         CommandError::new(
             "notebook_not_written",
             format!("{} could not be written: {}", target.display(), e.message),
@@ -15147,6 +15310,7 @@ mod tests {
             &target,
             "fn main() { todo!() }\n",
             None,
+            None,
             &|dir, _| inside_project(dir, &project, NO_WORKTREES),
             |_| {
                 std::fs::rename(&src, project.join("src.old")).unwrap();
@@ -15193,6 +15357,7 @@ mod tests {
         let refused = replace_beside_after(
             &target,
             "fn main() { todo!() }\n",
+            None,
             None,
             &|dir, _| inside_project(dir, &project, NO_WORKTREES),
             |_| {
@@ -15241,6 +15406,7 @@ mod tests {
             &target,
             "# Setup\n",
             None,
+            None,
             &|dir, _| inside_tervin(&project, dir),
             |_| {
                 std::fs::rename(&tervin, project.join(".tervin.old")).unwrap();
@@ -15278,6 +15444,7 @@ mod tests {
         let refused = replace_beside_after(
             &destination,
             "SPEC TEXT WRITTEN BY TERVIN",
+            None,
             None,
             &|dir, _| inside_tervin(&project, dir),
             |temp| std::os::unix::fs::symlink(&victim, temp).unwrap(),
@@ -15991,6 +16158,7 @@ mod tests {
                 &src.join(name),
                 "fn main() { todo!() }\n",
                 None,
+                None,
                 &|dir, _| {
                     let inside = inside_project(dir, &project, NO_WORKTREES);
                     // Once the answer is in, which is when another process's rename lands.
@@ -16002,17 +16170,26 @@ mod tests {
                 |_| {},
             );
 
-            assert!(
-                names_in(&moved).is_empty(),
-                "{name}: the save left something outside the project"
-            );
+            // Nothing the save wrote is left, and since #246 the file that was there is put
+            // back under its own name rather than lost with the save's.
+            let left: Vec<String> = names_in(&moved)
+                .iter()
+                .map(|n| n.to_string_lossy().into_owned())
+                .collect();
+            match before {
+                Some(before) => {
+                    assert_eq!(left, [name], "{name}: the save left something outside");
+                    assert_eq!(std::fs::read_to_string(moved.join(name)).unwrap(), before);
+                }
+                None => assert!(left.is_empty(), "{name}: the save left {left:?} outside"),
+            }
             let refused = refused.expect_err("a save into a moved directory was reported done");
             assert!(
                 refused.message.contains(&moved.display().to_string()),
                 "{name}: the refusal does not say where the directory went: {refused:?}"
             );
             // What happened to the file that was there is the half nobody can guess.
-            let (said, unsaid) = ("was replaced by the save", "no file had that name before");
+            let (said, unsaid) = ("put back the", "no file had that name before");
             let (said, unsaid) = if before.is_some() {
                 (said, unsaid)
             } else {
@@ -16021,6 +16198,47 @@ mod tests {
             assert!(refused.message.contains(said), "{name}: {refused:?}");
             assert!(!refused.message.contains(unsaid), "{name}: {refused:?}");
         }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_save_over_a_file_another_program_saved_after_it_was_read_is_refused_and_theirs_kept() {
+        // #246, B3b: the caller's check was against what it was shown, and the rename then
+        // replaced whatever had the name by the time it ran.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let target = project.join("main.rs");
+        let (shown, theirs) = ("fn main() {}\n", "fn main() { theirs() }\n");
+        std::fs::write(&target, shown).unwrap();
+
+        let refused = replace_beside_after(
+            &target,
+            "fn main() { todo!() }\n",
+            None,
+            Some(shown.as_bytes()),
+            &|dir, _| inside_project(dir, &project, NO_WORKTREES),
+            |_| std::fs::write(&target, theirs).unwrap(),
+        )
+        .expect_err("a save over another program's edit was reported done");
+
+        assert!(refused.message.contains("changed on disk"), "{refused:?}");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), theirs);
+        assert_eq!(
+            names_in(&project),
+            ["main.rs"],
+            "the save left a file behind"
+        );
+
+        // Unchanged, the same save goes through and leaves no second name behind.
+        replace_beside(
+            &target,
+            "fn main() { todo!() }\n",
+            None,
+            Some(theirs.as_bytes()),
+            &|dir, _| inside_project(dir, &project, NO_WORKTREES),
+        )
+        .expect("a save over the text it was shown");
+        assert_eq!(names_in(&project), ["main.rs"]);
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -16054,6 +16272,7 @@ mod tests {
             &specs.join("demo.md"),
             "Edited",
             None,
+            None,
             &|dir, held| {
                 calls.set(calls.get() + 1);
                 if calls.get() == 2 {
@@ -16074,13 +16293,13 @@ mod tests {
         // The review's schedule, said in the result: the second sample named H outside.
         assert_eq!(*second_sample.borrow(), outside.join("x/specs"));
         let refused = refused.expect_err("a save into a substituted directory was reported done");
-        assert!(
-            refused.message.contains("was replaced by the save"),
-            "{refused:?}"
-        );
-        assert!(
-            names_in(&outside.join("y/specs")).is_empty(),
-            "the edited text was left in the held directory outside the project"
+        assert!(refused.message.contains("put back the"), "{refused:?}");
+        // The edited text is not left in the held directory outside the project, and what
+        // was there is back under its name (#246).
+        assert_eq!(names_in(&outside.join("y/specs")), ["demo.md"]);
+        assert_eq!(
+            std::fs::read_to_string(outside.join("y/specs/demo.md")).unwrap(),
+            "Original"
         );
         assert_eq!(
             std::fs::read_to_string(specs.join("demo.md")).unwrap(),

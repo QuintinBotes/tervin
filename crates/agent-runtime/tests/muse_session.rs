@@ -104,6 +104,11 @@ def run_steps():
                 cond.wait_for(lambda: count(step["wait"]) >= step.get("count", 1), timeout=20)
         elif "sleep" in step:
             time.sleep(step["sleep"])
+        elif "late_stderr" in step:
+            # A helper holding the same stderr writes this line after the host is gone (#131).
+            import subprocess
+            subprocess.Popen(["/bin/sh", "-c", 'sleep 0.5; echo "$0" >&2', step["late_stderr"]],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         elif "exit" in step:
             # The host gone mid-turn: stdout closes with nothing after the last line sent.
             os._exit(step["exit"])
@@ -133,6 +138,11 @@ for line in sys.stdin:
                   and nth == int(os.environ.get("PEER_SETTLE", "0")))
         if settle and nth > 1:
             send(settlement(accepted[0]))
+        # A model change read before the start answer is applied: the reader's side of #230.
+        if m == "session/start" and os.environ.get("PEER_MODEL_FIRST"):
+            send({"jsonrpc": "2.0", "method": "session/modelChanged", "params": {
+                "sessionId": "s-1", "modelId": os.environ["PEER_MODEL_FIRST"], "providerId": "meta",
+                "source": "client", "sourceRange": "r", "viewCursor": "v1"}})
         send(reply)
         if settle and nth == 1:
             send(settlement(accepted[0]))
@@ -1134,6 +1144,23 @@ async fn a_drifted_schema_keeps_the_bridge_partial_after_resolved_by_user() {
 
 // ------------------------------------------------------------------ models
 
+/// #230: the reader can apply `session/modelChanged` before the launch task reads the start
+/// answer it was handed. Sent ahead of the answer, the change is always read first.
+#[tokio::test]
+async fn a_model_change_read_before_the_start_answer_is_applied_is_not_overwritten_by_it() {
+    let (_peer, mut config) = Peer::new(json!([]), json!([]));
+    config
+        .env
+        .push(("PEER_MODEL_FIRST".into(), "muse-ember-1.0".into()));
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    assert_eq!(
+        session.session.session_metadata().model.as_deref(),
+        Some("muse-ember-1.0"),
+        "the start answer's null model replaced the change Muse had already reported"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
 #[tokio::test]
 async fn the_reported_model_is_the_one_session_model_changed_named() {
     let changed = json!({"send": {"jsonrpc": "2.0", "method": "session/modelChanged", "params": {
@@ -1249,6 +1276,29 @@ fn kept_unknown_items(
         .filter(|e| matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type == "muse/futureKind"))
         .map(|e| serde_json::from_str(&bodies[&e.raw.as_ref().unwrap().pointer]).unwrap())
         .collect()
+}
+
+#[tokio::test]
+async fn a_last_error_line_read_after_the_exit_is_still_the_reason_given() {
+    // Issue #131, which Codex's app-server showed under load: the exit was handled before the
+    // last stderr line was read, so the reason was the exit status instead of the host's words.
+    let steps = json!([
+        // The launch's last call, so the exit below does not end the launch itself.
+        {"wait": "skill/list"},
+        {"sleep": 0.2},
+        {"late_stderr": "error: the session store is locked by another muse"},
+        {"exit": 3},
+    ]);
+    let (_peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::ThreadFailed { .. })
+    })
+    .await;
+    let Some(EventPayload::ThreadFailed { reason, .. }) = events.last().map(|e| &e.payload) else {
+        unreachable!("events_until stops on the failure")
+    };
+    assert!(reason.contains("session store is locked"), "{reason}");
 }
 
 #[tokio::test]

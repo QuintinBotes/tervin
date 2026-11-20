@@ -351,10 +351,15 @@ fn relay_from_help(help: Option<&str>) -> CapabilityLevel {
     })
 }
 
+/// The program this adapter starts when a launch names none.
+pub(crate) fn default_binary() -> String {
+    std::env::var("TERVIN_CLAUDE_BINARY").unwrap_or_else(|_| "claude".to_string())
+}
+
 impl ClaudeCodeRuntime {
     pub fn new() -> Self {
         Self {
-            binary: std::env::var("TERVIN_CLAUDE_BINARY").unwrap_or_else(|_| "claude".to_string()),
+            binary: default_binary(),
             arbiter: None,
             executable: std::env::current_exe().ok(),
             relay: RelayReading::unread(),
@@ -390,9 +395,19 @@ impl ClaudeCodeRuntime {
                  into its plans directory and shows that markdown as the plan, which \
                  means a plan written anywhere else is not one Tervin can see.",
             ),
+            // Observed: `a_variable_exported_in_one_bash_call_is_absent_from_the_next`
+            // (tests/fresh_shell.rs, live, Claude Code 2.1.325, 2026-11-16) resumes a real session.
             resume: CapabilityLevel::Supported,
+            // Observed: `normalises_a_real_captured_session` (normalize.rs) on a stream captured
+            // from Claude Code 2.1.220, and the Bash calls the live run above read back.
             tool_events: CapabilityLevel::Supported,
-            file_edits: CapabilityLevel::Supported,
+            // The normaliser's tests are hand-written payloads in the shape of a real 2.1.325
+            // transcript (`transcript.rs`); no session Tervin started has been seen editing.
+            file_edits: CapabilityLevel::partial(
+                "Tervin reads Claude Code's Edit, Write, MultiEdit and NotebookEdit calls as file \
+                 changes. No session Tervin started has been seen editing a file yet, so Git is \
+                 the record of what changed.",
+            ),
             native_permission_bridge: CapabilityLevel::partial(
                 "Tervin installs a PreToolUse hook, so Tervin Rules can refuse an action \
                  before it runs, and only refuse: Tervin never approves on the runtime's \
@@ -400,7 +415,12 @@ impl ClaudeCodeRuntime {
                  a hook that cannot reach Tervin denies the call; on an older release it \
                  cannot block if Tervin becomes unreachable.",
             ),
+            // Observed: `normalises_a_real_captured_session` reads the server list from Claude
+            // Code 2.1.220's `init` line.
             mcp: CapabilityLevel::Supported,
+            // Observed: `a_subagent_is_started_once_and_finished_once` (hooks.rs, live, 2.1.325,
+            // 2026-11-16) records Tervin's own `SubagentStart` hook firing; it is also the
+            // subagents observation, one start and one finish under one id.
             hooks: CapabilityLevel::Supported,
             subagents: CapabilityLevel::Supported,
             // Observed, not inferred, and the observation is the point: this runtime
@@ -420,11 +440,17 @@ impl ClaudeCodeRuntime {
             image_input: CapabilityLevel::partial(
                 "Images can be attached to a prompt; the runtime decides what to do with them.",
             ),
+            // Observed: `normalises_a_real_captured_session`, one turn's `total_cost_usd` from
+            // Claude Code 2.1.220.
             cost_reporting: CapabilityLevel::Supported,
+            // Observed: the 2026-11-16 live runs above launched Claude Code 2.1.325 with
+            // `--model haiku`.
             model_selection: CapabilityLevel::Supported,
             remote_execution: CapabilityLevel::unsupported(
                 "Runs as a local process. Remote work happens through the pane's own session.",
             ),
+            // Observed: `a_subagent_is_started_once_and_finished_once` (live, 2026-11-16) opens a
+            // session with no prompt and sends one into it over the open stdin.
             multi_turn: CapabilityLevel::Supported,
             // A session is one conversation on one stdin. `send_input` writes the
             // second prompt onto the same stream, so it joins the conversation
@@ -444,7 +470,11 @@ impl ClaudeCodeRuntime {
             ),
             channel_relay: relay_from_help(None),
             skills: crate::skills::capability(RUNTIME_ID),
-            interrupt: CapabilityLevel::Supported,
+            // Nothing has observed a real turn ending on the control request.
+            interrupt: CapabilityLevel::partial(
+                "Tervin sends Claude Code's interrupt control request. No real Claude Code turn \
+                 has been seen ending on it, so the turn may run until Claude Code finishes it.",
+            ),
         }
     }
 
@@ -941,6 +971,8 @@ impl AgentRuntime for ClaudeCodeRuntime {
 
     fn launch_options(&self) -> crate::runtime::LaunchOptions {
         crate::runtime::LaunchOptions {
+            // Observed: `claude_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes`
+            // (tests/shutdown_wait.rs) returns only once a real child is reaped.
             observed_termination: CapabilityLevel::Supported,
             models: model_choices(),
             models_absent: None,
@@ -1199,7 +1231,9 @@ impl AgentSession for ClaudeSession {
     fn capabilities(&self) -> Capabilities {
         let mut caps = ClaudeCodeRuntime::static_capabilities();
         // Upgraded only by evidence: an inbound `can_use_tool`, or a hook that has
-        // actually called in. Configuration alone is not proof.
+        // actually called in. Configuration alone is not proof. Observed against the real
+        // CLI (hooks.rs, live): `the_real_cli_honours_a_refusal`, and on 2.1.318
+        // `an_unreachable_tervin_denies_the_call_on_this_runtime`.
         let gate_live = self.shared.gate.as_ref().is_some_and(|g| g.confirmed());
         if self.shared.bridge_confirmed.load(Ordering::SeqCst) || gate_live {
             caps.native_permission_bridge = CapabilityLevel::Supported;
@@ -2114,19 +2148,16 @@ HELP",
         );
     }
 
-    /// `thread_start`'s rule in tervin-app, which is what persists: on each event, take
-    /// every raw already sent, then store the event with the body its pointer names.
+    /// The host's event pump, which is what persists: each event, stored with the body its
+    /// pointer names, through the pump's own [`crate::runtime::RawBodies`].
     fn consume(
         events: &mut mpsc::UnboundedReceiver<TervinEvent>,
         raws: &mut mpsc::UnboundedReceiver<(String, String)>,
     ) -> Vec<(TervinEvent, Option<String>)> {
-        let mut bodies = HashMap::new();
+        let mut bodies = crate::runtime::RawBodies::default();
         let mut persisted = Vec::new();
         while let Ok(event) = events.try_recv() {
-            while let Ok((pointer, body)) = raws.try_recv() {
-                bodies.insert(pointer, body);
-            }
-            let body = event.raw.as_ref().and_then(|r| bodies.remove(&r.pointer));
+            let body = bodies.take(raws, &event);
             persisted.push((event, body));
         }
         persisted

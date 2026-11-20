@@ -769,9 +769,29 @@ describe("Agents grouped as Waiting on you, Running and Finished", () => {
     const stops = [...view.querySelectorAll('[data-testid="agents-row"]')].filter((row) =>
       row.querySelector('[data-testid="agents-stop"]'),
     );
-    expect(stops.map((row) => row.querySelector('[data-testid="agents-title"]')!.textContent)).toEqual(["task of can"]);
+    expect(stops.map((row) => row.querySelector('[data-testid="agents-title"]')!.textContent)).toEqual([
+      "task of can",
+      "task of partial",
+    ]);
     fireEvent.click(stops[0]!.querySelector('[data-testid="agents-stop"]')!);
     expect(interrupt).toHaveBeenCalledWith("can");
+  });
+
+  it("a_partial_interrupt_offers_stop_and_says_its_note", () => {
+    const interrupt = vi.spyOn(api, "threadInterrupt").mockResolvedValue(undefined);
+    const note = "Tervin sends `session/cancel`; no ACP agent has been seen ending a turn on it.";
+    const view = show([
+      agent("partial", { state: "editing", capabilities: { interrupt: { level: "partial", note } } as api.Capabilities }),
+      agent("can", { state: "editing", capabilities: { interrupt: { level: "supported" } } as api.Capabilities }),
+    ]);
+    const rows = [...view.querySelectorAll('[data-testid="agents-row"]')];
+    const partial = rows.find((row) => row.textContent?.includes("task of partial"))!;
+    const can = rows.find((row) => row.textContent?.includes("task of can"))!;
+    // Text on the row, not only a title on the button.
+    expect(partial.querySelector('[data-testid="agents-stop-note"]')?.textContent).toBe(note);
+    expect(can.querySelector('[data-testid="agents-stop-note"]')).toBeNull();
+    fireEvent.click(partial.querySelector('[data-testid="agents-stop"]')!);
+    expect(interrupt).toHaveBeenCalledWith("partial");
   });
 
   it("a_finished_agent_with_changes_offers_review_changes", () => {

@@ -681,7 +681,7 @@ export const STRINGS = {
    */
 
   "approval.notConfirmed.reEvaluate":
-    "The edited command was not run. Nothing was decided about the original either, and the agent is still waiting.",
+    "The edited line was not run here. Only a running workflow, notebook or trigger can run an edit, and only after it passes Tervin Rules.",
   "approval.notConfirmed.unknown":
     "No longer pending: something else answered it. Nothing was decided here.",
   // "Press the same answer again", not "Press Approve again": there is no Approve on this
@@ -696,7 +696,7 @@ export const STRINGS = {
     "Tervin could not ask for a fingerprint, so nothing was decided. The action has not run and the request is still waiting. Settings → macOS → Security and system says what this Mac reported, and turning off “Require a fingerprint” there answers these in the sheet again.",
 
   "approval.notConfirmed.onceOnly":
-    "This request can only be allowed once or denied, so nothing was decided. The action has not run and the request is still waiting.",
+    "Tervin did not take that answer, so nothing was decided, and the request is still waiting.",
   "approval.onceOnly":
     "This agent acts on Tervin's answer directly, so this one request can be allowed once or denied, and nothing standing is made from it.",
 
@@ -741,7 +741,7 @@ export const STRINGS = {
     "Nothing is decided. The request stays pending and moves to {where}. Tervin could not have stopped this action either way.",
   "approval.defer.label": "Answer in {where}",
   "approval.edit.why":
-    "The edited line is re-checked against Tervin Rules. A workflow or notebook step then runs it. An agent's own runtime has no way to be handed a different command, and the sheet will say the edit was not run.",
+    "Only a running workflow, notebook or trigger can run an edit, and only after it passes Tervin Rules. An agent's request cannot be edited: its runtime has no way to be handed a different command.",
   "approval.edit.label": "Run edited command",
   "approval.allowOnce": "Allow once",
   "approval.acknowledge": "Acknowledge",

@@ -358,13 +358,37 @@ pub fn spawn_name(binary: &str) -> String {
 /// back to Tervin's would reintroduce the bug in the case that matters most: a profile
 /// pinning an install precisely because the ambient one is wrong.
 pub fn spawn_name_for(binary: &str, env: &[(String, String)]) -> String {
+    locate_for(binary, env)
+        .path()
+        .map(|p| p.display().to_string())
+        // Unresolvable still has to reach the spawn, so the failure stays `NotFound` and is
+        // reported as not installed rather than as something else.
+        .unwrap_or_else(|| binary.to_string())
+}
+
+/// [`locate`] for a child that will be given `env`, by the rule [`spawn_name_for`] spawns by:
+/// under a profile's own `PATH`, that list alone, and Tervin's own and the login shell's
+/// otherwise. A Task's preview that read Tervin's PATH for a profile pinning another named one
+/// install while a Thread on the same profile started the other (#221).
+///
+/// Found under a pinned `PATH`, the answer is `OnPath`: the PATH the child is given, which is the
+/// one that decides.
+pub fn locate_for(binary: &str, env: &[(String, String)]) -> Located {
     match path_override(env) {
-        Some(path) => resolve_in(binary, &path)
-            .map(|p| p.display().to_string())
-            // Unresolvable still has to reach the spawn, so the failure stays
-            // `NotFound` and is reported as not installed rather than as something else.
-            .unwrap_or_else(|| binary.to_string()),
-        None => spawn_name(binary),
+        Some(path) => resolve_in(binary, &path).map_or(Located::NotInstalled, Located::OnPath),
+        None => locate(binary),
+    }
+}
+
+/// [`Located::note`] for an answer from [`locate_for`]: an absence under a profile's own `PATH`
+/// is an absence there, and says nothing about Tervin's PATH or the login shell's.
+pub fn note_for(located: &Located, binary: &str, env: &[(String, String)]) -> Option<String> {
+    match path_override(env) {
+        Some(path) if located.path().is_none() && !binary.contains('/') => Some(format!(
+            "`{binary}` is not on the PATH this profile sets ({}).",
+            path.to_string_lossy()
+        )),
+        _ => located.note(binary),
     }
 }
 
@@ -547,7 +571,7 @@ where
     }
     // A slot is taken before the spawn and given back when the worker ends, so the count
     // is of workers alive rather than of callers still waiting. A compare-exchange loop
-    // rather than `fetch_update`, which 1.97 deprecates for a name the 1.82 MSRV lacks.
+    // rather than `fetch_update`, which 1.97 deprecates for a name the 1.88 MSRV lacks.
     let mut alive = LOOKUP_WORKERS_ALIVE.load(Ordering::SeqCst);
     loop {
         if alive >= LOOKUP_WORKERS {
@@ -1412,6 +1436,20 @@ mod tests {
             spawn_name_for("sh", &removed),
             spawn_name("sh"),
             "removing PATH is not the same as pinning one"
+        );
+
+        // What a Task's preview reads is the same answer (#221), and an absence under the
+        // pin is said as one there.
+        assert_eq!(
+            locate_for("tervin-two-installs", &env).path(),
+            Some(pinned.bin().join("tervin-two-installs").as_path())
+        );
+        let pin = vec![("PATH".to_string(), "/usr/bin".to_string())];
+        let absent = locate_for("tervin-two-installs", &pin);
+        assert_eq!(absent, Located::NotInstalled);
+        assert_eq!(
+            note_for(&absent, "tervin-two-installs", &pin).as_deref(),
+            Some("`tervin-two-installs` is not on the PATH this profile sets (/usr/bin).")
         );
 
         // A profile that pins a PATH the binary is not on must fail as not installed,

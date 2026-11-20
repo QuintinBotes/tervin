@@ -1,0 +1,43 @@
+You are reviewing, read-only, a change in the repository in the current directory. Change no file.
+Tervin is a terminal workspace for the owner's own machine. When work moves from one coding agent to
+another, Tervin writes a briefing (crates/agent-runtime/src/handoff.rs) for the next agent, and reads
+an earlier briefing back when a Thread began from one. Text in that briefing that came from another
+tool (Stint) or from an earlier agent is the sender's words: the briefing must not let those words be
+read as Tervin's own observation, a heading, an origin line, a list item or a receipt, and it must
+keep a refused command's words, and the fields they are read back into, the same across hops. This is
+a design and correctness review of the owner's own change. Read CLAUDE.md first.
+
+This is round 3, the last under the owner's cap of three rounds. Round 1 reviewed the plan and round
+2 the change; both said NO-GO, and they are recorded verbatim in specs/fix-misc-issues/review-round1.md
+and review-round2.md. The plan is specs/fix-misc-issues/plan.md; its sections "After round 1" and
+"After round 2" say what was done with each finding. Round 2 found every round 1 finding CLOSED. The
+change is the working tree against HEAD: read `git diff HEAD -- crates/agent-runtime/src/handoff.rs
+docs/AGENTS.md crates/tervin-app/tests/handoff_send.rs`. The new tests are at the end of handoff.rs's
+test module, from `FORGED_BULLET` on; each takes a round's exact input.
+
+For each round 2 finding say CLOSED or OPEN: the name that spells the placeholder origin, the
+`## Packet` section that is not the last, the hash line with other words in its brackets, and the
+two stale assertions. An OPEN needs the exact input (packet field, event field, or briefing text in
+JSON string notation) and the briefing line, or the field read back, that the change produces.
+
+Then look for anything the round 2 fixes introduced, and confirm the round 1 findings are still
+closed: format 3 and the reading of format 2 (the placeholder is a marker in format 3 only); the
+format named only by a last `## Packet` section holding the writer's whole sentence; the hash line
+matched to the form from_stint writes; a reason read exactly after ": "; the marker
+", its packet said"; refusal lines read without trimming; a name holding a line terminator refused;
+the one-line folding of plan steps, files, commands, test lines, problems and Not included lines.
+
+Known and outside this change, so do not report them again:
+- Lines inside the prose sections (the task, the last message, the carried history) that look like
+  an origin, a bullet or a level-1 heading. Those sections carry the sender's words whole under a
+  heading that says whose they are, nothing reads a line of them back as structure, and plan.md says
+  why this change does not decide it.
+- K2a: every line terminator in a refused command reads back as "\n" (a documented shortcut).
+- K2b: a briefing with no receipt whose text ends in an exact `## Packet` section naming a known
+  format is read as that format (declined in specs/028-handoff-packet/redesign.md).
+- A packet written without a `## Packet` section (no host marked it) is read as format 1.
+
+Rate each finding P1 (a sender's words read as Tervin's, or a refused command's words or read-back
+fields changed across hops), P2 (a wrong but visible result) or P3 (anything else, non-blocking).
+Only a P1 or P2 with a concrete input blocks GO. End with one verdict, GO or NO-GO. Answer in plain
+text.

@@ -1,0 +1,12 @@
+This is round 2 of a design and correctness review of one change to Tervin, a terminal workspace the owner builds and uses on their own machine. CLAUDE.md asks for a written plan and a review before any change to the IPC command surface in crates/tervin-app. Treat this brief as the plan.
+
+Round 1 reviewed commit 39158989 on branch fix-thread-issues, issue #130: `thread_forget` and `threads_forget_all` refuse while the window holds the Thread's session. The verdict was NO-GO, and it is recorded verbatim in specs/fix-thread-issues/review-round1.md. It had one P2 introduced by the change: a held session whose agent has exited, opened from a stored row after a webview reload, offers no End Thread, so the refusal left a record the person could neither stop nor delete. Its other P2s it marked pre-existing: forget during launch, Stop leaving pump writes behind, pane agents outside the registry, and Clear history's count.
+
+The fix is commit adb28cc6. `git show adb28cc6`, and `git diff 39158989^ adb28cc6 -- crates/tervin-app`, show the change in full. The refusal now applies only while `still_records(held)`, defined as `held.session.is_running() || held.session.accepts_input()`. That is the same condition under which ThreadPanel.tsx draws End Thread (`thread.info.running || thread.info.accepts_input`). The new test, `a_held_thread_whose_agent_has_exited_can_still_be_forgotten` in crates/tervin-app/tests/forget_a_held_thread.rs, launches a real ACP fixture that exits after its handshake.
+
+Please answer:
+1. Is round 1's introduced P2 closed? Name any input where the refusal still leaves a Thread that can be neither stopped from the window nor forgotten. Include runtimes where `accepts_input` is true with no process (Codex between turns): is End Thread offered there, and does Stop release the session?
+2. Does narrowing the refusal let a Forget through for a session that can still append, where the round 1 change refused it? That would make this commit worse than 39158989, not merely no better.
+3. Anything else in adb28cc6 that is incorrect.
+
+Round 1's pre-existing findings are out of scope for GO; mention any new one, marked pre-existing. Rate each finding P1, P2 or P3. A P1 or P2 needs a concrete input or sequence; anything else is P3. End with GO or NO-GO for merging the branch's #130 change.

@@ -1271,6 +1271,13 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               {showReasoning ? t("thread.reasoning.hide") : t("thread.reasoning.show")}
             </Button>
           )}
+          {/* A partial runtime's caveat as text beside the toggle, as an unsupported one's
+              reason is above: a caveat only a pointer finds is one most readers never get. */}
+          {caps?.reasoning_text?.level === "partial" && (
+            <span className={cn(META, "basis-full select-text")} data-testid="thread-reasoning-partial">
+              {caps.reasoning_text.note}
+            </span>
+          )}
 
           {/* What the toggle did, when what it did is nothing on screen.
               This control un-hides `agent.message { is_reasoning: true }` rows, and a

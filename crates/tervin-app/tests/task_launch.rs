@@ -3140,3 +3140,44 @@ fn a_role_renamed_after_launch_leaves_the_threads_role_as_it_was_launched() {
     assert_eq!(snapshot.glyph, Some(tervin_work::RoleGlyph::Tester));
     assert_eq!(snapshot.colour, "#4ADE80");
 }
+
+#[test]
+fn a_profile_id_written_twice_is_offered_once_as_the_first_profile_with_it() {
+    // #258: the modal listed every `[[profile]]`, while every lookup by id takes the first,
+    // so the second row with a shared id was a control that never took effect.
+    let f = Fixture::new();
+    let draft = LaunchDraft {
+        profile_id: Some("shared".into()),
+        ..f.draft()
+    };
+    let profile = |runtime: &str, name: &str| -> AgentProfile {
+        serde_json::from_value(serde_json::json!({
+            "id": "shared", "name": name, "runtime_id": runtime, "binary": "/bin/sh"
+        }))
+        .unwrap()
+    };
+    let options = HashMap::from([
+        ("fixture".to_string(), fixture_options()),
+        ("second".to_string(), fixture_options()),
+    ]);
+    let prepared = preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[profile("fixture", "First"), profile("second", "Second")],
+        &options,
+        &draft,
+        &Default::default(),
+    )
+    .unwrap();
+
+    let offered: Vec<_> = prepared
+        .view
+        .profiles
+        .iter()
+        .map(|p| (p.id.as_str(), p.runtime_id.as_str()))
+        .collect();
+    assert_eq!(offered, [("shared", "fixture")]);
+    assert_eq!(prepared.profile.runtime_id, "fixture");
+}

@@ -370,3 +370,47 @@ fn a_plan_path_that_climbs_out_of_the_plans_directory_is_not_read() {
         "a file outside the plans directory was read into the plan view"
     );
 }
+
+#[test]
+fn a_thread_that_planned_again_after_five_thousand_events_reads_its_newest_plan() {
+    // #211: the plan path was searched for, newest first, among the Thread's *oldest* 5000
+    // events, so a Thread that planned again after them read its first plan's file.
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let first = dir.path().join("first.md");
+    let newest = dir.path().join("newest.md");
+    std::fs::write(&first, "# The first plan\n").expect("write");
+    std::fs::write(&newest, "# The newest plan\n").expect("write");
+
+    let store = Store::open(&dir.path().join("workspace.sqlite3")).expect("a store");
+    let id = thread_with_plan(&store, Some(first.to_str().unwrap()));
+    let said = |payload: EventPayload| {
+        let mut event = TervinEvent::new(agent(), "row", payload);
+        event.thread_id = Some(id.clone());
+        event
+    };
+    for _ in 0..5_000 {
+        let message = said(EventPayload::AgentMessage {
+            text: "working".into(),
+            is_reasoning: false,
+            parent_tool_use_id: None,
+        });
+        store.append_event(&message, None).expect("append");
+    }
+    let mut replanned = said(EventPayload::PlanProposed {
+        steps: Vec::new(),
+        raw_text: Some("# The newest plan\n".into()),
+    });
+    replanned.links.push(Link::File {
+        path: newest.to_str().unwrap().to_string(),
+        line: None,
+    });
+    store.append_event(&replanned, None).expect("append");
+
+    let read = plan_file_text(&store, &id, dir.path(), &[], &[])
+        .expect("read")
+        .expect("some text");
+    assert_eq!(
+        read, "# The newest plan\n",
+        "an older plan was read in a Thread longer than the events searched"
+    );
+}
