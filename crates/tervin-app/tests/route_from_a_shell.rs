@@ -41,9 +41,14 @@ agent = "claude-code"
 "#;
 
 /// A fake agent: records its argv and directory, or, with `TERVIN_FAKE_MODE=trap`, says it is
-/// ready and waits for an interrupt, records it, and dies of it.
+/// ready and waits for an interrupt, records it, and dies of it. With `TERVIN_FAKE_MODE=fd` it
+/// records what it can read from descriptor `TERVIN_FAKE_FD`, or that it could read nothing.
 const FAKE: &str = r#"#!/bin/sh
 log="$TERVIN_FAKE_LOG"
+if [ "$TERVIN_FAKE_MODE" = fd ]; then
+  if read -r line 2>/dev/null <&"$TERVIN_FAKE_FD"; then echo "open $line" > "$log"; else echo closed > "$log"; fi
+  exit 0
+fi
 if [ "$TERVIN_FAKE_MODE" = trap ]; then
   trap 'echo INT >> "$log"; trap - INT; kill -INT $$' INT
   echo ready >> "$log"
@@ -335,6 +340,64 @@ fn ctrl_c_reaches_the_child_and_tervin_waits_for_it() {
         log.contains("INT"),
         "the agent received the interrupt: {log}"
     );
+}
+
+#[test]
+fn a_descriptor_tervin_inherited_without_close_on_exec_does_not_reach_the_agent_it_starts() {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    let shell = Shell::new();
+    let marker = shell.home.path().join("inherited");
+    std::fs::write(&marker, "left-open-by-a-launcher\n").unwrap();
+    // std opens it close-on-exec; the `pre_exec` below clears that in the child only, so the
+    // process it execs holds it the way a launcher leaves fd 3 open. Opened once per run: two
+    // runs reading one descriptor share its offset, and the second would read end-of-file.
+    let inheritable = |command: &mut Command, fd: std::os::fd::RawFd| {
+        // SAFETY: `fcntl` is async-signal-safe, and this one only clears a flag on a descriptor
+        // this test owns.
+        unsafe {
+            command.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
+                -1 => Err(std::io::Error::last_os_error()),
+                _ => Ok(()),
+            });
+        }
+    };
+
+    // The control: a program started straight from here does read it, so the setup works and
+    // anything the agent cannot read below is Tervin's doing.
+    let control = std::fs::File::open(&marker).unwrap();
+    let mut direct = Command::new(shell.bin.join("claude"));
+    direct
+        .env_clear()
+        .env("TERVIN_FAKE_MODE", "fd")
+        .env("TERVIN_FAKE_FD", control.as_raw_fd().to_string())
+        .env("TERVIN_FAKE_LOG", shell.log());
+    inheritable(&mut direct, control.as_raw_fd());
+    assert!(direct.status().unwrap().success());
+    assert_eq!(
+        shell.launched(),
+        Some(vec!["open left-open-by-a-launcher".to_string()])
+    );
+
+    let file = std::fs::File::open(&marker).unwrap();
+    let fd = file.as_raw_fd();
+    let mut routed = shell.command(&["route", "run", "Write the pagination guide"]);
+    routed
+        .env("TERVIN_FAKE_MODE", "fd")
+        .env("TERVIN_FAKE_FD", fd.to_string());
+    inheritable(&mut routed, fd);
+    let out = routed.output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        shell.launched(),
+        Some(vec!["closed".to_string()]),
+        "the agent Tervin started could read descriptor {fd}, which Tervin inherited"
+    );
+    drop((control, file));
 }
 
 #[test]
