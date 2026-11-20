@@ -38,7 +38,7 @@ use tokio::sync::{mpsc, oneshot};
 
 pub const RUNTIME_ID: &str = "muse";
 pub const DISPLAY_NAME: &str = "Muse Code";
-const BINARY: &str = "muse";
+pub(crate) const BINARY: &str = "muse";
 
 /// The variable the launcher reads before it checks for an update (research R1).
 pub const NO_AUTO_UPDATE: (&str, &str) = ("MUSE_NO_AUTO_UPDATE", "1");
