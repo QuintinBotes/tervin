@@ -797,8 +797,11 @@ fails too.
 Splitting happens on `&&`, `||`, `;`, `|`, and inside `$()` and backticks, before any pattern runs.
 
 **Unparseable is `Moderate` and unenforceable, never `Low`.** A command Tervin cannot inspect is not a
-safe command. **Grants key on the exact normalised action**, so approving `rm -rf build` never
-licenses `rm -rf /`.
+safe command. **A workspace grant keys on the exact action text, the host, the runtime actor and
+the place**, which is the Thread's own worktree or the project root that holds the request's
+directory, resolved through links; a task grant keys on the text, the actor and the Thread. So
+approving `rm -rf build` never licenses `rm -rf /`, nor `rm -rf build` in another project or from
+another runtime.
 
 ### Git is read as an allowlist
 
