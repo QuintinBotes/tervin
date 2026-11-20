@@ -866,8 +866,15 @@ impl RulesEngine {
 }
 
 /// Why `outcome` cannot answer `request`, or `None` when it can: what a `once_only`
-/// request does not take, then a scope the request was not offered. The sheet offers
-/// only what was offered; this holds it rather than trusting it.
+/// request does not take, an edit to an agent's request, then a scope the request was not
+/// offered. The sheet offers only what was offered; this holds it rather than trusting it.
+///
+/// **An agent's request is never edited** (#153). Only an agent's request carries a
+/// `thread_id`, and an agent runs its own command: no adapter can hand it a different
+/// one, so an edit could only take the request out of the pending set while the agent
+/// went on waiting on it, with nothing left to answer. Refused here, under `resolve`'s
+/// lock, it leaves the request pending for an answer it does take. A step's request has no
+/// Thread, and the step runner puts its edit back through the gate.
 fn refusal(request: &ApprovalRequest, outcome: &ApprovalOutcome) -> Option<String> {
     if request.once_only {
         if let Some(reason) = once_only_refusal(outcome) {
@@ -875,6 +882,9 @@ fn refusal(request: &ApprovalRequest, outcome: &ApprovalOutcome) -> Option<Strin
         }
     }
     match outcome {
+        ApprovalOutcome::EditAndRun { .. } if request.thread_id.is_some() => {
+            Some(EDIT_REFUSED.into())
+        }
         ApprovalOutcome::Approve { scope } if !request.available_scopes.contains(scope) => {
             Some(format!(
                 "This request was not offered “{}”, so nothing was decided.",
@@ -920,11 +930,12 @@ pub fn once_only_refusal(outcome: &ApprovalOutcome) -> Option<String> {
         ApprovalOutcome::Approve { .. } => {
             Some("This request can only be approved once; nothing standing is made from it.".into())
         }
-        ApprovalOutcome::EditAndRun { .. } => {
-            Some("This agent runs its own command, so an edited one cannot be sent back.".into())
-        }
+        ApprovalOutcome::EditAndRun { .. } => Some(EDIT_REFUSED.into()),
     }
 }
+
+/// Why an edit to an agent's request is refused, once-only or not.
+const EDIT_REFUSED: &str = "This agent runs its own command, so an edited one cannot be sent back.";
 
 /// Collapse whitespace so trivially different spellings of a rule's command match.
 ///
@@ -1134,6 +1145,46 @@ mod tests {
                 }
             ),
             ResolveResult::Approved { .. }
+        ));
+    }
+
+    #[test]
+    fn an_agents_request_cannot_be_edited_and_stays_answerable() {
+        // #153. An agent runs its own command and no runtime can be handed another, so an
+        // edit used to take the request out of the pending set and leave the agent held on
+        // an answer nothing would give. Refused instead, under the same lock, and the
+        // request is still there for an answer it does take.
+        let e = engine();
+        let thread = ThreadId::new();
+        let agent = ActionContext::agent("gemini-acp", "/Users/dev/proj", thread, true);
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &agent));
+        assert!(!request.once_only);
+
+        let ResolveResult::Refused { reason } = e.resolve(
+            &request.id,
+            ApprovalOutcome::EditAndRun {
+                command: "ls build".into(),
+            },
+        ) else {
+            panic!("an agent's request was edited");
+        };
+        assert!(reason.contains("cannot be sent back"), "{reason}");
+        assert_eq!(e.pending_count(), 1, "the request must still be waiting");
+        assert!(matches!(
+            e.resolve(&request.id, ApprovalOutcome::Deny { reason: None }),
+            ResolveResult::Denied { .. }
+        ));
+
+        // A step's request, which has no Thread, is still edited and re-evaluated.
+        let step = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
+        assert!(matches!(
+            e.resolve(
+                &step.id,
+                ApprovalOutcome::EditAndRun {
+                    command: "ls build".into()
+                }
+            ),
+            ResolveResult::ReEvaluate { .. }
         ));
     }
 

@@ -39,9 +39,10 @@ import { t } from "../lib/strings";
  * **Every non-decision word the host can send belongs here, not only the two Touch ID
  * ones.** A word with no entry reads as a decision that landed: `refused` is null, the
  * edit is cleared, and the sheet closes with the request still pending. `re_evaluate` is
- * the case that costs the most — `resolve_request` takes the request out of the pending
- * set, writes no audit row and releases no hold, so an agent's question is answered by
- * the sheet closing while the agent goes on waiting.
+ * an edit taken out of the pending set with no audit row; it reaches only a request with no
+ * Thread (a workflow or notebook step's, a trigger's, or a standalone `rules_evaluate`'s),
+ * because the host refuses an edit to an agent's request (#153) and this sheet draws an
+ * agent's line read-only, so no agent is left waiting on an edit.
  *
  * Four words rather than one, because each needs something different from the reader. A
  * cancelled prompt is finished with — press the same answer again. A Mac that cannot ask
@@ -169,6 +170,8 @@ export function ApprovalSheet() {
    */
   const moveTo = deferralTarget(s, request);
   const command = edited ?? request.action;
+  /** A once-only request's line, and every agent's: the host refuses an edit to either. */
+  const lineIsFixed = request.once_only === true || request.thread_id != null;
   // Bound outside the closure: a hoisted function body does not keep the
   // narrowing from the early return above.
   const requestId = request.id;
@@ -303,9 +306,10 @@ export function ApprovalSheet() {
               data-testid="approval-action"
               className="w-full resize-y rounded-md border border-terminal-border bg-terminal px-3 py-2.5 font-mono text-sm text-terminal-foreground outline-none select-text [overflow-wrap:anywhere] focus-visible:ring-3 focus-visible:ring-ring/50"
               value={command}
-              // An agent whose runtime takes Tervin's answer as the decision runs its own
-              // command; an edited one could not be sent back, so the line is read-only.
-              readOnly={request.once_only === true}
+              // An agent runs its own command, so an edited one could not be sent back:
+              // read-only for every agent's request (one with a Thread), as the host
+              // refuses the edit (#153). A step's line stays editable.
+              readOnly={lineIsFixed}
               onChange={(e) => setEdited(e.target.value)}
               rows={Math.min(6, command.split("\n").length + 1)}
             />
@@ -572,15 +576,14 @@ export function ApprovalSheet() {
 
           <span className="flex-1" />
 
-          {edited !== null && edited !== request.action && request.once_only !== true ? (
+          {edited !== null && edited !== request.action && !lineIsFixed ? (
             <Button
               size="lg"
               variant="outline"
               className="px-4"
               disabled={busy}
-              // What the press really reaches, said before it is pressed: `steprunner.ts`
-              // honours an edit, and an agent's runtime cannot be handed a different
-              // command at all, so the host answers `re_evaluate` and wakes nothing.
+              // What the press really reaches, said before it is pressed: only a step's
+              // request is editable, and `steprunner.ts` puts the edit back through the gate.
               title={t("approval.edit.why")}
               onClick={() => void resolve({ outcome: "edit_and_run", command: edited })}
             >
