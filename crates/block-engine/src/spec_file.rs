@@ -373,7 +373,9 @@ fn read_question_line(line: &str, spec: &mut ParsedSpec, open_question: &mut Opt
         return;
     }
     if let Some(rest) = strip_ci_prefix(trimmed, "resolution:") {
-        if let Some(idx) = *open_question {
+        // An empty answer is no answer: it falls through to `raw`, and the question stays
+        // open, as the host's Resolve box already refuses a blank one (#251).
+        if let (Some(idx), false) = (*open_question, rest.trim().is_empty()) {
             spec.questions[idx].resolution = Some(rest.trim().to_string());
             return;
         }
