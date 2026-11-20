@@ -2262,6 +2262,12 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
         });
     }
 
+    // --- GitHub -------------------------------------------------------------
+    // Before publishing, so `gh release delete` is named as the deletion it is.
+    if program == "gh" {
+        out.extend(github(seg));
+    }
+
     // --- publishing ---------------------------------------------------------
     let publishing = match program {
         "npm" | "pnpm" | "yarn" => seg.subcommand() == Some("publish"),
@@ -2319,6 +2325,124 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     }
 
     out
+}
+
+/// What `gh` changes on GitHub (#280), from its words that do not begin with `-`, in the order
+/// written. Each pair's second word is looked for anywhere after its first, so an option's value
+/// between them (`gh pr -R o/r merge 1`) is passed over rather than read.
+fn github(seg: &Segment) -> Vec<Finding> {
+    let words: Vec<&str> = seg
+        .args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    let then = |first: &str, second: &str| {
+        words
+            .iter()
+            .position(|w| *w == first)
+            .is_some_and(|i| words[i + 1..].contains(&second))
+    };
+    let api = words.contains(&"api");
+    let mut out = Vec::new();
+    let mut found = |level, rule, categories, reason: &str, effect: &str| {
+        out.push(Finding {
+            rule,
+            level,
+            categories,
+            reason: reason.to_string(),
+            side_effects: vec![effect.to_string()],
+        })
+    };
+    // Round 1, A: `gh pr "${verb:-merge}" 1`. An expansion where the subcommand is, or anywhere
+    // on a request whose method or fields it could supply.
+    if words.iter().take(2).any(|w| w.contains('$'))
+        || (api && seg.args.iter().any(|a| a.contains('$')))
+    {
+        found(
+            RiskLevel::High,
+            "execution.unread",
+            &[],
+            "Runs `gh` with a word an expansion names, which Tervin did not read.",
+            "Unknown: Tervin could not read what this changes.",
+        );
+    }
+    let shared = "Changes a repository other people use.";
+    if then("pr", "merge") {
+        found(
+            RiskLevel::High,
+            "remote.change",
+            &[RiskCategory::Network],
+            "Merges a pull request on GitHub.",
+            shared,
+        );
+    }
+    if then("pr", "close") {
+        found(
+            RiskLevel::High,
+            "remote.change",
+            &[RiskCategory::Network],
+            "Closes a pull request on GitHub.",
+            shared,
+        );
+    }
+    let gone = "Not recoverable from this machine.";
+    if then("repo", "delete") {
+        found(
+            RiskLevel::Critical,
+            "remote.delete",
+            &[RiskCategory::Network, RiskCategory::Destructive],
+            "Deletes a repository on GitHub.",
+            gone,
+        );
+    }
+    if then("release", "delete") {
+        found(
+            RiskLevel::High,
+            "remote.delete",
+            &[RiskCategory::Network, RiskCategory::Destructive],
+            "Deletes a release on GitHub.",
+            gone,
+        );
+    }
+    if api && api_writes(&seg.args) {
+        found(
+            RiskLevel::High,
+            "remote.change",
+            &[RiskCategory::Network],
+            "Sends a request that can change something on GitHub.",
+            shared,
+        );
+    }
+    out
+}
+
+/// Whether `gh api`'s arguments make a request other than a read: a method other than `GET` or
+/// `HEAD`, or, with none given, a field or an input, which makes `gh` send a `POST`.
+fn api_writes<'a>(args: &'a [String]) -> bool {
+    let mut method: Option<&str> = None;
+    let mut field = false;
+    for (i, a) in args.iter().enumerate() {
+        let given = |rest: &'a str| -> Option<&'a str> {
+            match rest.strip_prefix('=').unwrap_or(rest) {
+                "" => args.get(i + 1).map(String::as_str),
+                value => Some(value),
+            }
+        };
+        if let Some(rest) = a.strip_prefix("--method") {
+            method = given(rest);
+        } else if let Some(rest) = a.strip_prefix("-X") {
+            method = given(rest);
+        } else if ["--field", "--raw-field", "--input", "-f", "-F"]
+            .iter()
+            .any(|f| a.starts_with(f))
+        {
+            field = true;
+        }
+    }
+    method.map_or(field, |m| {
+        !m.eq_ignore_ascii_case("GET") && !m.eq_ignore_ascii_case("HEAD")
+    })
 }
 
 /// The rules that no single command triggers.
@@ -5706,6 +5830,48 @@ mod tests {
             "{long:?}"
         );
         assert!(assess(&format!("ls {}", long.display())).level >= RiskLevel::High);
+    }
+
+    // ------------------------------------------------------------ fix-classifier-issues
+
+    #[test]
+    fn merging_closing_or_deleting_on_github_asks() {
+        // #280: the only `gh` rule read `release`, so a merge, a close or a deletion was Low.
+        for line in [
+            "gh pr merge 1",
+            "gh pr merge --admin --delete-branch 1",
+            "gh -R o/r pr merge 1",
+            "gh pr -R o/r merge 1",
+            "gh pr close 1",
+            "gh release delete v1",
+            "gh api -X DELETE repos/o/r",
+            "gh api --method=DELETE repos/o/r",
+            "gh api -XPATCH repos/o/r",
+            "gh api repos/o/r/issues -f title=x",
+            "gh api repos/o/r/issues -ftitle=x",
+            // Round 1, A: the subcommand an expansion supplies.
+            "verb=; gh pr \"${verb:-merge}\" 1",
+        ] {
+            at_least_high(line);
+        }
+        assert_eq!(
+            assess("gh repo delete o/r --yes").level,
+            RiskLevel::Critical
+        );
+        assert_eq!(
+            assess("gh release delete v1").reasons[0],
+            "Deletes a release on GitHub."
+        );
+        for line in [
+            "gh pr view 1",
+            "gh pr list",
+            "gh pr create --fill",
+            "gh pr view \"$n\"",
+            "gh api repos/o/r",
+            "gh api -X GET repos/o/r",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
     }
 
     /// What [`inspect`] shows, and the one claim that makes showing it honest.
