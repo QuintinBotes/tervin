@@ -351,10 +351,15 @@ fn relay_from_help(help: Option<&str>) -> CapabilityLevel {
     })
 }
 
+/// The program this adapter starts when a launch names none.
+pub(crate) fn default_binary() -> String {
+    std::env::var("TERVIN_CLAUDE_BINARY").unwrap_or_else(|_| "claude".to_string())
+}
+
 impl ClaudeCodeRuntime {
     pub fn new() -> Self {
         Self {
-            binary: std::env::var("TERVIN_CLAUDE_BINARY").unwrap_or_else(|_| "claude".to_string()),
+            binary: default_binary(),
             arbiter: None,
             executable: std::env::current_exe().ok(),
             relay: RelayReading::unread(),

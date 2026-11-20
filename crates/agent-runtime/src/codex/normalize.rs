@@ -766,6 +766,14 @@ impl CodexNormalizer {
                 aggregated_output,
                 ..
             } => {
+                // The command may run somewhere other than where the Thread started. Taken
+                // before its own events are built, because a Block takes its directory from
+                // the start event (#243), and kept for every later event.
+                if let Some(cwd) = cwd {
+                    if !cwd.trim().is_empty() {
+                        self.cwd = cwd;
+                    }
+                }
                 let mut out = Vec::new();
                 if !completed {
                     out.push(self.event(
@@ -775,13 +783,6 @@ impl CodexNormalizer {
                             block_id: None,
                         },
                     ));
-                    // The command may run somewhere other than where the Thread started,
-                    // and every later event should read as coming from there.
-                    if let Some(cwd) = cwd {
-                        if !cwd.trim().is_empty() {
-                            self.cwd = cwd;
-                        }
-                    }
                     return out;
                 }
 

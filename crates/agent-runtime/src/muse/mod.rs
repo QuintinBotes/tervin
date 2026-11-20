@@ -38,7 +38,7 @@ use tokio::sync::{mpsc, oneshot};
 
 pub const RUNTIME_ID: &str = "muse";
 pub const DISPLAY_NAME: &str = "Muse Code";
-const BINARY: &str = "muse";
+pub(crate) const BINARY: &str = "muse";
 
 /// The variable the launcher reads before it checks for an update (research R1).
 pub const NO_AUTO_UPDATE: (&str, &str) = ("MUSE_NO_AUTO_UPDATE", "1");
@@ -469,7 +469,7 @@ impl MuseRuntime {
             prompts: Mutex::new(HashMap::new()),
         });
         tokio::spawn(read_stdout(stdout, shared.clone()));
-        {
+        let stderr_read = {
             let shared = shared.clone();
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
@@ -485,8 +485,8 @@ impl MuseRuntime {
                     }
                     shared.note(Severity::Warning, line);
                 }
-            });
-        }
+            })
+        };
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
         let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
         {
@@ -496,6 +496,7 @@ impl MuseRuntime {
                     status = child.wait() => Some(status),
                     _ = stop_rx => None,
                 };
+                let unasked = finished.is_some();
                 let status = match finished {
                     Some(status) => status,
                     None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
@@ -508,6 +509,11 @@ impl MuseRuntime {
                 };
                 shared.running.store(false, Ordering::SeqCst);
                 shared.pending.lock().clear();
+                // As the Codex app-server's reaper: the reason is read from stderr, so the last
+                // line is in before anything looks (#131).
+                if unasked {
+                    let _ = tokio::time::timeout(crate::runtime::STDERR_DRAIN, stderr_read).await;
+                }
                 let _ =
                     reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
                 if shared.stopped.load(Ordering::SeqCst) {

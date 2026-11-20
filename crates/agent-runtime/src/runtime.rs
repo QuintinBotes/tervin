@@ -939,6 +939,14 @@ impl LaunchOptions {
 /// The receiver is the `event_stream()` of the specified interface. It is handed
 /// out once, at launch, because a Thread has exactly one consumer — the store,
 /// which fans out to the UI.
+/// How long a child's stderr is given to close, once the child is gone, before a reason is read
+/// from it: an exit nobody asked for, or a container launch whose docker client failed. The pipe
+/// closes when the process goes, so this is the reader catching up, not the child; without the
+/// wait an exit was reported before its last line was read, which a loaded machine produced
+/// (#131). Two seconds is ample for that and bounds a child that handed the pipe to a process of
+/// its own.
+pub(crate) const STDERR_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// The one line of stderr worth putting in front of the user when a turn dies.
 ///
 /// Codex writes tracing to stderr as well as errors, so neither the first line nor the
