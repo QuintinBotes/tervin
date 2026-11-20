@@ -937,7 +937,10 @@ counts in the estimate. A receiving Tervin reads only the format from it, never 
 came from: anyone can type that line, so whether a Thread began from a packet Tervin handed over
 comes only from the receipt Tervin recorded when it sent one. A briefing with no such section is
 the first format and is read as before; one naming a format this Tervin does not read is read the
-same way, and **Not included** says so.
+same way, and **Not included** says so. Only a **Packet** section that is the briefing's last, in
+the words Tervin writes it in, names a format. Tervin's own lines in a briefing are found at a plain
+line break alone, which is the only one it writes between them, so a heading after a Unicode line
+separator in an older briefing's text is that text and not a section.
 
 A packet from **Stint** (`stint.handoff/1`) can be read too, by `ContextBundle::from_stint`; it
 is shown as Stint's, not as Tervin's. Its version is checked, every key Stint's schema requires
