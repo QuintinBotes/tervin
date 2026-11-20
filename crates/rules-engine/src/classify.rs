@@ -1774,9 +1774,18 @@ fn read(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> Ri
     let segments = expanded.segments.as_slice();
     let mut any_unparsed = false;
 
+    // #281: a relative target is placed in the directory the redirection runs in, which is not
+    // the line's where a command on it changes directory, or where a function body or a trap
+    // runs the redirection later.
+    let placed_later = segments.iter().any(|s| {
+        matches!(s.name.as_str(), "cd" | "pushd" | "popd" | "trap" | "function")
+            || s.program.contains("()")
+            || s.args.first().is_some_and(|a| a.starts_with("()"))
+    });
     for seg in segments {
         any_unparsed |= seg.unparsed;
         findings.extend(classify_segment(seg, cwd));
+        findings.extend(writes(seg, cwd, placed_later));
     }
     // The rules that read the joins rather than the commands. They live here, with the
     // per-command rules, because everything that calls `assess` — the gate, and the
@@ -2324,6 +2333,145 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
         });
     }
 
+    out
+}
+
+/// What the output redirections in `seg` write (#281). A target inside the directory the line
+/// runs in is Moderate, as `classify_subject` rates a tool's own write inside the project, and
+/// one anywhere else is High, as it rates a write outside; `placed_later` says relative targets
+/// are not placed in `cwd`. Placed by name, symbolic links not followed, as `blast` places paths.
+fn writes(seg: &Segment, cwd: &str, placed_later: bool) -> Vec<Finding> {
+    // `[[ a > b ]]` compares.
+    if seg.name == "[[" {
+        return Vec::new();
+    }
+    written_files(&seg.raw)
+        .into_iter()
+        .filter(|(target, _)| {
+            !matches!(
+                target.as_str(),
+                "/dev/null" | "/dev/stdout" | "/dev/stderr" | "/dev/tty"
+            ) && !target
+                .strip_prefix("/dev/fd/")
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .map(|(target, append)| {
+            let unread = target.contains(['$', '`', '*', '?', '[', '{']);
+            let rest = if target.starts_with(['/', '~']) {
+                target
+                    .strip_prefix(cwd.trim_end_matches('/'))
+                    .and_then(|r| r.strip_prefix('/'))
+            } else {
+                (!placed_later).then_some(target.as_str())
+            };
+            let inside = !unread && rest.is_some_and(|r| !r.split('/').any(|c| c == ".."));
+            if inside {
+                Finding {
+                    rule: "filesystem.write",
+                    level: RiskLevel::Moderate,
+                    categories: &[],
+                    reason: if append {
+                        format!("Appends to `{target}`.")
+                    } else {
+                        format!("Writes to `{target}`, emptying it first if it exists.")
+                    },
+                    side_effects: vec![
+                        "Git restores the file only if it is tracked.".to_string()
+                    ],
+                }
+            } else {
+                Finding {
+                    rule: "filesystem.write.outside",
+                    level: RiskLevel::High,
+                    categories: &[],
+                    reason: format!(
+                        "Writes to `{target}`, outside the directory this line runs in."
+                    ),
+                    side_effects: vec!["Not recoverable through Git.".to_string()],
+                }
+            }
+        })
+        .collect()
+}
+
+/// Each output redirection `raw` performs and whether it appends, read with the quotes, so a `>`
+/// inside them is text: `>`, `>>`, `>|`, zsh's `>!`, `&>`, `N>`, and `>&` naming a file, written
+/// as a word of its own or against one (`true>./x`). A descriptor (`2>&1`, `>&-`), `<>`, which
+/// empties nothing, and `>(…)`, which the splitter lifts, are not writes.
+fn written_files(raw: &str) -> Vec<(String, bool)> {
+    let chars: Vec<char> = raw.chars().collect();
+    let mut out = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match (quote, c) {
+            (Some('\''), '\'') | (Some('"'), '"') => quote = None,
+            (Some('\''), _) => {}
+            (_, '\\') => i += 1,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '>') if i > 0 && chars[i - 1] == '<' => {}
+            (None, '>') => {
+                let mut j = i + 1;
+                let append = chars.get(j) == Some(&'>');
+                j += usize::from(append);
+                match chars.get(j) {
+                    // `>=` and `>>=` compare and shift in arithmetic, and no file is named `=…`.
+                    Some('=') => {
+                        i = j + 1;
+                        continue;
+                    }
+                    Some('|' | '!') => j += 1,
+                    Some('&') => {
+                        j += 1;
+                        if chars
+                            .get(j)
+                            .is_some_and(|d| d.is_ascii_digit() || *d == '-')
+                        {
+                            i = j + 1;
+                            continue;
+                        }
+                    }
+                    Some('(') => {
+                        i = j + 1;
+                        continue;
+                    }
+                    _ => {}
+                }
+                while chars.get(j).is_some_and(|c| matches!(c, ' ' | '\t')) {
+                    j += 1;
+                }
+                let start = j;
+                let mut inner: Option<char> = None;
+                while j < chars.len() {
+                    let t = chars[j];
+                    match (inner, t) {
+                        (Some(open), _) if t == open => inner = None,
+                        (Some(_), _) => {}
+                        (None, '\\') => j += 1,
+                        (None, '\'' | '"') => inner = Some(t),
+                        (None, t) if t.is_whitespace() || ";|&<>()".contains(t) => break,
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                let end = j.min(chars.len());
+                let written: String = chars[start..end].iter().collect();
+                let target = shell_words::split(&written)
+                    .ok()
+                    .and_then(|w| w.into_iter().next())
+                    .unwrap_or(written);
+                if !target.is_empty() {
+                    out.push((target, append));
+                }
+                i = end;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
     out
 }
 
@@ -4668,19 +4816,25 @@ mod tests {
         at_least_high("echo \\>| sh");
         for cmd in [
             "</dev/null ls",
-            "ls > out",
             "ls 2>&1",
-            "ls >out 2>&1",
             "echo hi >&2",
             "make 2>&1 | tee log",
             "cat < in",
             "2to3 file.py",
             "7z l archive.7z",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+        // #281: these write the file they name, so they are no longer read-only, and ask only
+        // for a file outside this directory.
+        for cmd in [
+            "ls > out",
+            "ls >out 2>&1",
             "cargo build &> build.log",
             "cargo build &> \"my log\"",
             "> out",
         ] {
-            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+            assert_eq!(assess(cmd).level, RiskLevel::Moderate, "{cmd}");
         }
     }
 
@@ -5874,6 +6028,55 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_redirection_that_writes_a_file_is_not_read_only_and_asks_outside_this_directory() {
+        // #281: `>` empties its target before the command runs, and every such line was Low.
+        for line in [
+            "> out",
+            "ls > out",
+            "true>./review-fixture",
+            "cargo build &> build.log",
+            "git log > notes.txt",
+            "echo hi >> log",
+            "echo hi > /Users/dev/proj/out",
+            "echo hi >| out",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Moderate, "{line}");
+        }
+        for line in [
+            "echo x > ~/.bashrc",
+            "echo x > /etc/hosts",
+            "npm test > /tmp/out.log 2>&1",
+            "cmd > \"$tmp\"",
+            "echo x > ../out",
+            "echo x >! ~/.zshrc",
+            "echo x >> ~/.zshrc",
+            "ls >&/tmp/x",
+            "cd /tmp && true > ./review-fixture",
+            "pushd /tmp; true > x",
+            "f() { printf ready > ./review-fixture; }",
+            "trap 'printf ready > ./review-fixture' EXIT",
+        ] {
+            at_least_high(line);
+        }
+        for line in [
+            "ls > /dev/null",
+            "ls 2>&1",
+            "echo hi >&2",
+            "ls 2>/dev/null >&-",
+            "make 2>&1 | tee log",
+            "echo '>' x",
+            "echo \\> x",
+            "cat <> f",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+        assert_eq!(
+            assess("echo hi > out").reasons[0],
+            "Writes to `out`, emptying it first if it exists."
+        );
+    }
+
     /// What [`inspect`] shows, and the one claim that makes showing it honest.
     ///
     /// Grouped so `cargo test -p rules-engine -- inspector` runs them together: they are a
@@ -6139,3 +6342,5 @@ mod tests {
         }
     }
 }
+#[cfg(test)] #[path = "zz_tmp_unit.rs"] mod zz_tmp_unit; // TMPPROBE
+#[cfg(test)] #[path = "zz_pending.rs"] mod zz_pending; // TMPPROBE

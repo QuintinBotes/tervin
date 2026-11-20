@@ -546,6 +546,7 @@ x=--force; time git -C ~ | eval "nice -n 5 find . apply \\"fix; really\\" /"	Low
 (FOO=1 nohup git --git-dir .git log)\n(NODE_ENV=production time ls)\neval "timeout 5 docker origin -i"	Low	High	execution.unread
 (</dev/null command git --no-pager reset > out)	Low	High	execution.unread
 NODE_ENV=production timeout 5 git -C repo commit +main --force | echo $(env echo destroy -rf -fdx)	Low	High	execution.unread
+nice -n 5 terraform; </dev/null git branch > out	Low	Moderate	filesystem.write
 git -p commit; bash -c '</dev/null command git checkout origin'\n2>&1 xargs echo	Low	High	execution.unread
 (command git fetch)	Low	High	execution.unread
 2>&1 nice -n 5 ls; (FOO=1 git --git-dir .git commit) || echo $(x=--force; xargs kill origin $HOME 'BEGIN { system("id") }' ~)	Low	High	execution.unread
