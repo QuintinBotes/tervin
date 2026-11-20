@@ -151,3 +151,89 @@ async fn forgetting_a_thread_whose_agent_is_still_held_is_refused_and_keeps_its_
     assert_eq!(forget_thread(&state, &id).unwrap(), 1);
     assert!(state.store.get_thread(&id).unwrap().is_none());
 }
+
+/// Answers the handshake and then exits, as an agent that crashed between prompts does.
+const EXITS: &str = r#"
+import json, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request.get('method')
+    if method == 'initialize':
+        result = {'protocolVersion': 1, 'agentCapabilities': {}, 'authMethods': []}
+    elif method == 'session/new':
+        print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {'sessionId': 'gone'}}), flush=True)
+        sys.exit(0)
+    else:
+        continue
+    print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}), flush=True)
+"#;
+
+/// Review round 1's P2: a session the window still holds after its agent exited records
+/// nothing, and the window offers no End Thread for it, so a refusal there left a record the
+/// person could neither stop nor delete.
+#[tokio::test]
+async fn a_held_thread_whose_agent_has_exited_can_still_be_forgotten() {
+    if !Path::new(PYTHON).is_file() {
+        eprintln!("skipped: the ACP fixture needs {PYTHON}");
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let state = {
+        let _turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
+        std::env::set_var("HOME", home.path());
+        AppState::new().expect("could not build application state")
+    };
+    let cwd = home.path().join("project");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let script = cwd.join("agent.py");
+    std::fs::write(&script, EXITS).unwrap();
+
+    let id = ThreadId::new();
+    let runtime = agent_runtime::acp::AcpRuntime::custom(
+        "held-fixture",
+        "Held fixture",
+        PYTHON.to_string(),
+        vec![script.display().to_string()],
+    );
+    let launched = tokio::time::timeout(
+        LAUNCH,
+        runtime.launch(LaunchConfig::new(id.clone(), cwd.display().to_string())),
+    )
+    .await
+    .expect("the launch timed out")
+    .expect("the launch failed");
+    let session: Arc<dyn agent_runtime::runtime::AgentSession> = launched.session.into();
+    let deadline = tokio::time::Instant::now() + LAUNCH;
+    while session.is_running() || session.accepts_input() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the fixture agent never exited"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    state
+        .store
+        .upsert_thread(&launched_thread(
+            identity(),
+            id.clone(),
+            cwd.display().to_string(),
+            "gone".into(),
+            None,
+        ))
+        .unwrap();
+    state.threads.write().insert(
+        id.clone(),
+        ThreadRuntime {
+            session,
+            profile_id: "held-fixture".into(),
+            runtime_id: "held-fixture".into(),
+            identity: identity(),
+            cwd: PathBuf::from(&cwd),
+        },
+    );
+
+    forget_thread(&state, &id).expect("a Thread whose agent had exited could not be forgotten");
+    assert!(state.store.get_thread(&id).unwrap().is_none());
+    forget_all_threads(&state).expect("Clear history was refused for an agent that had exited");
+}
