@@ -1048,6 +1048,17 @@ impl BlockBuilder {
             let _ = file.flush();
         }
 
+        // A last line the shell blanked again before its prompt is not output (#188).
+        // shortcut: only a Block held whole inline; a spilled one keeps those bytes at the
+        // end of its file. Upgrade if a spilled Block is ever shown by its tail.
+        let mut inline = flight.inline;
+        let mut written = flight.written;
+        if flight.spill.is_none() {
+            let blank = blanked_tail(&inline);
+            inline.truncate(inline.len() - blank);
+            written -= blank as u64;
+        }
+
         let duration = flight.started.elapsed();
         let mut block = flight.block;
         block.exit_code = exit_code;
@@ -1055,9 +1066,9 @@ impl BlockBuilder {
         block.ended_at = Some(tervin_core::now());
         block.duration_ms = Some(duration.as_millis() as u64);
         block.output = BlockOutput {
-            inline: flight.inline,
+            inline,
             spill_path: flight.spill.map(|(p, _)| p),
-            total_bytes: flight.written,
+            total_bytes: written,
             truncated: flight.truncated,
         };
         // Parse the inline head only. It holds the command's first output, which
@@ -1077,6 +1088,39 @@ impl BlockBuilder {
 
         self.phase = Phase::AtPrompt;
         events.push(BlockEvent::Finished(block));
+    }
+}
+
+/// How many bytes at the end of `inline` are a last line that a carriage return
+/// overwrote with nothing but spaces, which a terminal shows as nothing.
+///
+/// zsh's `PROMPT_SP` is what put it here (#188). Before `precmd` runs, and so before the
+/// hook's `133;D`, zsh draws its end-of-line mark, pads the line with spaces, returns the
+/// carriage and writes spaces over the mark; read as text, every Block's output ended in a
+/// line holding `%`. Only a line blanked whole is dropped: one the overwrite leaves
+/// anything on, a partial line and its mark included, is kept as it was.
+fn blanked_tail(inline: &[u8]) -> usize {
+    let start = inline
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |i| i + 1);
+    let tail = &inline[start..];
+    if !tail.contains(&b'\r') {
+        return 0;
+    }
+    let mut cells: Vec<char> = Vec::new();
+    for piece in parse::strip_ansi(&String::from_utf8_lossy(tail)).split('\r') {
+        for (column, ch) in piece.chars().enumerate() {
+            match cells.get_mut(column) {
+                Some(cell) => *cell = ch,
+                None => cells.push(ch),
+            }
+        }
+    }
+    if cells.iter().all(|&c| c == ' ') {
+        tail.len()
+    } else {
+        0
     }
 }
 
@@ -1207,6 +1251,46 @@ mod tests {
         let with = run("\x1b]7501;state=blocked:kind=permission\x1b\\");
         assert_eq!(shape(&with), shape(&without));
         assert!(shape(&with).iter().any(|e| e.starts_with("finished")));
+    }
+
+    /// The bytes zsh 5.9 wrote between `133;C` and `133;D` for `echo hi` in an 80-column
+    /// pane, captured from a real PTY on 2026-11-20: `PROMPT_SP` draws before `precmd`.
+    const ZSH_PROMPT_SP: &[u8] = b"\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m                                                                               \r \r";
+
+    fn finished_output(output: &[u8]) -> Vec<u8> {
+        let (mut b, pane) = builder();
+        let mut stream = format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64("echo hi")).into_bytes();
+        stream.extend_from_slice(output);
+        stream.extend_from_slice(b"\x1b]133;D;0\x07");
+        b.consume(&chunk(&pane, &stream))
+            .into_iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b.output.inline),
+                _ => None,
+            })
+            .expect("no Finished event")
+    }
+
+    #[test]
+    fn a_zsh_blocks_output_ends_where_the_command_s_output_ends() {
+        let mut output = b"hi\r\n".to_vec();
+        output.extend_from_slice(ZSH_PROMPT_SP);
+        assert_eq!(
+            finished_output(&output),
+            b"hi\r\n",
+            "zsh's end-of-line mark was kept as the Block's last line"
+        );
+    }
+
+    #[test]
+    fn a_partial_last_line_keeps_what_the_terminal_shows_of_it() {
+        // No newline, so zsh's mark follows `hi` on the same line and the overwrite at
+        // column 0 leaves the rest standing, as it does on screen: nothing is dropped.
+        let mut output = b"hi".to_vec();
+        output.extend_from_slice(ZSH_PROMPT_SP);
+        assert_eq!(finished_output(&output), output);
+        // And a line a carriage return only partly covers is kept too.
+        assert_eq!(finished_output(b"ok\r\n50%\r  "), b"ok\r\n50%\r  ");
     }
 
     #[test]
