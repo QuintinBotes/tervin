@@ -1,0 +1,49 @@
+You are reviewing, read-only, a design plan in the repository in the current directory. Change no
+file. Tervin is a terminal workspace that runs on the owner's own machine. It hosts coding agents
+and, when an agent asks Tervin to run a command or save a file, shows the request to the person
+and to the owner's rules first. This is a design and correctness review of that consent step,
+written by the project's owner. Read CLAUDE.md first, then the plan at
+specs/fix-adapter-issues/plan.md, then the code it names.
+
+No code for the plan has been written yet. The question is whether the plan, built as written,
+does what it says and changes nothing else.
+
+This is round 3, the last. Rounds 1 and 2 are in specs/fix-adapter-issues/review-round1.md and
+review-round2.md, and the plan's section "Revisions" says what changed in answer to each.
+
+1. Issue #200, the command line shown for consent. Read `handle_terminal_create` and `decide` in
+   crates/agent-runtime/src/acp/mod.rs, and `TervinArbiter::decide` in
+   crates/tervin-app/src/state.rs. Round 2 confirmed the `env` decline. Revision 3 also hands the
+   classifier and the arbiter the directory the command runs in rather than the session's.
+   Questions: after this change, does any field of a `terminal/create` request change the started
+   process's environment, program or directory without the line and the directory Tervin Rules
+   are handed showing it? Does handing the arbiter a directory below the project root change any
+   other decision it makes for the worse? The plan states that an exact-text policy rule matches
+   its text in whichever directory it runs, for an agent's line as for a typed one, and leaves
+   that unchanged as outside these adapter fixes: is that a fair boundary, or does this change
+   make it worse than it is for a typed line?
+
+2. Issue #214, keeping a saved file inside the project. Read `handle_write` and
+   `resolve_in_project` in crates/agent-runtime/src/acp/mod.rs, `open_below` and `CheckedDir` in
+   crates/tervin-core/src/paths.rs, and `replace_beside`, `replace_beside_after` and the spec-save
+   caller's identity comparison in crates/tervin-app/src/commands.rs, whose design revision 3
+   follows and whose documentation states the limit it accepts. Questions: for each sequence of
+   directory changes round 2 named, and any other, does the save do what revision 3 says: land on
+   the resolved file inside the project, decline with nothing made, or, in the case named as
+   detected after the fact, attempt the removals and report their results? Is anything listed
+   under "What it holds against" not held? Is anything the save declines, beyond the list under
+   "What it declines that today's write did", an ordinary request that should work? Are the two
+   existing callers of `open_below` unchanged?
+
+3. Issue #201. The plan leaves it for later with two reasons. Is either reason wrong? Read
+   `handle_inbound_control` in crates/agent-runtime/src/claude/mod.rs and say whether passing
+   `--permission-prompt-tool stdio` would let the owner's rules approve a tool call that Claude
+   Code meant to put to the person, without the person being asked.
+
+For each of the three answer CONFIRMED or NOT CONFIRMED. A NOT CONFIRMED needs a concrete example
+(the exact request, or the exact sequence of directory changes) and what Tervin then does. Rate each
+finding P1 (a file saved outside the project, a command run with an environment the shown line
+leaves out, or an approval nobody gave), P2 (a wrong but visible result, or a reasonable request
+declined) or P3 (anything else, non-blocking). Then give a verdict for each issue, GO or NO-GO, where
+only a P1 or P2 with a concrete example in that issue's design blocks that issue's GO; a gap that
+exists before this change and that the change does not widen is a P3 for this review. Answer in plain text.
