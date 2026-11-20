@@ -73,6 +73,10 @@
 //! parent Run or mutable board row is followed. Markdown is returned to the window
 //! for an explicit clipboard copy, not sent to MCP or ctl.
 //!
+//! [`pr_compose`] takes a Task id, never a path. It reads that Task's row, its Spec through
+//! [`spec_file`] as the Spec reads do, its newest Run's trace under the bounds above and the
+//! project's remote URL, and returns a draft to the window. Nothing is sent anywhere.
+//!
 //! *The other `task_*` commands and [`plan_gate_approve`] take no path and open no file.*
 //! [`task_list`], [`task_create`], [`task_update`] and [`task_move`],
 //! [`task_delete`], [`task_criteria_set`] and [`plan_gate_approve`] are reads and writes
@@ -101,20 +105,23 @@
 //! needs one that does. The check is on the read routes as well as the write one,
 //! because a row written by something other than a listing is the case it exists for.
 //!
-//! *The directory*, on every route that reads, goes through [`specs_dir`], which walks
-//! `.tervin` and then `.tervin/specs` and requires each to be a real directory rather
-//! than a symlink. A cloned repository can make either a link to anywhere on the disk,
-//! and a slug that cannot escape a directory buys nothing if the directory is the escape.
-//! Missing is not a failure: a project with no `.tervin/specs` has no Specs. The save
+//! *The directory*, on every route that reads, goes through [`held_specs`], which opens
+//! the resolved project root and then `.tervin` and `specs` below it, each by descriptor
+//! with no link followed, and holds the last. A cloned repository can make either a link
+//! to anywhere on the disk, and a slug that cannot escape a directory buys nothing if the
+//! directory is the escape; held, a name swapped afterwards moves a name and not the
+//! directory read from (#245). Missing is not a failure: a project with no
+//! `.tervin/specs` has no Specs. The save
 //! does not use it: it reaches and makes the directory through the notebook's walk,
 //! `commands::tervin_directory_inside_after`, one name at a time below a directory it
 //! holds, because a check by path and a `mkdir` by path are two looks at a name that a
 //! rename can change between them.
 //!
 //! *The file itself*, on every route, goes through [`read_snapshot`], which is ruling
-//! R19: `symlink_metadata` so a link is seen as a link, a regular-file check, the
-//! `MAX_MEMBER_BYTES` bound read from the entry rather than from the bytes, and then
-//! **one** read. Every field a caller gets is derived from that one snapshot, the
+//! R19: opened relative to the held directory refusing a link and without blocking, a
+//! regular-file check and the `MAX_MEMBER_BYTES` bound on the opened file's own `fstat`,
+//! and then **one** read, itself stopped one byte past the bound so a file that grows is
+//! refused rather than read to its end (#245). Every field a caller gets is derived from that one snapshot, the
 //! parsed sections and the editor's text alike, because two reads of a file somebody is
 //! editing are two documents and an approval bound to one of them is bound to nothing.
 //!
@@ -1001,6 +1008,130 @@ pub async fn run_trace_markdown(state: State<'_, Arc<AppState>>, id: String) -> 
     .await
 }
 
+/// Where a pull request drafted for a Task would go, read from `origin`'s configured URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PrDestination {
+    /// `owner/repo` on github.com.
+    Github { repo: String },
+    /// A path on this machine: a `file://` URL or a bare path.
+    Local { path: String },
+    /// Any other host, with any user and password taken out of the URL.
+    Other { url: String },
+    /// No `origin` remote.
+    None,
+}
+
+/// A pull request composed from the board and the ledger, for a person to read. Nothing
+/// sends it: creating one is spec 015's connector, behind its own sheet.
+#[derive(Debug, Clone, Serialize)]
+pub struct PrDraft {
+    pub title: String,
+    pub body: String,
+    pub destination: PrDestination,
+}
+
+/// Name `origin`'s URL as a destination, never contacting it.
+pub fn pr_destination(url: Option<&str>) -> PrDestination {
+    let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) else {
+        return PrDestination::None;
+    };
+    if let Some(path) = url.strip_prefix("file://") {
+        return PrDestination::Local { path: path.into() };
+    }
+    if url.starts_with('/') || url.starts_with('.') || url.starts_with('~') {
+        return PrDestination::Local { path: url.into() };
+    }
+    let github = |rest: &str| -> Option<String> {
+        let repo = rest.trim_end_matches('/').trim_end_matches(".git");
+        let (owner, name) = repo.split_once('/')?;
+        (!owner.is_empty() && !name.is_empty() && !name.contains('/')).then(|| repo.to_string())
+    };
+    let scheme_less = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
+    // `user:password@` is configuration a person may have typed, and never belongs on
+    // a sheet someone else might be looking at.
+    let (userinfo, host_and_path) = match scheme_less.split_once('/') {
+        Some((authority, path)) => match authority.rsplit_once('@') {
+            Some((user, host)) => (Some(user), format!("{host}/{path}")),
+            None => (None, scheme_less.to_string()),
+        },
+        None => (None, scheme_less.to_string()),
+    };
+    if let Some(rest) = url.strip_prefix("git@github.com:") {
+        if let Some(repo) = github(rest) {
+            return PrDestination::Github { repo };
+        }
+    }
+    if let Some(rest) = host_and_path
+        .strip_prefix("github.com/")
+        .or_else(|| host_and_path.strip_prefix("www.github.com/"))
+    {
+        if let Some(repo) = github(rest) {
+            return PrDestination::Github { repo };
+        }
+    }
+    let url = match (userinfo, url.split_once("://")) {
+        (Some(_), Some((scheme, _))) => format!("{scheme}://{host_and_path}"),
+        _ => url.to_string(),
+    };
+    PrDestination::Other { url }
+}
+
+/// Compose the draft for one Task from its Spec, its newest Run's trace and `origin`.
+pub fn compose_pr(
+    board: &Board,
+    store: &block_engine::Store,
+    git: &git_service::GitService,
+    root: &Path,
+    task_id: &TaskId,
+) -> Result<PrDraft> {
+    let task = task_row(board, &project_key(root), task_id)?;
+    let mut body = String::new();
+    if !task.body.trim().is_empty() {
+        body.push_str(task.body.trim());
+        body.push_str("\n\n");
+    }
+    match &task.spec_id {
+        Some(id) => {
+            let spec = read_spec(board, root, id)?;
+            body.push_str(&format!(
+                "Spec: {} (`.tervin/specs/{}.md`)\n\n",
+                spec.summary.title, spec.summary.slug
+            ));
+        }
+        None => body.push_str("No Spec: this Task was filed on the board directly.\n\n"),
+    }
+    let newest = store
+        .list_runs(Some(&task.id), None, 1, None)
+        .map_err(|e| CommandError::new("ledger_unreadable", e))?
+        .into_iter()
+        .next();
+    match newest {
+        Some(run) => body.push_str(&render_run_trace_markdown(&read_run_trace(
+            store,
+            &run.run.id,
+        )?)?),
+        None => body.push_str("No Run is recorded for this Task.\n"),
+    }
+    let repo = git.repo_root(root).unwrap_or_else(|| root.to_path_buf());
+    Ok(PrDraft {
+        title: format!("{}: {}", task.key, task.title),
+        body,
+        destination: pr_destination(git.remote_url(&repo).as_deref()),
+    })
+}
+
+/// A pull-request draft for a Task, composed on this machine and sent nowhere.
+#[tauri::command]
+pub async fn pr_compose(state: State<'_, Arc<AppState>>, task_id: String) -> Result<PrDraft> {
+    let board = state.work.clone();
+    let store = state.store.clone();
+    let git = state.git.clone();
+    let root = state.project_root();
+    let id = TaskId::from_external(task_id);
+    blocking(move || compose_pr(&board, &store, &git, &root, &id)).await
+}
+
 /// Every Spec in the open project, newest file first.
 #[tauri::command]
 pub async fn spec_list(state: State<'_, Arc<AppState>>) -> Result<Vec<SpecSummary>> {
@@ -1182,6 +1313,88 @@ pub struct GateReview {
     pub task: Task,
     pub thread_live: bool,
     pub merge_target: Option<String>,
+    /// The Role the Task holds now: its current assignment, not proof of who did the work.
+    pub role_name: Option<String>,
+    pub role_colour: Option<String>,
+    /// The runtime of the Task's Thread, and where that name was read.
+    pub runtime_name: Option<String>,
+    pub runtime_source: Option<RuntimeSource>,
+    /// The newest test summary a Block of the Task's Thread reported, parsed from that
+    /// Block's output, with the command it came from. `None` when no Block reported one,
+    /// which is never the same as zero tests.
+    pub tests: Option<block_engine::model::TestSummary>,
+    pub tests_command: Option<String>,
+}
+
+/// Where a Gate review's runtime name came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimeSource {
+    /// A Thread this window holds.
+    Thread,
+    /// The newest Run in the ledger for the Task: the runtime last recorded.
+    Run,
+}
+
+/// How many of a Thread's newest Blocks are read for a test summary. The same bound
+/// Review's own test line uses (`TEST_LOOKBACK` in `useChanges.ts`): a test run older than
+/// an agent's last fifty commands is not found, and the field is absent, never zero.
+const TEST_LOOKBACK: usize = 50;
+
+/// Fill each row's Role, runtime and tests from the board, this window's Threads and the
+/// stores, so nothing in `ui/src` guesses them (spec 013 FR-003).
+pub fn describe_review_gates(
+    rows: &mut [GateReview],
+    board: &Board,
+    store: &block_engine::Store,
+    root: &Path,
+    runtimes: &HashMap<ThreadId, String>,
+    names: &HashMap<String, String>,
+) {
+    let roles = board.roles(&project_key(root)).unwrap_or_default();
+    let named = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
+    for row in rows {
+        if let Some(role) = row
+            .task
+            .role_id
+            .as_ref()
+            .and_then(|id| roles.iter().find(|role| &role.id == id))
+        {
+            row.role_name = Some(role.name.clone());
+            row.role_colour = Some(role.colour.clone());
+        }
+        let live = row.task.thread_id.as_ref().and_then(|id| runtimes.get(id));
+        if let Some(runtime) = live {
+            row.runtime_name = Some(named(runtime));
+            row.runtime_source = Some(RuntimeSource::Thread);
+        } else if let Some(runtime) = store
+            .list_runs(Some(&row.task.id), None, 1, None)
+            .ok()
+            .and_then(|runs| runs.into_iter().next())
+            .and_then(|run| match run.run.actor {
+                block_engine::run::Actor::Agent { runtime_id } => Some(runtime_id),
+                _ => None,
+            })
+        {
+            row.runtime_name = Some(named(&runtime));
+            row.runtime_source = Some(RuntimeSource::Run);
+        }
+        if let Some(thread) = &row.task.thread_id {
+            let found = store
+                .query_blocks(&block_engine::BlockFilter {
+                    thread_id: Some(thread.clone()),
+                    limit: TEST_LOOKBACK,
+                    ..Default::default()
+                })
+                .unwrap_or_default()
+                .into_iter()
+                .find(|block| block.tests.is_some());
+            if let Some(block) = found {
+                row.tests = block.tests;
+                row.tests_command = Some(block.command);
+            }
+        }
+    }
 }
 
 /// Dependencies shared by the IPC route and tests against real Git and agent pipes.
@@ -1246,7 +1459,20 @@ pub async fn gate_list(state: State<'_, Arc<AppState>>) -> Result<Vec<GateReview
     let git = state.git.clone();
     let root = state.project_root();
     let live = live_review_threads(&state.threads);
-    blocking(move || list_review_gates(&board, &git, &root, &live)).await
+    let store = state.store.clone();
+    let names = crate::commands::runtime_display_names(&state.agents.read());
+    let runtimes: HashMap<ThreadId, String> = state
+        .threads
+        .read()
+        .iter()
+        .map(|(id, runtime)| (id.clone(), runtime.runtime_id.clone()))
+        .collect();
+    blocking(move || {
+        let mut rows = list_review_gates(&board, &git, &root, &live)?;
+        describe_review_gates(&mut rows, &board, &store, &root, &runtimes, &names);
+        Ok(rows)
+    })
+    .await
 }
 
 /// A retained registry entry proves ownership, while the adapter observes whether
@@ -1468,6 +1694,12 @@ pub fn list_review_gates(
             thread_live: task.thread_id.as_ref().is_some_and(|id| live.contains(id)),
             task,
             merge_target: merge_target.clone(),
+            role_name: None,
+            role_colour: None,
+            runtime_name: None,
+            runtime_source: None,
+            tests: None,
+            tests_command: None,
         })
         .collect())
 }
@@ -1918,55 +2150,47 @@ pub async fn archive_with_cleanup(host: VerdictHost<'_>, id: &TaskId) -> Result<
 
 /// Where a project's spec files are, whether or not the directory exists.
 ///
-/// The path alone. [`specs_dir`] is what checks it.
+/// The path alone. [`held_specs`] is what opens it.
 fn specs_path(root: &Path) -> PathBuf {
     root.join(block_engine::workspace_dir::DIR_NAME)
         .join(SPECS_DIR)
 }
 
-/// The specs directory, with every link on the way to it refused, for a route that reads.
+/// The specs directory of the project keyed `project`, held open, for a route that reads.
 ///
 /// A cloned repository can make `.tervin` or `.tervin/specs` a symlink to anywhere on
 /// the disk, and a slug that cannot escape a directory buys nothing when the directory
-/// is the escape. Each level is checked with `symlink_metadata`, so a link is seen as a
-/// link rather than as whatever it points at.
+/// is the escape. The resolved project root is opened, then `.tervin` and `specs` below
+/// it each by descriptor with `O_NOFOLLOW`, and the last is held: every file a route then
+/// reads is opened relative to it, so a name swapped for a link after this moves a name
+/// and not the directory read from. It used to check each level by path and then use the
+/// path, which is two looks at a name (#245).
+///
+/// `project` is the row's key, the root resolved once for the operation, so the directory
+/// read is under the root the row was matched against rather than a second resolution.
 ///
 /// `Ok(None)` for a directory that is simply not there, which is the ordinary case:
 /// most repositories have no `.tervin/specs`, and a project with none has no Specs
 /// rather than a failure. Nothing is made here. A save makes what it needs through
-/// `commands::tervin_directory_inside_after`, below a directory it holds, because a
-/// check by path and a `mkdir` by path are two looks at a name that can change between
-/// them.
-fn specs_dir(root: &Path) -> Result<Option<PathBuf>> {
-    let mut at = root.join(block_engine::workspace_dir::DIR_NAME);
-    for level in [None, Some(SPECS_DIR)] {
-        if let Some(level) = level {
-            at = at.join(level);
-        }
-        match std::fs::symlink_metadata(&at) {
-            // A symlink's own metadata is never a directory, so this arm is the check.
-            Ok(meta) if meta.is_dir() => {}
-            Ok(_) => {
-                return Err(CommandError::new(
-                    "not_a_directory",
-                    format!(
-                        "{} is not a directory. Tervin will not follow a link out of the \
-                         project to find a Spec, because a cloned repository chooses where \
-                         that link points.",
-                        at.display()
-                    ),
-                ))
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => {
-                return Err(CommandError::new(
-                    "no_such_path",
-                    format!("{}: {e}", at.display()),
-                ))
-            }
-        }
+/// `commands::tervin_directory_inside_after`, below a directory it holds.
+fn held_specs(project: &str) -> Result<Option<tervin_core::paths::CheckedDir>> {
+    let base = Path::new(project);
+    let dir = base
+        .join(block_engine::workspace_dir::DIR_NAME)
+        .join(SPECS_DIR);
+    match tervin_core::paths::CheckedDir::open(base, &dir) {
+        Ok(held) => Ok(Some(held)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(CommandError::new(
+            "not_a_directory",
+            format!(
+                "{} could not be opened as a directory ({e}). Tervin will not follow a link \
+                 out of the project to find a Spec, because a cloned repository chooses \
+                 where that link points.",
+                dir.display()
+            ),
+        )),
     }
-    Ok(Some(at))
 }
 
 /// One spec file, read once, under every bound this module has.
@@ -2007,21 +2231,46 @@ impl Snapshot {
     }
 }
 
-fn read_snapshot(path: &Path) -> Snapshot {
+/// Read `path`'s file from `dir`, where it lives, never by `path`: `path` is what the
+/// sentences name. `dir` is `None` when there is no `.tervin/specs` at all.
+fn read_snapshot(dir: Option<&tervin_core::paths::CheckedDir>, path: &Path) -> Snapshot {
+    use std::io::Read;
     let refused = |problem: String| Snapshot {
         text: None,
         problem: Some(problem),
     };
-    let meta = match std::fs::symlink_metadata(path) {
+    let not_a_file = || {
+        refused(format!(
+            "{} is not a regular file, so Tervin did not read it. A link here points \
+             wherever the repository that carried it chose.",
+            path.display()
+        ))
+    };
+    let Some(dir) = dir else {
+        return refused(std::io::Error::from_raw_os_error(libc::ENOENT).to_string());
+    };
+    // `O_NOFOLLOW` refuses a link at the name, and the descriptor is what every check below
+    // asks, so they are about the file read and not about whatever has the name later.
+    let file = match dir.open_file(path.file_name().unwrap_or_default()) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return refused(e.to_string()),
+        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return not_a_file(),
+        // `open_file` answers a link with a sentence of its own; asked by name, which is a
+        // second look, and decides only which sentence this one says.
+        Err(e) => {
+            return if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+                not_a_file()
+            } else {
+                refused(e.to_string())
+            }
+        }
+    };
+    let meta = match file.metadata() {
         Ok(meta) => meta,
         Err(e) => return refused(e.to_string()),
     };
     if !meta.is_file() {
-        return refused(format!(
-            "{} is not a regular file, so Tervin did not read it. A link here points \
-             wherever the repository that carried it chose.",
-            path.display()
-        ));
+        return not_a_file();
     }
     if meta.len() > MAX_MEMBER_BYTES {
         return refused(format!(
@@ -2030,12 +2279,26 @@ fn read_snapshot(path: &Path) -> Snapshot {
             meta.len()
         ));
     }
-    match std::fs::read_to_string(path) {
+    #[cfg(test)]
+    tests::spec_checkpoint(tests::SpecPoint::Checked);
+    // One byte past the bound, so a file that grew after the `fstat` is told from one that
+    // ends there, and is refused rather than read to whatever its end now is.
+    let mut bytes = Vec::new();
+    if let Err(e) = file.take(MAX_MEMBER_BYTES + 1).read_to_end(&mut bytes) {
+        return refused(e.to_string());
+    }
+    if bytes.len() as u64 > MAX_MEMBER_BYTES {
+        return refused(format!(
+            "This file grew past {MAX_MEMBER_BYTES} bytes while it was being read, which \
+             is the bound on anything under .tervin/, so it was not used."
+        ));
+    }
+    match String::from_utf8(bytes) {
         Ok(text) => Snapshot {
             text: Some(text),
             problem: None,
         },
-        Err(e) => refused(e.to_string()),
+        Err(_) => refused("stream did not contain valid UTF-8".to_string()),
     }
 }
 
@@ -2094,28 +2357,27 @@ fn spec_file(root: &Path, slug: &str) -> Result<PathBuf> {
 /// Thread: a branch somebody has not checked out yet is not a Spec that never was.
 pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
     let _operation = spec_operation(board)?;
-    let Some(dir) = specs_dir(root)? else {
+    let project = project_key(root);
+    let Some(dir) = held_specs(&project)? else {
         return Ok(Vec::new());
     };
-    let entries = match std::fs::read_dir(&dir) {
-        Ok(entries) => entries,
-        Err(e) => {
-            return Err(CommandError::new(
-                "no_such_path",
-                format!("{}: {e}", dir.display()),
-            ))
-        }
-    };
-    let project = project_key(root);
+    // Named from the held directory, so a `.tervin/specs` swapped after it was opened
+    // cannot put another directory's names in the listing.
+    let names = dir.names().map_err(|e| {
+        CommandError::new(
+            "no_such_path",
+            format!("{}: {e}", specs_path(root).display()),
+        )
+    })?;
 
     let mut found: Vec<(String, PathBuf)> = Vec::new();
     let mut truncated = false;
-    for entry in entries.flatten() {
+    for name in names {
         if found.len() >= MAX_MEMBERS {
             truncated = true;
             break;
         }
-        let path = entry.path();
+        let path = specs_path(root).join(name);
         if path.extension().and_then(|e| e.to_str()) != Some(SPEC_EXTENSION) {
             continue;
         }
@@ -2138,7 +2400,7 @@ pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
     let now = chrono::Utc::now();
     let mut out = Vec::with_capacity(found.len());
     for (slug, path) in found {
-        let snapshot = read_snapshot(&path);
+        let snapshot = read_snapshot(Some(&dir), &path);
         // A link is not listed at all, which is the one place the listing is narrower
         // than the read: a Spec drawn from outside the project would be this project
         // claiming somebody else's document, where selecting one is a reader asking
@@ -2250,9 +2512,12 @@ fn questions_for(
             // The board's answer first, then the file's own `resolution:` line. A
             // question answered in the document is answered; a question answered here
             // is not written back into somebody's committed file.
+            // A blank answer is none: a parser before #251 stored `resolution:` with
+            // nothing after it as "", and those rows are still in boards.
             resolution: row
                 .resolution
                 .clone()
+                .filter(|answer| !answer.trim().is_empty())
                 .or_else(|| question.resolution.clone()),
             resolved_at: row.resolved_at,
             id: row.id,
@@ -2345,11 +2610,12 @@ fn row(board: &Board, root: &Path, id: &SpecId) -> Result<Spec> {
 /// a caller shows is the text a caller parsed.
 fn open_spec(board: &Board, root: &Path, id: &SpecId) -> Result<(Spec, Snapshot)> {
     let spec = row(board, root, id)?;
-    // The directory is checked even on a read: a `.tervin/specs` that has become a link
-    // would otherwise be followed by every route but the save.
-    specs_dir(root)?;
     let path = spec_file(root, &spec.slug)?;
-    Ok((spec, read_snapshot(&path)))
+    // The directory is held even on a read: a `.tervin/specs` that has become a link
+    // would otherwise be followed by every route but the save.
+    let dir = held_specs(&spec.project_root)?;
+    let snapshot = read_snapshot(dir.as_ref(), &path);
+    Ok((spec, snapshot))
 }
 
 /// One Spec in full.
@@ -2506,16 +2772,21 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
     // directory the write holds, so a directory anywhere else, inside the project or not, is
     // not where the file goes, and the one it is goes under whatever spelling the volume
     // gives it. The kernel's name for the held directory is not read: it is a name.
-    crate::commands::replace_beside(&target, text, None, &|_, held| {
+    crate::commands::replace_beside(&target, text, None, None, &|_, held| {
         crate::commands::is_directory_below(
             root,
             &[block_engine::workspace_dir::DIR_NAME, SPECS_DIR],
             held,
         )
     })?;
+    #[cfg(test)]
+    tests::spec_checkpoint(tests::SpecPoint::Written);
 
-    let snapshot = read_snapshot(&path);
-    let parsed = snapshot.parsed();
+    // The text this save wrote, parsed, and not the file read back by path: a
+    // `.tervin/specs` swapped for a link after the write would have handed the row another
+    // file's frontmatter (#216). The read below is held to the directory, refuses that
+    // link and reports the save refused.
+    let parsed = block_engine::spec_file::parse_str(text);
     // The header may have been edited too, so the row follows the file rather than
     // keeping what it was adopted with. The slug does not: renaming a Spec's file is not
     // something a text edit may do from inside the document. Neither does the project
@@ -4223,8 +4494,13 @@ pub fn preview_launch(
                 "Choose an agent profile in Settings before launching.",
             )
         })?;
+    // Each id once, as its first profile in file order: every lookup by id, this one's
+    // included, takes the first, so a second row sharing the id is a control that never
+    // takes effect (#258). Settings still lists it, marked shadowed.
+    let mut seen = std::collections::HashSet::new();
     let profile_views: Vec<_> = profiles
         .iter()
+        .filter(|p| seen.insert(p.id.as_str()))
         .map(|p| {
             let conversational = p.endpoint.is_some();
             let located = (!conversational).then(|| tervin_core::binaries::locate(&p.binary));
@@ -5380,6 +5656,11 @@ mod tests {
         /// A save has reached `.tervin/specs` and has not yet checked the file, taken the
         /// approval off or written anything.
         Walked,
+        /// A read has made every check it makes on a spec file and has not read its bytes.
+        Checked,
+        /// A save's write has returned, both location samples taken, and nothing has been
+        /// read back.
+        Written,
     }
 
     type SpecHook = Box<dyn Fn(SpecPoint)>;
@@ -5661,11 +5942,11 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            30,
+            31,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
              seven board Task commands, the plan gate, two launch commands, two isolation \
              commands, three verdict commands, three Role commands, two board rule commands, \
-             three Run read commands and insights_series"
+             three Run read commands, insights_series and pr_compose"
         );
 
         let missing: Vec<&String> = commands
@@ -5922,6 +6203,194 @@ with open(sys.argv[1], 'a') as lock:
         assert_eq!(
             std::fs::read_to_string(root.join(".tervin.old/specs/demo.md")).unwrap(),
             "## Requirements\n\nOriginal.\n"
+        );
+    }
+
+    /// A project with `.tervin/specs/demo.md` reading "Inside.", a directory outside it
+    /// holding a `demo.md` with a title of its own, and the Spec listed.
+    fn inside_and_outside() -> (tempfile::TempDir, tempfile::TempDir, Board, SpecId) {
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let specs = project.path().join(".tervin/specs");
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::write(specs.join("demo.md"), "## Requirements\n\nInside.\n").unwrap();
+        std::fs::write(
+            elsewhere.path().join("demo.md"),
+            "---\ntitle: Outside title\n---\n## Requirements\n\nOutside secret.\n",
+        )
+        .unwrap();
+        let board = Board::open(&project.path().join("board.sqlite3")).unwrap();
+        let id = list_specs(&board, project.path()).unwrap()[0].id.clone();
+        (project, elsewhere, board, id)
+    }
+
+    /// `act`, run the first time `point` is reached and never again.
+    fn once(act: impl Fn() + 'static) -> impl Fn() + 'static {
+        let done = std::cell::Cell::new(false);
+        move || {
+            if !done.replace(true) {
+                act();
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_read_does_not_follow_a_link_swapped_in_for_its_file_after_the_check() {
+        // #245: the file was checked by name and then read by name, so a link put at the
+        // name between the two was followed.
+        let (project, elsewhere, board, id) = inside_and_outside();
+        let root = project.path();
+        let file = root.join(".tervin/specs/demo.md");
+        let outside = elsewhere.path().join("demo.md");
+
+        let read = at_spec_point(
+            SpecPoint::Checked,
+            once(move || {
+                std::fs::remove_file(&file).unwrap();
+                std::os::unix::fs::symlink(&outside, &file).unwrap();
+            }),
+            || read_spec(&board, root, &id),
+        );
+
+        if let Ok(detail) = read {
+            assert!(
+                !detail.text.contains("Outside secret"),
+                "a spec read followed a link swapped in after its check: {:?}",
+                detail.text
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_read_does_not_follow_a_specs_directory_swapped_for_a_link_after_the_check() {
+        // #245, the ancestor half: `.tervin/specs` checked by path and then used by path.
+        let (project, elsewhere, board, id) = inside_and_outside();
+        let root = project.path();
+        let specs = root.join(".tervin/specs");
+        let outside = elsewhere.path().to_path_buf();
+
+        let read = at_spec_point(
+            SpecPoint::Checked,
+            once(move || {
+                std::fs::rename(&specs, specs.with_extension("old")).unwrap();
+                std::os::unix::fs::symlink(&outside, &specs).unwrap();
+            }),
+            || read_spec(&board, root, &id),
+        );
+
+        if let Ok(detail) = read {
+            assert!(
+                !detail.text.contains("Outside secret"),
+                "a spec read followed a specs directory swapped for a link: {:?}",
+                detail.text
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_read_stops_at_the_bound_when_the_file_grows_after_the_check() {
+        // #245: the bound was on the size the name had when it was checked, and the read
+        // went on to the end of whatever the file had become.
+        let (project, _elsewhere, board, id) = inside_and_outside();
+        let root = project.path();
+        let file = root.join(".tervin/specs/demo.md");
+
+        let detail = at_spec_point(
+            SpecPoint::Checked,
+            once(move || {
+                use std::io::Write;
+                let mut grown = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&file)
+                    .unwrap();
+                grown
+                    .write_all(&vec![b'x'; MAX_MEMBER_BYTES as usize + 4096])
+                    .unwrap();
+            }),
+            || read_spec(&board, root, &id),
+        )
+        .unwrap();
+
+        assert!(
+            detail.text.len() as u64 <= MAX_MEMBER_BYTES,
+            "a spec read took {} bytes, past the bound of {MAX_MEMBER_BYTES}",
+            detail.text.len()
+        );
+        assert!(detail.read_problem.is_some(), "the growth was not reported");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_save_keeps_no_frontmatter_from_outside_when_its_directory_is_swapped_after_the_write()
+    {
+        // #216, the review's sequence: the write lands in the held directory and its second
+        // sample passes; then `.tervin/specs` is renamed away and the committed
+        // `escape -> /outside` moved to its name. The read-back by path followed it and the
+        // outside file's title reached the board.
+        let (project, elsewhere, board, id) = inside_and_outside();
+        let root = project.path();
+        let specs = root.join(".tervin/specs");
+        let escape = root.join("escape");
+        std::os::unix::fs::symlink(elsewhere.path(), &escape).unwrap();
+
+        let saved = at_spec_point(
+            SpecPoint::Written,
+            once(move || {
+                std::fs::rename(&specs, specs.with_extension("old")).unwrap();
+                std::fs::rename(&escape, &specs).unwrap();
+            }),
+            || {
+                save_spec_text(
+                    &board,
+                    root,
+                    &id,
+                    "---\ntitle: Edited here\n---\n## Requirements\n\nChanged.\n",
+                )
+            },
+        );
+
+        let row = board.spec(&id).unwrap().unwrap();
+        assert_ne!(
+            row.title, "Outside title",
+            "a save stored a title read from outside the project"
+        );
+        saved.expect_err("a save whose read-back met a link was reported done");
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin/specs.old/demo.md")).unwrap(),
+            "---\ntitle: Edited here\n---\n## Requirements\n\nChanged.\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_at_a_spec_name_is_refused_rather_than_waited_on() {
+        // The descriptor-bound read opens before it can ask what it opened, so the open must
+        // not block: a FIFO's read end otherwise waits for a writer that never comes.
+        let (project, _elsewhere, board, id) = inside_and_outside();
+        let file = project.path().join(".tervin/specs/demo.md");
+        std::fs::remove_file(&file).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&file).status();
+        if !made.is_ok_and(|status| status.success()) {
+            eprintln!("mkfifo is not available here; not exercised");
+            return;
+        }
+        let root = project.path().to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(read_spec(&board, &root, &id).map(|detail| detail.read_problem));
+        });
+        let problem = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the read waited on the FIFO for a writer")
+            .unwrap();
+        assert!(
+            problem
+                .as_deref()
+                .is_some_and(|p| p.contains("not a regular file")),
+            "{problem:?}"
         );
     }
 }

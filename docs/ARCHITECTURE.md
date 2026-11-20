@@ -241,6 +241,16 @@ and refuses a save to it by name. Settings, Advanced, Board rules reads and writ
 and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
 trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
 
+`findings.rs` is spec 043's one findings shape, `tervin.findings/v1`, as a pure reader of what an
+outside reviewer printed. Three shapes existed and disagreed (stack-partner's, review-voice's
+`ReviewReport`, spec 026's lane rows), and each reads into this one without losing a field;
+anything else is one raw row with the reason, never a finding guessed out of it, and a malformed
+finding anywhere in the output makes the whole output raw rather than drawing the ones before it.
+The reviewer's `severity` is its own word and is never mapped onto another scale, and `state`,
+`verified_by` and `at` are never read from a reviewer at all, because they are Tervin's record of
+what a person or a check did. Nothing stores a finding yet: the `findings` table spec 043 plans is
+a board schema step that has not been taken, so the module has no store and no command.
+
 A Role's `tools` is spec 012's too: a JSON array of the six `ToolKind` words in `roles.tools`,
 every Role holding `read`, and a Role written before the column holding all six. It is stored
 and shown and **not enforced**: the arbiter check that would refuse a call outside the set was
@@ -325,6 +335,21 @@ and failed states. The existing diff shows working-tree and index changes, not t
 branch comparison. The observed target is refreshed with the listing; the host squashes into
 the clean current project checkout, since a Task does not retain its launch base as a merge
 policy. Per-project strategy settings and an editable commit message remain named absences.
+
+Spec 013 widened two records without changing what either asserts. A `GateReview` also carries
+the Task's Role (its current assignment), the runtime of its Thread (read from a Thread this window
+holds, else the runtime the ledger last recorded for the Task, and `runtime_source` says which), and
+the newest test summary parsed from the output of a Block of its Thread with that Block's command;
+none is a run Tervin watched, and Review's Verdict sub labels each as what it is. A `ThreadClaim`
+gains the key and current Role of the Task whose Thread made it. Both are resolved in the host, so
+nothing in `ui/src` guesses a Role.
+
+`pr_compose` (spec 013 US5) drafts a pull request for a Task from its Spec, its newest Run's trace
+and `origin`'s configured URL, read with `git remote get-url`, which contacts nothing; a user and
+password in that URL are left out of what is shown. It is offline and sends nothing: there is no
+Create, because sending is spec 015's connector behind its own sheet, and `nothing_leaves_this_machine.rs`
+has no row for it. `pr_compose_makes_no_network_call` holds that with a loopback proxy and an SSH
+command that would each record a connection.
 
 Entering `in_review` creates a Pr gate in the same immediate transaction. While it is open,
 moves, launch claims and launch completions cannot take the card out; archive cannot hide it.
@@ -1210,6 +1235,15 @@ worktree's files per Block that writes nothing the person owns, runs none of the
 programs and leaves with the worktree (`specs/017-checkpoints/review-round3.md`). Nothing in this
 tree writes a checkpoint.
 
+### Review's conflicts, history, rebase and stashes were built and taken out (spec 013)
+
+The git half of them (`git-service/src/conflict.rs` and about fifteen functions in `lib.rs`) was
+written and tested in `6b69a0e3` and removed in the commit after it. Three rounds of design review
+of the commands that would call them did not converge (`specs/013-review-in-full/reviews/ipc-round3.md`):
+what stays open is binding a write to exactly what the person was shown when git or another process
+can change the file, the index, a ref or a replacement object between the read and the write.
+Nothing in this tree resolves a conflict, rebases, or applies a stash.
+
 ### Who a commit here would be signed with, and why git is asked rather than read
 
 `git-service/src/identity.rs` runs `git config --get user.name` and `--get user.email` in the
@@ -1553,7 +1587,13 @@ acquires an opinion about what a pane is.
 **A committed layout opens through a review, and only what the review drew** (spec 051, T039 and
 T041). `workspace_layout_read` is gated like `workflow_plan`, matches its path against the listing,
 and returns the bytes discovery hashed into the digest consent was given over, read through one
-handle reached from `.tervin/` with no link followed; it never reads the file a second time.
+handle reached from the project root with no link followed; it never reads the file a second time.
+Discovery opens that root once and refuses it if its device and inode are not the ones read a
+moment before, so a directory above the project swapped for a link cannot start the walk in
+another tree, and once the file is open the same names are walked again from the root and must
+reach the directory it came from, so one moved out of the project in between is not read from
+(#252). That second walk is a sample, not a watch: a directory moved out and back between the
+two is not seen.
 `workspace_layout_dirs` answers where each relative directory leads on disk, resolved inside the
 repository or refused as missing, not a directory, outside (naming where a link led), not
 relative or too long. Rust still parses no pane: the window sends strings. `fromCommitted` in
@@ -1629,9 +1669,11 @@ confinement the slug allowlist was there to provide. And the listing declined to
 file, correctly, while the read path parsed the same file in full on selection with no size check
 and no regular-file check at all.
 
-So the checks are by path rather than by command. On the routes that read, `specs_dir` walks
-`.tervin` and then `.tervin/specs` and requires each to be a real directory; missing is not a
-failure, because most repositories have no `.tervin/specs`, and nothing is made there. The save
+So the checks are by path rather than by command. On the routes that read, `held_specs` opens
+the resolved project root and then `.tervin` and `specs` below it by descriptor, each refusing a
+link, and holds the last, so a name swapped afterwards moves a name and not the directory read
+from (#245); missing is not a failure, because most repositories have no `.tervin/specs`, and
+nothing is made there. The save
 does not look by path and then write by path, which is what it did until spec 037's T034: a
 directory checked by name can be renamed away and a link left in its place before the `mkdir` or
 the rename that follows the check. It reaches `.tervin/specs` through the notebook's walk,
@@ -1647,10 +1689,14 @@ can reach another directory by the time it is read: a link put at one of its anc
 second sample made the decoy at `.tervin/specs` match itself, while the text stayed in the held
 directory outside (the third review round). It is the
 fourth save of project text through that helper, beside the project file, the plan and the
-notebook. `read_snapshot` is ruling R19 and is the only reader: `symlink_metadata`, a regular-file
-check, `MAX_MEMBER_BYTES` read from the entry rather than from the bytes, and then exactly one read,
-from which the parsed sections, the editor's text and the digest are all derived, because two reads
-of a file somebody is editing are two documents. The temporary file has two defences and they are
+notebook. `read_snapshot` is ruling R19 and is the only reader: the file opened relative to that held
+directory refusing a link and without blocking, a regular-file check and `MAX_MEMBER_BYTES` on
+the opened file's own `fstat`, and then exactly one read, stopped a byte past the bound so a file
+that grows is refused rather than read to its end (#245). The parsed sections, the editor's text
+and the digest are all derived from that read, because two reads of a file somebody is editing are
+two documents. A save parses the text it wrote rather than reading the file back by path, which
+followed a `.tervin/specs` swapped for a link after the write and stored another file's
+frontmatter (#216). The temporary file has two defences and they are
 separate so that each can be exercised: `temp_path` mints a name carrying a fresh uuid, so a
 planted link is never the path a save touches and two windows never race on one name, and
 `replace_beside` creates it with `O_CREAT | O_EXCL | O_NOFOLLOW` relative to the held directory,

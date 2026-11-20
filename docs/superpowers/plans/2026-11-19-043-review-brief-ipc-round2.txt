@@ -1,0 +1,52 @@
+Design and correctness review of a planned change to my own project, Tervin (a terminal workspace
+I build and run on my own machine). I wrote this plan; this is the second round. Read-only: do not
+change any file.
+
+Repository: the current directory. Read first:
+- CLAUDE.md (the honesty rule, and the rule that nothing leaves the machine that the person did
+  not attach)
+- specs/043-review-loop/reviews/ipc-round1.md (the first round's findings)
+- specs/043-review-loop/plan.md, section "Protected surfaces, as built from 2026-11-19",
+  "Surface 1: the IPC command surface, outside reviewers", pieces R1, R2 and R3 as revised after
+  round 1. That is the whole change under review.
+- crates/tervin-app/src/commands.rs: `confined_to_project`, `git_diff`, `thread_send`.
+- SECURITY.md, "Data handling".
+
+What changed since round 1. Tervin no longer runs git for a reviewer: the window writes the
+change set it already drew (the `git_diff` answer Review holds) as unified diff text, and the host
+writes exactly that to stdin. `command[0]` must be an absolute path, so there is no PATH lookup.
+The environment is cleared except `HOME` and a fixed `PATH`. No process group: Stop kills only
+the process Tervin started, through tokio's handle, and is mutually exclusive with publishing
+findings through a reply channel. Findings are drawn only for a run that exited 0, reached EOF on
+stdout, and took the whole input.
+
+What the safeguards are for. A reviewer is a program the person names by absolute path in their
+own config file. The rules: the argv run is exactly the argv the sheet showed; the reviewer is
+handed the change set drawn on screen and nothing else of Tervin's (no other environment value,
+no other file); Tervin's own process opens no network connection and runs no git for this;
+nothing is written; output is read only up to a stated bound in memory; no finding is drawn from
+a run that failed, overflowed, was stopped, or did not take its whole input; Stop and publication
+cannot both happen; and no row claims more than was observed.
+
+Questions, each to be answered HOLDS or DOES NOT HOLD, with a concrete input for every DOES NOT
+HOLD:
+1. R1 and R2 step 2: can anything make Tervin start a program or pass an argument other than the
+   argv the sheet showed? Is the absolute-path rule enough (consider a symlink, a path with `..`,
+   a script with a `#!` line)?
+2. R2 step 3: does the window-written input carry anything other than the change set drawn on
+   screen? Is moving the git read out of this command, and leaving Review's existing `git_diff`
+   read as it is, a sound answer to round 1's finding 2, given that read is what draws the change
+   set the person consents to?
+3. R2 step 5: is clearing the environment except `HOME` and a fixed `PATH` sufficient for "nothing
+   of Tervin's", and is saying so on the sheet and in SECURITY.md honest?
+4. R2 steps 7 and 8, R3: can the stdout bound be exceeded in memory; can Stop and publication
+   both happen; can findings be drawn from a stopped, overflowed, failed or partial-input run; and
+   does a background process holding stdout open leave the run in a state Stop can always end?
+   Is killing only through tokio's handle free of the reused-id problem round 1 raised?
+5. Is the reviewer still not a row for `nothing_leaves_this_machine.rs`, and does it need an owner
+   decision, given the person names the program, the sheet says it runs as them and may send
+   what it is given elsewhere, and Tervin hands it no key?
+
+Severity: P1 or P2 only with a concrete input that shows the failure; everything else is P3 and
+does not block. Then give a verdict per piece, GO or NO-GO, for R1, R2 and R3 separately, and an
+overall line. Keep the answer under 800 words.

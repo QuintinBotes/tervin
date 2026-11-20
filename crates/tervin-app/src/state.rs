@@ -2106,10 +2106,30 @@ struct ConsentRecord {
 /// and being asked twice for one `.tervin/` is indistinguishable from a bug. A path that
 /// cannot be resolved — deleted, or not readable — is keyed as written, which can only
 /// cost an extra question.
+///
+/// A root that is not UTF-8 is keyed by its raw bytes in hex under a prefix of its own, never
+/// by `display`, which writes U+FFFD for each byte it cannot spell: a root holding a literal
+/// U+FFFD then shared the key, and one consent stood for both (#289). A UTF-8 root keeps the
+/// key it always had, so an answer already recorded still stands.
 pub fn consent_key(project_root: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
     let root = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf());
-    format!("{WORKSPACE_CONSENT_PREFIX}{}", root.display())
+    match root.to_str() {
+        Some(text) => format!("{WORKSPACE_CONSENT_PREFIX}{text}"),
+        None => format!(
+            "{WORKSPACE_CONSENT_BYTES_PREFIX}{}",
+            root.as_os_str()
+                .as_bytes()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        ),
+    }
 }
+
+/// [`WORKSPACE_CONSENT_PREFIX`] for a root that is not UTF-8, followed by its bytes in hex.
+/// A prefix of its own, so no UTF-8 root's key can be spelled the same.
+const WORKSPACE_CONSENT_BYTES_PREFIX: &str = "workspace_dir.consent_bytes:";
 
 /// What stands for `project_root`, given the digest of what is there now.
 ///
@@ -2989,6 +3009,27 @@ mod tests {
             read_consent(&store, &other, &elsewhere.digest),
             Consent::Unasked
         );
+    }
+
+    #[test]
+    fn two_roots_that_differ_only_in_bytes_that_are_not_utf8_have_two_consent_keys() {
+        // #289: `display` writes U+FFFD for a byte that is not UTF-8, so `p\xff` and a root
+        // spelled with a literal U+FFFD shared one key, and one consent stood for both.
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        // Resolved, so the two differ in nothing but the last name whether or not the raw one
+        // exists to be resolved (`/var` is a link on macOS).
+        let base = dir.path().canonicalize().unwrap();
+        let raw = base.join(std::ffi::OsStr::from_bytes(b"p\xff"));
+        let spelled = base.join("p\u{FFFD}");
+        // Real directories where the filesystem keeps the byte. APFS refuses a name that is
+        // not UTF-8, so on macOS the raw one is keyed as written, which is the same
+        // formatting `consent_key` applies to a resolved root.
+        if std::fs::create_dir(&raw).is_err() {
+            eprintln!("this filesystem refuses a name that is not UTF-8; the raw root is keyed as written");
+        }
+        std::fs::create_dir(&spelled).unwrap();
+        assert_ne!(consent_key(&raw), consent_key(&spelled));
     }
 
     #[test]

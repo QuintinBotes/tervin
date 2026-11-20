@@ -1395,8 +1395,12 @@ fn gate_capabilities(
         (true, false) => CapabilityLevel::partial(format!(
             "{COMMAND_GATE} Unproven for this session until Codex confirms a request you answered."
         )),
+        // Observed per session, on Codex's own confirmation; live on codex-cli 0.163.0 in
+        // `a_real_codex_request_is_declined_and_the_file_is_absent` (2026-11-05).
         (true, true) => CapabilityLevel::Supported,
     };
+    // Observed: `a_real_codex_thread_survives_its_second_prompt` (codex/runtime.rs, live,
+    // codex-cli 0.169.0, 2026-11-16), two turns in one app-server process.
     caps.multi_turn = CapabilityLevel::Supported;
     // Each of these is what the protocol does against Tervin's own test peer, and says
     // so: none has been watched against a real Codex turn, so none is `Supported`.
@@ -1404,6 +1408,7 @@ fn gate_capabilities(
         "A prompt sent while a turn runs is steered into that turn with `turn/steer`. When Codex cannot steer it (`activeTurnNotSteerable`), the composer shows Codex's refusal and nothing is queued. Exercised against Tervin's test peer; not yet observed steering a real Codex turn.",
     );
     caps.steer = if steered {
+        // Observed per session: raised only once Codex accepted a `turn/steer`.
         CapabilityLevel::Supported
     } else {
         CapabilityLevel::partial(
