@@ -285,9 +285,9 @@ export function ApprovalSheet() {
 
             Still a textarea, and deliberately. `steprunner.ts` honours an edited command
             (it re-gates the new line and loops), so this is a live capability for a
-            workflow or notebook step. It is *not* live for an agent runtime, where the host
-            answers `re_evaluate` and wakes nothing, and that is why `NOT_CONFIRMED` above
-            has an entry for the word.
+            workflow or notebook step. It is read-only for an agent's request, whose runtime
+            cannot be handed another command: the host refuses that edit (#153) and answers
+            `once_only`, which `NOT_CONFIRMED` above reads, and nothing is decided.
           */}
           <div className="flex flex-col gap-1.5">
             <div className="flex flex-wrap items-baseline gap-x-2">
