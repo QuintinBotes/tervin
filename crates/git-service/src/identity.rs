@@ -20,7 +20,6 @@
 //! crate can observe.
 
 use std::path::Path;
-use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
@@ -63,13 +62,10 @@ fn identity_from(root: &Path, env: &[(&str, &str)]) -> Identity {
 /// repository, the key is unset, or the value is blank. The caller draws a name or draws
 /// nothing, and there is no fifth thing an error could make it do.
 fn config(root: &Path, key: &str, env: &[(&str, &str)]) -> Option<String> {
-    let mut command = Command::new("git");
+    let mut command = crate::git(root);
     command
-        // The same two the rest of this crate sets: a credential prompt inside a chrome
-        // refresh would wedge the window, and a status read must not take the index lock.
-        .env("GIT_TERMINAL_PROMPT", "0")
+        // A status read must not take the index lock, as in the rest of this crate.
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .current_dir(root)
         .args(["config", "--get", key]);
     for (name, value) in env {
         command.env(name, value);
@@ -92,6 +88,7 @@ fn config(root: &Path, key: &str, env: &[(&str, &str)]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     /// A real repository in a temporary directory, made with the `git` on this machine.
     ///

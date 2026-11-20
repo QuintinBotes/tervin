@@ -3,9 +3,10 @@
 **Branch**: `040-gated-control-surface` | **Date**: 2026-11-15 | **Spec**: [spec.md](spec.md)
 
 **Input**: `specs/040-gated-control-surface/spec.md`, checked against the tree at `5049452`
-(`plans-018-022`, which contains `wave-3-gate-reach` and daemon protocol 5). The MCP server was also
-read on `origin/wave-3-protocol-currency` (`58b7b3e`), where spec 033 moved it to MCP 2026-07-28; that
-branch is not merged into this base.
+(`plans-018-022`, which contains `wave-3-gate-reach` and daemon protocol 5), and **brought up to
+`4ee9e946` (`v3-p4-models`) on 2026-11-19** for wave 6: spec 030 has merged (`list-approvals` and a
+deny-only `answer`), spec 054 has merged (its classifier sorts every `ctl` verb into read or ask), and
+spec 048's interface gates are open. "Revision 2 (2026-11-19)" below says what that changed.
 
 ## Summary
 
@@ -23,6 +24,46 @@ own argument, recorded in `docs/EXTENSIBILITY.md`: `set-status` and `launch-task
 The tree does not record a pane child's process id anywhere, in-process or through the daemon. So
 the mode needs `PtySession` to expose it and the daemon protocol to carry it, which steps
 `PROTOCOL_VERSION` from 5 to 6.
+
+## Revision 2 (2026-11-19), against `4ee9e946`
+
+- **Eleven verbs, not nine.** Spec 030 added `list-approvals` (a read) and `answer`, which can only
+  refuse a held request (`ctl.rs` `answer`, `answer_refusal`; the owner's decision of 2026-11-07).
+  T022's blocker is gone: both verbs exist, and the access mode, when it lands, stands in front of
+  them as it does every verb. `answer`'s audit rows are `resolve_request`'s and carry no origin in this change.
+- **Spec 054's classifier names every `ctl` verb.** `every_ctl_read_verb_is_one_the_cli_defines`
+  (`crates/rules-engine/src/classify.rs`) parses the `VERB_` constants after `WORD_CTL` in `cli.rs`
+  and fails on one that is neither in `git::CTL_READS`, the writes, nor the asked list; a new verb is
+  named in the asked list there and in the lines `asks_with_and_covers_nothing` reads, in the commit
+  that adds it.
+- **Spec 048 has landed.** External control is drawn in Settings, in Bridge (`BridgeSection`,
+  `ui/src/surfaces/settings/agents.tsx`); the status bar is gone and `PaneHead` exists. The mode
+  select goes beside the External control switch there.
+- **Smaller than revision 1 in three places, each in `review-gate.md`.** The mode is written through
+  the existing `settings_set` and reported by one more field on `CtlStatus`, so `ctl_set` keeps its
+  signature (T010). The origin goes in the `requested` row's `detail` column, empty on those rows
+  today, rather than in the actor text, so nothing that reads the actor changes (T009). The peer id
+  is `LOCAL_PEERPID` read directly, not tokio's `peer_cred()`, which asks `LOCAL_PEEREPID`
+  (research.md R1).
+- **How a split is rated (FR-005).** `ActionKind::ToolCall` through `evaluate_subject` with a new
+  `Subject::Control { verb }` arm rated High, so every control request is held for the person by
+  default and the socket refuses the hold with its existing sentence; a split happens only under an
+  allow rule the person wrote. `Subject::Opaque` was rejected because its reason says Tervin does not
+  read the request, which is false here.
+- **Review (T003), 2026-11-19.** Three parts went to read-only Codex (`review-gate.md`,
+  `reviews/round1.md` to `round3.md`). Part B, the daemon protocol step, was GO in round 1. Part A,
+  the access mode, was NO-GO in rounds 1, 2 and 3 and was revised after each of the first two
+  (origin read per request, no clock-based guard, every route a program already running as the user
+  has around the mode named); after round 3 it is **taken out** under the review rule (below). Part
+  C, `split-pane`, was NO-GO in rounds 1 and 2 and is **taken out** (below).
+- **What this branch carries**: the research (T001), the review record (T003), the read-screen
+  decline (T023), the MCP test that holds FR-010's line (T024) and the corrected verb count in
+  `docs/EXTENSIBILITY.md` (T027). **Part A and Part B as built are kept, unmerged, on the local
+  branch `wave-6-040-access-mode-held`**: Part B was GO, but its only consumer is Part A, and a daemon
+  protocol step with no consumer costs every person running `tervin daemon` a restart for nothing
+  they can see. `set-status` (T017 to T019) and
+  `launch-task` (T020, T021) are their own pull requests under FR-007, each with its own review
+  section, and are deferred from this branch.
 
 Protected, each covered by one `review-gate.md` (T003): the access check in front of every verb and
 the audit row's origin (audit content); `CtlStatus` and `ctl_set` reshaped to carry the mode (IPC
@@ -114,6 +155,61 @@ Verified by symbol at `5049452`: verb constants `VERB_LIST_PANES` to `VERB_DISCL
 7. **Under spec 048**, the Bridge toggle moves to Settings, Advanced (048 T091 lists `ctl` there), and
    the status bar is removed (048 T053), so `set-status` draws in the pane header.
 
+## Part A taken out after round 3: what the access mode needs before it is reviewed again
+
+The owner's decision stands (one rule for every verb, processes started in a Tervin pane by
+default); what was taken out is this design of it, after three NO-GO rounds. Built on
+`wave-6-040-access-mode-held`: `terminal_core::process`, `PtySession::child_process`, protocol 6,
+`tervin-app/src/peer.rs`, the check in `ctl.rs` (`answer_line`), `CtlStatus.mode`, the Settings row,
+the tests and the documents, with `terminal-core`'s tests passing and the rest compiled but not run
+through `tervin-app`'s suites. Round 3's findings, open:
+
+1. **P1: a request handled after its sole client has gone.** The id is read after the line, then the
+   walk runs; a client that exits in between, its id reused by a pane descendant through ordinary
+   process churn, is handled and audited as that pane, though nobody reads the reply. Needs the
+   connection shown still live (a second `LOCAL_PEERPID` read answering the same id) after the walk
+   and before the verb, and the pane list read after the first process read.
+2. **P2: `ENOTCONN` is not "no process holds it".** A descriptor in flight in an `SCM_RIGHTS` message
+   keeps the endpoint connected after its sender closes; A.2, research.md R1 and `peer.rs`'s comment
+   say more than that.
+3. **P2: the refusal and the audit origin still say more than the walk read.** A pane recorded with no
+   child identity (`None`) reads as "without passing a pane Tervin has a record of"; "same user
+   only" is written for a detached pane process under `same-user`, which did start in a pane.
+4. **P2: SC-002 is not met for an admitted acting request refused before its `requested` row** (a
+   `send-text` to a gone pane returns before any row is written).
+5. **P2, a review-timing artefact and stale text:** round 3 read a tree whose Settings row and
+   documents were not yet written, and A.7, A.8 and the test paragraph still counted `split-pane`
+   after Part C was taken out.
+6. **Conceded and to be kept:** a shared connection is judged by its last user (A.7); a debugger
+   attached from a pane; a writer that exits while another process holds the connection.
+
+## Part C taken out: what `split-pane` needs before it is planned again
+
+Taken out after round 2 rather than given more mechanism, under the review rule (a part with no GO
+is taken out). Round 2's findings stand open, and each is a design question for the next attempt:
+
+1. **A rule written for a command can allow a socket request** (round 2, C P1). `PolicyRule` has no
+   subject scope, so an `Exact` allow a person wrote for a shell command spelled like the request
+   also covers the request. Needs a rule that names the control socket as what it allows.
+2. **`Exact` normalises whitespace** (rounds 1 and 2, C P1). `split_whitespace().join(" ")` makes a
+   no-break space, a run of spaces and a trailing space equal, so an exact rule for one directory
+   covers another. Needs a byte-exact comparison for control requests.
+3. **A held split enters the shared pending set** (round 2, C P2). `evaluate_subject` inserts the
+   request before the socket resolves it, so a concurrent approvals refresh can draw a card for a
+   request already refused. Needs a decision path that does not hold.
+4. **The window can start the shell somewhere else** (round 2, C P2). The PTY falls back to `$HOME`
+   when the approved directory has gone by spawn time. Needs the window to refuse rather than fall
+   back for a socket split.
+5. **`handed_to: "window"` is not established by an emit** (round 2, C P2). Tauri's emit succeeds
+   with no listener. Needs an acknowledgement from the window, or a reply that claims only that the
+   event was sent.
+6. Settled in revision 2 and to be kept: the effective directory resolved by the host and present
+   in the action text; only main-window panes; the listener splitting the named pane, not the
+   focused one; checked audit writes before the event.
+
+`launch-task` (T020, T021) meets findings 1 and 3 as well, since its allow also comes from a rule the
+person wrote.
+
 ## Where each interface task lands after spec 048
 
 | Slot | 048 screen | 048 phase |
@@ -130,7 +226,8 @@ Owner decisions taken: the access rule (2026-11-14). Still open, each with this 
   person at the window? Default: declined and recorded as declined in `docs/EXTENSIBILITY.md`. T028.
 - **Q2 (spec decision 3)** May an agent in a Tervin pane ask `launch-task`? Default: only under a rule
   the person wrote; default policy holds every `launch-task` for approval, which the socket refuses.
-  T029.
+  T029. Revision 2: `Subject::Control` is that default for every acting verb added after this spec,
+  not only `launch-task`.
 - **Q3 (spec decision 4)** Are acting MCP tools wanted before spec 041 needs them? Default: no; US4
   waits. T030.
 - **Q4 (new)** Does the access mode govern the two AppleScript verbs? Default: yes, reading the

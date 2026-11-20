@@ -632,14 +632,18 @@ export function useComposer() {
   /**
    * Whether Stop is offered instead of a disabled Send while a turn is in flight.
    *
-   * **`supported` and nothing weaker, which is the honesty rule pointed at a button.** A
-   * capability is upgraded by evidence and never by an absence: a runtime that has said
-   * nothing about interruption has not said it can be interrupted, and a Stop offered on
-   * that silence is a control that may do nothing while standing where the refusal
-   * sentence used to be. Where the answer is anything else the button stays a disabled
-   * Send carrying `composerNote`, which is the runtime's own account of why.
+   * **`supported` or `partial`, and never on silence, which is the honesty rule pointed at
+   * a button.** A capability is upgraded by evidence and never by an absence: a runtime
+   * that has said nothing about interruption has not said it can be interrupted, and a Stop
+   * offered on that silence is a control that may do nothing while standing where the
+   * refusal sentence used to be. `partial` is the type's "works, with a caveat the
+   * interface must show verbatim", so Stop is drawn and `stopNote` is drawn beside it.
+   * Where the answer is `unsupported` or `unknown` the button stays a disabled Send
+   * carrying `composerNote`, which is the runtime's own account of why.
    */
-  const stoppable = turnActive && !holdsPrompt && caps?.interrupt?.level === "supported";
+  const interruptLevel = caps?.interrupt?.level;
+  const stoppable =
+    turnActive && !holdsPrompt && (interruptLevel === "supported" || interruptLevel === "partial");
   /**
    * Why Stop is not offered, in the runtime's own words about interruption.
    *
@@ -1217,6 +1221,11 @@ export function useComposer() {
     // Agent route only: routed at the terminal, sending fills a pane and neither holds nor
     // waits, so a note about the agent's turn would describe a button that is not there.
     note: route === "agent" ? composerNote : null,
+    /**
+     * A partial interrupt's caveat, drawn as text beside the Stop it qualifies. Null where
+     * Stop is not the primary, and on `supported`, which owes no sentence.
+     */
+    stopNote: primary.stops && caps?.interrupt?.level === "partial" ? caps.interrupt.note : null,
 
     /**
      * What this prompt will carry out of the machine, on screen before it goes.
