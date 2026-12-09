@@ -301,8 +301,12 @@ struct InFlight {
     block: Block,
     started: Instant,
     inline: Vec<u8>,
-    /// Opened lazily once output outgrows the inline cap.
-    spill: Option<(PathBuf, File)>,
+    /// Opened lazily once output outgrows the inline cap: the name it is kept under, the
+    /// file, and whether it has no name yet (see [`open_spill`]).
+    spill: Option<(PathBuf, File, bool)>,
+    /// The first write to the spill file that failed, after which it is not the whole
+    /// output and is not kept.
+    spill_error: Option<String>,
     written: u64,
     truncated: bool,
 }
@@ -879,6 +883,7 @@ impl BlockBuilder {
             started: Instant::now(),
             inline: Vec::with_capacity(8 * 1024),
             spill: None,
+            spill_error: None,
             written: 0,
             truncated: false,
         });
@@ -954,31 +959,45 @@ impl BlockBuilder {
 
         // Fill the inline buffer first; it is what the row stores and what a
         // collapsed Block renders from.
+        let mut take = 0;
         if flight.inline.len() < MAX_INLINE_OUTPUT {
             let room = MAX_INLINE_OUTPUT - flight.inline.len();
-            let take = room.min(bytes.len());
+            take = room.min(bytes.len());
             flight.inline.extend_from_slice(&bytes[..take]);
         }
 
         // Everything is mirrored to the spill file once one exists, so the raw
         // output stays complete and available.
         if flight.written > MAX_INLINE_OUTPUT as u64 {
-            if flight.spill.is_none() {
-                if let Some(opened) = open_spill(&self.spill_dir, &flight.block.id) {
-                    let (path, mut file) = opened;
-                    // Seed with the inline head so the file is the whole output.
-                    let _ = file.write_all(&flight.inline);
-                    flight.spill = Some((path, file));
+            // Opened once: a file opened on a later try would be missing what came between.
+            if flight.spill.is_none() && flight.spill_error.is_none() {
+                match open_spill(&self.spill_dir, &flight.block.id) {
+                    Ok((path, mut file, unnamed)) => {
+                        // Seed with the inline head so the file is the whole output.
+                        if let Err(err) = file.write_all(&flight.inline) {
+                            flight.spill_error = Some(err.to_string());
+                        }
+                        flight.spill = Some((path, file, unnamed));
+                    }
+                    Err(err) => flight.spill_error = Some(err.to_string()),
                 }
             }
-            if let Some((_, file)) = flight.spill.as_mut() {
-                if flight.written <= self.max_spill {
-                    let _ = file.write_all(bytes);
-                } else if !flight.truncated {
-                    flight.truncated = true;
-                    let _ = file.write_all(
-                        b"\n[tervin] output exceeded the per-block capture limit and was truncated here\n",
-                    );
+            if let Some((_, file, _)) = flight.spill.as_mut() {
+                // Only what the inline head did not already take: the seed holds that.
+                let written = if flight.written <= self.max_spill {
+                    file.write_all(&bytes[take..])
+                } else {
+                    if !flight.truncated {
+                        flight.truncated = true;
+                        // Not an error if it does not fit: what is above it is whole.
+                        let _ = file.write_all(
+                            b"\n[tervin] output exceeded the per-block capture limit and was truncated here\n",
+                        );
+                    }
+                    Ok(())
+                };
+                if let Err(err) = written {
+                    flight.spill_error.get_or_insert(err.to_string());
                 }
             }
         }
@@ -1040,20 +1059,44 @@ impl BlockBuilder {
         // there is still a Block for the hit to name.
         self.flush_triggers(events);
 
-        let Some(mut flight) = self.current.take() else {
+        let Some(flight) = self.current.take() else {
             return;
         };
 
-        if let Some((_, file)) = flight.spill.as_mut() {
-            let _ = file.flush();
+        let mut spill = flight.spill;
+        let mut truncated = flight.truncated;
+        let unkept = match spill.as_mut() {
+            Some((path, file, unnamed)) => match flight.spill_error {
+                Some(err) => Err(std::io::Error::other(err)),
+                None if *unnamed => file.flush().and_then(|()| keep_spill(path, file)),
+                None => file.flush(),
+            },
+            None => flight
+                .spill_error
+                .map_or(Ok(()), |err| Err(std::io::Error::other(err))),
         }
+        .err()
+        .map(|err| {
+            // An unnamed file goes with its descriptor. A named one is left where it is:
+            // the name may no longer be the file this Block wrote.
+            spill = None;
+            // What is kept ends at the inline head, not at the capture limit.
+            truncated = false;
+            format!(
+                "The full output could not be saved ({err}). This Block holds the first {} of \
+                 it.",
+                human_bytes(flight.inline.len() as u64)
+            )
+        });
 
         // A last line the shell blanked again before its prompt is not output (#188).
         // shortcut: only a Block held whole inline; a spilled one keeps those bytes at the
         // end of its file. Upgrade if a spilled Block is ever shown by its tail.
         let mut inline = flight.inline;
         let mut written = flight.written;
-        if flight.spill.is_none() {
+        // Only when the inline head is the whole output: otherwise its end is not the
+        // output's end.
+        if flight.written <= MAX_INLINE_OUTPUT as u64 {
             let blank = blanked_tail(&inline);
             inline.truncate(inline.len() - blank);
             written -= blank as u64;
@@ -1067,9 +1110,9 @@ impl BlockBuilder {
         block.duration_ms = Some(duration.as_millis() as u64);
         block.output = BlockOutput {
             inline,
-            spill_path: flight.spill.map(|(p, _)| p),
+            spill_path: spill.map(|(p, _, _)| p),
             total_bytes: written,
-            truncated: flight.truncated,
+            truncated,
         };
         // Parse the inline head only. It holds the command's first output, which
         // is where compiler errors and served URLs appear; scanning a multi-
@@ -1084,6 +1127,12 @@ impl BlockBuilder {
                 human_bytes(self.alt_screen_bytes)
             ));
             self.alt_screen_bytes = 0;
+        }
+        if let Some(unkept) = unkept {
+            block.note = Some(match block.note.take() {
+                Some(note) => format!("{note} {unkept}"),
+                None => unkept,
+            });
         }
 
         self.phase = Phase::AtPrompt;
@@ -1135,11 +1184,93 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
-fn open_spill(dir: &Path, block_id: &BlockId) -> Option<(PathBuf, File)> {
-    std::fs::create_dir_all(dir).ok()?;
+/// Open the file a Block's output spills to, and the name it will be kept under.
+///
+/// Where the volume can clone a file (APFS), the file has no name while its command
+/// runs: it is created under a dotted name that is removed at once, so a process that
+/// ends mid-command (a crash, a force quit, the dev watcher's restart) leaves nothing on
+/// disk and no sweep has to decide whose a file is (#312). [`keep_spill`] names it by
+/// cloning as the command ends, before the finished Block exists, so before any row can
+/// name it. Cloning is tried on the empty file first, so a volume that cannot clone is
+/// found out before there is output to lose, and gets a file named from the start.
+fn open_spill(dir: &Path, block_id: &BlockId) -> std::io::Result<(PathBuf, File, bool)> {
+    std::fs::create_dir_all(dir)?;
     let path = dir.join(format!("{block_id}.raw"));
-    let file = File::create(&path).ok()?;
-    Some((path, file))
+    #[cfg(target_vendor = "apple")]
+    {
+        if let Some(file) = open_unnamed(dir, block_id) {
+            return Ok((path, file, true));
+        }
+    }
+    // shortcut: named from the start where it cannot be unnamed, so one whose process ends
+    // mid-command stays behind; upgrade with `O_TMPFILE` and `linkat` on Linux.
+    // `create_new`: a name already there is not this Block's to truncate.
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    Ok((path, file, false))
+}
+
+/// A spill file with no name, on a volume that has just cloned it. `None` leaves no file.
+#[cfg(target_vendor = "apple")]
+fn open_unnamed(dir: &Path, block_id: &BlockId) -> Option<File> {
+    use rustix::fs::{fclonefileat, CloneFlags, CWD};
+    let part = dir.join(format!(".{block_id}.raw.part"));
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&part)
+        .ok()?;
+    // Removed only after this call made it, so nothing it did not create is touched.
+    if std::fs::remove_file(&part).is_err() {
+        let _ = std::fs::remove_file(&part);
+        return None;
+    }
+    let probe = dir.join(format!(".{block_id}.raw.probe"));
+    if fclonefileat(&file, CWD, &probe, CloneFlags::empty()).is_err() {
+        return None;
+    }
+    let _ = std::fs::remove_file(&probe);
+    Some(file)
+}
+
+/// Give a finished command's unnamed spill file its name: a clone, which copies nothing
+/// and refuses a name that already exists. Should the clone fail after the probe at open
+/// succeeded, a copy is the last resort, since the descriptor is the only thing holding
+/// the output.
+fn keep_spill(path: &Path, file: &mut File) -> std::io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    {
+        use rustix::fs::{fclonefileat, CloneFlags, CWD};
+        use std::io::{Seek, SeekFrom};
+        let cloned = match fclonefileat(&*file, CWD, path, CloneFlags::empty()) {
+            Ok(()) => return Ok(()),
+            Err(err) => std::io::Error::from(err),
+        };
+        let mut out = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|_| cloned)?;
+        let copied = file
+            .seek(SeekFrom::Start(0))
+            .and_then(|_| std::io::copy(file, &mut out));
+        if copied.is_err() {
+            // Made by this call a moment ago, so removing it touches nothing else's.
+            let _ = std::fs::remove_file(path);
+        }
+        copied.map(|_| ())
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        let _ = (path, file);
+        Err(std::io::Error::other(
+            "an unnamed spill file cannot be named here",
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -1696,6 +1827,116 @@ mod tests {
         // The spill holds the whole stream, not just the overflow.
         assert_eq!(on_disk, finished.output.total_bytes);
         std::fs::remove_file(spill).ok();
+    }
+
+    /// A spill file has no name while its command runs, so a process that ends then
+    /// leaves nothing behind, and it has its name by the time the finished Block exists,
+    /// so every row that names one names a whole file (#312). One span crossing the
+    /// inline cap is also what once wrote the head into the file twice.
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_spill_file_is_unnamed_until_its_command_ends_and_nothing_is_left_if_it_never_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let probe = dir.path().join("probe");
+        std::fs::write(&probe, b"").unwrap();
+        let clones = rustix::fs::fclonefileat(
+            &File::open(&probe).unwrap(),
+            rustix::fs::CWD,
+            dir.path().join("probe-clone"),
+            rustix::fs::CloneFlags::empty(),
+        )
+        .is_ok();
+        let _ = std::fs::remove_file(dir.path().join("probe-clone"));
+        std::fs::remove_file(&probe).unwrap();
+        if !clones {
+            eprintln!(
+                "skipped: the temporary volume cannot clone, so spills are named from the start"
+            );
+            return;
+        }
+        let start = |b: &mut BlockBuilder, pane: &PaneId| {
+            b.consume(&chunk(
+                pane,
+                format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64("yes")).as_bytes(),
+            ));
+            b.consume(&chunk(pane, &vec![b'A'; MAX_INLINE_OUTPUT + 4096]));
+        };
+        let names = || std::fs::read_dir(dir.path()).unwrap().count();
+
+        let pane = PaneId::new();
+        let mut b = BlockBuilder::new(pane.clone(), SessionId::new(), "/tmp", dir.path());
+        start(&mut b, &pane);
+        assert_eq!(
+            names(),
+            0,
+            "a running command's spill file has a name on disk"
+        );
+        let events = b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .unwrap();
+        let spill = finished.output.spill_path.clone().expect("a spill file");
+        assert_eq!(
+            finished.output.total_bytes,
+            (MAX_INLINE_OUTPUT + 4096) as u64
+        );
+        assert_eq!(
+            std::fs::metadata(&spill).unwrap().len(),
+            finished.output.total_bytes,
+            "the kept file is not the whole output"
+        );
+        assert_eq!(finished.note, None);
+        assert_eq!(names(), 1);
+
+        // The process ending mid-command is the builder going away with a Block open.
+        let pane = PaneId::new();
+        let mut abandoned = BlockBuilder::new(pane.clone(), SessionId::new(), "/tmp", dir.path());
+        start(&mut abandoned, &pane);
+        drop(abandoned);
+        assert_eq!(names(), 1, "an unfinished command left a file behind");
+    }
+
+    /// A spill file that could not be opened is not opened later instead: that one would
+    /// lack everything in between and still be named as the whole output.
+    #[test]
+    fn a_spill_that_could_not_open_is_said_rather_than_opened_late_with_a_hole() {
+        let dir = tempfile::tempdir().unwrap();
+        let spill_dir = dir.path().join("blocks");
+        std::fs::write(&spill_dir, b"not a directory").unwrap();
+        let pane = PaneId::new();
+        let mut b = BlockBuilder::new(pane.clone(), SessionId::new(), "/tmp", &spill_dir);
+        b.consume(&chunk(
+            &pane,
+            format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64("yes")).as_bytes(),
+        ));
+        b.consume(&chunk(&pane, &vec![b'A'; MAX_INLINE_OUTPUT + 10]));
+        std::fs::remove_file(&spill_dir).unwrap();
+        b.consume(&chunk(&pane, &[b'C'; 10]));
+        let events = b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            finished.output.spill_path, None,
+            "a file with a hole was named"
+        );
+        assert!(!finished.output.truncated);
+        assert!(
+            finished
+                .note
+                .as_deref()
+                .is_some_and(|n| n.contains("could not be saved")),
+            "{:?}",
+            finished.note
+        );
     }
 
     #[test]
