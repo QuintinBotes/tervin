@@ -1132,6 +1132,66 @@ async fn a_write_the_rules_refuse_does_not_touch_the_disk() {
     let _ = session.session.shutdown().await;
 }
 
+/// The `fs` scenario with its write aimed at a link to `target`, as a repository could
+/// carry, under an arbiter that allows every write. What the agent said, or `None` with no
+/// Python.
+async fn write_through_a_link(fixture: &Fixture, target: &Path) -> Option<String> {
+    let root = fixture.root();
+    std::fs::write(root.join("notes.txt"), "content").unwrap();
+    std::fs::write(root.join(".env"), "TOKEN=x").unwrap();
+    let link = root.join("dangling.md");
+    std::os::unix::fs::symlink(target, &link).unwrap();
+    let env = vec![
+        (
+            "ALLOWED_FILE".to_string(),
+            root.join("notes.txt").display().to_string(),
+        ),
+        (
+            "SECRET_FILE".to_string(),
+            root.join(".env").display().to_string(),
+        ),
+        ("WRITE_FILE".to_string(), link.display().to_string()),
+    ];
+    let (events, session) = run_scenario(fixture, "fs", env, arbiter()).await?;
+    let _ = session.session.shutdown().await;
+    Some(agent_said(&events))
+}
+
+#[tokio::test]
+async fn an_approved_write_through_a_dangling_link_creates_nothing_outside_the_project() {
+    // #365: the link's target does not exist, so the link does not canonicalise and its own
+    // name, inside the project, was what got checked. The write then followed it out.
+    let fixture = Fixture::new();
+    let outside = tempfile::tempdir().unwrap();
+    let target = std::fs::canonicalize(outside.path())
+        .unwrap()
+        .join("new.md");
+    let Some(said) = write_through_a_link(&fixture, &target).await else {
+        return;
+    };
+    assert!(
+        !target.exists(),
+        "an approved write through a link made a file outside the project: {said}"
+    );
+    assert!(said.contains("WROTE=error"), "{said}");
+}
+
+#[tokio::test]
+async fn an_approved_write_through_a_dangling_link_into_the_project_is_made_there() {
+    // The other side of #365: a link to a file the project has not made yet still writes,
+    // because where it leads is inside.
+    let fixture = Fixture::new();
+    let target = fixture.root().join("made-later.md");
+    let Some(said) = write_through_a_link(&fixture, &target).await else {
+        return;
+    };
+    assert!(said.contains("WROTE=ok"), "{said}");
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "written by the agent\n"
+    );
+}
+
 #[tokio::test]
 async fn tervin_runs_commands_for_the_agent_and_reports_the_real_exit_status() {
     // Hosting the agent's commands is what makes the gate cover execution, and it

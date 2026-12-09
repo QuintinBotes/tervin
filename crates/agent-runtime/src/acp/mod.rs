@@ -2026,7 +2026,20 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
     if !path.is_absolute() {
         return Err(PathRefusal::NotAbsolute);
     }
+    // As many links as macOS follows in one path before it gives up with `ELOOP`.
+    let resolved = follow_links(path, 32)?;
+    if !resolved.starts_with(root) {
+        return Err(PathRefusal::OutsideProject);
+    }
+    if looks_like_secret(&resolved) {
+        return Err(PathRefusal::Secret);
+    }
+    Ok(resolved)
+}
 
+/// Where `path` leads once every link on it is followed, including one whose target does
+/// not exist yet, which is the case `canonicalize` cannot answer.
+fn follow_links(path: &Path, hops: usize) -> std::result::Result<PathBuf, PathRefusal> {
     // Walk up to the deepest ancestor that exists, canonicalise that, then rejoin
     // the remainder. This works for a file that is about to be created.
     let mut existing = path;
@@ -2046,19 +2059,23 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
     };
 
     let mut resolved = resolved_base;
-    for name in tail.iter().rev() {
+    for (at, name) in tail.iter().enumerate().rev() {
         // `..` in the unresolved tail could climb out; reject rather than guess.
         if name.as_os_str() == ".." {
             return Err(PathRefusal::OutsideProject);
         }
         resolved.push(name);
-    }
-
-    if !resolved.starts_with(root) {
-        return Err(PathRefusal::OutsideProject);
-    }
-    if looks_like_secret(&resolved) {
-        return Err(PathRefusal::Secret);
+        // A dangling link kept its own name above, and a write follows it, so a repository
+        // could carry one that makes a file outside the project (#365).
+        if let Ok(target) = std::fs::read_link(&resolved) {
+            if hops == 0 {
+                return Err(PathRefusal::OutsideProject);
+            }
+            resolved.pop();
+            let mut next = resolved.join(target);
+            next.extend(tail[..at].iter().rev());
+            return follow_links(&next, hops - 1);
+        }
     }
     Ok(resolved)
 }
@@ -2856,6 +2873,28 @@ mod tests {
             Err(PathRefusal::OutsideProject),
             "a symlink must not widen the boundary"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_link_is_judged_by_where_it_leads() {
+        // #365. The links are relative and chained, and one points at a directory that is
+        // not there yet, so each is followed as the write would follow it.
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let elsewhere = std::fs::canonicalize(outside.path()).unwrap();
+        std::os::unix::fs::symlink(elsewhere.join("new.md"), root.join("out.md")).unwrap();
+        std::os::unix::fs::symlink("out.md", root.join("via.md")).unwrap();
+        std::os::unix::fs::symlink("later/dir", root.join("in")).unwrap();
+        std::os::unix::fs::symlink("loop-b", root.join("loop-a")).unwrap();
+        std::os::unix::fs::symlink("loop-a", root.join("loop-b")).unwrap();
+
+        let resolve = |name: &str| resolve_in_project(&root, root.join(name).to_str().unwrap());
+        assert_eq!(resolve("out.md"), Err(PathRefusal::OutsideProject));
+        assert_eq!(resolve("via.md"), Err(PathRefusal::OutsideProject));
+        assert_eq!(resolve("loop-a"), Err(PathRefusal::OutsideProject));
+        assert_eq!(resolve("in/f.md"), Ok(root.join("later/dir/f.md")));
     }
 
     #[cfg(unix)]
