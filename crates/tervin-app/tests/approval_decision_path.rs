@@ -722,16 +722,12 @@ mod approval_decision_path {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
 
-        for (button, sheet_payload) in [
-            (
-                approval::APPROVE,
-                r#"{"outcome":"approve","scope":{"scope":"once"}}"#,
-            ),
-            (
-                approval::DENY,
-                r#"{"outcome":"deny","reason":"Denied by the user."}"#,
-            ),
-        ] {
+        // Deny is the one decision a banner takes since #260; Approve is given in the window.
+        let (button, sheet_payload) = (
+            approval::DENY,
+            r#"{"outcome":"deny","reason":"Denied by the user."}"#,
+        );
+        {
             // Both held before either is answered. A grant left behind by the first
             // decision cannot reach the second this way, which is what makes the two
             // rows comparable rather than merely similar.
@@ -753,15 +749,7 @@ mod approval_decision_path {
 
             // And the answer handed back is the sheet's too, which is what a caller runs
             // the approved command from — or, for a refusal, does not.
-            assert_eq!(
-                answer["result"],
-                if button == approval::APPROVE {
-                    "approved"
-                } else {
-                    "denied"
-                },
-                "{answer}"
-            );
+            assert_eq!(answer["result"], "denied", "{answer}");
 
             // The request is gone from the pending set either way. A banner that
             // answered without clearing the question would leave the sheet asking it
@@ -910,9 +898,7 @@ mod approval_decision_path {
     /// The sheet has a paragraph for this — the disclosure block that says Tervin
     /// classified and recorded the action but did not gate it — and a banner has three
     /// lines. So the heading is the sheet's "Action observed" rather than "Approval
-    /// required", the category is the one whose first button reads "Acknowledge", and
-    /// the body carries the sentence outright. A banner offering to approve something
-    /// Tervin could only watch is the exact failure spec 18 names.
+    /// required", and the body carries the sentence outright.
     #[test]
     fn a_banner_for_an_action_tervin_could_not_stop_never_offers_to_approve_it() {
         let _guard = one_at_a_time();
@@ -937,8 +923,7 @@ mod approval_decision_path {
         assert_eq!(
             observed_banner.category,
             Some(approval::CATEGORY_OBSERVED),
-            "an unenforceable request was posted under the category whose first button \
-             reads Approve"
+            "an unenforceable request was posted under the gate's category"
         );
         assert!(
             observed_banner.body.contains("does not undo it"),
@@ -952,66 +937,40 @@ mod approval_decision_path {
             "a request Tervin genuinely gates was disclosed as one it does not: {}",
             gate_banner.body
         );
-
-        // Both still answerable, and both through the one path. "Acknowledge" is the
-        // sheet's word for the same button and sends the same outcome.
-        let answered = answer_from_banner(&ws.state, &press(&observed, approval::APPROVE));
-        let BannerAnswer::Decided(answer) = answered else {
-            panic!("an observed action could not be acknowledged: {answered:?}");
-        };
-        assert_eq!(answer["result"], "approved", "{answer}");
-        let row = ws.newest_decision(ELEVATED);
-        let recorded: tervin_core::RiskAssessment = row
-            .risk
-            .as_deref()
-            .and_then(|r| serde_json::from_str(r).ok())
-            .expect("the assessment was not recorded");
-        assert!(
-            !recorded.enforceable,
-            "the row says Tervin stood between the user and an action it only watched: \
-             {recorded:?}"
-        );
     }
 
-    /// The banner approves once, and only once, whatever else the request offers.
+    /// #260: a banner showed one line of the action and its Approve released all of it.
     ///
-    /// "For this task" and "for this workspace" are decisions about how far an approval
-    /// reaches, and a banner has no room to say what a standing grant would cover — so
-    /// asking for one there would be asking for consent to something it had not
-    /// described. The request in this test offers a wider scope and the banner does not
-    /// take it.
+    /// No banner is posted with an affirmative any more, so the press this answers is one on
+    /// a banner an earlier build posted, still in Notification Center after an upgrade. It
+    /// approves nothing, under either category, and says so about the press rather than
+    /// about the request, which may be answered in the window while the sentence is shown.
     #[test]
-    fn the_banner_never_takes_a_scope_wider_than_this_one_execution() {
+    fn an_approve_pressed_on_a_banner_approves_nothing() {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
-        let request = ws.hold(DESTRUCTIVE);
-        assert!(
-            request.available_scopes.contains(&ApprovalScope::Workspace),
-            "the fixture stopped offering a wider scope for the banner to decline: \
-             {request:?}"
-        );
+        ws.require_touch_id();
+        let sensor = scripted(Verdict::Confirmed);
 
-        answer_from_banner(&ws.state, &press(&request, approval::APPROVE));
-
-        let row = ws.newest_decision(DESTRUCTIVE);
-        assert_eq!(
-            row.scope.as_deref(),
-            Some(ApprovalScope::Once.label()),
-            "the banner recorded a reach wider than the one execution it asked about: \
-             {row:?}"
-        );
-        // And the reach is real rather than a label: the same command asked about again
-        // is held again.
-        let ctx = ActionContext::user(ws.cwd.clone());
-        assert!(
-            matches!(
-                ws.state
-                    .rules
-                    .evaluate(DESTRUCTIVE, ActionKind::Command, &ctx),
-                Decision::RequireApproval { .. }
-            ),
-            "approving once from a banner left a standing grant behind"
-        );
+        for request in [
+            ws.hold("sudo -l\nprintf '%s\\n' second"),
+            ws.hold(DESTRUCTIVE),
+            ws.hold_observed(ELEVATED),
+        ] {
+            let answered = answer_from_banner(&ws.state, &press(&request, approval::APPROVE));
+            let BannerAnswer::Ignored(why) = answered else {
+                panic!("a banner's Approve decided {request:?}: {answered:?}");
+            };
+            assert!(why.starts_with("Nothing was approved"), "{why}");
+            assert!(
+                pending_request(&ws.state, &request.id).is_some(),
+                "a banner's Approve took the request out of the pending set"
+            );
+        }
+        assert!(ws.decisions(DESTRUCTIVE).is_empty());
+        assert!(ws.decisions(ELEVATED).is_empty());
+        // Not even put to the sensor: the press never reaches `resolve_request`.
+        assert_eq!(sensor.asked(), 0);
     }
 
     // ------------------------------------------------- 18.4b: the Touch ID gate
@@ -1510,71 +1469,6 @@ mod approval_decision_path {
         assert_eq!(
             touch_id::requirement(Some("true")),
             touch_id::Requirement::On
-        );
-    }
-
-    /// The banner is not a way around the gate, and a press that decided nothing says so.
-    ///
-    /// The gate lives in `resolve_request`, so the banner inherits it by construction —
-    /// that is the whole reason 18.4b put it there rather than in the sheet. What this
-    /// adds is the other half: the answer comes back as `Ignored` carrying a sentence,
-    /// not as a `Decided` carrying a word nobody reads. The window may not be on screen
-    /// when a banner is pressed, so a press that quietly did nothing is the worst
-    /// available outcome — it looks exactly like an approval that went through.
-    #[test]
-    fn a_banner_press_that_the_sensor_refused_decides_nothing_and_says_so() {
-        let _guard = one_at_a_time();
-        let ws = Workspace::open();
-        ws.require_touch_id();
-        let sensor = scripted(Verdict::Refused(SENSOR_SAID_NO.to_string()));
-
-        let request = ws.hold(ELEVATED);
-        let answered = answer_from_banner(&ws.state, &press(&request, approval::APPROVE));
-
-        let BannerAnswer::Ignored(why) = answered else {
-            panic!("a refused fingerprint was reported to the window as a decision: {answered:?}");
-        };
-        assert!(
-            why.contains("still waiting"),
-            "the banner's sentence did not say the request survives: {why}"
-        );
-        assert_eq!(sensor.asked(), 1);
-        assert!(
-            ws.decisions(ELEVATED).is_empty(),
-            "a banner press wrote an audit row for a decision the sensor refused"
-        );
-        assert!(
-            pending_request(&ws.state, &request.id).is_some(),
-            "a banner press dropped a request that was never decided"
-        );
-    }
-
-    /// A Mac that cannot ask gets a different sentence from the banner too.
-    ///
-    /// Same split as the sheet's, and for the same reason: pressing again is the right
-    /// advice for a cancelled prompt and useless advice for a machine with nothing
-    /// enrolled. The banner's version is shorter — a notice rail line has no room for the
-    /// remedy — and points at where the machine's own answer is written down.
-    #[test]
-    fn a_banner_press_on_a_mac_that_cannot_ask_points_at_the_setting() {
-        let _guard = one_at_a_time();
-        let ws = Workspace::open();
-        ws.require_touch_id();
-        scripted(Verdict::Unavailable(NO_BIOMETRICS.to_string()));
-
-        let request = ws.hold(ELEVATED);
-        let answered = answer_from_banner(&ws.state, &press(&request, approval::APPROVE));
-
-        let BannerAnswer::Ignored(why) = answered else {
-            panic!("a Mac that could not ask reported a decision anyway: {answered:?}");
-        };
-        assert!(
-            why.contains("Settings"),
-            "the banner did not say where the machine's own answer is: {why}"
-        );
-        assert!(
-            ws.decisions(ELEVATED).is_empty(),
-            "a banner press recorded a decision nothing could confirm"
         );
     }
 

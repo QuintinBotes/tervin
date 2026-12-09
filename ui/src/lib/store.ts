@@ -4908,6 +4908,50 @@ function putHeld(
 const COST_SERIES_POINTS = 60;
 
 /**
+ * What a heartbeat restates, as the key its readers fold it by, or null for any other event.
+ *
+ * `reasoning.progress` is a running token count the runtime restates several times a second
+ * (381 in one turn of the session the Thread panel was modelled from), and
+ * `subagent.progress` is the same for one `Task` call. Together they were most of a long
+ * Thread's events, and the only thing growing without a person doing anything (#164).
+ */
+function heartbeatKey(event: api.TervinEvent): string | null {
+  if (event.payload.type === "reasoning.progress") return "reasoning";
+  if (event.payload.type === "subagent.progress") {
+    return `subagent:${String(event.payload.tool_use_id ?? "")}`;
+  }
+  return null;
+}
+
+/**
+ * A Thread's events with `event` appended, and the heartbeat it restates dropped.
+ *
+ * Of each heartbeat key only the first and the newest are kept, which bounds the class at two
+ * events per key instead of a count cap, and is invisible to every reader rather than to most:
+ * the Thread panel folds a key to its newest event (the reasoning meter, the live subagents,
+ * both cleared by events that are never dropped, and a dropped heartbeat always has a newer one
+ * of its key after it); Fleet reads a subagent's first event for its node and its time; the
+ * timeline filters heartbeats out; and nothing counts them. A count cap was weighed and not
+ * taken (spec 037 plan.md D6): it drops tool calls, plans and cost reports that Fleet, Usage
+ * and Specs derive from the whole list. The Activity card's newest rows show what happened
+ * rather than a column of restated counts.
+ */
+function withEvent(events: api.TervinEvent[], event: api.TervinEvent): api.TervinEvent[] {
+  const key = heartbeatKey(event);
+  // The newest of this key, then whether an older one (the first) is still before it.
+  let newest = -1;
+  for (let i = events.length - 1; key !== null && i >= 0; i--) {
+    if (heartbeatKey(events[i]!) !== key) continue;
+    if (newest < 0) {
+      newest = i;
+      continue;
+    }
+    return [...events.slice(0, newest), ...events.slice(newest + 1), event];
+  }
+  return [...events, event];
+}
+
+/**
  * How many of a stored Thread's events are read back, the oldest first.
  *
  * Five thousand because it is the host's own ceiling: `thread_events` clamps any larger
@@ -8023,7 +8067,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         ...(cost ?? {}),
         threads: {
           ...s.threads,
-          [event.thread_id]: { ...existing, events: [...existing.events, event] },
+          [event.thread_id]: { ...existing, events: withEvent(existing.events, event) },
         },
       };
     }),

@@ -235,12 +235,13 @@ fn notification_rows() -> Vec<MacosRow> {
         MacosRow::caveated(
             "notify_approval",
             "Agent needs approval",
-            "A banner carrying Approve and Deny, answerable without bringing Tervin forward.",
-            "Posted when an agent's action is held for your decision, with Approve, Deny and \
-             Open thread on the banner; an answer runs the same Rules path and writes the \
-             same audit row as the approval sheet, and approves for this one execution \
-             only. An action Tervin could only observe reads \"Action observed\" and \
-             \"Acknowledge\", and \
+            "A banner carrying Deny and Open thread; approving is done in Tervin.",
+            "Posted when an agent's action is held for your decision, with Deny and Open \
+             thread on the banner; Deny runs the same Rules path and writes the same audit \
+             row as the approval sheet. There is no Approve on it, because a banner shows \
+             one line, can hide its body, and a tool request's action is a summary: the \
+             approval is given in the window. An action Tervin could only observe reads \
+             \"Action observed\", and \
              says on the banner that answering does not undo it. Two limits: only an agent's \
              request is posted, so a command you typed or a trigger fired waits in the sheet \
              as before; and delivery can be observed from the built Tervin.app alone, because \
@@ -405,12 +406,12 @@ fn dock_rows() -> Vec<MacosRow> {
         MacosRow::caveated(
             "menu_bar_extra",
             "Menu bar extra",
-            "A compact Deck in the menu bar: approve or stop a Thread without switching apps.",
+            "A compact Deck in the menu bar: deny a request or stop a Thread without switching apps.",
             "A status item lists what is waiting for a decision and which Threads are \
-             running, and every answer on it runs the same Rules path and writes the same \
-             audit row as the approval sheet: it approves this one execution and no \
-             wider, and reads \"Acknowledge\" rather than \"Approve\" where Tervin could \
-             only have watched the action. Two limits, both deliberate. It lists Threads \
+             running. Deny on it runs the same Rules path and writes the same audit row as \
+             the approval sheet; it has no Approve, because an item shows one line of the \
+             action, so approving is done in the window it opens. Two limits, both \
+             deliberate. It lists Threads \
              Tervin started: an agent you ran yourself in a pane is in the Deck and not \
              here, because Tervin holds no session for it and \"Stop\" would not stop it. \
              It also lists each pane's latest notification from a program, which only goes \
@@ -727,7 +728,7 @@ pub mod dock {
 /// menu bar extra that grew a Blocks list and a composer would be a worse copy of the
 /// window six inches below it, and every surface added here is one more place a decision
 /// can be taken without the risk detail on screen. So the menu says what is waiting,
-/// offers the two answers to each of them, and offers "Open Tervin" for everything else.
+/// offers Deny for each of them, and offers "Open Tervin" for everything else.
 ///
 /// Same constraint as the notification banner, in the same words spec 18 uses: the
 /// decision path is the real one, not a shortcut around Rules. Nothing in this module
@@ -737,14 +738,12 @@ pub mod dock {
 /// or into a Thread id for [`crate::commands::thread_stop`], which is the function the
 /// Deck's own Stop button calls.
 ///
-/// Three consequences of that worth stating where they are decided:
+/// Two consequences of that worth stating where they are decided:
 ///
-/// - **`Once` and nothing wider**, for 18.1c's reason. A scope is how far an approval
-///   reaches, and the two wider ones are decisions to take with `available_scopes` and
-///   the risk detail in front of you. A menu item has room for a label.
-/// - **"Acknowledge", never "Approve", for a request Tervin could only watch.** The
-///   sheet chooses between those two words on `interceptable` and so does this, and the
-///   line under the item says outright that answering does not undo the action.
+/// - **No affirmative at all** (#260). A label has one line and `request.action` is itself a
+///   summary for a tool request (`Write notes.txt` releases content nobody was shown), so an
+///   approval is given in the window, where the request is in front of the person; this
+///   offers Deny, which releases nothing, and a way there.
 /// - **Only Threads Tervin holds a session for are listed.** A coding agent started in a
 ///   pane by hand is in the Deck and is not here, because `thread_stop` cannot end a
 ///   process Tervin never launched — an item reading "Stop" that did not stop anything
@@ -753,21 +752,21 @@ pub mod menu_bar {
     use std::sync::Arc;
     use std::sync::LazyLock;
 
-    use rules_engine::{ApprovalOutcome, ApprovalRequest, ApprovalScope};
+    use rules_engine::{ApprovalOutcome, ApprovalRequest};
     use tervin_core::{RequestId, ThreadId, ThreadState};
 
-    use crate::commands::{first_line, pending_request, resolve_request};
+    use crate::commands::{approval_label, first_line, pending_request, resolve_request};
     use crate::state::AppState;
 
-    /// Answer a request for this one execution.
+    /// Refuse a request.
     ///
     /// A prefix rather than a whole id, because the request the item is about is the
     /// rest of the string: one item per request, and the answer names the question it
     /// was drawn for. The same reason the notification banner sets its identifier to the
     /// request id.
-    pub const APPROVE: &str = "tervin.menu.approve/";
-    /// Refuse a request.
     pub const DENY: &str = "tervin.menu.deny/";
+    /// Bring the workspace forward from one request's submenu, where it is answered.
+    pub const REVIEW: &str = "tervin.menu.review/";
     /// End a Thread Tervin started.
     pub const STOP: &str = "tervin.menu.stop/";
     /// The submenu one request's answers live under. Not clickable, and carried in the
@@ -1127,26 +1126,18 @@ pub mod menu_bar {
         total.checked_sub(MOST_SHOWN).filter(|left| *left > 0)
     }
 
-    /// One waiting request: the action, what Tervin makes of it, and the two answers.
-    ///
-    /// The affirmative reads "Approve once" or "Acknowledge" on exactly the field the
-    /// approval sheet reads — `ApprovalSheet.tsx` chooses between those two words on
-    /// `interceptable`, and this is the same choice made from the same value rather than
-    /// a second opinion about when a gate is real.
+    /// One waiting request: the action, what Tervin makes of it, Deny, and the way to the
+    /// window where it is approved.
     fn request_item(request: &ApprovalRequest) -> Item {
         let mut children = vec![
             Entry::Item(Item {
-                id: format!("{APPROVE}{}", request.id.as_str()),
-                label: if request.interceptable {
-                    "Approve once".to_string()
-                } else {
-                    "Acknowledge".to_string()
-                },
+                id: format!("{DENY}{}", request.id.as_str()),
+                label: "Deny".to_string(),
                 children: Vec::new(),
             }),
             Entry::Item(Item {
-                id: format!("{DENY}{}", request.id.as_str()),
-                label: "Deny".to_string(),
+                id: format!("{REVIEW}{}", request.id.as_str()),
+                label: "Open Tervin".to_string(),
                 children: Vec::new(),
             }),
             Entry::Separator,
@@ -1173,7 +1164,7 @@ pub mod menu_bar {
             // from the same function: a heredoc pasted into a command would otherwise
             // stretch the menu across the screen. Eighty characters of the menu font is
             // some 420pt, which fits under any menu bar this runs on.
-            label: first_line(&request.action),
+            label: approval_label(&request.action),
             id: format!("{REQUEST}{}", request.id.as_str()),
             children,
         }
@@ -1314,15 +1305,6 @@ pub mod menu_bar {
     /// would otherwise be invisible — a menu item whose id nothing recognises is a menu
     /// item that silently does nothing.
     pub fn action_for(item: &str) -> MenuAction {
-        if let Some(request) = item.strip_prefix(APPROVE) {
-            return MenuAction::Decide {
-                request: request.to_string(),
-                outcome: ApprovalOutcome::Approve {
-                    // `Once`, and only ever `Once`. See the module docs.
-                    scope: ApprovalScope::Once,
-                },
-            };
-        }
         if let Some(request) = item.strip_prefix(DENY) {
             return MenuAction::Decide {
                 request: request.to_string(),
@@ -1338,7 +1320,7 @@ pub mod menu_bar {
         if let Some(thread) = item.strip_prefix(STOP) {
             return MenuAction::Stop(thread.to_string());
         }
-        if item == OPEN {
+        if item == OPEN || item.starts_with(REVIEW) {
             return MenuAction::Open;
         }
         if let Some(pane) = item.strip_prefix(NOTIFICATION) {
@@ -1998,27 +1980,25 @@ pub mod notify {
     /// [`ApprovalOutcome`], and hands that to `commands::resolve_request`, which is the
     /// same function `rules_resolve` runs for the sheet.
     ///
-    /// **Only `Once`.** "Approve for this task" and "for this workspace" are absent
-    /// from the banner on purpose. A scope is how far an approval reaches, and the two
-    /// wider ones are decisions a person should take with `available_scopes` and the
-    /// risk detail in front of them — the sheet's own body. A banner has three buttons
-    /// and no room to say what a standing grant would cover, so offering one there
-    /// would be asking for consent to something it had not described.
+    /// **No affirmative** (#260). The banner offered Approve after showing the action's
+    /// first line, and no check over that line can establish that the person saw the
+    /// operation: Show Previews set to Never hides the whole body with no sign in the
+    /// response, and `request.action` is itself a summary for a tool request. So a banner
+    /// carries Deny, which releases nothing, and Open thread, and approving is done in the
+    /// window.
     ///
-    /// **Two categories, because the words differ.** macOS fixes an action's title when
-    /// the category is registered, and Tervin has two things to say: the sheet reads
-    /// "Approve once" where a decision genuinely stops the action and "Acknowledge"
-    /// where Tervin could only watch it. The same split is the reason the banner cannot
-    /// be one category with one set of labels.
+    /// **Two categories, because the headings differ** ("Approval required", "Action
+    /// observed"), and because a banner already in Notification Center names one of them.
     pub mod approval {
-        use rules_engine::{ApprovalOutcome, ApprovalRequest, ApprovalScope};
+        use rules_engine::{ApprovalOutcome, ApprovalRequest};
 
-        /// A request Tervin can actually stop: Approve, Deny, Open thread.
+        /// A request Tervin can actually stop: Deny, Open thread.
         pub const CATEGORY_GATE: &str = "tervin.approval.gate";
-        /// A request Tervin only observed: Acknowledge, Deny, Open thread.
+        /// A request Tervin only observed: Deny, Open thread.
         pub const CATEGORY_OBSERVED: &str = "tervin.approval.observed";
 
-        /// The three buttons, by identifier.
+        /// The buttons, by identifier. `APPROVE` is no longer registered; it is named so
+        /// that a press on a banner an earlier build posted is recognised and refused.
         ///
         /// The identifier is what comes back on the response, and it is deliberately
         /// not the button's label: the label differs between the two categories above,
@@ -2091,10 +2071,11 @@ pub mod notify {
         /// person and a banner is unobserved.
         pub fn action_for(identifier: &str) -> BannerAction {
             match identifier {
-                APPROVE => BannerAction::Decide(ApprovalOutcome::Approve {
-                    // `Once`, and only ever `Once`. See the module docs.
-                    scope: ApprovalScope::Once,
-                }),
+                // A banner an earlier build posted, still in Notification Center. It showed
+                // one line of the action, which is what #260 is about, so it approves nothing.
+                APPROVE => BannerAction::Ignore(
+                    "Nothing was approved from this banner. Open Tervin to review the request.",
+                ),
                 DENY => BannerAction::Decide(ApprovalOutcome::Deny {
                     reason: Some(DENIED_BY_THE_USER.to_string()),
                 }),
@@ -2124,8 +2105,7 @@ pub mod notify {
         /// The banner for a request that is waiting on somebody.
         ///
         /// Reads `interceptable` and says two different things, in the sheet's own
-        /// words. The heading is "Approval required" or "Action observed"; the buttons
-        /// are "Approve"/"Acknowledge" from the category the title picks. And when
+        /// words. The heading is "Approval required" or "Action observed". And when
         /// Tervin could not have stopped the action the body says so outright, because
         /// the sheet's disclosure block has a paragraph to explain it in and a banner
         /// has one line — a banner that skipped it would be presenting an observation
@@ -2133,7 +2113,7 @@ pub mod notify {
         pub fn banner(request: &ApprovalRequest) -> super::Notification {
             let mut body = format!(
                 "{}\n{} · {} risk",
-                one_line(&request.action),
+                crate::commands::approval_label(&request.action),
                 request.actor,
                 request.risk.level.label()
             );
@@ -2169,17 +2149,6 @@ pub mod notify {
                 // request posted twice replaces its own banner rather than stacking.
                 id: Some(request.id.as_str().to_string()),
             }
-        }
-
-        /// The action on one line, short enough to survive a banner.
-        ///
-        /// Eighty characters and the first line only, which is the bound
-        /// `commands::first_line` uses for the two banners beside this one — a body
-        /// wraps to about three lines before Notification Center truncates it, and a
-        /// heredoc pasted into a command would otherwise push the risk line and the
-        /// disclosure off the banner entirely.
-        fn one_line(action: &str) -> String {
-            crate::commands::first_line(action)
         }
     }
 
@@ -2524,8 +2493,8 @@ pub mod notify {
 
             let center = UNUserNotificationCenter::currentNotificationCenter();
             center.setNotificationCategories(&NSSet::from_retained_slice(&[
-                category(CATEGORY_GATE, "Approve"),
-                category(CATEGORY_OBSERVED, "Acknowledge"),
+                category(CATEGORY_GATE),
+                category(CATEGORY_OBSERVED),
             ]));
 
             let delegate = Delegate::alloc().set_ivars(responder);
@@ -2542,24 +2511,8 @@ pub mod notify {
             Installed::Ready
         }
 
-        /// One category: three buttons, of which only the first is worded differently.
-        ///
-        /// `affirmative` is "Approve" where a decision genuinely stops the action and
-        /// "Acknowledge" where Tervin only watched it — the same two words the approval
-        /// sheet chooses between, for the same reason. Deny and Open thread read the
-        /// same in both, because both mean the same thing in both.
-        fn category(identifier: &str, affirmative: &str) -> Retained<UNNotificationCategory> {
-            let approve = UNNotificationAction::actionWithIdentifier_title_options(
-                &NSString::from_str(super::approval::APPROVE),
-                &NSString::from_str(affirmative),
-                // The one button that lets something through, and the one that should
-                // not be pressable from a locked screen: a Mac left on a desk should not
-                // be able to approve `sudo` because somebody walked past it. macOS
-                // requires the device to be unlocked before it delivers an action
-                // carrying this. Not a biometric check — that is spec 18.4's row and a
-                // stated absence.
-                UNNotificationActionOptions::AuthenticationRequired,
-            );
+        /// One category: Deny and Open thread. No affirmative; see `approval`'s docs.
+        fn category(identifier: &str) -> Retained<UNNotificationCategory> {
             let deny = UNNotificationAction::actionWithIdentifier_title_options(
                 &NSString::from_str(super::approval::DENY),
                 &NSString::from_str("Deny"),
@@ -2578,7 +2531,7 @@ pub mod notify {
 
             UNNotificationCategory::categoryWithIdentifier_actions_intentIdentifiers_options(
                 &NSString::from_str(identifier),
-                &NSArray::from_retained_slice(&[approve, deny, open]),
+                &NSArray::from_retained_slice(&[deny, open]),
                 // No intent identifiers: those are for Siri and App Intents, which need
                 // a signed extension Tervin does not ship.
                 &NSArray::from_slice(&[]),
