@@ -889,6 +889,10 @@ export default function App() {
       }),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
       api.on<void>(api.ATTENTION_CLEARED_EVENT, () => store().clearPaneBells()),
+      // A Stop from the menu bar extra: the registry's answer, as after the Deck's own (#358).
+      api.on<{ threadId: string }>(api.THREAD_STOPPED_EVENT, (p) => {
+        void store().refreshThreadInfo(p.threadId);
+      }),
       // A trigger matched a line of output, and the three things that can follow. All
       // of `lib/triggers.ts`, called and not awaited: this handler runs at the rate a
       // pane produces output and must not fall behind it.
