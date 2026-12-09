@@ -510,6 +510,35 @@ describe("the actions a card offers, and the one it refuses", () => {
     expect(only().card.kebab.find((item) => item.label === "Kill")!.disabled).toBe(true);
   });
 
+  it("a_worktree_kept_at_kill_can_be_cleaned_up_once_the_session_has_ended", async () => {
+    // #360. Kill is offered only while the host holds a session, and it was also the only
+    // way to retry the cleanup of a worktree a stop kept for its uncommitted work.
+    const kept = { kind: "kept", path: "/wt/thr_one", branch: "tervin/one", uncommitted: 2, reason: "dirty" };
+    const stops: string[] = [];
+    ipc.mockImplementation(async (command: string) => {
+      if (command === "thread_stop") {
+        stops.push(command);
+        return stops.length === 1 ? kept : { kind: "removed", path: "/wt/thr_one", branch: "tervin/one" };
+      }
+      if (command === "thread_info") return null;
+      throw new Error(`Unexpected IPC: ${command}`);
+    });
+    useWorkspace.setState({ threads: { thr_one: thread({ info: HELD }) } });
+    const { card } = only();
+    act(() => card.onKillConfirm());
+    await waitFor(() => expect(useWorkspace.getState().threads.thr_one!.info).toBeNull());
+    await waitFor(() => expect(useWorkspace.getState().threads.thr_one!.keptWorktree).toBe("/wt/thr_one"));
+
+    cleanup();
+    const cleanUp = only().card.kebab.find((item) => item.label === "Clean up worktree");
+    expect(cleanUp, "a kept worktree has no control once its session has ended").toBeDefined();
+    act(() => cleanUp!.onSelect());
+    await waitFor(() => expect(useWorkspace.getState().threads.thr_one!.keptWorktree).toBeUndefined());
+    expect(stops).toHaveLength(2);
+    cleanup();
+    expect(only().card.kebab.find((item) => item.label === "Clean up worktree")).toBeUndefined();
+  });
+
   it("refuses_open_in_new_window_with_a_reason_rather_than_leaving_it_off_the_menu", () => {
     useWorkspace.setState({ threads: { thr_one: thread() } });
     const { card } = only();

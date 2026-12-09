@@ -3027,6 +3027,12 @@ export interface ThreadView {
    * surfaces say nothing about a checkout nobody watched being made.
    */
   placement?: api.ThreadPlacement | null;
+  /**
+   * The worktree a stop from this window kept because it held uncommitted work (#360).
+   * Another stop retries its cleanup, and once the session has ended Kill no longer
+   * offers one.
+   */
+  keptWorktree?: string;
 }
 
 /**
@@ -3338,6 +3344,8 @@ interface WorkspaceActions {
   forgetThread: (threadId: string) => Promise<void>;
   /** Forget every Thread. Blocks survive. Not optimistic: this one cannot be undone. */
   forgetAllThreads: () => Promise<void>;
+  /** What a stop said about the Thread's worktree, kept so a kept one can be retried. */
+  noteStopOutcome: (threadId: string, outcome: api.WorktreeOutcome) => void;
   restoreSession: (
     freshPane: (saved: SavedPane) => Pane,
   ) => Promise<boolean>;
@@ -5612,6 +5620,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       get().pushNotice(describeError(e));
     }
   },
+
+  noteStopOutcome: (threadId, outcome) =>
+    set((s) => {
+      const was = s.threads[threadId];
+      if (!was) return {};
+      const keptWorktree = outcome.kind === "kept" ? outcome.path : undefined;
+      return { threads: { ...s.threads, [threadId]: { ...was, keptWorktree } } };
+    }),
 
   forgetAllThreads: async () => {
     // Not optimistic, unlike the single delete. This one is unrecoverable and covers

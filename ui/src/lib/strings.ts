@@ -1037,6 +1037,7 @@ export const STRINGS = {
   "threads.deadline.passed": "not answered in time",
   "threads.kebab.pause": "Pause",
   "threads.kebab.kill": "Kill",
+  "threads.kebab.cleanup": "Clean up worktree",
   "threads.kebab.bundle": "Copy context bundle",
   "threads.kebab.window": "Open in new window",
   "threads.kebab.reason.record":

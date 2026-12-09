@@ -464,6 +464,23 @@ export function useThreads() {
           disabled: !held,
           onSelect: () => setKilling(thread.id),
         },
+        // #360: a worktree kept at the stop is retried by another stop, which needs no
+        // session; Kill is offered only while there is one.
+        ...(thread.keptWorktree && !held
+          ? [
+              {
+                label: t("threads.kebab.cleanup"),
+                onSelect: () =>
+                  void api
+                    .threadStop(thread.id)
+                    .then((outcome) => {
+                      s.noteStopOutcome(thread.id, outcome);
+                      s.pushNotice(describeOutcome(outcome));
+                    })
+                    .catch((e) => s.pushNotice(describeError(e))),
+              },
+            ]
+          : []),
         {
           label: t("deck.rename"),
           onSelect: () => setRenaming({ id: thread.id, value: thread.title }),
@@ -585,7 +602,10 @@ export function useThreads() {
           setKilling(null);
           void api
             .threadStop(thread.id)
-            .then((outcome) => s.pushNotice(describeOutcome(outcome)))
+            .then((outcome) => {
+              s.noteStopOutcome(thread.id, outcome);
+              s.pushNotice(describeOutcome(outcome));
+            })
             .catch((e) => s.pushNotice(describeError(e)))
             // Read on failure too: a stop can remove the session and then fail in its
             // worktree cleanup, and the last positive answer would keep Kill offered.
