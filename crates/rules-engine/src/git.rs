@@ -3293,13 +3293,7 @@ mod tests {
             same_level_and_reasons(line, bare);
         }
         asks("git status>out");
-        // #281: the line writes `notes.txt`, and that is its one reason; git's reading is Low.
-        let r = rated("git log > notes.txt");
-        assert_eq!(r.level, RiskLevel::Moderate);
-        assert_eq!(
-            r.reasons,
-            ["Writes to `notes.txt`, emptying it first if it exists."]
-        );
+        low("git log > notes.txt");
         // FR-005: a redirection's target is a word like any other.
         asks_with("git log > \"$f\"", PLAIN_REASON);
     }

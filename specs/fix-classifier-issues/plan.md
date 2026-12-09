@@ -1,5 +1,9 @@
 # Plan: the classifier's open issues
 
+**Status, 2026-12-09.** Only #152, #280 and #281 were built. Rounds 2 and 3 reviewed the code and were
+NO-GO for all three; at the cap they were taken out, and `crates/` on this branch is the base's. The
+findings that stood are in `review-round3.md` and on each issue. Nothing else in this plan was built.
+
 Branch `fix-classifier-issues`, cut from `origin/v3-p4-models` at `12f7222b`. The rules engine is a
 protected surface (`CLAUDE.md`), so this plan is reviewed before any code is written.
 
