@@ -2067,52 +2067,17 @@ impl Store {
         })
     }
 
-    /// What the gate decided about `action` in `thread_id`, if it decided anything.
-    ///
-    /// **Read from the audit table rather than remembered in a map**, and that is the
-    /// whole point of the function. The arbiter already writes a `decided` row for every
-    /// agent action it sees, so a second in-memory record of the same fact would be a
-    /// second source that could disagree with the first — and the one thing a ledger may
-    /// not do is disagree with the audit trail about whether a gate was real.
-    ///
-    /// `None` means Tervin has no record of a gate for this action, which a caller must
-    /// read as "no gate was recorded" and never as "no gate ran". The two are the same in
-    /// practice for a command a person typed and are not the same for an action whose
-    /// audit row was written by a build that spelled the decision differently.
-    ///
-    /// Newest first, because an action can be asked about more than once — approved for
-    /// this task, then run again — and the decision that bears on the run that just ended
-    /// is the most recent one.
-    pub fn gate_for(&self, thread_id: &ThreadId, action: &str) -> Result<Option<crate::run::Gate>> {
-        let conn = self.conn.lock();
-        let decision: Option<String> = conn
-            .query_row(
-                r#"SELECT decision FROM audit
-                   WHERE thread_id = ?1 AND action = ?2 AND phase = 'decided'
-                   ORDER BY ts DESC, rowid DESC LIMIT 1"#,
-                params![thread_id.as_str(), action],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(decision.as_deref().and_then(gate_recorded_as))
-    }
-
     /// What the gate decided in one named `decided` row.
     ///
-    /// **The sibling [`Store::gate_for`] needs for an action with no Thread to be keyed
-    /// by.** A trigger's command and a `send-text --submit` arriving over the control
-    /// socket are both gated by the same arbiter, in the same words, and both write their
-    /// pair with `thread_id` NULL — so the key above could not reach either, and every
-    /// such Run said `Ungated`: *no rule asked about this*, beside a command an
-    /// enforceable rule had just allowed. The decision was in this table the whole time
-    /// and there was no way to ask for it.
-    ///
-    /// The key is the row's own id, kept by whoever wrote it, and it is deliberately the
-    /// narrowest key available rather than the loosest one that would usually work. The
-    /// alternative — the action text and a window around it — cannot tell two decisions
-    /// about one command line apart, and the pair it would confuse is an `allowed` and a
-    /// `denied`. Reporting `EnforcedDeny` beside a command that ran is wrong in a way a
-    /// reader cannot detect, and `EnforcedAllow` beside one nothing let through is the
+    /// **The only way a decision is found.** The key is the row's own id, kept by whoever
+    /// wrote it, and it is deliberately the narrowest key available rather than the
+    /// loosest one that would usually work. The alternative — the action text, within a
+    /// Thread or a window — cannot tell two decisions about one command line apart, and
+    /// the pair it would confuse is an `allowed` and a `denied`. A lookup by Thread and
+    /// text was here until #226 and #313: it sealed a later run of a line with whatever
+    /// the newest decision about that line in that Thread had been, of any age.
+    /// Reporting `EnforcedDeny` beside a command that ran is wrong in a way a reader
+    /// cannot detect, and `EnforcedAllow` beside one nothing let through is the
     /// mis-attribution this whole area exists to avoid. `Ungated` is the under-claim it
     /// is documented to fail towards; a confident wrong verdict is not.
     ///
@@ -2763,10 +2728,8 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
 
 /// The gate a `decided` audit row's `decision` column records, or nothing.
 ///
-/// One function because there are two ways to reach such a row — [`Store::gate_for`] by
-/// the Thread that owns it, [`Store::gate_of_decision`] by its own id — and a ledger
-/// whose answer depended on which key found the row would be a ledger disagreeing with
-/// itself about whether a gate was real.
+/// Its own function so the reading of a verdict word has one implementation, beside the
+/// one reader ([`Store::gate_of_decision`]) and its tests.
 ///
 /// `held` is not a decision: it is the row written on the way *into* a wait, and the
 /// wait's own outcome is a later row. Reading it as one would report a decision that had

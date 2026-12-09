@@ -530,11 +530,9 @@ mod tests {
 
     #[test]
     fn a_decision_with_no_thread_is_reachable_by_the_id_of_the_row_it_was_written_to() {
-        // The key `gate_for` has no way to offer. A trigger's command and a
-        // `send-text --submit` are gated by the same arbiter and write the same pair with
-        // `thread_id` NULL, so every ledger Run for either said `ungated` — *no rule asked
-        // about this* — beside a decision sitting in this table. The id is what the
-        // dispatcher keeps and what reaches it.
+        // A trigger's command and a `send-text --submit` are gated by the same arbiter and
+        // write the same pair with `thread_id` NULL. The id is what the dispatcher keeps
+        // and what reaches the decision.
         let store = Store::open_in_memory().unwrap();
         let allowed = store
             .append_audit(
@@ -619,11 +617,9 @@ mod tests {
     }
 
     #[test]
-    fn a_held_row_is_not_a_decision_whichever_key_finds_it() {
+    fn a_held_row_is_not_a_decision() {
         // `held` is written on the way *into* a wait and the wait's outcome is a later
-        // row. Asserted through both lookups because they share one reading of the word,
-        // and a build that gave them two would report a decision that had not been taken
-        // through whichever of them was wrong.
+        // row, so reading it as one would report a decision that had not been taken.
         let store = Store::open_in_memory().unwrap();
         let thread = tervin_core::ThreadId::new();
         let held = store
@@ -640,7 +636,6 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(store.gate_for(&thread, "rm -rf /").unwrap(), None);
         assert_eq!(store.gate_of_decision(&held).unwrap(), None);
     }
 

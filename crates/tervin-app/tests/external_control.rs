@@ -2002,8 +2002,8 @@ fn a_command_the_socket_submitted_reports_the_gate_that_let_it_through() {
     // The other half of the row, over the same real socket into the same real shell.
     // Tervin Rules held this command, allowed it, and wrote both halves of the pair — and
     // the Run said `ungated`, *no rule asked about this*, beside a command a rule had just
-    // answered. `Store::gate_for` keys on a Thread and this route has none, so the
-    // decision was in the database and unreachable.
+    // answered. The pair is written with `thread_id` NULL, so the decision was in the
+    // database and unreachable until the origin carried its id.
     //
     // And the same command typed at that prompt afterwards is ungated for real: nobody
     // asked about theirs. That pair is the whole claim — the fix must reach one row and
