@@ -347,15 +347,15 @@ describe("A root that moves while an agent is working", () => {
     // The route the app actually takes when a Thread ends while nobody is looking at
     // it. `thread://state` is a window-wide listener, so this arrives whatever surface
     // is on screen — and being on the Terminal surface is the ordinary thing to be
-    // doing while an agent works. Nothing calls `refreshThreadInfo` here: its only poll
-    // lives in `ThreadPanel`, which is mounted only under the Agents surface and only
-    // follows the *selected* Thread, so hanging the withdrawal on it left this line up
-    // for the rest of the session.
-    const info = vi.spyOn(api, "threadInfo");
+    // doing while an agent works. The withdrawal does not wait on `refreshThreadInfo`:
+    // its only poll lives in `ThreadPanel`, which is mounted only under the Agents
+    // surface and only follows the *selected* Thread, so hanging the withdrawal on it
+    // left this line up for the rest of the session. A state change does ask the
+    // registry, and that answer is held back here for good.
+    vi.spyOn(api, "threadInfo").mockReturnValue(new Promise(() => {}));
     useWorkspace.getState().setThreadState("th_1", "completed");
     await settle();
 
-    expect(info).not.toHaveBeenCalled();
     expect(useWorkspace.getState().notices).toHaveLength(0);
     expect(useWorkspace.getState().rootMoveNotice).toBeNull();
   });

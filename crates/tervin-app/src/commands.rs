@@ -4871,11 +4871,9 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
 /// on a thousand rows. What falls off the end is still in the database and still in
 /// search — this is the Deck's window on it, not the record.
 ///
-/// **Nothing here is a live session.** A Thread holds an agent process that is a child
-/// of the window, so every row this returns names a process that is gone; the caller
-/// marks them accordingly and the composer has no session to send to. That is the same
-/// fact `pane://supervisor-lost` states for a pane, and the reason this returns stored
-/// rows rather than anything resembling a handle.
+/// **Nothing here is a live session.** These are stored rows and never handles. A row
+/// can still name a session this host holds, after a reload of the webview alone, so
+/// the caller asks `thread_info` about each one rather than reading every row as gone.
 #[tauri::command]
 pub async fn threads_recent(
     state: State<'_, Arc<AppState>>,

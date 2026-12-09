@@ -4794,6 +4794,10 @@ function summarise(text: string, max: number): string {
  */
 const releasing = new Set<string>();
 
+/** Per Thread, the last `thread_info` request issued and the newest one whose answer was written. */
+const infoAsked = new Map<string, number>();
+const infoApplied = new Map<string, number>();
+
 /**
  * How many prompts have been released to each Thread.
  *
@@ -5617,10 +5621,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           title: row.task_title,
           // Never the stored state on a row loaded from disk, and for two reasons.
           //
-          // Nothing loaded is running: a Thread holds an agent process that is a child
-          // of the window. So a row that groups as *working* is a false claim however it
-          // got there — and nine of them did, all reading `starting` under a heading
-          // saying WORKING.
+          // A row the registry does not hold is not running: its agent process went
+          // with the host that started it. So a row that groups as *working* is a false
+          // claim however it got there — and nine of them did, all reading `starting`
+          // under a heading saying WORKING.
           //
           // And the stored state cannot be trusted anyway on rows written before this
           // landed: `thread_start` wrote `starting` once and nothing wrote it again, so
@@ -5633,11 +5637,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           capabilities: null,
           permissions: null,
           info: null,
-          // Nothing here is running. A Thread holds an agent process that is a child of
-          // the window, so every row loaded from disk names one that is gone — and a
-          // row whose *stored* state was not terminal is one that was cut off rather
-          // than one that finished. That is derived here rather than recorded at quit
-          // time, because the database knows it whether or not a snapshot was written.
+          // Nothing here is running, for the reason above — and a row whose *stored*
+          // state was not terminal is one that was cut off rather than one that
+          // finished. That is derived here rather than recorded at quit time, because
+          // the database knows it whether or not a snapshot was written. A registry
+          // answer that says otherwise takes both back (`refreshThreadInfo`).
           ...(deckGroup(row.state) === "done" || deckGroup(row.state) === "failed"
             ? {}
             : { interruptedByRestart: { wasDoing: row.state, cwd: row.cwd } }),
@@ -5654,6 +5658,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         threadsLoaded: "loaded" as const,
       };
     });
+    // A webview reload loses this map and not the host's sessions, so a row can still
+    // name a session the registry holds. Asked after the rows are in, so an answer written meanwhile, a stop's `null`
+    // included, is ordered against this one by `refreshThreadInfo` rather than lost.
+    for (const row of stored) {
+      if (!get().threads[row.id]?.info) void get().refreshThreadInfo(row.id);
+    }
   },
 
   restoreSession: async (freshPane) => {
@@ -8036,7 +8046,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set((s) => {
       const existing = s.threads[threadId];
       if (!existing) return {};
-      return { threads: { ...s.threads, [threadId]: { ...existing, state } } };
+      // A state the host announces now is one from a session it is still pumping, so a
+      // row read back as cut off by a restart was not, and its placeholder state is gone.
+      return {
+        threads: { ...s.threads, [threadId]: { ...existing, state, interruptedByRestart: undefined } },
+      };
     });
     // One of the two observations `runningThreads` is built from, and the one that
     // reaches a Thread nobody is looking at: `thread://state` is a window-wide listener,
@@ -8053,12 +8067,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Whether the turn is actually over is `refreshThreadInfo`'s to decide off
     // `turn_active`; this only makes sure the question gets asked, and only for a
     // Thread that has something waiting.
-    if ((get().queuedPrompts[threadId]?.length ?? 0) > 0) {
-      void get().refreshThreadInfo(threadId);
-    }
+    //
+    // And asked on every state change regardless: an idle row runs no poll, so this is
+    // what keeps `turn_active`, which Pause and Interrupt read, and whether the session
+    // is held at all, as current as the state beside them.
+    void get().refreshThreadInfo(threadId);
   },
 
-  setActiveThread: (activeThreadId) => set({ activeThreadId }),
+  setActiveThread: (activeThreadId) => {
+    set({ activeThreadId });
+    // Graph's Open, a node click and the rows' own clicks come here: a row with no
+    // answer from the registry asks, since a held session is ended only through it.
+    if (activeThreadId && !get().threads[activeThreadId]?.info) {
+      void get().refreshThreadInfo(activeThreadId);
+    }
+  },
 
   revealThreadPane: (threadId) => {
     const s = get();
@@ -8201,9 +8224,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   openStoredThread: async (threadId) => {
+    // A row with no answer from the registry asks for one: it may have been built before
+    // the history read landed, by a link or a search, or that read may have failed, and a
+    // session the host holds is ended only through the controls this answer turns on.
+    const ask = () => {
+      if (!get().threads[threadId]?.info) void get().refreshThreadInfo(threadId);
+    };
     const existing = get().threads[threadId];
     if (existing && existing.events.length > 0) {
       set({ activeThreadId: threadId });
+      ask();
       return;
     }
 
@@ -8224,32 +8254,39 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Capabilities and permissions are left null on purpose: this Thread is not running,
     // so there is no session to report them, and inventing them would put controls on
     // screen that cannot work.
-    set((s) => ({
-      activeThreadId: threadId,
-      threads: {
-        ...s.threads,
-        [threadId]: {
-          id: threadId,
-          profileId: existing?.profileId ?? "",
-          runtimeId: started?.agent.runtime_id ?? existing?.runtimeId ?? "",
-          title: existing?.title ?? title,
-          state: lastThreadState(events) ?? "completed",
-          events,
-          eventsCut: events.length >= STORED_THREAD_EVENTS,
-          capabilities: existing?.capabilities ?? null,
-          permissions: existing?.permissions ?? null,
-          info: existing?.info ?? null,
-          // Recorded on the thread.started event, so a session reached from prompt
-          // history long after it ended is still known to be a pane session — and
-          // still does not get a composer.
-          paneId:
-            existing?.paneId ??
-            (started?.links.find((l) => "pane_id" in l) as { pane_id?: string } | undefined)
-              ?.pane_id ??
-            null,
+    // The row as it is now rather than as it was before the read: a registry answer
+    // written while the events were on their way, a `null` after a stop included, is
+    // newer than anything captured before the await.
+    set((s) => {
+      const now = s.threads[threadId];
+      return {
+        activeThreadId: threadId,
+        threads: {
+          ...s.threads,
+          [threadId]: {
+            id: threadId,
+            profileId: now?.profileId ?? "",
+            runtimeId: started?.agent.runtime_id ?? now?.runtimeId ?? "",
+            title: now?.title ?? title,
+            state: lastThreadState(events) ?? "completed",
+            events,
+            eventsCut: events.length >= STORED_THREAD_EVENTS,
+            capabilities: now?.capabilities ?? null,
+            permissions: now?.permissions ?? null,
+            info: now?.info ?? null,
+            // Recorded on the thread.started event, so a session reached from prompt
+            // history long after it ended is still known to be a pane session — and
+            // still does not get a composer.
+            paneId:
+              now?.paneId ??
+              (started?.links.find((l) => "pane_id" in l) as { pane_id?: string } | undefined)
+                ?.pane_id ??
+              null,
+          },
         },
-      },
-    }));
+      };
+    });
+    ask();
   },
 
   refreshThreadInfo: async (threadId) => {
@@ -8258,6 +8295,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // `turn_active: false` would hand the runtime the second prompt this queue exists
     // to keep out of it.
     const generation = releaseGeneration.get(threadId) ?? 0;
+    const asked = (infoAsked.get(threadId) ?? 0) + 1;
+    infoAsked.set(threadId, asked);
     let info: api.ThreadInfo | null;
     try {
       info = await api.threadInfo(threadId);
@@ -8265,6 +8304,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // The Thread may have ended between render and fetch.
       return;
     }
+    // An answer older than one already written describes an earlier moment: a positive
+    // reply landing after a stop's `null` would put End Thread and Kill back on a session
+    // that is gone. Only a newer one is dropped, so a slow reply still lands.
+    if (asked < (infoApplied.get(threadId) ?? 0)) return;
+    infoApplied.set(threadId, asked);
     set((s) => {
       const existing = s.threads[threadId];
       if (!existing) return {};
@@ -8277,11 +8321,23 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       if (!info) {
         return { threads: { ...s.threads, [threadId]: { ...existing, info: null } } };
       }
+      // A row read back as cut off by a restart whose session the registry holds was not
+      // cut off: a reload of the webview alone. Its stored state is the one this host last
+      // wrote, and stands where nothing newer has replaced the placeholder.
+      const cut = existing.interruptedByRestart;
       return {
         threads: {
           ...s.threads,
           [threadId]: {
             ...existing,
+            ...(cut
+              ? {
+                  interruptedByRestart: undefined,
+                  state: existing.state === "idle" ? (cut.wasDoing as api.ThreadState) : existing.state,
+                }
+              : {}),
+            // A row read back from disk carries no profile; the session names its own.
+            profileId: existing.profileId || info.profile_id,
             info,
             capabilities: info.capabilities,
             permissions: info.permissions,
@@ -8742,7 +8798,7 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
  * `info.running` is the registry's own word — `session.is_running()` — and it is the
  * field beside the `metadata.cwd` the sentence below names, so one object read once
  * cannot name a directory belonging to a session the same read says is gone. What it
- * is not is current: `refreshThreadInfo` is the only thing that writes `info`, and the
+ * is not is current: `info` is written only from a `thread_info` answer, and the
  * only poll of it lives in `ThreadPanel`, following the *selected* Thread while the
  * Agents surface is mounted. Start a second Thread and the first becomes a background
  * Thread nothing asks about again; start one from a trigger and it is never selected at

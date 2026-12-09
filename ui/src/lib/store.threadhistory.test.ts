@@ -85,6 +85,39 @@ describe("the Threads a relaunched window knows about", () => {
     expect(useWorkspace.getState().threads.t1!.events).toEqual([]);
   });
 
+  it("a_row_whose_session_the_host_still_holds_after_a_webview_reload_carries_that_session", async () => {
+    // #300. A reload loses the window and not the host: a Thread between turns is still in
+    // the registry, and reading it as a record left End Thread and Kill off with nothing
+    // else in the window able to end it.
+    const info = {
+      thread_id: "held",
+      profile_id: "p_codex",
+      runtime_id: "codex",
+      running: false,
+      accepts_input: true,
+      turn_active: false,
+      capabilities: {},
+      permissions: { mode: "codex sandbox" },
+    } as unknown as api.ThreadInfo;
+    vi.spyOn(api, "threadsRecent").mockResolvedValue([
+      stored("held", "awaiting_input"),
+      stored("gone", "awaiting_input"),
+    ]);
+    vi.spyOn(api, "threadInfo").mockImplementation(async (id) => (id === "held" ? info : null));
+
+    await useWorkspace.getState().loadRecentThreads();
+
+    await vi.waitFor(() => expect(useWorkspace.getState().threads.held!.info).toBe(info));
+    const { held, gone } = useWorkspace.getState().threads;
+    // The state this host last wrote, not the placeholder a record is given.
+    expect(held!.state).toBe("awaiting_input");
+    expect(held!.interruptedByRestart).toBeUndefined();
+    // Its events are still read when it is opened.
+    expect(held!.storedOnly).toBe(true);
+    expect(gone!.info).toBeNull();
+    expect(gone!.interruptedByRestart).toEqual({ wasDoing: "awaiting_input", cwd: "/repo" });
+  });
+
   it("lets a live Thread outrank its own stored row", async () => {
     // The row is what was last written to disk; the view is what is happening now. A
     // load that landed after a Thread started would otherwise replace a running Thread
@@ -143,5 +176,101 @@ describe("the Threads a relaunched window knows about", () => {
 
     expect(useWorkspace.getState().threads.planned!.hasPlan).toBe(true);
     expect(useWorkspace.getState().threads.plain!.hasPlan).toBe(false);
+  });
+});
+
+describe("opening a Thread asks the registry when the row has no answer", () => {
+  const info = { thread_id: "t1", running: false, accepts_input: true } as unknown as api.ThreadInfo;
+
+  it("a_row_built_by_a_link_before_the_history_read_still_learns_its_session_is_held", async () => {
+    // #300. A link or a search opens a row before `loadRecentThreads` has merged it, and
+    // the merge never overwrites a row that exists; the open itself has to ask.
+    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(info);
+    await useWorkspace.getState().openStoredThread("t1");
+    await vi.waitFor(() => expect(useWorkspace.getState().threads.t1!.info).toBe(info));
+  });
+
+  it("an_answer_written_while_the_events_were_on_their_way_is_not_undone_by_them", async () => {
+    // #315. A stop's `null` landing during the read must not be replaced by the positive
+    // answer the row had before it.
+    let deliver!: (events: api.TervinEvent[]) => void;
+    vi.spyOn(api, "threadEvents").mockReturnValue(new Promise((done) => (deliver = done)));
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle", events: [],
+          capabilities: null, permissions: null, paneId: null, info, storedOnly: true },
+      },
+    });
+    const opening = useWorkspace.getState().openStoredThread("t1");
+    useWorkspace.setState((s) => ({ threads: { ...s.threads, t1: { ...s.threads.t1!, info: null } } }));
+    deliver([]);
+    await opening;
+    expect(useWorkspace.getState().threads.t1!.info).toBeNull();
+  });
+});
+
+describe("the registry's answers, in the order they were asked", () => {
+  const info = { thread_id: "t1", running: true, accepts_input: true } as unknown as api.ThreadInfo;
+  const row = () => ({ id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle" as const,
+    events: [], capabilities: null, permissions: null, paneId: null, info: null });
+
+  it("an_answer_asked_before_a_newer_one_already_written_is_dropped", async () => {
+    // #315. A history read's positive answer landing after a verdict's or a stop's `null`
+    // would put End Thread and Kill back on a session that is gone.
+    useWorkspace.setState({ threads: { t1: row() } });
+    let late!: (answer: api.ThreadInfo | null) => void;
+    vi.spyOn(api, "threadInfo")
+      .mockReturnValueOnce(new Promise((done) => (late = done)))
+      .mockResolvedValueOnce(null);
+    const first = useWorkspace.getState().refreshThreadInfo("t1");
+    await useWorkspace.getState().refreshThreadInfo("t1");
+    late(info);
+    await first;
+    expect(useWorkspace.getState().threads.t1!.info).toBeNull();
+  });
+
+  it("a_row_read_back_as_cut_off_whose_session_is_held_takes_back_the_claim", async () => {
+    // A reload of the webview alone cut nothing off.
+    useWorkspace.setState({
+      threads: { t1: { ...row(), interruptedByRestart: { wasDoing: "executing", cwd: "/repo" } } },
+    });
+    vi.spyOn(api, "threadInfo").mockResolvedValue(info);
+    await useWorkspace.getState().refreshThreadInfo("t1");
+    const t1 = useWorkspace.getState().threads.t1!;
+    expect(t1.interruptedByRestart).toBeUndefined();
+    expect(t1.state).toBe("executing");
+  });
+
+  it("choosing_a_row_with_no_answer_asks_the_registry", async () => {
+    // Graph's Open and a node click select a row without opening it.
+    useWorkspace.setState({ threads: { t1: row() } });
+    vi.spyOn(api, "threadInfo").mockResolvedValue(info);
+    useWorkspace.getState().setActiveThread("t1");
+    await vi.waitFor(() => expect(useWorkspace.getState().threads.t1!.info).toBe(info));
+  });
+});
+
+describe("a live state on a row read back as cut off", () => {
+  it("a_real_state_change_is_not_undone_by_a_later_answer_that_the_session_is_held", async () => {
+    // A session pumping states was not cut off; its `idle` is a fact, not the placeholder.
+    useWorkspace.setState({
+      threads: {
+        t2: { id: "t2", profileId: "", runtimeId: "muse", title: "t", state: "idle", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null,
+          interruptedByRestart: { wasDoing: "understanding", cwd: "/repo" } },
+      },
+    });
+    let answer!: (info: api.ThreadInfo | null) => void;
+    vi.spyOn(api, "threadInfo").mockReturnValue(new Promise((done) => (answer = done)));
+    useWorkspace.getState().setThreadState("t2", "idle");
+    const asked = useWorkspace.getState().refreshThreadInfo("t2");
+    answer({ thread_id: "t2", profile_id: "p_muse", running: true } as unknown as api.ThreadInfo);
+    await asked;
+    const t2 = useWorkspace.getState().threads.t2!;
+    expect(t2.state).toBe("idle");
+    expect(t2.interruptedByRestart).toBeUndefined();
+    expect(t2.profileId).toBe("p_muse");
   });
 });
