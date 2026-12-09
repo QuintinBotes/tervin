@@ -1177,6 +1177,43 @@ async fn an_approved_write_through_a_dangling_link_creates_nothing_outside_the_p
 }
 
 #[tokio::test]
+async fn an_approved_write_to_a_file_hard_linked_outside_the_project_changes_nothing() {
+    // #376: `notes.md` and a file outside the project are one inode, so a write to the
+    // name inside went through to the one outside. No symlink is involved to follow.
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    let outside = tempfile::tempdir().unwrap();
+    let elsewhere = outside.path().join("kept.md");
+    std::fs::write(&elsewhere, "outside\n").unwrap();
+    let shared = root.join("notes.md");
+    std::fs::hard_link(&elsewhere, &shared).unwrap();
+    std::fs::write(root.join("notes.txt"), "content").unwrap();
+    std::fs::write(root.join(".env"), "TOKEN=x").unwrap();
+    let env = vec![
+        (
+            "ALLOWED_FILE".to_string(),
+            root.join("notes.txt").display().to_string(),
+        ),
+        (
+            "SECRET_FILE".to_string(),
+            root.join(".env").display().to_string(),
+        ),
+        ("WRITE_FILE".to_string(), shared.display().to_string()),
+    ];
+    let Some((events, session)) = run_scenario(&fixture, "fs", env, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    let said = agent_said(&events);
+    assert_eq!(
+        std::fs::read_to_string(&elsewhere).unwrap(),
+        "outside\n",
+        "an approved write changed a file outside the project: {said}"
+    );
+    assert!(said.contains("WROTE=error"), "{said}");
+}
+
+#[tokio::test]
 async fn an_approved_write_through_a_dangling_link_into_the_project_is_made_there() {
     // The other side of #365: a link to a file the project has not made yet still writes,
     // because where it leads is inside.

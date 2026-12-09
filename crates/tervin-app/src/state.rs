@@ -3327,6 +3327,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_edit_to_a_held_agent_request_is_refused_and_the_agent_is_still_answered() {
+        // #377: `resolve_request` wakes nothing for an edit. Every request the arbiter holds
+        // carries its Thread, so the engine refuses the edit and the request stays pending
+        // for an answer that does wake the agent, which here waits with no deadline.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-edit-test" });
+        let (rules, holds) = (Arc::clone(&arbiter.rules), Arc::clone(&arbiter.holds));
+        let answering = tokio::spawn(async move {
+            let request = loop {
+                if let Some(request) = rules.pending_requests().into_iter().next() {
+                    break request;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            };
+            assert!(request.thread_id.is_some());
+            let edit = rules_engine::ApprovalOutcome::EditAndRun {
+                command: "ls".into(),
+            };
+            assert!(matches!(
+                rules.resolve(&request.id, edit),
+                rules_engine::ResolveResult::Refused { .. }
+            ));
+            answer_the_first_held_request(
+                rules,
+                holds,
+                rules_engine::ApprovalOutcome::Deny { reason: None },
+            )
+            .await
+        });
+
+        let decision = arbiter
+            .decide(ArbiterRequest {
+                wait: None,
+                ..ask(&thread, "execute", &input)
+            })
+            .await;
+        answering.await.unwrap();
+        assert!(
+            matches!(decision, ArbiterDecision::Deny { .. }),
+            "{decision:?}"
+        );
+    }
+
+    #[tokio::test]
     async fn an_answer_that_arrives_before_the_hold_registers_is_not_lost() {
         // The gap `Holds::early` exists for, driven directly because it is microseconds
         // wide in production and cannot be hit reliably by racing it. `evaluate` puts a

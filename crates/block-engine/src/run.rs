@@ -332,6 +332,13 @@ pub enum RefusedCause {
          rather than recorded."
     )]
     SeparatorIn(&'static str),
+    /// A timestamp whose RFC 3339 text the ledger cannot parse back (#384).
+    #[error(
+        "a run's {0} is a time whose RFC 3339 text the ledger cannot read back, so the row \
+         would verify as changed when nothing changed it. It is refused rather than \
+         recorded."
+    )]
+    UnreadableTime(&'static str),
 }
 
 impl Run {
@@ -477,6 +484,16 @@ impl Run {
         }
         if self.spec_hash.as_deref().is_some_and(str::is_empty) {
             return Some(RefusedCause::EmptySpecHash);
+        }
+        // `verify` reseals over the time read back, and the reader cannot parse a year past
+        // 9999 (`+10000-…`) or before 0.
+        for (name, at) in [
+            ("started_at", &self.started_at),
+            ("ended_at", &self.ended_at),
+        ] {
+            if chrono::DateTime::parse_from_rfc3339(&at.to_rfc3339()).is_err() {
+                return Some(RefusedCause::UnreadableTime(name));
+            }
         }
         self.field_carrying_the_separator()
             .map(RefusedCause::SeparatorIn)
