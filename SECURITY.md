@@ -84,14 +84,14 @@ does not get it back: the entry is removed from the set the UI reads, the remova
 diagnostic rather than made silently, and a stale window still asking for it by id is refused at
 the wire (`a_bypass_mode_the_agent_advertises_is_never_offered_and_never_set`).
 
-**An approval can be answered from a notification banner, and it is the same gate.** Approve and
-Deny on the macOS banner run `commands::resolve_request`, the body of the call the in-app sheet
-makes, so there is one Rules classification, one audit row and one reading of `enforceable`.
-`crates/tervin-app/tests/approval_decision_path.rs` holds three properties: the banner approves
-**only for that one execution**, having no room to describe a standing grant; **dismissing a
-banner decides nothing**, and neither does an unrecognised action identifier; and a request Tervin
-could only observe is posted as "Action observed" with "Acknowledge" rather than "Approve". The
-Approve button carries macOS's `AuthenticationRequired`, so it is not offered on a locked screen.
+**A notification banner and the menu bar extra can deny a request, and neither approves one.**
+Deny on either runs `commands::resolve_request`, the body of the call the in-app sheet makes, so
+there is one Rules classification, one audit row and one reading of `enforceable`. Neither offers
+Approve (#260): each shows one line of the action, Notification Center can hide a banner's whole
+body, and a tool request's action is itself a summary, so an approval is given in the window. An
+Approve pressed on a banner an earlier build posted is refused before `resolve_request`.
+`crates/tervin-app/tests/approval_decision_path.rs` holds that, and that **dismissing a banner
+decides nothing**, and neither does an unrecognised action identifier.
 
 **A program in a pane can raise a macOS banner only if you turned that on, and it cannot pass for
 Tervin's.** OSC 9, 99 and 777 always reach the notice rail, prefixed "A program in a pane:". With
@@ -109,8 +109,7 @@ arrive from the built app.
 **Touch ID can stand in front of a High or Critical approval, and it is off until asked for.**
 With `security.touch_id_high_risk` set (Settings › About › macOS), Tervin asks `LAContext` for a
 biometric confirmation before putting such a decision through. The check is inside
-`commands::resolve_request` rather than in the sheet, so the banner and the menu bar extra are not
-ways around it. Four properties are deliberate: it is **off by default**, because a biometric
+`commands::resolve_request` rather than in the sheet, so no other caller is a way around it. Four properties are deliberate: it is **off by default**, because a biometric
 prompt nobody asked for is hostile; **denying is never gated**, since requiring a fingerprint to
 refuse would make the safe answer the one that can fail; **a prompt that is not confirmed decides
 nothing**, writing no audit row and leaving the request pending; and **a machine that cannot ask

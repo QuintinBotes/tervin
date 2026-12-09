@@ -11957,6 +11957,21 @@ pub(crate) fn first_line(text: &str) -> String {
     }
 }
 
+/// A held action as the banner and the menu bar extra list it: its first line, and a mark
+/// when that line is not all of it (#260).
+///
+/// Neither surface approves, so this is a label rather than a consent; the mark is what
+/// stops a multi-line action reading as the one command it begins with.
+pub(crate) fn approval_label(action: &str) -> String {
+    let first = first_line(action);
+    match action.lines().count().saturating_sub(1) {
+        0 if action.contains(['\n', '\r']) => format!("{first} (continues)"),
+        0 => first,
+        1 => format!("{first} (+1 more line)"),
+        more => format!("{first} (+{more} more lines)"),
+    }
+}
+
 // ============================================================ themes
 
 /// Where an exported theme is written.
@@ -18587,5 +18602,18 @@ mod tests {
                 "a refused export wrote a file anyway"
             );
         }
+    }
+
+    /// #260's input: the banner and the menu read `sudo -l` and nothing said a second line
+    /// existed.
+    #[test]
+    fn an_approval_label_marks_an_action_it_does_not_show_whole() {
+        assert_eq!(
+            approval_label("sudo -l\nprintf '%s\\n' second"),
+            "sudo -l (+1 more line)"
+        );
+        assert_eq!(approval_label("a\nb\nc"), "a (+2 more lines)");
+        assert_eq!(approval_label("sudo -l\n"), "sudo -l (continues)");
+        assert_eq!(approval_label("sudo -l"), "sudo -l");
     }
 }

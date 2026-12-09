@@ -95,6 +95,11 @@ pwsh where installed.
 
 ## Part B, #260: the native surfaces do not approve
 
+*Round 2: GO (review-round2.md). Its P2 wording and P3 marker were applied as worded: the menu item
+reads "Open Tervin", a legacy banner Approve answers "Nothing was approved from this banner. Open
+Tervin to review the request.", and a label whose line break was dropped with no further line reads
+"(continues)", in `commands::approval_label`, local to these two surfaces.*
+
 *Revised after round 1: the whitelist is withdrawn. Round 1 showed that `request.action` is itself
 a summary for tool requests (`Write notes.txt` releases a write whose content no surface showed,
 `state.rs` builds it from `summarise_tool_input`), and that Notification Center can hide a banner's
