@@ -16,25 +16,31 @@ stored while the arbiter is descheduled (or the audit write is slow) can be prun
 unrelated answers before `hold` looks. The request has left the pending set, so nothing offers
 it again, and a `wait: None` agent (ACP, Codex app-server, Muse) waits for ever.
 
-**Change (round 2).** `Holds::hold_while(evaluate)` counts an evaluation under way
-(`evaluating += 1` under the registry lock), runs `evaluate` unlocked, then under the lock
-decrements, takes any answer already kept for the new request's id (delivering it at once) or
-inserts the waiter, and clears the kept answers when no evaluation is under way. `release`, under
-the same lock, wakes a waiter, or keeps the answer only while an evaluation is under way, with no
-clock and no size bound. An answer given after the request became pending and before the
-registration is therefore kept (its own evaluation is counted) and taken at registration; an
-answer after registration finds the waiter. `release` never waits for an evaluation (round 1's
-P1: a timed hook answered while another request was evaluating). `early`'s ten-second and
-64-entry bounds, `hold`, `remember_early` and `take_early` are deleted.
+**Change (round 3).** Two operations on one registry lock, never held across an evaluation:
 
-Lock order: the registry lock is never held across `evaluate` or any engine call.
+- `Holds::hold_while(evaluate)` counts an evaluation under way, runs `evaluate` unlocked, then
+  under the lock takes an answer already kept for the new id (delivering it at once) or inserts
+  the waiter, and clears every kept answer when no evaluation is under way.
+- `Holds::answer(resolve)` replaces `release`: under the lock it runs the engine's `resolve` and
+  wakes the waiter with the result, or, with no waiter, keeps the answer only for an agent's
+  request (`thread_id` set) with no deadline noted yet (`holds_until` is `None`, so it has not
+  registered) while an evaluation is under way. `resolve_request` calls it in place of
+  `rules.resolve`, and its two `release` calls after the audit rows are gone.
+- A timed hold that runs out calls `abandon` (same lock) and then `try_recv`: the answer either
+  reached the receiver before the waiter let go, or the request was still pending then and a
+  later answer is a late one, as before (round 2's P1: a hook timing out between resolution and
+  the wake after the audit row was told nobody answered).
 
-**Tests.** `an_answer_given_the_moment_a_request_is_pending_reaches_the_agent`: inside the
-evaluation, once the request is pending, it is resolved and released as `resolve_request` does,
-then 64 unrelated answers; the receiver gets the denial and nothing is kept afterwards.
-`an_answer_is_never_kept_waiting_behind_another_requests_evaluation`: a held request answered
-from inside another request's evaluation is woken there. Against the old registry the issue's
-input (answer, 64 others, then `hold`) timed out.
+Typed commands' answers are never kept (round 2's P2). The ten-second and 64-entry bounds,
+`hold`, `release`, `remember_early` and `take_early` are deleted. Lock order: registry, then the
+engine's pending lock inside `resolve`; no engine lock is held when the registry is taken.
+
+**Tests.** `an_answer_given_the_moment_a_request_is_pending_reaches_the_agent` (answered inside
+the evaluation, then 64 typed commands answered; one answer kept, delivered, none left after);
+`an_answer_is_never_kept_waiting_behind_another_requests_evaluation`;
+`an_answer_that_beat_a_hooks_deadline_reaches_the_hook` (the resolution takes 300 ms and the
+hook's budget is 150 ms; the hook reports the denial; with the `try_recv` removed it reports
+none). Against the old registry the issue's input (answer, 64 others, then `hold`) timed out.
 
 ## #366: `echo |` is read as a complete `echo` (protected: rules engine, raise-only)
 
@@ -42,23 +48,22 @@ input (answer, 64 others, then `hold`) timed out.
 segment, rated Low, and since #327 an ACP `execute` that reads as a whole line is answered by
 policy. An interactive shell waits for the rest of such a line and runs what comes next with it.
 
-**Change.** The splitter remembers the last operator that owes a command (`|`, `|&`, `&&`, `||`),
-cleared by `;`, `&`, a newline after a command, or a subshell's `)`, and kept across a newline
-after nothing but blanks, a comment or a backslash-newline (the shells continue the line there).
-If the line ends owing one (what is left holds no word by `shell_words`, so `echo | # c` owes), a
-segment with no program, the operator as its text, and `unparsed: true` is appended. The mark
-runs nothing, so `classify_pipeline` passes over it and `expand_one` passes it through without
-spending an expansion step (round 1: as a pipeline member it split `curl … # |` from
-`|& python3` and lowered Critical to Moderate). Every reader already
-treats an unparsed segment as unread: `read` rates the line Moderate and unenforceable at the
-least (unenforceable unless another finding already says otherwise), the blast radius adds
-`Unparsed`, the inspector names the row by its text, and ACP's `reads_as_a_command` is false, so the request
-goes to a person. Only ever raises: segments that were there are unchanged.
+**Change (round 3).** Nothing in the splitter changes. A new `rules_engine::owes_a_command(line)`
+scans the line as typed (quotes, escapes, comments at a word start, backslash-newlines joined,
+`>|`, `>&`, `<&`, `&>` read as redirections) and says whether its last operator is `|`, `|&`,
+`&&` or `||` with nothing after it but blanks, newlines and comments. Three readers consume it,
+each only to add a doubt: `read` counts it as an unparsed part (Moderate and the "could not be
+parsed" reason at the least), `covers_everything_that_runs` refuses to let a non-exact allow rule
+speak for such a line, and ACP's `reads_as_a_command` is false for it, so the request goes to a
+person. The segments every rule reads are unchanged, so no rating can fall (round 2: the
+synthetic segment changed `ends_in_git_commit`'s reading of a heredoc prefix and lowered
+Critical; comments and continuations were misread).
 
-**Test.** `a_line_that_ends_owing_a_command_is_not_read_as_complete` (`echo |`, `echo | `,
-`echo &&`, `echo ||`, `echo |&`, `echo |\n`, `(echo |` unparsed, rated at least Moderate and
-unenforceable; `echo | cat`, `echo |\ncat`, `echo && (cat)`, `echo | $(ls)`, `echo;`, `echo &`
-unchanged). The shell-word corpus test leaves unparsed segments out (the corpus holds ` | ` alone).
+**Test.** `a_line_that_ends_owing_a_command_is_not_read_as_complete` (owing: `echo |`, `echo &&`,
+`echo |&`, `echo | # waiting;`, `echo |\n# waiting\n`, `echo | \\\n`, `echo &\\\n&`, `echo a#|`;
+not: `echo ok # |`, `echo '|'`, `echo \\|`, `ls 2>&1`, `ls >|out`, `echo | cat`, `echo;`, `echo &`;
+segments of `echo |` equal those of `echo`); a prefix allow rule no longer covers
+`npm run build |`; ACP's `reads_as_a_command("echo hi |")` is false.
 
 ## #365: an approved write through a dangling link creates a file outside (not protected)
 
@@ -68,7 +73,8 @@ link does not canonicalise, so its own name was measured. Each name rejoined is 
 it) and the result resolved again, within 32 hops (then refused). The destination is what is
 measured against the project. Round 2: a name that `symlink_metadata` cannot place (other than
 not found / not a directory) is refused rather than taken as no link; the requested name is
-checked for a credential shape as well as the destination; a final link whose target names a
+checked for a credential shape as well as the destination (round 3: unless it leads to a
+directory, so `terminal/create` still runs in `.env-work -> build`); a final link whose target names a
 directory (`new-dir/`) is refused as not a file. No race handling: #214's design is not attempted.
 Tests: an integration test commits `dangling.md -> <outside>/new.md`, allows the write, and asserts
 nothing is created outside and the agent was refused; one with a dangling link into the project
