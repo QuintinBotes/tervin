@@ -292,30 +292,36 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
   });
 });
 
-describe("the role a card may name, and the four in five it may not", () => {
-  it("names_a_role_only_where_the_thread_carries_one_and_draws_no_word_otherwise", () => {
-    // Ruling R5. A Thread launched from a Task with a role has one; a Thread started by
-    // typing in the composer has none, and an empty role label is a claim. The glyph falls
-    // back to the neutral fifth, which is a mark rather than a word: nothing on the card
-    // says this agent is a Custom one.
-    useWorkspace.setState({ threads: { thr_one: thread() } });
-    expect(only().card.role).toEqual({ icon: "custom", name: null });
-
-    cleanup();
+describe("the role a card may name (spec 005)", () => {
+  it("a_cards_role_glyph_is_the_threads_glyph_never_its_id", () => {
+    // A Role id is minted (`role_<uuid>`), and the shape is the record's own `glyph`. An id
+    // that happens to spell one of the five must not choose the tile.
     useWorkspace.setState({
-      threads: { thr_one: thread({ role: { id: "reviewer", name: "Reviewer" } }) },
+      threads: {
+        thr_one: thread({
+          role: { id: "reviewer", name: "Reviewer", glyph: "tester", colour: "#4ADE80" },
+        }),
+      },
     });
-    expect(only().card.role).toEqual({ icon: "reviewer", name: "Reviewer" });
+    expect(only().card.role).toEqual({ icon: "tester", name: "Reviewer" });
   });
 
-  it("draws_a_role_the_design_has_no_glyph_for_with_the_fifth_and_keeps_its_own_name", () => {
-    // Roles are rows in the board's database, so somebody can create one this product has
-    // never heard of. The name is theirs and is drawn; the glyph is the neutral one,
-    // because inventing a mark for it would be Tervin illustrating a claim it cannot read.
+  it("a_thread_with_no_role_draws_no_tile_and_no_word", () => {
+    // Ruling R5: a Thread started in the composer has none, and `custom` is a shape somebody
+    // picks, never the absence of a Role.
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    expect(only().card.role).toEqual({ icon: null, name: null });
+  });
+
+  it("a_role_written_before_glyphs_were_kept_draws_its_name_and_no_tile", () => {
     useWorkspace.setState({
-      threads: { thr_one: thread({ role: { id: "archaeologist", name: "Archaeologist" } }) },
+      threads: {
+        thr_one: thread({
+          role: { id: "role_old", name: "Archaeologist", glyph: null, colour: "#888888" },
+        }),
+      },
     });
-    expect(only().card.role).toEqual({ icon: "custom", name: "Archaeologist" });
+    expect(only().card.role).toEqual({ icon: null, name: "Archaeologist" });
   });
 });
 
@@ -387,6 +393,23 @@ describe("the actions a card offers, and the one it refuses", () => {
       },
     });
     expect(only().card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(false);
+    expect(only().card.kebabNote).toBeNull();
+  });
+
+  it("a_partial_interrupt_offers_pause_and_says_its_note", () => {
+    // Partial is "works, with a caveat the interface must show": Pause is offered and the
+    // caveat is the menu's own line, not a reason for a row that is on.
+    const note = "Tervin sends Claude Code's interrupt control request; no real turn has been seen ending on it.";
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          capabilities: { interrupt: { level: "partial", note } } as unknown as api.Capabilities,
+        }),
+      },
+    });
+    const { card } = only();
+    expect(card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(false);
+    expect(card.kebabNote).toBe(note);
   });
 
   it("states_a_reason_that_covers_every_row_the_menu_has_turned_off", () => {

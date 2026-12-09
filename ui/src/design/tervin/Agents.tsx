@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import { Pause, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RowMenu } from "./RowMenu";
+import { RoleIcon } from "./roles";
 import type { ActionProps } from "./shapes";
 import { t } from "@/lib/strings";
 import { cn } from "@/lib/utils";
@@ -214,6 +215,15 @@ export function AgentRowView({ row }: { row: AgentRow }) {
           {row.agent}
         </span>
         <span className="text-xs text-muted-foreground">{row.sub}</span>
+        {/* The glyph only beside the Role's name, so the shape is never the only statement. */}
+        <span
+          className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+          data-testid="agents-role"
+          title={row.roleWhy}
+        >
+          {row.role && <RoleIcon role={row.role} size={12} />}
+          {row.roleWord}
+        </span>
       </div>
       <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
         <span className="[overflow-wrap:anywhere]" data-testid="agents-title" title={row.titleWhy}>
@@ -238,6 +248,12 @@ export function AgentRowView({ row }: { row: AgentRow }) {
           <Button variant="outline" size="sm" onClick={row.stop} title={t("agents.stop.why")} data-testid="agents-stop">
             {t("agents.stop")}
           </Button>
+        )}
+        {/* A partial interrupt's caveat as text beside Stop, not a tooltip on it. */}
+        {row.stop && row.stopNote && (
+          <span className="text-xs text-muted-foreground" data-testid="agents-stop-note">
+            {row.stopNote}
+          </span>
         )}
         {row.review && (
           <Button variant="outline" size="sm" onClick={row.review} title={t("agents.reviewChanges.why")} data-testid="agents-review">

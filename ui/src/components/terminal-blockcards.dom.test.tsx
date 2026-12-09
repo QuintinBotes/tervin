@@ -1070,6 +1070,9 @@ describe("a Block becoming a card in a mounted pane", () => {
 
     output(ALT_OFF);
     for (let i = 0; i < 60; i++) output(`line-${i}\r\n`);
+    // xterm parses a long write in chunks, and every trim moves the card's anchor again, so
+    // a read between two chunks can find the anchor mid-trim. Read once the last line is in.
+    await waitFor(() => expect(rows().some((row) => row.includes("line-59"))).toBe(true));
 
     // Re-anchored rather than disposed, which is only correct because the marker's own
     // provenance was recorded: it was registered on the normal buffer whatever buffer was

@@ -168,7 +168,6 @@ import {
   subscribeCards,
 } from "../terminal/blockcards";
 import type { BlockRole, CardView } from "../terminal/blockcards";
-import { ROLE_ICONS, type Role } from "../design/tervin/roles";
 // The sentinel that separates a scrollback trim from the other ways a marker dies. Armed
 // here as well as in `blockcards.ts`, because it is only evidence about the trims that
 // happen after it is registered and a Block's own marker must never be the older of the two.
@@ -3419,6 +3418,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // whichever `onFocus` the first render happened to pass.
   const onFocusRef = useRef(onFocus);
   onFocusRef.current = onFocus;
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   // The answer to the dialog, carried out. Through `deliverPaste` rather than
   // `term.paste` so that a confirmed paste is framed by each pane that receives it, the
@@ -3842,6 +3843,19 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // well: a selection made in a card is a selection made in this pane, and a handler
     // that lived here would have been the live terminal's alone.
     const selectionSub = term.onSelectionChange(() => noteSelectionIn(term));
+
+    // ------------------------------------------------------------------- focus
+    //
+    // The keyboard can reach this terminal without a mousedown on the surface: Tab, an
+    // assistive technology, a script. The focus line is drawn from the store's active pane,
+    // so it is moved here too, or the line and the keyboard name two panes (#188). Only
+    // from an inactive pane, because the active one's own `term.focus()` lands here as well.
+    // The text area's own event: xterm's public API has no focus event.
+    const keyboard = term.textarea;
+    const onKeyboardFocus = () => {
+      if (!handles.disposed && !activeRef.current) onFocusRef.current();
+    };
+    keyboard?.addEventListener("focus", onKeyboardFocus);
 
     // ------------------------------------------------------------------- bell
     //
@@ -4570,9 +4584,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (threadId === null) return null;
       const role = useWorkspace.getState().threads[threadId]?.role ?? null;
       if (role === null) return null;
-      // A role the design has no glyph for is drawn with the fifth, which is what
-      // `custom` is for. The label is still the role's own name.
-      return { icon: role.id in ROLE_ICONS ? (role.id as Role) : "custom", label: role.name };
+      // The record's own glyph, never one read off the id; none draws the word alone.
+      return { icon: role.glyph, label: role.name };
     }
 
     /**
@@ -5423,6 +5436,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       observer.disconnect();
       linkDisposable.dispose();
       selectionSub.dispose();
+      keyboard?.removeEventListener("focus", onKeyboardFocus);
       bellSub.dispose();
       // The element is about to go; a timer left running would clear an attribute on a
       // detached node, which is harmless, and would hold the node until it fired, which

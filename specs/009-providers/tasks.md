@@ -493,7 +493,7 @@ path is driven at a hand-written server.
   `the_google_request_carries_its_key_in_the_header_the_table_names` in
   `crates/agent-runtime/tests/providers.rs`, then the route and a `KeyHeader` arm in
   `models.rs`, the host in the `OUTBOUND` `reaches` text and in the SECURITY.md row.
-- [ ] T017 [US1] The Meta row gains its runtime, after spec 003 registers `muse`. Until then the
+- [ ] T017 [BLOCKED: spec 003 T012, Muse's registration, which waits on 003 T002 (the live run on the owner's Muse configuration, approved by the owner on 2026-11-17 and not yet run, handover 2026-11-19 decision 9); the session that runs 003 T002 and lands T012] [US1] The Meta row gains its runtime, after spec 003 registers `muse`. Until then the
   row's runtime list is empty and its sub says so (T004). When it lands: extend
   `every_registered_runtime_belongs_to_exactly_one_provider` to find `muse` in the registry, and
   remove the empty-list sentence's fixture from `settings.providers.dom.test.tsx` only if no

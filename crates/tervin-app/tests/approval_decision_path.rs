@@ -526,6 +526,62 @@ mod approval_decision_path {
         );
     }
 
+    #[test]
+    fn an_edit_to_an_agents_request_is_refused_and_leaves_it_answerable() {
+        // #153. An agent runs its own command; an edit to its request used to take the
+        // request out of the pending set and release nothing, so the agent stayed held on a
+        // question nobody could see any more. Now the edit decides nothing and the request
+        // is still there to allow or deny.
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let ctx = ActionContext::agent(
+            "gemini-acp",
+            ws.cwd.clone(),
+            tervin_core::ThreadId::from_external("thr_edit"),
+            true,
+        );
+        let request = match ws
+            .state
+            .rules
+            .evaluate(DESTRUCTIVE, ActionKind::Command, &ctx)
+        {
+            Decision::RequireApproval { request } => *request,
+            other => panic!("`{DESTRUCTIVE}` was not held for approval: {other:?}"),
+        };
+
+        let answer = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::EditAndRun {
+                command: ELEVATED.to_string(),
+            },
+            "user",
+        );
+
+        assert_eq!(answer["result"], "once_only", "{answer}");
+        assert!(answer["command"].is_null(), "{answer}");
+        assert!(
+            ws.decisions(DESTRUCTIVE).is_empty(),
+            "an edit that was refused recorded a decision"
+        );
+        assert!(
+            ws.state
+                .rules
+                .pending_requests()
+                .iter()
+                .any(|r| r.id == request.id),
+            "the agent's request left the pending set, so nobody can answer it"
+        );
+
+        let denied = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Deny { reason: None },
+            "user",
+        );
+        assert_eq!(denied["result"], "denied", "{denied}");
+    }
+
     /// The seam itself, asserted rather than assumed.
     ///
     /// `resolve_request` is what 18.1 and 18.3 will call, and the reason it is worth a test
@@ -1338,46 +1394,6 @@ mod approval_decision_path {
         );
         let row = ws.newest_decision(ELEVATED);
         assert_eq!(row.decision.as_deref(), Some("denied"), "{row:?}");
-    }
-
-    /// A standing rule is gated too, and `run_now: false` does not exempt it.
-    ///
-    /// Adding a rule that decides this class of action from now on is a larger grant than
-    /// approving once, not a smaller one. A gate that read only "does something run right
-    /// now" would let the whole class through on the strength of the action not running
-    /// this time.
-    #[test]
-    fn writing_a_standing_rule_for_a_critical_action_needs_the_same_confirmation() {
-        let _guard = one_at_a_time();
-        let ws = Workspace::open();
-        ws.require_touch_id();
-        let sensor = scripted(Verdict::Refused(SENSOR_SAID_NO.to_string()));
-
-        let request = ws.hold(ELEVATED);
-        let before = ws.state.rules.rules().len();
-        let answer = resolve_request(
-            &ws.state,
-            request.id.as_str(),
-            ApprovalOutcome::AddRule {
-                rule: PolicyRule::new(
-                    "Always allow this unload",
-                    Pattern::Exact {
-                        command: ELEVATED.to_string(),
-                    },
-                    Effect::Allow,
-                ),
-                run_now: false,
-            },
-            "user",
-        );
-
-        assert_eq!(answer["result"], "unconfirmed", "{answer}");
-        assert_eq!(sensor.asked(), 1);
-        assert_eq!(
-            ws.state.rules.rules().len(),
-            before,
-            "an unconfirmed decision wrote a standing rule anyway"
-        );
     }
 
     /// The gate is about risk, not about the fact of being asked.

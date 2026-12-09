@@ -681,7 +681,7 @@ export const STRINGS = {
    */
 
   "approval.notConfirmed.reEvaluate":
-    "The edited command was not run. Nothing was decided about the original either, and the agent is still waiting.",
+    "The edited line was not run here. Only a running workflow, notebook or trigger can run an edit, and only after it passes Tervin Rules.",
   "approval.notConfirmed.unknown":
     "No longer pending: something else answered it. Nothing was decided here.",
   // "Press the same answer again", not "Press Approve again": there is no Approve on this
@@ -696,7 +696,7 @@ export const STRINGS = {
     "Tervin could not ask for a fingerprint, so nothing was decided. The action has not run and the request is still waiting. Settings → macOS → Security and system says what this Mac reported, and turning off “Require a fingerprint” there answers these in the sheet again.",
 
   "approval.notConfirmed.onceOnly":
-    "This request can only be allowed once or denied, so nothing was decided. The action has not run and the request is still waiting.",
+    "Tervin did not take that answer, so nothing was decided, and the request is still waiting.",
   "approval.onceOnly":
     "This agent acts on Tervin's answer directly, so this one request can be allowed once or denied, and nothing standing is made from it.",
 
@@ -741,7 +741,7 @@ export const STRINGS = {
     "Nothing is decided. The request stays pending and moves to {where}. Tervin could not have stopped this action either way.",
   "approval.defer.label": "Answer in {where}",
   "approval.edit.why":
-    "The edited line is re-checked against Tervin Rules. A workflow or notebook step then runs it. An agent's own runtime has no way to be handed a different command, and the sheet will say the edit was not run.",
+    "Only a running workflow, notebook or trigger can run an edit, and only after it passes Tervin Rules. An agent's request cannot be edited: its runtime has no way to be handed a different command.",
   "approval.edit.label": "Run edited command",
   "approval.allowOnce": "Allow once",
   "approval.acknowledge": "Acknowledge",
@@ -835,9 +835,9 @@ export const STRINGS = {
    */
 
   "agents.role.none": "no role",
-  "agents.role.why": "The profile this Thread was started from.",
+  "agents.role.why": "The Role the Task that launched this Thread was given, as it was at launch.",
   "agents.role.none.why":
-    "No profile answers for this Thread, and a runtime id names a program rather than a job. Roles of their own arrive in phase 3.",
+    "This Thread was not launched from a Task with a Role, so none is named. A profile names a configuration and a runtime id a program, and neither is a Role.",
   "agents.spec.none": "no spec",
   "agents.spec.none.why":
     "Nothing in this build writes a spec, so no Thread has one to link to. The Specs surface fills this in phase 3.",
@@ -2035,7 +2035,6 @@ export const STRINGS = {
   // The Roles section. Every count below is two numbers and never one total: archiving a
   // Task leaves its Role on it and the board hides archived cards, so a single figure
   // would name cards the reader cannot go and look at.
-  "settings.label.roles": "Roles",
   // Spec 012's board rules. The hint is the guard, composed (owner answer (e)): the host's
   // `RULE_MOVES_PER_CHANGE`, which bounds rules firing rules inside one change.
   "settings.label.boardRules": "Board rules",

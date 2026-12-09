@@ -423,11 +423,14 @@ impl LocalModelRuntime {
                 "Token counts are reported when the endpoint returns them. There is no \
                  price for a model running on your own machine.",
             ),
-            // The point of the adapter: pick from what the server actually has.
+            // The point of the adapter: pick from what the server actually has. Observed:
+            // `discovery_reports_the_models_the_server_actually_has` (tests/local_model.rs),
+            // against a hand-written HTTP server, since the choice is Tervin's request.
             model_selection: CapabilityLevel::Supported,
             remote_execution: CapabilityLevel::unsupported(
                 "Runs wherever the endpoint is. Tervin does not execute anything for it.",
             ),
+            // Observed: `the_conversation_is_carried_because_the_server_keeps_nothing`.
             multi_turn: CapabilityLevel::Supported,
             // Not a server limit — a correctness one. The conversation is assembled
             // here, and the assistant reply only joins it once the stream ends, so a
@@ -446,6 +449,10 @@ impl LocalModelRuntime {
             channel_relay: CapabilityLevel::unsupported(
                 "An endpoint cannot act, so it asks nothing that could be relayed to a channel.",
             ),
+            skills: CapabilityLevel::unsupported(
+                "An endpoint answers and cannot act, so it loads no skill. Launch an agent to use one.",
+            ),
+            // Observed: `interrupting_mid_stream_is_not_reported_as_a_failure`.
             interrupt: CapabilityLevel::Supported,
         }
     }

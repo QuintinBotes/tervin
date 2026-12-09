@@ -530,12 +530,18 @@ enum Step {
 /// `extra_env` is applied after the injection's own, so it overrides: the last
 /// assignment wins. It exists for zsh, whose loss is only visible on a machine
 /// where the user's own configuration does not already source the hook.
+///
+/// `prints` is the line `command` writes when it runs. The observation ends at the first
+/// quiet spell after that line, not after the typing: the echo of the typed line is quiet
+/// too, and under load a quiet spell between it and the nested shell's report ended the
+/// observation with the report unread (#256, its second form).
 fn observe_nested(
     shell: Shell,
     program: &Path,
     args: &[&str],
     enter: &str,
     command: &str,
+    prints: &str,
     extra_env: &[(&str, String)],
 ) -> Nested {
     let scratch = Scratch::new(shell.name());
@@ -578,6 +584,8 @@ fn observe_nested(
     // Where the nested shell's own prompt begins in `signals`. Everything before
     // it belongs to the outer shell reporting the command that started it.
     let mut mark = 0usize;
+    // Where `text` stood when the command was typed.
+    let mut typed = 0usize;
     let mut step = Step::Outer;
     let deadline = Instant::now() + TIMEOUT;
 
@@ -607,12 +615,18 @@ fn observe_nested(
                 Step::Outer => continue,
                 Step::Entering => {
                     mark = signals.len();
+                    typed = text.len();
                     session
                         .write(format!("{command}\r").as_bytes())
                         .expect("could not write the command");
                     step = Step::Inside;
                 }
-                Step::Inside => step = Step::Done,
+                Step::Inside if printed_on_a_line_of_its_own(&text[typed..], prints) => {
+                    step = Step::Done
+                }
+                // Silence before the command's own output is the line editor's echo of the
+                // typing; the deadline is what bounds it.
+                Step::Inside => continue,
                 Step::Done => break,
             },
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -634,6 +648,59 @@ fn observe_nested(
         inside: signals.split_off(mark.max(after_outer).min(signals.len())),
         text,
     }
+}
+
+/// Whether `line` begins a line of `output` once its escape sequences are taken out: a
+/// command's own output does, while the line editor's echo of the command that prints it
+/// has the command's name before it.
+fn printed_on_a_line_of_its_own(output: &str, line: &str) -> bool {
+    let mut plain = String::with_capacity(output.len());
+    let mut chars = output.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\x1b' {
+            plain.push(c);
+            continue;
+        }
+        match chars.next() {
+            // CSI: parameters, then one final byte in `@` to `~`.
+            Some('[') => {
+                for c in chars.by_ref() {
+                    if ('@'..='~').contains(&c) {
+                        break;
+                    }
+                }
+            }
+            // OSC: up to BEL or ST.
+            Some(']') => {
+                while let Some(c) = chars.next() {
+                    if c == '\x07' {
+                        break;
+                    }
+                    if c == '\x1b' && chars.peek() == Some(&'\\') {
+                        chars.next();
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    plain
+        .match_indices(line)
+        .any(|(at, _)| matches!(plain[..at].chars().last(), Some('\n' | '\r')))
+}
+
+#[test]
+fn a_command_s_output_is_told_from_the_echo_of_its_typing() {
+    let typed = "sh-3.2$ \x1b]133;B\x07echo tervin-sh-inside\r\n";
+    assert!(!printed_on_a_line_of_its_own(typed, "tervin-sh-inside"));
+    let ran = format!("{typed}\x1b]133;C\x07tervin-sh-inside\r\nsh-3.2$ ");
+    assert!(printed_on_a_line_of_its_own(&ran, "tervin-sh-inside"));
+    let highlighted = "> \x1b[34mecho\x1b[m tervin-fish-inside\x1b[K";
+    assert!(!printed_on_a_line_of_its_own(
+        highlighted,
+        "tervin-fish-inside"
+    ));
 }
 
 #[test]
@@ -675,6 +742,7 @@ fn a_nested_sh_still_reports_and_a_nested_zsh_does_not() {
         &["-l"],
         "sh",
         "echo tervin-sh-inside",
+        "tervin-sh-inside",
         &[],
     );
     assert_eq!(
@@ -708,6 +776,7 @@ fn a_nested_sh_still_reports_and_a_nested_zsh_does_not() {
         // Output that is not the command's own text, so "the shell ran it" cannot
         // be satisfied by the line editor echoing what was typed.
         "echo tervin-zsh-$((21+21))",
+        "tervin-zsh-42",
         &[("TERVIN_USER_ZDOTDIR", bare.0.display().to_string())],
     );
 
@@ -769,6 +838,7 @@ fn a_nested_fish_finds_the_hook_again_and_a_nested_nushell_is_stopped_by_its_own
         &["-l"],
         "fish",
         "echo tervin-fish-inside",
+        "tervin-fish-inside",
         &[],
     );
     assert!(
@@ -787,6 +857,7 @@ fn a_nested_fish_finds_the_hook_again_and_a_nested_nushell_is_stopped_by_its_own
         &[],
         "nu",
         "print tervin-nu-inside",
+        "tervin-nu-inside",
         &[],
     );
     assert!(

@@ -582,6 +582,8 @@ export interface Capabilities {
   steer: CapabilityLevel;
   /** Whether a held prompt can be relayed to a channel and answered there; drawn in Bridge. */
   channel_relay: CapabilityLevel;
+  /** Whether Tervin can say which Agent Skills this runtime loads (spec 038). `unsupported` everywhere until a surface lists them. */
+  skills: CapabilityLevel;
   interrupt: CapabilityLevel;
 }
 
@@ -2223,6 +2225,11 @@ export interface ThreadClaim {
   runtime_name: string;
   /** RFC3339, when Tervin recorded the change. */
   ts: string;
+  /** The key of the Task on this board whose Thread this is, or null where none is. */
+  task_key: string | null;
+  /** The Role that Task holds now: its current assignment, not who made the change. */
+  role_name: string | null;
+  role_colour: string | null;
 }
 
 /** Who changed one file, and who else did. */
@@ -2740,6 +2747,8 @@ export interface ThreadStartResponse {
 export interface ThreadLaunched extends ThreadStartResponse {
   task_title: string;
   cwd: string;
+  /** The Role a board launch started it under, as it was then; null from the composer. */
+  role?: ThreadRole | null;
 }
 
 export const threadStart = (request: ThreadStartRequest) =>
@@ -2838,6 +2847,8 @@ export interface StoredThread {
   resume_id?: string | null;
   created_at: string;
   updated_at: string;
+  /** The Role it was launched under, as it was then; absent or null where none was. */
+  role?: ThreadRole | null;
   /**
    * Whether this Thread ever proposed a plan.
    *
@@ -5065,9 +5076,34 @@ export interface GateReview {
   /** Only sessions running in this window are observed here. */
   thread_live: boolean;
   merge_target: string | null;
+  /** The Role the Task holds now, resolved host-side; never guessed here. */
+  role_name: string | null;
+  role_colour: string | null;
+  /** A Thread this window holds, or the runtime the ledger last recorded for the Task. */
+  runtime_name: string | null;
+  runtime_source: "thread" | "run" | null;
+  /** Parsed from the output of `tests_command`, a Block of the Task's Thread. Null is no summary, never zero. */
+  tests: TestSummary | null;
+  tests_command: string | null;
 }
 
 export const gateList = () => invoke<GateReview[]>("gate_list");
+
+/** Mirrors `PrDestination` in `crates/tervin-app/src/work.rs`: where `origin` points. */
+export type PrDestination =
+  | { kind: "github"; repo: string }
+  | { kind: "local"; path: string }
+  | { kind: "other"; url: string }
+  | { kind: "none" };
+
+export interface PrDraft {
+  title: string;
+  body: string;
+  destination: PrDestination;
+}
+
+/** A pull-request draft for a Task, composed on this machine. Nothing sends it. */
+export const prCompose = (taskId: string) => invoke<PrDraft>("pr_compose", { taskId });
 export const gateAnswer = (id: string, outcome: Verdict, note?: string) =>
   invoke<Task>("gate_answer", { id, outcome, note });
 export const taskVerdict = (taskId: string, verdict: Verdict, note?: string) =>
@@ -5127,6 +5163,20 @@ export const insightsSeries = (since: string) => invoke<InsightsSeries>("insight
  * refuses to write `null` onto a new Role for the same reason.
  */
 export type RoleGlyph = "planner" | "coder" | "tester" | "reviewer" | "custom";
+
+/**
+ * The Role a Thread was launched under, as the launch saw it (`tervin_core::ThreadRole`).
+ *
+ * A record and not a link: written once by `task_launch` and never updated, so a Role renamed
+ * or deleted afterwards leaves the Thread saying what it ran as. Every window reads it off the
+ * Thread, which is what lets a window that did not launch it draw it.
+ */
+export interface ThreadRole {
+  id: string;
+  name: string;
+  glyph: RoleGlyph | null;
+  colour: string;
+}
 
 /** A kind of action a Role's tools name: `tervin_core::ToolKind`'s six words. */
 export type ToolKind = "read" | "edit" | "shell" | "web" | "mcp" | "subagent";
@@ -5724,6 +5774,8 @@ export interface LaunchRole {
   id: string;
   name: string;
   colour: string;
+  /** Null for a Role written before glyphs were kept: the picker draws its name alone. */
+  glyph: RoleGlyph | null;
   default_mode: ExecutionMode;
 }
 

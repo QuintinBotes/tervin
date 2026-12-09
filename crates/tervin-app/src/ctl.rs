@@ -173,8 +173,7 @@ const CLEAR_LINE: u8 = 0x15;
 /// still waiting for. So a hold is a refusal here, said in full — including what to do
 /// instead — rather than a request left dangling.
 const APPROVAL_REFUSAL: &str = "This command requires an approval given in Tervin, and the \
-     control socket has no way to ask for one. Run it in Tervin, or add a rule that \
-     allows it.";
+     control socket has no way to ask for one. Nothing was sent; run it in Tervin.";
 
 /// What `send-text` answers when the pane's pty is not echoing what it reads.
 ///
@@ -869,10 +868,13 @@ fn read_plan(deps: &CtlDeps, thread_id: &str) -> Value {
         Ok(None) => return error(format!("No Thread {thread_id} in this workspace.")),
         Err(e) => return error(format!("Thread {thread_id} could not be read: {e}.")),
     }
-    let events = match deps
-        .store
-        .thread_events(&id, crate::disclosure::MOST_EVENTS)
-    {
+    // From the newest plan on, so a Thread longer than the read still answers with it and
+    // with the approval after it (#211).
+    let events = match deps.store.thread_events_from_newest(
+        &id,
+        "plan.proposed",
+        crate::disclosure::MOST_EVENTS,
+    ) {
         Ok(events) => events,
         Err(e) => {
             return error(format!(

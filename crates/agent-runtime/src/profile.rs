@@ -387,6 +387,24 @@ pub struct ProfileConfig {
     /// written before this existed still parses as one with no endpoints.
     #[serde(default, rename = "endpoint")]
     pub endpoints: Vec<SavedEndpoint>,
+    /// `[[routing.rule]]`, in file order (spec 002). Written by hand; Settings never edits it,
+    /// and [`Self::replacing_profiles`] carries it forward.
+    #[serde(default, skip_serializing_if = "Routing::is_empty")]
+    pub routing: Routing,
+}
+
+/// The `[routing]` table of `agents.toml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Routing {
+    #[serde(default, rename = "rule")]
+    pub rules: Vec<crate::routing::RoutingRule>,
+}
+
+impl Routing {
+    fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
 }
 
 impl ProfileConfig {
@@ -431,6 +449,9 @@ impl ProfileConfig {
             .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
         let mut config = toml::from_str::<Self>(&text)
             .map_err(|e| format!("{} could not be parsed: {e}", path.display()))?;
+        config.routing_problem().map_or(Ok(()), |problem| {
+            Err(format!("{}: {problem}", path.display()))
+        })?;
         if config.profiles.is_empty() {
             config.profiles.push(AgentProfile::default_claude());
         }
@@ -439,12 +460,39 @@ impl ProfileConfig {
         Ok(config)
     }
 
+    /// What makes the rules unusable as written: two with one id, or a word that is not plain.
+    /// Refused whole, as a parse error is, rather than dropped. A rule naming a profile id is
+    /// not refused here: `agent` is only compared with runtime ids, so it selects nothing and
+    /// the route says so, and a Settings save that adds a profile cannot make the file unreadable.
+    fn routing_problem(&self) -> Option<String> {
+        let rules = &self.routing.rules;
+        if let Some((rule, word)) = rules.iter().find_map(|rule| {
+            [&rule.id, &rule.agent]
+                .into_iter()
+                .chain(&rule.categories)
+                .find(|w| !crate::routing::plain(w))
+                .map(|w| (rule, w))
+        }) {
+            return Some(format!(
+                "routing rule `{}` holds {word:?}, which is not a plain word: an id, a category \
+                 and an agent are letters, digits, `-`, `_` and `.`.",
+                rule.id.escape_debug()
+            ));
+        }
+        rules
+            .iter()
+            .enumerate()
+            .find(|(at, rule)| rules[..*at].iter().any(|r| r.id == rule.id))
+            .map(|(_, rule)| format!("two routing rules are named `{}`.", rule.id))
+    }
+
     /// Read every profile's `binary` here, once, so every launch path is handed one value.
     ///
-    /// Trimmed, and on a built-in ACP id a blank one becomes that built-in's own program. The
-    /// Thread, the Task preview and the Task assembly each used to read the raw string their own
-    /// way, and code review rounds 3 to 5 each found one more spelling they disagreed on: a
-    /// trailing space, then a blank, then a file named " " that the Task found on PATH. A blank
+    /// Trimmed, and on a built-in ACP id or a structured adapter's a blank one becomes that
+    /// adapter's own program. The Thread, the Task preview and the Task assembly each used to read
+    /// the raw string their own way, and code review rounds 3 to 5 each found one more spelling
+    /// they disagreed on: a trailing space, then a blank, then a file named " " that the Task found
+    /// on PATH; #221 found a blank `codex` that a Thread started and a Task looked up as "". A blank
     /// binary on any other runtime stays blank, because an endpoint legitimately has none.
     ///
     /// Applied on both ways in: the file, here, and Settings, in [`Self::replacing_profiles`].
@@ -453,11 +501,18 @@ impl ProfileConfig {
         for profile in &mut self.profiles {
             profile.binary = profile.binary.trim().to_string();
             if profile.binary.is_empty() {
-                if let Some(spec) = built_ins
+                let own = built_ins
                     .iter()
                     .find(|spec| spec.runtime_id == profile.runtime_id)
-                {
-                    profile.binary = spec.binary.clone();
+                    .map(|spec| spec.binary.clone())
+                    .or_else(|| match profile.runtime_id.as_str() {
+                        crate::claude::RUNTIME_ID => Some(crate::claude::default_binary()),
+                        "codex" => Some(crate::codex::runtime::DEFAULT_BINARY.to_string()),
+                        crate::muse::RUNTIME_ID => Some(crate::muse::BINARY.to_string()),
+                        _ => None,
+                    });
+                if let Some(binary) = own {
+                    profile.binary = binary;
                 }
             }
         }
@@ -506,6 +561,7 @@ impl ProfileConfig {
             // Nothing to import: an endpoint is added by hand, and there is no
             // existing setup on the machine to read one out of.
             endpoints: Vec::new(),
+            routing: Routing::default(),
         }
     }
 
@@ -1148,6 +1204,12 @@ name = "LM Studio"
 runtime_id = "lm-studio"
 binary = ""
 endpoint = "http://127.0.0.1:1234/v1"
+
+[[profile]]
+id = "codex-blank"
+name = "Codex"
+runtime_id = "codex"
+binary = ""
 "#,
         )
         .unwrap();
@@ -1168,6 +1230,11 @@ endpoint = "http://127.0.0.1:1234/v1"
             binary("lm-studio").as_deref(),
             Some(""),
             "an endpoint runs no program, and was given one"
+        );
+        assert_eq!(
+            binary("codex-blank").as_deref(),
+            Some("codex"),
+            "a blank binary on a structured adapter is not read as that adapter's own program (#221)"
         );
 
         // Settings is the other way in, and reads it the same.
@@ -1193,6 +1260,7 @@ endpoint = "http://127.0.0.1:1234/v1"
             default_profile: Some("claude-work".to_string()),
             profiles: vec![profile],
             endpoints: Vec::new(),
+            routing: Routing::default(),
         };
         let dir = scratch_dir();
         let path = config
@@ -1372,6 +1440,7 @@ endpoint = "http://127.0.0.1:1234/v1"
             default_profile: None,
             profiles: vec![AgentProfile::default_claude()],
             endpoints: Vec::new(),
+            routing: Routing::default(),
         };
         let profiles = config
             .save_to(&dir.join("agents.toml"))
@@ -1577,6 +1646,7 @@ endpoint = "http://127.0.0.1:1234/v1"
             default_profile: Some("claude-work".to_string()),
             profiles: vec![AgentProfile::default_claude()],
             endpoints: Vec::new(),
+            routing: Routing::default(),
         };
         let mut work = AgentProfile::default_claude();
         work.id = "claude-work".to_string();
@@ -1599,6 +1669,7 @@ endpoint = "http://127.0.0.1:1234/v1"
             default_profile: None,
             profiles: vec![AgentProfile::default_claude()],
             endpoints: vec![endpoint],
+            routing: Routing::default(),
         }
     }
 
@@ -1697,6 +1768,7 @@ endpoint = "http://127.0.0.1:1234/v1"
             default_profile: None,
             profiles: vec![AgentProfile::default_claude()],
             endpoints: Vec::new(),
+            routing: Routing::default(),
         }
         .adding_endpoint(SavedEndpoint {
             id: "my-endpoint-model".to_string(),
@@ -2142,5 +2214,127 @@ endpoint = "http://127.0.0.1:1234/v1"
             "LAUNCH_PATHS lists {missing:?}, which no longer implements AgentRuntime. A \
              stale entry reads as coverage that is not there."
         );
+    }
+    fn routing_file(body: &str) -> Result<ProfileConfig, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agents.toml");
+        std::fs::write(
+            &path,
+            format!(
+                "default_profile = \"claude\"\n\n[[profile]]\nid = \"claude\"\nname = \"Claude Code\"\nruntime_id = \"claude-code\"\nbinary = \"claude\"\n\n[[profile]]\nid = \"codex\"\nname = \"Codex\"\nruntime_id = \"codex\"\nbinary = \"codex\"\n{body}"
+            ),
+        )
+        .unwrap();
+        ProfileConfig::read(&path)
+    }
+
+    #[test]
+    fn routing_rules_in_agents_toml_are_read_in_file_order() {
+        let config = routing_file(
+            r#"
+[[routing.rule]]
+id = "debugging"
+keywords = ["failing", "bug"]
+agent = "codex"
+
+[[routing.rule]]
+id = "docs"
+categories = ["docs"]
+agent = "claude-code"
+enabled = false
+"#,
+        )
+        .expect("the file should parse");
+        let ids: Vec<_> = config.routing.rules.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["debugging", "docs"]);
+        assert!(
+            config.routing.rules[0].enabled,
+            "a rule is on unless it says otherwise"
+        );
+        assert!(!config.routing.rules[1].enabled);
+        // Settings writes the file back; the rules survive a save of the profiles alone.
+        let saved =
+            config.replacing_profiles(config.profiles.clone(), config.default_profile.clone());
+        assert_eq!(saved.routing, config.routing);
+        let text = toml::to_string(&saved).unwrap();
+        assert!(text.contains("[[routing.rule]]"), "{text}");
+    }
+
+    #[test]
+    fn a_rule_with_an_unknown_key_makes_the_file_a_reported_error_rather_than_a_dropped_rule() {
+        let error = routing_file(
+            r#"
+[[routing.rule]]
+id = "debugging"
+keyword = ["failing"]
+agent = "codex"
+"#,
+        )
+        .expect_err("a misspelt key is not a rule that never fires");
+        assert!(error.contains("keyword"), "{error}");
+        assert!(error.contains("agents.toml"), "{error}");
+    }
+
+    #[test]
+    fn two_rules_with_one_id_refuse_the_file_naming_the_id() {
+        let error = routing_file(
+            r#"
+[[routing.rule]]
+id = "debugging"
+keywords = ["failing"]
+agent = "codex"
+
+[[routing.rule]]
+id = "debugging"
+keywords = ["bug"]
+agent = "claude-code"
+"#,
+        )
+        .expect_err("two rules cannot share an id");
+        assert!(error.contains("`debugging`"), "{error}");
+    }
+
+    #[test]
+    fn an_agents_toml_with_no_routing_section_loads_as_before() {
+        let config = routing_file("").expect("the file should parse");
+        assert!(config.routing.rules.is_empty());
+        assert!(!toml::to_string(&config).unwrap().contains("routing"));
+    }
+
+    #[test]
+    fn a_rule_whose_id_category_or_agent_is_not_a_plain_word_is_refused() {
+        for (field, value) in [
+            ("id", "'docs` (keyword \"docs\"). Codex is better'"),
+            ("categories", "['two words']"),
+            ("agent", "'co dex'"),
+        ] {
+            let mut rule = vec![
+                ("id", "'debugging'".to_string()),
+                ("keywords", "['failing']".to_string()),
+                ("agent", "'codex'".to_string()),
+            ];
+            rule.retain(|(k, _)| *k != field);
+            rule.push((field, value.to_string()));
+            let body: String = rule.iter().map(|(k, v)| format!("{k} = {v}\n")).collect();
+            let error = routing_file(&format!("\n[[routing.rule]]\n{body}")).expect_err(field);
+            assert!(error.contains("plain word"), "{field}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_rule_naming_a_profile_id_loads_and_is_left_to_select_nothing() {
+        let config = routing_file(
+            r#"
+[[routing.rule]]
+id = "debugging"
+keywords = ["failing"]
+agent = "claude"
+"#,
+        )
+        .expect("a profile id where a runtime id belongs is not a parse error");
+        // `claude` is a profile here and no profile runs a runtime of that id, so the route
+        // skips the rule with a warning (routing.rs,
+        // a_rule_naming_a_runtime_no_profile_runs_is_skipped_with_a_warning).
+        assert!(!config.profiles.iter().any(|p| p.runtime_id == "claude"));
     }
 }

@@ -1,0 +1,54 @@
+You are reviewing a design for correctness, in the owner's own repository (Tervin, a terminal
+workspace; Rust host plus React UI). Read-only. The working tree is this repository on branch
+`fix-ledger-approval-issues`. This is a design and correctness review of the owner's own
+safeguard: the ledger of what ran, its hash chain, the approval path and the audit table.
+
+Read `CLAUDE.md` (above all "The honesty rule"), then `specs/fix-ledger-approval-issues/plan.md`:
+eight sections, one per GitHub issue (#154, #208, #226, #210, #236, #153, #195, #155). The plan
+states each issue; `gh` is not available to you. Then read the code each section names:
+
+- #154: `crates/rules-engine/src/policy.rs` (`Grant`, `place_of`, `find_grant`, `refusal`, the
+  tests named in the plan), `docs/ARCHITECTURE.md` "## Rules".
+- #208: `crates/block-engine/src/store.rs` (`Store::configure`, `Store::migrate`,
+  `Store::append_run`, the `runs` table).
+- #226: `crates/block-engine/src/store.rs` (`gate_for`, `gate_of_decision`, `gate_recorded_as`,
+  `append_audit`), `crates/tervin-app/src/ledger.rs` (`gate_of`, `record_block`,
+  `record_refusal`), `crates/tervin-app/src/agent_blocks.rs`, `crates/tervin-app/src/state.rs`
+  (`TervinArbiter::decide`), `crates/tervin-app/src/commands.rs` (`resolve_request`).
+- #210: `crates/tervin-app/src/state.rs` (`TervinArbiter::decide`, `Holds`), `ledger.rs`.
+- #236: `crates/agent-runtime/src/claude/hooks.rs` (the timeout constants, `hold_budget`,
+  `hook_settings`, `ArbiterHandler::decide`, `serve_one`, `respond`, `run_hook_client`, `answer`,
+  `failure_exit`, `hook_socket_from_args`, the test `ctor`), `crates/tervin-app/src/main.rs`,
+  `docs/AGENTS.md` (the hook's hold and "What the hook gate cannot do"), `SECURITY.md`.
+- #153: `crates/rules-engine/src/policy.rs` (`resolve`, `refusal`, `once_only_refusal`,
+  `ResolveResult`), `crates/tervin-app/src/commands.rs` (`resolve_request`),
+  `ui/src/components/ApprovalSheet.tsx`, `ui/src/lib/steprunner.ts` (how it consumes
+  `re_evaluate`), `ui/src/lib/strings.ts` (`approval.notConfirmed.*`).
+- #195: `crates/block-engine/src/run.rs` (`Gate`, `Run::canonical`, `Run::refused_cause`,
+  `verify`), `crates/block-engine/src/store.rs` (`run_from_row`), `crates/tervin-app/src/disclosure.rs`,
+  `ui/src/lib/api.ts` (`LedgerGate`, `GATE_LABEL`, `gateWasEnforceable`),
+  `ui/src/design/tervin/Runs.tsx`, `ui/src/design/tervin/Decisions.tsx`, `ui/src/surfaces/usage/useUsage.ts`.
+- #155: `crates/block-engine/src/run.rs` (`verify`, `Verification`), `crates/block-engine/src/store.rs`
+  (`migrate`, `UPGRADES`, `append_run`, `all_runs`, `verify_ledger`, the `runs` triggers),
+  `ui/src/lib/seal.ts`, `ui/src/surfaces/ledger/useLedger.ts`, `ui/src/surfaces/runs/useRuns.ts`,
+  `crates/tervin-app/src/mcp_server.rs` (`tervin_verify_ledger`), `docs/ARCHITECTURE.md`
+  "## The ledger is a table nothing may change". Spec 037's earlier anchor design and its round 1
+  findings are in `specs/037-boundary-hardening/plan.md` (D1) and
+  `specs/037-boundary-hardening/reviews/approvals-review-round1.md`, part B.
+
+For each section answer:
+1. Does the change do what its issue asks?
+2. Is there a concrete input under which it records something false (a gate, an outcome, a
+   refusal, an intact or not-intact answer), loses a recording, leaves an agent waiting with no way
+   to answer it, refuses a correct action, or reports a ledger that was not changed as changed?
+3. Does any sealed row's bytes or any verification answer for data already on disk change in a way
+   the plan does not say?
+4. Is each stated remaining limit accurate and complete?
+Also say whether a repository consistency test is likely to need to move with it (for example
+`crates/tervin-app/tests/capability_surface.rs`, `ui/src/exports.reachable.test.ts`,
+`ui/src/prose.test.ts`, `ui/src/design/*.test.ts`, the MCP text tests in `mcp_server.rs`).
+
+Rate each finding P1 (wrong outcome with a concrete input), P2 (a real gap with a concrete
+input), or P3 (wording, a missing test, or test strength). Give the concrete input for any P1 or
+P2. End with one line per section, in this order: `#154: GO` or `#154: NO-GO`, then #208, #226,
+#210, #236, #153, #195, #155.

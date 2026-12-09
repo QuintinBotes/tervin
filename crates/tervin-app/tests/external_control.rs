@@ -1786,6 +1786,46 @@ fn list_runs_narrows_to_one_thread_and_says_whether_a_gate_was_real() {
 }
 
 #[test]
+fn read_plan_answers_with_the_newest_plan_in_a_thread_longer_than_the_events_it_reads() {
+    // #211's other reader: the newest plan was searched for among the Thread's *oldest*
+    // 500 events, so a plan proposed after them read as an older one.
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let thread_id = record_thread(&ws, "codex", "Codex", "Planned twice");
+    let plan = |description: &str| tervin_core::EventPayload::PlanProposed {
+        steps: vec![tervin_core::events::PlanStep {
+            description: description.to_string(),
+            touches: Vec::new(),
+        }],
+        raw_text: None,
+    };
+    record_event(&ws, &thread_id, "codex", "Plan", plan("The first plan"));
+    for _ in 0..500 {
+        record_event(
+            &ws,
+            &thread_id,
+            "codex",
+            "Codex replied",
+            tervin_core::EventPayload::AgentMessage {
+                text: "working".to_string(),
+                is_reasoning: false,
+                parent_tool_use_id: None,
+            },
+        );
+    }
+    record_event(&ws, &thread_id, "codex", "Plan", plan("The newest plan"));
+
+    let mut client = ws.serve();
+    let read = client.call(json!({ "verb": "read-plan", "thread_id": thread_id.as_str() }));
+    assert_eq!(read["ok"], json!(true), "{read}");
+    assert_eq!(
+        read["plan"]["steps"][0]["description"],
+        json!("The newest plan"),
+        "{read}"
+    );
+}
+
+#[test]
 fn tervin_ctl_reads_a_thread_a_plan_and_the_ledger_from_the_real_binary() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();

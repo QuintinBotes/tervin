@@ -1,0 +1,21 @@
+# Review round 2: #130, the refusal narrowed to a session that can still record
+
+Run 2026-11-20 by the coordinating session: `codex exec --sandbox read-only --ephemeral -c model_reasoning_effort=high -o …` on `docs/superpowers/plans/2026-11-20-thread-forget-review-brief-round2.txt`, against commit `adb28cc6`. The verdict below is the `-o` output, verbatim.
+
+Outcome: NO-GO. Under the owner's rule (take a non-converging feature out rather than add mechanism), #130's change is reverted on this branch and #130 stays open with both rounds' findings.
+
+```text
+`adb28cc6` closes the original lockout for an exited ACP session once both flags are false. It leaves a lockout for resumable sessions after a webview reload, and it lets deletion race with writes that `39158989` would have blocked.
+
+- **P2 · Remaining #130 lockout.** Run a non-Task Thread over `codex exec`, let a turn finish with a resumable session ID, then reload only the webview. Visit Graph to preload the events, then open the stored row in Agents. The row keeps `storedOnly: true` and `info: null`. A completed row starts no metadata poll, so End Thread is absent. The Deck disables Kill, and the macOS menu omits the completed Thread. Both Forget and Clear history still refuse because `accepts_input` is true. The UI metadata gap predates #130. The deletion lockout began with `39158989` and remains in `adb28cc6`. [Stored-row open](/Users/quintinbotes/Projects/tervin-fix-threads/ui/src/lib/store.ts:8203) · [Header poll](/Users/quintinbotes/Projects/tervin-fix-threads/ui/src/components/ThreadPanel.tsx:343) · [Deck controls](/Users/quintinbotes/Projects/tervin-fix-threads/ui/src/surfaces/terminal/useThreads.ts:410) · [macOS menu](/Users/quintinbotes/Projects/tervin-fix-threads/crates/tervin-app/src/macos.rs:1240)
+
+  When the window has current session metadata, **End Thread is offered between Codex turns**, and **Stop releases the session** on success. The header checks `accepts_input`, Codex shutdown marks the session stopped even with no child process, and Stop removes the matching registry entry. [End Thread](/Users/quintinbotes/Projects/tervin-fix-threads/ui/src/components/ThreadPanel.tsx:975) · [Codex shutdown](/Users/quintinbotes/Projects/tervin-fix-threads/crates/agent-runtime/src/codex/runtime.rs:1103) · [Stop cleanup](/Users/quintinbotes/Projects/tervin-fix-threads/crates/tervin-app/src/work.rs:1679)
+
+- **P2 · Introduced by `adb28cc6`. Forget can succeed while the held session still has writes pending.** With an older stored row available, open Clear history while an ACP agent is mid-turn. Let the agent exit without completing the turn, and confirm after the reaper clears `running` but before the app pump persists the disconnect event. ACP’s `accepts_input` follows `running`, so Clear history can delete the row and events. The reaper can then publish `ThreadFailed`, and the pump can append it under the deleted ID. The same ordering applies to single Forget. No Stop is needed, and the session stays registered throughout, so `39158989` would have refused both commands. I verified with the repository’s SQL in memory that either delete can be followed by an event insert with no Thread row. [ACP reaper](/Users/quintinbotes/Projects/tervin-fix-threads/crates/agent-runtime/src/acp/mod.rs:481) · [Forget guards](/Users/quintinbotes/Projects/tervin-fix-threads/crates/tervin-app/src/commands.rs:4834) · [Pump append](/Users/quintinbotes/Projects/tervin-fix-threads/crates/tervin-app/src/commands.rs:5508) · [Store append](/Users/quintinbotes/Projects/tervin-fix-threads/crates/block-engine/src/store.rs:1318)
+
+- **P3 · The new test covers the guard but leaves the deletion race untested.** It manually registers the fixture without driving the app pump. Its Clear history assertion runs after single Forget has already removed the fixture’s only row, so it checks that bulk Forget is allowed but cannot show that bulk Forget deletes that row. [Regression test](/Users/quintinbotes/Projects/tervin-fix-threads/crates/tervin-app/tests/forget_a_held_thread.rs:205)
+
+The read-only sandbox blocked Cargo’s build lock and the prebuilt test binary’s temporary-directory creation. The Rust test assertions were therefore unverified.
+
+**NO-GO**
+```

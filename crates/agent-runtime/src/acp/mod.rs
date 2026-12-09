@@ -106,12 +106,6 @@ pub const CLAUDE_ACP_RUNTIME_ID: &str = "claude-code-acp";
 
 const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// How long a failed container launch waits, once its docker client was reaped, for the
-/// client's stderr to close so its own last line can be said. The pipe closes when the
-/// process goes, so this is the reader catching up, not the client; two seconds is ample
-/// for that and bounds a launch error that would otherwise wait on an inherited pipe.
-const STDERR_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
-
 /// Largest file Tervin will read on an agent's behalf.
 ///
 /// A bigger file is refused with its size rather than streamed, because an agent
@@ -247,10 +241,12 @@ impl AcpRuntime {
     /// asks, Tervin's answer is binding. Which actions it asks about is the
     /// agent's choice, and that is stated in [`AcpSession::permissions`] rather
     /// than hidden behind the capability.
-    fn static_capabilities() -> Capabilities {
+    fn static_capabilities(runtime_id: &str) -> Capabilities {
         Capabilities {
             tier: Tier::Structured,
-            // Plans arrive as a `plan` session update.
+            // Plans arrive as a `plan` session update. Observed:
+            // `a_full_turn_produces_the_expected_event_stream` (tests/acp_session.rs) reads a
+            // `plan.proposed` from a scripted agent over a real pipe.
             plan_mode: CapabilityLevel::Supported,
             // Refined per session: only an agent that declares `loadSession` can
             // actually be resumed.
@@ -258,8 +254,13 @@ impl AcpRuntime {
                 "Resuming works only with agents that declare `loadSession`; \
                  Tervin checks during the handshake.",
             ),
+            // Observed: `a_full_turn_produces_the_expected_event_stream`, the same pipe.
             tool_events: CapabilityLevel::Supported,
+            // Observed: `the_filesystem_capability_is_confined_to_the_project` finds the file
+            // Tervin wrote for the agent on disk and its `patch.applied` on the timeline.
             file_edits: CapabilityLevel::Supported,
+            // Observed: `a_denied_permission_is_actually_denied`, where the agent records the
+            // reject option it received, and `a_command_the_rules_refuse_is_never_started`.
             native_permission_bridge: CapabilityLevel::Supported,
             mcp: CapabilityLevel::partial(
                 "MCP servers can be passed to the agent when a session starts. \
@@ -274,10 +275,13 @@ impl AcpRuntime {
             subagents: CapabilityLevel::Unknown,
             // `session/update` carries `agent_thought_chunk`, which is text and is
             // buffered into one `agent.message { is_reasoning: true }` per passage —
-            // `thoughts_are_marked_as_reasoning` in `acp/normalize.rs` drives a real
-            // stream and reads it back. An agent that never sends one produces no
-            // reasoning rows, which is an empty Thread rather than a broken control.
-            reasoning_text: CapabilityLevel::Supported,
+            // `thoughts_are_marked_as_reasoning` in `acp/normalize.rs` feeds one chunk to the
+            // normaliser and reads it back; no pipe test or real agent has sent one, so the
+            // claim stops at Partial until one has been seen.
+            reasoning_text: CapabilityLevel::partial(
+                "Tervin shows the thought passages an agent sends as reasoning. No ACP agent has \
+                 been seen sending one, so a Thread may show none.",
+            ),
             image_input: CapabilityLevel::partial(
                 "Images are sent when the agent declares image prompt support.",
             ),
@@ -293,6 +297,8 @@ impl AcpRuntime {
                 "Runs as a local process. Remote work happens through the pane's own \
                  session.",
             ),
+            // Observed: `a_sent_prompt_names_the_one_event_it_produced` runs a second turn on
+            // the same session over a real pipe.
             multi_turn: CapabilityLevel::Supported,
             // Said before it is hit rather than discovered by hitting it: this is
             // the refusal in `AcpSession::send_input`, in words.
@@ -309,7 +315,16 @@ impl AcpRuntime {
                 "Tervin relays no ACP permission request to another channel. Answer it in this \
                  window.",
             ),
-            interrupt: CapabilityLevel::Supported,
+            // Per agent rather than per protocol: ACP says nothing about skills, and which
+            // directories an agent reads is that agent's own documentation (spec 038).
+            skills: crate::skills::capability(runtime_id),
+            // Nothing has observed this: no test interrupts an ACP session, and no agent has
+            // been run against it.
+            interrupt: CapabilityLevel::partial(
+                "Tervin sends `session/cancel` and waits for the agent to end the turn. No ACP \
+                 agent has been seen ending a turn on it, so the turn may run until the agent \
+                 finishes it.",
+            ),
         }
     }
 
@@ -658,6 +673,7 @@ impl AcpRuntime {
                 conn: conn.clone(),
                 stop: Mutex::new(None),
                 reaped: reaped_rx,
+                runtime_id: self.spec.runtime_id.clone(),
             };
 
             // An initial mode, where the agent offers modes at all.
@@ -694,7 +710,11 @@ impl AcpRuntime {
                 }
                 // A container launch that failed before the agent spoke most often failed
                 // in the docker client, whose own last line is the reason (008 T022).
-                let _ = tokio::time::timeout(STDERR_DRAIN, stderr_closed.wait_for(|c| *c)).await;
+                let _ = tokio::time::timeout(
+                    crate::runtime::STDERR_DRAIN,
+                    stderr_closed.wait_for(|c| *c),
+                )
+                .await;
                 let said: Vec<String> = shared
                     .diagnostics
                     .lock()
@@ -727,6 +747,8 @@ impl AcpRuntime {
 impl AgentRuntime for AcpRuntime {
     fn launch_options(&self) -> crate::runtime::LaunchOptions {
         crate::runtime::LaunchOptions {
+            // Observed: `acp_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes`
+            // (tests/shutdown_wait.rs) returns only once a real child is reaped.
             observed_termination: CapabilityLevel::Supported,
             ..Default::default()
         }
@@ -794,13 +816,13 @@ impl AgentRuntime for AcpRuntime {
             version,
             path,
             notes,
-            capabilities: Self::static_capabilities(),
+            capabilities: Self::static_capabilities(&self.spec.runtime_id),
             endpoint: None,
         }
     }
 
     fn capabilities(&self) -> Capabilities {
-        Self::static_capabilities()
+        Self::static_capabilities(&self.spec.runtime_id)
     }
 
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
@@ -1257,6 +1279,8 @@ pub struct AcpSession {
     /// Tells the reaper task to stop waiting patiently and end the process.
     stop: Mutex<Option<oneshot::Sender<()>>>,
     reaped: crate::runtime::Reaped,
+    /// The agent this session is, for the one capability that differs per agent (`skills`).
+    runtime_id: String,
 }
 
 impl AcpSession {
@@ -1510,9 +1534,11 @@ impl AgentSession for AcpSession {
     }
 
     fn capabilities(&self) -> Capabilities {
-        let mut caps = AcpRuntime::static_capabilities();
+        let mut caps = AcpRuntime::static_capabilities(&self.runtime_id);
         // Refined by the handshake rather than assumed.
         if self.conn.shared.load_session.load(Ordering::SeqCst) {
+            // Observed: `acp_terminal_create_keeps_no_shell_between_commands`
+            // (tests/fresh_shell.rs) resumes through `session/load` in a new agent process.
             caps.resume = CapabilityLevel::Supported;
         } else {
             caps.resume = CapabilityLevel::unsupported(
@@ -1521,7 +1547,12 @@ impl AgentSession for AcpSession {
             );
         }
         if self.conn.shared.image_prompts.load(Ordering::SeqCst) {
-            caps.image_input = CapabilityLevel::Supported;
+            // The agent's declaration is configuration, not an observation: no test sends one.
+            caps.image_input = CapabilityLevel::partial(
+                "This agent declares image prompt support, and Tervin sends an attached image \
+                 as an image block. No agent has been seen receiving one, so what it makes of \
+                 the image is its own.",
+            );
         } else {
             caps.image_input =
                 CapabilityLevel::unsupported("This agent did not declare image prompt support.");
@@ -2626,7 +2657,7 @@ mod tests {
     fn the_permission_bridge_is_declared_supported_because_the_protocol_guarantees_it() {
         // Unlike the Claude Code adapter, this is not version-dependent: if the
         // agent asks, Tervin's answer is binding.
-        let caps = AcpRuntime::static_capabilities();
+        let caps = AcpRuntime::static_capabilities("test-acp");
         assert!(matches!(
             caps.native_permission_bridge,
             CapabilityLevel::Supported
@@ -2635,7 +2666,7 @@ mod tests {
 
     #[test]
     fn capabilities_acp_does_not_carry_are_refused_with_a_reason() {
-        let caps = AcpRuntime::static_capabilities();
+        let caps = AcpRuntime::static_capabilities("test-acp");
         for (name, level) in [
             ("cost_reporting", &caps.cost_reporting),
             ("model_selection", &caps.model_selection),
@@ -2652,7 +2683,7 @@ mod tests {
 
     #[test]
     fn resume_starts_partial_because_it_depends_on_the_agent() {
-        let caps = AcpRuntime::static_capabilities();
+        let caps = AcpRuntime::static_capabilities("test-acp");
         assert!(matches!(caps.resume, CapabilityLevel::Partial { .. }));
     }
 

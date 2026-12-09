@@ -1,0 +1,28 @@
+# IPC command surface: review round 1
+
+- When: 2026-11-19
+- Commit: `4abc9332` (the plan section "Surface 1: the IPC command surface")
+- Command: `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-19-013-review-brief-ipc.txt`
+- Brief: `docs/superpowers/plans/2026-11-19-013-review-brief-ipc.txt`
+
+Verdict, verbatim (everything after the last `tokens used` line):
+
+**Overall NO-GO.** F can proceed. The review was read-only. I checked the planned mutations against the existing helpers and Git’s documented behavior.
+
+1. **Confinement — DOES NOT HOLD (P2).** With `/project` open, `root=/project/nested` passes confinement. If `nested/.git` contains `gitdir: /other/repo/.git`, E reads that repository’s stash and can drop an entry there. Validate the discovered Git directory and common directory against the intended repository. Separately, B’s literal unmerged filename `:(top)` makes `git add --` stage other paths, including another conflict. Use literal pathspecs, full ref names or verified object IDs, and unsigned stash indices. C’s blame can also fetch a missing historical blob in a partial clone. [Confinement helper](/Users/quintinbotes/Projects/tervin-w5-013/crates/tervin-app/src/commands.rs:11706) · [Git repository layout](https://git-scm.com/docs/gitrepository-layout) · [Git options](https://git-scm.com/docs/git)
+
+2. **B resolution — DOES NOT HOLD (P2).** Insert a second block with identical `ours` and `theirs` above the displayed block. The old index and both sides still match, so the press resolves the inserted block. A file containing both seven- and nine-character blocks can be staged after resolving the only block the parser recognizes. An editor can also reinsert markers between the final scan and `git add`. Bind the choice to the displayed file snapshot and index stages.
+
+   **Patch fidelity — DOES NOT HOLD (P2).** With `apply.whitespace=fix`, choosing `"keep  \n"` writes `"keep\n"`. With `f.txt text eol=crlf`, Git can write CRLF for an LF edit. A replacement of `"last"` needs the unified diff’s missing-newline marker. Plain worktree `git apply` supports an index with stages 1–3, followed by a separate literal add. If B reuses `status()`, fix its parser first. For a conflict in `notes.txt`, `nth(8)` returns the stage-3 hash instead of the pathname. [Git apply source](https://github.com/git/git/blob/v2.54.0/apply.c) · [Status parser](/Users/quintinbotes/Projects/tervin-w5-013/crates/git-service/src/lib.rs:311) · [Porcelain v2 format](https://git-scm.com/docs/git-status#_porcelain_format_version_2)
+
+3. **B abort consent — DOES NOT HOLD (P2).** Open the confirmation during merge A, then abort A and start merge B in a pane. The IPC can abort B and discard its hand-edited resolution. Bind confirmation to the operation shown and disclose the loss. Merge abort can fail to reconstruct pre-merge edits. Rebase abort resets to the original tip and discards in-progress tracked edits. **Continue press — HOLDS.** The Continue press authorizes Git to commit with the prepared message. `GIT_EDITOR=true` skips the editor. [Git merge](https://git-scm.com/docs/git-merge) · [Git rebase](https://git-scm.com/docs/git-rebase)
+
+4. **D todo grammar — HOLDS** with enum verbs and exact equality against canonical full Git object IDs. **Range — DOES NOT HOLD (P2).** After the reread at `H`, a pane commits `J` on the same branch. Rebase starts from `J` with the frozen todo ending at `H`, so `J` can disappear from the branch. Bind execution to the checked branch and tip. **Quoting — HOLDS** with proper POSIX quoting. Literal interpolation breaks on `/Users/O'Neil/Tervin Data`. **Cleanup on every path — DOES NOT HOLD (P3).** Killing Tervin immediately after creation leaves the todo. Use scoped cleanup for normal exits and recover leftovers on startup. [Rebase plan](/Users/quintinbotes/Projects/tervin-w5-013/specs/013-review-in-full/plan.md:235)
+
+5. **E stash identity — DOES NOT HOLD (P2).** `stash@{0}` resolves to A, then another worktree creates B before Git consumes the selector. Apply, pop or drop by index can act on B. Even if pop applies A, Git can remove B if the reflog shifts before deletion. Apply by object ID. Pop and drop need deletion conditional on the verified entry at mutation time. Pop also removes a stash entry and needs in-place confirmation. [Git stash implementation](https://github.com/git/git/blob/v2.54.0/builtin/stash.c#L714-L790)
+
+6. **A, C, G evidence — DOES NOT HOLD (P2).** A can report unrelated `README.md` changes together after switching projects while a previous project’s worktree remains registered. Its liveness observation holds when labeled “session can continue,” including idle Codex. In C, a manual `T-10: Fix` commit with a matching trailer can appear Tervin-authored and acquire an unrelated newer Run. “Per the commit message” is honest for the stated key and runtime ID. Label the current Role and latest Task Run separately, and match the complete key. In G, a Block that prints a saved `test result: ok. 17 passed; 0 failed; 0 ignored` transcript produces a summary without running tests. Label it as reported Block output. Label fallback runtime as last recorded and Role as current assignment. [Liveness](/Users/quintinbotes/Projects/tervin-w5-013/crates/tervin-app/src/work.rs:1247) · [Test parser](/Users/quintinbotes/Projects/tervin-w5-013/crates/block-engine/src/parse.rs:435)
+
+7. **F offline — HOLDS.** Spec and Run reads are local. `git remote get-url origin` reads configuration. F needs no outbound row. [Git remote](https://git-scm.com/docs/git-remote)
+
+**A NO-GO · B NO-GO · C NO-GO · D NO-GO · E NO-GO · F GO · G NO-GO**

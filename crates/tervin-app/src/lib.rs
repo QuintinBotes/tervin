@@ -44,6 +44,7 @@ pub mod ports;
 pub mod preview;
 pub mod providers;
 pub mod quick;
+pub mod route_cli;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
@@ -1228,6 +1229,7 @@ pub fn run() -> anyhow::Result<()> {
             work::run_list,
             work::run_trace,
             work::run_trace_markdown,
+            work::pr_compose,
             // notifications
             commands::notification_settings,
             commands::notification_settings_save,

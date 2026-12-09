@@ -1561,6 +1561,34 @@ impl Store {
         Ok((events, rows_read, stored as usize))
     }
 
+    /// A Thread's events from its newest of `kind` on, in insertion order, at most `limit`.
+    ///
+    /// For a question about a Thread's latest something, its plan above all. Searching the
+    /// oldest `limit` events backwards answered from an older one in a Thread longer than
+    /// the limit (#211). Empty when the Thread has none of that kind.
+    pub fn thread_events_from_newest(
+        &self,
+        thread_id: &ThreadId,
+        kind: &str,
+        limit: usize,
+    ) -> Result<Vec<tervin_core::TervinEvent>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            r#"SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
+               FROM events WHERE thread_id = ?1 AND rowid >=
+                 (SELECT MAX(rowid) FROM events WHERE thread_id = ?1 AND kind = ?2)
+               ORDER BY rowid ASC LIMIT ?3"#,
+        )?;
+        let rows = stmt.query_map(params![thread_id.as_str(), kind, limit as i64], |row| {
+            Ok(row_to_event(row))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.extend(row?);
+        }
+        Ok(out)
+    }
+
     /// Which Thread changed which file, newest first.
     ///
     /// `patch.applied` and `file.changed` are the only two events that say a file's
@@ -1938,14 +1966,17 @@ impl Store {
     /// Append one run to the ledger, sealing it against the row before it.
     ///
     /// **The whole of the write path, and the only one.** The seal is computed inside the
-    /// same lock that reads the previous row and assigns the sequence number, because the
-    /// three are one operation: two threads appending at once with the read outside the
-    /// lock would compute both seals from the same predecessor, and the second row would
-    /// be a break in the chain that nobody caused.
+    /// same transaction that reads the previous row and assigns the sequence number, because
+    /// the three are one operation: two appends with the read outside it would compute both
+    /// seals from the same predecessor and choose the same `seq`, and `seq`'s uniqueness
+    /// would refuse the second, losing that recording.
     ///
-    /// The store holds one `Connection` behind one mutex and there is exactly one writer
-    /// process, so this lock is the whole of the concurrency story — see the type's own
-    /// documentation. That is what makes a chain feasible here at all.
+    /// **Two processes append, so the store's mutex is not enough.** It orders this
+    /// process's appends; the app and `tervin mcp` each open the file with a connection of
+    /// their own (#208). The transaction is immediate, so SQLite's write lock is taken before
+    /// the tail is read and a second process's append waits for it on the busy timeout
+    /// [`Store::configure`] sets, then reads the row the first one wrote. A wait past that
+    /// timeout fails the append with nothing written, as any write past it does.
     ///
     /// Returns the sealed row, so a caller can show the position and the seal without
     /// reading back what it just wrote.
@@ -1961,10 +1992,11 @@ impl Store {
         if let Some(refused) = run.refused_cause() {
             return Err(StoreError::Invalid(refused.to_string()));
         }
-        let conn = self.conn.lock();
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         // `ORDER BY seq DESC LIMIT 1` rather than `MAX(seq)`, so the hash comes from the
         // same row as the number and the two cannot describe different rows.
-        let tail: Option<(i64, String)> = conn
+        let tail: Option<(i64, String)> = tx
             .query_row(
                 "SELECT seq, hash FROM runs ORDER BY seq DESC LIMIT 1",
                 [],
@@ -1977,7 +2009,7 @@ impl Store {
         };
         let hash = run.seal(&prev_hash);
 
-        conn.execute(
+        tx.execute(
             r#"INSERT INTO runs (id, seq, parent_id, actor_kind, actor_name, intent, cwd,
                                  repo_root, worktree, branch, started_at, ended_at,
                                  exit_code, outcome, gate, thread_id, block_id, cost,
@@ -2009,6 +2041,7 @@ impl Store {
                 run.spec_hash,
             ],
         )?;
+        tx.commit()?;
 
         Ok(crate::run::SealedRun {
             run: run.clone(),
@@ -3152,6 +3185,100 @@ mod ledger_tests {
         assert_eq!(
             store.verify_ledger().unwrap(),
             Verification::Intact { checked: 1 }
+        );
+    }
+
+    /// The variable that turns this test binary into the second process of
+    /// [`two_processes_appending_at_once_both_keep_every_run_in_one_chain`].
+    const SECOND_WRITER: &str = "TERVIN_TEST_LEDGER_SECOND_WRITER";
+
+    /// Rows each process appends. Enough that the two loops overlap for many appends on a
+    /// fast machine once both have passed the barrier; one collision is the failure.
+    const APPENDS_EACH: usize = 400;
+
+    #[test]
+    fn two_processes_appending_at_once_both_keep_every_run_in_one_chain() {
+        // The app and `tervin mcp` open this file with a connection each, so the store's
+        // mutex orders one process's appends and not the other's. Two real processes, the
+        // second being this test binary re-executed, because two connections in one process
+        // would be a weaker stand-in for the case the issue (#208) names.
+        let wait_for = |path: &std::path::Path| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while !path.exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{} never appeared",
+                    path.display()
+                );
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        if let Ok(dir) = std::env::var(SECOND_WRITER) {
+            let dir = std::path::PathBuf::from(dir);
+            let store = Store::open(&dir.join("workspace.sqlite3")).unwrap();
+            std::fs::write(dir.join("ready"), "").unwrap();
+            wait_for(&dir.join("go"));
+            for i in 0..APPENDS_EACH {
+                store.append_run(&run(&format!("second {i}"))).unwrap();
+            }
+            return;
+        }
+
+        let (store, dir) = store();
+        let second = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "store::ledger_tests::two_processes_appending_at_once_both_keep_every_run_in_one_chain",
+                "--test-threads",
+                "1",
+                "--nocapture",
+            ])
+            .env(SECOND_WRITER, dir.path())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        wait_for(&dir.path().join("ready"));
+        std::fs::write(dir.path().join("go"), "").unwrap();
+        let mut lost = Vec::new();
+        for i in 0..APPENDS_EACH {
+            if let Err(e) = store.append_run(&run(&format!("first {i}"))) {
+                lost.push(e.to_string());
+            }
+        }
+        let out = second.wait_with_output().unwrap();
+
+        assert!(
+            lost.is_empty(),
+            "this process lost {} runs: {:?}",
+            lost.len(),
+            lost.first()
+        );
+        assert!(
+            out.status.success(),
+            "the second process lost a run: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // Every intent submitted, each exactly once: a count alone would pass a lost row
+        // beside a duplicated one.
+        let mut stored: Vec<String> = store
+            .all_runs()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.run.intent)
+            .collect();
+        let mut submitted: Vec<String> = (0..APPENDS_EACH)
+            .flat_map(|i| [format!("first {i}"), format!("second {i}")])
+            .collect();
+        stored.sort();
+        submitted.sort();
+        assert_eq!(stored, submitted);
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact {
+                checked: 2 * APPENDS_EACH
+            }
         );
     }
 
@@ -5631,6 +5758,47 @@ mod migration_tests {
             Some("thr_old".to_string()),
             "the resume id was not backfilled out of the existing JSON"
         );
+    }
+
+    #[test]
+    fn a_thread_stored_before_its_role_field_reads_back_with_no_role_and_keeps_one_through_a_state_change(
+    ) {
+        // Spec 005: `Thread.role` rides in the JSON column with no step, so a row written
+        // before the key existed must read as "no Role", and `set_thread_state`'s
+        // `json_set` must leave a recorded one where the launch put it.
+        let store = Store::open_in_memory().unwrap();
+        let mut old: serde_json::Value =
+            serde_json::from_str(&thread_json("thr_before", None)).unwrap();
+        old.as_object_mut().unwrap().remove("role");
+        store
+            .conn
+            .lock()
+            .execute(
+                "INSERT INTO threads (id, updated_at, state, json) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    "thr_before",
+                    "2026-07-01T00:00:00Z",
+                    "\"idle\"",
+                    old.to_string()
+                ],
+            )
+            .unwrap();
+        let mut launched: tervin_core::thread::Thread =
+            serde_json::from_str(&thread_json("thr_role", None)).unwrap();
+        launched.role = Some(tervin_core::ThreadRole {
+            id: tervin_core::RoleId::from_external("role_t".to_string()),
+            name: "tester".into(),
+            glyph: Some(tervin_core::RoleGlyph::Tester),
+            colour: "#4ADE80".into(),
+        });
+        store.upsert_thread(&launched).unwrap();
+        store
+            .set_thread_state(&launched.id, tervin_core::ThreadState::Completed)
+            .unwrap();
+        let read = store.list_threads(10).unwrap();
+        let by = |id: &str| read.iter().find(|t| t.id.as_str() == id).unwrap();
+        assert_eq!(by("thr_before").role, None);
+        assert_eq!(by("thr_role").role, launched.role);
     }
 
     #[test]

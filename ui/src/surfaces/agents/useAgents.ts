@@ -247,15 +247,6 @@ const PILL_FOR: Record<DeckGroup, PillState> = {
 const GROUP_ORDER: DeckGroup[] = ["waiting", "working", "done", "failed", "idle"];
 
 /**
- * The role a row's avatar is drawn in, until phase 3 gives a Thread a role of its own.
- *
- * `custom` for everything, and the reason is the honesty rule rather than laziness: a role is
- * a claim about what an agent is for, nothing in the event vocabulary carries one yet, and
- * picking `coder` off a runtime id would be Tervin inventing the fact the icon draws.
- */
-const ROLE_UNTIL_PHASE_3: Role = "custom";
-
-/**
  * The three groups the design draws, from the one partition every count reads.
  *
  * A Thread waiting on you with a request is drawn by that request's card, and one waiting
@@ -289,13 +280,14 @@ function lastMessage(thread: ThreadView): string | null {
 /** One row of the table, as the surface draws it. Every string on it is decided here. */
 export interface AgentRow {
   id: string;
-  role: Role;
+  /** The glyph of the Role the Thread was launched under, or null: none, or none kept. */
+  role: Role | null;
   /** The profile's name, or the runtime id where no profile answers for it. */
   agent: string;
   /** The Thread's own title, under the agent's name, so two rows on one runtime differ. */
   title: string;
   titleWhy: string;
-  /** The profile the Thread was started from, or the honest absence of one. */
+  /** The Role's own name, or "no role" where the Thread was not launched under one. */
   roleWord: string;
   roleWhy: string;
   /** Absent until phase 3 writes specs, and the cell says so rather than sitting blank. */
@@ -353,6 +345,8 @@ export interface AgentRow {
   observedAt: string | null;
   /** Interrupt the turn in flight, where the runtime said it can be. Null otherwise. */
   stop: (() => void) | null;
+  /** A partial interrupt's caveat, drawn as text beside Stop. Null otherwise. */
+  stopNote: string | null;
   /** Open Review on the worktree Tervin gave it, for a finished agent. Null otherwise. */
   review: (() => void) | null;
   /**
@@ -601,18 +595,23 @@ export function useAgents() {
           : []),
       ];
 
+      const interrupt = view.capabilities?.interrupt;
+      const stoppable =
+        group === "working" &&
+        !outside &&
+        view.storedOnly !== true &&
+        (interrupt?.level === "supported" || interrupt?.level === "partial");
+
       return {
         id: view.id,
-        role: ROLE_UNTIL_PHASE_3,
+        role: view.role?.glyph ?? null,
         agent: profile?.name ?? view.runtimeId,
         title: view.title,
         titleWhy: [view.title, cwd, placement?.claim].filter(Boolean).join("\n"),
-        // The profile is the nearest thing to a role this product has: it is what a person
-        // assigns a Thread when they start it. Phase 3 gives a Thread a role of its own, and
-        // until then a row with no profile behind it says so rather than borrowing the
-        // runtime id, which names a program and not a job.
-        roleWord: profile?.name ?? t("agents.role.none"),
-        roleWhy: profile ? t("agents.role.why") : t("agents.role.none.why"),
+        // The host's record of the board launch's Role (spec 005). The profile stays in
+        // `agent`: it names a configuration, and a runtime id a program, not a job.
+        roleWord: view.role?.name ?? t("agents.role.none"),
+        roleWhy: view.role ? t("agents.role.why") : t("agents.role.none.why"),
         spec: t("agents.spec.none"),
         specWhy: t("agents.spec.none.why"),
         pill: {
@@ -664,22 +663,20 @@ export function useAgents() {
                 time: new Date(lastAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
               })
             : null,
-        // The runtime's own answer about whether a turn can be stopped, and only `supported`:
-        // a runtime that has said nothing has not said a turn can be interrupted. Never on an
-        // agent Tervin did not start, which it has no channel to, nor on a stored record.
-        stop:
-          group === "working" &&
-          !outside &&
-          view.storedOnly !== true &&
-          view.capabilities?.interrupt?.level === "supported"
-            ? () => {
-                void api
-                  .threadInterrupt(view.id)
-                  .catch((e: unknown) =>
-                    s.pushNotice(t("thread.interrupt.failed", { reason: describeError(e) })),
-                  );
-              }
-            : null,
+        // The runtime's own answer about whether a turn can be stopped, `supported` or
+        // `partial` (works, with the caveat in `stopNote`): a runtime that has said nothing
+        // has not said a turn can be interrupted. Never on an agent Tervin did not start,
+        // which it has no channel to, nor on a stored record.
+        stop: stoppable
+          ? () => {
+              void api
+                .threadInterrupt(view.id)
+                .catch((e: unknown) =>
+                  s.pushNotice(t("thread.interrupt.failed", { reason: describeError(e) })),
+                );
+            }
+          : null,
+        stopNote: stoppable && interrupt?.level === "partial" ? interrupt.note : null,
         // Review reads the worktrees Tervin cut, so the route is offered where Tervin placed
         // this agent in one, and not as a claim that it changed anything.
         review:

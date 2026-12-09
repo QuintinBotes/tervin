@@ -1,7 +1,7 @@
 //! The work model: what a Spec and a Task are, where a Task may go next, and the rows
 //! that hold both.
 //!
-//! Five modules and one rule about which is which.
+//! Six modules and one rule about which is which.
 //!
 //! - [`status`] is where a Task can be and where it may go: `TaskStatus`, the transition
 //!   table, and the three columns the board draws. It decides moves and stores nothing.
@@ -13,6 +13,8 @@
 //! - [`board_rules`] is what a board rule may say and the sentence it carries when its
 //!   guard trips. The cascade that acts on rules is in [`store`], inside the transaction
 //!   of the change that fired it.
+//! - [`findings`] is the one shape an outside reviewer's findings are read into (spec 043),
+//!   as a pure reader. Nothing stores a finding yet.
 //!
 //! **What is here and what is `tervin-core`'s.** The ids, `SpecStatus`, `ExecutionMode`,
 //! `Isolation`, `GateKind`, `ToolKind` and `Verdict` live in `tervin_core::work`, because a name
@@ -47,14 +49,15 @@
 
 pub mod board_rules;
 pub mod coordinator;
+pub mod findings;
 pub mod model;
 pub mod status;
 pub mod store;
 
 pub use board_rules::{BoardRule, BoardRuleDraft, RULE_MOVES_PER_CHANGE};
 pub use model::{
-    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role,
-    RoleGlyph, Spec, SpecQuestion, Task, TaskTransition, VerdictCounts, VerdictRecord,
+    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, GateWaits, MoveActor, Role, Spec,
+    SpecQuestion, Task, TaskTransition, VerdictCounts, VerdictRecord,
 };
 pub use status::{
     can_transition, column_for, legal_targets, status_for, Column, ColumnId, TaskStatus, COLUMNS,
@@ -66,5 +69,6 @@ pub use store::{Filed, Filing, NewCard, RoleUsage, Store, TaskEdit, TaskFilter, 
 // vocabulary, and a second `SpecStatus` defined here would be the drift the one-list
 // rule exists to prevent.
 pub use tervin_core::{
-    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ToolKind, Verdict,
+    ExecutionMode, GateKind, Isolation, RoleGlyph, RoleId, SpecId, SpecStatus, TaskId, ToolKind,
+    Verdict,
 };

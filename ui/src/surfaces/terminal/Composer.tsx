@@ -135,6 +135,7 @@ export function Composer() {
   const profileMenuOpen = useWorkspace((s) => s.profileMenuOpen);
   const reasonId = useId();
   const reason = composer.primary.reason;
+  const stopNoteId = useId();
   const [focused, setFocused] = useState(false);
 
   /**
@@ -150,6 +151,7 @@ export function Composer() {
     Boolean(composer.attachmentsLead) ||
     Boolean(composer.heldLine) ||
     Boolean(composer.note) ||
+    Boolean(composer.stopNote) ||
     profileMenuOpen;
   const sendChord = keymap.keysFor("composer.send");
 
@@ -217,18 +219,14 @@ export function Composer() {
                         mention.onAccept();
                       }}
                     >
-                      {/* Ruling R5, and today this is every row: no Role can exist in this
-                          product — `save_role` has test callers only and no `role_*`
-                          command is registered — so `thread.role` is null throughout and
-                          the row draws no tile and no role word. Not a neutral grey tile in
-                          its place: that is a mark with nothing to mark, and an empty label
-                          is a claim. The element is here so the row draws the role the day
-                          one exists.
+                      {/* Ruling R5: the tile is drawn where the Thread's record names a Role
+                          with a glyph (spec 005), and the detail then reads "<Role>, <state>";
+                          a Thread with none draws no tile and no role word. Not a neutral grey
+                          tile in its place: that is a mark with nothing to mark.
 
                           The library's 24px tile rather than the design's 18: `RoleTile` is
                           the one role tile the product has and its size is the design's own
-                          figure for the Threads card. A second rung for a graphic that
-                          nothing can currently draw is not worth the seventh height. */}
+                          figure for the Threads card. */}
                       {mention.role !== null && <RoleTile role={mention.role} />}
                       <span
                         data-slot="composer-mention-handle"
@@ -428,8 +426,8 @@ export function Composer() {
         <Button
           // `stops` and not the label: the label is localised, so a string comparison
           // would have left the button primary-coloured while it stopped a turn in any
-          // other locale. The condition itself stays `useComposer`'s — a Stop is offered
-          // only where the runtime declares `interrupt: supported`, which R9 keeps.
+          // other locale. The condition itself stays `useComposer`'s: a Stop is offered
+          // where the runtime declares `interrupt` supported or partial, never on silence.
           variant={composer.primary.stops ? "destructive" : "default"}
           // The word stays: an icon-only primary is the silent control the design system
           // rejects, and this label is a claim about what the press does.
@@ -439,10 +437,21 @@ export function Composer() {
           // is joined to it by `aria-describedby`, and the sentence takes a line of its own
           // under the band below.
           {...(reason !== null || composer.primary.disabled ? { disabled: true } : {})}
-          aria-describedby={reason ? reasonId : undefined}
+          aria-describedby={reason ? reasonId : composer.stopNote ? stopNoteId : undefined}
         >
           {composer.primary.label}
         </Button>
+        {/* A partial interrupt's caveat, as text on the line under the band rather than a
+            title: Stop is offered and this is what the runtime said it amounts to. */}
+        {composer.stopNote ? (
+          <span
+            id={stopNoteId}
+            data-slot="composer-stop-note"
+            className="order-1 basis-full text-xs text-muted-foreground"
+          >
+            {composer.stopNote}
+          </span>
+        ) : null}
         {/* An empty reason is not a line: the primary is disabled for the whole time the
             prompt is empty, with no sentence, because "type something first" is the box's
             own placeholder rather than a refusal. */}

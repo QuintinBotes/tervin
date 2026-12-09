@@ -10,6 +10,7 @@
 //! after the launch in both `launch_thread` and `task_launch`, which needs an `AppHandle`, and
 //! `task_launch`'s own call of the built-in check, which is the one `resolve_launch` makes.
 
+use agent_runtime::runtime::AgentRuntime;
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -20,7 +21,8 @@ use tervin_app::commands::{
 };
 use tervin_app::state::AppState;
 use tervin_app::work::{
-    attempt_launch, create_task, launch_isolation, preview_launch, LaunchDraft, TaskDraft,
+    attempt_launch, create_task, launch_isolation, preview_launch, LaunchDraft, LaunchIsolation,
+    PreparedLaunch, TaskDraft,
 };
 
 /// `AppState::new` and the profile save in Add read `HOME`, which is one value per process:
@@ -161,6 +163,31 @@ model = "fixture"
 PATH = "BIN"
 "#;
 
+/// Issue #221's first input: the built-in's own program on a `PATH` the profile pins, where
+/// another `gemini` is first on Tervin's own PATH.
+const PINNED_PATH_ON_GEMINI: &str = r#"
+[[profile]]
+id = "gemini-acp"
+name = "Gemini pinned"
+runtime_id = "gemini-acp"
+binary = "gemini"
+model = "fixture"
+
+[profile.env]
+PATH = "PINNED"
+"#;
+
+/// Issue #221's second input: a Codex profile with a blank binary, which a Thread starts as the
+/// adapter's own `codex`.
+const BLANK_BINARY_ON_CODEX: &str = r#"
+[[profile]]
+id = "codex"
+name = "Codex"
+runtime_id = "codex"
+binary = ""
+model = "fixture"
+"#;
+
 struct World {
     home: tempfile::TempDir,
     project: PathBuf,
@@ -170,7 +197,8 @@ struct World {
 
 impl World {
     /// The application started over `agents_toml`, with `SCRIPT` in it standing for the argv
-    /// agent's absolute path and `BIN` for a directory holding the same agent as `gemini`.
+    /// agent's absolute path, `BIN` for a directory holding the same agent as `gemini`, and
+    /// `PINNED` for another holding a `gemini` that records `pinned` ahead of its arguments.
     /// `None` when there is no Python to run the agent with.
     fn start(agents_toml: &str) -> Option<Self> {
         if !Path::new(PYTHON).is_file() {
@@ -195,6 +223,15 @@ impl World {
             std::fs::write(&other, format!("#!{PYTHON}\n{agent}")).unwrap();
             std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        let pinned = home.path().join("pinned");
+        std::fs::create_dir_all(&pinned).unwrap();
+        let agent = ARGV_AGENT.replace("sys.argv[1:]", "['pinned'] + sys.argv[1:]");
+        std::fs::write(pinned.join("gemini"), format!("#!{PYTHON}\n{agent}")).unwrap();
+        std::fs::set_permissions(
+            pinned.join("gemini"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
         let state = {
             let _turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
             std::env::set_var("HOME", home.path());
@@ -204,6 +241,7 @@ impl World {
                 config.join("agents.toml"),
                 agents_toml
                     .replace("SCRIPT", &script.display().to_string())
+                    .replace("PINNED", &pinned.display().to_string())
                     .replace("BIN", &bin.display().to_string()),
             )
             .unwrap();
@@ -291,10 +329,14 @@ impl World {
         );
     }
 
-    /// Preview a Task on `profile_id` and launch it, as `launch_preview` and `task_launch` do,
-    /// over this world's state, a real repository in its project and `BIN` first on Tervin's
-    /// own PATH. Returns what the preview located and the argv the agent was started with.
-    fn launch_task(&self, profile_id: &str) -> (Option<PathBuf>, Vec<String>) {
+    /// Preview a Task on `profile_id` as `launch_preview` does, over this world's state, a real
+    /// repository in its project and `BIN` first on Tervin's own PATH, and hand the preview to
+    /// `then` while that PATH holds.
+    fn with_task_preview<T>(
+        &self,
+        profile_id: &str,
+        then: impl FnOnce(&PreparedLaunch, &Arc<dyn AgentRuntime>, &LaunchIsolation) -> T,
+    ) -> T {
         let root = self.project.canonicalize().unwrap();
         let git = |args: &[&str]| {
             let out = std::process::Command::new("git")
@@ -362,24 +404,49 @@ impl World {
             &docker,
         )
         .expect("the preview failed");
-        let located = prepared
+        let out = then(&prepared, &runtime, &docker);
+        std::env::set_var("PATH", inherited);
+        out
+    }
+
+    /// What the preview located for `profile_id`, read off its view.
+    fn located(prepared: &PreparedLaunch, profile_id: &str) -> Option<PathBuf> {
+        prepared
             .view
             .profiles
             .iter()
             .find(|p| p.id == profile_id)
             .and_then(|p| p.located.as_ref())
             .and_then(|l| l.path())
-            .map(Path::to_path_buf);
+            .map(Path::to_path_buf)
+    }
 
+    /// Preview a Task on `profile_id` and launch it, as `launch_preview` and `task_launch` do.
+    /// Returns what the preview located and the argv the agent was started with.
+    fn launch_task(&self, profile_id: &str) -> (Option<PathBuf>, Vec<String>) {
+        self.with_task_preview(profile_id, |prepared, runtime, docker| {
+            self.attempt(prepared, runtime, docker, profile_id)
+        })
+    }
+
+    /// `task_launch`'s assembly and launch of a previewed Task.
+    fn attempt(
+        &self,
+        prepared: &PreparedLaunch,
+        runtime: &Arc<dyn AgentRuntime>,
+        docker: &LaunchIsolation,
+        profile_id: &str,
+    ) -> (Option<PathBuf>, Vec<String>) {
+        let located = Self::located(prepared, profile_id);
         let executor = tokio::runtime::Runtime::new().unwrap();
         let mut cwd = None;
         let attempt = attempt_launch(
             &self.state.work,
             &self.state.store,
             &self.state.git,
-            &prepared,
+            prepared,
             &runtime.launch_options(),
-            &docker,
+            docker,
             |config| {
                 cwd = Some(PathBuf::from(&config.cwd));
                 executor
@@ -395,7 +462,6 @@ impl World {
         executor
             .block_on(attempt.launched.session.shutdown())
             .unwrap();
-        std::env::set_var("PATH", inherited);
         let argv = std::fs::read(cwd.unwrap().join("argv.json")).unwrap();
         (located, serde_json::from_slice(&argv).unwrap())
     }
@@ -512,6 +578,57 @@ fn a_task_on_a_blank_binary_starts_the_built_ins_own_program_and_not_a_file_name
         located,
         Some(world.home.path().join("bin").join("gemini")),
         "the Task preview located another program than the built-in's own"
+    );
+}
+
+#[test]
+fn a_task_starts_the_program_on_the_path_its_profile_pins_as_a_thread_does() {
+    // Issue #221, first input: the Task preview located `gemini` on Tervin's own PATH, where
+    // `BIN` holds one, and the Task started it; the profile pins `PINNED`, whose `gemini`
+    // records `pinned`, and a Thread starts that one.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let Some(world) = World::start(PINNED_PATH_ON_GEMINI) else {
+        return;
+    };
+    let (located, argv) = world.launch_task("gemini-acp");
+    assert_eq!(
+        argv,
+        ["pinned", "--acp"],
+        "the Task did not start the program on the profile's own PATH"
+    );
+    assert_eq!(
+        located,
+        Some(world.home.path().join("pinned").join("gemini")),
+        "the Task preview located another program than the profile's own PATH holds"
+    );
+}
+
+#[test]
+fn a_task_on_a_blank_codex_binary_finds_the_adapters_own_codex() {
+    // Issue #221, second input: a Thread on this profile starts the adapter's own `codex`,
+    // and the Task preview looked up the empty string and said it was not installed.
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let Some(world) = World::start(BLANK_BINARY_ON_CODEX) else {
+        return;
+    };
+    let codex = world.home.path().join("bin").join("codex");
+    std::fs::write(&codex, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (located, note) = world.with_task_preview("codex", |prepared, _, _| {
+        let view = prepared.view.profiles.iter().find(|p| p.id == "codex");
+        (
+            World::located(prepared, "codex"),
+            view.and_then(|p| p.note.clone()),
+        )
+    });
+    assert_eq!(
+        located,
+        Some(codex),
+        "the Task preview did not find the adapter's own program: {note:?}"
     );
 }
 

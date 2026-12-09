@@ -470,11 +470,6 @@ pub enum ApprovalOutcome {
     EditAndRun {
         command: String,
     },
-    /// Approve once and remember a standing rule.
-    AddRule {
-        rule: PolicyRule,
-        run_now: bool,
-    },
 }
 
 /// A standing approval, recorded after a decision.
@@ -682,8 +677,12 @@ impl RulesEngine {
 
         let must_ask = human_once || forced_prompt.is_some() || risk.requires_confirmation();
         if !must_ask {
+            // No level named: "low risk" said of a Moderate line was this sentence's reading
+            // of everything below the confirmation line, and the audit carries it (spec 006,
+            // review rounds 1 and 2).
             return Decision::Allow {
-                reason: "No policy rule matched and the action is low risk.".to_string(),
+                reason: "No policy rule matched, and the classifier does not ask about this line."
+                    .to_string(),
                 matched_rule: None,
             };
         }
@@ -804,23 +803,6 @@ impl RulesEngine {
             ApprovalOutcome::EditAndRun { command } => {
                 ResolveResult::ReEvaluate { request, command }
             }
-
-            ApprovalOutcome::AddRule { rule, run_now } => {
-                self.add_rule(rule.clone());
-                if run_now {
-                    let command = request.action.clone();
-                    ResolveResult::Approved {
-                        request,
-                        command,
-                        scope: ApprovalScope::Once,
-                    }
-                } else {
-                    ResolveResult::Denied {
-                        request,
-                        reason: format!("Rule “{}” added; action not run.", rule.name),
-                    }
-                }
-            }
         }
     }
 
@@ -894,8 +876,15 @@ impl RulesEngine {
 }
 
 /// Why `outcome` cannot answer `request`, or `None` when it can: what a `once_only`
-/// request does not take, then a scope the request was not offered. The sheet offers
-/// only what was offered; this holds it rather than trusting it.
+/// request does not take, an edit to an agent's request, then a scope the request was not
+/// offered. The sheet offers only what was offered; this holds it rather than trusting it.
+///
+/// **An agent's request is never edited** (#153). Only an agent's request carries a
+/// `thread_id`, and an agent runs its own command: no adapter can hand it a different
+/// one, so an edit could only take the request out of the pending set while the agent
+/// went on waiting on it, with nothing left to answer. Refused here, under `resolve`'s
+/// lock, it leaves the request pending for an answer it does take. A step's request has no
+/// Thread, and the step runner puts its edit back through the gate.
 fn refusal(request: &ApprovalRequest, outcome: &ApprovalOutcome) -> Option<String> {
     if request.once_only {
         if let Some(reason) = once_only_refusal(outcome) {
@@ -903,6 +892,9 @@ fn refusal(request: &ApprovalRequest, outcome: &ApprovalOutcome) -> Option<Strin
         }
     }
     match outcome {
+        ApprovalOutcome::EditAndRun { .. } if request.thread_id.is_some() => {
+            Some(EDIT_REFUSED.into())
+        }
         ApprovalOutcome::Approve { scope } if !request.available_scopes.contains(scope) => {
             Some(format!(
                 "This request was not offered “{}”, so nothing was decided.",
@@ -948,15 +940,12 @@ pub fn once_only_refusal(outcome: &ApprovalOutcome) -> Option<String> {
         ApprovalOutcome::Approve { .. } => {
             Some("This request can only be approved once; nothing standing is made from it.".into())
         }
-        ApprovalOutcome::EditAndRun { .. } => Some(
-            "This agent runs its own command, so an edited one cannot be sent back.".into(),
-        ),
-        ApprovalOutcome::AddRule { .. } => Some(
-            "A rule cannot answer this request. Approve or deny it here, and add rules in Settings."
-                .into(),
-        ),
+        ApprovalOutcome::EditAndRun { .. } => Some(EDIT_REFUSED.into()),
     }
 }
+
+/// Why an edit to an agent's request is refused, once-only or not.
+const EDIT_REFUSED: &str = "This agent runs its own command, so an edited one cannot be sent back.";
 
 /// Collapse whitespace so trivially different spellings of a rule's command match.
 ///
@@ -1131,7 +1120,7 @@ mod tests {
     }
 
     #[test]
-    fn a_once_only_request_cannot_be_approved_for_longer_edited_or_ruled() {
+    fn a_once_only_request_cannot_be_approved_for_longer_or_edited() {
         let e = engine();
         let request = require(human_once(&e, "ls"));
         for refused in [
@@ -1140,16 +1129,6 @@ mod tests {
             },
             ApprovalOutcome::EditAndRun {
                 command: "ls -la".into(),
-            },
-            ApprovalOutcome::AddRule {
-                rule: PolicyRule::new(
-                    "ls",
-                    Pattern::Program {
-                        program: "ls".into(),
-                    },
-                    Effect::Allow,
-                ),
-                run_now: true,
             },
         ] {
             assert!(
@@ -1176,6 +1155,46 @@ mod tests {
                 }
             ),
             ResolveResult::Approved { .. }
+        ));
+    }
+
+    #[test]
+    fn an_agents_request_cannot_be_edited_and_stays_answerable() {
+        // #153. An agent runs its own command and no runtime can be handed another, so an
+        // edit used to take the request out of the pending set and leave the agent held on
+        // an answer nothing would give. Refused instead, under the same lock, and the
+        // request is still there for an answer it does take.
+        let e = engine();
+        let thread = ThreadId::new();
+        let agent = ActionContext::agent("gemini-acp", "/Users/dev/proj", thread, true);
+        let request = require(e.evaluate("rm -rf build", ActionKind::Command, &agent));
+        assert!(!request.once_only);
+
+        let ResolveResult::Refused { reason } = e.resolve(
+            &request.id,
+            ApprovalOutcome::EditAndRun {
+                command: "ls build".into(),
+            },
+        ) else {
+            panic!("an agent's request was edited");
+        };
+        assert!(reason.contains("cannot be sent back"), "{reason}");
+        assert_eq!(e.pending_count(), 1, "the request must still be waiting");
+        assert!(matches!(
+            e.resolve(&request.id, ApprovalOutcome::Deny { reason: None }),
+            ResolveResult::Denied { .. }
+        ));
+
+        // A step's request, which has no Thread, is still edited and re-evaluated.
+        let step = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
+        assert!(matches!(
+            e.resolve(
+                &step.id,
+                ApprovalOutcome::EditAndRun {
+                    command: "ls build".into()
+                }
+            ),
+            ResolveResult::ReEvaluate { .. }
         ));
     }
 
@@ -2040,29 +2059,27 @@ mod tests {
     }
 
     #[test]
-    fn adding_a_rule_without_running_does_not_execute() {
+    fn an_answer_naming_a_rule_is_not_an_answer_this_engine_reads() {
+        // Spec 006 deleted `AddRule`, the one route that added a rule unvalidated, unaudited
+        // and possibly allowing: a rule is added in Settings. A window still sending it is
+        // refused before anything is decided.
+        let legacy = r#"{"outcome":"add_rule","rule":{"id":"x","name":"n",
+            "pattern":{"match":"program","program":"ls"},"effect":"allow","reason":"r",
+            "enabled":true},"run_now":true}"#;
+        assert!(serde_json::from_str::<ApprovalOutcome>(legacy).is_err());
+    }
+
+    #[test]
+    fn the_classifiers_allow_does_not_call_a_moderate_line_low_risk() {
         let e = engine();
-        let req = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx()));
-        let rule = PolicyRule::new(
-            "Never clean build",
-            Pattern::Exact {
-                command: "rm -rf build".to_string(),
-            },
-            Effect::Deny,
-        );
-        let result = e.resolve(
-            &req.id,
-            ApprovalOutcome::AddRule {
-                rule,
-                run_now: false,
-            },
-        );
-        assert!(matches!(result, ResolveResult::Denied { .. }));
-        assert_eq!(e.rules().len(), 1);
-        assert!(matches!(
-            e.evaluate("rm -rf build", ActionKind::Command, &ctx()),
-            Decision::Deny { .. }
-        ));
+        // `pkill` is Moderate, which does not ask; it was described as "low risk".
+        match e.evaluate("pkill -f node", ActionKind::Command, &ctx()) {
+            Decision::Allow { reason, .. } => assert_eq!(
+                reason,
+                "No policy rule matched, and the classifier does not ask about this line."
+            ),
+            other => panic!("the premise moved: {other:?}"),
+        }
     }
 
     #[test]

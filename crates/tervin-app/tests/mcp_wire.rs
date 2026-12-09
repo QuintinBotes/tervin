@@ -24,7 +24,8 @@ use agent_runtime::{ProtocolFamily, ProtocolSeen};
 use block_engine::Store;
 use serde_json::{json, Value};
 use tervin_app::mcp_server::{
-    ENABLED_KEY, LEGACY_PROTOCOL_VERSION, PROTOCOL_VERSION, SEEN_KEY, TOOLS_TTL_MS,
+    ENABLED_KEY, LEGACY_PROTOCOL_VERSION, MAX_LINE_BYTES, PROTOCOL_VERSION, SEEN_KEY,
+    SWITCHED_OFF_CODE, TOOLS_TTL_MS,
 };
 
 /// Where `tervin_core::paths::data_dir` lands under a given home.
@@ -282,4 +283,132 @@ fn the_last_client_version_is_recorded_for_settings() {
     assert_eq!(modern.requested.as_deref(), Some(PROTOCOL_VERSION));
     assert_eq!(modern.negotiated.as_deref(), Some(PROTOCOL_VERSION));
     assert!(modern.last_session_at >= legacy.last_session_at);
+}
+
+/// One `tervin mcp` process held open, the way a client holds its server: a request in, its
+/// reply read before the next is written, and stdin never closed until the test says so.
+struct Running {
+    child: std::process::Child,
+    stdin: Option<std::process::ChildStdin>,
+    replies: std::sync::mpsc::Receiver<String>,
+}
+
+impl Running {
+    fn start(home: &Path) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_tervin"))
+            .arg("mcp")
+            .env("HOME", home)
+            .env_remove("XDG_DATA_HOME")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("could not run the tervin binary");
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (send, replies) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if send.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            child,
+            stdin: Some(stdin),
+            replies,
+        }
+    }
+
+    fn ask(&mut self, request: &Value) -> Value {
+        writeln!(self.stdin.as_mut().unwrap(), "{request}").unwrap();
+        self.reply()
+    }
+
+    /// The next reply line; a failing test fails rather than waiting on one that never comes.
+    fn reply(&self) -> Value {
+        let line = self
+            .replies
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("tervin mcp sent no reply");
+        serde_json::from_str(&line).expect("every reply is JSON")
+    }
+
+    /// How the process ended, with stdin still open, so end-of-file cannot be the cause.
+    fn ended(mut self) -> std::process::ExitStatus {
+        let started = std::time::Instant::now();
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                drop(self.stdin);
+                return status;
+            }
+            if started.elapsed() > std::time::Duration::from_secs(20) {
+                let _ = self.child.kill();
+                panic!("tervin mcp was still running with its stdin open");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
+#[test]
+fn switching_the_server_off_refuses_the_next_call_of_a_tervin_mcp_already_running() {
+    let home = home();
+    let mut running = Running::start(home.path());
+    let initialized = running.ask(&json!({"jsonrpc":"2.0","id":1,"method":"initialize",
+        "params":{"protocolVersion":LEGACY_PROTOCOL_VERSION,"capabilities":{}}}));
+    assert!(initialized["result"].is_object(), "{initialized}");
+    let call = |id: u64| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
+            "params":{"name":"tervin_recent_runs","arguments":{}}})
+    };
+    let answered = running.ask(&call(2));
+    assert_eq!(answered["result"]["isError"], json!(false), "{answered}");
+
+    // Off from Settings: a second connection to the same file, as the window makes it,
+    // while this process is between two requests.
+    store(home.path()).kv_set(ENABLED_KEY, "off").unwrap();
+    let before = store(home.path()).recent_runs(50).unwrap().len();
+
+    let refused = running.ask(&call(3));
+    assert_eq!(refused["id"], json!(3), "{refused}");
+    assert_eq!(
+        refused["error"]["code"],
+        json!(SWITCHED_OFF_CODE),
+        "{refused}"
+    );
+    assert!(
+        refused.get("result").is_none(),
+        "tool data was sent: {refused}"
+    );
+    assert_eq!(
+        store(home.path()).recent_runs(50).unwrap().len(),
+        before,
+        "a call refused after the switch went off was recorded as answered"
+    );
+}
+
+#[test]
+fn a_running_tervin_mcp_stops_reading_a_line_that_never_ends_at_its_bound() {
+    let home = home();
+    let mut running = Running::start(home.path());
+    // Two bytes past the bound and no newline, from a thread, because the process stops
+    // reading and a write it no longer drains may end in a broken pipe. stdin stays open.
+    let mut writer = running.stdin.take().unwrap();
+    let wrote = std::thread::spawn(move || {
+        let _ = writer.write_all(&vec![b'x'; MAX_LINE_BYTES + 2]);
+        writer
+    });
+    let refused = running.reply();
+    assert_eq!(refused["id"], Value::Null, "{refused}");
+    assert_eq!(refused["error"]["code"], json!(-32600), "{refused}");
+    let status = running.ended();
+    assert!(
+        !status.success(),
+        "the session ended as if nothing were wrong"
+    );
+    drop(wrote.join().unwrap());
 }

@@ -395,6 +395,10 @@ def run(name):
     if name == "refusal":
         say("I will not do that.")
         return "refusal"
+    if name == "echo-prompt":
+        # The agent's own record of the content blocks that reached it.
+        say("PROMPT=" + json.dumps(last_prompt))
+        return "end_turn"
     if name == "noise":
         # Some agents print banners on stdout. It must not break the connection.
         sys.stdout.write("warning: running in experimental mode\n")
@@ -403,8 +407,10 @@ def run(name):
         return "end_turn"
     return "end_turn"
 
+last_prompt = None
+
 def main():
-    global mode, prompt_id
+    global mode, prompt_id, last_prompt
     scenario = sys.argv[1] if len(sys.argv) > 1 else "basic"
     load_session = os.environ.get("FAKE_LOAD_SESSION", "1") == "1"
 
@@ -487,6 +493,7 @@ def main():
         elif method == "session/prompt":
             # For a scenario that answers the prompt itself, having stopped reading.
             prompt_id = mid
+            last_prompt = msg.get("params", {}).get("prompt")
             stop = run(scenario)
             send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": stop}})
         elif method == "session/cancel":
@@ -1849,6 +1856,49 @@ async fn a_bypass_mode_the_agent_advertises_is_never_offered_and_never_set() {
         agent_said(&second).contains("MODE=default"),
         "the agent must never have been asked to switch: {}",
         agent_said(&second)
+    );
+
+    let _ = session.session.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_diff_attachment_reaches_the_agent_as_its_patch_and_nothing_else() {
+    // Spec 043 US1: Review's Send is one prompt whose attachments are the commented hunks.
+    // What the agent receives is the comment text and each hunk, rendered once, with nothing
+    // of the rest of the change set and nothing Tervin adds beside them.
+    let fixture = Fixture::new();
+    let Some((_, mut session)) = run_scenario(&fixture, "echo-prompt", Vec::new(), arbiter()).await
+    else {
+        return; // No Python; nothing to prove here.
+    };
+    let patch = "@@ -1,2 +1,2 @@\n-let a = 1;\n+let a = 2;\n let b = 0;";
+    let comments = "Review comments on your change, each on the line it names.\n\nsrc/lib.rs:1 (new): Use a constant.";
+    agent_runtime::runtime::dispatch_prompt(
+        &*session.session,
+        comments.to_string(),
+        vec![agent_runtime::runtime::Attachment::Diff {
+            path: "src/lib.rs".to_string(),
+            patch: patch.to_string(),
+        }],
+    )
+    .await
+    .expect("a second prompt should be accepted once the turn has ended");
+    let second = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut session))
+        .await
+        .expect("the second turn never ended");
+
+    let said = agent_said(&second);
+    let blocks: Value = serde_json::from_str(
+        said.strip_prefix("PROMPT=")
+            .unwrap_or_else(|| panic!("the agent did not report its prompt: {said}")),
+    )
+    .expect("the agent's record is JSON");
+    assert_eq!(
+        blocks,
+        serde_json::json!([
+            { "type": "text", "text": format!("Diff for src/lib.rs:\n```diff\n{patch}\n```") },
+            { "type": "text", "text": comments },
+        ])
     );
 
     let _ = session.session.shutdown().await;

@@ -74,8 +74,10 @@ describe("a request a person must answer, once", () => {
     const c = show(false);
     expect(c.querySelector('[data-testid="approval-approve-workspace"]')).not.toBeNull();
     expect(c.querySelector('[data-testid="approval-once-only"]')).toBeNull();
+    // Read-only all the same: this request is an agent's (it carries a Thread), and an
+    // agent's runtime cannot be handed an edited command, so the host refuses one (#153).
     const action = c.querySelector('[data-testid="approval-action"]') as HTMLTextAreaElement;
-    expect(action.readOnly).toBe(false);
+    expect(action.readOnly).toBe(true);
   });
 });
 

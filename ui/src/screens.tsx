@@ -402,7 +402,7 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
     args.root === WORKTREE
       ? PAYMENTS_DIFF.map((d) => ({
           path: d.path,
-          author: { thread_id: THREADS.claude3, runtime_id: "claude-code", runtime_name: "Claude Code", ts: ago(70) },
+          author: { thread_id: THREADS.claude3, runtime_id: "claude-code", runtime_name: "Claude Code", ts: ago(70), task_key: null, role_name: null, role_colour: null },
           also: [],
         }))
       : [],

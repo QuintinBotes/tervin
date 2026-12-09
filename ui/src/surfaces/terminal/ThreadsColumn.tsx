@@ -280,10 +280,10 @@ export function ThreadsColumn() {
                 >
                   <div className="flex min-w-0 items-start gap-2">
                     {/* The avatar, in the neutral ink the theme has: the role is told apart
-                        by its glyph and by the name below. Ruling R5 is about the *word*:
-                        the name is drawn only where a Thread carries a role, so nothing
-                        here says what an agent is for unless somebody said it. */}
-                    <RoleTile role={card.role.icon} />
+                        by its glyph and by the name below. Ruling R5: drawn only where the
+                        Thread's record has a glyph, so nothing here says what an agent is
+                        for unless somebody said it. */}
+                    {card.role.icon !== null && <RoleTile role={card.role.icon} />}
                     <div className="flex min-w-0 flex-1 flex-col">
                       {card.renaming === null ? (
                         <span
@@ -366,7 +366,7 @@ export function ThreadsColumn() {
                       onClick={(event) => event.stopPropagation()}
                       onKeyDown={(event) => event.stopPropagation()}
                     >
-                      <RowMenu items={card.kebab} disabledReason={card.kebabReason} />
+                      <RowMenu items={card.kebab} disabledReason={card.kebabReason} footer={card.kebabNote} />
                     </span>
                   </div>
 

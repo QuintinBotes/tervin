@@ -1,0 +1,49 @@
+You are reviewing, read-only, a plan for the owner's own feature in the repository in the current
+directory. Do not change, create or delete any file. Tervin is a terminal workspace for the owner's
+own machine. Spec 038 lets it list Agent Skills (folders holding a SKILL.md, the agentskills.io
+format) found on this machine and in the open project, say which agent host is documented to read
+each one, and let a Role name the skills it asks for.
+
+This is round 3, the last, and it covers parts A and B only. Rounds 1 and 2
+(specs/038-agent-skills/reviews/round1.md and round2.md) answered NO-GO on all three parts. Part C,
+consent to a project's skills, has been taken out of the plan after round 2 and is not under review:
+no project skill is offered anywhere. The plan answers each round 2 finding for A and B at the place
+it changed, and its "Findings and resolutions" section lists them. Check each resolution against
+its finding, then review A and B afresh.
+
+Read CLAUDE.md first. Then read, in this order:
+- specs/038-agent-skills/reviews/round2.md: the round 2 findings.
+- specs/038-agent-skills/review-gate.md: the plan, parts A and B, and the note at the head of
+  part C saying why it was taken out.
+- specs/038-agent-skills/spec.md, plan.md and research.md.
+- crates/agent-runtime/src/skills.rs and crates/agent-runtime/tests/skill_discovery.rs: the
+  read-only discovery part B serves, with round 2's discovery answers (read the working tree).
+- For part A: crates/tervin-work/src/store.rs (SCHEMA_VERSION and its comment, UPGRADES, migrate,
+  the roles table in the CREATE batch, add_column_if_missing, save_role, role_from_row,
+  refuse_a_later_stamp), crates/tervin-work/src/model.rs (Role), specs/012-coordinator/plan.md
+  part A, save_role and RoleDraft in crates/tervin-app/src/work.rs, and the Roles editor's form in
+  ui/src/surfaces/settings/useSettings.ts (roleFromForm) and roles.tsx.
+- For part B: project_instructions in crates/tervin-app/src/commands.rs, which skills_list copies,
+  and generate_handler! in crates/tervin-app/src/lib.rs.
+
+The rules the plan is meant to hold: nothing in a skill folder is executed, copied, linked or sent
+anywhere by Tervin; a host's loading of a skill is never claimed on configuration alone; no project
+skill is offered while consent to its bytes is not built; and the board file stays correct across
+every build that may open it, including an older build and a later one.
+
+This is a design and correctness review. For each part, report:
+- For every round 2 finding on A and B: resolved, or not, and if not, why, with an input.
+- Part A: whether the column is correct on every shape a board file stamped 5 can have, for every
+  build that may open it, and whether the editor keeps a Role's skills through an ordinary save.
+- Part B: whether anything the command returns is more than the plan says crosses to the window,
+  whether any route writes, runs or sends, and whether discovery's bounds and its handling of links
+  hold for a project that arrived with git clone, including a home opened as a project.
+- Anything in parts A and B or in skills.rs that is wrong regardless of the above. Report only a
+  finding with a concrete input; do not repeat a finding the plan has resolved.
+
+For each finding give the file and line, a concrete input (the exact files on disk, the exact
+database shape, or the exact sequence of calls), what then happens, and a rating: P1 (a skill's
+bytes run or leave the machine, a project skill is offered, or a board file is damaged or
+misread), P2 (a wrong but visible result), P3 (anything else, non-blocking). Only a P1 or P2 with a
+concrete input blocks GO. End with one verdict per part: "Part A: GO" or "Part A: NO-GO", and the
+same for B. Answer in plain text.

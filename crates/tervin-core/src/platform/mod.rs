@@ -173,6 +173,8 @@ fn pty_level(platform: Platform) -> CapabilityLevel {
              this build opens one. Every pane depends on this, so the application does \
              not start here.",
         ),
+        // Observed on macOS: `a_real_shell_receives_input_and_returns_output`
+        // (terminal-core/tests/pty_roundtrip.rs) drives a real zsh over a PTY.
         other => observed(
             other,
             "Tervin opens a real pseudo-terminal through portable-pty and owns the read \
@@ -193,6 +195,8 @@ fn control_socket_level(platform: Platform) -> CapabilityLevel {
              translation would be guessing about who can connect. The Claude Code hook \
              uses the same socket, so the gate goes with it.",
         ),
+        // Observed on macOS: `the_control_socket_is_owner_only_in_an_owner_only_directory`
+        // (tervin-app/tests/external_control.rs).
         other => observed(
             other,
             "A Unix domain socket, off by default, with its directory at 0700 and the \
@@ -205,10 +209,14 @@ fn control_socket_level(platform: Platform) -> CapabilityLevel {
 /// function.
 fn biometrics_level(platform: Platform) -> CapabilityLevel {
     match platform {
-        Platform::Macos => observed(
-            platform,
-            "Touch ID, through LocalAuthentication, in front of High and Critical \
-             approvals when the setting asks for it.",
+        // Not `observed`: running on macOS is not seeing the prompt, and `touch_id_row` in
+        // tervin-app's macos.rs says the same of this Mac's own row.
+        Platform::Macos => CapabilityLevel::partial(
+            "Touch ID, through LocalAuthentication, in front of High and Critical approvals \
+             when the setting asks for it. A decision that is not confirmed resolves nothing: \
+             the action does not run, no audit row is written, and the request stays waiting. \
+             What no test can see is the prompt itself, because a fingerprint needs a finger, \
+             and nobody has watched one appear by hand.",
         ),
         Platform::Windows => CapabilityLevel::unsupported(
             "Touch ID is macOS. The Windows equivalent is Windows Hello through \
@@ -233,6 +241,7 @@ fn biometrics_level(platform: Platform) -> CapabilityLevel {
 /// out loud.
 fn webview_rendering_level(platform: Platform) -> CapabilityLevel {
     match platform {
+        // Observed on macOS: every journey in tests/e2e drives the real window.
         Platform::Macos => observed(
             platform,
             "The window is a WKWebView and Tervin configures nothing about how it draws.",
@@ -365,6 +374,8 @@ pub fn support_on(platform: Platform) -> Support {
                      on any Unix, and that is the full-fidelity path rather than a \
                      workaround.",
                 ),
+                // Observed on macOS: `an_attach_round_trips_the_sessions_windows_and_panes`
+                // (session-manager/tests/tmux_control.rs), against tmux 3.7c.
                 other => observed(other, "Tervin speaks tmux control mode."),
             },
         },
@@ -377,6 +388,14 @@ pub fn support_on(platform: Platform) -> Support {
                      machine only under WSL. The PowerShell hook is written and has not \
                      been run there. Without a hook a pane still works and stops forming \
                      Blocks, which Tervin says rather than hides.",
+                ),
+                // Not `observed`: real_shells.rs drives zsh and bash, and its fish and
+                // PowerShell tests return early where those shells are absent (spec 037 T075).
+                Platform::Macos => CapabilityLevel::partial(
+                    "zsh, bash, fish and PowerShell hooks, injected automatically, with OSC \
+                     133 marks and Tervin's own command metadata. The zsh and bash hooks are \
+                     observed on a real pseudo-terminal; the fish and PowerShell hooks were \
+                     checked by reading only, so a pane running either may not form Blocks.",
                 ),
                 other => observed(
                     other,

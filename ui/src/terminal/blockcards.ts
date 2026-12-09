@@ -165,16 +165,15 @@ export const MAX_ROW_TINTS = 2_000;
 /**
  * The role a Block's Thread was launched under, where one is known.
  *
- * The design's header opens on a role avatar and a role label in the role's own colour
- * (`Tervin.dc.html:221-222`, the five pinned at `:413-419`). R5 decides who may carry
- * one: a role is a claim about what an agent is for, phase 3 put a `role_id` on a Task
- * and nothing yet carries it onto the Thread the Task launched, so this is `null` for
- * every Block today and the header draws **no element at all** for it. An empty label or
- * a grey `agent` would be the claim made quietly instead of loudly.
+ * The design's header opens on a role avatar and a role label (`Tervin.dc.html:221-222`).
+ * R5 decides who may carry one: a role is a claim about what an agent is for, and the host
+ * writes the Role a board launch used onto its Thread (spec 005), so this is the Thread's
+ * record or `null`, and for `null` the header draws **no element at all**. An empty label
+ * or a grey `agent` would be the claim made quietly instead of loudly.
  */
 export interface BlockRole {
-  /** Which of the design's five glyphs and colours the role is drawn in. */
-  icon: Role;
+  /** Which of the design's five glyphs, or null for a Role written before glyphs were kept. */
+  icon: Role | null;
   /** The role's own name, as whoever defined the role wrote it. */
   label: string;
 }

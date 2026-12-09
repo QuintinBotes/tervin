@@ -879,6 +879,31 @@ fn no_runtime_declares_a_steer_before_a_session_has_observed_one() {
 }
 
 #[test]
+fn no_runtime_claims_skills_while_tervin_lists_none() {
+    // Spec 038, FR-006 and SC-003. No surface lists a skill (the Settings list was taken out at
+    // the review cap), so no runtime may read as one whose skills Tervin can say; a host the
+    // table cites is told where to look instead, by the directories its rows name.
+    for (runtime, caps) in declared_capability_sets() {
+        let CapabilityLevel::Unsupported { reason } = &caps.skills else {
+            panic!(
+                "{runtime} declares skills {:?} while Tervin lists none",
+                caps.skills
+            );
+        };
+        for row in agent_runtime::skills::HOST_SKILL_DIRS
+            .iter()
+            .filter(|row| row.runtime_id == runtime)
+        {
+            assert!(
+                reason.contains(row.dir),
+                "{runtime}'s reason does not name {}, a directory its row cites: {reason}",
+                row.dir
+            );
+        }
+    }
+}
+
+#[test]
 fn no_runtime_offers_a_channel_relay_while_tervin_passes_no_channels() {
     // Nothing in Tervin passes `--channels` (spec 030 T043 is not built), so no set the app
     // hands the interface may read as a relay a press could turn on, whatever a binary's
