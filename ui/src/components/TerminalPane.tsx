@@ -3996,6 +3996,18 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // handed the pane back, so what starts below is new, and the pane says so.
       const restoredAgent = useWorkspace.getState().panes[paneId]?.restoredAgent;
       if (restoredAgent) term.write(restoredAgentBanner(restoredAgent));
+      // Offered at the new shell's prompt and typed only on a press (#334): a resume starts a
+      // process and can spend tokens. Only here, so a pane handed back, where the agent may
+      // still be reading its input, is never offered it.
+      if (restoredAgent?.runtimeId === "claude-code") {
+        useWorkspace
+          .getState()
+          .setPendingCommand(paneId, `claude --resume ${restoredAgent.sessionId}`);
+        promptWait ??= setTimeout(() => {
+          promptWait = null;
+          offerStoredCommand();
+        }, PROMPT_WAIT_MS);
+      }
       term.write(newShellBanner(new Date().toISOString(), program));
     };
 
@@ -5337,10 +5349,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const state = useWorkspace.getState();
       state.clearPendingCommand(paneId);
       state.pushToast({
-        text: t("app.toast.storedCommand", {
-          title: state.panes[paneId]?.title ?? paneId,
-          command: stored,
-        }),
+        text: t(
+          state.panes[paneId]?.restoredAgent ? "app.toast.resumeAgent" : "app.toast.storedCommand",
+          { title: state.panes[paneId]?.title ?? paneId, command: stored },
+        ),
         tone: "info",
         action: {
           label: t("app.toast.storedCommand.type"),

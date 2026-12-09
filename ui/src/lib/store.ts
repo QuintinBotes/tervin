@@ -4051,6 +4051,12 @@ interface WorkspaceActions {
   openLayout: (config: LaunchConfiguration) => void;
   /** Forget a pane's stored command, once it has been typed or given up on. */
   clearPendingCommand: (paneId: string) => void;
+  /**
+   * Give a pane a command to offer at its prompt, as a launch configuration's is offered.
+   * Used for the resume of an agent seen in a restored pane that no supervisor handed back
+   * (#334); offered and typed only on a press, never submitted.
+   */
+  setPendingCommand: (paneId: string, command: string) => void;
 
   refreshApprovals: () => Promise<void>;
   /**
@@ -7760,6 +7766,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       if (!pane?.pendingCommand) return {};
       const { pendingCommand: _typed, ...rest } = pane;
       return { panes: { ...s.panes, [paneId]: rest } };
+    }),
+
+  setPendingCommand: (paneId, command) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane) return {};
+      return { panes: { ...s.panes, [paneId]: { ...pane, pendingCommand: command } } };
     }),
 
   refreshAgentProfiles: async () => {

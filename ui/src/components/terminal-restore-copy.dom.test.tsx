@@ -531,6 +531,89 @@ describe("A pane restored with a new shell after a restart", () => {
 });
 
 /**
+ * #334: a Claude Code session seen in a pane is offered back after a restart, never resumed
+ * on its own. A resume starts a process and can spend tokens, so the offer types the CLI's
+ * own resume command at the new shell's prompt only when pressed, with no Return.
+ */
+describe("A Claude Code session offered back after a restart", () => {
+  const SESSION = "0f3c9a2e-5b1d-4e7a-9c11-2b6f8d0e4a77";
+  const RESUME = `claude --resume ${SESSION}`;
+  const OFFERED = "pane_offered";
+  const KEPT = "pane_kept";
+  const resumeOffer = () =>
+    useWorkspace.getState().toasts.find((toast) => toast.text.includes(RESUME));
+  const typed = () =>
+    vi.mocked(api.ptyWrite).mock.calls.map(([, bytes]) => new TextDecoder().decode(bytes as Uint8Array));
+
+  beforeEach(() => {
+    vi.spyOn(api, "scrollbackLoad").mockResolvedValue(null);
+    useWorkspace.setState({ toasts: [] });
+  });
+
+  async function mount(id: string) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(<TerminalPane paneId={id} active={false} onFocus={() => {}} />, { container: host });
+    await waitFor(() => expect(attaches.length + spawnedIn.length).toBeGreaterThan(0));
+    return host;
+  }
+
+  it("offers_the_resume_command_at_the_new_shells_prompt_and_types_it_only_when_pressed", async () => {
+    useWorkspace.setState({
+      panes: {
+        [OFFERED]: restoredPane(OFFERED, {
+          title: "api",
+          attachId: GONE_SESSION,
+          restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+        }),
+      },
+    });
+    await mount(OFFERED);
+    await waitFor(() => expect(shellOutput.has(`/fixture/${OFFERED}`)).toBe(true));
+    act(() => shellOutput.get(`/fixture/${OFFERED}`)!(new TextEncoder().encode("$ \x1b]133;B\x07")));
+
+    await waitFor(() => expect(resumeOffer()).toBeDefined());
+    expect(resumeOffer()!.text).toContain("api");
+    // Offered, and nothing typed until the press.
+    expect(typed()).toEqual([]);
+
+    resumeOffer()!.action!.onSelect();
+    expect(typed()).toEqual([RESUME]);
+  });
+
+  it("offers_nothing_for_a_pane_a_supervisor_handed_back", async () => {
+    // The agent may still be running there; typing its resume into it would be input to it.
+    useWorkspace.setState({
+      panes: {
+        [KEPT]: restoredPane(KEPT, {
+          attachId: LIVE_SESSION,
+          restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+        }),
+      },
+    });
+    const live = await mount(KEPT);
+    await waitFor(() => expect(screenOf(live)).toContain(REATTACHED));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(useWorkspace.getState().panes[KEPT]?.pendingCommand).toBeUndefined();
+    expect(resumeOffer()).toBeUndefined();
+  });
+
+  it("offers_no_command_for_an_agent_whose_resume_nobody_has_observed", async () => {
+    useWorkspace.setState({
+      panes: {
+        [OFFERED]: restoredPane(OFFERED, {
+          attachId: GONE_SESSION,
+          restoredAgent: { runtimeId: "codex", sessionId: SESSION },
+        }),
+      },
+    });
+    await mount(OFFERED);
+    await waitFor(() => expect(shellOutput.has(`/fixture/${OFFERED}`)).toBe(true));
+    expect(useWorkspace.getState().panes[OFFERED]?.pendingCommand).toBeUndefined();
+  });
+});
+
+/**
  * Spec 055, US2: output is saved while it flows, not only when the layout changes.
  *
  * The real pane and the real store's `saveSession`; `scrollback_save` is the boundary.
