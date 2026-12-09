@@ -1959,6 +1959,7 @@ enum PathRefusal {
     NotAbsolute,
     OutsideProject,
     Secret,
+    NotAFile,
 }
 
 impl PathRefusal {
@@ -1974,6 +1975,7 @@ impl PathRefusal {
                  user to open the other directory, or to attach the file to a prompt.",
                 root.display()
             ),
+            Self::NotAFile => "That path leads to a directory, not a file.".to_string(),
             Self::Secret => "Tervin does not read or write files that hold credentials. If \
                              this file is genuinely needed, ask the user to attach it \
                              explicitly."
@@ -2035,7 +2037,9 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
     if !resolved.starts_with(root) {
         return Err(PathRefusal::OutsideProject);
     }
-    if looks_like_secret(&resolved) {
+    // The name asked for as well as where it leads: `.env -> settings.txt` is still `.env`
+    // to whatever reads it.
+    if looks_like_secret(path) || looks_like_secret(&resolved) {
         return Err(PathRefusal::Secret);
     }
     Ok(resolved)
@@ -2044,6 +2048,7 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
 /// Where `path` leads once every link on it is followed, including one whose target does
 /// not exist yet, which is the case `canonicalize` cannot answer.
 fn follow_links(path: &Path, hops: usize) -> std::result::Result<PathBuf, PathRefusal> {
+    use std::io::ErrorKind;
     // Walk up to the deepest ancestor that exists, canonicalise that, then rejoin
     // the remainder. This works for a file that is about to be created.
     let mut existing = path;
@@ -2070,16 +2075,26 @@ fn follow_links(path: &Path, hops: usize) -> std::result::Result<PathBuf, PathRe
         }
         resolved.push(name);
         // A dangling link kept its own name above, and a write follows it, so a repository
-        // could carry one that makes a file outside the project (#365).
-        if let Ok(target) = std::fs::read_link(&resolved) {
-            if hops == 0 {
-                return Err(PathRefusal::OutsideProject);
+        // could carry one that makes a file outside the project (#365). A name that cannot
+        // be told to be a link or not is refused rather than taken as one that is not.
+        match std::fs::symlink_metadata(&resolved) {
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                continue
             }
-            resolved.pop();
-            let mut next = resolved.join(target);
-            next.extend(tail[..at].iter().rev());
-            return follow_links(&next, hops - 1);
+            Ok(meta) if !meta.file_type().is_symlink() => continue,
+            Ok(_) if hops > 0 => {}
+            _ => return Err(PathRefusal::OutsideProject),
         }
+        let target = std::fs::read_link(&resolved).map_err(|_| PathRefusal::OutsideProject)?;
+        // `new-dir/` names a directory, and the walk above keeps names, not that.
+        let bytes = target.as_os_str().as_encoded_bytes();
+        if at == 0 && (bytes.ends_with(b"/") || bytes.ends_with(b"/.") || bytes == b".") {
+            return Err(PathRefusal::NotAFile);
+        }
+        resolved.pop();
+        let mut next = resolved.join(target);
+        next.extend(tail[..at].iter().rev());
+        return follow_links(&next, hops - 1);
     }
     Ok(resolved)
 }
@@ -2903,6 +2918,14 @@ mod tests {
         assert_eq!(resolve("via.md"), Err(PathRefusal::OutsideProject));
         assert_eq!(resolve("loop-a"), Err(PathRefusal::OutsideProject));
         assert_eq!(resolve("in/f.md"), Ok(root.join("later/dir/f.md")));
+
+        // Review round 1: the name asked for is still a credential's, and a link that names
+        // a directory is not a file to write.
+        std::os::unix::fs::symlink("settings.txt", root.join(".env")).unwrap();
+        std::os::unix::fs::symlink("new-dir/", root.join("draft")).unwrap();
+        assert_eq!(resolve(".env"), Err(PathRefusal::Secret));
+        assert_eq!(resolve("draft"), Err(PathRefusal::NotAFile));
+        assert_eq!(resolve("draft/f.md"), Ok(root.join("new-dir/f.md")));
     }
 
     #[cfg(unix)]
