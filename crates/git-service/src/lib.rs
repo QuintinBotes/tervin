@@ -667,6 +667,15 @@ impl GitService {
     /// Untracked files have no diff against the index, so their content is shown
     /// as an all-added diff instead of an empty one.
     pub fn diff_untracked(&self, root: &Path, path: &str) -> Result<Option<FileDiff>> {
+        // `--no-index` follows a symlink, and against `/dev/null` one to a directory is read
+        // as `<target>/null`: a file wherever the link points, outside the project or the
+        // repository. An embedded repository's `sub/` is the same case without a link.
+        // shortcut: such an entry is left out of Review rather than drawn as its link text,
+        // and a link swapped in after this check is still followed; a per-file read that
+        // refuses non-regular files would close both.
+        if std::fs::metadata(root.join(path)).is_ok_and(|m| m.is_dir()) {
+            return Ok(None);
+        }
         let mut args = DIFF.to_vec();
         args.extend(["--no-index", "--", "/dev/null", path]);
         let Contained {
@@ -1517,6 +1526,30 @@ mod tests {
             !paths.contains(&"build/artifact.o"),
             "an ignored file reached Review: {paths:?}"
         );
+    }
+
+    #[test]
+    fn an_untracked_link_to_a_directory_reads_nothing_from_where_it_points() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("null"), "outside the project\n").unwrap();
+        std::fs::create_dir(repo.path().join("docs")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), repo.path().join("docs/link")).unwrap();
+
+        let diffs = svc().diff_untracked_all(repo.path(), 200).unwrap();
+        assert!(
+            diffs.iter().all(|d| !d.path.starts_with("docs/link")),
+            "Review drew a file from the link's target: {:?}",
+            diffs.iter().map(|d| &d.path).collect::<Vec<_>>()
+        );
+        assert!(svc()
+            .diff_untracked(repo.path(), "docs/link")
+            .unwrap()
+            .is_none());
     }
 
     #[test]
