@@ -400,6 +400,25 @@ describe("the actions a card offers, and the one it refuses", () => {
     expect(only().card.kebabNote).toBeNull();
   });
 
+  it("offers_no_pause_between_turns_even_where_the_runtime_can_interrupt_one", () => {
+    // #314. A Codex CLI Thread between turns holds no process, and its interrupt finds no
+    // turn and answers success: a Pause offered there did nothing and reported nothing.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          state: "awaiting_input",
+          info: { ...HELD, running: false, turn_active: false },
+          capabilities: { interrupt: { level: "partial", note: "kills the turn" } } as unknown as api.Capabilities,
+        }),
+      },
+    });
+    const { card } = only();
+    expect(card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(true);
+    expect(card.kebab.find((item) => item.label === "Kill")!.disabled).toBe(false);
+    expect(card.kebabReason).toContain("No turn is in flight");
+    expect(card.kebabNote).toBeNull();
+  });
+
   it("a_partial_interrupt_offers_pause_and_says_its_note", () => {
     // Partial is "works, with a caveat the interface must show": Pause is offered and the
     // caveat is the menu's own line, not a reason for a row that is on.

@@ -417,6 +417,10 @@ export function useThreads() {
       // session can have ended. With no session there is nothing to pause or end, and
       // forgetting the record is the whole-column control.
       const held = thread.info != null;
+      // A turn in flight, which is what Pause stops. Between turns Codex's interrupt
+      // finds nothing and still answers success, so a Pause offered then did nothing and
+      // said nothing; Agents' row Stop has the same condition.
+      const pausable = stoppable && held && group === "working";
 
       const kebab: RowMenuItem[] = [
         {
@@ -424,7 +428,7 @@ export function useThreads() {
           // in flight stops and the session stays open. It is not a resume point and
           // nothing here says it is.
           label: t("threads.kebab.pause"),
-          disabled: !stoppable || !held,
+          disabled: !pausable,
           onSelect: () => {
             void api
               .threadInterrupt(thread.id)
@@ -577,10 +581,12 @@ export function useThreads() {
         // looking at a dead Kill with nothing said about it.
         kebabReason: !held
           ? t("threads.kebab.reason.record")
-          : stoppable
-            ? t("threads.kebab.reason.window")
-            : t("threads.kebab.reason.both"),
-        kebabNote: held && interrupt?.level === "partial" ? interrupt.note : null,
+          : !stoppable
+            ? t("threads.kebab.reason.both")
+            : pausable
+              ? t("threads.kebab.reason.window")
+              : t("threads.kebab.reason.idle"),
+        kebabNote: pausable && interrupt?.level === "partial" ? interrupt.note : null,
         onOpen: () => open(thread, true),
         onOpenBackground: () => open(thread, false),
         onRenameStart: () => setRenaming({ id: thread.id, value: thread.title }),

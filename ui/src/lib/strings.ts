@@ -1038,6 +1038,8 @@ export const STRINGS = {
     "Tervin holds no session for this Thread, so there is nothing to pause or end. Tervin also has no command that opens a second window on a Thread.",
   "threads.kebab.reason.window":
     "Tervin has no command that opens a second window on a Thread, so Open in new window does nothing yet.",
+  "threads.kebab.reason.idle":
+    "No turn is in flight, so there is nothing to pause. Tervin also has no command that opens a second window on a Thread.",
   "threads.kebab.reason.both":
     "This runtime has not reported that a turn can be interrupted, and Tervin has no command that opens a second window on a Thread.",
   "threads.bundle.copied":

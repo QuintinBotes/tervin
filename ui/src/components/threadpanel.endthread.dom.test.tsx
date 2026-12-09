@@ -192,10 +192,19 @@ describe("ending a Thread", () => {
     // two different words.
     const interrupt = vi.spyOn(api, "threadInterrupt").mockResolvedValue(undefined);
     const stop = vi.spyOn(api, "threadStop");
+    useWorkspace.setState({ threads: { thr_c0ffee: { ...thread(), state: "executing" } } });
     const { getByText } = render(<ThreadPanel />);
 
     fireEvent.click(getByText("Interrupt"));
     expect(interrupt).toHaveBeenCalledWith("thr_c0ffee");
     expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("offers_no_interrupt_on_a_session_with_a_process_and_no_turn", () => {
+    // #314. An idle Codex app-server session keeps its process between turns, and its
+    // interrupt with no turn answers success having sent nothing. End Thread stays.
+    const { queryByText, getByTestId } = render(<ThreadPanel />);
+    expect(queryByText("Interrupt")).toBeNull();
+    expect(getByTestId("thread-end")).toBeTruthy();
   });
 });

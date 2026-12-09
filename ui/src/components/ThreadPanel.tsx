@@ -949,7 +949,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               {status.label}
               {!status.enforceable && " · observed"}
             </span>
-            {thread.info?.running && (
+            {/* A turn in flight, and not only a process: an idle Codex app-server session
+                has one, and its interrupt with no turn answers success having done
+                nothing. */}
+            {thread.info?.running && deckGroup(thread.state) === "working" && (
               <Button
                 variant="destructive"
                 size="sm"
