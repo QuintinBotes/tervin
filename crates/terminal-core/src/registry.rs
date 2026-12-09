@@ -20,6 +20,14 @@ impl TerminalRegistry {
         Self::default()
     }
 
+    /// Hold every insert and reap back, so a test can choose which comes first.
+    #[cfg(test)]
+    pub(crate) fn hold(
+        &self,
+    ) -> parking_lot::RwLockReadGuard<'_, HashMap<PaneId, Arc<PtySession>>> {
+        self.sessions.read()
+    }
+
     pub fn spawn(
         &self,
         config: PtyConfig,
