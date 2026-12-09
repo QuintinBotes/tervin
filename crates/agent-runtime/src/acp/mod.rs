@@ -1944,11 +1944,13 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
     }
 }
 
-/// Whether Tervin can read `line` as the commands it runs: every part tokenised, and at
-/// least one naming a program.
+/// Whether Tervin can read `line` as the commands it runs: every part tokenised, at least
+/// one naming a program, and none still owed (#366).
 fn reads_as_a_command(line: &str) -> bool {
     let segments = rules_engine::split_segments(line);
-    segments.iter().all(|s| !s.unparsed) && segments.iter().any(|s| !s.program.is_empty())
+    segments.iter().all(|s| !s.unparsed)
+        && segments.iter().any(|s| !s.program.is_empty())
+        && !rules_engine::owes_a_command(line)
 }
 
 // ----------------------------------------------------------------- filesystem
@@ -2836,6 +2838,13 @@ mod tests {
     }
 
     // --- the filesystem boundary ------------------------------------------------
+
+    #[test]
+    fn a_line_that_ends_owing_a_command_is_not_read_as_one() {
+        // #366: so an `execute` carrying it goes to a person, not to the rules alone.
+        assert!(reads_as_a_command("echo hi"));
+        assert!(!reads_as_a_command("echo hi |"));
+    }
 
     #[test]
     fn a_relative_path_is_refused() {

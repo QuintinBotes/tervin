@@ -149,6 +149,10 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     if matches!(pattern, Pattern::Exact { .. }) {
         return true;
     }
+    // A line that ends owing a command runs whatever comes next too (#366).
+    if crate::classify::owes_a_command(action) {
+        return false;
+    }
     // Every command that runs, wrappers looked through: a rule allowing `bash` has not
     // read the `rm -rf` its `-c` carries, and a line that runs something Tervin could
     // not read is one no rule can claim to cover.
@@ -1724,6 +1728,16 @@ mod tests {
             "the tail was not read as destructive: {:?}",
             req.risk
         );
+
+        // #366: nor a tail still to come. `npm run build |` runs whatever is typed next.
+        if let Decision::Allow { matched_rule, .. } =
+            e.evaluate("npm run build |", ActionKind::Command, &ctx())
+        {
+            assert_eq!(
+                matched_rule, None,
+                "the rule spoke for a line that owes a command"
+            );
+        }
     }
 
     #[test]

@@ -533,9 +533,7 @@ function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
             className="min-w-[11rem] flex-none overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap text-foreground"
             data-testid="inspector-program"
           >
-            {/* A row that runs no program, such as the `|` a line ends owing a command
-                after, is named by its text rather than left blank. */}
-            {command.program || command.raw}
+            {command.program}
           </span>
 
           <span className="flex min-w-0 flex-1 flex-col gap-px">

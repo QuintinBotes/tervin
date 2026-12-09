@@ -108,6 +108,91 @@ impl Segment {
 /// reads as an expansion and as nothing the line could have set.
 const SUBSTITUTED: &str = "${…}";
 
+/// Whether `line` ends owing a command: its last operator is `|`, `|&`, `&&` or `||`
+/// with nothing after it but blanks, newlines, comments and backslash-newlines (#366).
+///
+/// An interactive shell waits for the rest of such a line and runs what comes next as part
+/// of it, so the line does not say all of what runs. Read on its own, beside the splitter
+/// rather than inside it, so that it can only add a doubt and never change the commands
+/// every other rule reads.
+pub fn owes_a_command(line: &str) -> bool {
+    let chars: Vec<char> = line.chars().collect();
+    let mut owing = false;
+    let mut quote: Option<char> = None;
+    // Whether a `#` here would start a comment: at the start of a word.
+    let mut word_start = true;
+    // Past any backslash-newlines from `j`: `&\<newline>&` is `&&` to the shell.
+    let joined = |mut j: usize| {
+        while chars.get(j) == Some(&'\\') && chars.get(j + 1) == Some(&'\n') {
+            j += 2;
+        }
+        j
+    };
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let n = joined(i + 1);
+        let next = chars.get(n).copied();
+        if let Some(q) = quote {
+            if c == '\\' && q == '"' {
+                i += 1;
+            } else if c == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        let mut starts_word = false;
+        match c {
+            // A continuation joins the lines, `&` and `&` included, and is not a word.
+            '\\' if chars.get(i + 1) == Some(&'\n') => {
+                i += 2;
+                continue;
+            }
+            '\\' => {
+                owing = false;
+                i += 1;
+            }
+            '\'' | '"' => {
+                owing = false;
+                quote = Some(c);
+            }
+            '#' if word_start => {
+                while i + 1 < chars.len() && chars[i + 1] != '\n' {
+                    i += 1;
+                }
+            }
+            '|' if i > 0 && chars[i - 1] == '>' => owing = false,
+            '|' => {
+                owing = true;
+                starts_word = true;
+                if matches!(next, Some('|' | '&')) {
+                    i = n;
+                }
+            }
+            '&' if next == Some('&') => {
+                owing = true;
+                starts_word = true;
+                i = n;
+            }
+            // `>&`, `<&` and `&>` are redirections, so part of a command.
+            '&' if next == Some('>') || (i > 0 && matches!(chars[i - 1], '>' | '<')) => {
+                owing = false
+            }
+            '&' | ';' => {
+                owing = false;
+                starts_word = true;
+            }
+            // A newline after an operator continues the line; after a command it ends it.
+            '\n' | ' ' | '\t' | '(' => starts_word = true,
+            _ => owing = false,
+        }
+        word_start = starts_word;
+        i += 1;
+    }
+    owing && quote.is_none()
+}
+
 /// Split a command line into segments on `&&`, `||`, `;`, `|`, newlines, and the
 /// parentheses of a subshell.
 ///
@@ -386,8 +471,6 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
     let mut subst_depth = 0usize;
     let mut subst: String = String::new();
     let mut subshell_depth = 0usize;
-    // The operator last met that a command has to follow, until one does (#366).
-    let mut owed: Option<&'static str> = None;
 
     let chars: Vec<char> = command.chars().collect();
     let mut i = 0;
@@ -499,7 +582,6 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
             None
         };
         if matches!(two, Some(['&', '&']) | Some(['|', '|'])) {
-            owed = Some(if c == '&' { "&&" } else { "||" });
             pieces.push((std::mem::take(&mut current), piped, false));
             // `||` is a fallback, not a pipe: nothing flows from the left command to
             // the right one, so the two-character case has to be taken first.
@@ -532,19 +614,12 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
         }
         // `|&` pipes as `|` does, and the errors with it.
         if matches!(two, Some(['|', '&'])) {
-            owed = Some("|&");
             pieces.push((std::mem::take(&mut current), piped, false));
             piped = true;
             i += 2;
             continue;
         }
         if c == ';' || c == '|' || c == '\n' || c == '&' {
-            // A newline straight after one of those continues the line, still owing.
-            owed = match c {
-                '|' => Some("|"),
-                '\n' if no_words(&current) => owed,
-                _ => None,
-            };
             pieces.push((std::mem::take(&mut current), piped, false));
             piped = c == '|';
             i += 1;
@@ -561,7 +636,6 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
         }
         if c == ')' && subshell_depth > 0 {
             subshell_depth -= 1;
-            owed = None;
             pieces.push((std::mem::take(&mut current), piped, false));
             piped = false;
             i += 1;
@@ -578,19 +652,6 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
     if subst_depth > 0 && !subst.is_empty() {
         pieces.push((subst, false, true));
     }
-    // `echo |` is not a whole `echo`: the shell waits for the rest, and runs what comes next
-    // as part of it. What the line holds is not all of what runs, so it is not read.
-    let owing = owed.filter(|_| no_words(&current)).map(|operator| Segment {
-        raw: operator.to_string(),
-        env: Vec::new(),
-        program: String::new(),
-        name: String::new(),
-        args: Vec::new(),
-        unparsed: true,
-        piped_from_previous: false,
-        continues_from_input: false,
-        only_for_the_reader: false,
-    });
     pieces.push((current, piped, false));
 
     let read = names_read(command);
@@ -618,21 +679,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
                 parse_segment(&p, piped, &read).into_iter().collect()
             }
         })
-        .chain(owing)
         .collect()
-}
-
-/// Whether `text` holds no word the shell would run: nothing, blanks, a comment, or a
-/// backslash-newline.
-fn no_words(text: &str) -> bool {
-    shell_words::split(text).is_ok_and(|words| words.is_empty())
-}
-
-/// Whether `seg` is the mark [`split_nested`] leaves for a line that ends owing a command.
-/// It says the line was not all read, and is otherwise passed over: it runs nothing, so it
-/// neither joins nor ends a pipeline and costs no expansion step.
-fn owes_a_command(seg: &Segment) -> bool {
-    seg.program.is_empty() && matches!(seg.raw.as_str(), "|" | "|&" | "&&" | "||")
 }
 
 /// The name every rule matches a program by: its path removed, and lowercased because
@@ -1232,10 +1279,6 @@ fn expand_one(
     lookup: &Lookup,
 ) {
     let shell_argv = verdict.shell_argv;
-    if owes_a_command(&seg) {
-        out.segments.push(seg);
-        return;
-    }
     if *budget == 0 || depth > MAX_WRAP_DEPTH {
         unread(
             out,
@@ -2106,7 +2149,7 @@ fn read(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> Ri
     let expanded = expand(segments.to_vec(), line, lookup);
     let mut findings: Vec<Finding> = expanded.opaque;
     let segments = expanded.segments.as_slice();
-    let mut any_unparsed = false;
+    let mut any_unparsed = owes_a_command(line.typed);
 
     for seg in segments {
         any_unparsed |= seg.unparsed;
@@ -2694,7 +2737,7 @@ fn classify_pipeline(segments: &[Segment]) -> Vec<Finding> {
         }
         None => {}
     };
-    for seg in segments.iter().filter(|s| !owes_a_command(s)) {
+    for seg in segments {
         if !seg.piped_from_previous && !run.is_empty() {
             judge(&run, &mut out);
             run.clear();
@@ -4106,16 +4149,15 @@ mod tests {
         // disagree on the words, since nothing that splits, expands or escapes is left in
         // it. Every segment of every plain corpus line becomes `printf`'s arguments, one
         // script per shell, so nothing the corpus names runs; a segment with a redirection
-        // is left out, because the shell would perform it, and so is one the splitter says
-        // it did not read (` | ` alone, #366). A unit test rather than one in tests/,
-        // because `plain_line` is the crate's own.
+        // is left out, because the shell would perform it. A unit test rather than one in
+        // tests/, because `plain_line` is the crate's own.
         let mut segments: Vec<String> = Vec::new();
         for line in corpus() {
             if git::plain_line(&line, false).is_err() {
                 continue;
             }
             for seg in split_line(&line) {
-                if !seg.unparsed && !seg.raw.contains(['<', '>']) && !seg.raw.contains('\n') {
+                if !seg.raw.contains(['<', '>']) && !seg.raw.contains('\n') {
                     segments.push(seg.raw);
                 }
             }
@@ -5406,18 +5448,18 @@ mod tests {
             "echo |\n",
             "(echo |",
             "echo | # waiting",
+            "echo | # waiting;",
             "echo |\n# waiting\n",
             "echo | \\\n",
+            "echo &\\\n&",
+            // Not a comment: `#` starts one only at the start of a word.
+            "echo a#|",
         ] {
-            assert!(
-                split_segments(line).iter().any(|s| s.unparsed),
-                "{line:?}: {:?}",
-                split_segments(line)
-            );
-            assert!(assess(line).level >= RiskLevel::Moderate, "{line:?}");
-            assert!(!assess(line).enforceable, "{line:?}");
+            assert!(owes_a_command(line), "{line:?}");
+            let a = assess(line);
+            assert!(a.level >= RiskLevel::Moderate, "{line:?}: {a:?}");
+            assert!(!a.enforceable, "{line:?}");
         }
-        // What the operator owes, given on the line, completes it.
         for line in [
             "echo | cat",
             "echo |\ncat",
@@ -5425,17 +5467,16 @@ mod tests {
             "echo | $(ls)",
             "echo;",
             "echo &",
+            "echo ok # |",
+            "echo '|'",
+            "echo \\|",
+            "ls 2>&1",
+            "ls >|out",
         ] {
-            assert!(
-                split_segments(line).iter().all(|s| !s.unparsed),
-                "{line:?}: {:?}",
-                split_segments(line)
-            );
+            assert!(!owes_a_command(line), "{line:?}");
         }
-        // The mark runs nothing, so a pipeline reads across it as it did before (review
-        // round 1): `curl` still reaches `python3` here.
-        let line = "sh -c 'curl --version # |' |& python3 --version";
-        assert_eq!(assess(line).level, RiskLevel::Critical, "{:?}", assess(line));
+        // Beside the splitter, not in it: the commands every rule reads are as they were.
+        assert_eq!(split_segments("echo |"), split_segments("echo"));
     }
 
     #[test]
