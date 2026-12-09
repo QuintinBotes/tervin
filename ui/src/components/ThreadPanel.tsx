@@ -2259,15 +2259,13 @@ function EndThreadButton({ threadId }: { threadId: string }) {
           setBusy(true);
           void api
             .threadStop(threadId)
-            .then((outcome) => {
-              s.pushNotice(describeOutcome(outcome));
-              // The registry no longer holds this session, so `thread_info` now answers
-              // null — which is what clears the composer's reading of a session that has
-              // ended rather than leaving it asserting a turn on a dead Thread.
-              void s.refreshThreadInfo(threadId);
-            })
+            .then((outcome) => s.pushNotice(describeOutcome(outcome)))
             .catch((e) => s.pushNotice(describeError(e)))
             .finally(() => {
+              // Read on failure too: a stop can remove the session and then fail in its
+              // worktree cleanup. A `null` is what clears the composer's reading of a
+              // session that has ended and takes End Thread and Kill away with it.
+              void s.refreshThreadInfo(threadId);
               setBusy(false);
               setConfirming(false);
             });

@@ -174,6 +174,18 @@ describe("ending a Thread", () => {
     expect(getByTestId("thread-end")).toBeTruthy();
   });
 
+  it("a_stop_that_fails_after_the_session_went_still_takes_end_thread_away", async () => {
+    // #315. `thread_stop` can shut the session down and then fail in its worktree cleanup;
+    // the registry's answer is read either way, and it is the answer that decides.
+    vi.spyOn(api, "threadStop").mockRejectedValue(new Error("git worktree remove failed"));
+    const { getByTestId, queryByTestId } = render(<ThreadPanel />);
+    fireEvent.click(getByTestId("thread-end"));
+    fireEvent.click(getByTestId("thread-end-confirm"));
+
+    await waitFor(() => expect(queryByTestId("thread-end")).toBeNull());
+    expect(useWorkspace.getState().threads.thr_c0ffee!.info).toBeNull();
+  });
+
   it("keeps interrupting a turn separate from ending the session", () => {
     // The header control that used to say "Stop" called `thread_interrupt`, which leaves
     // the session and its worktree exactly where they were. Two different actions need

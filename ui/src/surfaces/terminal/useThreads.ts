@@ -563,13 +563,11 @@ export function useThreads() {
           setKilling(null);
           void api
             .threadStop(thread.id)
-            .then((outcome) => {
-              s.pushNotice(describeOutcome(outcome));
-              // The registry no longer holds this session, so `thread_info` now answers
-              // null, which is what stops the composer asserting a turn on a dead Thread.
-              void s.refreshThreadInfo(thread.id);
-            })
-            .catch((e) => s.pushNotice(describeError(e)));
+            .then((outcome) => s.pushNotice(describeOutcome(outcome)))
+            .catch((e) => s.pushNotice(describeError(e)))
+            // Read on failure too: a stop can remove the session and then fail in its
+            // worktree cleanup, and the last positive answer would keep Kill offered.
+            .finally(() => void s.refreshThreadInfo(thread.id));
         },
         onKillCancel: () => setKilling(null),
         kebab,
