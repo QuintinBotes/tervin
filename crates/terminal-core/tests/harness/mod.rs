@@ -776,8 +776,10 @@ pub mod claims {
     /// makes it the one an encoder can drop without any output going missing.
     pub fn a_child_that_exits_is_reported_with_its_status(transport: &dyn Transport) {
         // 3 rather than 0 or 1: neither the status a success produces nor the one a
-        // failed command would, so it cannot be arrived at by accident.
-        let mut pane = Pane::open(transport, "/bin/sh", &["-c", "exit 3"]);
+        // failed command would, so it cannot be arrived at by accident. The pause keeps the
+        // child alive past the spawn answer, which `open` requires to say it is running: a
+        // bare `exit 3` could end first on a loaded machine.
+        let mut pane = Pane::open(transport, "/bin/sh", &["-c", "sleep 0.2; exit 3"]);
 
         assert!(
             pane.wait_for(|p| p.exit.is_some()),
