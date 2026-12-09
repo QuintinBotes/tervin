@@ -5349,10 +5349,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const state = useWorkspace.getState();
       state.clearPendingCommand(paneId);
       state.pushToast({
-        text: t(
-          state.panes[paneId]?.restoredAgent ? "app.toast.resumeAgent" : "app.toast.storedCommand",
-          { title: state.panes[paneId]?.title ?? paneId, command: stored },
-        ),
+        text: state.panes[paneId]?.restoredAgent
+          ? t("app.toast.resumeAgent", { title: state.panes[paneId]?.title ?? paneId, command: stored })
+          : t("app.toast.storedCommand", { title: state.panes[paneId]?.title ?? paneId, command: stored }),
         tone: "info",
         action: {
           label: t("app.toast.storedCommand.type"),
