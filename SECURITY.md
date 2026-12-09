@@ -338,7 +338,16 @@ scripts.
 
 What stays open, by name. A program or a prompt theme that writes the directory raw into the stream,
 in a window title or a prompt that prints the directory's name, is the same as any program writing
-the bytes, above. A path byte that is not part of valid UTF-8 is written as its `%XX` and recorded
+the bytes, above, and the commonest such prompt is not a theme: macOS's own bash, 3.2.57, with the
+prompt `/etc/bashrc` gives it (`\h:\W \u\$ `), writes the directory's base name byte for byte,
+where zsh 5.9's `%~` writes a control byte as `^G`. The prompt is drawn after the hook's `133;D`,
+so a mark in it closes no command that was running; but a name holding a command line, a `133;C`
+and a `133;D;0` opens and closes a Block of its own at every prompt drawn in that directory, with
+the command and the status the name chose, and that Block reaches the Ledger as a Run
+(`bashs_default_prompt_writes_a_directory_name_as_it_is_so_a_mark_in_the_name_reaches_the_scanner`).
+No mark in the stream carries proof of where it came from, the hooks' own included, and closing that
+needs the hooks to sign their marks and the window's own reading of them to agree with the host's,
+which is a design of its own (#161). A path byte that is not part of valid UTF-8 is written as its `%XX` and recorded
 as U+FFFD (`a_path_byte_that_is_not_utf8_is_recorded_as_a_replacement_character`); before the
 encoding, such a byte went out raw and the parser recorded no directory at all. A remote shell whose
 host name falls outside that set reports its directory as local, as one with the variable unset
