@@ -207,4 +207,14 @@ describe("ending a Thread", () => {
     expect(queryByText("Interrupt")).toBeNull();
     expect(getByTestId("thread-end")).toBeTruthy();
   });
+
+  it("offers_end_thread_on_a_held_session_whose_agent_has_exited", () => {
+    // #300. The registry still holds it, and its registration and worktree are released
+    // only by a stop. Without this the Agents surface had nothing that could end it.
+    const exited = thread();
+    exited.info = { ...exited.info!, running: false, accepts_input: false };
+    useWorkspace.setState({ threads: { thr_c0ffee: exited } });
+    const { getByTestId } = render(<ThreadPanel />);
+    expect(getByTestId("thread-end")).toBeTruthy();
+  });
 });

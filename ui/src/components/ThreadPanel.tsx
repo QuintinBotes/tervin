@@ -980,8 +980,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                 cut stayed on disk with its `tervin/` branch, for good. Shown whenever
                 there is a session to end — including one holding no process between
                 turns, which is Codex's normal resting state and the case where "just
-                interrupt it" ends nothing at all. */}
-            {thread.info && (thread.info.running || thread.info.accepts_input) && (
+                interrupt it" ends nothing at all, and one whose agent exited while the
+                registry still holds it, whose registration and worktree are still to be
+                released. */}
+            {thread.info && (
               <EndThreadButton threadId={thread.id} />
             )}
             <HandoffButton thread={thread} />
