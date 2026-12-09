@@ -1,0 +1,25 @@
+This is round 3, the last, of a design and correctness review of a plan for changes to Tervin, a terminal workspace the owner builds and uses on their own machine. Tervin's CLAUDE.md asks for a written plan and a review before any change to the SQLite schema in block-engine, the rules engine's audit, or the IPC command surface in crates/tervin-app. No code for #162 or #300 has been written. #163 has had GO since round 1; its test is in crates/block-engine/src/store.rs, uncommitted.
+
+Rounds 1 and 2 are recorded verbatim in specs/fix-storage-and-stop-issues/review-round1.md and review-round2.md. The plan has been revised again: specs/fix-storage-and-stop-issues/plan.md in this worktree (branch fix-storage-and-stop-issues). Please read it in full; its two closing tables map each finding of rounds 1 and 2 to the change made. The round 1 brief, with the list of code to read, is docs/superpowers/plans/2026-11-20-storage-issues-brief.txt.
+
+In short, what changed after round 2:
+- #162: one `BEGIN IMMEDIATE` transaction now holds the write lock across the probe and the delete, so no audit row can be written between them; the task runs synchronously at launch before the window, any pane or Thread exists; at most 5,000 rows go per launch, oldest first, with the time measured in a test and the rest left for later launches and counted; the copy says "may" where the probe decides, says what zero does, and the empty state is drawn only after a read answers.
+- #300: narrowed. Only End Thread and the Deck's Kill follow the registry's latest answer for a stored row; Pause, Agents' Stop and Forget, Clear history, handoff targets and `@Thread` candidates are unchanged; `openStoredThread`'s fetch path is unchanged. `refreshThreadInfo` drops an answer that arrives after a later request was made, and End Thread and Kill re-read the registry whether `thread_stop` succeeded or failed.
+- Pre-existing defects rounds 1 and 2 found are filed: #311, #312, #313, #314, #315.
+
+Please answer:
+
+#162
+1. Does each round 2 finding on #162 have an answer that holds? Name any that does not, with the input that shows it.
+2. With the write lock held across the probe and the delete, can aging change the gate a Run is sealed with, or any other recorded answer, for any reader, process or route? Consider in particular whether any process can hold a decision it will read later while invisible to the probe, and whether running the task synchronously at launch is enough to rule out this process's own decisions.
+3. Is the 5,000-row bound, with its time measured and held well inside the five-second busy timeout, an adequate answer to the contention finding, and does anything else in the transaction (the probe's file open, the count) hold the lock for longer than the plan says?
+4. Is the copy now true when the window is zero, when the task is skipped, when it fails, and before the list's read answers?
+
+#300
+5. Does each round 2 finding on #300 have an answer that holds?
+6. With End Thread and Kill keyed on the latest accepted registry answer, does every route to a held stored row end with both offered while the registry holds the session, and without them after it is stopped, whether `thread_stop` succeeds or fails? Does the "latest request wins" rule drop an answer that should have been kept, or keep one that should have been dropped, for a live row as well as a stored one (including the composer's poll and the held-prompt release inside `refreshThreadInfo`)?
+7. Does anything else the narrowed change touches now say something false or offer a control that does nothing?
+
+Anything else in the plan that is incorrect.
+
+Rate each finding P1, P2 or P3. A P1 or P2 needs a concrete input or sequence that shows it; everything else is P3. Say which findings are pre-existing. End with GO or NO-GO for each of #162 and #300 separately, and say whether anything you found changes the GO for #163.

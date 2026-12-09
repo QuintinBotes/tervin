@@ -6240,6 +6240,129 @@ mod migration_tests {
             assert_eq!(stamped_version(&path), SCHEMA_VERSION, "round {round}");
         }
     }
+
+    /// Set in the second process of the test below: the file it brings forward.
+    const SECOND_PROCESS_FILE: &str = "TERVIN_BLOCK_ENGINE_SECOND_PROCESS_FILE";
+
+    /// The second process's busy handler: one flushed line the first time it waits. A
+    /// thread name does not cross a process boundary and a line on a pipe does, and
+    /// `--nocapture` is what lets it through. Thirty seconds of patience, after which the
+    /// process fails and exits, so the first process's read of the pipe always ends.
+    fn say_waiting(tries: i32) -> bool {
+        if tries == 0 {
+            println!("waiting for the lock");
+            std::io::Write::flush(&mut std::io::stdout()).ok();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        tries < OUTWAITS_THE_HOLDER
+    }
+
+    /// #163 with two real processes, because the app and `tervin mcp` are two programs and
+    /// the tests above stand the second one in with a thread or with `/usr/bin/sqlite3`.
+    /// This test binary runs itself again as the second process.
+    ///
+    /// The claim is narrower than two launches. Each process runs `configure` and `migrate`,
+    /// not `Store::open`, with a busy handler in place of the five-second timeout so it can
+    /// say when it is waiting, on the committed schema-1 fixture, which is in WAL mode as
+    /// every file a Tervin build wrote is. What it shows is that two migrations of one file a
+    /// version behind, in two processes, both succeed and leave the schema and the
+    /// annotation index as one migration would.
+    #[test]
+    fn two_processes_bringing_a_schema_one_workspace_forward_at_once_both_succeed_and_index_each_annotation_once(
+    ) {
+        if let Some(file) = std::env::var_os(SECOND_PROCESS_FILE) {
+            let path = PathBuf::from(file);
+            let mut conn = Connection::open(&path).expect("the second process's connection");
+            Store::configure(&conn).expect("the second process's configure");
+            conn.busy_handler(Some(say_waiting)).unwrap();
+            Store::migrate(&mut conn, Some(&path)).expect("the second process's migration");
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = schema_1_copy(dir.path());
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO blocks (id, pane_id, session_id, command, cwd, host,
+                     started_at, status, output_inline, output_total, output_truncated,
+                     parsed, tags, artifacts)
+                 VALUES ('blk_two', 'pane', 'session', 'make', '/proj', 'local',
+                     '2026-11-20T00:00:00Z', '\"finished\"', x'', 0, 0, '{}', '[]', '[]');
+                 INSERT INTO block_annotations (id, block_id, first_line, last_line,
+                     text, created_at)
+                 VALUES ('ann_one', 'blk_two', 1, 1, 'the flaky step',
+                         '2026-11-20T00:00:00Z'),
+                        ('ann_two', 'blk_two', 2, 2, 'passed on rerun',
+                         '2026-11-20T00:00:00Z');",
+            )
+            .unwrap();
+
+        // Both meet a held lock, so neither can finish before the other has started.
+        let writing = holder(&path);
+        let mut second = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "store::migration_tests::two_processes_bringing_a_schema_one_workspace_forward_at_once_both_succeed_and_index_each_annotation_once",
+                "--nocapture",
+            ])
+            .env(SECOND_PROCESS_FILE, &path)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("the second process");
+        // Read on a thread of its own, so this process's wait for the line has a deadline
+        // even if the second one stalls before it prints anything.
+        let (lines, said) = std::sync::mpsc::channel();
+        let pipe = second.stdout.take().unwrap();
+        std::thread::spawn(move || {
+            for line in std::io::BufRead::lines(std::io::BufReader::new(pipe))
+                .map_while(std::result::Result::ok)
+            {
+                if lines.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        // Twice the second process's own thirty seconds of patience.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        // The harness prints its own lines first.
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            match said.recv_timeout(left) {
+                Ok(line) if line == "waiting for the lock" => break,
+                Ok(_) => continue,
+                Err(_) => {
+                    let _ = second.kill();
+                    panic!("the second process never reached the lock");
+                }
+            }
+        }
+        let mine = opener("two-processes-this-one", &path, OUTWAITS_THE_HOLDER);
+        until_waiting(&["two-processes-this-one"]);
+        writing.execute_batch("ROLLBACK;").unwrap();
+
+        mine.join()
+            .unwrap()
+            .expect("this process's migration failed");
+        let status = second.wait().unwrap();
+        // The pipe closed with the process, so this ends.
+        let rest: Vec<String> = said.iter().collect();
+        assert!(status.success(), "the second process failed: {rest:?}");
+        assert!(
+            rest.iter().any(|line| line.contains("1 passed")),
+            "the second process ran no test: {rest:?}"
+        );
+
+        // Read through plain connections: another `Store::open` would repair a doubled index.
+        assert_eq!(columns_named(&path, "runs", "task_id"), 1);
+        assert_eq!(columns_named(&path, "runs", "spec_hash"), 1);
+        for index in ["runs_task_seq", "runs_spec_seq", "runs_task_spec_seq"] {
+            assert!(has_index(&path, index), "{index} is missing");
+        }
+        assert_eq!(index_rows_by_annotation(&path), annotations_by_id(&path));
+        assert_eq!(index_rows_by_annotation(&path).len(), 2, "no fixture");
+        assert_eq!(stamped_version(&path), SCHEMA_VERSION);
+    }
 }
 
 /// Saved terminal output for restoring a pane.
