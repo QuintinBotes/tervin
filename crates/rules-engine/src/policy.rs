@@ -957,11 +957,16 @@ pub fn default_rules() -> Vec<PolicyRule> {
         rule.reason = reason.to_string();
         rule
     };
-    // `git`, then git's own options, each an option word and at most one value word, then the
-    // subcommand (#152): `git -C ../other push --force` was answered by a grant the rule never
-    // matched. With no option it is the `git\s+` each rule began with, so it matches every line
-    // the old head did, and `(?s)` lets it cross a newline as `\s+` did.
-    let git = r#"(?is)git(?:\s+-\S*(?:\s+(?:'[^']*'|"[^"]*"|[^-\s]\S*))?)*\s+"#;
+    // `git`, then git's own options, then the subcommand (#152): `git -C ../other push --force`
+    // was answered by a grant the rule never matched. Only the options git documents as taking
+    // a separate value take the next word (round 2: `git --no-pager log -- push --force` is a
+    // `log`), and a word is read as the shell joins it, quoted parts included (round 2: `-c
+    // user.name="Review User"`). `(?i)` makes `-c` also `-C`. With no option it is the `git\s+`
+    // each rule began with, so it matches every line the old head did.
+    let word = r#"(?:[^\s'"]|'[^']*'|"[^"]*")"#;
+    let git = format!(
+        r"(?is)git(?:\s+(?:(?:-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source)\s+{word}+|-{word}*))*\s+"
+    );
 
     vec![
         ask(
@@ -2166,6 +2171,8 @@ mod tests {
             "git push -u origin main",
             "git push origin main",
             "printf '%s\\n' 'git status push --force'",
+            // Round 2: `--no-pager` takes no value, so `log` is the subcommand and the rest paths.
+            "git --no-pager log -- push --force",
         ] {
             assert!(
                 matches!(under_its_own_grant(line), Decision::Allow { .. }),
@@ -2183,6 +2190,8 @@ mod tests {
             "git -C repo clean -fdx",
             "git clean -X",
             "git --no-pager clean -f",
+            // Round 2: a value the shell joins from quoted and unquoted parts.
+            "git -c user.name=\"Review User\" clean -f -- ./review-fixture",
         ] {
             the_rule_asks(line, "Deletes untracked files that Git cannot restore.");
         }
@@ -2190,6 +2199,35 @@ mod tests {
             under_its_own_grant("git -C x status"),
             Decision::Allow { .. }
         ));
+    }
+
+    #[test]
+    fn an_allow_rule_for_gh_does_not_cover_a_verb_an_expansion_supplies() {
+        // #280, round 2: the expansion is read where `fully_read` sees it, so a `gh` allow rule
+        // does not claim the line and the classifier asks.
+        let e = engine();
+        e.add_rule(PolicyRule::new(
+            "gh",
+            Pattern::Program {
+                program: "gh".to_string(),
+            },
+            Effect::Allow,
+        ));
+        let project = tempfile::tempdir().unwrap();
+        let here = in_project(project.path());
+        assert!(matches!(
+            e.evaluate("gh pr view 1", ActionKind::Command, &here),
+            Decision::Allow { .. }
+        ));
+        for line in ["gh pr \"$verb\" 1", "gh -R o/r pr \"$verb\" 1"] {
+            assert!(
+                matches!(
+                    e.evaluate(line, ActionKind::Command, &here),
+                    Decision::RequireApproval { .. }
+                ),
+                "`{line}`"
+            );
+        }
     }
 
     #[test]

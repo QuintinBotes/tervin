@@ -1029,6 +1029,12 @@ fn expand_one(
                 .to_string(),
         );
     }
+    if seg.name == "gh" && gh_unread(&seg) {
+        unread(
+            out,
+            "Runs `gh` with a word an expansion names, which Tervin did not read.".to_string(),
+        );
+    }
     if seg.args.iter().any(|a| brace_makes_an_option(a)) {
         unread(
             out,
@@ -1777,15 +1783,24 @@ fn read(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> Ri
     // #281: a relative target is placed in the directory the redirection runs in, which is not
     // the line's where a command on it changes directory, or where a function body or a trap
     // runs the redirection later.
+    // zsh's `chdir` is `cd` (round 2), and `builtin cd` the same builtin.
+    let moves = |w: &str| matches!(w, "cd" | "chdir" | "pushd" | "popd" | "trap" | "function");
     let placed_later = segments.iter().any(|s| {
-        matches!(s.name.as_str(), "cd" | "pushd" | "popd" | "trap" | "function")
+        moves(&s.name)
+            || (matches!(s.name.as_str(), "builtin" | "command")
+                && s.args.first().is_some_and(|a| moves(a)))
             || s.program.contains("()")
             || s.args.first().is_some_and(|a| a.starts_with("()"))
     });
+    // `$((2 > 1))` is lifted as a substitution, and its pieces (`2 > 1`) are no commands, so
+    // what they spell is no redirection (round 2).
+    let arithmetic = arithmetic_bodies(line.typed);
     for seg in segments {
         any_unparsed |= seg.unparsed;
         findings.extend(classify_segment(seg, cwd));
-        findings.extend(writes(seg, cwd, placed_later));
+        if !arithmetic.iter().any(|body| body.contains(seg.raw.trim())) {
+            findings.extend(writes(seg, cwd, placed_later));
+        }
     }
     // The rules that read the joins rather than the commands. They live here, with the
     // per-command rules, because everything that calls `assess` — the gate, and the
@@ -2336,27 +2351,73 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     out
 }
 
-/// What the output redirections in `seg` write (#281). A target inside the directory the line
-/// runs in is Moderate, as `classify_subject` rates a tool's own write inside the project, and
-/// one anywhere else is High, as it rates a write outside; `placed_later` says relative targets
-/// are not placed in `cwd`. Placed by name, symbolic links not followed, as `blast` places paths.
-fn writes(seg: &Segment, cwd: &str, placed_later: bool) -> Vec<Finding> {
-    // `[[ a > b ]]` compares.
-    if seg.name == "[[" {
-        return Vec::new();
+/// The text inside each `((` … `))` in `text`, quotes not read, so a body in a `bash -c` string
+/// is found too.
+fn arithmetic_bodies(text: &str) -> Vec<&str> {
+    let mut bodies = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find("((") {
+        let body = &rest[open + 2..];
+        let mut depth = 2usize;
+        let end = body
+            .char_indices()
+            .find(|&(_, c)| {
+                match c {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })
+            .map_or(body.len(), |(k, _)| k);
+        bodies.push(&body[..end]);
+        rest = &body[end..];
     }
+    bodies
+}
+
+/// How a redirection writes the file it names.
+#[derive(Clone, Copy)]
+enum Redirect {
+    Truncate,
+    Append,
+    /// `<>`, which creates the file if it does not exist (round 2).
+    Open,
+}
+
+/// What the redirections in `seg` write (#281). A target inside the directory the line runs in
+/// is Moderate, as `classify_subject` rates a tool's own write inside the project, and one
+/// anywhere else is High, as it rates a write outside; `placed_later` says relative targets are
+/// not placed in `cwd`. A target Tervin cannot spell out (an expansion, a glob, an unclosed
+/// quote) asks without saying where it is (round 2). Placed by name, symbolic links not
+/// followed, as `blast` places paths.
+fn writes(seg: &Segment, cwd: &str, placed_later: bool) -> Vec<Finding> {
     written_files(&seg.raw)
         .into_iter()
-        .filter(|(target, _)| {
-            !matches!(
+        .filter_map(|(written, how)| {
+            let Some(target) = literal_word(&written) else {
+                return Some(Finding {
+                    rule: "execution.unread",
+                    level: RiskLevel::High,
+                    categories: &[],
+                    reason: format!(
+                        "Writes to a file named by `{written}`, which Tervin did not read, so \
+                         it cannot say where."
+                    ),
+                    side_effects: vec![
+                        "Unknown: Tervin could not read where this writes.".to_string()
+                    ],
+                });
+            };
+            let device = matches!(
                 target.as_str(),
                 "/dev/null" | "/dev/stdout" | "/dev/stderr" | "/dev/tty"
-            ) && !target
+            ) || target
                 .strip_prefix("/dev/fd/")
-                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        })
-        .map(|(target, append)| {
-            let unread = target.contains(['$', '`', '*', '?', '[', '{']);
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+            if device {
+                return None;
+            }
             let rest = if target.starts_with(['/', '~']) {
                 target
                     .strip_prefix(cwd.trim_end_matches('/'))
@@ -2364,20 +2425,22 @@ fn writes(seg: &Segment, cwd: &str, placed_later: bool) -> Vec<Finding> {
             } else {
                 (!placed_later).then_some(target.as_str())
             };
-            let inside = !unread && rest.is_some_and(|r| !r.split('/').any(|c| c == ".."));
-            if inside {
+            let inside = rest.is_some_and(|r| !r.split('/').any(|c| c == ".."));
+            Some(if inside {
                 Finding {
                     rule: "filesystem.write",
                     level: RiskLevel::Moderate,
                     categories: &[],
-                    reason: if append {
-                        format!("Appends to `{target}`.")
-                    } else {
-                        format!("Writes to `{target}`, emptying it first if it exists.")
+                    reason: match how {
+                        Redirect::Truncate => {
+                            format!("Writes to `{target}`, emptying it first if it exists.")
+                        }
+                        Redirect::Append => format!("Appends to `{target}`."),
+                        Redirect::Open => format!(
+                            "Opens `{target}` to read and write, creating it if it does not exist."
+                        ),
                     },
-                    side_effects: vec![
-                        "Git restores the file only if it is tracked.".to_string()
-                    ],
+                    side_effects: vec!["Git restores the file only if it is tracked.".to_string()],
                 }
             } else {
                 Finding {
@@ -2389,109 +2452,181 @@ fn writes(seg: &Segment, cwd: &str, placed_later: bool) -> Vec<Finding> {
                     ),
                     side_effects: vec!["Not recoverable through Git.".to_string()],
                 }
-            }
+            })
         })
         .collect()
 }
 
-/// Each output redirection `raw` performs and whether it appends, read with the quotes, so a `>`
-/// inside them is text: `>`, `>>`, `>|`, zsh's `>!`, `&>`, `N>`, and `>&` naming a file, written
-/// as a word of its own or against one (`true>./x`). A descriptor (`2>&1`, `>&-`), `<>`, which
-/// empties nothing, and `>(…)`, which the splitter lifts, are not writes.
-fn written_files(raw: &str) -> Vec<(String, bool)> {
-    let chars: Vec<char> = raw.chars().collect();
-    let mut out = Vec::new();
+/// The word a redirection's target is, as the shell would pass it, or `None` where the shell
+/// would change it first: an expansion (outside single quotes), an unquoted glob or brace, or a
+/// quote left open (round 2: `> './x` is not a write to `'./x`, and `> './a*b'` names one file).
+fn literal_word(written: &str) -> Option<String> {
     let mut quote: Option<char> = None;
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
+    let mut chars = written.chars();
+    while let Some(c) = chars.next() {
         match (quote, c) {
             (Some('\''), '\'') | (Some('"'), '"') => quote = None,
             (Some('\''), _) => {}
-            (_, '\\') => i += 1,
+            (_, '\\') => {
+                chars.next();
+            }
+            (_, '$' | '`') => return None,
             (Some(_), _) => {}
             (None, '\'' | '"') => quote = Some(c),
-            (None, '>') if i > 0 && chars[i - 1] == '<' => {}
-            (None, '>') => {
-                let mut j = i + 1;
-                let append = chars.get(j) == Some(&'>');
-                j += usize::from(append);
-                match chars.get(j) {
-                    // `>=` and `>>=` compare and shift in arithmetic, and no file is named `=…`.
-                    Some('=') => {
-                        i = j + 1;
-                        continue;
-                    }
-                    Some('|' | '!') => j += 1,
-                    Some('&') => {
-                        j += 1;
-                        if chars
-                            .get(j)
-                            .is_some_and(|d| d.is_ascii_digit() || *d == '-')
-                        {
-                            i = j + 1;
-                            continue;
-                        }
-                    }
-                    Some('(') => {
-                        i = j + 1;
-                        continue;
-                    }
-                    _ => {}
-                }
-                while chars.get(j).is_some_and(|c| matches!(c, ' ' | '\t')) {
-                    j += 1;
-                }
-                let start = j;
-                let mut inner: Option<char> = None;
-                while j < chars.len() {
-                    let t = chars[j];
-                    match (inner, t) {
-                        (Some(open), _) if t == open => inner = None,
-                        (Some(_), _) => {}
-                        (None, '\\') => j += 1,
-                        (None, '\'' | '"') => inner = Some(t),
-                        (None, t) if t.is_whitespace() || ";|&<>()".contains(t) => break,
-                        _ => {}
-                    }
-                    j += 1;
-                }
-                let end = j.min(chars.len());
-                let written: String = chars[start..end].iter().collect();
-                let target = shell_words::split(&written)
-                    .ok()
-                    .and_then(|w| w.into_iter().next())
-                    .unwrap_or(written);
-                if !target.is_empty() {
-                    out.push((target, append));
-                }
-                i = end;
+            (None, '*' | '?' | '[' | '{') => return None,
+            _ => {}
+        }
+    }
+    match shell_words::split(written).ok()?.as_slice() {
+        [word] => Some(word.clone()),
+        _ => None,
+    }
+}
+
+/// Each redirection `raw` writes through, and how, read with the quotes, so a `>` inside them is
+/// text: `>`, `>>`, `>|`, zsh's `>!`, `&>`, `N>`, `>&` naming a file, and `<>`, written as a word
+/// of its own or against one (`true>./x`, `true >=x`). A descriptor (`2>&1`, `>& 2`, `>&-`) and
+/// `>(…)`, which the splitter lifts, are not writes, and neither is a `>` inside `[[ … ]]`, which
+/// compares, or inside `(( … ))` and `$(( … ))`, which is arithmetic (round 2).
+fn written_files(raw: &str) -> Vec<(String, Redirect)> {
+    let chars: Vec<char> = raw.chars().collect();
+    let word_starts =
+        |i: usize| i == 0 || chars[i - 1].is_whitespace() || ";&|(!".contains(chars[i - 1]);
+    let mut out = Vec::new();
+    let mut quote: Option<char> = None;
+    // Inside `[[ … ]]`, and how many parentheses are open inside arithmetic.
+    let mut test = false;
+    let mut arith = 0usize;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        let how = match (quote, c) {
+            (Some('\''), '\'') | (Some('"'), '"') => {
+                quote = None;
+                None
+            }
+            (Some('\''), _) => None,
+            (_, '\\') => {
+                i += 1;
+                None
+            }
+            (Some(_), _) => None,
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                None
+            }
+            (None, '(') if arith > 0 => {
+                arith += 1;
+                None
+            }
+            (None, ')') if arith > 0 => {
+                arith -= 1;
+                None
+            }
+            (None, '(') if next == Some('(') => {
+                arith = 2;
+                i += 1;
+                None
+            }
+            (None, '[') if next == Some('[') && word_starts(i) => {
+                test = true;
+                None
+            }
+            (None, ']') if next == Some(']') && test => {
+                test = false;
+                None
+            }
+            _ if arith > 0 || test => None,
+            (None, '<') if next == Some('>') => {
+                i += 1;
+                Some(Redirect::Open)
+            }
+            (None, '>') if next == Some('>') => {
+                i += 1;
+                Some(Redirect::Append)
+            }
+            (None, '>') => Some(Redirect::Truncate),
+            _ => None,
+        };
+        i += 1;
+        let Some(how) = how else { continue };
+        // `i` is past the operator; what may follow it before the target.
+        let mut duplicates = false;
+        match chars.get(i) {
+            Some('|' | '!') if !matches!(how, Redirect::Open) => i += 1,
+            Some('&') if !matches!(how, Redirect::Open) => {
+                i += 1;
+                duplicates = true;
+            }
+            Some('(') => {
+                i += 1;
                 continue;
             }
             _ => {}
         }
-        i += 1;
+        while chars.get(i).is_some_and(|c| matches!(c, ' ' | '\t')) {
+            i += 1;
+        }
+        let start = i;
+        let mut inner: Option<char> = None;
+        while i < chars.len() {
+            let t = chars[i];
+            match (inner, t) {
+                (Some(open), _) if t == open => inner = None,
+                (Some('"'), '\\') => i += 1,
+                (Some(_), _) => {}
+                (None, '\\') => i += 1,
+                (None, '\'' | '"') => inner = Some(t),
+                (None, t) if t.is_whitespace() || ";|&<>()".contains(t) => break,
+                _ => {}
+            }
+            i += 1;
+        }
+        i = i.min(chars.len());
+        let written: String = chars[start..i].iter().collect();
+        let descriptor = written == "-" || written.bytes().all(|b| b.is_ascii_digit());
+        if !written.is_empty() && !(duplicates && descriptor) {
+            out.push((written, how));
+        }
     }
     out
 }
 
-/// What `gh` changes on GitHub (#280), from its words that do not begin with `-`, in the order
-/// written. Each pair's second word is looked for anywhere after its first, so an option's value
-/// between them (`gh pr -R o/r merge 1`) is passed over rather than read.
+/// `gh`'s command and verb (#280): its first two words that are neither an option nor the value
+/// of `-R`/`--repo`, the one option `gh` takes before a verb, so `gh -R o/r pr merge 1` and `gh pr
+/// -R o/r merge 1` are both a `pr merge` and `gh repo view delete` a `repo view` (round 2). Also
+/// whether any word up to the verb, a `-R` value included, holds an expansion.
+fn gh_command(args: &[String]) -> (Vec<&str>, bool) {
+    let mut words = Vec::new();
+    let mut expansion = false;
+    let mut i = 0;
+    while i < args.len() && words.len() < 2 {
+        let a = args[i].as_str();
+        i += 1;
+        expansion |= a.contains(['$', '`']);
+        if a == "-R" || a == "--repo" {
+            expansion |= args.get(i).is_some_and(|v| v.contains(['$', '`']));
+            i += 1;
+        } else if !a.starts_with('-') {
+            words.push(a);
+        }
+    }
+    (words, expansion)
+}
+
+/// Whether `gh` runs with a word an expansion supplies where its command or verb stands, or
+/// anywhere on an `api` request, whose method or fields it could supply (round 1, A: `gh pr
+/// "${verb:-merge}" 1`; round 2: `gh -R o/r pr "$verb" 1`). Read in `expand_one`, so an allow
+/// rule does not claim to have covered it either.
+fn gh_unread(seg: &Segment) -> bool {
+    let (words, expansion) = gh_command(&seg.args);
+    expansion || (words.first() == Some(&"api") && seg.args.iter().any(|a| a.contains(['$', '`'])))
+}
+
+/// What `gh` changes on GitHub (#280), from its command and verb.
 fn github(seg: &Segment) -> Vec<Finding> {
-    let words: Vec<&str> = seg
-        .args
-        .iter()
-        .map(String::as_str)
-        .filter(|a| !a.starts_with('-'))
-        .collect();
-    let then = |first: &str, second: &str| {
-        words
-            .iter()
-            .position(|w| *w == first)
-            .is_some_and(|i| words[i + 1..].contains(&second))
-    };
-    let api = words.contains(&"api");
+    let (words, _) = gh_command(&seg.args);
     let mut out = Vec::new();
     let mut found = |level, rule, categories, reason: &str, effect: &str| {
         out.push(Finding {
@@ -2502,90 +2637,111 @@ fn github(seg: &Segment) -> Vec<Finding> {
             side_effects: vec![effect.to_string()],
         })
     };
-    // Round 1, A: `gh pr "${verb:-merge}" 1`. An expansion where the subcommand is, or anywhere
-    // on a request whose method or fields it could supply.
-    if words.iter().take(2).any(|w| w.contains('$'))
-        || (api && seg.args.iter().any(|a| a.contains('$')))
-    {
-        found(
-            RiskLevel::High,
-            "execution.unread",
-            &[],
-            "Runs `gh` with a word an expansion names, which Tervin did not read.",
-            "Unknown: Tervin could not read what this changes.",
-        );
-    }
     let shared = "Changes a repository other people use.";
-    if then("pr", "merge") {
-        found(
+    let gone = "Not recoverable from this machine.";
+    match words.as_slice() {
+        ["pr", "merge"] => found(
             RiskLevel::High,
             "remote.change",
             &[RiskCategory::Network],
             "Merges a pull request on GitHub.",
             shared,
-        );
-    }
-    if then("pr", "close") {
-        found(
+        ),
+        ["pr", "close"] => found(
             RiskLevel::High,
             "remote.change",
             &[RiskCategory::Network],
             "Closes a pull request on GitHub.",
             shared,
-        );
-    }
-    let gone = "Not recoverable from this machine.";
-    if then("repo", "delete") {
-        found(
+        ),
+        ["repo", "delete"] => found(
             RiskLevel::Critical,
             "remote.delete",
             &[RiskCategory::Network, RiskCategory::Destructive],
             "Deletes a repository on GitHub.",
             gone,
-        );
-    }
-    if then("release", "delete") {
-        found(
+        ),
+        ["release", "delete"] => found(
             RiskLevel::High,
             "remote.delete",
             &[RiskCategory::Network, RiskCategory::Destructive],
             "Deletes a release on GitHub.",
             gone,
-        );
-    }
-    if api && api_writes(&seg.args) {
-        found(
+        ),
+        ["api", ..] if api_writes(&seg.args) => found(
             RiskLevel::High,
             "remote.change",
             &[RiskCategory::Network],
             "Sends a request that can change something on GitHub.",
             shared,
-        );
+        ),
+        _ => {}
     }
     out
 }
 
 /// Whether `gh api`'s arguments make a request other than a read: a method other than `GET` or
-/// `HEAD`, or, with none given, a field or an input, which makes `gh` send a `POST`.
-fn api_writes<'a>(args: &'a [String]) -> bool {
+/// `HEAD`, or, with none given, a field or an input, which makes `gh` send a `POST`. Read as `gh`
+/// reads its options: a short cluster's letters are flags until one that takes a value, whose
+/// value is the rest of the word or the next word (round 2: `-if text=x` is a field), and an
+/// option's value is never read as an option (round 2: `--template -XGET`).
+fn api_writes(args: &[String]) -> bool {
+    const WITH_VALUE: [&str; 17] = [
+        "method",
+        "X",
+        "field",
+        "F",
+        "raw-field",
+        "f",
+        "header",
+        "H",
+        "input",
+        "jq",
+        "q",
+        "template",
+        "t",
+        "preview",
+        "p",
+        "cache",
+        "hostname",
+    ];
     let mut method: Option<&str> = None;
     let mut field = false;
-    for (i, a) in args.iter().enumerate() {
-        let given = |rest: &'a str| -> Option<&'a str> {
-            match rest.strip_prefix('=').unwrap_or(rest) {
-                "" => args.get(i + 1).map(String::as_str),
-                value => Some(value),
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        i += 1;
+        let (name, attached) = if let Some(long) = a.strip_prefix("--") {
+            match long.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (long, None),
             }
+        } else if let Some(cluster) = a.strip_prefix('-').filter(|c| !c.is_empty()) {
+            // Every short option but `-i` takes a value.
+            match cluster.char_indices().find(|(_, c)| *c != 'i') {
+                Some((k, c)) => {
+                    let rest = &cluster[k + c.len_utf8()..];
+                    (
+                        &cluster[k..k + c.len_utf8()],
+                        (!rest.is_empty()).then_some(rest),
+                    )
+                }
+                None => continue,
+            }
+        } else {
+            continue;
         };
-        if let Some(rest) = a.strip_prefix("--method") {
-            method = given(rest);
-        } else if let Some(rest) = a.strip_prefix("-X") {
-            method = given(rest);
-        } else if ["--field", "--raw-field", "--input", "-f", "-F"]
-            .iter()
-            .any(|f| a.starts_with(f))
-        {
-            field = true;
+        if !WITH_VALUE.contains(&name) {
+            continue;
+        }
+        let value = attached.or_else(|| {
+            i += 1;
+            args.get(i - 1).map(String::as_str)
+        });
+        match name {
+            "method" | "X" => method = value,
+            "field" | "F" | "raw-field" | "f" | "input" => field = true,
+            _ => {}
         }
     }
     method.map_or(field, |m| {
@@ -6005,6 +6161,11 @@ mod tests {
             "gh api repos/o/r/issues -ftitle=x",
             // Round 1, A: the subcommand an expansion supplies.
             "verb=; gh pr \"${verb:-merge}\" 1",
+            // Round 2: `-R`'s value before an expanded verb; a field in a cluster; an option's
+            // value that looks like a method.
+            "gh -R o/r pr \"$verb\" 1",
+            "gh api -if text=review markdown",
+            "gh api -X POST graphql -f 'query={viewer{login}}' --template -XGET",
         ] {
             at_least_high(line);
         }
@@ -6023,6 +6184,9 @@ mod tests {
             "gh pr view \"$n\"",
             "gh api repos/o/r",
             "gh api -X GET repos/o/r",
+            // Round 2: `delete` is `view`'s operand here, not the verb.
+            "gh repo view delete",
+            "gh pr view 1 --repo o/r",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
@@ -6040,6 +6204,13 @@ mod tests {
             "echo hi >> log",
             "echo hi > /Users/dev/proj/out",
             "echo hi >| out",
+            // Round 2: a redirection after a test, a file named `=…`, `<>`, which creates its
+            // file, and a quoted glob character, which names one file.
+            "[[ -n x ]] > ./review-fixture",
+            "true >=review-fixture",
+            "true 1<> ./review-fixture",
+            "cat <> f",
+            "true > './review*fixture'",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Moderate, "{line}");
         }
@@ -6056,8 +6227,46 @@ mod tests {
             "pushd /tmp; true > x",
             "f() { printf ready > ./review-fixture; }",
             "trap 'printf ready > ./review-fixture' EXIT",
+            // Round 2: zsh's `chdir` is `cd`.
+            "chdir .. && true >> ./review-fixture",
+            "builtin cd /tmp; true > ./review-fixture",
         ] {
             at_least_high(line);
+        }
+        // Each of these asked before #281 for another reason; the write is now one of its own.
+        for line in [
+            "cd /tmp && true > ./review-fixture",
+            "f() { printf ready > ./review-fixture; }",
+            "trap 'printf ready > ./review-fixture' EXIT",
+        ] {
+            assert!(
+                assess(line).reasons.iter().any(|r| r
+                    == "Writes to `./review-fixture`, outside the directory this line runs in."),
+                "{line}"
+            );
+        }
+        // Round 2: a target Tervin cannot spell out asks without saying where it is.
+        for (line, written) in [
+            ("target=./review-fixture; true > \"$target\"", "\"$target\""),
+            ("true > './review-fixture", "'./review-fixture"),
+            ("true > ./*.log", "./*.log"),
+        ] {
+            let r = assess(line);
+            assert!(r.level >= RiskLevel::High, "{line}");
+            assert!(
+                r.reasons.contains(&format!(
+                    "Writes to a file named by `{written}`, which Tervin did not read, so it \
+                     cannot say where."
+                )),
+                "{line}: {:?}",
+                r.reasons
+            );
+            assert!(
+                !r.reasons
+                    .iter()
+                    .any(|r| r.contains("outside the directory")),
+                "{line}"
+            );
         }
         for line in [
             "ls > /dev/null",
@@ -6067,7 +6276,11 @@ mod tests {
             "make 2>&1 | tee log",
             "echo '>' x",
             "echo \\> x",
-            "cat <> f",
+            // Round 2: a descriptor after a space, and `>` that compares or is arithmetic.
+            "true >& 2",
+            "[[ b > a ]]",
+            "echo $((2 > 1))",
+            "echo $(( (2) >= 1 ))",
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
