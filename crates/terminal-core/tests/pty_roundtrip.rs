@@ -698,9 +698,16 @@ fn status_reports(pane: &harness::Pane) -> Vec<(&terminal_core::PtyChunk, usize)
 fn a_status_report_split_across_two_reads_yields_one_signal() {
     // The sleep is what forces a chunk boundary inside the sequence: the pump
     // flushes on a quiet moment, so the report's head and tail arrive apart.
+    //
+    // Its diagnostics go nowhere, because anything the shell writes between the two
+    // halves is inside the report, and a report holding it is discarded whole. Under
+    // a full workspace run a fork can fail at the process limit, and bash 3.2 then
+    // writes `sh: fork: Resource temporarily unavailable` there at once: no signal,
+    // and `SPLIT-DONE` still printed (#231).
     let script = format!(
         concat!(
-            r#"printf '\033]7501;state=wor'; sleep 1; printf 'king:app=sync\033\\';"#,
+            r#"printf '\033]7501;state=wor'; {{ sleep 1; }} 2>/dev/null; "#,
+            r#"printf 'king:app=sync\033\\';"#,
             "echo {}\n",
         ),
         only_in_output("SPLIT-DONE"),
@@ -715,7 +722,13 @@ fn a_status_report_split_across_two_reads_yields_one_signal() {
     );
 
     let reports = status_reports(&pane);
-    assert_eq!(reports.len(), 1, "every signal: {:?}", pane.signals);
+    assert_eq!(
+        reports.len(),
+        1,
+        "every signal: {:?}\nwhat the pane received: {:?}",
+        pane.signals,
+        pane.text
+    );
     let (chunk, index) = reports[0];
     let signal = &chunk.signals[index];
     assert_eq!(

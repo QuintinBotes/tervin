@@ -2,6 +2,7 @@
 name = "tervin-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Shared Tervin domain types: identifiers, thread states, the unified event stream, and capability model."
 

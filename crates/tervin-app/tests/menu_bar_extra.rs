@@ -970,23 +970,6 @@ mod menu_bar_extra {
     /// the only way one icon is legible in a light bar, a dark one, and under a desktop
     /// tint. A single non-zero colour channel switches that off — the icon stops
     /// inverting and stays black on a dark menu bar, where it disappears.
-    // Four `chunks_exact(4)` below walk an RGBA buffer a pixel at a time, and clippy
-    // 1.98 asks for `as_chunks::<4>()` instead. That method stabilised in Rust 1.88 and
-    // this workspace's MSRV is 1.82, which `Cargo.toml` declares and CI builds against —
-    // so taking the suggestion would raise the MSRV to silence a style lint on a test.
-    // Delete this when the MSRV passes 1.88, and take the suggestion then.
-    //
-    // It does not fire on every toolchain: the lint is newer than the 1.97.1 this was
-    // written on, which is why it reached CI rather than being caught locally.
-    // `unknown_lints` first, and it is not belt-and-braces: the lint being silenced does
-    // not exist before 1.98, so a toolchain older than CI's warns about the silencing
-    // itself. Without it this trades a warning on CI for a warning on the machine the
-    // code is written on, which is the worse half.
-    #[allow(
-        unknown_lints,
-        clippy::chunks_exact_to_as_chunks,
-        reason = "as_chunks stabilised after this workspace's declared MSRV of 1.82, and                   the lint asking for it does not exist before 1.98"
-    )]
     #[test]
     fn the_menu_bar_icon_is_a_template_image_with_no_colour_in_it() {
         let rgba = menu_bar::mark_rgba();
@@ -995,9 +978,10 @@ mod menu_bar_extra {
             menu_bar::MARK_WIDTH * menu_bar::MARK_HEIGHT * 4,
             "the bitmap is not the size it says it is"
         );
+        let (pixels, _) = rgba.as_chunks::<4>();
 
-        let coloured = rgba
-            .chunks_exact(4)
+        let coloured = pixels
+            .iter()
             .filter(|px| px[0] != 0 || px[1] != 0 || px[2] != 0)
             .count();
         assert_eq!(
@@ -1009,8 +993,8 @@ mod menu_bar_extra {
         // And it is a shape rather than a blank or a solid block: some of it is drawn and
         // some of it is not. A rasteriser that silently produced nothing would otherwise
         // pass every assertion above.
-        let opaque = rgba.chunks_exact(4).filter(|px| px[3] == 255).count();
-        let clear = rgba.chunks_exact(4).filter(|px| px[3] == 0).count();
+        let opaque = pixels.iter().filter(|px| px[3] == 255).count();
+        let clear = pixels.iter().filter(|px| px[3] == 0).count();
         assert!(
             opaque > 0 && clear > 0,
             "the icon is not a shape: {opaque} pixels drawn, {clear} left clear"
@@ -1018,7 +1002,7 @@ mod menu_bar_extra {
         // The bars' corners are arcs, so anti-aliasing is what stops them reading as a
         // staircase at 18 points.
         assert!(
-            rgba.chunks_exact(4).any(|px| px[3] > 0 && px[3] < 255),
+            pixels.iter().any(|px| px[3] > 0 && px[3] < 255),
             "no pixel is partly covered, so the corners were drawn without anti-aliasing"
         );
     }

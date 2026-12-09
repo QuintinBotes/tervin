@@ -2,6 +2,7 @@
 name = "tervin-work"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Tervin's work model: Specs, Tasks, the transition table, roles, gates, and verdicts."
 

@@ -209,6 +209,25 @@ describe("Answering a permission request", () => {
     // disabled would be a gate nobody can pass.
     expect(button(container, "Don't run it").disabled).toBe(false);
   });
+
+  it("an_agents_request_offers_no_edit_and_keeps_its_answers", () => {
+    // #153. An agent runs its own command, so an edit was never delivered to one: the
+    // host took the request out of the pending set and the agent waited on nothing. The
+    // host refuses that edit now, and the sheet does not offer it.
+    useWorkspace.setState({
+      pendingApprovals: [{ ...pendingRequest(), thread_id: "thr-agent" }],
+    });
+    const { container, queryByText } = render(<ApprovalSheet />);
+
+    const box = container.querySelector<HTMLTextAreaElement>(
+      '[data-testid="approval-action"]',
+    )!;
+    expect(box.readOnly).toBe(true);
+    fireEvent.change(box, { target: { value: "ls build" } });
+    expect(queryByText("Run edited command")).toBeNull();
+    expect(button(container, "Allow once").disabled).toBe(false);
+    expect(button(container, "Don't run it").disabled).toBe(false);
+  });
 });
 
 /**
