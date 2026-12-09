@@ -170,8 +170,8 @@ describe("ending a Thread", () => {
     await useWorkspace.getState().loadRecentThreads();
     useWorkspace.getState().setActiveThread("thr_c0ffee");
 
-    const { getByTestId } = render(<ThreadPanel />);
-    expect(getByTestId("thread-end")).toBeTruthy();
+    const { findByTestId } = render(<ThreadPanel />);
+    expect(await findByTestId("thread-end")).toBeTruthy();
   });
 
   it("a_stop_that_fails_after_the_session_went_still_takes_end_thread_away", async () => {
