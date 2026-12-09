@@ -143,3 +143,32 @@ prompt goes to the person, allow once or deny (not "whole": round 1 P2, a `Write
 not on the sheet), why the flag is passed and when it is not, the possible second question, and
 the race with a person's own `PermissionRequest` hook.
 
+## Part 3: #200, an ACP `terminal/create` with an `env` list is declined
+
+**Today.** `handle_terminal_create` rates and asks Tervin Rules about `command` and `args` only,
+then applies the request's `env` to the process it spawns. Reproduced on this branch with no fix
+(the same claim as the `fix-adapter-issues` reproduction): `git status` with `env` setting
+`GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=core.fsmonitor`, `GIT_CONFIG_VALUE_0=<program>`, beside
+`git status` with `env: []`; Tervin Rules were asked twice about `{"command":"git status"}`.
+
+**Change** (design 2 of the earlier branch, whose rounds 2 and 3 confirmed it: "The env refusal
+is confirmed."). After the container check and the `command` check, before classification, the
+timeline's `permission.requested` and the arbiter: `env` absent, `null` or `[]` goes on; anything
+else (a non-empty array, an object, a string, a number) is refused with `ERR_REFUSED` and a
+sentence saying why and that nothing ran. The code that read `env` and applied it to the child is
+deleted, so no `env` is ever applied. The child keeps Tervin's own environment, as a request with
+no `env` does today.
+
+**Not changed.** The directory the classifier is handed (`conn.shared.cwd`, not the request's
+`cwd`), which the earlier branch's round 2 found is a separate gap that predates #200, and whose
+round 3 found the obvious change worse. It is reported for its own issue, not changed here.
+
+**Test.** `acp_terminal_create_applies_an_env_no_classified_line_shows` (`fresh_shell.rs`), which
+asserted today's behaviour, becomes `acp_terminal_create_with_an_env_list_is_declined_and_runs_nothing`:
+Tervin Rules asked only about the request with no env, one `git status` run, the fsmonitor
+program never ran, and the agent's refusal names `env`. Failed before the change with
+`left: [{"command":"git status"}, {"command":"git status"}]`.
+
+**Docs.** `docs/AGENTS.md` "What an agent can reach"; spec 054 `tasks.md`'s two references to the
+old test.
+

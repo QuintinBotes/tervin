@@ -1071,7 +1071,10 @@ the gate cover them:
 - `terminal/*` commands go through Tervin Rules first, are spawned directly rather than
   through a shell, and are killed when the session ends. A session launched in a container
   is offered none, and a `terminal/create` it sends is refused with the reason: the command
-  would run on the host, outside the container and its mounts.
+  would run on the host, outside the container and its mounts. A `terminal/create` with a
+  non-empty `env` list is refused before Tervin Rules are asked, and runs nothing: the rules
+  rate the command line, and `GIT_CONFIG_COUNT` and its keys there would choose a program
+  `git` runs that the line does not show.
 
 That argument holds for ACP version 1 only, so version 1 is the only one Tervin will read. An
 agent that answers `initialize` with any other version, or with none, is disconnected before a

@@ -2250,6 +2250,23 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
             .await;
         return;
     };
+    // Before the gate: Tervin Rules rate the command line, and an `env` list is not on it.
+    // `GIT_CONFIG_COUNT` and its keys there choose a program `git status` runs (#200).
+    let no_env = match params.get("env") {
+        None | Some(Value::Null) => true,
+        Some(Value::Array(list)) => list.is_empty(),
+        Some(_) => false,
+    };
+    if !no_env {
+        conn.respond_error(
+            id,
+            ERR_REFUSED,
+            "Tervin does not run a command with an `env` list: Tervin Rules rate the command \
+             line, and these variables are not on it. Nothing was run.",
+        )
+        .await;
+        return;
+    }
     let args: Vec<String> = params
         .get("args")
         .and_then(Value::as_array)
@@ -2340,21 +2357,6 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         return;
     }
 
-    let env: Vec<(String, String)> = params
-        .get("env")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(|e| {
-                    Some((
-                        e.get("name")?.as_str()?.to_string(),
-                        e.get("value")?.as_str()?.to_string(),
-                    ))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
     let limit = params
         .get("outputByteLimit")
         .and_then(Value::as_u64)
@@ -2367,7 +2369,6 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     let mut child = match tokio::process::Command::new(command)
         .args(&args)
         .current_dir(&cwd)
-        .envs(env)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
