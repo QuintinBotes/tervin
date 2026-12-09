@@ -28,7 +28,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { beginPaneMove } from "../lib/panemove";
-import { leaf, splitPane } from "../lib/panes";
+import { leaf, serialise, splitPane } from "../lib/panes";
+import { SESSION_VERSION } from "../lib/session";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
 import { checkpointSerialiser, TerminalPane } from "./TerminalPane";
 
@@ -482,6 +483,50 @@ describe("A pane restored with a new shell after a restart", () => {
     const live = await mount(HELD);
     await waitFor(() => expect(screenOf(live)).toContain(REATTACHED));
     expect(screenOf(live)).not.toContain("was not continued");
+  });
+
+  it("does_not_run_again_the_program_a_pane_an_agent_was_seen_in_was_opened_with", async () => {
+    // Spec 055, T040 (IPC review round 3, I9): a profile that runs `claude --resume <id>` with
+    // a prompt, run again on a restore, starts a turn before anyone types. The snapshot goes
+    // through `restoreSession` with the fields the window's pane factory copies, then the pane
+    // mounts, asks the supervisor, is refused, and starts what it starts.
+    const saved = JSON.stringify({
+      version: SESSION_VERSION,
+      savedAt: "2026-11-17T00:00:00.000Z",
+      tabs: [{ title: "agent", tree: serialise(leaf("saved-agent")), activePaneId: "saved-agent" }],
+      panes: [
+        {
+          id: "saved-agent",
+          title: "claude",
+          cwd: "/fixture/agent",
+          program: "claude",
+          args: ["--resume", SESSION, "carry on"],
+          backendId: GONE_SESSION,
+          agentSession: { runtimeId: "claude-code", sessionId: SESSION },
+        },
+      ],
+      activeTabIndex: 0,
+    });
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(saved);
+    useWorkspace.setState({ panes: {}, tabs: [], activeTabId: null });
+    const restored = await useWorkspace.getState().restoreSession((p) => ({
+      ...restoredPane(`restored_${p.id}`, { cwd: p.cwd, title: p.title }),
+      program: p.program,
+      args: p.args,
+    }));
+    expect(restored).toBe(true);
+    const id = Object.keys(useWorkspace.getState().panes)[0]!;
+
+    const host = await mount(id);
+    // Live handback is still asked for first.
+    await waitFor(() => expect(attaches).toContain(GONE_SESSION));
+    await waitFor(() => expect(api.ptySpawn).toHaveBeenCalled());
+    const [config] = vi.mocked(api.ptySpawn).mock.calls[0]!;
+    expect(config.program ?? null).toBeNull();
+    expect(config.args ?? []).toEqual([]);
+    // And it says what it is: a shell, not the program started again.
+    await waitFor(() => expect(carries(screenOf(host), NEW_SHELL)).toBe(true));
+    expect(screenOf(host)).toContain(`claude --resume ${SESSION} continues it`);
   });
 });
 

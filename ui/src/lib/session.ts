@@ -503,7 +503,13 @@ export function planRestore(
       // in this tab or another, collapses as a missing pane's does. A pane drawn in two tabs
       // is one terminal mounted twice (spec 051 review round 1, finding 26).
       if (created.has(savedId)) return null;
-      const pane: RestoredPane = { ...saved, newId: freshId(saved), restoreKey: savedId };
+      // A pane an agent was seen in comes back as a plain shell (spec 055, T040): its program
+      // can be `claude --resume <id> "<prompt>"`, which run again starts a turn before anyone
+      // types. Live handback is untouched, since `backendId` is kept. The cost: a row saved
+      // under that program no longer matches the pane, so its output is not replayed.
+      const { program: _program, args: _args, ...plain } = saved;
+      const base = saved.agentSession ? plain : saved;
+      const pane: RestoredPane = { ...base, newId: freshId(base), restoreKey: savedId };
       created.set(savedId, pane);
       idsInTab.push(pane.newId);
       return pane.newId;
