@@ -8345,6 +8345,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
               (started?.links.find((l) => "pane_id" in l) as { pane_id?: string } | undefined)
                 ?.pane_id ??
               null,
+            // A stop's kept checkout outlives the session, and its cleanup is offered from here.
+            keptWorktree: now?.keptWorktree,
           },
         },
       };

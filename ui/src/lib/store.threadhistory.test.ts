@@ -230,6 +230,22 @@ describe("opening a Thread asks the registry when the row has no answer", () => 
   });
 });
 
+describe("a worktree a stop kept (#360)", () => {
+  it("is_still_on_the_row_after_its_history_is_read", async () => {
+    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "completed", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true,
+          keptWorktree: "/wt/t1" },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    expect(useWorkspace.getState().threads.t1!.keptWorktree).toBe("/wt/t1");
+  });
+});
+
 describe("the registry's answers, in the order they were asked", () => {
   const info = { thread_id: "t1", running: true, accepts_input: true } as unknown as api.ThreadInfo;
   const row = () => ({ id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "idle" as const,
