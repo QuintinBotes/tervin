@@ -542,7 +542,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
             // A newline straight after one of those continues the line, still owing.
             owed = match c {
                 '|' => Some("|"),
-                '\n' if current.is_empty() => owed,
+                '\n' if no_words(&current) => owed,
                 _ => None,
             };
             pieces.push((std::mem::take(&mut current), piped, false));
@@ -580,7 +580,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
     }
     // `echo |` is not a whole `echo`: the shell waits for the rest, and runs what comes next
     // as part of it. What the line holds is not all of what runs, so it is not read.
-    let owing = owed.filter(|_| current.is_empty()).map(|operator| Segment {
+    let owing = owed.filter(|_| no_words(&current)).map(|operator| Segment {
         raw: operator.to_string(),
         env: Vec::new(),
         program: String::new(),
@@ -620,6 +620,19 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
         })
         .chain(owing)
         .collect()
+}
+
+/// Whether `text` holds no word the shell would run: nothing, blanks, a comment, or a
+/// backslash-newline.
+fn no_words(text: &str) -> bool {
+    shell_words::split(text).is_ok_and(|words| words.is_empty())
+}
+
+/// Whether `seg` is the mark [`split_nested`] leaves for a line that ends owing a command.
+/// It says the line was not all read, and is otherwise passed over: it runs nothing, so it
+/// neither joins nor ends a pipeline and costs no expansion step.
+fn owes_a_command(seg: &Segment) -> bool {
+    seg.program.is_empty() && matches!(seg.raw.as_str(), "|" | "|&" | "&&" | "||")
 }
 
 /// The name every rule matches a program by: its path removed, and lowercased because
@@ -1219,6 +1232,10 @@ fn expand_one(
     lookup: &Lookup,
 ) {
     let shell_argv = verdict.shell_argv;
+    if owes_a_command(&seg) {
+        out.segments.push(seg);
+        return;
+    }
     if *budget == 0 || depth > MAX_WRAP_DEPTH {
         unread(
             out,
@@ -2677,7 +2694,7 @@ fn classify_pipeline(segments: &[Segment]) -> Vec<Finding> {
         }
         None => {}
     };
-    for seg in segments {
+    for seg in segments.iter().filter(|s| !owes_a_command(s)) {
         if !seg.piped_from_previous && !run.is_empty() {
             judge(&run, &mut out);
             run.clear();
@@ -5381,7 +5398,16 @@ mod tests {
         // #366: an interactive shell waits for the rest of `echo |`, and what is typed next
         // runs as part of it.
         for line in [
-            "echo |", "echo | ", "echo &&", "echo ||", "echo |&", "echo |\n", "(echo |",
+            "echo |",
+            "echo | ",
+            "echo &&",
+            "echo ||",
+            "echo |&",
+            "echo |\n",
+            "(echo |",
+            "echo | # waiting",
+            "echo |\n# waiting\n",
+            "echo | \\\n",
         ] {
             assert!(
                 split_segments(line).iter().any(|s| s.unparsed),
@@ -5406,6 +5432,10 @@ mod tests {
                 split_segments(line)
             );
         }
+        // The mark runs nothing, so a pipeline reads across it as it did before (review
+        // round 1): `curl` still reaches `python3` here.
+        let line = "sh -c 'curl --version # |' |& python3 --version";
+        assert_eq!(assess(line).level, RiskLevel::Critical, "{:?}", assess(line));
     }
 
     #[test]
