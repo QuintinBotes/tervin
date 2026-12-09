@@ -386,6 +386,8 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
     let mut subst_depth = 0usize;
     let mut subst: String = String::new();
     let mut subshell_depth = 0usize;
+    // The operator last met that a command has to follow, until one does (#366).
+    let mut owed: Option<&'static str> = None;
 
     let chars: Vec<char> = command.chars().collect();
     let mut i = 0;
@@ -497,6 +499,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
             None
         };
         if matches!(two, Some(['&', '&']) | Some(['|', '|'])) {
+            owed = Some(if c == '&' { "&&" } else { "||" });
             pieces.push((std::mem::take(&mut current), piped, false));
             // `||` is a fallback, not a pipe: nothing flows from the left command to
             // the right one, so the two-character case has to be taken first.
@@ -529,12 +532,19 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
         }
         // `|&` pipes as `|` does, and the errors with it.
         if matches!(two, Some(['|', '&'])) {
+            owed = Some("|&");
             pieces.push((std::mem::take(&mut current), piped, false));
             piped = true;
             i += 2;
             continue;
         }
         if c == ';' || c == '|' || c == '\n' || c == '&' {
+            // A newline straight after one of those continues the line, still owing.
+            owed = match c {
+                '|' => Some("|"),
+                '\n' if current.is_empty() => owed,
+                _ => None,
+            };
             pieces.push((std::mem::take(&mut current), piped, false));
             piped = c == '|';
             i += 1;
@@ -551,6 +561,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
         }
         if c == ')' && subshell_depth > 0 {
             subshell_depth -= 1;
+            owed = None;
             pieces.push((std::mem::take(&mut current), piped, false));
             piped = false;
             i += 1;
@@ -567,6 +578,19 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
     if subst_depth > 0 && !subst.is_empty() {
         pieces.push((subst, false, true));
     }
+    // `echo |` is not a whole `echo`: the shell waits for the rest, and runs what comes next
+    // as part of it. What the line holds is not all of what runs, so it is not read.
+    let owing = owed.filter(|_| current.is_empty()).map(|operator| Segment {
+        raw: operator.to_string(),
+        env: Vec::new(),
+        program: String::new(),
+        name: String::new(),
+        args: Vec::new(),
+        unparsed: true,
+        piped_from_previous: false,
+        continues_from_input: false,
+        only_for_the_reader: false,
+    });
     pieces.push((current, piped, false));
 
     let read = names_read(command);
@@ -594,6 +618,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
                 parse_segment(&p, piped, &read).into_iter().collect()
             }
         })
+        .chain(owing)
         .collect()
 }
 
@@ -4064,15 +4089,16 @@ mod tests {
         // disagree on the words, since nothing that splits, expands or escapes is left in
         // it. Every segment of every plain corpus line becomes `printf`'s arguments, one
         // script per shell, so nothing the corpus names runs; a segment with a redirection
-        // is left out, because the shell would perform it. A unit test rather than one in
-        // tests/, because `plain_line` is the crate's own.
+        // is left out, because the shell would perform it, and so is one the splitter says
+        // it did not read (` | ` alone, #366). A unit test rather than one in tests/,
+        // because `plain_line` is the crate's own.
         let mut segments: Vec<String> = Vec::new();
         for line in corpus() {
             if git::plain_line(&line, false).is_err() {
                 continue;
             }
             for seg in split_line(&line) {
-                if !seg.raw.contains(['<', '>']) && !seg.raw.contains('\n') {
+                if !seg.unparsed && !seg.raw.contains(['<', '>']) && !seg.raw.contains('\n') {
                     segments.push(seg.raw);
                 }
             }
@@ -5348,6 +5374,38 @@ mod tests {
         assert_eq!(a.level, RiskLevel::Moderate);
         assert!(!a.enforceable);
         assert!(!a.reasons.is_empty());
+    }
+
+    #[test]
+    fn a_line_that_ends_owing_a_command_is_not_read_as_complete() {
+        // #366: an interactive shell waits for the rest of `echo |`, and what is typed next
+        // runs as part of it.
+        for line in [
+            "echo |", "echo | ", "echo &&", "echo ||", "echo |&", "echo |\n", "(echo |",
+        ] {
+            assert!(
+                split_segments(line).iter().any(|s| s.unparsed),
+                "{line:?}: {:?}",
+                split_segments(line)
+            );
+            assert!(assess(line).level >= RiskLevel::Moderate, "{line:?}");
+            assert!(!assess(line).enforceable, "{line:?}");
+        }
+        // What the operator owes, given on the line, completes it.
+        for line in [
+            "echo | cat",
+            "echo |\ncat",
+            "echo && (cat)",
+            "echo | $(ls)",
+            "echo;",
+            "echo &",
+        ] {
+            assert!(
+                split_segments(line).iter().all(|s| !s.unparsed),
+                "{line:?}: {:?}",
+                split_segments(line)
+            );
+        }
     }
 
     #[test]
