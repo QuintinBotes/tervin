@@ -63,3 +63,83 @@ let go unanswered in the test), the arbiter was asked under `HumanOnce`, and the
 **Docs.** `docs/AGENTS.md`, "How long an agent waits for you": one sentence saying such a request
 comes to the person, allow once or deny, and only a deny rule answers it without them.
 
+## Part 2: #201, Claude Code's permission prompt reaches Tervin, and only a person answers it
+
+**Taken out.** Round 3 returned NO-GO with no P1 (two P2s: a wrapper holding stdout open past
+the child's exit keeps an open question alive after shutdown; the pre-existing `Holds`
+early-answer race), so under the three-round cap the code below is not on this branch. The
+design is kept here as reviewed, with R1's live run, for the next attempt.
+
+**Today.** `build_args` (`crates/agent-runtime/src/claude/mod.rs`) passes no
+`--permission-prompt-tool`. research.md R1 (Claude Code 2.1.340, Tervin's own arguments): in
+`manual` a call the runtime wants approved is refused with `system/permission_denied` "needs
+approval", no `can_use_tool` arrives, and nobody is asked. With the flag, `can_use_tool` arrives.
+`handle_inbound_control` answers it under `Answering::Policy`: a grant, an allow rule or the
+classifier's below-confirmation pass returns `behavior: "allow"`, which the runtime takes as
+the person's answer (#201's comment: Codex round 3 on `fix-adapter-issues`, P1 if the flag were
+added as-is).
+
+**Change.**
+1. `build_args` adds `--permission-prompt-tool stdio` after `--permission-mode`, before
+   `--settings`, when an arbiter is wired and the profile's own arguments name no
+   `--permission-prompt-tool` (round 1: with no arbiter the bridge could only refuse, taking a
+   call from a `PermissionRequest` hook of the person's own that allows it today; a profile's
+   own prompt tool would be displaced).
+1b. The reader answers a `control_request` in its own task (round 1, P2): a `can_use_tool` held
+   for a person stopped the only stdout reader, so an interrupt's acknowledgement was never
+   read and `interrupt` timed out. The tasks live in a `JoinSet` the reader owns, so when the
+   stream ends (shutdown, or the runtime exiting) a question still open is aborted rather than
+   left holding the session's state and publishing a late answer (round 2, P2). That is what
+   stopping a Thread mid-approval does on every held route today: the waiter is dropped.
+2. `handle_inbound_control` asks the arbiter under `Answering::HumanOnce` instead of `Policy`.
+   `wait: None` is unchanged, so the call is held until the person answers. A deny rule still
+   refuses on its own; nothing else answers. `Allow` returns `behavior: "allow"` with the input
+   unchanged; `Deny` and `Unanswered` return `behavior: "deny"` (unchanged). No
+   `updatedPermissions` is ever sent, so the runtime's `permission_suggestions` (an `addRules`
+   for the call) are never accepted on the person's behalf.
+
+**Why this order is safe.** Each half alone: the flag without HumanOnce is #201's P1; HumanOnce
+without the flag changes nothing, because `can_use_tool` never arrives. Both land in one commit.
+
+**Interaction with the hook.** The `PreToolUse` hook is unchanged: Tervin Rules under `Policy`,
+answering only `deny` or nothing. `PermissionRequest` is still answered with nothing, so it
+cannot race the bridge with a refusal (R1 saw it fire beside `can_use_tool`, as R14 did). A
+call Tervin Rules hold at the hook and the person approves there may be asked again over
+`can_use_tool` if the runtime wants approval too: a second question, never an answer nobody
+gave. A user's own `PermissionRequest` hook runs beside `can_use_tool` and the runtime takes the
+first answer (029 research R14; R1 here): one that allows answers without Tervin, as it does
+today without the flag; one that refuses slowly can now be overtaken by the person's own Allow
+once. The second is the person answering, not Tervin on their behalf; AGENTS.md says it.
+
+**Known limit.** A `control_cancel_request` the runtime sends for a `can_use_tool` (after an
+interrupt) does not retire the held request: the row stays on the sheet, and an answer given
+later writes a reply for a request the runtime has dropped. Retiring a hold from the adapter
+needs an arbiter API that does not exist; not built here.
+
+**Capability.** `native_permission_bridge` still becomes Supported only when a `can_use_tool`
+or a hook is observed; nothing claims more.
+
+**Not established, and not claimed.** Whether `auto` (Tervin's default mode) ever sends
+`can_use_tool`: in R1 it ran `touch` without asking.
+
+**Tests** (each fails on today's code): `launch_args_send_the_runtimes_permission_prompt_to_tervin`
+(the flag and its value adjacent with an arbiter; absent with none; a profile's own prompt tool
+kept), `a_permission_prompt_the_runtime_sends_is_answered_only_by_a_person` (a fake runtime sends
+`can_use_tool`; the arbiter is asked under `HumanOnce`), and
+`a_permission_prompt_waiting_on_a_person_does_not_hold_up_an_interrupt` (a held `can_use_tool`;
+`interrupt` gets its acknowledgement; fails with the handler inline after a 10 s timeout; and
+the open question ends with the session, which fails with a detached task).
+
+**Reported, not changed here.** `Holds::hold` checks for an early answer before taking the
+`waiting` lock, and `release` stores an early answer when no waiter is registered, so an answer
+landing between the two is kept early and never delivered (round 2, P2). It predates this
+change and holds every route that waits on a person with `wait: None` (ACP, Codex app-server,
+Muse) the same way; it is in `tervin-app`'s hold, not the adapter, and is reported for its own
+issue. A live test is not
+added: `the_real_cli_honours_a_refusal` stays behind `TERVIN_LIVE_CLAUDE`.
+
+**Docs.** `docs/AGENTS.md`, "What the hook gate cannot do": the bridge paragraph says the
+prompt goes to the person, allow once or deny (not "whole": round 1 P2, a `Write`'s content is
+not on the sheet), why the flag is passed and when it is not, the possible second question, and
+the race with a person's own `PermissionRequest` hook.
+
