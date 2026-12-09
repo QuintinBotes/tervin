@@ -571,7 +571,7 @@ where
     }
     // A slot is taken before the spawn and given back when the worker ends, so the count
     // is of workers alive rather than of callers still waiting. A compare-exchange loop
-    // rather than `fetch_update`, which 1.97 deprecates for a name the 1.88 MSRV lacks.
+    // rather than `fetch_update`, which 1.97 deprecates for a name the 1.89 MSRV lacks.
     let mut alive = LOOKUP_WORKERS_ALIVE.load(Ordering::SeqCst);
     loop {
         if alive >= LOOKUP_WORKERS {

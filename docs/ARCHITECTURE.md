@@ -1998,7 +1998,8 @@ in-flight view.
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
 is not in the ledger, which is the honest shape: the fleet view owns live state. There are four
-moments and `ledger.rs`'s header names each: a Block closing, a gate refusing, an MCP Ledger tool
+moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
+Run yet, #303), a gate refusing, an MCP Ledger tool
 answering (as `external tool "mcp"`, whoever the client was), and a Board launch's completed attempt,
 as described above.
 The header said "two moments, and no others" after the last two had landed, and was corrected
@@ -2121,19 +2122,28 @@ true for a command a person typed and the weakest thing that can be said about a
 ledger that understates its own involvement is recoverable; one that overstates it is the whole
 product broken.
 
-### An under-claim is still a false sentence, and there were two keys' worth of them
+### An under-claim is still a false sentence, and a lent decision is a false one
 
-`Store::gate_for` keys on a **Thread**, which only an agent's command has. A trigger's command and a
-`send-text --submit` write the same `requested`/`decided` pair with `thread_id` NULL, so an
-enforceable rule would hold a trigger's `cargo fmt`, allow it, and the Run still said `Ungated`.
+A trigger's command and a `send-text --submit` write their `requested`/`decided` pair with
+`thread_id` NULL, so an enforceable rule would hold a trigger's `cargo fmt`, allow it, and the Run
+still said `Ungated`.
 
-`Store::gate_of_decision` is the second key, and it is the **row's own id**, kept by whichever
+`Store::gate_of_decision` is the key, and the only one: it is the **row's own id**, kept by whichever
 dispatcher wrote it and carried on the origin until the ledger claims it. **The origin carries a
 pointer and never a verdict**, so the queue cannot become a second opinion about what was allowed, a
 dispatch is matched in the pane its bytes went to, spent once, and inside five seconds, and every
 way of failing to find a decision lands back on `Ungated`. `Gate::Observed` still has no producer
 anywhere: it is what the enum reserves for an action Tervin watched and could not have stopped, and
 inventing one to fill the arm would be the claim this section exists to prevent.
+
+A lookup by text, `Store::gate_for`, found the newest decision about a Block's command line in the
+Block's Thread, and was removed for #226 and #313. A managed agent's own commands never reach the
+recorder (#303), so the Blocks carrying a Thread are a pane's, from a pane opened for that Thread,
+and every decision the text key found there was made for some other call, of any age: a later run
+of the same line, which nothing gated, was sealed `enforced_allow`, `enforced_deny` or
+`enforced_unanswered`. Such a Block
+now reads `Ungated`: the origin join does not claim a Block with a Thread (#307 is about that
+pane's actor), so the under-claim is the answer for all of them.
 
 ### There is no under-claiming direction for a name
 

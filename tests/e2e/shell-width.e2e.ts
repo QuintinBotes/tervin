@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
 import { Key } from "webdriverio";
 import { waitForWorkspace } from "./ipc";
 import { openTerminalSurface, paneIds } from "./pane";
-import { clearNoticeRail, focusAPane, setCssWidth, settle } from "./visual";
+import { clearNoticeRail, focusAPane, setCssWidth, readViewport, settle, tryCssWidth } from "./visual";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -58,15 +58,20 @@ function sidebarWidths(): { rail: number; full: number; railBelow: number } {
 }
 
 /**
- * The surfaces a person can reach, from the list every rendering is drawn from: the eight
- * less the one marked `hidden`. A copy here would be the second list `SURFACES`' own
- * docblock is about.
+ * The surfaces a person can reach, from the list every rendering is drawn from, less any
+ * marked `hidden`. A copy here would be the second list `SURFACES`' own docblock is about,
+ * and so would a count: this read 8 after spec 010 made the list nine with Graph.
  */
 function reachableSurfaces(): { label: string; primary: boolean }[] {
   const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
   if (!block) throw new Error("App.tsx declares no SURFACES list");
   const rows = [...block[0].matchAll(/\{ id: "[^"]+", label: "([^"]+)", primary: (true|false)(, hidden: true)? \}/g)];
-  if (rows.length !== 8) throw new Error(`the surface list read as ${rows.length} rows`);
+  // Against the members declared, so a row whose shape this pattern no longer reads is lost
+  // loudly rather than silently left out of the walk.
+  const declared = block[0].match(/\{ id: "/g)?.length ?? 0;
+  if (rows.length === 0 || rows.length !== declared) {
+    throw new Error(`the surface list read as ${rows.length} rows of the ${declared} it declares`);
+  }
   return rows.filter((row) => !row[3]).map(([, label, primary]) => ({ label: label!, primary: primary === "true" }));
 }
 
@@ -230,9 +235,24 @@ function theShellIsInsideItsWindow(reading: Reading, where: string): void {
 describe("The shell, in a window it may not be wider than", () => {
   /** The pane this spec opened, so it can close it again. See `after`. */
   let split: string | null = null;
+  /** Set when this display cannot hold the window at all, and nothing here was measured. */
+  let displayTooShort = false;
 
-  before(async () => {
+  before(async function (this: Mocha.Context) {
     await waitForWorkspace();
+    // macOS lets a window run past the display's edges sideways and not downwards, so it is
+    // the height that a display can refuse: the hosted runner's 1024x768 gave 900x760 for
+    // every width (#329). That is a fact about the display rather than the shell, so it skips
+    // with the refusal said; a refusal on a display tall enough is still a failure below.
+    const found = await readViewport();
+    const attempt = await tryCssWidth(MINIMUM, HEIGHT);
+    if (attempt.refusal && attempt.display.height <= HEIGHT) {
+      console.log(`[e2e] the shell-width scenarios did not run: ${attempt.refusal}`);
+      displayTooShort = true;
+      // Put back as found, for the specs that share this window after this one.
+      await tryCssWidth(found.cssWidth, found.cssHeight);
+      this.skip();
+    }
     // The terminal surface for the same reason `pinTheWindow` chooses it: Tervin restores
     // the surface it was last on, so a measurement taken without choosing one is a
     // measurement of whatever the profile happened to hold. Not `pinTheWindow` itself,
@@ -245,6 +265,7 @@ describe("The shell, in a window it may not be wider than", () => {
   });
 
   after(async () => {
+    if (displayTooShort) return;
     // The window is one long-lived application shared with every other spec, so the pane
     // this one opened is closed again and the width is put back where the suite found it.
     if (split !== null) {
@@ -378,7 +399,7 @@ describe("The shell, in a window it may not be wider than", () => {
     theShellIsInsideItsWindow(reading, `the timeline at Live at ${STANDARD}`);
   });
 
-  it("eight_surfaces_lay_out_at_the_minimum_width", async () => {
+  it("every_surface_lays_out_at_the_minimum_width", async () => {
     const surfaces = reachableSurfaces();
     await setCssWidth(MINIMUM, HEIGHT);
 
