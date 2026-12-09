@@ -2013,6 +2013,69 @@ fn a_host_name_holding_a_bel_and_a_prompt_mark_forges_no_signal() {
 }
 
 #[test]
+fn bashs_default_prompt_writes_a_directory_name_as_it_is_so_a_mark_in_the_name_reaches_the_scanner()
+{
+    // Pins a limit rather than a fix (#161), so it is seen passing: the evidence for the
+    // sentence in `SECURITY.md`. The hook's own OSC 7 is encoded, but the prompt is the
+    // user's, and `\W` in bash 3.2 writes the directory's base name byte for byte. With
+    // the prompt macOS's `/etc/bashrc` sets, a name a repository can commit makes every
+    // prompt drawn in that directory open and close a Block of its own, with the command
+    // line and the status the name chose. zsh's `%~` writes the same name as `^G^[`.
+    let bash = PathBuf::from("/bin/bash");
+    let version = std::process::Command::new(&bash)
+        .arg("--version")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
+    if !version.contains("version 3.2") {
+        eprintln!("skipping: the claim is about bash 3.2, and /bin/bash here is {version:?}");
+        return;
+    }
+    let config = Scratch::new("bash-default-prompt");
+    std::fs::write(config.0.join(".bash_profile"), "PS1='\\h:\\W \\u\\$ '\n")
+        .expect("could not write a .bash_profile");
+    let scratch = Scratch::new("prompt-dir");
+    // `bnBtIHRlc3Q=` is `npm test`; base64 with no `/` in it, so it can be a file name.
+    let dir = scratch
+        .0
+        .join("x\x07\x1b]7373;cmd=bnBtIHRlc3Q=\x07\x1b]133;C\x07\x1b]133;D;0\x07");
+    std::fs::create_dir_all(&dir).expect("could not create the directory");
+    let observed = observe_through_prompt(
+        Shell::Bash,
+        &bash,
+        &["-l"],
+        &cd_into(Shell::Bash, &dir),
+        &[("HOME", config.0.display().to_string())],
+    );
+    // What the prompt wrote: everything between the hook's own prompt start and the
+    // prompt's end mark, which is where a name printed by `\W` lands.
+    let after = observed.after_typing();
+    let prompt: Vec<&ShellSignal> = after
+        .iter()
+        .rposition(|s| *s == ShellSignal::PromptStart)
+        .map(|start| &after[start + 1..])
+        .unwrap_or_default()
+        .iter()
+        .take_while(|s| **s != ShellSignal::PromptEnd)
+        .filter(|s| !matches!(s, ShellSignal::Title { .. }))
+        .collect();
+    let fabricated = matches!(
+        prompt.as_slice(),
+        [
+            ShellSignal::Meta { meta },
+            ShellSignal::CommandExecuted,
+            ShellSignal::CommandFinished { exit_code: Some(0) },
+        ] if meta.command.as_deref() == Some("npm test")
+    );
+    assert!(
+        fabricated,
+        "bash 3.2's prompt did not write the name's marks: the limit SECURITY.md states \
+         has changed. Signals after typing: {after:?}\nOutput was: {:?}",
+        observed.text
+    );
+}
+
+#[test]
 fn the_powershell_hook_writes_a_forging_or_a_non_ascii_directory_name_as_one_exact_cwd() {
     // The PowerShell half of the two directory tests above. No machine that has run this
     // suite has had `pwsh`, so this has only ever skipped and `tervin.ps1`'s encoder is

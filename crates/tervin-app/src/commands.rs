@@ -8152,7 +8152,71 @@ pub async fn settings_set(
     value: String,
 ) -> Result<()> {
     let store = state.store.clone();
-    blocking(move || store.kv_set(&key, &value).map_err(CommandError::from)).await
+    blocking(move || write_setting(&store, &key, &value)).await
+}
+
+/// Keys [`settings_set`] refuses, each with the writer that owns it (#261).
+///
+/// Every one is a record its owner makes with work or a check of its own: consent only
+/// after comparing digests, `ctl.enabled` with the socket started or stopped, a chord
+/// only once the system took it. A write from here would skip that and leave a stored
+/// value the rest of Tervin reads as the result of a check that never ran. Spelled with
+/// the owners' own constants, so a renamed key moves its refusal with it. What this does
+/// not guard: a key a writer added later is refused only once somebody adds its row.
+/// A key only the window reads and acts on (the clipboard grants, the Touch ID switch)
+/// is not here: anything that can call this is the window already.
+const OWNED_KEYS: &[(&str, &str)] = &[
+    (crate::state::CTL_KEY, "ctl_set"),
+    (crate::state::TRIGGERS_KEY, "triggers_save"),
+    (crate::state::RETENTION_KEY, "history_set_retention"),
+    (crate::hotkey::HOTKEY_KEY, "hotkey_set"),
+    (crate::hotkey::QUICK_HOTKEY_KEY, "quick_terminal_set_chord"),
+    (
+        crate::state::NOTIFICATIONS_KEY,
+        "notification_settings_save",
+    ),
+    (
+        crate::macos::keep_awake::SETTING,
+        "the Keep Mac Awake menu item",
+    ),
+    (
+        crate::connection_profiles::STORE_KEY,
+        "connection_profile_save",
+    ),
+    (crate::state::LAST_PROJECT_KEY, "opening a project"),
+    (crate::mcp_server::SEEN_KEY, "tervin mcp"),
+];
+
+/// The two prefixes every project's consent record is stored under.
+const OWNED_PREFIXES: &[(&str, &str)] = &[
+    (
+        crate::state::WORKSPACE_CONSENT_PREFIX,
+        "workspace_dir_consent",
+    ),
+    (
+        crate::state::WORKSPACE_CONSENT_BYTES_PREFIX,
+        "workspace_dir_consent",
+    ),
+];
+
+/// What [`settings_set`] does with a key and a value: refuses a key another writer owns,
+/// before anything is written, and stores any other.
+pub fn write_setting(store: &block_engine::Store, key: &str, value: &str) -> Result<()> {
+    let owner = OWNED_KEYS
+        .iter()
+        .find(|(owned, _)| *owned == key)
+        .or_else(|| {
+            OWNED_PREFIXES
+                .iter()
+                .find(|(prefix, _)| key.starts_with(prefix))
+        });
+    if let Some((_, owner)) = owner {
+        return Err(CommandError::new(
+            "reserved_setting",
+            format!("{key} is written by {owner}, not by settings_set. Nothing was changed."),
+        ));
+    }
+    store.kv_set(key, value).map_err(CommandError::from)
 }
 
 /// External control as it stands: whether the switch is on, and whether a socket is
@@ -14527,6 +14591,104 @@ mod tests {
             HelpParsing::from_setting(store.kv_get(HELP_PARSING_KEY).unwrap().as_deref()),
             HelpParsing::Off,
         );
+    }
+
+    /// Every key another writer owns, by that writer's own constant (#261).
+    fn keys_another_command_owns() -> Vec<String> {
+        let root = std::path::Path::new("/tmp/a-project");
+        vec![
+            crate::state::consent_key(root),
+            format!("{}2f746d70", crate::state::WORKSPACE_CONSENT_BYTES_PREFIX),
+            crate::state::CTL_KEY.to_string(),
+            crate::state::TRIGGERS_KEY.to_string(),
+            crate::state::RETENTION_KEY.to_string(),
+            crate::hotkey::HOTKEY_KEY.to_string(),
+            crate::hotkey::QUICK_HOTKEY_KEY.to_string(),
+            crate::state::NOTIFICATIONS_KEY.to_string(),
+            crate::macos::keep_awake::SETTING.to_string(),
+            crate::connection_profiles::STORE_KEY.to_string(),
+            crate::state::LAST_PROJECT_KEY.to_string(),
+            crate::mcp_server::SEEN_KEY.to_string(),
+        ]
+    }
+
+    #[test]
+    fn settings_set_cannot_record_consent_the_consent_command_did_not_check() {
+        // #261's own input: the record `workspace_dir_consent` writes only after comparing
+        // the listing's digest with the directory as it is now, written with no comparison.
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        let root = tempfile::tempdir().expect("a scratch directory");
+        let digest = block_engine::workspace_dir::discover(root.path()).digest;
+        let record = serde_json::json!({ "digest": digest, "at": "2026-11-19T00:00:00Z" });
+
+        let refused = write_setting(
+            &store,
+            &crate::state::consent_key(root.path()),
+            &record.to_string(),
+        )
+        .expect_err("settings_set wrote a consent record");
+
+        assert_eq!(refused.code, "reserved_setting");
+        assert!(
+            refused.message.contains("workspace_dir_consent"),
+            "{}",
+            refused.message
+        );
+        assert_eq!(
+            crate::state::read_consent(&store, root.path(), &digest),
+            crate::state::Consent::Unasked,
+        );
+    }
+
+    #[test]
+    fn settings_set_refuses_every_key_another_command_owns() {
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        for key in keys_another_command_owns() {
+            let refused =
+                write_setting(&store, &key, "on").expect_err(&format!("settings_set wrote {key}"));
+            assert_eq!(refused.code, "reserved_setting", "{key}");
+            assert!(
+                refused.message.contains("Nothing was changed"),
+                "{key}: {}",
+                refused.message
+            );
+            assert_eq!(store.kv_get(&key).expect("reading it back"), None, "{key}");
+        }
+    }
+
+    #[test]
+    fn settings_set_still_writes_the_keys_the_window_writes() {
+        // The keys `settingsSet(` names under `ui/src` on 2026-11-20. The Touch ID switch,
+        // the clipboard grants and the disclosure preferences among them: each is read and
+        // decided by the window or is a preference, so nothing outside it trusts the row
+        // as a record of a check.
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+        for key in [
+            "appearance",
+            "customThemes",
+            "keybindings",
+            "keybindings.custom",
+            "disclosureLevel",
+            "inspectorOpen",
+            "railExpanded",
+            "listColumnWidth",
+            "mcp.server_enabled",
+            HELP_PARSING_KEY,
+            crate::macos::touch_id::SETTING_KEY,
+            "plan.view.thread_1",
+            "terminalThreadsOpen",
+            "terminalDockOpen",
+            "workflowRuns",
+            "clipboardAllowedHosts",
+            "disclosure.prompt_text",
+        ] {
+            write_setting(&store, key, "true").unwrap_or_else(|e| panic!("{key}: {e:?}"));
+            assert_eq!(
+                store.kv_get(key).expect("reading it back").as_deref(),
+                Some("true"),
+                "{key}"
+            );
+        }
     }
 
     #[test]

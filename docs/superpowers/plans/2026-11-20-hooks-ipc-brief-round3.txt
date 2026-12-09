@@ -1,0 +1,21 @@
+Design and correctness review, round 3 (the last), of two safeguards in the owner's own project, Tervin, a terminal workspace. You are reading the repository at the current working directory, read-only. Nothing in these two sections has been implemented yet: you are reviewing a written plan before the code is written.
+
+Read first:
+- specs/fix-hooks-ipc-issues/review-round2.md (round 2's findings, verbatim) and review-round1.md for history
+- specs/fix-hooks-ipc-issues/plan.md, the sections #212 and #254 as amended, and "Round 2 (`review-round2.md`) and what round 3 asks", which gives the disposition of each round 2 finding. #161 and #261 said GO in earlier rounds and are not under review here.
+- CLAUDE.md, the sections "The honesty rule" and "The testing standard"
+
+Then the code each section touches:
+- #212: crates/shell-integration/assets/tervin.nu; crates/shell-integration/src/injection.rs (`prepare_nushell`); crates/shell-integration/tests/real_shells.rs (`observe_written` and its drain, and the drafted `a_nushell_directory_named_with_a_bel_and_a_prompt_mark_forges_no_signal`, which the plan amends); nushell 0.116.1's src/config_files.rs, crates/nu-cli/src/repl.rs, crates/nu-config/src/resolve.rs and reedline's submit path, as round 2 read them.
+- #254: crates/tervin-app/src/disclosure.rs (`run_row`, `thread_row`, `withheld`, `Wider`); crates/tervin-app/src/work.rs (the `intent` closure in `attempt_launch`, `IsolationDetail`, `Evidence`); crates/tervin-core/src/capability.rs (`CapabilityLevel`); crates/tervin-app/src/mcp_server.rs (`tervin_recent_runs`); crates/tervin-app/src/ctl.rs (`list_runs`); crates/tervin-app/tests/external_control.rs (the drafted `list_runs_withholds_a_task_launchs_prompt_error_and_probe_output`, which the plan amends).
+
+The questions:
+1. For each round 2 finding on #212 and #254: is it closed by the amendment as written? Say CLOSED or OPEN, with the reason.
+2. #212. Is the narrowed claim (a nushell that loaded Tervin's hook and whose own later configuration does not set the sequences back) accurate, and is everything outside it said? Would the amended test, under nushell 0.116.1, fail on today's hook and pass on the amended one, and could it pass on a short read?
+3. #254. With the typed parse (`deny_unknown_fields`, the writer's own `IsolationDetail` gaining `Deserialize`) and the field-by-field projection, is there any task-linked row, as sealed by today's writer or as any JSON `append_run` accepts, from which text of the prompt (with `disclosure.prompt_text` off), the launch error, or a docker or image reply reaches `tervin_recent_runs` or `tervin ctl list-runs`? Is `intent` a string on every row?
+4. Anything new the amendments introduce.
+
+Report each finding with a severity: P1 (the safeguard still lets the stated input through, with a concrete input), P2 (a concrete input under which the change is wrong in a way a person would notice, or a missing case the tests would not catch), P3 (minor). Only a P1 or P2 that names a concrete input blocks. Give a verdict per issue, one line each, exactly in this form:
+#212: GO or NO-GO
+#254: GO or NO-GO
+followed by the blocking findings for each NO-GO.
