@@ -1,0 +1,121 @@
+You are reviewing, read-only, one design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine: a Tauri host
+(crates/tervin-app) and a React window (ui/src) that reaches the host only through registered
+commands. Read CLAUDE.md first (the honesty rule; "Never add a code path that sends anything the
+user did not attach"), then SECURITY.md lines 740-790 ("Why unsigned was a decision", including
+"there is no Keychain"), then specs/055-restore-after-restart/spec.md (decision D1, US3, FR-004,
+FR-006, Not claimed, Q1) and plan.md ("4. The seal", "Technical Context"). This is a design and
+correctness review before any code is written. Read the code at the head of branch
+spec-055-restore-after-restart (cut from origin/v3-p4-models at d46bfe69); every line cited here is
+its line. Two companion briefs cover the schema (2026-11-17-055-review-brief-sqlite-schema.txt)
+and the IPC (2026-11-17-055-review-brief-ipc.txt); take their proposals as given here.
+
+THE OWNER'S DECISION, 2026-11-17 (not under review): each pane's saved output is encrypted with a
+key held in the macOS Keychain, restored marked as from before the restart, and never leaves the
+machine. It reverses SECURITY.md:768-782, which declined the Keychain because "Keychain item ACLs
+bind to the application's code signature, so unsigned, with an ad-hoc signature that changes on
+every rebuild, a stored item either re-prompts on every launch or becomes unreadable". Every build
+is unsigned (SECURITY.md:746-750). The owner builds from source and rebuilds often.
+
+TODAY:
+- The window serialises each pane's last 2,000 lines (ui/src/components/TerminalPane.tsx:2107)
+  and sends the text to scrollback_save (crates/tervin-app/src/commands.rs:8082-8095).
+  save_scrollback (:8112-8136) refuses a pane at a password prompt, then calls
+  Store::save_scrollback (crates/block-engine/src/store.rs:2265-2296), which trims to 256 KiB
+  from the front and writes it as TEXT into pane_scrollback.body (:480-488).
+- scrollback_load (commands.rs:8141-8153) returns the body when the saved program matches.
+- Restore switched off: the window calls scrollback_retain([]), which deletes every row
+  (ui/src/lib/store.ts:5421-5428; store.rs:2323-2341). History retention prunes rows by age
+  (crates/tervin-app/src/state.rs:1203-1206).
+- getrandom 0.3.4 is a direct dependency of tervin-app (crates/tervin-app/Cargo.toml:64). ring
+  0.17.14 is in Cargo.lock through rustls. security-framework is not in Cargo.lock;
+  core-foundation 0.10.1 is.
+
+PROPOSED:
+1. A new module, crates/tervin-app/src/scrollback_seal.rs, owns the key and the cipher. Nothing
+   else in the tree reads the key.
+2. The key: 32 bytes from getrandom, minted on the first save after restore is on and no key is
+   recorded. It is one generic-password item in the login keychain, service
+   "dev.tervin.app.scrollback" (the bundle identifier is dev.tervin.app,
+   crates/tervin-app/tauri.conf.json:5), account = a fresh 16-hex-character key id, label
+   "Tervin restored terminal output". The current key id is recorded in the store's kv table as
+   "scrollback.key_id" (an id, not key material). Written through security-framework's
+   generic-password API with the default access, which trusts the application that created the
+   item (Q1 (a) in spec.md). Read once per run, on the first save or load, and kept in memory as
+   ring's LessSafeKey for the rest of the run; the raw 32 bytes are overwritten after the key is
+   built.
+3. The cipher: AES-256-GCM (ring::aead::AES_256_GCM), a random 96-bit nonce per seal from
+   getrandom, associated data = "tervin-scrollback-v1" 0x00 pane_key 0x00 program-or-empty 0x00
+   key_id, so a row copied under another pane key or program fails to open rather than drawing
+   someone else's output. Volume: a checkpoint every 30 s for each pane with new output (FR-005)
+   is at most about a million seals a year for a dozen busy panes, far below the 2^32 random-nonce
+   limit for one key.
+4. The order inside save_scrollback: the password-prompt refusal (unchanged), then the trim to
+   256 KiB (moved from the store into the host, because the store no longer sees text), then the
+   seal, then Store::save_sealed_scrollback with (pane_key, program, cwd, key_id, nonce,
+   ciphertext). block-engine has no crypto and never receives the text.
+5. A missing key. The key id is recorded and SecItemCopyMatching answers errSecItemNotFound
+   (-25300): the sealed rows under that id can never be opened. They are deleted; the kv row is
+   cleared; a new key is minted on the next save; scrollback_load answers each pane "its saved
+   output could not be opened: the key that sealed it is no longer in the Keychain", which the
+   pane draws once.
+6. A refused key: errSecAuthFailed (-25293), errSecUserCanceled (-128),
+   errSecInteractionNotAllowed (-25308), or any other status. The rows are kept (a later run may be
+   allowed), no new key is minted (that would leave the old rows orphaned and add a second item),
+   nothing is saved for the rest of this run, and the pane and Settings' restore row say that
+   output is not being saved because the Keychain refused the key, with macOS's own message for
+   the status. The decision is cached for the run so the dialog is not raised once per
+   checkpoint.
+7. Nothing is written in plaintext. There is no fallback: every route that cannot seal skips the
+   write. The text crosses the IPC boundary in process memory (webview to host), as it does today,
+   and is not zeroed after sealing. The upgrade from plaintext rows is the schema brief's.
+8. Restore switched off: scrollback_retain([]) deletes every sealed row, and the host then deletes
+   the Keychain item and the kv row. Switched on again: a new key on the next save.
+9. Documents in the same commit: SECURITY.md:768-782 rewritten to describe the one item, what it
+   protects (a copy of the database: a backup, a migrated disk, a synced folder) and what it does
+   not (a process running as the person while the Keychain is unlocked, under Q1 (b); and the
+   prompt per rebuild, under (a)); the "keychain" row in crates/tervin-app/src/macos.rs:448-456
+   moves from absent to what it now is; docs/AGENTS.md:267-268 narrowed to profiles.
+10. Tests, against the real Keychain: a throwaway file keychain created per test in a temporary
+    directory with SecKeychain::create, unlocked, and deleted after (observed working with
+    /usr/bin/security on this machine on 2026-11-17 without a dialog and without touching the
+    user's search list). Claims: a_saved_screen_is_in_no_file_on_disk_in_plaintext (a marker
+    printed in a pane, saved, then the database file and its -wal read as bytes and searched),
+    a_row_moved_to_another_pane_does_not_open, a_deleted_key_makes_its_rows_unreadable_and_says_so,
+    a_refused_key_keeps_the_rows_and_saves_nothing_this_run, switching_restore_off_deletes_the_key.
+    Production code takes the keychain as a parameter, the login keychain in the app; a test that
+    finds no Security framework returns early and says so. Not testable here: the dialog an
+    ad-hoc-signed rebuild raises (Q1); a person must observe it, and the plan says so.
+
+QUESTIONS:
+1. Is AES-256-GCM through ring, with random nonces and that associated data, correct here, and is
+   anything about the key's handling in memory (LessSafeKey for the run; the bytes overwritten
+   once) claimed beyond what it does?
+2. Q1: the default access raises a dialog on every rebuild's first read. On a refusal (point 6)
+   nothing is saved that run. Is caching the refusal for the run right, or should the next
+   checkpoint ask again? Is there an access setting between (a) and (b) that survives an ad-hoc
+   rebuild without trusting every application, given that a partition list on an ad-hoc-signed
+   binary names its cdhash?
+3. Point 5 deletes rows on errSecItemNotFound. Is there a status that looks like "not found" but
+   is a locked or unavailable keychain (for example during login before the keychain unlocks, or
+   with the keychain on a disconnected volume), which would make Tervin delete rows and mint a key
+   it then cannot store? What should the first launch after a login do if the keychain is locked?
+4. The item is created lazily by the first save. Two saves race at launch (the debounced layout
+   save and a checkpoint, both async). Can two keys be minted, one of them orphaning rows? Where
+   should the mint be serialised?
+5. Point 8 deletes the item when restore is switched off. Is there a path where rows sealed under
+   the old key survive the switch and are then unreadable under the new key, and is that the
+   missing-key path or a silent loss?
+6. Is "nothing leaves the machine" still true with a login keychain that iCloud Keychain may
+   sync? A generic password in the file-based login keychain is not synchronised; confirm that the
+   proposed attributes do not opt the item into the data-protection keychain or iCloud.
+7. security-framework adds two crates to Cargo.lock. Is there a reason to prefer calling the
+   Security framework another way (the objc2 crates already in the tree), and does either choice
+   change what deny.toml allows?
+8. SECURITY.md must not describe a Keychain the code does not write to (SECURITY.md:782). Is the
+   wording in point 9 accurate about what the seal protects and what it does not?
+
+Findings: a P1 or a P2 must name a concrete input (a key state, an OSStatus, a sequence of saves
+and launches, a file) and what follows from it in the proposal as written. Anything without one is
+P3. End with GO or NO-GO for starting code on this design, and, for NO-GO, the smallest change that
+would make it GO.

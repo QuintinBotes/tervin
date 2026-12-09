@@ -198,6 +198,8 @@ import {
   usePaneRepo,
 } from "../surfaces/terminal/panefacts";
 import { PaneChromeContext } from "./panechrome";
+import { formatClock } from "../lib/time";
+import type { AgentSession } from "../lib/session";
 
 interface Props {
   paneId: string;
@@ -750,6 +752,15 @@ interface ScrollbackView {
 }
 
 const handlesByPane = new Map<string, Handles>();
+
+/**
+ * Panes that wrote output since the last checkpoint, by the store's pane id (spec 055, US2).
+ *
+ * A set beside the handles rather than a field in the store: it changes on every chunk of
+ * output, which is exactly the state CLAUDE.md keeps out of React. Taken and emptied by
+ * {@link checkpointSerialiser}.
+ */
+const outputSinceCheckpoint = new Set<string>();
 
 /**
  * Each pane's card column, by pane id rather than on the handles: the column mounts with the
@@ -2111,6 +2122,22 @@ export function serialisePane(paneId: string, lines = 2000): string | null {
 }
 
 /**
+ * What a checkpoint saves: `serialisePane` for every pane that wrote output since the last
+ * checkpoint, and nothing for any other, or null when no pane wrote anything.
+ *
+ * Taking it empties the set, so the next one answers for output written after this call.
+ * `saveSession` skips a pane its serialiser answers null for, so an idle pane's saved row is
+ * not rewritten every interval; a pane at a password prompt is skipped by `saveSession` as on
+ * every other save.
+ */
+export function checkpointSerialiser(): ((paneId: string) => string | null) | null {
+  if (outputSinceCheckpoint.size === 0) return null;
+  const wrote = new Set(outputSinceCheckpoint);
+  outputSinceCheckpoint.clear();
+  return (paneId) => (wrote.has(paneId) ? serialisePane(paneId) : null);
+}
+
+/**
  * The Block cards this pane is drawing, or an empty list.
  *
  * A pane-shaped door onto `blockcards.ts`, which is keyed by terminal and knows nothing
@@ -2165,6 +2192,60 @@ function paneNote(text: string): string {
  */
 export function replayedBanner(): string {
   return `\r\n${paneNote("restored from your last session; nothing above is running")}`;
+}
+
+/**
+ * Restored output, drawn faint so it reads as old (spec 055, US4).
+ *
+ * Dim is written in front of it and appended to every SGR inside it, because the output
+ * resets its own attributes and a dim written once would end at the first `ESC[0m`. SGR
+ * parameters apply in order, so dim is the last word of each and the colours before it are
+ * kept. Only `ESC[` digits, `;` and `:` then `m` is SGR: `ESC[>4;2m` is a private sequence and
+ * is left as it is. A row trimmed from the front can begin inside a sequence; a fragment has
+ * no `ESC[` in front of it, so it is not matched and is drawn as the text it is.
+ */
+function faintRestored(saved: string): string {
+  const faint = saved.replace(/\x1b\[([0-9;:]*)m/g, (_, params: string) =>
+    params === "" ? "\x1b[0;2m" : `\x1b[${params};2m`,
+  );
+  return `\x1b[2m${faint}\x1b[0m`;
+}
+
+/**
+ * The line under a restored pane's old output that says what the prompt below it is.
+ *
+ * A new process, started at the time on the line, never the one that wrote the output above:
+ * the line `replayedBanner` draws says that output is over, and this one says what replaced it.
+ * "After Tervin restarted" is true whether or not the Mac did; saying the Mac restarted needs
+ * its boot time, which the host does not yet send (spec 055, FR-008).
+ */
+function newShellBanner(startedAt: string, program: string | null): string {
+  const at = formatClock(startedAt);
+  return paneNote(
+    program
+      ? `started again at ${at} after Tervin restarted, as a new process`
+      : `a new shell, started ${at} after Tervin restarted`,
+  );
+}
+
+/**
+ * What a restored pane says about an agent session that was seen in it (spec 055, US6).
+ *
+ * Named and never typed: nothing is written to the new shell's input. The command is named only
+ * for Claude Code, whose `--resume` takes the session id its transcript is named by; for any other
+ * agent no command has been observed here, so none is named. Both strings were checked as short
+ * tokens when they were saved and read (`session.ts`), so neither can carry an escape sequence.
+ */
+function restoredAgentBanner(agent: AgentSession): string {
+  if (agent.runtimeId === "claude-code") {
+    return (
+      paneNote("a Claude Code session was seen in this pane before Tervin restarted; it was not continued") +
+      paneNote(`claude --resume ${agent.sessionId} continues it`)
+    );
+  }
+  return paneNote(
+    `a ${agent.runtimeId} session (${agent.sessionId}) was seen in this pane before Tervin restarted; it was not continued`,
+  );
 }
 
 /**
@@ -3898,16 +3979,24 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // The backend refuses to return output saved against a different program, so a
         // local shell's history cannot reappear inside an SSH session.
         const saved = await api.scrollbackLoad(restoreKey, program ?? null);
-        if (!saved || handles.disposed) return;
-        // One card at the first prompt, named for where it came from (spec 049, Q2's default).
-        handles.history.markSource("restore");
-        term.write(saved);
-        // Said plainly, because a restored screen is indistinguishable from a live one
-        // and someone could otherwise believe a command is still running.
-        term.write(replayedBanner());
+        if (saved && !handles.disposed) {
+          // One card at the first prompt, named for where it came from (spec 049, Q2's default).
+          handles.history.markSource("restore");
+          // Faint, so the rows themselves read as old and not only the line under them.
+          term.write(faintRestored(saved));
+          // Said plainly, because a restored screen is indistinguishable from a live one
+          // and someone could otherwise believe a command is still running.
+          term.write(replayedBanner());
+        }
       } catch {
         // A pane with no history is the normal case, not a failure worth a notice.
       }
+      if (handles.disposed) return;
+      // Whether or not anything was saved: this path is only reached when no supervisor
+      // handed the pane back, so what starts below is new, and the pane says so.
+      const restoredAgent = useWorkspace.getState().panes[paneId]?.restoredAgent;
+      if (restoredAgent) term.write(restoredAgentBanner(restoredAgent));
+      term.write(newShellBanner(new Date().toISOString(), program));
     };
 
     /**
@@ -3952,7 +4041,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           sessionId,
           pane?.cwd ?? cwd ?? null,
           (bytes) => {
-            if (!handles.disposed) handles.images.write(bytes);
+            if (handles.disposed) return;
+            handles.images.write(bytes);
+            outputSinceCheckpoint.add(paneId);
           },
           // The boundary, on the same channel as the bytes and therefore after all of
           // them. This is the only line the user gets that says which half of the
@@ -4105,7 +4196,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           thread_id: threadId,
         },
         (bytes) => {
-          if (!handles.disposed) handles.images.write(bytes);
+          if (handles.disposed) return;
+          handles.images.write(bytes);
+          outputSinceCheckpoint.add(paneId);
         },
       )
       .then((response) => {

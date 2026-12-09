@@ -430,7 +430,8 @@ names are these:
 > `.proxy_command` and `.request_tty` · `ShellAliases.global_aliases` ·
 > `Branch.last_commit_date` and `.last_commit_sha` · `FileDiff.old_path` and
 > `.raw_header` · `ContextBundle.origin` · `Expansion.original` · `ThreadWorktree.repo` ·
-> `resume_id`, on its three interfaces · `TestSummary.runner` ·
+> `resume_id`, on its three interfaces (since spec 055 one of them, `ObservedThread.resume_id`,
+> is read: a session snapshot names it on the pane it was seen in) · `TestSummary.runner` ·
 > `IntegrationStatus.script_written` · `WorkflowView.source_url` ·
 > `TriggerHit.trigger_id`, `.trigger_index` and `.trigger_name`
 
