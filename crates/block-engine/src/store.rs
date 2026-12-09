@@ -3679,6 +3679,40 @@ mod ledger_tests {
     }
 
     #[test]
+    fn the_ledger_refuses_a_time_it_could_not_read_back() {
+        // #384: a year-10000 time renders `+10000-…`, which `parse_ts` cannot read, so the
+        // untouched row verified `Broken`. Refused at the door instead.
+        let (store, _dir) = store();
+        let far = chrono::DateTime::parse_from_rfc3339("9999-12-31T23:59:59Z")
+            .unwrap()
+            .with_timezone(&Utc)
+            + chrono::Duration::seconds(1);
+        let mut late_start = run("ls");
+        late_start.started_at = far;
+        late_start.ended_at = far;
+        let Err(StoreError::Invalid(message)) = store.append_run(&late_start) else {
+            panic!("a row whose time cannot be read back was written to the ledger");
+        };
+        assert!(message.contains("started_at"), "{message}");
+        let mut late_end = run("ls");
+        late_end.ended_at = far;
+        let Err(StoreError::Invalid(message)) = store.append_run(&late_end) else {
+            panic!("a row whose end cannot be read back was written to the ledger");
+        };
+        assert!(message.contains("ended_at"), "{message}");
+        assert!(store.recent_runs(10).unwrap().is_empty());
+
+        // The last second the reader can parse is still recorded, and verifies.
+        let mut last = run("ls");
+        last.ended_at = far - chrono::Duration::seconds(1);
+        store.append_run(&last).unwrap();
+        assert!(matches!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 1 }
+        ));
+    }
+
+    #[test]
     fn a_run_lookup_returns_only_the_named_sealed_row_and_preserves_every_field() {
         let (store, _dir) = store();
         let mut selected = run("selected");
