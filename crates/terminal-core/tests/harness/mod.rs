@@ -148,11 +148,10 @@ impl Transport for Daemon {
             .client
             .spawn(config, sink)
             .expect("the daemon could not open a pane");
+        // `alive` is not asserted: a child that exits at once can be gone before the
+        // daemon answers, and that is a pane that ran. Whether its status still
+        // arrives is the claim's to check, through the sink.
         assert_eq!(status.pane_id, pane_id);
-        assert!(
-            status.alive,
-            "the daemon answered a spawn with a pane that was not running"
-        );
         Box::new(DaemonPane {
             client: Arc::clone(&self.client),
             pane_id,

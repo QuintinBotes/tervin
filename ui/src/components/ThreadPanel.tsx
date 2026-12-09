@@ -38,7 +38,7 @@ import {
   type EditResult,
   type VimMode,
 } from "../lib/editing";
-import { borderForKind, deckGroup, threadStatus } from "../lib/threadstate";
+import { borderForKind, deckGroup, threadStatus, turnInFlight } from "../lib/threadstate";
 import { SEVERITY_TONE, severityLabel, severityOf } from "../lib/severity";
 import { placementNote } from "../lib/placement";
 import { t } from "../lib/strings";
@@ -949,7 +949,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
               {status.label}
               {!status.enforceable && " · observed"}
             </span>
-            {thread.info?.running && (
+            {/* A turn in flight, and not only a process: an idle Codex app-server session
+                has one, and its interrupt with no turn answers success having done
+                nothing. */}
+            {thread.info?.running && (turnInFlight(thread.state) || thread.info.turn_active) && (
               <Button
                 variant="destructive"
                 size="sm"
@@ -977,8 +980,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
                 cut stayed on disk with its `tervin/` branch, for good. Shown whenever
                 there is a session to end — including one holding no process between
                 turns, which is Codex's normal resting state and the case where "just
-                interrupt it" ends nothing at all. */}
-            {thread.info && (thread.info.running || thread.info.accepts_input) && (
+                interrupt it" ends nothing at all, and one whose agent exited while the
+                registry still holds it, whose registration and worktree are still to be
+                released. */}
+            {thread.info && (
               <EndThreadButton threadId={thread.id} />
             )}
             <HandoffButton thread={thread} />
@@ -2259,15 +2264,13 @@ function EndThreadButton({ threadId }: { threadId: string }) {
           setBusy(true);
           void api
             .threadStop(threadId)
-            .then((outcome) => {
-              s.pushNotice(describeOutcome(outcome));
-              // The registry no longer holds this session, so `thread_info` now answers
-              // null — which is what clears the composer's reading of a session that has
-              // ended rather than leaving it asserting a turn on a dead Thread.
-              void s.refreshThreadInfo(threadId);
-            })
+            .then((outcome) => s.pushNotice(describeOutcome(outcome)))
             .catch((e) => s.pushNotice(describeError(e)))
             .finally(() => {
+              // Read on failure too: a stop can remove the session and then fail in its
+              // worktree cleanup. A `null` is what clears the composer's reading of a
+              // session that has ended and takes End Thread and Kill away with it.
+              void s.refreshThreadInfo(threadId);
               setBusy(false);
               setConfirming(false);
             });

@@ -155,8 +155,10 @@ impl Store {
         // one it must not write to for its own convenience either. `migrate` asks the
         // same question again, which is not redundant — it is what makes the refusal a
         // property of migrating rather than of the order of two lines in this function.
-        Self::refuse_a_future_schema(&conn, Some(path))?;
-        Self::configure(&conn)?;
+        // A read a writer outlasts is named like the migration's lock is (#311).
+        Self::refuse_a_future_schema(&conn, Some(path))
+            .map_err(|err| Self::busy_by_name(err, Some(path)))?;
+        Self::configure(&conn, Some(path))?;
         Self::migrate(&mut conn, Some(path))?;
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
@@ -166,7 +168,7 @@ impl Store {
     /// An ephemeral database, used by tests.
     pub fn open_in_memory() -> Result<Self> {
         let mut conn = Connection::open_in_memory()?;
-        Self::configure(&conn)?;
+        Self::configure(&conn, None)?;
         Self::migrate(&mut conn, None)?;
         Ok(Self {
             conn: parking_lot::Mutex::new(conn),
@@ -248,10 +250,16 @@ impl Store {
         Ok(tables > 0)
     }
 
-    fn configure(conn: &Connection) -> Result<()> {
+    fn configure(conn: &Connection, path: Option<&Path>) -> Result<()> {
         // WAL keeps reads from blocking while a Block is being written, which is
         // what stops history queries stalling during heavy output.
-        conn.pragma_update(None, "journal_mode", "WAL")?;
+        //
+        // A busy here is named like the migration's lock (#311). On a file not yet in WAL
+        // the switch waits for every reader, and SQLite refuses one of two openers
+        // switching at once without waiting at all, to avoid a deadlock; either way the
+        // header was not changed.
+        conn.pragma_update(None, "journal_mode", "WAL")
+            .map_err(|err| Self::named_if_busy(err, path))?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         // Also how long `migrate` waits for its write lock when another connection holds
@@ -284,7 +292,7 @@ impl Store {
     /// one transaction, so a step that fails leaves a file at the version and the shape
     /// it already had rather than one claiming a shape it does not have.
     fn migrate(conn: &mut Connection, path: Option<&Path>) -> Result<()> {
-        Self::refuse_a_future_schema(conn, path)?;
+        Self::refuse_a_future_schema(conn, path).map_err(|err| Self::busy_by_name(err, path))?;
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|err| Self::named_if_busy(err, path))?;
@@ -632,6 +640,14 @@ impl Store {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// [`Self::named_if_busy`], for an error already converted.
+    fn busy_by_name(err: StoreError, path: Option<&Path>) -> StoreError {
+        match err {
+            StoreError::Sqlite(err) => Self::named_if_busy(err, path),
+            other => other,
+        }
     }
 
     /// [`StoreError::Busy`] for a lock still held when the busy timeout ran out, and the
@@ -5884,7 +5900,7 @@ mod migration_tests {
     /// handler says when it starts waiting and gives up after `patience` retries.
     fn open_waiting(path: &Path, patience: i32) -> Result<()> {
         let mut conn = Connection::open(path)?;
-        Store::configure(&conn)?;
+        Store::configure(&conn, Some(path))?;
         PATIENCE.with(|p| p.set(patience));
         conn.busy_handler(Some(note_the_wait))?;
         Store::migrate(&mut conn, Some(path))
@@ -6053,6 +6069,47 @@ mod migration_tests {
             before,
             (shape(&path), index_rows_by_annotation(&path)),
             "the refused file was changed"
+        );
+    }
+
+    /// A file not yet in WAL, a reader that outlasts the wait for the switch: the open
+    /// fails by name, not with SQLite's own busy error (#311).
+    #[test]
+    fn an_opener_whose_switch_to_wal_is_outlasted_fails_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let reader = Connection::open(&path).unwrap();
+        reader
+            .execute_batch("CREATE TABLE held (x); BEGIN; SELECT count(*) FROM held;")
+            .unwrap();
+        let err = Store::open(&path)
+            .map(|_| ())
+            .expect_err("the switch got past a reader");
+        assert!(
+            matches!(err, StoreError::Busy { .. }),
+            "a held read came back as something other than the named error: {err}"
+        );
+        let mode: String = reader
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        assert_ne!(mode.to_lowercase(), "wal", "the header changed");
+    }
+
+    /// A writer that outlasts the wait before the first read is named too (#311).
+    #[test]
+    fn an_opener_whose_first_read_is_outlasted_fails_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let holder = Connection::open(&path).unwrap();
+        holder
+            .execute_batch("CREATE TABLE held (x); BEGIN EXCLUSIVE; INSERT INTO held VALUES (1);")
+            .unwrap();
+        let err = Store::open(&path)
+            .map(|_| ())
+            .expect_err("an opener read past an exclusive lock");
+        assert!(
+            matches!(err, StoreError::Busy { .. }),
+            "a held lock came back as something other than the named error: {err}"
         );
     }
 
@@ -6273,7 +6330,7 @@ mod migration_tests {
         if let Some(file) = std::env::var_os(SECOND_PROCESS_FILE) {
             let path = PathBuf::from(file);
             let mut conn = Connection::open(&path).expect("the second process's connection");
-            Store::configure(&conn).expect("the second process's configure");
+            Store::configure(&conn, Some(&path)).expect("the second process's configure");
             conn.busy_handler(Some(say_waiting)).unwrap();
             Store::migrate(&mut conn, Some(&path)).expect("the second process's migration");
             return;
