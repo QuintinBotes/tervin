@@ -38,7 +38,7 @@ import {
   type EditResult,
   type VimMode,
 } from "../lib/editing";
-import { borderForKind, deckGroup, threadStatus } from "../lib/threadstate";
+import { borderForKind, deckGroup, threadStatus, turnInFlight } from "../lib/threadstate";
 import { SEVERITY_TONE, severityLabel, severityOf } from "../lib/severity";
 import { placementNote } from "../lib/placement";
 import { t } from "../lib/strings";
@@ -952,7 +952,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             {/* A turn in flight, and not only a process: an idle Codex app-server session
                 has one, and its interrupt with no turn answers success having done
                 nothing. */}
-            {thread.info?.running && deckGroup(thread.state) === "working" && (
+            {thread.info?.running && (turnInFlight(thread.state) || thread.info.turn_active) && (
               <Button
                 variant="destructive"
                 size="sm"

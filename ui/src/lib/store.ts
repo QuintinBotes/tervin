@@ -8067,9 +8067,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Whether the turn is actually over is `refreshThreadInfo`'s to decide off
     // `turn_active`; this only makes sure the question gets asked, and only for a
     // Thread that has something waiting.
-    if ((get().queuedPrompts[threadId]?.length ?? 0) > 0) {
-      void get().refreshThreadInfo(threadId);
-    }
+    //
+    // And asked on every state change regardless: an idle row runs no poll, so this is
+    // what keeps `turn_active`, which Pause and Interrupt read, and whether the session
+    // is held at all, as current as the state beside them.
+    void get().refreshThreadInfo(threadId);
   },
 
   setActiveThread: (activeThreadId) => {

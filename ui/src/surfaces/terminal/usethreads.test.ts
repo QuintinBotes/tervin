@@ -419,6 +419,56 @@ describe("the actions a card offers, and the one it refuses", () => {
     expect(card.kebabNote).toBeNull();
   });
 
+  it("offers_pause_while_a_turn_waits_on_a_permission_answer", () => {
+    // #314. The wait belongs to the turn that asked, and the adapter can interrupt it.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          state: "waiting_for_permission",
+          info: HELD,
+          capabilities: { interrupt: { level: "supported" } } as unknown as api.Capabilities,
+        }),
+      },
+    });
+    expect(only().card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(false);
+  });
+
+  it("offers_pause_where_the_runtime_says_its_turn_is_still_open_while_it_waits_for_input", () => {
+    // A Muse question waits for input inside its turn, and its interrupt ends that turn.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          state: "awaiting_input",
+          info: HELD,
+          capabilities: { interrupt: { level: "partial", note: "n" } } as unknown as api.Capabilities,
+        }),
+      },
+    });
+    expect(only().card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(false);
+  });
+
+  it("a_pause_pressed_after_the_turn_ended_says_so_and_interrupts_nothing", async () => {
+    // #314. The menu can be drawn from a reading taken just before the turn ended; the
+    // press asks again rather than sending an interrupt that answers success for nothing.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          state: "awaiting_input",
+          info: HELD,
+          capabilities: { interrupt: { level: "partial", note: "n" } } as unknown as api.Capabilities,
+        }),
+      },
+    });
+    ipc.mockImplementation(async (command: string) => {
+      if (command === "thread_info") return { ...HELD, turn_active: false };
+      throw new Error(`Unexpected IPC: ${command}`);
+    });
+    const { card } = only();
+    act(() => card.kebab.find((item) => item.label === "Pause")!.onSelect());
+    await waitFor(() => expect(useWorkspace.getState().notices.join(" ")).toContain("nothing was paused"));
+    expect(ipc).not.toHaveBeenCalledWith("thread_interrupt", expect.anything());
+  });
+
   it("a_partial_interrupt_offers_pause_and_says_its_note", () => {
     // Partial is "works, with a caveat the interface must show": Pause is offered and the
     // caveat is the menu's own line, not a reason for a row that is on.

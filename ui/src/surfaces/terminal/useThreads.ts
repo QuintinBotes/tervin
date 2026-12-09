@@ -23,7 +23,7 @@ import {
   type CostPoint,
   type ThreadView,
 } from "../../lib/store";
-import { deckGroup, inFlight, threadStatus, type DeckGroup } from "../../lib/threadstate";
+import { deckGroup, inFlight, threadStatus, turnInFlight, type DeckGroup } from "../../lib/threadstate";
 // The Threads column's deadline and the Agents surface's are one claim about one request,
 // so they are one module. This file carried its own `deadlineKind` while phase 2c had both
 // surfaces mid-move; the Agents fix round put the module at `lib/deadline.ts` and ruled
@@ -417,10 +417,12 @@ export function useThreads() {
       // session can have ended. With no session there is nothing to pause or end, and
       // forgetting the record is the whole-column control.
       const held = thread.info != null;
-      // A turn in flight, which is what Pause stops. Between turns Codex's interrupt
-      // finds nothing and still answers success, so a Pause offered then did nothing and
-      // said nothing; Agents' row Stop has the same condition.
-      const pausable = stoppable && held && group === "working";
+      // A turn in flight, which is what Pause stops: by the state, or by the runtime's own
+      // word (a Muse question waits for input inside its turn). Between turns Codex's
+      // interrupt finds nothing and still answers success, so a Pause offered then did
+      // nothing and said nothing.
+      const pausable =
+        stoppable && held && (turnInFlight(thread.state) || thread.info?.turn_active === true);
 
       const kebab: RowMenuItem[] = [
         {
@@ -430,12 +432,24 @@ export function useThreads() {
           label: t("threads.kebab.pause"),
           disabled: !pausable,
           onSelect: () => {
-            void api
-              .threadInterrupt(thread.id)
-              // A refused interrupt produces no event, so silence here would be silence
-              // everywhere: the turn goes on running and the person who asked it to stop
-              // has been told nothing.
-              .catch((e) => s.pushNotice(t("thread.interrupt.failed", { reason: describeError(e) })));
+            void (async () => {
+              // Asked again at the press: a row nobody polls can hold a `turn_active` read
+              // just before its turn ended, and an interrupt between turns answers success
+              // having stopped nothing.
+              const now = await api.threadInfo(thread.id).catch(() => undefined);
+              const state = useWorkspace.getState().threads[thread.id]?.state ?? thread.state;
+              if (now === null || (now && !now.turn_active && !turnInFlight(state))) {
+                void s.refreshThreadInfo(thread.id);
+                s.pushNotice(t("threads.pause.none"));
+                return;
+              }
+              await api
+                .threadInterrupt(thread.id)
+                // A refused interrupt produces no event, so silence here would be silence
+                // everywhere: the turn goes on running and the person who asked it to stop
+                // has been told nothing.
+                .catch((e) => s.pushNotice(t("thread.interrupt.failed", { reason: describeError(e) })));
+            })();
           },
         },
         {
