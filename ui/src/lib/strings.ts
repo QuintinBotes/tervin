@@ -797,6 +797,8 @@ export const STRINGS = {
   "deck.forgetAll.why": "Forget every recorded Thread. Blocks are not touched.",
   "deck.forgetAll.confirm":
     "{n, plural, one {Forget # recorded Thread? Its timeline goes; the Blocks it produced stay.} other {Forget # recorded Threads? Their timelines go; the Blocks they produced stay.}}",
+  "deck.forgetAll.confirmAtLeast":
+    "Forget every recorded Thread, {n} or more? Their timelines go; the Blocks they produced stay.",
   "deck.forgetAll.do": "Forget them",
   "deck.forgetAll.cancel": "Cancel",
 

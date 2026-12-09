@@ -85,6 +85,9 @@ const TICK_MS = 1000;
  */
 const FILTER_FLOOR = 5;
 
+/** The most rows `threads_recent` answers with, which is the most Clear history can count. */
+const FORGET_ALL_COUNTED = 500;
+
 /**
  * A Thread's state to the pill it wears.
  *
@@ -318,7 +321,8 @@ export function useThreads() {
   }, [anyLive]);
 
   const [filter, setFilter] = useState("");
-  const [clearing, setClearing] = useState(false);
+  /** The record's Thread count once Clear history has asked for it, or null. */
+  const [clearing, setClearing] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   /**
    * The Thread whose Kill has been asked for and not yet answered, or null.
@@ -716,16 +720,26 @@ export function useThreads() {
     noMatchQuery: threads.length > 0 && shown.length === 0 ? filter.trim() : null,
     noMatchRoute,
     storedCount,
-    clearing,
-    onClearHistory: () => setClearing(true),
-    onClearHistoryCancel: () => setClearing(false),
+    clearing: clearing !== null,
+    // The column holds a page of rows and Clear history deletes the record, so the count
+    // asked about is read from the record (#359). The host reads at most FORGET_ALL_COUNTED.
+    onClearHistory: () => {
+      api.threadsRecent(FORGET_ALL_COUNTED).then(
+        (rows) => setClearing(rows.length),
+        (e) => s.pushNotice(describeError(e)),
+      );
+    },
+    onClearHistoryCancel: () => setClearing(null),
     onClearHistoryConfirm: () => {
-      setClearing(false);
+      setClearing(null);
       void s.forgetAllThreads();
     },
     clearHistory: t("deck.forgetAll"),
     clearHistoryWhy: t("deck.forgetAll.why"),
-    clearHistoryConfirm: t("deck.forgetAll.confirm", { n: storedCount }),
+    clearHistoryConfirm:
+      clearing !== null && clearing >= FORGET_ALL_COUNTED
+        ? t("deck.forgetAll.confirmAtLeast", { n: FORGET_ALL_COUNTED })
+        : t("deck.forgetAll.confirm", { n: clearing ?? 0 }),
     clearHistoryDo: t("deck.forgetAll.do"),
     clearHistoryCancel: t("deck.forgetAll.cancel"),
   };
