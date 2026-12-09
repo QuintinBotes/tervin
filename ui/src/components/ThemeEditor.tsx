@@ -43,6 +43,7 @@ import {
   isThemeId,
   paletteFileText,
   paletteFromDraft,
+  readGhosttyTheme,
   readPaletteFile,
   themeIdFromName,
   type PaletteDraft,
@@ -157,12 +158,19 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           directory: false,
           // One format, because `theme_import` reads one: Tervin's own JSON export.
           // Offering an extension the host cannot parse turns the refusal into
-          // something the user only discovers after choosing a file.
+          // something the user only discovers after choosing a file. The editor can
+          // read a Ghostty theme as well, which has no extension, and it is not offered
+          // here until the host's gate lets one through.
           filters: [{ name: "Theme", extensions: ["json"] }],
         });
         // Null is the dialog being dismissed, which is not an error and gets no message.
         if (typeof picked !== "string") return;
-        const read = readPaletteFile(await api.themeImport(picked));
+        const text = await api.themeImport(picked);
+        // A Tervin palette file is a JSON object, so anything that does not open with one
+        // is read as a Ghostty theme. That format carries no name, so the file's is used.
+        const read: ReturnType<typeof readPaletteFile> = text.trimStart().startsWith("{")
+          ? readPaletteFile(text)
+          : readGhosttyTheme(text, picked.replace(/^.*\//, "").replace(/\.[^.]*$/, ""));
         if ("problem" in read) {
           setMessage(read.problem);
           return;
