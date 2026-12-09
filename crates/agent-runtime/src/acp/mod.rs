@@ -1240,12 +1240,14 @@ impl Conn {
             .await;
     }
 
-    /// Consult Tervin Rules. With no arbiter wired, an unanswerable gate fails
-    /// closed — the alternative is a gate that silently allows everything.
+    /// Consult Tervin Rules about an action taken in `cwd`. With no arbiter wired, an
+    /// unanswerable gate fails closed — the alternative is a gate that silently allows
+    /// everything.
     async fn decide(
         &self,
         tool: &str,
         input: &Value,
+        cwd: &str,
         answering: tervin_core::Answering,
     ) -> ArbiterDecision {
         match &self.arbiter {
@@ -1256,7 +1258,7 @@ impl Conn {
                         runtime_id: &self.shared.runtime_id,
                         tool_name: tool,
                         input,
-                        cwd: &self.shared.cwd,
+                        cwd,
                         // No budget, and this is the strongest gate Tervin has rather
                         // than an oversight. The agent is blocked inside
                         // `session/request_permission`, which ACP gives no timeout on
@@ -1839,7 +1841,9 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
         Some(_) => "execute",
         None => request.kind.as_str(),
     };
-    let decision = conn.decide(tool, &request.raw_input, answering).await;
+    let decision = conn
+        .decide(tool, &request.raw_input, &conn.shared.cwd, answering)
+        .await;
 
     // `reason` is `None` when nobody answered. With `wait: None` that arrives only when
     // the hold is let go without an answer, and it is written out rather than folded
@@ -1955,6 +1959,7 @@ enum PathRefusal {
     NotAbsolute,
     OutsideProject,
     Secret,
+    NotAFile,
 }
 
 impl PathRefusal {
@@ -1970,6 +1975,7 @@ impl PathRefusal {
                  user to open the other directory, or to attach the file to a prompt.",
                 root.display()
             ),
+            Self::NotAFile => "That path leads to a directory, not a file.".to_string(),
             Self::Secret => "Tervin does not read or write files that hold credentials. If \
                              this file is genuinely needed, ask the user to attach it \
                              explicitly."
@@ -2026,7 +2032,24 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
     if !path.is_absolute() {
         return Err(PathRefusal::NotAbsolute);
     }
+    // As many links as macOS follows in one path before it gives up with `ELOOP`.
+    let resolved = follow_links(path, 32)?;
+    if !resolved.starts_with(root) {
+        return Err(PathRefusal::OutsideProject);
+    }
+    // The name asked for as well as where it leads: `.env -> settings.txt` is still `.env`
+    // to whatever reads it. A directory is no credential file, and `terminal/create` runs
+    // in one through a link of any name, as it did.
+    if (looks_like_secret(path) && !resolved.is_dir()) || looks_like_secret(&resolved) {
+        return Err(PathRefusal::Secret);
+    }
+    Ok(resolved)
+}
 
+/// Where `path` leads once every link on it is followed, including one whose target does
+/// not exist yet, which is the case `canonicalize` cannot answer.
+fn follow_links(path: &Path, hops: usize) -> std::result::Result<PathBuf, PathRefusal> {
+    use std::io::ErrorKind;
     // Walk up to the deepest ancestor that exists, canonicalise that, then rejoin
     // the remainder. This works for a file that is about to be created.
     let mut existing = path;
@@ -2046,19 +2069,33 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
     };
 
     let mut resolved = resolved_base;
-    for name in tail.iter().rev() {
+    for (at, name) in tail.iter().enumerate().rev() {
         // `..` in the unresolved tail could climb out; reject rather than guess.
         if name.as_os_str() == ".." {
             return Err(PathRefusal::OutsideProject);
         }
         resolved.push(name);
-    }
-
-    if !resolved.starts_with(root) {
-        return Err(PathRefusal::OutsideProject);
-    }
-    if looks_like_secret(&resolved) {
-        return Err(PathRefusal::Secret);
+        // A dangling link kept its own name above, and a write follows it, so a repository
+        // could carry one that makes a file outside the project (#365). A name that cannot
+        // be told to be a link or not is refused rather than taken as one that is not.
+        match std::fs::symlink_metadata(&resolved) {
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                continue
+            }
+            Ok(meta) if !meta.file_type().is_symlink() => continue,
+            Ok(_) if hops > 0 => {}
+            _ => return Err(PathRefusal::OutsideProject),
+        }
+        let target = std::fs::read_link(&resolved).map_err(|_| PathRefusal::OutsideProject)?;
+        // `new-dir/` names a directory, and the walk above keeps names, not that.
+        let bytes = target.as_os_str().as_encoded_bytes();
+        if at == 0 && (bytes.ends_with(b"/") || bytes.ends_with(b"/.") || bytes == b".") {
+            return Err(PathRefusal::NotAFile);
+        }
+        resolved.pop();
+        let mut next = resolved.join(target);
+        next.extend(tail[..at].iter().rev());
+        return follow_links(&next, hops - 1);
     }
     Ok(resolved)
 }
@@ -2169,6 +2206,7 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         .decide(
             "fs/write_text_file",
             &json!({ "path": display, "bytes": content.len() }),
+            &conn.shared.cwd,
             tervin_core::Answering::Policy,
         )
         .await;
@@ -2299,8 +2337,20 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         None => conn.shared.project_root.clone(),
     };
 
-    // The gate covers execution too: the agent is asking Tervin to run this.
-    let mut risk = rules_engine::classify(&display, &conn.shared.cwd);
+    // The gate covers execution too: the agent is asking Tervin to run this, and where it
+    // runs is what its paths mean (#367). A name that is not UTF-8 would be rated as a
+    // lossy copy of itself, which can be another directory.
+    let Some(cwd_text) = cwd.to_str().map(str::to_string) else {
+        conn.respond_error(
+            id,
+            ERR_REFUSED,
+            "Tervin does not run a command in a directory whose name is not UTF-8: Tervin \
+             Rules could not read where it runs. Nothing was run.",
+        )
+        .await;
+        return;
+    };
+    let mut risk = rules_engine::classify(&display, &cwd_text);
     risk.enforceable = true;
     let events = conn
         .shared
@@ -2313,6 +2363,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         .decide(
             "execute",
             &json!({ "command": display }),
+            &cwd_text,
             tervin_core::Answering::Policy,
         )
         .await;
@@ -2856,6 +2907,39 @@ mod tests {
             Err(PathRefusal::OutsideProject),
             "a symlink must not widen the boundary"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_link_is_judged_by_where_it_leads() {
+        // #365. The links are relative and chained, and one points at a directory that is
+        // not there yet, so each is followed as the write would follow it.
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let elsewhere = std::fs::canonicalize(outside.path()).unwrap();
+        std::os::unix::fs::symlink(elsewhere.join("new.md"), root.join("out.md")).unwrap();
+        std::os::unix::fs::symlink("out.md", root.join("via.md")).unwrap();
+        std::os::unix::fs::symlink("later/dir", root.join("in")).unwrap();
+        std::os::unix::fs::symlink("loop-b", root.join("loop-a")).unwrap();
+        std::os::unix::fs::symlink("loop-a", root.join("loop-b")).unwrap();
+
+        let resolve = |name: &str| resolve_in_project(&root, root.join(name).to_str().unwrap());
+        assert_eq!(resolve("out.md"), Err(PathRefusal::OutsideProject));
+        assert_eq!(resolve("via.md"), Err(PathRefusal::OutsideProject));
+        assert_eq!(resolve("loop-a"), Err(PathRefusal::OutsideProject));
+        assert_eq!(resolve("in/f.md"), Ok(root.join("later/dir/f.md")));
+
+        // Review round 1: the name asked for is still a credential's, and a link that names
+        // a directory is not a file to write.
+        std::os::unix::fs::symlink("settings.txt", root.join(".env")).unwrap();
+        std::os::unix::fs::symlink("new-dir/", root.join("draft")).unwrap();
+        assert_eq!(resolve(".env"), Err(PathRefusal::Secret));
+        std::fs::create_dir(root.join("build")).unwrap();
+        std::os::unix::fs::symlink("build", root.join(".env-work")).unwrap();
+        assert_eq!(resolve(".env-work"), Ok(root.join("build")));
+        assert_eq!(resolve("draft"), Err(PathRefusal::NotAFile));
+        assert_eq!(resolve("draft/f.md"), Ok(root.join("new-dir/f.md")));
     }
 
     #[cfg(unix)]

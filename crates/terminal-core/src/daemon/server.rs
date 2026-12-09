@@ -172,7 +172,8 @@ pub struct Supervisor {
     /// [`TerminalRegistry::spawn`] inserts by pane id, so a second spawn for an id
     /// already in use would drop the first session — and dropping a session kills
     /// the program inside it. Two connections racing on one id must get a refusal,
-    /// not a dead pane.
+    /// not a dead pane. A pane's exit is handled under it too, so it never interleaves
+    /// with the spawn that opened that pane.
     spawn_gate: Mutex<()>,
     /// Recent output per live pane, for a client that attaches later.
     ///
@@ -670,6 +671,11 @@ impl Supervisor {
                 }
             }
             PtyEvent::Exited { pane_id, exit_code } => {
+                // A child can exit before `spawn_pane` has stored its session (#363).
+                // Without the gate this could reap before that store, leaving a dead
+                // session in the registry, or record the exit before `spawn_pane`'s
+                // `forget_exit` erased it, so a later attach was told the pane never ran.
+                let _gate = self.spawn_gate.lock();
                 self.record_exit(pane_id.clone(), exit_code);
                 // A pane that has ended holds nothing. Dropped rather than reported
                 // as ended: `Exited` is already on its way to every subscriber and is
@@ -1280,4 +1286,73 @@ fn write_loop(supervisor: Weak<Supervisor>, client: Arc<Client>, mut stream: Uni
     // Everything this connection was owed has been written, so the far end gets
     // end-of-stream rather than a connection that simply stops answering.
     let _ = client.stream.shutdown(Shutdown::Both);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::daemon::DaemonClient;
+    use crate::pty::PtyConfig;
+    use std::time::{Duration, Instant};
+
+    fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what} did not happen");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The race #363 met under load, made to happen every time: the child exits while
+    /// its spawn is still storing the session. Holding the registry stops `spawn_pane`
+    /// just before that store, and the child, its pump and (before the fix) the pump's
+    /// whole exit handling run meanwhile. The answer then says the pane is not running,
+    /// its status still reaches the sink, a later attach is told that status, and no dead
+    /// session is left behind.
+    #[test]
+    fn a_child_that_exits_before_its_spawn_is_answered_still_reports_its_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("d.sock");
+        let supervisor = Supervisor::bind(&socket).unwrap();
+        let client = DaemonClient::connect(&socket).unwrap();
+        let pane = PaneId::from("pane_gone_before_answer");
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sink: Arc<dyn Fn(PtyEvent) + Send + Sync> = Arc::new(move |event| {
+            if let PtyEvent::Exited { exit_code, .. } = event {
+                let _ = tx.send(exit_code);
+            }
+        });
+        let held = supervisor.registry.hold();
+        let spawning = {
+            let client = Arc::clone(&client);
+            let config = PtyConfig::command(
+                pane.clone(),
+                "/bin/sh",
+                vec!["-c".into(), "exit 3".into()],
+                Some(std::env::temp_dir().display().to_string()),
+            );
+            std::thread::spawn(move || client.spawn(config, sink))
+        };
+        // Long enough for `exit 3` and its pump to finish on any machine. Only how the
+        // daemon used to fail depends on it: with the fix, the exit is handled after the
+        // spawn whenever the child ends.
+        std::thread::sleep(Duration::from_millis(500));
+        drop(held);
+
+        let status = spawning.join().unwrap().expect("the spawn was refused");
+        assert!(
+            !status.alive,
+            "the child had already exited when the spawn was answered"
+        );
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(20)),
+            Ok(Some(3)),
+            "the status never reached the sink"
+        );
+        until("the finished pane being reaped", || {
+            supervisor.pane_ids().is_empty()
+        });
+        assert_eq!(supervisor.remembered_exit(&pane), Some(Some(3)));
+    }
 }
