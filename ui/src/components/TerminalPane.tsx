@@ -1784,17 +1784,11 @@ export function paneIdForBackendPane(backendId: string): string | null {
 }
 
 /**
- * Whether the program in this pane has asked for bracketed paste.
+ * Whether the program in this pane has asked for bracketed paste, as xterm read it.
  *
- * xterm's own answer, from the `CSI ? 2004 h` it read out of the program's output —
- * the same source {@link bracketedPasteEverywhere} uses for the paste gate, and the same
- * argument for asking it: what frames a paste is a fact about the program at this prompt,
- * not about the shell somebody launched the pane with.
- *
- * Asked about one pane rather than about a broadcast set, because that is what the caller
- * does: `lib/steprunner.ts` writes into the pane it gated a command against and no other.
- * False for a pane with no terminal, which is the safe reading of the question — a
- * multi-line step is refused rather than typed in line by line.
+ * Nothing that writes to a pane decides on this any more: it is the last program's
+ * request, not the current editor's (#223). It stays so the tests that hold that claim can
+ * see the mode they set really was read.
  */
 export function paneFramesPaste(paneId: string): boolean {
   const handles = handlesByPane.get(paneId);
@@ -1815,7 +1809,6 @@ export function paneFramesPaste(paneId: string): boolean {
  */
 export const stepPaneAccess: PaneAccess = {
   observe: paneObservability,
-  bracketedPaste: paneFramesPaste,
   submit: submitToPane,
   backendId: backendPaneId,
 };

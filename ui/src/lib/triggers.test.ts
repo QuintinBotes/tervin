@@ -57,8 +57,6 @@ const MATCHED_COMMAND = "cargo build";
 let readiness: PaneReadiness;
 /** Set to make the pane fail to answer at all, which is the case nothing plans for. */
 let observeThrows: Error | null;
-/** Whether the fixture pane's program has bracketed paste on. */
-let bracketedPaste: boolean;
 /** Every text a run put on the pane's prompt, decoded back from the bytes. */
 let writes: string[];
 /** What Tervin Rules answers, by command. Anything absent is allowed. */
@@ -88,7 +86,6 @@ const ports = (): TriggerRunPorts => ({
         if (observeThrows) throw observeThrows;
         return readiness;
       },
-      bracketedPaste: () => bracketedPaste,
       // `writeToPane` in the product, which is this call with the pane's session id
       // looked up in a mounted terminal's registry. The boundary is the same one, which
       // is what makes "nothing was written" assertable here.
@@ -107,7 +104,6 @@ beforeEach(() => {
 
   readiness = { kind: "observed" };
   observeThrows = null;
-  bracketedPaste = true;
   writes = [];
   verdicts = new Map();
   asked = [];
@@ -535,26 +531,16 @@ describe("a trigger whose action is to run a command", () => {
     expect(await run.outcome).toEqual({ kind: "completed" });
   });
 
-  it("a_command_of_several_lines_arrives_as_one_bracketed_paste", async () => {
-    // A newline written straight to a prompt is accept-line, so an unframed write would
-    // run the first line and leave the rest queued in a tty the run has stopped
-    // watching. Between the paste markers the whole thing is one accept-line, one
-    // preexec and one Block. Measured in `crates/shell-integration/tests/real_shells.rs`.
-    const command = "cargo fmt\ncargo check";
-    await dispatch({ run: [command] });
-
-    expect(writes).toEqual([`\x1b[200~${command}\x1b[201~\r`]);
-  });
-
-  it("a_pane_whose_program_frames_nothing_is_refused_rather_than_typed_into", async () => {
-    bracketedPaste = false;
-
+  it("a_command_of_several_lines_is_refused_rather_than_framed_or_typed_into", async () => {
+    // #223: a paste frame decided from xterm's mode bit reached a bash 3.2 vi-mode Readline
+    // as keys after a nested zsh was killed with the mode still on. Nothing at the terminal
+    // says which editor reads the bytes, so a step of several lines is not sent at all.
     const run = await dispatch({ run: ["cargo fmt\ncargo check"] });
     const ended = await run.outcome;
 
     expect(api.ptyWrite).not.toHaveBeenCalled();
     expect(ended.kind).toBe("refused");
-    expect(notices().join("\n")).toContain("bracketed paste");
+    expect(notices().join("\n")).toContain("2 command lines");
   });
 
   it("a_pane_that_cannot_report_what_a_command_did_is_refused_with_its_own_reason", async () => {
