@@ -2440,102 +2440,59 @@ pub enum HeldAnswer {
 #[derive(Default)]
 pub struct Holds {
     waiting: Mutex<HashMap<RequestId, tokio::sync::oneshot::Sender<HeldAnswer>>>,
-    /// Answers that arrived before anything was waiting for them.
-    ///
-    /// **This closes a real gap rather than guarding a theoretical one.**
-    /// `RulesEngine::evaluate` puts a request into the pending set and *then* returns,
-    /// and only then does the arbiter register its waiter — so for the length of an
-    /// audit write and a notification post, the request is visible to every surface that
-    /// can answer it while nothing is listening. A person with the approval sheet
-    /// already open, or a banner answered on another thread the instant it is posted,
-    /// lands in exactly that window. Without this the answer would go nowhere and the
-    /// agent would wait out its whole budget — or, on the ACP path where the budget is
-    /// `None` by design, for ever.
-    early: Mutex<Vec<(RequestId, HeldAnswer, Instant)>>,
 }
 
-/// How long an answer nobody was waiting for is kept.
-///
-/// The gap it covers is microseconds wide — two statements inside one function — so this
-/// is three orders of magnitude more than it needs. It is generous because the cost of
-/// being generous is a handful of entries in a map, and the cost of being tight is an
-/// agent that hangs; and it is bounded at all because the ordinary approval, the one for
-/// a command the user typed, has nothing blocked on it and would otherwise accumulate
-/// here for the life of the process.
-const EARLY_ANSWER_TTL: Duration = Duration::from_secs(10);
-
-/// How many such answers are kept at once, whatever their age.
-///
-/// A second bound because the first one is a clock, and a clock moved backwards — an NTP
-/// correction, a laptop that woke somewhere else — would stop expiring anything.
-const MOST_EARLY_ANSWERS: usize = 64;
-
 impl Holds {
-    /// Register interest in `id` and hand back the end that will be woken.
+    /// Run `evaluate`, and if it holds a request, register the end that will be woken for
+    /// it, as one step.
+    ///
+    /// **One step because an answer can come at once.** `RulesEngine::evaluate` puts a
+    /// request into the pending set, and from then on every surface can answer it: a person
+    /// with the approval sheet already open, or a banner answered on another thread. With
+    /// the registry locked across the evaluation and the insert, `release` cannot look for
+    /// a waiter in between, so it always finds one. Keeping early answers aside instead
+    /// lost them twice over (#305): one landing between a look and an insert was stored
+    /// after the look, and the bounds that kept the store small could prune one whose
+    /// request had already left the pending set, so the agent waited for ever.
+    ///
+    /// The receiver of a decision that holds nothing is never woken.
     ///
     /// Replaces any earlier waiter for the same id rather than refusing. Two agents
     /// cannot be blocked on one request — the id is minted per request — so a second
     /// waiter can only be a retry of an attempt whose first waiter has already given up,
     /// and the live one is the one that should be told.
-    ///
-    /// An answer that arrived in the gap described on [`Holds::early`] is delivered here,
-    /// on a receiver that is already ready, so the caller's `await` returns immediately
-    /// rather than waiting for something that has already happened.
-    pub fn hold(&self, id: RequestId) -> tokio::sync::oneshot::Receiver<HeldAnswer> {
+    pub fn hold_while(
+        &self,
+        evaluate: impl FnOnce() -> Decision,
+    ) -> (Decision, tokio::sync::oneshot::Receiver<HeldAnswer>) {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        if let Some(answer) = self.take_early(&id) {
-            let _ = tx.send(answer);
-            return rx;
-        }
         let mut waiting = self.waiting.lock();
-        // Drop the waiters whose agent has gone. Not housekeeping: stopping a Thread
-        // while one of its actions is held drops the future that was waiting, and
-        // `release` is then never called for that request — so without this, every
-        // Thread stopped mid-approval leaves an entry behind for the life of the
-        // process, and `blocked()` goes on counting agents that are not there.
-        //
-        // Done here rather than on a timer because this is the only place that grows the
-        // map, so the sweep runs exactly as often as it needs to and never otherwise.
-        waiting.retain(|_, tx| !tx.is_closed());
-        waiting.insert(id, tx);
-        rx
+        let decision = evaluate();
+        if let Decision::RequireApproval { request } = &decision {
+            // Drop the waiters whose agent has gone. Not housekeeping: stopping a Thread
+            // while one of its actions is held drops the future that was waiting, and
+            // `release` is then never called for that request — so without this, every
+            // Thread stopped mid-approval leaves an entry behind for the life of the
+            // process, and `blocked()` goes on counting agents that are not there.
+            //
+            // Done here rather than on a timer because this is the only place that grows
+            // the map, so the sweep runs exactly as often as it needs to and never otherwise.
+            waiting.retain(|_, tx| !tx.is_closed());
+            waiting.insert(request.id.clone(), tx);
+        }
+        (decision, rx)
     }
 
-    /// Wake whatever is blocked on `id`, or keep the answer briefly in case something is
-    /// about to be.
+    /// Wake whatever is blocked on `id`.
     ///
-    /// The send's failure is dropped, and it has exactly one cause: the waiter gave up
-    /// first. That is not a lost answer — the answer is still recorded, the audit row is
-    /// still written, and what has been lost is only the chance to make it matter to an
-    /// attempt the runtime has already stopped waiting for.
+    /// Nothing waiting is the ordinary case, not a lost answer: a command the user typed
+    /// has nothing blocked on it, and a waiter that gave up first has been told already.
+    /// The answer is still recorded and the audit row still written; what is gone is only
+    /// the chance to make it matter to an attempt the runtime has stopped waiting for.
     pub fn release(&self, id: &RequestId, answer: HeldAnswer) {
         if let Some(tx) = self.waiting.lock().remove(id) {
             let _ = tx.send(answer);
-            return;
         }
-        self.remember_early(id.clone(), answer);
-    }
-
-    /// Keep an answer nobody was waiting for, within both bounds.
-    fn remember_early(&self, id: RequestId, answer: HeldAnswer) {
-        let now = Instant::now();
-        let mut early = self.early.lock();
-        early.retain(|(_, _, at)| now.duration_since(*at) < EARLY_ANSWER_TTL);
-        early.push((id, answer, now));
-        // Oldest first, so what is dropped is what is least likely to still be wanted.
-        // Counted after the push rather than before, so the answer just given is never
-        // the one evicted to make room for itself.
-        let over = early.len().saturating_sub(MOST_EARLY_ANSWERS);
-        if over > 0 {
-            early.drain(0..over);
-        }
-    }
-
-    /// Take back an answer that arrived before its waiter, if one did.
-    fn take_early(&self, id: &RequestId) -> Option<HeldAnswer> {
-        let mut early = self.early.lock();
-        let at = early.iter().position(|(candidate, _, _)| candidate == id)?;
-        Some(early.remove(at).1)
     }
 
     /// Stop waiting on `id` without answering it.
@@ -2676,12 +2633,14 @@ impl PermissionArbiter for TervinArbiter {
             ground.project_root,
             ground.home,
         );
-        let decision = match &subject {
+        // Evaluated with the waiter registered in the same step, so an answer given the
+        // moment the request is pending still finds something waiting. See `hold_while`.
+        let (decision, woken) = self.holds.hold_while(|| match &subject {
             Some(subject) => self
                 .rules
                 .evaluate_subject(&action, kind, subject, &ctx, answering),
             None => self.rules.evaluate_with(&action, kind, &ctx, answering),
-        };
+        });
 
         let _ = self.store.append_audit(
             Some(thread_id),
@@ -2736,18 +2695,15 @@ impl PermissionArbiter for TervinArbiter {
             // the attempt is held open for as long as the caller said it could be, and
             // an answer that arrives inside that window is the answer the runtime gets.
             //
-            // The waiter is registered *before* the banner is posted and before the
-            // await. macOS can deliver a banner's answer on another thread the instant
-            // it is posted, and a person with the approval sheet already open can press
-            // Approve sooner than that — either would reach `resolve_request` and find
-            // nothing waiting, and the hold would then run its full budget out over an
-            // answer that had already been given.
+            // The waiter was registered with the evaluation, before the banner is posted
+            // and before the await. macOS can deliver a banner's answer on another thread
+            // the instant it is posted, and a person with the approval sheet already open
+            // can press Approve sooner than that — either would otherwise reach
+            // `resolve_request` and find nothing waiting.
             Decision::RequireApproval { request } => {
                 let request_id = request.id.clone();
                 let risk_json = serde_json::to_string(&request.risk).ok();
                 let held_because = request.reason.clone();
-                // Registered first. See the comment above the arm.
-                let woken = self.holds.hold(request_id.clone());
                 // And the deadline recorded on the request itself, so the surfaces that
                 // list it can tell a person whether an answer will still reach the agent.
                 // An inbox row that offered Approve on a hook request whose five seconds
@@ -3326,28 +3282,71 @@ mod tests {
         assert_eq!(reason, "Not on this machine.");
     }
 
+    /// Evaluate a line the default rules hold for a person, as the arbiter does.
+    fn held(
+        rules: &RulesEngine,
+        holds: &Holds,
+        then: impl FnOnce(&RequestId),
+    ) -> (RequestId, tokio::sync::oneshot::Receiver<HeldAnswer>) {
+        let ctx = ActionContext::agent("gemini-acp", "/tmp", ThreadId::new(), true);
+        let (decision, woken) = holds.hold_while(|| {
+            let decision = rules.evaluate_with(
+                "rm -rf /tmp/tervin-hold-test",
+                ActionKind::Command,
+                &ctx,
+                tervin_core::Answering::Policy,
+            );
+            if let Decision::RequireApproval { request } = &decision {
+                then(&request.id);
+            }
+            decision
+        });
+        let Decision::RequireApproval { request } = decision else {
+            panic!("the default rules did not hold the line: {decision:?}");
+        };
+        (request.id, woken)
+    }
+
     #[tokio::test]
-    async fn an_answer_that_arrives_before_the_hold_registers_is_not_lost() {
-        // The gap `Holds::early` exists for, driven directly because it is microseconds
-        // wide in production and cannot be hit reliably by racing it. `evaluate` puts a
-        // request into the pending set before the arbiter registers its waiter, so an
-        // answer in that window would find nothing listening — and on the ACP path,
-        // where the budget is `None` by design, the agent would then wait for ever.
-        let holds = Holds::default();
-        let id = RequestId::new();
+    async fn an_answer_given_the_moment_a_request_is_pending_reaches_the_agent() {
+        // #305. The request is pending, and answerable, from inside the evaluation; a person
+        // answers then, from another thread, as `resolve_request` does. Then 64 unrelated
+        // answers, which once pruned an answer kept aside for a waiter not yet there.
+        let (arbiter, _dir) = arbiter();
+        let answerer = std::sync::Mutex::new(None);
+        let (_, woken) = held(&arbiter.rules, &arbiter.holds, |id| {
+            let (rules, holds, id) = (
+                Arc::clone(&arbiter.rules),
+                Arc::clone(&arbiter.holds),
+                id.clone(),
+            );
+            *answerer.lock().unwrap() = Some(std::thread::spawn(move || {
+                let outcome = rules_engine::ApprovalOutcome::Deny {
+                    reason: Some("no".into()),
+                };
+                assert!(matches!(
+                    rules.resolve(&id, outcome),
+                    rules_engine::ResolveResult::Denied { .. }
+                ));
+                holds.release(
+                    &id,
+                    HeldAnswer::Denied {
+                        reason: "no".into(),
+                    },
+                );
+            }));
+            // Long enough for the answer to reach `release` before the waiter is inserted.
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        });
+        answerer.into_inner().unwrap().unwrap().join().unwrap();
+        for _ in 0..64 {
+            arbiter
+                .holds
+                .release(&RequestId::new(), HeldAnswer::Approved);
+        }
 
-        holds.release(&id, HeldAnswer::Approved);
-        assert_eq!(
-            holds.blocked(),
-            0,
-            "nothing was waiting, so nothing is blocked"
-        );
-
-        let woken = holds.hold(id);
-        assert!(
-            matches!(woken.await, Ok(HeldAnswer::Approved)),
-            "an answer given before the waiter existed did not reach it"
-        );
+        let got = tokio::time::timeout(std::time::Duration::from_secs(5), woken).await;
+        assert!(matches!(got, Ok(Ok(HeldAnswer::Denied { .. }))), "{got:?}");
     }
 
     #[tokio::test]
@@ -3356,42 +3355,19 @@ mod tests {
         // ever calls `release` for that request. Without the sweep the entry stays for
         // the life of the process and `blocked()` keeps counting an agent that is not
         // there — a number the fleet view is meant to be believed about.
-        let holds = Holds::default();
-        let abandoned = RequestId::new();
-        drop(holds.hold(abandoned.clone()));
+        let (arbiter, _dir) = arbiter();
+        drop(held(&arbiter.rules, &arbiter.holds, |_| {}).1);
 
         // Still counted until something looks, which is honest: nothing has run.
-        assert_eq!(holds.blocked(), 1);
+        assert_eq!(arbiter.holds.blocked(), 1);
 
         // The next hold is what looks.
-        let live = RequestId::new();
-        let _kept = holds.hold(live);
+        let _kept = held(&arbiter.rules, &arbiter.holds, |_| {});
         assert_eq!(
-            holds.blocked(),
+            arbiter.holds.blocked(),
             1,
             "the dead waiter should have gone and the live one stayed"
         );
-    }
-
-    #[tokio::test]
-    async fn an_answer_kept_for_a_request_nobody_blocked_on_does_not_accumulate() {
-        // The ordinary approval — a command the user typed — has nothing blocked on it,
-        // so every one of them lands in `early` and none is ever collected. Bounded, or
-        // a long session leaks one entry per approval for the life of the process.
-        let holds = Holds::default();
-        let kept: Vec<RequestId> = (0..MOST_EARLY_ANSWERS + 20)
-            .map(|_| RequestId::new())
-            .collect();
-        for id in &kept {
-            holds.release(id, HeldAnswer::Approved);
-        }
-        assert_eq!(holds.early.lock().len(), MOST_EARLY_ANSWERS);
-        // The most recent survive, which is the half that matters: the answer still worth
-        // delivering is the one given a moment ago.
-        let newest = kept.last().unwrap();
-        assert!(holds.take_early(newest).is_some());
-        let oldest = kept.first().unwrap();
-        assert!(holds.take_early(oldest).is_none());
     }
 
     #[tokio::test]
