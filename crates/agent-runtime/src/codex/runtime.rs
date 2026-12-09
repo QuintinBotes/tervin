@@ -1616,10 +1616,13 @@ mod tests {
     #[tokio::test]
     async fn a_requested_codex_model_is_not_a_report_from_the_session() {
         let runtime = CodexRuntime::new();
+        let dir = tempfile::tempdir().unwrap();
         let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
-            std::env::temp_dir().display().to_string(),
+            dir.path().display().to_string(),
         );
+        // A fake, so the test does not depend on a real `codex` being installed (CI has none).
+        config.binary = Some(fake_codex(dir.path(), &[], 0));
         config.model = Some("a-model-the-cli-decides-about".into());
         let launched = runtime.launch(config).await.unwrap();
         assert_eq!(launched.session.session_metadata().model, None);

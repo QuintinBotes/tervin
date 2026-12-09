@@ -1,0 +1,24 @@
+Design and correctness review, round 2, of three safeguards in the owner's own project, Tervin, a terminal workspace. You are reading the repository at the current working directory, read-only. Nothing in these three sections has been implemented yet: you are reviewing a written plan before the code is written.
+
+Read first:
+- specs/fix-hooks-ipc-issues/review-round1.md (round 1's findings, verbatim)
+- specs/fix-hooks-ipc-issues/plan.md, the sections #212, #254 and #261 as amended, and "Round 1 (`review-round1.md`) and what round 2 asks", which gives the disposition of each round 1 finding. #161 was GO in round 1 and is not under review here.
+- CLAUDE.md, the sections "The honesty rule" and "The testing standard"
+
+Then the code each section touches:
+- #212: crates/shell-integration/assets/tervin.nu; crates/shell-integration/src/injection.rs (`prepare_nushell`, `NU_VENDOR_AUTOLOAD_DIR`); crates/shell-integration/tests/real_shells.rs (`observe_written`, `a_nested_fish_finds_the_hook_again_and_a_nested_nushell_is_stopped_by_its_own_guard`, and the drafted `a_nushell_directory_named_with_a_bel_and_a_prompt_mark_forges_no_signal`, which the plan amends); nushell 0.116.1's crates/nu-cli/src/repl.rs and crates/nu-protocol/src/config/shell_integration.rs as round 1 read them.
+- #254: crates/tervin-app/src/disclosure.rs (`run_row`, `withheld`, `Wider`); crates/tervin-app/src/work.rs (the `intent` closure in `attempt_launch`, `IsolationDetail`, `Evidence`, where the detail is built); crates/agent-runtime/src/isolation.rs (where `digest`, the daemon `ID`, `agent_in_image` and an observation's level are read); crates/tervin-app/src/mcp_server.rs (`tervin_recent_runs`); crates/tervin-app/src/ctl.rs (`list_runs`); crates/block-engine/src/run.rs (`caused_by`).
+- #261: crates/tervin-app/src/commands.rs (`settings_set` and the owning commands the table names); crates/tervin-app/src/state.rs, hotkey.rs, macos.rs (`keep_awake`, `touch_id`), connection_profiles.rs and mcp_server.rs (the key constants); ui/src/lib/store.ts (`requestClipboardWrite`, the `clipboardAllowedHosts` load and save) and every `settingsSet(` call under ui/src.
+
+The questions:
+1. For each round 1 finding on #212, #254 and #261: is it closed by the amendment as written? Say CLOSED or OPEN, with the reason.
+2. #212. With the two assignments ahead of the `TERVIN_NU_LOADED` guard, is there a nushell that loads Tervin's hook and still writes a title or an OSC 9;9? Does the amended test measure the title route alone, and would it fail on today's hook and pass on the amended one under nushell 0.116.1?
+3. #254. With the allowlist by path, can any text from the prompt (with `disclosure.prompt_text` off), the launch error, or a docker or image reply still reach `tervin_recent_runs` or `tervin ctl list-runs` for a task-launch row? Is any field on the allowlist (`image`, `network`, `agent`, `git`, `gate_note`, `widened`, `level.level`, `evidence.check`, `evidence.observed_at`, and the top-level `kind`, `base`, `base_sha`, `mounts`) derived from something other than configuration, the git repository the person chose, or Tervin's own constants and clock?
+4. #261. Is the argument for leaving `clipboardAllowedHosts` writable correct, given where the grant is read and enforced? Is there any other key that a reader outside the window treats as a record of a check, which `settings_set` can still write?
+5. Anything new the amendments introduce.
+
+Report each finding with a severity: P1 (the safeguard still lets the stated input through, with a concrete input), P2 (a concrete input under which the change is wrong in a way a person would notice, or a missing case the tests would not catch), P3 (minor). Only a P1 or P2 that names a concrete input blocks. Give a verdict per issue, one line each, exactly in this form:
+#212: GO or NO-GO
+#254: GO or NO-GO
+#261: GO or NO-GO
+followed by the blocking findings for each NO-GO.

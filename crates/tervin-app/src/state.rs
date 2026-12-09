@@ -2129,7 +2129,7 @@ pub fn consent_key(project_root: &Path) -> String {
 
 /// [`WORKSPACE_CONSENT_PREFIX`] for a root that is not UTF-8, followed by its bytes in hex.
 /// A prefix of its own, so no UTF-8 root's key can be spelled the same.
-const WORKSPACE_CONSENT_BYTES_PREFIX: &str = "workspace_dir.consent_bytes:";
+pub(crate) const WORKSPACE_CONSENT_BYTES_PREFIX: &str = "workspace_dir.consent_bytes:";
 
 /// What stands for `project_root`, given the digest of what is there now.
 ///
