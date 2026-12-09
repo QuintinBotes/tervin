@@ -108,91 +108,6 @@ impl Segment {
 /// reads as an expansion and as nothing the line could have set.
 const SUBSTITUTED: &str = "${…}";
 
-/// Whether `line` ends owing a command: its last operator is `|`, `|&`, `&&` or `||`
-/// with nothing after it but blanks, newlines, comments and backslash-newlines (#366).
-///
-/// An interactive shell waits for the rest of such a line and runs what comes next as part
-/// of it, so the line does not say all of what runs. Read on its own, beside the splitter
-/// rather than inside it, so that it can only add a doubt and never change the commands
-/// every other rule reads.
-pub fn owes_a_command(line: &str) -> bool {
-    let chars: Vec<char> = line.chars().collect();
-    let mut owing = false;
-    let mut quote: Option<char> = None;
-    // Whether a `#` here would start a comment: at the start of a word.
-    let mut word_start = true;
-    // Past any backslash-newlines from `j`: `&\<newline>&` is `&&` to the shell.
-    let joined = |mut j: usize| {
-        while chars.get(j) == Some(&'\\') && chars.get(j + 1) == Some(&'\n') {
-            j += 2;
-        }
-        j
-    };
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        let n = joined(i + 1);
-        let next = chars.get(n).copied();
-        if let Some(q) = quote {
-            if c == '\\' && q == '"' {
-                i += 1;
-            } else if c == q {
-                quote = None;
-            }
-            i += 1;
-            continue;
-        }
-        let mut starts_word = false;
-        match c {
-            // A continuation joins the lines, `&` and `&` included, and is not a word.
-            '\\' if chars.get(i + 1) == Some(&'\n') => {
-                i += 2;
-                continue;
-            }
-            '\\' => {
-                owing = false;
-                i += 1;
-            }
-            '\'' | '"' => {
-                owing = false;
-                quote = Some(c);
-            }
-            '#' if word_start => {
-                while i + 1 < chars.len() && chars[i + 1] != '\n' {
-                    i += 1;
-                }
-            }
-            '|' if i > 0 && chars[i - 1] == '>' => owing = false,
-            '|' => {
-                owing = true;
-                starts_word = true;
-                if matches!(next, Some('|' | '&')) {
-                    i = n;
-                }
-            }
-            '&' if next == Some('&') => {
-                owing = true;
-                starts_word = true;
-                i = n;
-            }
-            // `>&`, `<&` and `&>` are redirections, so part of a command.
-            '&' if next == Some('>') || (i > 0 && matches!(chars[i - 1], '>' | '<')) => {
-                owing = false
-            }
-            '&' | ';' => {
-                owing = false;
-                starts_word = true;
-            }
-            // A newline after an operator continues the line; after a command it ends it.
-            '\n' | ' ' | '\t' | '(' => starts_word = true,
-            _ => owing = false,
-        }
-        word_start = starts_word;
-        i += 1;
-    }
-    owing && quote.is_none()
-}
-
 /// Split a command line into segments on `&&`, `||`, `;`, `|`, newlines, and the
 /// parentheses of a subshell.
 ///
@@ -2149,7 +2064,7 @@ fn read(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> Ri
     let expanded = expand(segments.to_vec(), line, lookup);
     let mut findings: Vec<Finding> = expanded.opaque;
     let segments = expanded.segments.as_slice();
-    let mut any_unparsed = owes_a_command(line.typed);
+    let mut any_unparsed = false;
 
     for seg in segments {
         any_unparsed |= seg.unparsed;
@@ -5433,50 +5348,6 @@ mod tests {
         assert_eq!(a.level, RiskLevel::Moderate);
         assert!(!a.enforceable);
         assert!(!a.reasons.is_empty());
-    }
-
-    #[test]
-    fn a_line_that_ends_owing_a_command_is_not_read_as_complete() {
-        // #366: an interactive shell waits for the rest of `echo |`, and what is typed next
-        // runs as part of it.
-        for line in [
-            "echo |",
-            "echo | ",
-            "echo &&",
-            "echo ||",
-            "echo |&",
-            "echo |\n",
-            "(echo |",
-            "echo | # waiting",
-            "echo | # waiting;",
-            "echo |\n# waiting\n",
-            "echo | \\\n",
-            "echo &\\\n&",
-            // Not a comment: `#` starts one only at the start of a word.
-            "echo a#|",
-        ] {
-            assert!(owes_a_command(line), "{line:?}");
-            let a = assess(line);
-            assert!(a.level >= RiskLevel::Moderate, "{line:?}: {a:?}");
-            assert!(!a.enforceable, "{line:?}");
-        }
-        for line in [
-            "echo | cat",
-            "echo |\ncat",
-            "echo && (cat)",
-            "echo | $(ls)",
-            "echo;",
-            "echo &",
-            "echo ok # |",
-            "echo '|'",
-            "echo \\|",
-            "ls 2>&1",
-            "ls >|out",
-        ] {
-            assert!(!owes_a_command(line), "{line:?}");
-        }
-        // Beside the splitter, not in it: the commands every rule reads are as they were.
-        assert_eq!(split_segments("echo |"), split_segments("echo"));
     }
 
     #[test]
