@@ -3729,14 +3729,17 @@ mod tests {
         // agent can ask to run something; both are asserted against the adapter
         // source rather than restated, because a rename there is exactly what would
         // silently reopen the hole.
-        let acp = include_str!("../../agent-runtime/src/acp/mod.rs");
+        // Without whitespace, so the check survives `rustfmt` breaking the call over lines.
+        let acp: String = include_str!("../../agent-runtime/src/acp/mod.rs")
+            .split_whitespace()
+            .collect();
         assert!(
             acp.contains(r#"conn.decide("execute""#),
             "the ACP adapter no longer asks about `execute` for terminal/create; \
              SHELL_TOOLS is now wrong"
         );
         assert!(
-            acp.contains(r#"Some(_) => "execute","#),
+            acp.contains(r#"Some(_)=>"execute","#),
             "the ACP permission route no longer derives `execute` from the command it \
              assessed; it is back to forwarding the agent's own `kind`"
         );

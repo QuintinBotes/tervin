@@ -702,7 +702,10 @@ than Tervin's.
 An **ACP agent** is blocked inside `session/request_permission`, which the protocol gives
 no timeout on, and Claude Code's **`can_use_tool` bridge** is a control request the
 runtime waits on over stdio. Both wait for as long as you take: go and read the diff, and
-the answer you give is the one the agent gets.
+the answer you give is the one the agent gets. Tervin Rules answer an ACP request on their
+own only when the agent labels it `execute` and its command line is one Tervin can read. Any
+other, such as an approval `scf-cli acp` relays from Swarm Code Factory, comes to you to allow
+once or deny: only a deny rule answers it without you.
 
 A **Codex** command request over its app-server waits the same way. Tervin sets no timer on
 it, and whether Codex gives up on a request by itself has not been observed. Stop, or closing
@@ -1068,7 +1071,10 @@ the gate cover them:
 - `terminal/*` commands go through Tervin Rules first, are spawned directly rather than
   through a shell, and are killed when the session ends. A session launched in a container
   is offered none, and a `terminal/create` it sends is refused with the reason: the command
-  would run on the host, outside the container and its mounts.
+  would run on the host, outside the container and its mounts. A `terminal/create` with a
+  non-empty `env` list is refused before Tervin Rules are asked, and runs nothing: the rules
+  rate the command line, and `GIT_CONFIG_COUNT` and its keys there would choose a program
+  `git` runs that the line does not show.
 
 That argument holds for ACP version 1 only, so version 1 is the only one Tervin will read. An
 agent that answers `initialize` with any other version, or with none, is disconnected before a

@@ -949,10 +949,11 @@ is the observation FR-036 bounds D34's reason by, and its results decide FR-027'
     `terminal/create`, which `handle_terminal_create` spawns with no shell of its own. It establishes
     that separately spawned commands share no shell, and its record says it cannot establish that no
     request supplies an `env` (issue #200). In
-    the same file, `acp_terminal_create_applies_an_env_no_classified_line_shows` records today's
-    behaviour for the owner's finding (FR-036): a request for `git status` with `env` naming
-    `GIT_CONFIG_COUNT` is classified as `git status` while the process sees the variable. It
-    asserts what happens now, says so in its name, and changes when the owner answers.
+    the same file, `acp_terminal_create_with_an_env_list_is_declined_and_runs_nothing` holds the
+    answer to the owner's finding (FR-036): a request for `git status` with `env` naming
+    `GIT_CONFIG_COUNT` is declined before Tervin Rules are asked, and runs nothing (#200, on
+    branch `fix-adapter-approvals`). Until then it recorded that the request was classified as
+    `git status` while the process saw the variable.
   - `muse_starts_each_command_in_a_fresh_shell`, gated by `TERVIN_LIVE_MUSE=1`: Muse Code through
     the ACP adapter, for a command it runs itself as well as one it asks for through
     `terminal/create`.
@@ -969,8 +970,9 @@ is the observation FR-036 bounds D34's reason by, and its results decide FR-027'
       effort low, `/bin/zsh -lc` per command, `~/.codex/config.toml` setting no model, sandbox or shell.
       5 turns in all.
     - ACP `terminal/create`, a scripted agent over a real pipe, not gated: `/bin/sh` (bash 3.2.57).
-      `acp_terminal_create_applies_an_env_no_classified_line_shows` records issue #200 as it is: the
-      `env` reaches the process and no classified line shows it.
+      `acp_terminal_create_applies_an_env_no_classified_line_shows` recorded issue #200 as it was:
+      the `env` reached the process and no classified line showed it. Since #200's fix a request
+      with an `env` list is declined (`acp_terminal_create_with_an_env_list_is_declined_and_runs_nothing`).
     **[BLOCKED: owner] Muse:** Muse Code 1.4.20 needs a signed-in Meta account or a local model server
     for a turn, and neither was available without credentials; its gated test is written and was not run
     live. Muse stays "not yet checked" in FR-027 until the owner runs it with

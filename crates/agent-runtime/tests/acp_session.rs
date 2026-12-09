@@ -124,6 +124,22 @@ def ask_permission(command, kind="execute"):
     say("OUTCOME=%s OPTION=%s" % (outcome.get("outcome"), outcome.get("optionId")))
     return "end_turn"
 
+def scenario_scf_approval():
+    """`scf-cli acp`'s shape: an SCF approval gate, with no command Tervin can read."""
+    reply = call("session/request_permission", {
+        "sessionId": SESSION,
+        "toolCall": {"title": "SCF approval merge_to_main",
+                     "kind": os.environ.get("FAKE_KIND", "other"),
+                     "rawInput": json.loads(os.environ["FAKE_RAW_INPUT"])},
+        "options": [
+            {"optionId": "once", "name": "Approve", "kind": "allow_once"},
+            {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+        ],
+    })
+    outcome = (reply or {}).get("result", {}).get("outcome", {})
+    say("OUTCOME=%s OPTION=%s" % (outcome.get("outcome"), outcome.get("optionId")))
+    return "end_turn"
+
 def scenario_deaf():
     """Stop reading, then ask: Tervin's answer has nowhere to go, and stdout stays open."""
     os.close(0)
@@ -362,6 +378,8 @@ def run(name):
         return ask_permission("ls -la")
     if name == "deaf":
         return scenario_deaf()
+    if name == "scf-approval":
+        return scenario_scf_approval()
     if name == "fs":
         return scenario_fs()
     if name == "terminal":
@@ -1520,6 +1538,158 @@ async fn an_unanswered_request_is_not_recorded_as_a_denial() {
         unanswered_is_not_a_decision(&events, &session, did);
         let _ = session.session.shutdown().await;
     }
+}
+
+/// Tervin Rules themselves, answering as `TervinArbiter` does, with nobody at the window.
+///
+/// A request the engine holds for a person comes back `Unanswered`, so the agent hears
+/// "allow" only from a rule, a grant or the classifier: the answers #327 is about.
+struct RulesWithNobodyHome {
+    rules: rules_engine::RulesEngine,
+    answering: Arc<Mutex<Vec<tervin_core::Answering>>>,
+}
+
+#[async_trait]
+impl PermissionArbiter for RulesWithNobodyHome {
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.answering.lock().unwrap().push(request.answering);
+        let action = rendered(request.tool_name, request.input);
+        let ctx = rules_engine::ActionContext::agent(
+            request.runtime_id,
+            request.cwd,
+            request.thread_id.clone(),
+            true,
+        );
+        match self.rules.evaluate_with(
+            &action,
+            rules_engine::ActionKind::ToolCall,
+            &ctx,
+            request.answering,
+        ) {
+            rules_engine::Decision::Allow { .. } => ArbiterDecision::Allow,
+            rules_engine::Decision::Deny { reason, .. } => ArbiterDecision::Deny { reason },
+            rules_engine::Decision::RequireApproval { .. } => ArbiterDecision::Unanswered {
+                reason: "nobody was at the window".into(),
+            },
+        }
+    }
+}
+
+/// The action as `TervinArbiter` renders it: an `execute` request is its command line.
+fn rendered(tool: &str, input: &Value) -> String {
+    match input.get("command").and_then(Value::as_str) {
+        Some(command) if tool == "execute" => command.to_string(),
+        _ => format!("{tool} {input}"),
+    }
+}
+
+#[tokio::test]
+async fn a_permission_request_with_no_command_is_held_for_a_person_and_never_allowed_by_rule() {
+    // #327. `scf-cli acp` asks with no `command` and `kind: other`, and whatever Tervin
+    // answers is posted to SCF as the person's approval. Rated benign and asked under
+    // `Policy`, the classifier's Low allowed it with nobody asked. A blank line and one
+    // that does not parse are as unreadable (review round 1, P1), and a line under any
+    // label but `execute` is not one the agent said it would run (round 2, P1). An allow
+    // rule that matches each request exactly is installed too: it must not answer either.
+    for (input, kind) in [
+        (
+            serde_json::json!({"gate_type": "merge_to_main", "approval_id": "ap-1"}),
+            "other",
+        ),
+        (
+            serde_json::json!({"gate_type": "merge_to_main", "command": " "}),
+            "execute",
+        ),
+        (
+            serde_json::json!({"gate_type": "merge_to_main", "command": "echo 'unterminated"}),
+            "execute",
+        ),
+        (
+            serde_json::json!({"gate_type": "merge_to_main", "command": "echo |"}),
+            "other",
+        ),
+    ] {
+        // The adapter asks about a request carrying a command as `execute`.
+        let tool = if input.get("command").is_some() {
+            "execute"
+        } else {
+            kind
+        };
+        let fixture = Fixture::new();
+        let rules = rules_engine::RulesEngine::new();
+        rules.add_rule(rules_engine::PolicyRule::new(
+            "allow this approval",
+            rules_engine::Pattern::Exact {
+                command: rendered(tool, &input),
+            },
+            rules_engine::Effect::Allow,
+        ));
+        let answering = Arc::new(Mutex::new(Vec::new()));
+        let arbiter = Arc::new(RulesWithNobodyHome {
+            rules,
+            answering: Arc::clone(&answering),
+        });
+        let env = vec![
+            ("FAKE_RAW_INPUT".to_string(), input.to_string()),
+            ("FAKE_KIND".to_string(), kind.to_string()),
+        ];
+        let Some((events, session)) =
+            run_scenario(&fixture, "scf-approval", env, arbiter.clone()).await
+        else {
+            return;
+        };
+
+        let said = agent_said(&events);
+        assert!(
+            said.contains("OPTION=no") && !said.contains("OPTION=once"),
+            "{input}: an approval nobody gave reached the agent: {said}"
+        );
+        assert_eq!(
+            answering.lock().unwrap().as_slice(),
+            [tervin_core::Answering::HumanOnce],
+            "{input}: a request Tervin cannot read as a command may be answered only by a person"
+        );
+        let held = arbiter.rules.pending_requests();
+        assert_eq!(
+            held.len(),
+            1,
+            "{input}: the request was not held for a person"
+        );
+        assert!(held[0].once_only, "{input}: {:?}", held[0]);
+
+        let _ = session.session.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn a_readable_command_the_agent_will_execute_is_still_answered_by_tervin_rules() {
+    // The other half of the claim above (review round 3, P3): a gate that sent every
+    // request to a person would pass it too.
+    let fixture = Fixture::new();
+    let answering = Arc::new(Mutex::new(Vec::new()));
+    let arbiter = Arc::new(RulesWithNobodyHome {
+        rules: rules_engine::RulesEngine::new(),
+        answering: Arc::clone(&answering),
+    });
+    let env = vec![
+        (
+            "FAKE_RAW_INPUT".to_string(),
+            serde_json::json!({"command": "ls -la"}).to_string(),
+        ),
+        ("FAKE_KIND".to_string(), "execute".to_string()),
+    ];
+    let Some((events, session)) =
+        run_scenario(&fixture, "scf-approval", env, arbiter.clone()).await
+    else {
+        return;
+    };
+    assert!(agent_said(&events).contains("OPTION=once"));
+    assert_eq!(
+        answering.lock().unwrap().as_slice(),
+        [tervin_core::Answering::Policy]
+    );
+    assert!(arbiter.rules.pending_requests().is_empty());
+    let _ = session.session.shutdown().await;
 }
 
 #[tokio::test]

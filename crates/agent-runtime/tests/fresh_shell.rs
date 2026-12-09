@@ -619,6 +619,10 @@ def call(method, params):
 
 def run(request):
     created = call("terminal/create", dict(request, sessionId=SESSION))
+    # The agent's own record of each answer, in order, and what it was told.
+    with open(os.path.join(os.path.dirname(__file__), "answers.log"), "a") as log:
+        log.write("refused: %s\n" % created["error"].get("message", "")
+                  if "error" in (created or {}) else "created\n")
     if "error" in (created or {}):
         return
     tid = created["result"]["terminalId"]
@@ -735,9 +739,8 @@ fn sh(line: String) -> Value {
 /// of its own: the scripted agent asks for `/bin/sh -c` with the first command, then with
 /// two later ones, and after `session/load` in a new agent process with two more.
 ///
-/// It establishes that separately spawned commands share no shell. It cannot establish
-/// that no request supplies an `env`: the list a request carries is applied to the
-/// process and is on no line Tervin classifies (issue #200), which the next test records.
+/// It establishes that separately spawned commands share no shell. A request with an `env`
+/// list is declined and runs nothing (issue #200), which the next test holds.
 #[tokio::test]
 async fn acp_terminal_create_keeps_no_shell_between_commands() {
     let (_dir, root, script) = scripted_fixture();
@@ -778,23 +781,24 @@ async fn acp_terminal_create_keeps_no_shell_between_commands() {
     );
     eprintln!(
         "RECORD acp terminal/create spawned /bin/sh -c per request, Tervin's own environment \
-         plus the request's (none here)\n  shells: {:?} | after session/load {:?}",
+         and no request's\n  shells: {:?} | after session/load {:?}",
         shells(&session),
         shells(&after),
     );
     assert_nothing_carried("acp terminal/create", &session, Some(&after));
 }
 
-/// Today's behaviour for the owner's finding (FR-036, issue #200), asserted as it is so
-/// that it changes when the owner answers: a `terminal/create` for `git` with `status` and
-/// an `env` naming `GIT_CONFIG_COUNT` is put to Tervin Rules, classified and shown as
-/// `git status`, while the process it starts sees the variable.
+/// The owner's finding (FR-036, issue #200): a `terminal/create` whose `env` names
+/// `GIT_CONFIG_COUNT` was put to Tervin Rules, classified and shown as plain `git status`,
+/// while the process it started saw the variable. Tervin Rules rate the command line, and
+/// the variables are not on it, so a request with an `env` list is declined before they are
+/// asked, and runs nothing.
 ///
-/// The `env` here names `core.fsmonitor`, a program git runs, so the evidence that the
-/// process saw it is that program running, in a temporary repository, and writing down
-/// the count it was started with.
+/// The `env` here names `core.fsmonitor`, a program git runs, so the evidence that nothing
+/// saw it is that program never running, in a temporary repository. The second request,
+/// with `env: []`, shows the decline is about the list and not the line.
 #[tokio::test]
-async fn acp_terminal_create_applies_an_env_no_classified_line_shows() {
+async fn acp_terminal_create_with_an_env_list_is_declined_and_runs_nothing() {
     let (dir, root, script) = scripted_fixture();
     let initialised = std::process::Command::new("git")
         .args(["init", "-q"])
@@ -821,15 +825,18 @@ async fn acp_terminal_create_applies_an_env_no_classified_line_shows() {
         allows: |input| input == &json!({"command": "git status"}),
         asked: Mutex::new(Vec::new()),
     });
-    let request = json!([{
-        "command": "git",
-        "args": ["status"],
-        "env": [
-            {"name": "GIT_CONFIG_COUNT", "value": "1"},
-            {"name": "GIT_CONFIG_KEY_0", "value": "core.fsmonitor"},
-            {"name": "GIT_CONFIG_VALUE_0", "value": program.display().to_string()},
-        ],
-    }]);
+    let request = json!([
+        {
+            "command": "git",
+            "args": ["status"],
+            "env": [
+                {"name": "GIT_CONFIG_COUNT", "value": "1"},
+                {"name": "GIT_CONFIG_KEY_0", "value": "core.fsmonitor"},
+                {"name": "GIT_CONFIG_VALUE_0", "value": program.display().to_string()},
+            ],
+        },
+        {"command": "git", "args": ["status"], "env": []},
+    ]);
     let Some((events, launched)) =
         scripted_turn(&root, &script, request, None, arbiter.clone()).await
     else {
@@ -838,46 +845,29 @@ async fn acp_terminal_create_applies_an_env_no_classified_line_shows() {
     };
     let _ = launched.session.shutdown_and_wait().await;
 
-    // What Tervin Rules were asked about, what the person would be shown, and what ran.
     assert_eq!(
         *arbiter.asked.lock().unwrap(),
         [json!({"command": "git status"})],
-        "the gate saw something other than the bare line"
-    );
-    let classified = events
-        .iter()
-        .find_map(|e| match &e.payload {
-            EventPayload::PermissionRequested { action, risk, .. } => Some((action, risk)),
-            _ => None,
-        })
-        .expect("the request was never put to Tervin Rules");
-    let plain = rules_engine::classify("git status", &root.display().to_string());
-    assert_eq!(classified.0, "git status");
-    assert_eq!(
-        (classified.1.level, &classified.1.reasons),
-        (plain.level, &plain.reasons),
-        "the request was rated as something other than plain `git status`"
+        "Tervin Rules were asked about something other than the one request with no env"
     );
     let runs = command_runs(&events);
     assert_eq!(
         runs.iter().map(|r| r.command.as_str()).collect::<Vec<_>>(),
         ["git status"]
     );
-
     let ran = std::fs::read_to_string(&marker).unwrap_or_default();
-    eprintln!(
-        "RECORD acp terminal/create env: classified {:?} as {:?}; the program core.fsmonitor \
-         named ran {} time(s), seeing GIT_CONFIG_COUNT={:?}",
-        classified.0,
-        classified.1.level,
-        ran.lines().count(),
-        ran.lines().next()
-    );
     assert!(
-        ran.lines().next() == Some("1"),
-        "git did not run the program the request's env named, so the process did not see \
-         the variable: {ran:?}"
+        ran.is_empty(),
+        "the program the request's env named ran: {ran:?}"
     );
+    // In order: the request with an env refused and told why, the one with `[]` started.
+    let told = std::fs::read_to_string(dir.path().join("answers.log")).unwrap_or_default();
+    let told: Vec<&str> = told.lines().collect();
+    assert!(
+        told.len() == 2 && told[0].starts_with("refused: ") && told[0].contains("`env`"),
+        "the request with an env was not refused with the reason: {told:?}"
+    );
+    assert_eq!(told[1], "created", "{told:?}");
 }
 
 // ------------------------------------------------------------------ Muse
