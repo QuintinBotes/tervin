@@ -2439,59 +2439,88 @@ pub enum HeldAnswer {
 /// window, and nothing is blocked on them.
 #[derive(Default)]
 pub struct Holds {
-    waiting: Mutex<HashMap<RequestId, tokio::sync::oneshot::Sender<HeldAnswer>>>,
+    registry: Mutex<Registry>,
+}
+
+#[derive(Default)]
+struct Registry {
+    waiting: HashMap<RequestId, tokio::sync::oneshot::Sender<HeldAnswer>>,
+    /// Answers that came while an evaluation was under way and nothing waited for them,
+    /// kept until no evaluation is: one of them may be for the request being evaluated.
+    early: HashMap<RequestId, HeldAnswer>,
+    /// How many evaluations have started and not yet registered.
+    evaluating: usize,
 }
 
 impl Holds {
-    /// Run `evaluate`, and if it holds a request, register the end that will be woken for
-    /// it, as one step.
+    /// Run `evaluate`, and if it holds a request, hand back the end that will be woken
+    /// with its answer.
     ///
-    /// **One step because an answer can come at once.** `RulesEngine::evaluate` puts a
-    /// request into the pending set, and from then on every surface can answer it: a person
-    /// with the approval sheet already open, or a banner answered on another thread. With
-    /// the registry locked across the evaluation and the insert, `release` cannot look for
-    /// a waiter in between, so it always finds one. Keeping early answers aside instead
-    /// lost them twice over (#305): one landing between a look and an insert was stored
-    /// after the look, and the bounds that kept the store small could prune one whose
-    /// request had already left the pending set, so the agent waited for ever.
-    ///
-    /// The receiver of a decision that holds nothing is never woken.
+    /// **An answer can come before the waiter.** `RulesEngine::evaluate` puts a request
+    /// into the pending set, and from then on every surface can answer it: a person with
+    /// the approval sheet already open, or a banner answered on another thread. So an
+    /// answer that finds no waiter while an evaluation is under way is kept, and taken
+    /// here when that evaluation registers. Kept unbounded and cleared only when no
+    /// evaluation is under way, because a store with a clock or a size bound lost answers
+    /// (#305): one landing between a look and an insert, or one pruned before its waiter
+    /// came, left an agent with no deadline waiting for ever. The evaluation itself runs
+    /// unlocked, so an answer to another request is never kept waiting behind it.
     ///
     /// Replaces any earlier waiter for the same id rather than refusing. Two agents
     /// cannot be blocked on one request — the id is minted per request — so a second
     /// waiter can only be a retry of an attempt whose first waiter has already given up,
     /// and the live one is the one that should be told.
+    ///
+    /// The receiver of a decision that holds nothing is never woken.
     pub fn hold_while(
         &self,
         evaluate: impl FnOnce() -> Decision,
     ) -> (Decision, tokio::sync::oneshot::Receiver<HeldAnswer>) {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let mut waiting = self.waiting.lock();
+        self.registry.lock().evaluating += 1;
         let decision = evaluate();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut registry = self.registry.lock();
+        registry.evaluating -= 1;
         if let Decision::RequireApproval { request } = &decision {
-            // Drop the waiters whose agent has gone. Not housekeeping: stopping a Thread
-            // while one of its actions is held drops the future that was waiting, and
-            // `release` is then never called for that request — so without this, every
-            // Thread stopped mid-approval leaves an entry behind for the life of the
-            // process, and `blocked()` goes on counting agents that are not there.
-            //
-            // Done here rather than on a timer because this is the only place that grows
-            // the map, so the sweep runs exactly as often as it needs to and never otherwise.
-            waiting.retain(|_, tx| !tx.is_closed());
-            waiting.insert(request.id.clone(), tx);
+            match registry.early.remove(&request.id) {
+                Some(answer) => {
+                    let _ = tx.send(answer);
+                }
+                None => {
+                    // Drop the waiters whose agent has gone. Not housekeeping: stopping a
+                    // Thread while one of its actions is held drops the future that was
+                    // waiting, and `release` is then never called for that request — so
+                    // without this, every Thread stopped mid-approval leaves an entry
+                    // behind for the life of the process, and `blocked()` goes on counting
+                    // agents that are not there.
+                    //
+                    // Done here rather than on a timer because this is the only place that
+                    // grows the map, so the sweep runs exactly as often as it needs to.
+                    registry.waiting.retain(|_, tx| !tx.is_closed());
+                    registry.waiting.insert(request.id.clone(), tx);
+                }
+            }
+        }
+        if registry.evaluating == 0 {
+            registry.early.clear();
         }
         (decision, rx)
     }
 
-    /// Wake whatever is blocked on `id`.
+    /// Wake whatever is blocked on `id`, or keep the answer while an evaluation that may
+    /// be about to wait for it is under way.
     ///
-    /// Nothing waiting is the ordinary case, not a lost answer: a command the user typed
-    /// has nothing blocked on it, and a waiter that gave up first has been told already.
-    /// The answer is still recorded and the audit row still written; what is gone is only
-    /// the chance to make it matter to an attempt the runtime has stopped waiting for.
+    /// Otherwise nothing waiting is the ordinary case, not a lost answer: a command the
+    /// user typed has nothing blocked on it, and a waiter that gave up first has been told
+    /// already. The answer is still recorded and the audit row still written; what is gone
+    /// is only the chance to make it matter to an attempt the runtime has stopped waiting
+    /// for.
     pub fn release(&self, id: &RequestId, answer: HeldAnswer) {
-        if let Some(tx) = self.waiting.lock().remove(id) {
+        let mut registry = self.registry.lock();
+        if let Some(tx) = registry.waiting.remove(id) {
             let _ = tx.send(answer);
+        } else if registry.evaluating > 0 {
+            registry.early.insert(id.clone(), answer);
         }
     }
 
@@ -2502,7 +2531,7 @@ impl Holds {
     /// that nobody got to in time, and a much later answer would try to wake a receiver
     /// that no longer exists.
     pub fn abandon(&self, id: &RequestId) {
-        self.waiting.lock().remove(id);
+        self.registry.lock().waiting.remove(id);
     }
 
     /// How many agents are blocked on a person right now.
@@ -2511,7 +2540,7 @@ impl Holds {
     /// having: pending counts requests waiting for an answer, and this counts the ones
     /// where something is actually stopped until it arrives.
     pub fn blocked(&self) -> usize {
-        self.waiting.lock().len()
+        self.registry.lock().waiting.len()
     }
 }
 
@@ -2633,8 +2662,8 @@ impl PermissionArbiter for TervinArbiter {
             ground.project_root,
             ground.home,
         );
-        // Evaluated with the waiter registered in the same step, so an answer given the
-        // moment the request is pending still finds something waiting. See `hold_while`.
+        // Evaluated through the registry, so an answer given the moment the request is
+        // pending still reaches the waiter. See `hold_while`.
         let (decision, woken) = self.holds.hold_while(|| match &subject {
             Some(subject) => self
                 .rules
@@ -2695,7 +2724,7 @@ impl PermissionArbiter for TervinArbiter {
             // the attempt is held open for as long as the caller said it could be, and
             // an answer that arrives inside that window is the answer the runtime gets.
             //
-            // The waiter was registered with the evaluation, before the banner is posted
+            // The waiter was registered by the evaluation, before the banner is posted
             // and before the await. macOS can deliver a banner's answer on another thread
             // the instant it is posted, and a person with the approval sheet already open
             // can press Approve sooner than that — either would otherwise reach
@@ -3310,43 +3339,48 @@ mod tests {
     #[tokio::test]
     async fn an_answer_given_the_moment_a_request_is_pending_reaches_the_agent() {
         // #305. The request is pending, and answerable, from inside the evaluation; a person
-        // answers then, from another thread, as `resolve_request` does. Then 64 unrelated
-        // answers, which once pruned an answer kept aside for a waiter not yet there.
+        // answers it there, as `resolve_request` does, and 64 unrelated answers follow, which
+        // once pruned an answer kept aside for a waiter not yet there.
         let (arbiter, _dir) = arbiter();
-        let answerer = std::sync::Mutex::new(None);
-        let (_, woken) = held(&arbiter.rules, &arbiter.holds, |id| {
-            let (rules, holds, id) = (
-                Arc::clone(&arbiter.rules),
-                Arc::clone(&arbiter.holds),
-                id.clone(),
+        let (rules, holds) = (&arbiter.rules, &arbiter.holds);
+        let (_, woken) = held(rules, holds, |id| {
+            let outcome = rules_engine::ApprovalOutcome::Deny {
+                reason: Some("no".into()),
+            };
+            assert!(matches!(
+                rules.resolve(id, outcome),
+                rules_engine::ResolveResult::Denied { .. }
+            ));
+            holds.release(
+                id,
+                HeldAnswer::Denied {
+                    reason: "no".into(),
+                },
             );
-            *answerer.lock().unwrap() = Some(std::thread::spawn(move || {
-                let outcome = rules_engine::ApprovalOutcome::Deny {
-                    reason: Some("no".into()),
-                };
-                assert!(matches!(
-                    rules.resolve(&id, outcome),
-                    rules_engine::ResolveResult::Denied { .. }
-                ));
-                holds.release(
-                    &id,
-                    HeldAnswer::Denied {
-                        reason: "no".into(),
-                    },
-                );
-            }));
-            // Long enough for the answer to reach `release` before the waiter is inserted.
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            for _ in 0..64 {
+                holds.release(&RequestId::new(), HeldAnswer::Approved);
+            }
         });
-        answerer.into_inner().unwrap().unwrap().join().unwrap();
-        for _ in 0..64 {
-            arbiter
-                .holds
-                .release(&RequestId::new(), HeldAnswer::Approved);
-        }
 
         let got = tokio::time::timeout(std::time::Duration::from_secs(5), woken).await;
         assert!(matches!(got, Ok(Ok(HeldAnswer::Denied { .. }))), "{got:?}");
+        assert!(
+            holds.registry.lock().early.is_empty(),
+            "nothing is kept once no evaluation is under way"
+        );
+    }
+
+    #[test]
+    fn an_answer_is_never_kept_waiting_behind_another_requests_evaluation() {
+        // Round 1 of the #305 review: a hook with a deadline answered while another
+        // request was being evaluated must be woken then, not when that evaluation ends.
+        let (arbiter, _dir) = arbiter();
+        let (rules, holds) = (&arbiter.rules, &arbiter.holds);
+        let (hook, mut woken) = held(rules, holds, |_| {});
+        held(rules, holds, |_| {
+            holds.release(&hook, HeldAnswer::Approved);
+            assert!(matches!(woken.try_recv(), Ok(HeldAnswer::Approved)));
+        });
     }
 
     #[tokio::test]
