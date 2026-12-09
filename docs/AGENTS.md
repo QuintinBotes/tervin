@@ -702,7 +702,10 @@ than Tervin's.
 An **ACP agent** is blocked inside `session/request_permission`, which the protocol gives
 no timeout on, and Claude Code's **`can_use_tool` bridge** is a control request the
 runtime waits on over stdio. Both wait for as long as you take: go and read the diff, and
-the answer you give is the one the agent gets.
+the answer you give is the one the agent gets. Tervin Rules answer an ACP request on their
+own only when the agent labels it `execute` and its command line is one Tervin can read. Any
+other, such as an approval `scf-cli acp` relays from Swarm Code Factory, comes to you to allow
+once or deny: only a deny rule answers it without you.
 
 A **Codex** command request over its app-server waits the same way. Tervin sets no timer on
 it, and whether Codex gives up on a request by itself has not been observed. Stop, or closing

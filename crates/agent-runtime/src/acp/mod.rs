@@ -1242,7 +1242,12 @@ impl Conn {
 
     /// Consult Tervin Rules. With no arbiter wired, an unanswerable gate fails
     /// closed — the alternative is a gate that silently allows everything.
-    async fn decide(&self, tool: &str, input: &Value) -> ArbiterDecision {
+    async fn decide(
+        &self,
+        tool: &str,
+        input: &Value,
+        answering: tervin_core::Answering,
+    ) -> ArbiterDecision {
         match &self.arbiter {
             Some(arbiter) => {
                 arbiter
@@ -1260,7 +1265,7 @@ impl Conn {
                         // Putting a deadline here would invent a refusal the protocol
                         // never asked for.
                         wait: None,
-                        answering: tervin_core::Answering::Policy,
+                        answering,
                     })
                     .await
             }
@@ -1817,11 +1822,24 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
     // `enforceable = true`. A tool call carrying a command line is an execution
     // whatever the agent labelled it; deciding otherwise here would mean showing an
     // assessment Tervin had no intention of enforcing.
+    //
+    // A request with no command line is one Tervin cannot rate, and the agent takes the
+    // answer as the approval itself: `scf-cli acp` posts it to SCF as the person's
+    // decision on a gate (#327). Only a person, or a deny rule, may answer that.
+    // Tervin Rules answer only what the agent says it will run and Tervin can read as a
+    // command line. Anything else, a command under another label included, is a question
+    // whose answer the agent may take for something else (review rounds 1 and 2).
+    let answering = match command {
+        Some(line) if request.kind == "execute" && reads_as_a_command(line) => {
+            tervin_core::Answering::Policy
+        }
+        _ => tervin_core::Answering::HumanOnce,
+    };
     let tool = match command {
         Some(_) => "execute",
         None => request.kind.as_str(),
     };
-    let decision = conn.decide(tool, &request.raw_input).await;
+    let decision = conn.decide(tool, &request.raw_input, answering).await;
 
     // `reason` is `None` when nobody answered. With `wait: None` that arrives only when
     // the hold is let go without an answer, and it is written out rather than folded
@@ -1920,6 +1938,13 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
             seen.first_answer_at.get_or_insert_with(chrono::Utc::now);
         }
     }
+}
+
+/// Whether Tervin can read `line` as the commands it runs: every part tokenised, and at
+/// least one naming a program.
+fn reads_as_a_command(line: &str) -> bool {
+    let segments = rules_engine::split_segments(line);
+    segments.iter().all(|s| !s.unparsed) && segments.iter().any(|s| !s.program.is_empty())
 }
 
 // ----------------------------------------------------------------- filesystem
@@ -2144,6 +2169,7 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         .decide(
             "fs/write_text_file",
             &json!({ "path": display, "bytes": content.len() }),
+            tervin_core::Answering::Policy,
         )
         .await;
 
@@ -2266,7 +2292,13 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         .awaiting_permission(&display, risk);
     conn.shared.emit(events);
 
-    let decision = conn.decide("execute", &json!({ "command": display })).await;
+    let decision = conn
+        .decide(
+            "execute",
+            &json!({ "command": display }),
+            tervin_core::Answering::Policy,
+        )
+        .await;
     let refused = match &decision {
         ArbiterDecision::Allow => None,
         ArbiterDecision::Deny { reason } => {
