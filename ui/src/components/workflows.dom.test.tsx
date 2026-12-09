@@ -407,15 +407,10 @@ describe("running a committed workflow", () => {
     expect(notices[0]).toContain("step 2 of 3");
   });
 
-  it("the_lines_a_run_submits_are_the_lines_that_were_shown", async () => {
-    // A workflow with a hole in it, filled in, reviewed, and run. What the pane receives
-    // has to be character for character what the review screen displayed — the review is
-    // the whole basis on which this surface is allowed to press Return at all.
-    //
-    // This is Warp's two-line `command:`, which is one step. The program in the pane has
-    // to have turned bracketed paste on before any of it can be submitted: written raw,
-    // the newline in the middle is a second Return, so the shell would run the first line
-    // and have the second queued while the run waited for a Block naming both.
+  it("a_multi_line_step_is_refused_even_where_xterm_reports_bracketed_paste", async () => {
+    // Warp's two-line `command:` is one step. Mode 2004 can be left on by a shell that
+    // died without turning it off (#223), so it is no proof the line editor will take the
+    // framed text as one buffer: the step is refused whole, and the pane is not written to.
     const { getByTestId, findAllByTestId, getByText } = await open();
     feed!(new TextEncoder().encode("\x1b[?2004hBRACKETED-ON"));
     await waitFor(() => expect(serialisePane(PANE)).toContain("BRACKETED-ON"));
@@ -428,24 +423,14 @@ describe("running a committed workflow", () => {
 
     const steps = await findAllByTestId("workflow-plan-step");
     expect(steps.length, "a Warp command is one step, newlines and all").toBe(1);
-    const shown = steps[0]!.querySelector("pre")!.textContent!;
-    expect(shown).toBe("git push -d origin spike/parser\ngit branch -d spike/parser");
+    expect(steps[0]!.querySelector("pre")!.textContent).toBe(
+      "git push -d origin spike/parser\ngit branch -d spike/parser",
+    );
 
     fireEvent.click(getByTestId("workflow-run"));
     await settle();
-    // The shown text, character for character, inside the framing that makes the line
-    // editor take it as one buffer. Nothing in it was rewritten, joined or split.
-    expect(written).toEqual([`\x1b[200~${shown}\x1b[201~\r`]);
-
-    // Then end the run this test started, through the product's own Cancel. A sequence
-    // deliberately outlives the panel — that is what the refusal test below is about —
-    // so nothing unmounts it, and a step still waiting keeps `beginBlockWait`'s
-    // `PANE_CHECK_MS` interval alive. Two seconds later, with `cleanup()` having taken
-    // the pane away, that check reports `pane_lost` and writes a *finished* run into
-    // whichever test is running by then: which is how the refusal test lost its banner
-    // in a full suite run and kept it when run alone.
-    fireEvent.click(getByTestId("workflow-cancel"));
-    await settle();
+    expect(written).toEqual([]);
+    expect(getByTestId("workflow-run-status").textContent ?? "").toContain("2 command lines");
   });
 
   it("a_run_started_from_the_overlay_is_filed_against_the_file_it_came_from", async () => {
@@ -488,10 +473,7 @@ describe("running a committed workflow", () => {
   });
 
   it("a_multi_line_step_is_refused_where_the_pane_would_run_it_as_two_commands", async () => {
-    // The other half, and the reason the test above turns the mode on. Nothing has
-    // written `CSI ? 2004 h` in this pane — a `docker exec … sh`, an old `ssh`, a system
-    // bash — so there is no framing to be had and no honest way to submit two lines as
-    // one step. The panel says so and the pane is not written to at all.
+    // Without mode 2004 as well: the panel says why and the pane is not written to.
     const { getByTestId, getByText, findByTestId } = await open();
 
     fireEvent.click(getByText("Delete local and remote git branch"));
@@ -506,7 +488,6 @@ describe("running a committed workflow", () => {
     const status = getByTestId("workflow-run-status").textContent ?? "";
     expect(status).toContain("was not started");
     expect(status).toContain("2 command lines");
-    expect(status).toContain("bracketed paste");
   });
 
   it("a_hole_left_empty_stays_in_the_command_and_is_named_before_it_runs", async () => {
