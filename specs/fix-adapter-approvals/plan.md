@@ -172,3 +172,79 @@ program never ran, and the agent's refusal names `env`. Failed before the change
 **Docs.** `docs/AGENTS.md` "What an agent can reach"; spec 054 `tasks.md`'s two references to the
 old test.
 
+## Part 4: #214, a hosted write is made from the held project root, by descriptor
+
+**Taken out after round 2.** Round 2 returned NO-GO with four P1s, three of them a rename out of
+the project between the last check and a write or a creation, which no design here can close
+(see review-214-round2.md). The design is kept here as reviewed.
+
+**Today.** `handle_write` resolves and checks the path (`resolve_in_project`), asks Tervin Rules,
+then `create_dir_all(parent)` and `fs::write(path)` by path. Reproduced on this branch with no
+fix: `a_directory_swapped_for_a_link_while_a_write_is_approved_writes_nothing_outside`
+(`acp_session.rs`, host session): `src/file.md` regular, `escape -> <outside>`, the arbiter
+renames `src` to `src.old` and `escape` to `src` while asked, then allows; the write replaced
+`<outside>/file.md` (`left: "replaced\n"`, `WRITE=ok`).
+
+**What the earlier branch's three rounds asked of the next design** (#214's comment), and the
+answer here:
+1. *Pin the root by identity, not by path* (round 3 P1: a link put above the stored root while
+   the approval waits redirected every check that walked from the root's path). The root is
+   opened once at session start and the descriptor held for the session (`Shared.root_dir`),
+   refused if its device and inode are not those `stat` read a moment before, as
+   `workspace_dir::hold_root` does (#252). Every walk starts from that descriptor, so nothing
+   above the root is ever looked up again.
+2. *Write by descriptor, following no link.* After approval, `write_beneath` opens each
+   directory below the root with `openat(dir, name, O_DIRECTORY|O_NOFOLLOW)`, making a missing
+   one with `mkdirat`, then the file with `openat(parent, name, O_WRONLY|O_NOFOLLOW|O_NONBLOCK)`,
+   or with `O_CREAT|O_EXCL` if absent. A link at any component, or as the file, fails the open.
+   A non-regular file (a FIFO, a device) is refused after `fstat`. The file is truncated and
+   written in place, through its descriptor, only after the check in 3.
+3. *A held directory moved out of the project* (round 1). After the walk, before anything is
+   made at the file's name, and again once the file is open, the same names are walked from the
+   root without making anything and must reach the same parent (and then the same file) by
+   device and inode, or nothing is written. This is the sample
+   `workspace_dir::open_without_links` takes (#252), and like it is a sample after the open, not
+   a watch: a directory moved out and back between the walks is not seen, and nor is one moved
+   out between the second walk and the write.
+4. *Replace in place, not by rename* (round 3 P1: a rename could replace an outside `0444` file
+   that an in-place write cannot open). The write goes through the descriptor of the file that
+   was there, so it needs that file's write permission, as today.
+5. *Cleanup by identity* (round 3 P2). Nothing is removed on refusal: a name removed after a
+   check can be another file by then (this branch's round 1, P1). Directories made on the way,
+   and an empty file made before the second check refused, are left, as `create_dir_all` left
+   directories when `fs::write` failed.
+5b. *Two writes to one new file* (this branch's round 1, P1). Created with `O_EXCL` so a link
+   put at the name between the two opens is not followed; on `EEXIST` the file another write
+   just made is opened instead, so both succeed as before.
+6. *Search-only directories* (round 3 P2: `0300` was declined because the walk opened
+   directories `O_RDONLY`). Directories are opened with `O_SEARCH` on macOS (verified on this
+   machine: `O_RDONLY` fails on a `0300` directory, `O_SEARCH` opens it and `openat`, `mkdirat`
+   and `fstat` work through it), `O_PATH` on Linux.
+7. *The "replaced and gone" sentence* (round 3 P2): no such sentence is written; the error says
+   what was refused and that nothing was written.
+
+**What remains, said in AGENTS.md.** The checks are samples. A directory the agent moves out
+of the project between the last check and the write takes the write with it, as a directory
+moved during `workspace_dir`'s read takes the read (#252). No call on macOS confines a write
+to a directory tree across a concurrent rename; what this closes is the race #214 names, which
+has the whole approval to run in. The write only ever reaches files and directories the walk
+found below the held root, never one reached through a link.
+
+**A link at the file's own name** is now refused even when it points nowhere yet. Before, a
+dangling `dangling.md -> /outside/new.md` passed `resolve_in_project` (the link does not
+canonicalise, so its name is kept) and `fs::write` followed it and made `/outside/new.md`: a
+write outside with no race at all (this branch's round 1 read it as a regression for a link to
+an absent file inside the project; that case is refused too, as any link is).
+
+**Not changed.** Containment (`resolve_in_project`) and the secret-name refusal still run
+before Tervin Rules are asked, on the path, as today. Reads are not changed (they are not held
+for an approval). A file inside the project that is a hard link to a file outside it is written
+through, as it is today; that predates this issue, needs no race, and is reported separately.
+
+**Tests.** The reproduction above, now `WRITE=error` and the outside file untouched; and
+`a_hosted_write_walks_from_the_held_root_and_follows_no_link` (unit): missing directories
+made, an existing file replaced rather than appended to, a write through a `0300` directory, a
+link as a directory or as the file refused with the outside file untouched, a FIFO refused. The
+existing filesystem tests (`the_filesystem_capability_is_confined_to_the_project`,
+`a_write_the_rules_refuse_does_not_touch_the_disk`, the unanswered and container ones) pass
+unchanged.
