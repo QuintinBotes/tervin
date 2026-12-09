@@ -322,7 +322,11 @@ fn observe_written(
         // removals are the thing being exercised, so reproducing them by hand
         // here would test a different launch from the one that ships.
         injection.apply_args(&shell_args),
-        Some(std::env::temp_dir().display().to_string()),
+        // The pane's own scratch directory, not the shared `$TMPDIR`: the bash hook globs
+        // `PROMPT_COMMAND`'s entries against the working directory on every command
+        // (#354), and in a `$TMPDIR` of hundreds of thousands of entries that made each
+        // bash test take 10 to 38 s and fail under load. The same holds below.
+        Some(scratch.0.display().to_string()),
     );
     config.env.extend(injection.env.clone());
     config
@@ -564,7 +568,7 @@ fn observe_nested(
         pane,
         program.display().to_string(),
         injection.apply_args(&shell_args),
-        Some(std::env::temp_dir().display().to_string()),
+        Some(scratch.0.display().to_string()),
     );
     config.env.extend(injection.env.clone());
     config
@@ -1146,7 +1150,7 @@ fn a_bash_pane_the_user_asked_tervin_to_stay_out_of_still_starts() {
         PaneId::new(),
         bash.display().to_string(),
         injection.apply_args(&["--norc".to_string()]),
-        Some(std::env::temp_dir().display().to_string()),
+        Some(scratch.0.display().to_string()),
     );
     config.env.extend(injection.env.clone());
     config.cols = 100;
@@ -1396,7 +1400,7 @@ fn nushell_integration_survives_the_users_own_pre_execution_hook() {
         pane,
         nu.display().to_string(),
         Vec::new(),
-        Some(std::env::temp_dir().display().to_string()),
+        Some(scratch.0.display().to_string()),
     );
     config.env.extend(injection.env.clone());
     config
