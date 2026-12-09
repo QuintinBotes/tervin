@@ -2040,8 +2040,9 @@ fn resolve_in_project(root: &Path, raw: &str) -> std::result::Result<PathBuf, Pa
         return Err(PathRefusal::OutsideProject);
     }
     // The name asked for as well as where it leads: `.env -> settings.txt` is still `.env`
-    // to whatever reads it.
-    if looks_like_secret(path) || looks_like_secret(&resolved) {
+    // to whatever reads it. A directory is no credential file, and `terminal/create` runs
+    // in one through a link of any name, as it did.
+    if (looks_like_secret(path) && !resolved.is_dir()) || looks_like_secret(&resolved) {
         return Err(PathRefusal::Secret);
     }
     Ok(resolved)
@@ -2943,6 +2944,9 @@ mod tests {
         std::os::unix::fs::symlink("settings.txt", root.join(".env")).unwrap();
         std::os::unix::fs::symlink("new-dir/", root.join("draft")).unwrap();
         assert_eq!(resolve(".env"), Err(PathRefusal::Secret));
+        std::fs::create_dir(root.join("build")).unwrap();
+        std::os::unix::fs::symlink("build", root.join(".env-work")).unwrap();
+        assert_eq!(resolve(".env-work"), Ok(root.join("build")));
         assert_eq!(resolve("draft"), Err(PathRefusal::NotAFile));
         assert_eq!(resolve("draft/f.md"), Ok(root.join("new-dir/f.md")));
     }
