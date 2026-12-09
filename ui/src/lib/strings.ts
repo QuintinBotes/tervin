@@ -171,6 +171,9 @@ export const STRINGS = {
     "The pane the files were dropped on has no shell this window can reach, so nothing was typed.",
   "app.notice.storedCommandNoShell":
     "The pane this command was restored into has no shell this window can reach, so it was not typed.",
+  "app.toast.storedCommand":
+    "The command saved with “{title}”: {command}. Type it puts it at the pane's prompt. No Return is sent with it; your shell's key bindings apply.",
+  "app.toast.storedCommand.type": "Type it",
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",
   "app.notice.noPaneWaiting": "No other pane is waiting on you.",
@@ -2148,7 +2151,7 @@ export const STRINGS = {
   "triggers.own.hint":
     "A regular expression over the output of every open pane, matched one line at a time. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below.",
   "connections.layouts.hint":
-    "Named pane arrangements you can reopen. A command saved with a pane is typed at that pane's prompt when it opens. Pressing Return is yours.",
+    "Named pane arrangements you can reopen. A command saved with a pane is offered when it opens, and typed at its prompt if you choose. Pressing Return is yours.",
   "connections.wsl.hint": "Windows Subsystem for Linux distributions.",
   "connections.multiplexers.hint":
     "Existing sessions. Attaching reuses the session rather than starting a new one.",
