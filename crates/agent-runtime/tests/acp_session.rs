@@ -1521,6 +1521,40 @@ async fn a_command_the_rules_refuse_is_never_started() {
     let _ = session.session.shutdown().await;
 }
 
+/// Allows everything, and keeps the directory each question was asked in.
+struct RecordsWhere(Arc<Mutex<Vec<String>>>);
+
+#[async_trait]
+impl PermissionArbiter for RecordsWhere {
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.0.lock().unwrap().push(request.cwd.to_string());
+        ArbiterDecision::Allow
+    }
+}
+
+#[tokio::test]
+async fn a_command_is_rated_in_the_directory_it_will_run_in() {
+    // #367: `terminal/create` names its own `cwd`, and the rules were given the session's.
+    let fixture = Fixture::new();
+    let sub = fixture.root().join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let env = vec![("PROJECT_ROOT".to_string(), sub.display().to_string())];
+    let asked_in = Arc::new(Mutex::new(Vec::new()));
+    let arbiter = Arc::new(RecordsWhere(Arc::clone(&asked_in)));
+
+    let Some((events, session)) = run_scenario(&fixture, "terminal", env, arbiter).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+
+    assert!(
+        agent_said(&events).contains("EXIT=0"),
+        "{}",
+        agent_said(&events)
+    );
+    assert_eq!(*asked_in.lock().unwrap(), [sub.display().to_string()]);
+}
+
 /// An arbiter nobody answered: every question comes back `Unanswered`.
 struct NobodyHome;
 

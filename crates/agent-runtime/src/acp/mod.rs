@@ -1240,12 +1240,14 @@ impl Conn {
             .await;
     }
 
-    /// Consult Tervin Rules. With no arbiter wired, an unanswerable gate fails
-    /// closed — the alternative is a gate that silently allows everything.
+    /// Consult Tervin Rules about an action taken in `cwd`. With no arbiter wired, an
+    /// unanswerable gate fails closed — the alternative is a gate that silently allows
+    /// everything.
     async fn decide(
         &self,
         tool: &str,
         input: &Value,
+        cwd: &str,
         answering: tervin_core::Answering,
     ) -> ArbiterDecision {
         match &self.arbiter {
@@ -1256,7 +1258,7 @@ impl Conn {
                         runtime_id: &self.shared.runtime_id,
                         tool_name: tool,
                         input,
-                        cwd: &self.shared.cwd,
+                        cwd,
                         // No budget, and this is the strongest gate Tervin has rather
                         // than an oversight. The agent is blocked inside
                         // `session/request_permission`, which ACP gives no timeout on
@@ -1839,7 +1841,9 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
         Some(_) => "execute",
         None => request.kind.as_str(),
     };
-    let decision = conn.decide(tool, &request.raw_input, answering).await;
+    let decision = conn
+        .decide(tool, &request.raw_input, &conn.shared.cwd, answering)
+        .await;
 
     // `reason` is `None` when nobody answered. With `wait: None` that arrives only when
     // the hold is let go without an answer, and it is written out rather than folded
@@ -2186,6 +2190,7 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         .decide(
             "fs/write_text_file",
             &json!({ "path": display, "bytes": content.len() }),
+            &conn.shared.cwd,
             tervin_core::Answering::Policy,
         )
         .await;
@@ -2316,8 +2321,10 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         None => conn.shared.project_root.clone(),
     };
 
-    // The gate covers execution too: the agent is asking Tervin to run this.
-    let mut risk = rules_engine::classify(&display, &conn.shared.cwd);
+    // The gate covers execution too: the agent is asking Tervin to run this, and where it
+    // runs is what its paths mean (#367).
+    let cwd_text = cwd.display().to_string();
+    let mut risk = rules_engine::classify(&display, &cwd_text);
     risk.enforceable = true;
     let events = conn
         .shared
@@ -2330,6 +2337,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         .decide(
             "execute",
             &json!({ "command": display }),
+            &cwd_text,
             tervin_core::Answering::Policy,
         )
         .await;
