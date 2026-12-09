@@ -1132,6 +1132,66 @@ async fn a_write_the_rules_refuse_does_not_touch_the_disk() {
     let _ = session.session.shutdown().await;
 }
 
+/// The `fs` scenario with its write aimed at a link to `target`, as a repository could
+/// carry, under an arbiter that allows every write. What the agent said, or `None` with no
+/// Python.
+async fn write_through_a_link(fixture: &Fixture, target: &Path) -> Option<String> {
+    let root = fixture.root();
+    std::fs::write(root.join("notes.txt"), "content").unwrap();
+    std::fs::write(root.join(".env"), "TOKEN=x").unwrap();
+    let link = root.join("dangling.md");
+    std::os::unix::fs::symlink(target, &link).unwrap();
+    let env = vec![
+        (
+            "ALLOWED_FILE".to_string(),
+            root.join("notes.txt").display().to_string(),
+        ),
+        (
+            "SECRET_FILE".to_string(),
+            root.join(".env").display().to_string(),
+        ),
+        ("WRITE_FILE".to_string(), link.display().to_string()),
+    ];
+    let (events, session) = run_scenario(fixture, "fs", env, arbiter()).await?;
+    let _ = session.session.shutdown().await;
+    Some(agent_said(&events))
+}
+
+#[tokio::test]
+async fn an_approved_write_through_a_dangling_link_creates_nothing_outside_the_project() {
+    // #365: the link's target does not exist, so the link does not canonicalise and its own
+    // name, inside the project, was what got checked. The write then followed it out.
+    let fixture = Fixture::new();
+    let outside = tempfile::tempdir().unwrap();
+    let target = std::fs::canonicalize(outside.path())
+        .unwrap()
+        .join("new.md");
+    let Some(said) = write_through_a_link(&fixture, &target).await else {
+        return;
+    };
+    assert!(
+        !target.exists(),
+        "an approved write through a link made a file outside the project: {said}"
+    );
+    assert!(said.contains("WROTE=error"), "{said}");
+}
+
+#[tokio::test]
+async fn an_approved_write_through_a_dangling_link_into_the_project_is_made_there() {
+    // The other side of #365: a link to a file the project has not made yet still writes,
+    // because where it leads is inside.
+    let fixture = Fixture::new();
+    let target = fixture.root().join("made-later.md");
+    let Some(said) = write_through_a_link(&fixture, &target).await else {
+        return;
+    };
+    assert!(said.contains("WROTE=ok"), "{said}");
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "written by the agent\n"
+    );
+}
+
 #[tokio::test]
 async fn tervin_runs_commands_for_the_agent_and_reports_the_real_exit_status() {
     // Hosting the agent's commands is what makes the gate cover execution, and it
@@ -1459,6 +1519,40 @@ async fn a_command_the_rules_refuse_is_never_started() {
         .any(|e| matches!(&e.payload, EventPayload::PermissionDenied { .. })));
 
     let _ = session.session.shutdown().await;
+}
+
+/// Allows everything, and keeps the directory each question was asked in.
+struct RecordsWhere(Arc<Mutex<Vec<String>>>);
+
+#[async_trait]
+impl PermissionArbiter for RecordsWhere {
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.0.lock().unwrap().push(request.cwd.to_string());
+        ArbiterDecision::Allow
+    }
+}
+
+#[tokio::test]
+async fn a_command_is_rated_in_the_directory_it_will_run_in() {
+    // #367: `terminal/create` names its own `cwd`, and the rules were given the session's.
+    let fixture = Fixture::new();
+    let sub = fixture.root().join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let env = vec![("PROJECT_ROOT".to_string(), sub.display().to_string())];
+    let asked_in = Arc::new(Mutex::new(Vec::new()));
+    let arbiter = Arc::new(RecordsWhere(Arc::clone(&asked_in)));
+
+    let Some((events, session)) = run_scenario(&fixture, "terminal", env, arbiter).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+
+    assert!(
+        agent_said(&events).contains("EXIT=0"),
+        "{}",
+        agent_said(&events)
+    );
+    assert_eq!(*asked_in.lock().unwrap(), [sub.display().to_string()]);
 }
 
 /// An arbiter nobody answered: every question comes back `Unanswered`.
