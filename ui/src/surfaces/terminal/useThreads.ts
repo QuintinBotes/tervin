@@ -23,7 +23,7 @@ import {
   type CostPoint,
   type ThreadView,
 } from "../../lib/store";
-import { deckGroup, inFlight, threadStatus, type DeckGroup } from "../../lib/threadstate";
+import { deckGroup, inFlight, threadStatus, turnInFlight, type DeckGroup } from "../../lib/threadstate";
 // The Threads column's deadline and the Agents surface's are one claim about one request,
 // so they are one module. This file carried its own `deadlineKind` while phase 2c had both
 // surfaces mid-move; the Agents fix round put the module at `lib/deadline.ts` and ruled
@@ -412,9 +412,17 @@ export function useThreads() {
       // menu's foot says (`kebabNote`).
       const interrupt = thread.capabilities?.interrupt;
       const stoppable = interrupt?.level === "supported" || interrupt?.level === "partial";
-      // A stored row is a record rather than a session: there is no process to end, and
-      // the two are different acts. Forgetting the record is the whole-column control.
-      const live = thread.storedOnly !== true;
+      // The registry's latest answer, and not where the row came from: a stored row can
+      // name a session the host still holds after a webview reload, and a live row's
+      // session can have ended. With no session there is nothing to pause or end, and
+      // forgetting the record is the whole-column control.
+      const held = thread.info != null;
+      // A turn in flight, which is what Pause stops: by the state, or by the runtime's own
+      // word (a Muse question waits for input inside its turn). Between turns Codex's
+      // interrupt finds nothing and still answers success, so a Pause offered then did
+      // nothing and said nothing.
+      const pausable =
+        stoppable && held && (turnInFlight(thread.state) || thread.info?.turn_active === true);
 
       const kebab: RowMenuItem[] = [
         {
@@ -422,14 +430,26 @@ export function useThreads() {
           // in flight stops and the session stays open. It is not a resume point and
           // nothing here says it is.
           label: t("threads.kebab.pause"),
-          disabled: !stoppable || !live,
+          disabled: !pausable,
           onSelect: () => {
-            void api
-              .threadInterrupt(thread.id)
-              // A refused interrupt produces no event, so silence here would be silence
-              // everywhere: the turn goes on running and the person who asked it to stop
-              // has been told nothing.
-              .catch((e) => s.pushNotice(t("thread.interrupt.failed", { reason: describeError(e) })));
+            void (async () => {
+              // Asked again at the press: a row nobody polls can hold a `turn_active` read
+              // just before its turn ended, and an interrupt between turns answers success
+              // having stopped nothing.
+              const now = await api.threadInfo(thread.id).catch(() => undefined);
+              const state = useWorkspace.getState().threads[thread.id]?.state ?? thread.state;
+              if (now === null || (now && !now.turn_active && !turnInFlight(state))) {
+                void s.refreshThreadInfo(thread.id);
+                s.pushNotice(t("threads.pause.none"));
+                return;
+              }
+              await api
+                .threadInterrupt(thread.id)
+                // A refused interrupt produces no event, so silence here would be silence
+                // everywhere: the turn goes on running and the person who asked it to stop
+                // has been told nothing.
+                .catch((e) => s.pushNotice(t("thread.interrupt.failed", { reason: describeError(e) })));
+            })();
           },
         },
         {
@@ -437,7 +457,7 @@ export function useThreads() {
           // and cannot be undone. The card draws the question; this row only opens it.
           label: t("threads.kebab.kill"),
           danger: true,
-          disabled: !live,
+          disabled: !held,
           onSelect: () => setKilling(thread.id),
         },
         {
@@ -561,27 +581,26 @@ export function useThreads() {
           setKilling(null);
           void api
             .threadStop(thread.id)
-            .then((outcome) => {
-              s.pushNotice(describeOutcome(outcome));
-              // The registry no longer holds this session, so `thread_info` now answers
-              // null, which is what stops the composer asserting a turn on a dead Thread.
-              void s.refreshThreadInfo(thread.id);
-            })
-            .catch((e) => s.pushNotice(describeError(e)));
+            .then((outcome) => s.pushNotice(describeOutcome(outcome)))
+            .catch((e) => s.pushNotice(describeError(e)))
+            // Read on failure too: a stop can remove the session and then fail in its
+            // worktree cleanup, and the last positive answer would keep Kill offered.
+            .finally(() => void s.refreshThreadInfo(thread.id));
         },
         onKillCancel: () => setKilling(null),
         kebab,
         // The menu states one reason at its foot, so the reason has to describe every row
-        // that is off. A stored Thread is a record with no session behind it, which is why
-        // both Pause and Kill are disabled on one, and a reason that only mentioned
-        // interruption would leave the reader looking at a dead Kill with nothing said
-        // about it.
-        kebabReason: !live
+        // that is off. A Thread with no session behind it has both Pause and Kill
+        // disabled, and a reason that only mentioned interruption would leave the reader
+        // looking at a dead Kill with nothing said about it.
+        kebabReason: !held
           ? t("threads.kebab.reason.record")
-          : stoppable
-            ? t("threads.kebab.reason.window")
-            : t("threads.kebab.reason.both"),
-        kebabNote: live && interrupt?.level === "partial" ? interrupt.note : null,
+          : !stoppable
+            ? t("threads.kebab.reason.both")
+            : pausable
+              ? t("threads.kebab.reason.window")
+              : t("threads.kebab.reason.idle"),
+        kebabNote: pausable && interrupt?.level === "partial" ? interrupt.note : null,
         onOpen: () => open(thread, true),
         onOpenBackground: () => open(thread, false),
         onRenameStart: () => setRenaming({ id: thread.id, value: thread.title }),
