@@ -2264,7 +2264,10 @@ function EndThreadButton({ threadId }: { threadId: string }) {
           setBusy(true);
           void api
             .threadStop(threadId)
-            .then((outcome) => s.pushNotice(describeOutcome(outcome)))
+            .then((outcome) => {
+              s.noteStopOutcome(threadId, outcome);
+              s.pushNotice(describeOutcome(outcome));
+            })
             .catch((e) => s.pushNotice(describeError(e)))
             .finally(() => {
               // Read on failure too: a stop can remove the session and then fail in its

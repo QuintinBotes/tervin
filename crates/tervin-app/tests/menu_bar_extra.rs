@@ -476,6 +476,24 @@ mod menu_bar_extra {
         );
     }
 
+    /// #358: a finished Thread whose session Tervin still holds is listed with its Stop,
+    /// which is what ends that session. Leaving it out left nothing here to end it with.
+    #[test]
+    fn a_finished_thread_whose_session_is_still_held_is_offered_its_stop() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let thread = ws.start_thread("Rewrite the parser");
+        let mut row = ws.state.store.get_thread(&thread).unwrap().unwrap();
+        row.state = tervin_core::ThreadState::Completed;
+        ws.state.store.upsert_thread(&row).unwrap();
+
+        let ids = ids(&menu_bar::deck_menu_for(&ws.state));
+        assert!(
+            ids.contains(&format!("{}{}", menu_bar::STOP, thread.as_str())),
+            "a held, finished Thread has no Stop in the menu: {ids:?}"
+        );
+    }
+
     /// No request is approved from the menu (#260), and an observed one says so too.
     ///
     /// An item shows one line of the action, and a tool request's action is a summary, so
@@ -1245,7 +1263,7 @@ mod menu_bar_extra {
         }
     }
 
-    /// The two events the menu emits are ones the window listens for.
+    /// The events the menu emits are ones the window listens for.
     #[test]
     fn the_window_listens_for_the_events_the_menu_emits() {
         let ui = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/src/");
@@ -1254,6 +1272,8 @@ mod menu_bar_extra {
         for (event, name) in [
             (menu_bar::MENU_ACTION_EVENT, "MENU_ACTION_EVENT"),
             (menu_bar::ATTENTION_CLEARED_EVENT, "ATTENTION_CLEARED_EVENT"),
+            // #358: a Stop from here re-reads the registry in the window.
+            (menu_bar::THREAD_STOPPED_EVENT, "THREAD_STOPPED_EVENT"),
         ] {
             assert!(
                 api.contains(&format!("export const {name} = \"{event}\"")),

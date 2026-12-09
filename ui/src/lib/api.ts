@@ -2437,6 +2437,9 @@ export const MENU_ACTION_EVENT = "menu://action";
 /** Spec 050: the menu bar extra marked the program notifications read. No payload. */
 export const ATTENTION_CLEARED_EVENT = "pane://attention-cleared";
 
+/** A Stop pressed in the menu bar extra has settled, `{ threadId }`, success or failure. */
+export const THREAD_STOPPED_EVENT = "menu://thread-stopped";
+
 export const auditRecent = (limit: number) =>
   invoke<AuditRecord[]>("audit_recent", { limit });
 

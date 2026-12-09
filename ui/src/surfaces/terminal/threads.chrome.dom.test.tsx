@@ -27,7 +27,8 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import * as api from "../../lib/api";
 import { useWorkspace, type ThreadView } from "../../lib/store";
 import { ThreadsColumn } from "./ThreadsColumn";
 
@@ -128,5 +129,19 @@ describe("the column's own chrome, above the list", () => {
     const quiet = render(<ThreadsColumn />);
     expect(quiet.queryByTestId("threads-filter")).toBeNull();
     expect(quiet.queryByTestId("threads-forget-all")).toBeNull();
+  });
+});
+
+describe("Clear history's confirmation", () => {
+  it("counts_every_recorded_thread_and_not_only_the_page_the_column_holds", async () => {
+    // #359. The column holds the 60 most recent rows; Clear history deletes all of them, so
+    // a count of the column said 60 and then deleted 61.
+    useWorkspace.setState({ threads: busy() });
+    vi.spyOn(api, "threadsRecent").mockResolvedValue(
+      Array.from({ length: 61 }, (_, i) => ({ id: `thr_${i}` })) as unknown as api.StoredThread[],
+    );
+    const view = render(<ThreadsColumn />);
+    fireEvent.click(view.getByTestId("threads-forget-all"));
+    expect(await view.findByText(/Forget 61 recorded Threads\?/)).not.toBeNull();
   });
 });

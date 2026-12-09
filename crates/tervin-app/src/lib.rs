@@ -434,7 +434,13 @@ fn handle_menu_bar_item(
                     // The command the Deck's own Stop button calls, not a copy of it: it
                     // shuts the session down, drops the Thread's grants, and decides what
                     // happens to the worktree it was working in.
-                    match commands::thread_stop(app.state(), thread_id).await {
+                    let stopped = commands::thread_stop(app.state(), thread_id.clone()).await;
+                    // Settled either way, so the window asks again what is still held (#358).
+                    let _ = app.emit(
+                        macos::menu_bar::THREAD_STOPPED_EVENT,
+                        serde_json::json!({ "threadId": thread_id }),
+                    );
+                    match stopped {
                         Ok(commands::WorktreeOutcome::Kept { path, reason, .. }) => {
                             // The one outcome that leaves something on disk for the user
                             // to deal with. `state.notice` rather than a banner because

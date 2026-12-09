@@ -797,6 +797,8 @@ export const STRINGS = {
   "deck.forgetAll.why": "Forget every recorded Thread. Blocks are not touched.",
   "deck.forgetAll.confirm":
     "{n, plural, one {Forget # recorded Thread? Its timeline goes; the Blocks it produced stay.} other {Forget # recorded Threads? Their timelines go; the Blocks they produced stay.}}",
+  "deck.forgetAll.confirmAtLeast":
+    "Forget every recorded Thread, {n} or more? Their timelines go; the Blocks they produced stay.",
   "deck.forgetAll.do": "Forget them",
   "deck.forgetAll.cancel": "Cancel",
 
@@ -1035,6 +1037,7 @@ export const STRINGS = {
   "threads.deadline.passed": "not answered in time",
   "threads.kebab.pause": "Pause",
   "threads.kebab.kill": "Kill",
+  "threads.kebab.cleanup": "Clean up worktree",
   "threads.kebab.bundle": "Copy context bundle",
   "threads.kebab.window": "Open in new window",
   "threads.kebab.reason.record":

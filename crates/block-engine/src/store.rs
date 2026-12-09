@@ -1468,18 +1468,37 @@ impl Store {
     /// an agent transcript is large and stops being useful quickly. Treating them the
     /// same would either throw away the valuable half or keep the expensive one forever.
     pub fn prune_events(&self, days: u32) -> Result<usize> {
-        self.prune_events_reporting(days)
+        self.prune_events_reporting(days, &[])
             .map(|(removed, _)| removed)
     }
 
-    /// [`Self::prune_events`], and the Threads whose rows it deleted.
+    /// [`Self::prune_events`], sparing `held`, and the Threads whose rows it deleted.
+    ///
+    /// `held` is the Threads whose sessions the host still holds: their events and rows
+    /// are left whole however old, because a window draws and stops a held session from
+    /// its row (#355).
     ///
     /// Named inside the transaction that deletes them, because a caller asking afterwards
     /// which rows survived can be answered by a row a still-running pump has upserted again
     /// since: what has to be invalidated is what this prune deleted, not what is absent now.
-    pub fn prune_events_reporting(&self, days: u32) -> Result<(usize, Vec<ThreadId>)> {
+    pub fn prune_events_reporting(
+        &self,
+        days: u32,
+        held: &[ThreadId],
+    ) -> Result<(usize, Vec<ThreadId>)> {
         let cutoff = tervin_core::now() - chrono::Duration::days(days as i64);
         let cutoff = rfc3339(&cutoff);
+        let places = (2..held.len() + 2)
+            .map(|i| format!("?{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        // An event with no Thread belongs to no held session, and `NOT IN` alone is NULL for it.
+        let spared = format!("(thread_id IS NULL OR thread_id NOT IN ({places}))");
+        let aged = format!("ts < ?1 AND {spared}");
+        let binds: Vec<&str> = std::iter::once(cutoff.as_str())
+            .chain(held.iter().map(|id| id.as_str()))
+            .collect();
+        let binds = || params_from_iter(binds.iter());
 
         let mut conn = self.conn.lock();
 
@@ -1507,29 +1526,45 @@ impl Store {
 
         let tx = conn.transaction()?;
 
+        // Only these can lose their last event here. A sweep of every row with no events
+        // also took a Thread persisted at launch before its first event, whose row a later
+        // state change only updates and so never comes back (#355).
+        let touched: Vec<String> = tx
+            .prepare(&format!(
+                "SELECT DISTINCT thread_id FROM events WHERE {aged} AND thread_id IS NOT NULL"
+            ))?
+            .query_map(binds(), |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+
         // Raw payloads and the search index first: both are reached through `events`,
         // so deleting that first would orphan them permanently.
         tx.execute(
-            "DELETE FROM raw_payloads WHERE pointer IN              (SELECT raw_pointer FROM events WHERE ts < ?1 AND raw_pointer IS NOT NULL)",
-            params![cutoff],
+            &format!(
+                "DELETE FROM raw_payloads WHERE pointer IN \
+                 (SELECT raw_pointer FROM events WHERE {aged} AND raw_pointer IS NOT NULL)"
+            ),
+            binds(),
         )?;
         tx.execute(
-            "DELETE FROM prompts_fts WHERE event_id IN (SELECT id FROM events WHERE ts < ?1)",
-            params![cutoff],
+            &format!(
+                "DELETE FROM prompts_fts WHERE event_id IN (SELECT id FROM events WHERE {aged})"
+            ),
+            binds(),
         )?;
-        let removed = tx.execute("DELETE FROM events WHERE ts < ?1", params![cutoff])?;
+        let removed = tx.execute(&format!("DELETE FROM events WHERE {aged}"), binds())?;
 
         // A Thread with no remaining events is a title and nothing else.
-        let orphaned = "FROM threads WHERE id NOT IN \
-             (SELECT DISTINCT thread_id FROM events WHERE thread_id IS NOT NULL)";
-        let threads: Vec<ThreadId> = tx
-            .prepare(&format!("SELECT id {orphaned}"))?
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?
-            .into_iter()
-            .map(ThreadId::from)
-            .collect();
-        tx.execute(&format!("DELETE {orphaned}"), [])?;
+        let mut threads = Vec::new();
+        for id in touched {
+            let gone = tx.execute(
+                "DELETE FROM threads WHERE id = ?1 \
+                 AND NOT EXISTS (SELECT 1 FROM events WHERE thread_id = ?1)",
+                params![id],
+            )?;
+            if gone > 0 {
+                threads.push(ThreadId::from(id));
+            }
+        }
 
         tx.commit()?;
         Ok((removed, threads))

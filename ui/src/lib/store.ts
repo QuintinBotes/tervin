@@ -3027,6 +3027,12 @@ export interface ThreadView {
    * surfaces say nothing about a checkout nobody watched being made.
    */
   placement?: api.ThreadPlacement | null;
+  /**
+   * The worktree a stop from this window kept because it held uncommitted work (#360).
+   * Another stop retries its cleanup, and once the session has ended Kill no longer
+   * offers one.
+   */
+  keptWorktree?: string;
 }
 
 /**
@@ -3338,6 +3344,8 @@ interface WorkspaceActions {
   forgetThread: (threadId: string) => Promise<void>;
   /** Forget every Thread. Blocks survive. Not optimistic: this one cannot be undone. */
   forgetAllThreads: () => Promise<void>;
+  /** What a stop said about the Thread's worktree, kept so a kept one can be retried. */
+  noteStopOutcome: (threadId: string, outcome: api.WorktreeOutcome) => void;
   restoreSession: (
     freshPane: (saved: SavedPane) => Pane,
   ) => Promise<boolean>;
@@ -5612,6 +5620,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       get().pushNotice(describeError(e));
     }
   },
+
+  noteStopOutcome: (threadId, outcome) =>
+    set((s) => {
+      const was = s.threads[threadId];
+      if (!was) return {};
+      const keptWorktree = outcome.kind === "kept" ? outcome.path : undefined;
+      return { threads: { ...s.threads, [threadId]: { ...was, keptWorktree } } };
+    }),
 
   forgetAllThreads: async () => {
     // Not optimistic, unlike the single delete. This one is unrecoverable and covers
@@ -8301,6 +8317,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // The row as it is now rather than as it was before the read: a registry answer
     // written while the events were on their way, a `null` after a stop included, is
     // newer than anything captured before the await.
+    const eventsCut = events.length >= STORED_THREAD_EVENTS;
     set((s) => {
       const now = s.threads[threadId];
       return {
@@ -8312,9 +8329,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             profileId: now?.profileId ?? "",
             runtimeId: started?.agent.runtime_id ?? now?.runtimeId ?? "",
             title: now?.title ?? title,
-            state: lastThreadState(events) ?? "completed",
+            // A cut read is the oldest events, so its last state is not the Thread's (#357);
+            // the row's own state is what the Graph-preloaded open keeps too.
+            state: (eventsCut ? now?.state : lastThreadState(events)) ?? "completed",
             events,
-            eventsCut: events.length >= STORED_THREAD_EVENTS,
+            eventsCut,
             capabilities: now?.capabilities ?? null,
             permissions: now?.permissions ?? null,
             info: now?.info ?? null,
@@ -8326,6 +8345,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
               (started?.links.find((l) => "pane_id" in l) as { pane_id?: string } | undefined)
                 ?.pane_id ??
               null,
+            // A stop's kept checkout outlives the session, and its cleanup is offered from here.
+            keptWorktree: now?.keptWorktree,
           },
         },
       };

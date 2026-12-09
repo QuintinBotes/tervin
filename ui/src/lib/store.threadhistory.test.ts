@@ -15,7 +15,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
-import { useWorkspace } from "./store";
+import { STORED_THREAD_EVENTS, useWorkspace } from "./store";
 
 function stored(id: string, state: string, extra: Partial<api.StoredThread> = {}) {
   return {
@@ -208,6 +208,41 @@ describe("opening a Thread asks the registry when the row has no answer", () => 
     deliver([]);
     await opening;
     expect(useWorkspace.getState().threads.t1!.info).toBeNull();
+  });
+
+  it("a_transcript_longer_than_the_read_keeps_the_rows_state_not_the_oldest_events", async () => {
+    // #357. The read is the oldest STORED_THREAD_EVENTS, so a `working` among them says
+    // nothing about where the Thread is now, and offered Interrupt between turns.
+    const working = { payload: { type: "thread.state", state: "working" }, links: [] };
+    vi.spyOn(api, "threadEvents").mockResolvedValue(
+      Array.from({ length: STORED_THREAD_EVENTS }, () => working) as unknown as api.TervinEvent[],
+    );
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "awaiting_input", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    expect(useWorkspace.getState().threads.t1!.state).toBe("awaiting_input");
+    expect(useWorkspace.getState().threads.t1!.eventsCut).toBe(true);
+  });
+});
+
+describe("a worktree a stop kept (#360)", () => {
+  it("is_still_on_the_row_after_its_history_is_read", async () => {
+    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    useWorkspace.setState({
+      threads: {
+        t1: { id: "t1", profileId: "", runtimeId: "codex", title: "t", state: "completed", events: [],
+          capabilities: null, permissions: null, paneId: null, info: null, storedOnly: true,
+          keptWorktree: "/wt/t1" },
+      },
+    });
+    await useWorkspace.getState().openStoredThread("t1");
+    expect(useWorkspace.getState().threads.t1!.keptWorktree).toBe("/wt/t1");
   });
 });
 

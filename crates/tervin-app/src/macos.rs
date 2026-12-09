@@ -807,6 +807,9 @@ pub mod menu_bar {
     pub const MENU_ACTION_EVENT: &str = "menu://action";
     /// The program notifications were marked read: the window clears every bell mark.
     pub const ATTENTION_CLEARED_EVENT: &str = "pane://attention-cleared";
+    /// `{ threadId }`: a Stop pressed here has settled. The window re-reads `thread_info`,
+    /// as its own End Thread does, so it stops offering an end for a session that is gone.
+    pub const THREAD_STOPPED_EVENT: &str = "menu://thread-stopped";
 
     /// What sits under the Keep Mac Awake checkmark. An idle-sleep assertion holds
     /// neither the display nor a closed lid, and the checkmark alone would claim both.
@@ -1236,10 +1239,9 @@ pub mod menu_bar {
             .filter_map(|id| {
                 let known = state.store.get_thread(&id).ok().flatten();
                 match known {
-                    // Finished, and the session is still in the map because nobody has
-                    // stopped it. An item reading "Stop" for a Thread that has already
-                    // ended would describe work that is not happening.
-                    Some(thread) if thread.state.is_terminal() => None,
+                    // A finished Thread is listed too while its session is held (#358):
+                    // Stop is what ends that session and retires its worktree, and its
+                    // state line says it has finished.
                     Some(thread) => Some(MenuThread {
                         id: id.as_str().to_string(),
                         // A Thread launched a moment ago may have no title yet. The id
