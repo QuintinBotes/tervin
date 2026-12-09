@@ -2337,8 +2337,18 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     };
 
     // The gate covers execution too: the agent is asking Tervin to run this, and where it
-    // runs is what its paths mean (#367).
-    let cwd_text = cwd.display().to_string();
+    // runs is what its paths mean (#367). A name that is not UTF-8 would be rated as a
+    // lossy copy of itself, which can be another directory.
+    let Some(cwd_text) = cwd.to_str().map(str::to_string) else {
+        conn.respond_error(
+            id,
+            ERR_REFUSED,
+            "Tervin does not run a command in a directory whose name is not UTF-8: Tervin \
+             Rules could not read where it runs. Nothing was run.",
+        )
+        .await;
+        return;
+    };
     let mut risk = rules_engine::classify(&display, &cwd_text);
     risk.enforceable = true;
     let events = conn
