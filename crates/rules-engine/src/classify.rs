@@ -6342,5 +6342,3 @@ mod tests {
         }
     }
 }
-#[cfg(test)] #[path = "zz_tmp_unit.rs"] mod zz_tmp_unit; // TMPPROBE
-#[cfg(test)] #[path = "zz_pending.rs"] mod zz_pending; // TMPPROBE
