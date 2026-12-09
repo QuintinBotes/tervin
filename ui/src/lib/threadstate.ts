@@ -267,6 +267,15 @@ export function inFlight(state: api.ThreadState): boolean {
 }
 
 /**
+ * Whether a turn is in flight for a Thread in this state: what an interrupt can stop. A
+ * permission wait is part of the turn that asked; waiting for a prompt is between turns,
+ * where an interrupt finds nothing (#314).
+ */
+export function turnInFlight(state: api.ThreadState): boolean {
+  return deckGroup(state) === "working" || state === "waiting_for_permission";
+}
+
+/**
  * Group to colour.
  *
  * Amber is "this is waiting on you" rather than "this is wrong", which is why

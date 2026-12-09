@@ -166,6 +166,10 @@ export function useVerdict(chooseRoot: (path: string) => void) {
       setBusy(false);
       await read(describeError(error));
     } finally {
+      // A verdict can stop the Task's session, and a failed one may have stopped it
+      // before failing. Nothing else tells the window, which would go on offering End
+      // Thread and Kill for a session the registry no longer holds.
+      if (chosen.task.thread_id) void useWorkspace.getState().refreshThreadInfo(chosen.task.thread_id);
       // A completion from the old project cannot unlock a write in the new one.
       if (sameProject() && generation === reading.current) {
         writing.current = false;

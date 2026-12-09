@@ -149,16 +149,72 @@ describe("ending a Thread", () => {
     expect(document.body.textContent).toContain("Uncommitted work in its worktree is kept");
   });
 
+  it("a_session_held_across_a_webview_reload_can_be_ended_from_its_stored_row", async () => {
+    // #300. Graph's Open, Replay and a node click make a stored row active without
+    // fetching it, so the answer has to be on the row from the moment it is read back.
+    const held = thread().info!;
+    useWorkspace.setState({ threads: {}, activeThreadId: null });
+    vi.spyOn(api, "threadsRecent").mockResolvedValue([
+      {
+        id: "thr_c0ffee",
+        agent: { runtime_id: "codex", display_name: "Codex" },
+        state: "completed",
+        task_title: "rename the parser",
+        cwd: "/repo",
+        created_at: "2026-11-20T10:00:00Z",
+        updated_at: "2026-11-20T10:30:00Z",
+        has_plan: false,
+      },
+    ]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(held);
+    await useWorkspace.getState().loadRecentThreads();
+    useWorkspace.getState().setActiveThread("thr_c0ffee");
+
+    const { findByTestId } = render(<ThreadPanel />);
+    expect(await findByTestId("thread-end")).toBeTruthy();
+  });
+
+  it("a_stop_that_fails_after_the_session_went_still_takes_end_thread_away", async () => {
+    // #315. `thread_stop` can shut the session down and then fail in its worktree cleanup;
+    // the registry's answer is read either way, and it is the answer that decides.
+    vi.spyOn(api, "threadStop").mockRejectedValue(new Error("git worktree remove failed"));
+    const { getByTestId, queryByTestId } = render(<ThreadPanel />);
+    fireEvent.click(getByTestId("thread-end"));
+    fireEvent.click(getByTestId("thread-end-confirm"));
+
+    await waitFor(() => expect(queryByTestId("thread-end")).toBeNull());
+    expect(useWorkspace.getState().threads.thr_c0ffee!.info).toBeNull();
+  });
+
   it("keeps interrupting a turn separate from ending the session", () => {
     // The header control that used to say "Stop" called `thread_interrupt`, which leaves
     // the session and its worktree exactly where they were. Two different actions need
     // two different words.
     const interrupt = vi.spyOn(api, "threadInterrupt").mockResolvedValue(undefined);
     const stop = vi.spyOn(api, "threadStop");
+    useWorkspace.setState({ threads: { thr_c0ffee: { ...thread(), state: "executing" } } });
     const { getByText } = render(<ThreadPanel />);
 
     fireEvent.click(getByText("Interrupt"));
     expect(interrupt).toHaveBeenCalledWith("thr_c0ffee");
     expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("offers_no_interrupt_on_a_session_with_a_process_and_no_turn", () => {
+    // #314. An idle Codex app-server session keeps its process between turns, and its
+    // interrupt with no turn answers success having sent nothing. End Thread stays.
+    const { queryByText, getByTestId } = render(<ThreadPanel />);
+    expect(queryByText("Interrupt")).toBeNull();
+    expect(getByTestId("thread-end")).toBeTruthy();
+  });
+
+  it("offers_end_thread_on_a_held_session_whose_agent_has_exited", () => {
+    // #300. The registry still holds it, and its registration and worktree are released
+    // only by a stop. Without this the Agents surface had nothing that could end it.
+    const exited = thread();
+    exited.info = { ...exited.info!, running: false, accepts_input: false };
+    useWorkspace.setState({ threads: { thr_c0ffee: exited } });
+    const { getByTestId } = render(<ThreadPanel />);
+    expect(getByTestId("thread-end")).toBeTruthy();
   });
 });

@@ -298,3 +298,22 @@ it("launchpad_says_it_needs_the_connector_and_lists_nothing", async () => {
   expect(group.textContent).toContain("lists nothing in this build");
   expect(api.prCompose).not.toHaveBeenCalled();
 });
+
+it.each([["recorded", null], ["refused", new Error("The Thread could not be confirmed stopped")]] as const)(
+  "a_%s_verdict_rereads_the_tasks_session_so_the_window_stops_offering_to_end_it",
+  async (_, failure) => {
+    // #315. Reject and Approve stop the Task's session in the host, and an idle row runs no
+    // poll that would notice: End Thread and Kill stayed on until something read again.
+    useWorkspace.setState({ threads: { thr_v: { id: "thr_v", profileId: "p", runtimeId: "codex",
+      title: "t", state: "awaiting_input", events: [], capabilities: null, permissions: null,
+      paneId: null, info: { running: false, accepts_input: true } as api.ThreadInfo } } });
+    vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", { thread_id: "thr_v" }))]);
+    if (failure) vi.mocked(api.gateAnswer).mockRejectedValue(failure);
+    const info = vi.spyOn(api, "threadInfo").mockResolvedValue(null);
+    const view = render(<ReviewSurface />); await choose(view);
+    fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "Not this way" } });
+    fireEvent.click(view.getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(info).toHaveBeenCalledWith("thr_v"));
+    await waitFor(() => expect(useWorkspace.getState().threads.thr_v!.info).toBeNull());
+  },
+);

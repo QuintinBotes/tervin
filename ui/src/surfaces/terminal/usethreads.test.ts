@@ -33,6 +33,9 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
   };
 }
 
+/** The registry's answer for a session it holds. */
+const HELD = { running: true, accepts_input: true, turn_active: true } as unknown as api.ThreadInfo;
+
 /** A request as the host sends one: with a deadline, or with none. */
 function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
   const made: api.ApprovalRequest = {
@@ -379,7 +382,7 @@ describe("which deadline a waiting card is under", () => {
 
 describe("the actions a card offers, and the one it refuses", () => {
   it("offers_pause_only_where_the_runtime_said_a_turn_can_be_interrupted", () => {
-    useWorkspace.setState({ threads: { thr_one: thread() } });
+    useWorkspace.setState({ threads: { thr_one: thread({ info: HELD }) } });
     const quiet = only().card.kebab.find((item) => item.label === "Pause")!;
     // No capability report at all is not a report that it can be stopped.
     expect(quiet.disabled).toBe(true);
@@ -388,12 +391,82 @@ describe("the actions a card offers, and the one it refuses", () => {
     useWorkspace.setState({
       threads: {
         thr_one: thread({
+          info: HELD,
           capabilities: { interrupt: { level: "supported" } } as unknown as api.Capabilities,
         }),
       },
     });
     expect(only().card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(false);
     expect(only().card.kebabNote).toBeNull();
+  });
+
+  it("offers_no_pause_between_turns_even_where_the_runtime_can_interrupt_one", () => {
+    // #314. A Codex CLI Thread between turns holds no process, and its interrupt finds no
+    // turn and answers success: a Pause offered there did nothing and reported nothing.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          state: "awaiting_input",
+          info: { ...HELD, running: false, turn_active: false },
+          capabilities: { interrupt: { level: "partial", note: "kills the turn" } } as unknown as api.Capabilities,
+        }),
+      },
+    });
+    const { card } = only();
+    expect(card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(true);
+    expect(card.kebab.find((item) => item.label === "Kill")!.disabled).toBe(false);
+    expect(card.kebabReason).toContain("No turn is in flight");
+    expect(card.kebabNote).toBeNull();
+  });
+
+  it("offers_pause_while_a_turn_waits_on_a_permission_answer", () => {
+    // #314. The wait belongs to the turn that asked, and the adapter can interrupt it.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          state: "waiting_for_permission",
+          info: HELD,
+          capabilities: { interrupt: { level: "supported" } } as unknown as api.Capabilities,
+        }),
+      },
+    });
+    expect(only().card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(false);
+  });
+
+  it("offers_pause_where_the_runtime_says_its_turn_is_still_open_while_it_waits_for_input", () => {
+    // A Muse question waits for input inside its turn, and its interrupt ends that turn.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          state: "awaiting_input",
+          info: HELD,
+          capabilities: { interrupt: { level: "partial", note: "n" } } as unknown as api.Capabilities,
+        }),
+      },
+    });
+    expect(only().card.kebab.find((item) => item.label === "Pause")!.disabled).toBe(false);
+  });
+
+  it("a_pause_pressed_after_the_turn_ended_says_so_and_interrupts_nothing", async () => {
+    // #314. The menu can be drawn from a reading taken just before the turn ended; the
+    // press asks again rather than sending an interrupt that answers success for nothing.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          state: "awaiting_input",
+          info: HELD,
+          capabilities: { interrupt: { level: "partial", note: "n" } } as unknown as api.Capabilities,
+        }),
+      },
+    });
+    ipc.mockImplementation(async (command: string) => {
+      if (command === "thread_info") return { ...HELD, turn_active: false };
+      throw new Error(`Unexpected IPC: ${command}`);
+    });
+    const { card } = only();
+    act(() => card.kebab.find((item) => item.label === "Pause")!.onSelect());
+    await waitFor(() => expect(useWorkspace.getState().notices.join(" ")).toContain("nothing was paused"));
+    expect(ipc).not.toHaveBeenCalledWith("thread_interrupt", expect.anything());
   });
 
   it("a_partial_interrupt_offers_pause_and_says_its_note", () => {
@@ -403,6 +476,7 @@ describe("the actions a card offers, and the one it refuses", () => {
     useWorkspace.setState({
       threads: {
         thr_one: thread({
+          info: HELD,
           capabilities: { interrupt: { level: "partial", note } } as unknown as api.Capabilities,
         }),
       },
@@ -414,15 +488,26 @@ describe("the actions a card offers, and the one it refuses", () => {
 
   it("states_a_reason_that_covers_every_row_the_menu_has_turned_off", () => {
     // The sheet says one reason at its foot, so the reason has to describe every disabled
-    // row under it. A stored Thread has no session, which is why both Pause and Kill are
-    // off, and a reason that only mentioned interruption would leave the reader looking at
-    // a dead Kill with nothing said about it.
+    // row under it. A Thread with no session has both Pause and Kill off, and a reason
+    // that only mentioned interruption would leave the reader looking at a dead Kill with
+    // nothing said about it.
     useWorkspace.setState({ threads: { thr_one: thread({ storedOnly: true }) } });
     const { card } = only();
     const off = card.kebab.filter((item) => item.disabled).map((item) => item.label);
     expect(off).toEqual(["Pause", "Kill", "Open in new window"]);
-    expect(card.kebabReason).toContain("record rather than a running session");
+    expect(card.kebabReason).toContain("holds no session for this Thread");
     expect(card.kebabReason).toContain("second window");
+  });
+
+  it("offers_kill_on_the_registrys_answer_rather_than_on_where_the_row_came_from", () => {
+    // #300. A stored row the host still holds after a webview reload has a session to end;
+    // a live row whose session has ended, or one only observed in a pane, has none.
+    useWorkspace.setState({ threads: { thr_one: thread({ storedOnly: true, info: HELD }) } });
+    expect(only().card.kebab.find((item) => item.label === "Kill")!.disabled).toBe(false);
+
+    cleanup();
+    useWorkspace.setState({ threads: { thr_one: thread({ info: null }) } });
+    expect(only().card.kebab.find((item) => item.label === "Kill")!.disabled).toBe(true);
   });
 
   it("refuses_open_in_new_window_with_a_reason_rather_than_leaving_it_off_the_menu", () => {
