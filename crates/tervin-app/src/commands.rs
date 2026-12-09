@@ -3080,7 +3080,8 @@ pub fn resolve_request(
         }
     }
 
-    let result = state.rules.resolve(&id, outcome);
+    // The agent blocked on this, if one is, is woken in the same step: see `Holds::answer`.
+    let result = state.holds.answer(|| state.rules.resolve(&id, outcome));
 
     let (kind, command) = match &result {
         rules_engine::ResolveResult::Approved {
@@ -3099,12 +3100,6 @@ pub fn resolve_request(
                 serde_json::to_string(&request.risk).ok().as_deref(),
                 None,
             );
-            // Wake the agent, if one is blocked on this. Inside the same match arm as
-            // the audit row rather than after the `match`, so the answer an agent is
-            // given and the answer the log records are decided in one place and cannot
-            // come apart — `ReEvaluate` and `Unknown` deliberately wake nothing, because
-            // neither is a decision about the action that was asked about.
-            state.holds.release(&id, crate::state::HeldAnswer::Approved);
             ("approved", Some(command.clone()))
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
@@ -3118,12 +3113,6 @@ pub fn resolve_request(
                 None,
                 None,
                 Some(reason),
-            );
-            state.holds.release(
-                &id,
-                crate::state::HeldAnswer::Denied {
-                    reason: reason.clone(),
-                },
             );
             ("denied", None)
         }

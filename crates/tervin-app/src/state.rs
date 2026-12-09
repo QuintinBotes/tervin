@@ -2501,27 +2501,57 @@ impl Holds {
                 }
             }
         }
+        // Kept answers are an evaluation's: none under way, none to keep.
         if registry.evaluating == 0 {
             registry.early.clear();
         }
         (decision, rx)
     }
 
-    /// Wake whatever is blocked on `id`, or keep the answer while an evaluation that may
-    /// be about to wait for it is under way.
+    /// Answer a held request with `resolve`, the engine's resolution, and wake whatever is
+    /// blocked on it with the result, as one step.
     ///
-    /// Otherwise nothing waiting is the ordinary case, not a lost answer: a command the
-    /// user typed has nothing blocked on it, and a waiter that gave up first has been told
-    /// already. The answer is still recorded and the audit row still written; what is gone
-    /// is only the chance to make it matter to an attempt the runtime has stopped waiting
-    /// for.
-    pub fn release(&self, id: &RequestId, answer: HeldAnswer) {
+    /// **One step because a waiter with a deadline can give up.** [`Holds::abandon`] takes
+    /// the same lock, so a deadline and an answer are settled one way: the answer reached
+    /// the receiver before the waiter let go, or the request was still pending when it did
+    /// and a later answer is a late one. Waking after the audit row, as this once did, let
+    /// a hook run out between a person's answer and its delivery and be told nobody had
+    /// answered a request that was no longer pending (review round 2 of #305).
+    ///
+    /// With no waiter, an answer to an agent's request that has not yet registered (no
+    /// deadline noted, an evaluation under way) is kept for [`Holds::hold_while`]. Nothing
+    /// waiting is otherwise the ordinary case, not a lost answer: a command the user typed
+    /// has nothing blocked on it, and a waiter that gave up first has been told already.
+    /// `ReEvaluate` and `Unknown` wake nothing: neither is a decision about the action that
+    /// was asked about.
+    pub fn answer(
+        &self,
+        resolve: impl FnOnce() -> rules_engine::ResolveResult,
+    ) -> rules_engine::ResolveResult {
         let mut registry = self.registry.lock();
-        if let Some(tx) = registry.waiting.remove(id) {
+        let result = resolve();
+        let (request, answer) = match &result {
+            rules_engine::ResolveResult::Approved { request, .. } => {
+                (request, HeldAnswer::Approved)
+            }
+            rules_engine::ResolveResult::Denied { request, reason } => (
+                request,
+                HeldAnswer::Denied {
+                    reason: reason.clone(),
+                },
+            ),
+            _ => return result,
+        };
+        if let Some(tx) = registry.waiting.remove(&request.id) {
             let _ = tx.send(answer);
-        } else if registry.evaluating > 0 {
-            registry.early.insert(id.clone(), answer);
+        } else if registry.evaluating > 0
+            && request.thread_id.is_some()
+            && request.holds_until.is_none()
+        {
+            registry.early.insert(request.id.clone(), answer);
         }
+        drop(registry);
+        result
     }
 
     /// Stop waiting on `id` without answering it.
@@ -2780,8 +2810,17 @@ impl PermissionArbiter for TervinArbiter {
                 // be held. `None` is not a bug and is the strongest gate Tervin has: an
                 // ACP agent blocked on `session/request_permission` is genuinely stopped,
                 // and a person may go and read the diff before answering.
+                let mut woken = woken;
                 let answered = match wait {
-                    Some(budget) => tokio::time::timeout(budget, woken).await.ok(),
+                    Some(budget) => match tokio::time::timeout(budget, &mut woken).await {
+                        Ok(answer) => Some(answer),
+                        // The deadline raced an answer. `abandon` settles it under the lock
+                        // `Holds::answer` resolves under: an answer that won is here now.
+                        Err(_) => {
+                            self.holds.abandon(&request_id);
+                            woken.try_recv().ok().map(Ok)
+                        }
+                    },
                     None => Some(woken.await),
                 };
 
@@ -3212,14 +3251,11 @@ mod tests {
     ) -> RequestId {
         loop {
             if let Some(request) = rules.pending_requests().into_iter().next() {
-                let answer = match rules.resolve(&request.id, outcome) {
-                    rules_engine::ResolveResult::Approved { .. } => HeldAnswer::Approved,
-                    rules_engine::ResolveResult::Denied { reason, .. } => {
-                        HeldAnswer::Denied { reason }
-                    }
+                match holds.answer(|| rules.resolve(&request.id, outcome)) {
+                    rules_engine::ResolveResult::Approved { .. }
+                    | rules_engine::ResolveResult::Denied { .. } => {}
                     other => panic!("the fixture only answers yes or no: {other:?}"),
-                };
-                holds.release(&request.id, answer);
+                }
                 return request.id;
             }
             tokio::time::sleep(std::time::Duration::from_millis(1)).await;
@@ -3336,30 +3372,38 @@ mod tests {
         (request.id, woken)
     }
 
+    /// Answer `id` with no, as `resolve_request` does.
+    fn deny(rules: &RulesEngine, holds: &Holds, id: &RequestId) {
+        let outcome = rules_engine::ApprovalOutcome::Deny {
+            reason: Some("no".into()),
+        };
+        assert!(matches!(
+            holds.answer(|| rules.resolve(id, outcome)),
+            rules_engine::ResolveResult::Denied { .. }
+        ));
+    }
+
     #[tokio::test]
     async fn an_answer_given_the_moment_a_request_is_pending_reaches_the_agent() {
         // #305. The request is pending, and answerable, from inside the evaluation; a person
-        // answers it there, as `resolve_request` does, and 64 unrelated answers follow, which
-        // once pruned an answer kept aside for a waiter not yet there.
+        // answers it there, and then 64 commands they typed are answered too, which once
+        // pruned an answer kept aside for a waiter not yet there.
         let (arbiter, _dir) = arbiter();
         let (rules, holds) = (&arbiter.rules, &arbiter.holds);
         let (_, woken) = held(rules, holds, |id| {
-            let outcome = rules_engine::ApprovalOutcome::Deny {
-                reason: Some("no".into()),
-            };
-            assert!(matches!(
-                rules.resolve(id, outcome),
-                rules_engine::ResolveResult::Denied { .. }
-            ));
-            holds.release(
-                id,
-                HeldAnswer::Denied {
-                    reason: "no".into(),
-                },
-            );
+            deny(rules, holds, id);
             for _ in 0..64 {
-                holds.release(&RequestId::new(), HeldAnswer::Approved);
+                let Decision::RequireApproval { request } = rules.evaluate(
+                    "rm -rf /tmp/tervin-typed",
+                    ActionKind::Command,
+                    &ActionContext::user("/tmp"),
+                ) else {
+                    panic!("a typed `rm -rf` was not held");
+                };
+                deny(rules, holds, &request.id);
             }
+            // Only the agent's answer is kept: nothing waits for a typed command's.
+            assert_eq!(holds.registry.lock().early.len(), 1);
         });
 
         let got = tokio::time::timeout(std::time::Duration::from_secs(5), woken).await;
@@ -3378,9 +3422,49 @@ mod tests {
         let (rules, holds) = (&arbiter.rules, &arbiter.holds);
         let (hook, mut woken) = held(rules, holds, |_| {});
         held(rules, holds, |_| {
-            holds.release(&hook, HeldAnswer::Approved);
-            assert!(matches!(woken.try_recv(), Ok(HeldAnswer::Approved)));
+            deny(rules, holds, &hook);
+            assert!(matches!(woken.try_recv(), Ok(HeldAnswer::Denied { .. })));
         });
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_beat_a_hooks_deadline_reaches_the_hook() {
+        // Round 2 of the #305 review: the request is resolved, and the deadline passes
+        // before the hook is woken (an audit write sat there once; a slow resolution stands
+        // in for it here). The hook letting go and the answer are settled one way, so the
+        // answer that took effect is the one the hook reports.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-hold-test" });
+        let (rules, holds) = (Arc::clone(&arbiter.rules), Arc::clone(&arbiter.holds));
+        let answering = std::thread::spawn(move || loop {
+            if let Some(request) = rules.pending_requests().into_iter().next() {
+                let outcome = rules_engine::ApprovalOutcome::Deny { reason: None };
+                holds.answer(|| {
+                    let resolved = rules.resolve(&request.id, outcome);
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    resolved
+                });
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        });
+        let decision = arbiter
+            .decide(ArbiterRequest {
+                thread_id: &thread,
+                runtime_id: "claude-code",
+                tool_name: "Bash",
+                input: &input,
+                cwd: "/tmp",
+                wait: Some(std::time::Duration::from_millis(150)),
+                answering: tervin_core::Answering::Policy,
+            })
+            .await;
+        answering.join().unwrap();
+        assert!(
+            matches!(decision, ArbiterDecision::Deny { .. }),
+            "an answer given in time was reported as none: {decision:?}"
+        );
     }
 
     #[tokio::test]
