@@ -464,13 +464,31 @@ mod tests {
         }
 
         fn repo_with(&self, relative: &str, ref_format: &str) -> PathBuf {
-            git(&self.0, &["init", "-q", "-b", "main", ref_format, relative]);
+            // A git older than 2.45 has no `--ref-format` (the CI runner's /usr/bin/git), and
+            // files is the only format it writes, so the flag is dropped rather than asked for.
+            let mut args = vec!["init", "-q", "-b", "main", ref_format, relative];
+            if ref_format == "--ref-format=files" && !knows_ref_format() {
+                args.retain(|a| *a != ref_format);
+            }
+            git(&self.0, &args);
             let repo = self.path(relative);
             fs::write(repo.join("README.md"), "readme\n").expect("write README.md");
             git(&repo, &["add", "README.md"]);
             git(&repo, &["commit", "-q", "-m", "one"]);
             repo
         }
+    }
+
+    /// Whether this git's `init` takes `--ref-format`, read from its own usage text.
+    fn knows_ref_format() -> bool {
+        Command::new(GIT)
+            .args(["init", "-h"])
+            .output()
+            .map(|o| {
+                String::from_utf8_lossy(&o.stdout).contains("--ref-format")
+                    || String::from_utf8_lossy(&o.stderr).contains("--ref-format")
+            })
+            .unwrap_or(false)
     }
 
     impl Drop for Scratch {
@@ -714,6 +732,12 @@ mod tests {
         let Some(scratch) = Scratch::with_git("reftable") else {
             return;
         };
+        if !knows_ref_format() {
+            eprintln!(
+                "skipped: {GIT} predates --ref-format, so it cannot write a reftable repository"
+            );
+            return;
+        }
         let repo = scratch.repo_with("rt", "--ref-format=reftable");
         git(&repo, &["branch", "b1"]);
         assert!(repo.join(".git/reftable").is_dir());

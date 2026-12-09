@@ -47,8 +47,8 @@ use block_engine::BlockBuilder;
 use rules_engine::{
     ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest, ApprovalScope, Decision,
 };
+use tervin_app::macos::keep_awake;
 use tervin_app::macos::menu_bar::{self, DeckMenu, Entry, MenuAnswer};
-use tervin_app::macos::{keep_awake, touch_id};
 use tervin_app::state::{AppState, PaneState, ThreadRuntime};
 use tervin_core::thread::{AgentIdentity, Thread};
 use tervin_core::{Capabilities, PaneId, RiskLevel, SessionId, ThreadId, Tier};
@@ -278,20 +278,6 @@ const ELEVATED: &str = "sudo launchctl unload /Library/LaunchDaemons/com.example
 /// Exactly what the sheet's Deny button sends. See `ApprovalSheet.tsx`.
 const SHEET_DENY_REASON: &str = "Denied by the user.";
 
-/// A Touch ID sensor that answers the same way every time it is asked.
-///
-/// The one double in this file besides [`HeldSession`], and the reason is the same one
-/// `tests/approval_decision_path.rs` gives at length: a fingerprint needs a finger, and no
-/// binary `cargo test` builds can produce one. Everything the menu item then does with the
-/// answer is real.
-struct RefusingSensor(touch_id::Verdict);
-
-impl touch_id::Sensor for RefusingSensor {
-    fn confirm(&self, _reason: &str) -> touch_id::Verdict {
-        self.0.clone()
-    }
-}
-
 mod menu_bar_extra {
     use super::*;
 
@@ -342,11 +328,11 @@ mod menu_bar_extra {
             ids(&menu),
             vec![
                 format!("{}{}", menu_bar::REQUEST, gated.id.as_str()),
-                format!("{}{}", menu_bar::APPROVE, gated.id.as_str()),
                 format!("{}{}", menu_bar::DENY, gated.id.as_str()),
+                format!("{}{}", menu_bar::REVIEW, gated.id.as_str()),
                 format!("{}{}", menu_bar::REQUEST, observed.id.as_str()),
-                format!("{}{}", menu_bar::APPROVE, observed.id.as_str()),
                 format!("{}{}", menu_bar::DENY, observed.id.as_str()),
+                format!("{}{}", menu_bar::REVIEW, observed.id.as_str()),
                 format!("{}{}", menu_bar::THREAD, thread.as_str()),
                 format!("{}{}", menu_bar::STOP, thread.as_str()),
             ]
@@ -490,82 +476,14 @@ mod menu_bar_extra {
         );
     }
 
-    /// A press the sensor did not confirm says so, rather than looking like a dead item.
+    /// No request is approved from the menu (#260), and an observed one says so too.
     ///
-    /// The menu bar extra and the notification banner are the two surfaces that answer a
-    /// permission with the window somewhere else, and a refusal on either has to carry a
-    /// sentence for the same reason: there is no approval sheet on screen to read it
-    /// from. This was `Decided { result: "unconfirmed" }` for a while, which the window's
-    /// handler draws as nothing at all — a menu item that took a decision and reported
-    /// none.
-    ///
-    /// The sensor is a double and only the sensor is: real `AppState`, real database,
-    /// real classification, real `resolve_request`. A fingerprint needs a finger, which
-    /// `tests/approval_decision_path.rs` says at length.
+    /// An item shows one line of the action, and a tool request's action is a summary, so
+    /// the answers here are Deny, which releases nothing, and "Open Tervin", where it is
+    /// approved. Because a menu item has no room for the sheet's disclosure block, the line
+    /// under an observed request says outright that answering changes nothing.
     #[test]
-    fn a_press_the_sensor_did_not_confirm_leaves_the_menu_a_sentence_to_say() {
-        let _guard = one_at_a_time();
-        let ws = Workspace::open();
-        ws.state
-            .store
-            .kv_set(touch_id::SETTING_KEY, "true")
-            .expect("could not store the Touch ID setting");
-
-        for (verdict, expected) in [
-            (
-                touch_id::Verdict::Refused("The prompt was cancelled.".to_string()),
-                tervin_app::commands::NOT_CONFIRMED_NOTICE,
-            ),
-            (
-                touch_id::Verdict::Unavailable("No identities are enrolled.".to_string()),
-                tervin_app::commands::COULD_NOT_ASK_NOTICE,
-            ),
-        ] {
-            touch_id::install(Arc::new(RefusingSensor(verdict)));
-            let request = ws.hold(ELEVATED);
-
-            let item = format!("{}{}", menu_bar::APPROVE, request.id.as_str());
-            let answered = menu_bar::answer(&ws.state, &item);
-            let MenuAnswer::Ignored {
-                request: named,
-                why,
-            } = answered
-            else {
-                panic!("a decision the sensor refused was reported as one: {answered:?}");
-            };
-            assert_eq!(
-                named,
-                request.id.as_str(),
-                "the report does not name the request it was about"
-            );
-            // The banner's own sentence, from `commands`, so the two surfaces outside the
-            // window describe one outcome one way.
-            assert_eq!(why, expected);
-
-            // And the world is where it was. Nothing ran, nothing was recorded, and the
-            // question is still being asked — which is what makes this a report rather
-            // than a decision.
-            assert!(
-                ws.decisions(ELEVATED).is_empty(),
-                "a refused fingerprint left a decision row: {:?}",
-                ws.decisions(ELEVATED)
-            );
-            assert!(
-                tervin_app::commands::pending_request(&ws.state, &request.id).is_some(),
-                "a refused fingerprint took the request out of the pending set"
-            );
-        }
-    }
-
-    /// An action Tervin could only watch is acknowledged, never approved.
-    ///
-    /// The sheet chooses between those two words on `interceptable` and so does this,
-    /// from the same value. And because a menu item has no room for the sheet's
-    /// disclosure block, the line under it says outright that answering changes nothing —
-    /// the one place that sentence may not be missing is the surface where the rest of
-    /// the request cannot be seen.
-    #[test]
-    fn an_action_tervin_could_only_watch_is_acknowledged_and_never_approved() {
+    fn no_request_is_approved_from_the_menu_and_an_observed_one_says_answering_changes_nothing() {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
 
@@ -579,23 +497,25 @@ mod menu_bar_extra {
 
         let menu = menu_bar::deck_menu_for(&ws.state);
 
-        assert_eq!(
-            menu.label(&format!("{}{}", menu_bar::APPROVE, observed.id.as_str())),
-            Some("Acknowledge"),
-            "the menu offers to approve something Tervin could not have stopped"
-        );
-        assert_eq!(
-            menu.label(&format!("{}{}", menu_bar::APPROVE, gated.id.as_str())),
-            Some("Approve once"),
-            "a request Tervin genuinely gates is not offered the sheet's own word"
-        );
-        // Deny reads the same in both, because it means the same in both.
         for request in [&gated, &observed] {
             assert_eq!(
                 menu.label(&format!("{}{}", menu_bar::DENY, request.id.as_str())),
                 Some("Deny")
             );
+            let review = format!("{}{}", menu_bar::REVIEW, request.id.as_str());
+            assert_eq!(menu.label(&review), Some("Open Tervin"));
+            // And it decides nothing: it is the window's own Open.
+            assert!(matches!(
+                menu_bar::answer(&ws.state, &review),
+                MenuAnswer::Open
+            ));
+            assert!(tervin_app::commands::pending_request(&ws.state, &request.id).is_some());
         }
+        assert!(
+            !ids(&menu).iter().any(|id| id.contains("approve")),
+            "the menu offers an approval: {:?}",
+            ids(&menu)
+        );
 
         let statements = menu.statements();
         assert!(
@@ -666,18 +586,13 @@ mod menu_bar_extra {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
 
-        for (prefix, sheet_payload, verdict) in [
-            (
-                menu_bar::APPROVE,
-                r#"{"outcome":"approve","scope":{"scope":"once"}}"#,
-                "approved",
-            ),
-            (
-                menu_bar::DENY,
-                r#"{"outcome":"deny","reason":"Denied by the user."}"#,
-                "denied",
-            ),
-        ] {
+        // Deny is the one decision the menu takes since #260.
+        let (prefix, sheet_payload, verdict) = (
+            menu_bar::DENY,
+            r#"{"outcome":"deny","reason":"Denied by the user."}"#,
+            "denied",
+        );
+        {
             // Both held before either is answered. A grant left behind by the first
             // decision cannot reach the second this way, which is what makes the two rows
             // comparable rather than merely similar.
@@ -769,44 +684,19 @@ mod menu_bar_extra {
         );
     }
 
-    /// The menu approves once, and only once, whatever else the request offers.
-    ///
-    /// A scope is how far an approval reaches, and the two wider ones are decisions to
-    /// take with `available_scopes` and the risk detail in front of you. A menu item has
-    /// room for a label, so offering one there would be asking for consent to something
-    /// it had not described.
+    /// #260's input: a two-line action was listed as its first line with nothing to say a
+    /// second existed.
     #[test]
-    fn the_menu_never_takes_a_scope_wider_than_this_one_execution() {
+    fn a_multi_line_action_is_listed_as_continuing() {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
-        let request = ws.hold(DESTRUCTIVE);
-        assert!(
-            request.available_scopes.contains(&ApprovalScope::Workspace),
-            "the fixture stopped offering a wider scope for the menu to decline: {request:?}"
-        );
+        let request = ws.hold("sudo -l\nprintf '%s\\n' second");
 
-        menu_bar::answer(
-            &ws.state,
-            &format!("{}{}", menu_bar::APPROVE, request.id.as_str()),
-        );
+        let menu = menu_bar::deck_menu_for(&ws.state);
 
-        let row = ws.newest_decision(DESTRUCTIVE);
         assert_eq!(
-            row.scope.as_deref(),
-            Some(ApprovalScope::Once.label()),
-            "the menu recorded a reach wider than the one execution it asked about: {row:?}"
-        );
-        // And the reach is real rather than a label: the same command asked about again is
-        // held again.
-        let ctx = ActionContext::user(ws.cwd.clone());
-        assert!(
-            matches!(
-                ws.state
-                    .rules
-                    .evaluate(DESTRUCTIVE, ActionKind::Command, &ctx),
-                Decision::RequireApproval { .. }
-            ),
-            "approving once from the menu bar left a standing grant behind"
+            menu.label(&format!("{}{}", menu_bar::REQUEST, request.id.as_str())),
+            Some("sudo -l (+1 more line)")
         );
     }
 
@@ -1183,7 +1073,7 @@ mod menu_bar_extra {
         assert!(
             !ids(&menu)
                 .iter()
-                .any(|id| id.starts_with(menu_bar::APPROVE) || id.starts_with(menu_bar::DENY)),
+                .any(|id| id.starts_with(menu_bar::REVIEW) || id.starts_with(menu_bar::DENY)),
             "a program's notification was offered an answer"
         );
     }

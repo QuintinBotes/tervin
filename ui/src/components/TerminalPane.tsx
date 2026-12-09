@@ -782,18 +782,14 @@ const BELL_PULSE_MS = 180;
 const BELL_TONE_SECONDS = 0.09;
 
 /**
- * How long a command stored with a launch configuration waits for a prompt.
+ * How long a command stored with a launch configuration waits for a prompt before it is
+ * offered anyway.
  *
- * A login shell that sources a large `.zshrc` — nvm, a version manager, a completion
- * cache being rebuilt — regularly takes a second or two to draw its first prompt, and a
- * cold machine takes longer, so anything under a few seconds would report a shell that
- * was simply slow. Five seconds is well past that, which makes a prompt that has not
- * arrived by then a shell that does not report one at all: a pane opened on `ssh`, a
- * shell whose hook was declined, or a program started in place of a shell.
- *
- * It is a deadline for *reporting*, never for writing. What happens on expiry is a
- * sentence naming the command, because typing it blind is the one outcome that could
- * put a stored line somewhere the user cannot see it — see `typeStoredCommand`.
+ * A login shell that sources a large `.zshrc` regularly takes a second or two to draw its
+ * first prompt, so five seconds is well past a slow shell, and a pane that has reported no
+ * prompt by then (an `ssh`, a declined hook, a program started in place of a shell) gets
+ * the offer without one. Nothing is typed on this deadline or on the prompt mark: see
+ * `offerStoredCommand`.
  */
 export const PROMPT_WAIT_MS = 5000;
 
@@ -1784,17 +1780,11 @@ export function paneIdForBackendPane(backendId: string): string | null {
 }
 
 /**
- * Whether the program in this pane has asked for bracketed paste.
+ * Whether the program in this pane has asked for bracketed paste, as xterm read it.
  *
- * xterm's own answer, from the `CSI ? 2004 h` it read out of the program's output —
- * the same source {@link bracketedPasteEverywhere} uses for the paste gate, and the same
- * argument for asking it: what frames a paste is a fact about the program at this prompt,
- * not about the shell somebody launched the pane with.
- *
- * Asked about one pane rather than about a broadcast set, because that is what the caller
- * does: `lib/steprunner.ts` writes into the pane it gated a command against and no other.
- * False for a pane with no terminal, which is the safe reading of the question — a
- * multi-line step is refused rather than typed in line by line.
+ * Nothing that writes to a pane decides on this any more: it is the last program's
+ * request, not the current editor's (#223). It stays so the tests that hold that claim can
+ * see the mode they set really was read.
  */
 export function paneFramesPaste(paneId: string): boolean {
   const handles = handlesByPane.get(paneId);
@@ -1815,7 +1805,6 @@ export function paneFramesPaste(paneId: string): boolean {
  */
 export const stepPaneAccess: PaneAccess = {
   observe: paneObservability,
-  bracketedPaste: paneFramesPaste,
   submit: submitToPane,
   backendId: backendPaneId,
 };
@@ -4908,28 +4897,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     );
 
     /**
-     * How long a stored command waits for a prompt to be typed at.
-     *
-     * Cleared by the first OSC 133;B, and on expiry the command is reported rather than
-     * written — a shell that has not reported a prompt is a shell Tervin cannot see the
-     * command line of, so it cannot tell a `$` from `Password:`.
+     * When the stored command is offered if the shell reports no prompt first.
      *
      * Started here, with the terminal, rather than when the spawn answers: the wait the
-     * user experiences begins when the pane appears, and the round trip that starts the
-     * shell is part of what they are waiting through.
+     * user experiences begins when the pane appears.
      */
     let promptWait: ReturnType<typeof setTimeout> | null =
       useWorkspace.getState().panes[paneId]?.pendingCommand
         ? setTimeout(() => {
             promptWait = null;
-            const stored = useWorkspace.getState().panes[paneId]?.pendingCommand;
-            if (!stored || handles.disposed) return;
-            useWorkspace.getState().clearPendingCommand(paneId);
-            pushNotice(
-              `The shell in “${useWorkspace.getState().panes[paneId]?.title ?? paneId}” has ` +
-                `not reported a prompt, so the command saved with this pane was not typed ` +
-                `into it: ${stored}`,
-            );
+            offerStoredCommand();
           }, PROMPT_WAIT_MS)
         : null;
 
@@ -5240,37 +5217,50 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       marker.onDispose(() => {
         if (handles.prompt === at) handles.prompt = null;
       });
-      typeStoredCommand();
+      offerStoredCommand();
       return false;
     });
 
     /**
-     * A command a launch configuration saved with this pane, put on the prompt.
+     * A command a launch configuration saved with this pane, offered rather than typed.
      *
-     * Typed with no Return. The stored line was written when the arrangement was saved and
-     * is read back on a machine that has moved on, so the last look at it belongs to
-     * the person about to press Return — which is also why it goes onto a *prompt*
-     * rather than into the PTY the moment the shell starts: bytes written before the
-     * shell reads would land in whatever asks first, and a passphrase prompt is one of
-     * the things that can ask first.
+     * It used to be typed, without Return, on the first OSC 133;B, and nothing in the byte
+     * stream proves the shell wrote that mark: a motd catted by `.zshrc` before `ssh-add`
+     * asks for a passphrase can carry one, and nushell's title can (#317). A per-spawn key
+     * the hook writes into its own mark was reviewed twice and still lost to a prompt
+     * expanded during startup and to input reaching the PTY from writers this window
+     * cannot see (`specs/fix-terminal-and-approvals/review-round2.md`). So the mark only
+     * says when to offer it: the person, who can see what is asking, chooses to type it.
      *
-     * Cleared from the record before the write, so a second prompt arriving in the same
-     * chunk cannot type it twice.
+     * Cleared from the record before the offer, so a second prompt cannot offer it twice.
      */
-    function typeStoredCommand() {
+    function offerStoredCommand() {
       const stored = useWorkspace.getState().panes[paneId]?.pendingCommand;
-      if (!stored) return;
+      if (!stored || handles.disposed) return;
       if (promptWait !== null) {
         clearTimeout(promptWait);
         promptWait = null;
       }
-      useWorkspace.getState().clearPendingCommand(paneId);
-      const wrote = writeToPane(paneId, stored);
-      if (wrote !== "written") {
-        useWorkspace
-          .getState()
-          .pushNotice(paneWriteRefusal(wrote, t("app.notice.storedCommandNoShell")));
-      }
+      const state = useWorkspace.getState();
+      state.clearPendingCommand(paneId);
+      state.pushToast({
+        text: t("app.toast.storedCommand", {
+          title: state.panes[paneId]?.title ?? paneId,
+          command: stored,
+        }),
+        tone: "info",
+        action: {
+          label: t("app.toast.storedCommand.type"),
+          onSelect: () => {
+            const wrote = writeToPane(paneId, stored);
+            if (wrote !== "written") {
+              useWorkspace
+                .getState()
+                .pushNotice(paneWriteRefusal(wrote, t("app.notice.storedCommandNoShell")));
+            }
+          },
+        },
+      });
     }
 
     // A program in this pane asking to write the system clipboard, through OSC 52.

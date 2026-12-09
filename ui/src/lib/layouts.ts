@@ -24,7 +24,9 @@
  * ## The command is typed, never sent
  *
  * A stored command line is shown before it runs — in the row that offers the layout,
- * and then on the pane's own prompt with the cursor after it. Nothing here submits it.
+ * and then in an offer the pane raises at its first prompt, which types it at the prompt
+ * only when the person chooses to (#317: no prompt mark proves the shell wrote it).
+ * Nothing here submits it.
  * That is not caution about `rm -rf`; it is that the command was written at save time
  * and read at launch time, and spec 06 turns the same document into a file that arrives
  * with a cloned repository. The model has to carry the intent now so the consent has

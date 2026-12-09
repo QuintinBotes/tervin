@@ -163,7 +163,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
 
     match installed {
         macos::notify::Installed::Ready => {
-            tracing::info!("approval banners carry Approve and Deny");
+            tracing::info!("approval banners carry Deny and Open thread");
         }
         macos::notify::Installed::NotAttempted(why) => {
             tracing::debug!("no approval banners: {why}")

@@ -509,7 +509,7 @@ on, and the preview is what stands in meanwhile.
 | `Triggers` — pattern check debounce | the field shows the engine's answer, and distinguishes "the pattern did not compile" from "Tervin could not put it to the engine" | present |
 | `useAgents`, `BlocksPanel` · elapsed-time tickers | what ticks is how long it has been going, because neither ticker's producer can be asked how far through it is. A Block's row is the one place a number appears beside the ticker, and it is not the ticker's: a program speaking OSC 9;4 states its own percentage, and `BlocksPanel` draws it as `42%` with the program named in the title. Still not a bar and still not a spinner, §8 | present |
 | `TerminalPane` — bell pulse | restarted rather than stacked | present |
-| `TerminalPane` — stored-command prompt wait | on expiry the command is *reported* rather than typed, naming the pane and the command, because a shell that has not reported a prompt is one Tervin cannot tell a `$` from a `Password:` in | present |
+| `TerminalPane` — stored command | *offered* at the first prompt mark, or after the prompt wait expires, naming the pane and the command, and typed only when the person takes the offer, because no prompt mark proves the shell wrote it (#317) and Tervin cannot tell a `$` from a `Password:` | present |
 | `TerminalPane` — scroll-distance frame | coalesces a per-frame value out of React | present |
 | `steprunner`, `triggers` — step timeout, pane-liveness check, notice window | each resolves to a named outcome — `timeout`, `pane_lost`, `cancelled` — which reaches the rail | present |
 | `main.tsx` — 8 s render watchdog | if nothing mounted, it says so and names the one cause that usually explains it | present |

@@ -420,7 +420,7 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
       {
         title: "Notifications",
         rows: [
-          { id: "notify_approval", label: "Agent needs approval", detail: "A banner carrying Approve and Deny, answerable without bringing Tervin forward.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
+          { id: "notify_approval", label: "Agent needs approval", detail: "A banner carrying Deny and Open thread; approving is done in Tervin.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
           { id: "notify_thread_end", label: "Thread finished or failed", detail: "One notification per Thread, with the outcome in the body.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
           { id: "notify_long_command", label: "Long command completed", detail: "For a command that ran over 30 seconds while Tervin was in the background.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
           { id: "notify_program", label: "A program asks to notify you", detail: "Off until you turn it on. A program in a pane that sends OSC 9, 99 or 777 always reaches the notice rail; this also raises a macOS banner.", level: { level: "partial", note: "Nobody has observed one from the built app." } },

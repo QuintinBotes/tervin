@@ -2032,7 +2032,10 @@ fn bashs_default_prompt_writes_a_directory_name_as_it_is_so_a_mark_in_the_name_r
         return;
     }
     let config = Scratch::new("bash-default-prompt");
-    std::fs::write(config.0.join(".bash_profile"), "PS1='\\h:\\W \\u\\$ '\n")
+    // macOS's `/etc/bashrc` prompt is `\h:\W \u\$ `; only `\W` carries the name, so
+    // `\h` and `\u` are left out. A long host name (a CI runner's) made the line wrap, and
+    // bash's redraw at the wrap split a mark the name wrote, which hid the limit this pins.
+    std::fs::write(config.0.join(".bash_profile"), "PS1='\\W\\$ '\n")
         .expect("could not write a .bash_profile");
     let scratch = Scratch::new("prompt-dir");
     // `bnBtIHRlc3Q=` is `npm test`; base64 with no `/` in it, so it can be a file name.

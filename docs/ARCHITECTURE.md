@@ -3351,12 +3351,15 @@ with the installer; judge a new surface by the argument above rather than by pre
 
 One carriage return per step is also a claim about the *shell*. A Warp `command:` is frequently
 several lines, and a newline at a prompt is accept-line to both zsh's ZLE and readline, so the
-obvious write runs the first line and queues the rest. A multi-line step is therefore submitted
-inside bracketed-paste framing, which puts it in the line editor's buffer as text and makes the
-following Return run it once; a pane whose program has not turned that mode on has no framing to
-offer, so the sequence is refused with nothing submitted rather than degraded into a line at a time.
-The two shells then *name* that one command differently, zsh's `preexec` receiving the whole buffer
-and bash's DEBUG trap the first line, measured in `crates/shell-integration/tests/real_shells.rs`.
+obvious write runs the first line and queues the rest. A multi-line step used to be submitted inside
+bracketed-paste framing whenever xterm reported the mode on, and that reading is the same stale bit
+the fills above stopped trusting: after a nested zsh killed with SIGKILL, bash 3.2's vi-mode
+Readline read the frame's ESC as a key and ran text nobody listed (#223). So a step is submitted as
+exactly the one line it lists and one carriage return, one trailing newline dropped (how a YAML
+block scalar ends), and a sequence holding a step of several lines, a blank step, a control
+character (tab included: it is completion), or a character that is not drawn as itself (U+200B, a
+no-break space, U+2028) is refused before anything is written. An edit made at the approval sheet
+is held to the same test before Tervin Rules is asked about it again. A heredoc step runs by hand.
 
 ### The window takes the operating system's drag handler, and what that cost
 

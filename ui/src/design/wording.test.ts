@@ -131,6 +131,7 @@ describe("what a control is allowed to call itself", () => {
       // while the picker's footer above satisfied this row for the whole file.
       ["components/SavedCommands.tsx", `It is typed into the pane with no Return; ${bindings}`],
       ["components/CommandPalette.tsx", `No Return is sent with it; ${bindings}`],
+      ["components/TerminalPane.tsx", `No Return is sent with it; ${bindings}`],
       ["components/UniversalSearch.tsx", `No Return is sent with it; ${bindings}`],
       ["surfaces/ledger/useLedger.ts", `No Return is sent with it; ${bindings}`],
       ["components/CompletionMenu.tsx", `No Return is sent with them; ${bindings}`],

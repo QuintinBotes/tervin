@@ -1,20 +1,18 @@
 /**
  * @vitest-environment jsdom
  *
- * A command a launch configuration saved with a pane, arriving at that pane's prompt.
+ * A command a launch configuration saved with a pane, arriving at that pane.
  *
- * The claim has two halves and both matter. It is **typed**, so it goes in as the exact
- * bytes of the command line and nothing else — no carriage return, no newline — and the
- * last decision belongs to whoever is looking at the screen. And it waits for a
- * **prompt**, because bytes written into a PTY before the shell has drawn one land in
- * whatever asks first, and the things that can ask first include `ssh` asking for a
- * passphrase.
+ * It is **offered, never typed on its own** (#317). It used to be typed, without Return, on
+ * the first OSC 133;B, and a mark in the byte stream is no proof the shell wrote it: a motd
+ * catted from `.zshrc` before `ssh-add` asks for a passphrase can carry one. So the mark
+ * only says when to offer it, and the person, who can see what is asking, types it. Taken
+ * up, it goes in as the exact bytes of the command line and nothing else: no carriage
+ * return, no newline.
  *
  * Everything here is real except the Tauri boundary: a real `Terminal`, bytes arriving
  * through the `onOutput` callback `ptySpawn` is handed, and the prompt as the shell's own
- * `\x1b]133;B\x07` rather than as an announcement — which is the only version of this
- * that could be wrong in the way that matters, since the prompt is what the write is
- * waiting on.
+ * `\x1b]133;B\x07`.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -88,6 +86,7 @@ function paneWith(pendingCommand: string | undefined) {
   useWorkspace.setState({
     appearance: DEFAULT_APPEARANCE,
     notices: [],
+    toasts: [],
     panes: {
       [PANE]: {
         id: PANE,
@@ -118,49 +117,69 @@ function written(): string[] {
   return write.mock.calls.map((call) => new TextDecoder().decode(call[1] as Uint8Array));
 }
 
+/** The offer the pane raised, or undefined. */
+function offer() {
+  return useWorkspace.getState().toasts.find((toast) => toast.text.includes("npm run dev"));
+}
+
 describe("a command stored with a launch configuration", () => {
-  it("is_typed_onto_the_first_prompt_and_never_submitted", async () => {
+  it("is_offered_at_a_prompt_mark_and_typed_only_when_taken_up_never_submitted", async () => {
     paneWith("npm run dev");
     await openPane();
 
     output(PROMPT + PROMPT_END);
 
-    await waitFor(() => expect(written()).toEqual(["npm run dev"]));
-    // The whole claim in one assertion: not one byte of it ends the line. A `\r` here
-    // would be Tervin running a command line the user has not read.
+    await waitFor(() => expect(offer()).toBeDefined());
+    expect(offer()!.text).toContain("serve");
+    // The mark arranged an offer and typed nothing.
+    expect(written()).toEqual([]);
+
+    offer()!.action!.onSelect();
+    expect(written()).toEqual(["npm run dev"]);
+    // The whole claim in one assertion: not one byte of it ends the line.
     expect(written()[0]).not.toMatch(/[\r\n]/);
-    // And it is on the prompt, where the cursor is, rather than somewhere off screen.
-    output("npm run dev");
-    await waitFor(() => expect(currentLine(PANE)).toBe("npm run dev"));
-    // Spent: the pane no longer carries it, so nothing can type it a second time.
+    // Spent: the pane no longer carries it, so nothing can offer it a second time.
     expect(useWorkspace.getState().panes[PANE]?.pendingCommand).toBeUndefined();
   });
 
-  it("waits_for_the_prompt_rather_than_going_in_while_the_shell_starts", async () => {
+  it("a_prompt_mark_the_shell_did_not_write_types_nothing", async () => {
+    // #317's input: a motd catted by `.zshrc` carries the mark, and `ssh-add` asks for a
+    // passphrase next. Whatever the mark, nothing reaches what is reading the terminal.
+    paneWith("npm run deploy");
+    await openPane();
+
+    output("Welcome\r\n\x1b]133;B\x07Enter passphrase for key: ");
+    await waitFor(() =>
+      expect(useWorkspace.getState().toasts.some((t) => t.text.includes("npm run deploy"))).toBe(true),
+    );
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(written()).toEqual([]);
+  });
+
+  it("waits_for_the_prompt_rather_than_offering_while_the_shell_starts", async () => {
     paneWith("npm run dev");
     await openPane();
 
-    // A login shell sourcing its rc files has a PTY that accepts writes and no prompt.
-    // Anything sent now is read by whatever asks first, which is not always the shell.
     output("Loading nvm…\r\n");
     await new Promise((r) => setTimeout(r, 30));
 
     expect(written()).toEqual([]);
+    expect(offer()).toBeUndefined();
     expect(useWorkspace.getState().panes[PANE]?.pendingCommand).toBe("npm run dev");
   });
 
-  it("is_typed_once_however_many_prompts_the_shell_draws", async () => {
+  it("is_offered_once_however_many_prompts_the_shell_draws", async () => {
     paneWith("npm run dev");
     await openPane();
 
     output(PROMPT + PROMPT_END);
-    await waitFor(() => expect(written()).toEqual(["npm run dev"]));
-
-    // The prompt handler fires on every command boundary for the life of the pane. A
-    // stored command that reappeared after each one would retype itself all day.
+    await waitFor(() => expect(offer()).toBeDefined());
     output(`\r\noutput\r\n${PROMPT}${PROMPT_END}`);
     await new Promise((r) => setTimeout(r, 30));
-    expect(written()).toEqual(["npm run dev"]);
+
+    expect(useWorkspace.getState().toasts.filter((t) => t.text.includes("npm run dev"))).toHaveLength(1);
+    expect(written()).toEqual([]);
   });
 
   it("writes_nothing_into_a_pane_that_was_not_opened_from_a_configuration", async () => {
@@ -170,16 +189,11 @@ describe("a command stored with a launch configuration", () => {
     output(PROMPT + PROMPT_END);
     await waitFor(() => expect(currentLine(PANE)).toBe(""));
     expect(written()).toEqual([]);
+    expect(useWorkspace.getState().toasts).toEqual([]);
   });
 
-  it("says_the_command_out_loud_when_no_prompt_ever_arrives", async () => {
-    // A pane whose shell loads no hook — one opened on `ssh`, or on a shell Tervin was
-    // told not to inject — draws a prompt Tervin cannot see. Typing blind into it is the
-    // one outcome that could put a stored line somewhere nobody reads, so the command is
-    // handed back in words.
-    // `shouldAdvanceTime` keeps the clock moving on its own, which is what lets the
-    // pane's own asynchronous startup — the spawn round trip and xterm's write queue —
-    // finish under a fake clock instead of deadlocking against it.
+  it("is_offered_anyway_when_no_prompt_ever_arrives", async () => {
+    // A pane whose shell loads no hook draws a prompt Tervin cannot see. The person can.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     paneWith("npm run dev");
     await openPane();
@@ -188,11 +202,7 @@ describe("a command stored with a launch configuration", () => {
     await vi.advanceTimersByTimeAsync(PROMPT_WAIT_MS + 100);
 
     expect(written()).toEqual([]);
-    const notices = useWorkspace.getState().notices;
-    expect(notices.some((n) => n.includes("npm run dev"))).toBe(true);
-    expect(notices.some((n) => n.includes("serve"))).toBe(true);
-    // Cleared, so a prompt that turns up minutes later does not type a command whose
-    // absence has already been explained.
+    expect(offer()).toBeDefined();
     expect(useWorkspace.getState().panes[PANE]?.pendingCommand).toBeUndefined();
   });
 });
