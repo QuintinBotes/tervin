@@ -2,6 +2,7 @@
 name = "tervin-app"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Tervin desktop host: wires the terminal, blocks, git, rules, and agent runtimes to the workspace UI."
 default-run = "tervin"

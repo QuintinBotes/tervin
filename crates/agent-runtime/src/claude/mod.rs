@@ -469,6 +469,7 @@ impl ClaudeCodeRuntime {
                  and send the prompt.",
             ),
             channel_relay: relay_from_help(None),
+            skills: crate::skills::capability(RUNTIME_ID),
             // Nothing has observed a real turn ending on the control request.
             interrupt: CapabilityLevel::partial(
                 "Tervin sends Claude Code's interrupt control request. No real Claude Code turn \

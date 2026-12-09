@@ -526,6 +526,62 @@ mod approval_decision_path {
         );
     }
 
+    #[test]
+    fn an_edit_to_an_agents_request_is_refused_and_leaves_it_answerable() {
+        // #153. An agent runs its own command; an edit to its request used to take the
+        // request out of the pending set and release nothing, so the agent stayed held on a
+        // question nobody could see any more. Now the edit decides nothing and the request
+        // is still there to allow or deny.
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let ctx = ActionContext::agent(
+            "gemini-acp",
+            ws.cwd.clone(),
+            tervin_core::ThreadId::from_external("thr_edit"),
+            true,
+        );
+        let request = match ws
+            .state
+            .rules
+            .evaluate(DESTRUCTIVE, ActionKind::Command, &ctx)
+        {
+            Decision::RequireApproval { request } => *request,
+            other => panic!("`{DESTRUCTIVE}` was not held for approval: {other:?}"),
+        };
+
+        let answer = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::EditAndRun {
+                command: ELEVATED.to_string(),
+            },
+            "user",
+        );
+
+        assert_eq!(answer["result"], "once_only", "{answer}");
+        assert!(answer["command"].is_null(), "{answer}");
+        assert!(
+            ws.decisions(DESTRUCTIVE).is_empty(),
+            "an edit that was refused recorded a decision"
+        );
+        assert!(
+            ws.state
+                .rules
+                .pending_requests()
+                .iter()
+                .any(|r| r.id == request.id),
+            "the agent's request left the pending set, so nobody can answer it"
+        );
+
+        let denied = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Deny { reason: None },
+            "user",
+        );
+        assert_eq!(denied["result"], "denied", "{denied}");
+    }
+
     /// The seam itself, asserted rather than assumed.
     ///
     /// `resolve_request` is what 18.1 and 18.3 will call, and the reason it is worth a test

@@ -90,8 +90,9 @@ and installing with `npm` ignores both and writes a `package-lock.json` beside t
 other commands work either way; `typecheck` does not, because its body is `pnpm
 typecheck:ui && pnpm typecheck:e2e`.
 
-Builds with Rust 1.82, the MSRV `Cargo.toml` declares, and Node 20+; verified on Rust
-1.97.1 and Node 22, which is what CI runs. Unix-like OS, and macOS is the only tested
+Builds with Rust 1.88, the MSRV `Cargo.toml` declares, and Node 20+; verified on Rust
+1.97.1 and Node 22, which is what CI runs, and type-checked on 1.88 with `cargo +1.88 check
+--workspace --all-targets`. Unix-like OS, and macOS is the only tested
 platform.
 
 Tests needing network, credentials, or a paid API are gated behind an environment
