@@ -6285,9 +6285,11 @@ pub async fn history_set_retention(state: State<'_, Arc<AppState>>, days: u32) -
     }
     let state = state.inner().clone();
     blocking(move || {
+        // A held session keeps its record however quiet it has been: the window draws and
+        // ends it from its row (#355).
         state
             .handoff_snapshots
-            .prune(&state.store, days)
+            .prune(&state.store, days, &state.threads)
             .map_err(CommandError::from)
     })
     .await

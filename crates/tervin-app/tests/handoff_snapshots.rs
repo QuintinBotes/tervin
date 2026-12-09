@@ -8,7 +8,8 @@
 
 use agent_runtime::handoff::MAX_CARRIED_BRIEFING;
 use block_engine::Store;
-use std::collections::HashSet;
+use parking_lot::RwLock;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tervin_app::commands::prepare_handoff;
 use tervin_app::handoff_snapshots::{sha256_hex, HandoffSnapshots, Snapshot, MAX_SNAPSHOTS};
@@ -20,6 +21,10 @@ fn store() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("tervin.db")).unwrap();
     (dir, store)
+}
+
+fn no_sessions() -> RwLock<HashMap<ThreadId, ()>> {
+    RwLock::new(HashMap::new())
 }
 
 fn agent() -> AgentIdentity {
@@ -179,9 +184,44 @@ fn the_prune_names_the_threads_its_own_transaction_deleted() {
         EventPayload::UserPrompted { text: "y".into() },
     );
 
-    let (removed, deleted) = store.prune_events_reporting(30).unwrap();
+    let (removed, deleted) = store.prune_events_reporting(30, &[]).unwrap();
     assert_eq!(removed, 1);
     assert_eq!(deleted, vec![old.id.clone()]);
+}
+
+#[test]
+fn retention_spares_a_held_session_and_a_row_that_has_no_events_yet() {
+    // #355. A Thread whose session the host holds and that has been quiet past the window
+    // lost its events and then its row, so the window could neither draw nor end it. And a
+    // row persisted at launch, before its first event, went with the sweep of rows with no
+    // events; a state change only updates a row, so it never came back.
+    let (_dir, store) = store();
+    let snapshots = HandoffSnapshots::default();
+    let held = Thread::new(agent(), "/tmp", "held and quiet");
+    let launching = Thread::new(agent(), "/tmp", "just launched");
+    let gone = Thread::new(agent(), "/tmp", "ended long ago");
+    for thread in [&held, &launching, &gone] {
+        store.upsert_thread(thread).unwrap();
+    }
+    for id in [&held.id, &gone.id] {
+        let mut aged = TervinEvent::new(
+            agent(),
+            "row",
+            EventPayload::UserPrompted { text: "x".into() },
+        )
+        .with_thread(id.clone());
+        aged.ts = tervin_core::now() - chrono::Duration::days(40);
+        store.append_event(&aged, None).unwrap();
+    }
+
+    let sessions = RwLock::new(HashMap::from([(held.id.clone(), ())]));
+    let removed = snapshots.prune(&store, 30, &sessions).unwrap();
+
+    assert_eq!(removed, 1, "only the ended Thread's event goes");
+    assert!(store.get_thread(&held.id).unwrap().is_some());
+    assert_eq!(store.thread_events(&held.id, 10).unwrap().len(), 1);
+    assert!(store.get_thread(&launching.id).unwrap().is_some());
+    assert!(store.get_thread(&gone.id).unwrap().is_none());
 }
 
 #[test]
@@ -217,7 +257,7 @@ fn a_pruned_thread_loses_its_snapshots_even_while_its_pump_writes_the_row_back()
                 }
             })
         };
-        snapshots.prune(&store, 30).unwrap();
+        snapshots.prune(&store, 30, &no_sessions()).unwrap();
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         pump.join().unwrap();
         assert!(
