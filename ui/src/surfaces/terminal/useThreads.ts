@@ -412,9 +412,11 @@ export function useThreads() {
       // menu's foot says (`kebabNote`).
       const interrupt = thread.capabilities?.interrupt;
       const stoppable = interrupt?.level === "supported" || interrupt?.level === "partial";
-      // A stored row is a record rather than a session: there is no process to end, and
-      // the two are different acts. Forgetting the record is the whole-column control.
-      const live = thread.storedOnly !== true;
+      // The registry's latest answer, and not where the row came from: a stored row can
+      // name a session the host still holds after a webview reload, and a live row's
+      // session can have ended. With no session there is nothing to pause or end, and
+      // forgetting the record is the whole-column control.
+      const held = thread.info != null;
 
       const kebab: RowMenuItem[] = [
         {
@@ -422,7 +424,7 @@ export function useThreads() {
           // in flight stops and the session stays open. It is not a resume point and
           // nothing here says it is.
           label: t("threads.kebab.pause"),
-          disabled: !stoppable || !live,
+          disabled: !stoppable || !held,
           onSelect: () => {
             void api
               .threadInterrupt(thread.id)
@@ -437,7 +439,7 @@ export function useThreads() {
           // and cannot be undone. The card draws the question; this row only opens it.
           label: t("threads.kebab.kill"),
           danger: true,
-          disabled: !live,
+          disabled: !held,
           onSelect: () => setKilling(thread.id),
         },
         {
@@ -572,16 +574,15 @@ export function useThreads() {
         onKillCancel: () => setKilling(null),
         kebab,
         // The menu states one reason at its foot, so the reason has to describe every row
-        // that is off. A stored Thread is a record with no session behind it, which is why
-        // both Pause and Kill are disabled on one, and a reason that only mentioned
-        // interruption would leave the reader looking at a dead Kill with nothing said
-        // about it.
-        kebabReason: !live
+        // that is off. A Thread with no session behind it has both Pause and Kill
+        // disabled, and a reason that only mentioned interruption would leave the reader
+        // looking at a dead Kill with nothing said about it.
+        kebabReason: !held
           ? t("threads.kebab.reason.record")
           : stoppable
             ? t("threads.kebab.reason.window")
             : t("threads.kebab.reason.both"),
-        kebabNote: live && interrupt?.level === "partial" ? interrupt.note : null,
+        kebabNote: held && interrupt?.level === "partial" ? interrupt.note : null,
         onOpen: () => open(thread, true),
         onOpenBackground: () => open(thread, false),
         onRenameStart: () => setRenaming({ id: thread.id, value: thread.title }),

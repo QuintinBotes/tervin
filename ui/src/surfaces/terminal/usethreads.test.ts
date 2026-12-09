@@ -33,6 +33,9 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
   };
 }
 
+/** The registry's answer for a session it holds. */
+const HELD = { running: true, accepts_input: true, turn_active: true } as unknown as api.ThreadInfo;
+
 /** A request as the host sends one: with a deadline, or with none. */
 function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
   const made: api.ApprovalRequest = {
@@ -379,7 +382,7 @@ describe("which deadline a waiting card is under", () => {
 
 describe("the actions a card offers, and the one it refuses", () => {
   it("offers_pause_only_where_the_runtime_said_a_turn_can_be_interrupted", () => {
-    useWorkspace.setState({ threads: { thr_one: thread() } });
+    useWorkspace.setState({ threads: { thr_one: thread({ info: HELD }) } });
     const quiet = only().card.kebab.find((item) => item.label === "Pause")!;
     // No capability report at all is not a report that it can be stopped.
     expect(quiet.disabled).toBe(true);
@@ -388,6 +391,7 @@ describe("the actions a card offers, and the one it refuses", () => {
     useWorkspace.setState({
       threads: {
         thr_one: thread({
+          info: HELD,
           capabilities: { interrupt: { level: "supported" } } as unknown as api.Capabilities,
         }),
       },
@@ -403,6 +407,7 @@ describe("the actions a card offers, and the one it refuses", () => {
     useWorkspace.setState({
       threads: {
         thr_one: thread({
+          info: HELD,
           capabilities: { interrupt: { level: "partial", note } } as unknown as api.Capabilities,
         }),
       },
@@ -414,15 +419,26 @@ describe("the actions a card offers, and the one it refuses", () => {
 
   it("states_a_reason_that_covers_every_row_the_menu_has_turned_off", () => {
     // The sheet says one reason at its foot, so the reason has to describe every disabled
-    // row under it. A stored Thread has no session, which is why both Pause and Kill are
-    // off, and a reason that only mentioned interruption would leave the reader looking at
-    // a dead Kill with nothing said about it.
+    // row under it. A Thread with no session has both Pause and Kill off, and a reason
+    // that only mentioned interruption would leave the reader looking at a dead Kill with
+    // nothing said about it.
     useWorkspace.setState({ threads: { thr_one: thread({ storedOnly: true }) } });
     const { card } = only();
     const off = card.kebab.filter((item) => item.disabled).map((item) => item.label);
     expect(off).toEqual(["Pause", "Kill", "Open in new window"]);
-    expect(card.kebabReason).toContain("record rather than a running session");
+    expect(card.kebabReason).toContain("holds no session for this Thread");
     expect(card.kebabReason).toContain("second window");
+  });
+
+  it("offers_kill_on_the_registrys_answer_rather_than_on_where_the_row_came_from", () => {
+    // #300. A stored row the host still holds after a webview reload has a session to end;
+    // a live row whose session has ended, or one only observed in a pane, has none.
+    useWorkspace.setState({ threads: { thr_one: thread({ storedOnly: true, info: HELD }) } });
+    expect(only().card.kebab.find((item) => item.label === "Kill")!.disabled).toBe(false);
+
+    cleanup();
+    useWorkspace.setState({ threads: { thr_one: thread({ info: null }) } });
+    expect(only().card.kebab.find((item) => item.label === "Kill")!.disabled).toBe(true);
   });
 
   it("refuses_open_in_new_window_with_a_reason_rather_than_leaving_it_off_the_menu", () => {

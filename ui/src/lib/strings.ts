@@ -1035,7 +1035,7 @@ export const STRINGS = {
   "threads.kebab.bundle": "Copy context bundle",
   "threads.kebab.window": "Open in new window",
   "threads.kebab.reason.record":
-    "This Thread is a record rather than a running session, so there is nothing to pause or end. Tervin also has no command that opens a second window on a Thread.",
+    "Tervin holds no session for this Thread, so there is nothing to pause or end. Tervin also has no command that opens a second window on a Thread.",
   "threads.kebab.reason.window":
     "Tervin has no command that opens a second window on a Thread, so Open in new window does nothing yet.",
   "threads.kebab.reason.both":

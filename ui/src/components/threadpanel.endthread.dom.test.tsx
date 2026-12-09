@@ -149,6 +149,31 @@ describe("ending a Thread", () => {
     expect(document.body.textContent).toContain("Uncommitted work in its worktree is kept");
   });
 
+  it("a_session_held_across_a_webview_reload_can_be_ended_from_its_stored_row", async () => {
+    // #300. Graph's Open, Replay and a node click make a stored row active without
+    // fetching it, so the answer has to be on the row from the moment it is read back.
+    const held = thread().info!;
+    useWorkspace.setState({ threads: {}, activeThreadId: null });
+    vi.spyOn(api, "threadsRecent").mockResolvedValue([
+      {
+        id: "thr_c0ffee",
+        agent: { runtime_id: "codex", display_name: "Codex" },
+        state: "completed",
+        task_title: "rename the parser",
+        cwd: "/repo",
+        created_at: "2026-11-20T10:00:00Z",
+        updated_at: "2026-11-20T10:30:00Z",
+        has_plan: false,
+      },
+    ]);
+    vi.spyOn(api, "threadInfo").mockResolvedValue(held);
+    await useWorkspace.getState().loadRecentThreads();
+    useWorkspace.getState().setActiveThread("thr_c0ffee");
+
+    const { getByTestId } = render(<ThreadPanel />);
+    expect(getByTestId("thread-end")).toBeTruthy();
+  });
+
   it("keeps interrupting a turn separate from ending the session", () => {
     // The header control that used to say "Stop" called `thread_interrupt`, which leaves
     // the session and its worktree exactly where they were. Two different actions need

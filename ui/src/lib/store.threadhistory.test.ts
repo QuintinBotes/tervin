@@ -85,6 +85,38 @@ describe("the Threads a relaunched window knows about", () => {
     expect(useWorkspace.getState().threads.t1!.events).toEqual([]);
   });
 
+  it("a_row_whose_session_the_host_still_holds_after_a_webview_reload_carries_that_session", async () => {
+    // #300. A reload loses the window and not the host: a Thread between turns is still in
+    // the registry, and reading it as a record left End Thread and Kill off with nothing
+    // else in the window able to end it.
+    const info = {
+      thread_id: "held",
+      profile_id: "p_codex",
+      runtime_id: "codex",
+      running: false,
+      accepts_input: true,
+      turn_active: false,
+      capabilities: {},
+      permissions: { mode: "codex sandbox" },
+    } as unknown as api.ThreadInfo;
+    vi.spyOn(api, "threadsRecent").mockResolvedValue([
+      stored("held", "awaiting_input"),
+      stored("gone", "awaiting_input"),
+    ]);
+    vi.spyOn(api, "threadInfo").mockImplementation(async (id) => (id === "held" ? info : null));
+
+    await useWorkspace.getState().loadRecentThreads();
+
+    const { held, gone } = useWorkspace.getState().threads;
+    expect(held!.info).toBe(info);
+    expect(held!.state).toBe("awaiting_input");
+    expect(held!.interruptedByRestart).toBeUndefined();
+    // Its events are still read when it is opened.
+    expect(held!.storedOnly).toBe(true);
+    expect(gone!.info).toBeNull();
+    expect(gone!.interruptedByRestart).toEqual({ wasDoing: "awaiting_input", cwd: "/repo" });
+  });
+
   it("lets a live Thread outrank its own stored row", async () => {
     // The row is what was last written to disk; the view is what is happening now. A
     // load that landed after a Thread started would otherwise replace a running Thread

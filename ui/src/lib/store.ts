@@ -5604,12 +5604,47 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
+    // A webview reload loses this map and not the host's sessions, so a stored row can
+    // still name a session the registry holds. Its answer is what End Thread and Kill
+    // read; without it that session had no control left in the window that could end it.
+    // A failed read is taken as no session, which is what every row was taken as before.
+    const held = await Promise.all(
+      stored.map(async (row) => {
+        try {
+          return await api.threadInfo(row.id);
+        } catch {
+          return null;
+        }
+      }),
+    );
+
     set((s) => {
       const merged: Record<string, ThreadView> = {};
-      for (const row of stored) {
+      for (const [i, row] of stored.entries()) {
         // A live Thread outranks its stored row every time: the row is what was last
         // written to disk and the view is what is happening now.
         if (s.threads[row.id]) continue;
+        const info = held[i] ?? null;
+        if (info) {
+          merged[row.id] = {
+            id: row.id,
+            profileId: info.profile_id,
+            runtimeId: row.agent.runtime_id,
+            title: row.task_title,
+            // The stored state is believed here: a held session was started by this host,
+            // which writes every state it announces to the row.
+            state: row.state,
+            events: [],
+            capabilities: info.capabilities,
+            permissions: info.permissions,
+            info,
+            // Still a record as far as its events go: they are read when it is opened.
+            storedOnly: true,
+            hasPlan: row.has_plan,
+            role: row.role ?? null,
+          };
+          continue;
+        }
         merged[row.id] = {
           id: row.id,
           profileId: "",
@@ -5617,10 +5652,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           title: row.task_title,
           // Never the stored state on a row loaded from disk, and for two reasons.
           //
-          // Nothing loaded is running: a Thread holds an agent process that is a child
-          // of the window. So a row that groups as *working* is a false claim however it
-          // got there — and nine of them did, all reading `starting` under a heading
-          // saying WORKING.
+          // A row the registry does not hold is not running: its agent process went
+          // with the host that started it. So a row that groups as *working* is a false
+          // claim however it got there — and nine of them did, all reading `starting`
+          // under a heading saying WORKING.
           //
           // And the stored state cannot be trusted anyway on rows written before this
           // landed: `thread_start` wrote `starting` once and nothing wrote it again, so
@@ -5633,10 +5668,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           capabilities: null,
           permissions: null,
           info: null,
-          // Nothing here is running. A Thread holds an agent process that is a child of
-          // the window, so every row loaded from disk names one that is gone — and a
-          // row whose *stored* state was not terminal is one that was cut off rather
-          // than one that finished. That is derived here rather than recorded at quit
+          // Nothing here is running, for the reason above — and a row whose *stored*
+          // state was not terminal is one that was cut off rather than one that finished. That is derived here rather than recorded at quit
           // time, because the database knows it whether or not a snapshot was written.
           ...(deckGroup(row.state) === "done" || deckGroup(row.state) === "failed"
             ? {}
@@ -8742,7 +8775,7 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
  * `info.running` is the registry's own word — `session.is_running()` — and it is the
  * field beside the `metadata.cwd` the sentence below names, so one object read once
  * cannot name a directory belonging to a session the same read says is gone. What it
- * is not is current: `refreshThreadInfo` is the only thing that writes `info`, and the
+ * is not is current: `info` is written only from a `thread_info` answer, and the
  * only poll of it lives in `ThreadPanel`, following the *selected* Thread while the
  * Agents surface is mounted. Start a second Thread and the first becomes a background
  * Thread nothing asks about again; start one from a trigger and it is never selected at
