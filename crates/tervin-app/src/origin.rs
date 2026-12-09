@@ -16,8 +16,8 @@
 //! ## Why not the audit table
 //!
 //! The actor *is* already in the database — `evaluate_action` and `ctl::audit` both write
-//! a `requested` row naming it — and reading it back is what `Store::gate_for` does for
-//! the gate. It cannot be what happens here, for two reasons that are not preferences.
+//! a `requested` row naming it. Reading it back cannot be what happens here, for two
+//! reasons that are not preferences.
 //!
 //! The first is that a claim has to be **consumed**, and the audit table is append-only by
 //! contract: nothing updates or deletes from it. An audit row read twice would attribute
@@ -33,10 +33,10 @@
 //! ## The gate comes back by pointer, and never by name
 //!
 //! The paragraph above is about the **actor** and does not extend to the **gate**, which
-//! was in the audit table all along and unreachable for a different reason: `gate_for`
-//! keys on a Thread, and a route without one writes its pair with `thread_id` NULL, so
-//! every one of those rows said `Gate::Ungated` — *no rule asked about this* — beside a
-//! command an enforceable rule had just allowed. That is not the under-claim it looks
+//! was in the audit table all along and unreachable for a different reason: a route
+//! without a Thread writes its pair with `thread_id` NULL, and every one of those rows
+//! said `Gate::Ungated` — *no rule asked about this* — beside a command an enforceable
+//! rule had just allowed. That is not the under-claim it looks
 //! like. It is a sentence about Tervin's own involvement, and it was false.
 //!
 //! So an origin also carries [`Origin::decision`]: the **id** of the `decided` row this
@@ -67,7 +67,7 @@
 //! sentence. Tervin genuinely holds a step's command — a denial means the bytes are not
 //! written — and its Run still said *no rule asked about this*, because
 //! [`crate::commands::evaluate_action`] wrote its audit pair only for an actor that was
-//! not the user, so neither of `gate_of`'s two keys had a row to reach. That pair is now
+//! not the user, so `gate_of` had no row to reach. That pair is now
 //! written for a step too, and [`PendingOrigins::gated_for_a_step`] is what carries its id
 //! to the Run.
 //!
