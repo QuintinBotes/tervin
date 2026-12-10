@@ -65,6 +65,7 @@ beforeEach(() => {
   // What the host answers with once the request has been decided: the rules engine
   // removes it from its pending set, so the next read comes back empty.
   vi.spyOn(api, "rulesPending").mockResolvedValue([]);
+  vi.spyOn(api, "rulesList").mockResolvedValue([]);
   vi.spyOn(api, "rulesResolve").mockResolvedValue({
     result: "approved",
     command: "rm -rf build",
@@ -173,6 +174,36 @@ describe("Answering a permission request", () => {
     expect(api.rulesResolve).not.toHaveBeenCalled();
     expect(useWorkspace.getState().pendingApprovals).toHaveLength(1);
     expect(JSON.stringify(useWorkspace.getState().notices)).toContain("database is locked");
+  });
+
+  it("a_second_press_after_the_answer_failed_adds_no_second_rule", async () => {
+    const rule = {
+      source: "user",
+      effect: "deny",
+      pattern: { match: "exact", command: pendingRequest().action },
+    } as unknown as api.PolicyRule;
+    const add = vi.spyOn(api, "rulesAdd").mockImplementation(async () => {
+      vi.mocked(api.rulesList).mockResolvedValue([rule]);
+      return rule;
+    });
+    vi.mocked(api.rulesResolve).mockRejectedValueOnce({ code: "ipc", message: "lost" });
+    const { container } = render(<ApprovalSheet />);
+    for (let press = 0; press < 2; press++) {
+      await act(async () => {
+        fireEvent.click(button(container, "Always deny this"));
+      });
+    }
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(api.rulesResolve).toHaveBeenCalledTimes(2);
+  });
+
+  it("always_deny_is_not_offered_over_an_edited_line", () => {
+    useWorkspace.setState({ pendingApprovals: [{ ...pendingRequest(), thread_id: null }] });
+    const { container } = render(<ApprovalSheet />);
+    const offered = () => container.querySelector('[data-testid="approval-always-deny"]');
+    expect(offered()).not.toBeNull();
+    fireEvent.change(container.querySelector("#approval-action")!, { target: { value: "sudo whoami" } });
+    expect(offered()).toBeNull();
   });
 
   it("always_deny_is_not_offered_over_an_action_tervin_only_watched", () => {

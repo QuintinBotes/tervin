@@ -535,8 +535,9 @@ export function ApprovalSheet() {
           >
             {request.interceptable ? t("approval.dontRun") : t("approval.recordRefusal")}
           </Button>
-          {/* Only where a refusal refuses: a rule cannot stop what Tervin only watches. */}
-          {request.interceptable && (
+          {/* Only where a refusal refuses: a rule cannot stop what Tervin only watches. And
+              not over an edit, because the rule is for the line that was asked about. */}
+          {request.interceptable && command === request.action && (
             <Button
               size="lg"
               variant="outline"

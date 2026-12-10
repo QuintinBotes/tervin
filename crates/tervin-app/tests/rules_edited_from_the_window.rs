@@ -234,6 +234,53 @@ fn a_rule_switched_off_stays_off_across_a_restart_until_it_is_switched_on() {
 }
 
 #[test]
+fn switching_a_category_on_holds_over_what_another_open_tervin_stored() {
+    let _lock = one_at_a_time();
+    let mut ws = Workspace::open();
+    let other = ws.relaunch();
+    let push = "built_in.force_push".to_string();
+    let reset = "built_in.hard_reset".to_string();
+    switch_built_in_rules(&ws.state, std::slice::from_ref(&push), false).unwrap();
+    switch_built_in_rules(&other, std::slice::from_ref(&reset), false).unwrap();
+    switch_built_in_rules(&other, &[push, reset], true).unwrap();
+
+    ws.state = ws.relaunch();
+    for line in ["git push origin main", "git reset --hard"] {
+        assert!(
+            matches!(ws.as_a_step(line), Decision::RequireApproval { .. }),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_program_is_denied_by_its_name_however_its_rule_was_typed() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let program = |text: &str| {
+        draft(
+            "No echo",
+            Pattern::Program {
+                program: text.to_string(),
+            },
+            Effect::Deny,
+            None,
+        )
+    };
+    for text in ["echo hi", "/bin/"] {
+        let e = add_user_rule(&ws.state, program(text)).expect_err("it was added");
+        assert_eq!(e.code, "rule_pattern", "{text}");
+    }
+    add_user_rule(&ws.state, program("/bin/echo ")).expect("the rule was refused");
+    for line in ["/bin/echo ok", "echo ok"] {
+        assert!(
+            matches!(ws.as_a_step(line), Decision::Deny { .. }),
+            "{line}"
+        );
+    }
+}
+
+#[test]
 fn only_a_built_in_rule_that_asks_is_switched_and_one_refusal_switches_none() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
@@ -283,6 +330,12 @@ fn a_stored_row_settings_could_not_have_written_is_said_and_hides_no_other() {
          INSERT INTO kv (key, value) VALUES ('rules.user:e', x'FF');",
     )
     .unwrap();
+    // A key of the right bytes that removing the rule would not find.
+    conn.execute(
+        "INSERT INTO kv (key, value) VALUES (CAST('rules.user:f' AS BLOB), ?1)",
+        [json.replace(&rule.id, "f")],
+    )
+    .unwrap();
 
     ws.state = ws.relaunch();
     assert_eq!(user_rules(&ws.state.rules.rules()), [&rule]);
@@ -295,7 +348,7 @@ fn a_stored_row_settings_could_not_have_written_is_said_and_hides_no_other() {
         .iter()
         .filter(|n| n.starts_with("A saved rule"))
         .count();
-    assert_eq!(unread, 9, "{said:#?}");
+    assert_eq!(unread, 10, "{said:#?}");
 
     assert!(remove_user_rule(&ws.state, &rule.id).is_ok_and(|removed| removed));
     assert!(user_rules(&ws.relaunch().rules.rules()).is_empty());

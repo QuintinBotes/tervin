@@ -2562,6 +2562,15 @@ pub fn rule_refusal(rule: &rules_engine::PolicyRule) -> Option<CommandError> {
     if rule.pattern.text().trim().is_empty() {
         return Some(CommandError::new("rule_pattern", "A rule needs a pattern."));
     }
+    if let rules_engine::Pattern::Program { program } = &rule.pattern {
+        if program.contains(char::is_whitespace) {
+            return Some(CommandError::new(
+                "rule_pattern",
+                "A program is one word, such as rm. To deny a command with its options, choose \
+                 Starts with.",
+            ));
+        }
+    }
     if let Some(error) = rule.pattern.regex_error() {
         return Some(CommandError::new(
             "rule_regex",
@@ -2582,7 +2591,17 @@ pub fn rule_refusal(rule: &rules_engine::PolicyRule) -> Option<CommandError> {
 pub fn rule_from_draft(
     draft: RuleDraft,
 ) -> std::result::Result<rules_engine::PolicyRule, CommandError> {
-    let mut rule = rules_engine::PolicyRule::new(draft.name.trim(), draft.pattern, draft.effect);
+    let mut pattern = draft.pattern;
+    if let rules_engine::Pattern::Program { program } = &mut pattern {
+        // What a rule is matched against is the program's name, so `/bin/rm` denies `rm`.
+        *program = program
+            .trim()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+    }
+    let mut rule = rules_engine::PolicyRule::new(draft.name.trim(), pattern, draft.effect);
     if let Some(reason) = draft.reason.filter(|r| !r.trim().is_empty()) {
         rule.reason = reason.trim().to_string();
     }
@@ -2684,9 +2703,7 @@ pub fn switch_built_in_rules(
                     "Only a built-in rule that asks can be switched off or on. Nothing was changed.",
                 ));
             };
-            if rule.enabled == on {
-                continue;
-            }
+            // Written even where it is already so here: another Tervin may have stored otherwise.
             rule.enabled = on;
             changes.push(rule_change(
                 rule,
@@ -2701,11 +2718,8 @@ pub fn switch_built_in_rules(
         }
         Ok(changes)
     };
-    // Put to a copy first, so nobody is asked for a fingerprint over a refusal or no change.
-    let changes = switch(&mut state.rules.rules())?;
-    if changes.is_empty() {
-        return Ok(());
-    }
+    // Put to a copy first, so nobody is asked for a fingerprint over a refusal.
+    switch(&mut state.rules.rules())?;
     if !on {
         confirm_loosening(state, "switch off a built-in rule")?;
     }

@@ -761,7 +761,7 @@ export const STRINGS = {
   "approval.recordRefusal": "Record a refusal",
   "approval.alwaysDeny": "Always deny this",
   "approval.alwaysDeny.why":
-    "Refuses this and adds a rule that refuses exactly this line from now on, whoever asks. You can remove it in Settings.",
+    "Refuses this and adds a rule that refuses this line from now on, however it is spaced and whoever asks. You can remove it in Settings.",
   "approval.alwaysDeny.name": "Always denied from an approval",
   "approval.alwaysDeny.reason": "The user always denies this.",
 
@@ -1897,6 +1897,7 @@ export const STRINGS = {
     "Tervin could not read its rules, so none are listed. The engine still applies its own copy. {reason}",
   "settings.rules.effect.allow": "Allow",
   "settings.rules.effect.ask": "Ask every time",
+  "settings.rules.effect.classified": "Ask unless you approved it",
   "settings.rules.effect.deny": "Always deny",
   "settings.rules.disabled": "Switched off",
   "settings.observed.title": "Agents started outside Tervin",

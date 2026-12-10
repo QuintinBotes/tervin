@@ -755,7 +755,7 @@ own: a name, how it matches (starts with, exact, program, or a regular expressio
 the reason an agent is told when it is refused. A rule you add **denies**; asking and allowing are
 not added from the window, because a rule that asks can leave a standing approval behind it and a
 rule that allows answers before Tervin reads the line. **Always deny this** on an approval adds one
-for exactly that line and refuses the request.
+for that line, however it is spaced, and refuses the request.
 
 **A built-in rule that asks can be switched off**, one at a time or by the switch over what it is
 about, after a warning, and switched on again. Switched off, it lets its own kind of line through
@@ -763,14 +763,19 @@ for everything put to Tervin Rules; anything else found on the same line is stil
 `sudo rm -rf build` still asks for the `rm`. Two ship switched off, installing packages and network
 requests, and ask once you switch them on. The force push switch covers every `git push`, because a
 push does not always say what it overwrites. `rm` of `/`, of your home folder or of the whole
-project, written as such, always asks.
+project, written as such, always asks. What one of these asks about beyond the pattern its row shows,
+such as a plain `git push` or any delete, is not asked about again once you have approved that same
+command for a task or a workspace.
 
 Every change applies to what is asked after it: an agent Tervin gates, a workflow step, a trigger
 and `tervin ctl send-text --submit`. A request already waiting for you is still yours to answer. It
 lasts across a restart, is in the audit log before it takes effect, and is made only in this window:
-an agent, a Role, a script and the control socket have no way to ask for it. With Touch ID required
-for high-risk approvals, removing a rule or switching one off asks for it too. Another Tervin that
-is already open reads the change when it next starts.
+Tervin gives an agent, a Role, a script and the control socket no way to ask for it. With Touch ID
+required for high-risk approvals, removing a rule or switching one off asks for it too. Another
+Tervin that is already open reads the change when it next starts. The rules are kept in Tervin's
+database, which is a file of yours: a program running as you, an agent's command included, can write
+it without Tervin, and Tervin would read what it wrote at the next start. Settings shows what is in
+force.
 
 ### What the hook gate cannot do
 

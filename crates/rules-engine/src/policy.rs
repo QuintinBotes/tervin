@@ -798,8 +798,14 @@ impl RulesEngine {
         risk.enforceable = ctx.enforceable;
 
         let risky = risk.requires_confirmation();
-        // The rating stays whole, for whoever is shown it; only whether it asks is reread.
-        let switched_off = risky && !off.is_empty() && !rate(&off).requires_confirmation();
+        // The rating stays whole, for whoever is shown it; whether it asks, and what is said to
+        // have asked, are reread without what is switched off.
+        let rest = (risky && !off.is_empty()).then(|| rate(&off));
+        let switched_off = rest.as_ref().is_some_and(|r| !r.requires_confirmation());
+        let asking = rest.filter(|r| r.requires_confirmation());
+        if let Some(asking) = &asking {
+            risk.matched_rule = asking.matched_rule.clone();
+        }
         let must_ask = human_once || forced_prompt.is_some() || (risky && !switched_off);
         if !must_ask && switched_off {
             return Decision::Allow {
@@ -837,7 +843,9 @@ impl RulesEngine {
 
         let reason = match &forced_prompt {
             Some(rule) => rule.reason.clone(),
-            None => risk
+            None => asking
+                .as_ref()
+                .unwrap_or(&risk)
                 .reasons
                 .first()
                 .cloned()
@@ -1186,7 +1194,8 @@ pub fn default_rules() -> Vec<PolicyRule> {
             InstallingPackages,
             "Installing packages",
             regex(
-                r"\b(npm|pnpm|yarn|bun|pip3?|pipx|uv|poetry|brew|gem|cargo|go|apt|apt-get|dnf|yum)\s+(-\S+\s+)*(i|ci|install|add|sync)\b",
+                // An option may be followed by its value: `npm --prefix ui install`.
+                r"\b(npm|pnpm|yarn|bun|pip3?|pipx|uv|poetry|brew|gem|cargo|go|apt|apt-get|dnf|yum)\s+([-+]\S+\s+([^-\s]\S*\s+)?)*(i|ci|install|add|sync)\b",
             ),
             &[],
             "Installs packages, which can run code from whoever wrote them.",
@@ -2559,9 +2568,16 @@ mod tests {
             ),
             ("built_in.hard_reset", "git reset --hard HEAD"),
             ("built_in.git_clean", "git clean -fd"),
+            ("built_in.git_clean", "git clean -n -fdx"),
+            ("built_in.sudo", "sudo --user=root id"),
+            (
+                "built_in.sudo",
+                "sudo --preserve-env=PATH --non-interactive id",
+            ),
             ("built_in.delete", "rm -rf build"),
             ("built_in.delete", "find . -name x -delete"),
             ("built_in.publish", "npm publish"),
+            ("built_in.publish", "gh release create v1"),
             ("built_in.ssh_keys", "ssh-keygen -t ed25519"),
         ] {
             assert!(asks(&switched(&[]), line), "{line} was not asked about");
@@ -2569,6 +2585,8 @@ mod tests {
         }
         for (id, line) in [
             ("built_in.install", "npm install left-pad"),
+            ("built_in.install", "npm --prefix ui install"),
+            ("built_in.install", "cargo +nightly install ripgrep"),
             ("built_in.network", "curl https://example.com"),
         ] {
             assert!(!asks(&switched(&[]), line), "{line} was asked about");
@@ -2608,11 +2626,24 @@ mod tests {
             "gpg --export-secret-keys",
             "dd if=/dev/zero of=/dev/disk0",
             "sudo \"$(cat list)\"",
+            "sudo --shell <<< 'rm -rf x'",
+            "sudo --lo",
+            "sudo --user=root --edit /etc/hosts",
+            "gh pr edit 42 --base release",
+            "cargo publish --dry-run && gh pr edit 42 --base release",
+            "gh release delete v1",
         ] {
             assert!(asks(&none_on, line), "let through: {line}");
         }
-        // And only its own: sudo off still asks about the rm behind it.
-        assert!(asks(&switched(&["built_in.sudo"]), "sudo rm -rf build"));
+        // And only its own: sudo off still asks about the rm behind it, which is what it says.
+        let request = require(switched(&["built_in.sudo"]).evaluate(
+            "sudo rm -rf build",
+            ActionKind::Command,
+            &ctx(),
+        ));
+        assert_eq!(request.risk.matched_rule.as_deref(), Some("destructive.rm"));
+        assert!(!request.reason.contains("sudo"), "{}", request.reason);
+        assert_eq!(request.risk.level, RiskLevel::Critical);
     }
 
     #[test]
@@ -2625,7 +2656,7 @@ mod tests {
             .map(|(line, _)| line.to_string())
             // `eval` is the shell's own, so `sudo eval` runs nothing.
             .filter(|line| !line.contains('\\') && !line.starts_with("eval") && asks(&e, line))
-            .map(|line| format!("sudo {line}"))
+            .flat_map(|line| [format!("sudo {line}"), format!("sudo --user=root {line}")])
             .filter(|line| !asks(&e, line))
             .collect();
         assert!(missed.is_empty(), "{}: {missed:#?}", missed.len());

@@ -2578,7 +2578,7 @@ fn classify_line(
         shell_argv: false,
         bash: false,
         fed: false,
-        off: off,
+        off,
     };
     assess(&split_line(command), &line, cwd, lookup)
 }
@@ -2685,7 +2685,13 @@ fn assess(segments: &[Segment], line: &LineText, cwd: &str, lookup: &Lookup) -> 
         .into_iter()
         .flat_map(|reading| reading.reasons)
         .collect();
-        if before.reasons.iter().all(|reason| found.contains(reason)) {
+        // Only the floor finds `git clean` in a dry run, so that one is known by its words.
+        let clean = line.off.contains(&git::CLEAN_CHECK);
+        if before
+            .reasons
+            .iter()
+            .all(|r| found.contains(r) || clean && r == git::CLEAN_REASON)
+        {
             return now;
         }
     }
@@ -3052,9 +3058,36 @@ fn runs_a_command_it_names(seg: &Segment) -> bool {
     };
     !seg.continues_from_input
         && !seg.args[..seg.args.len() - shortest].iter().any(|a| {
-            a.starts_with("--") && a.len() > 2 || a.starts_with('-') && a.contains(['s', 'i', 'e'])
+            if a.starts_with("--") && a.len() > 2 {
+                // In full: one cut short may be `--shell`, `--login` or `--edit`.
+                let option = a.split_once('=').map_or(a.as_str(), |(option, _)| option);
+                return !SUDO_RUNS_THE_LINE.contains(&option);
+            }
+            a.starts_with('-') && a.contains(['s', 'i', 'e'])
         })
 }
+
+/// `sudo`'s long options that leave it running the command on the line.
+const SUDO_RUNS_THE_LINE: &[&str] = &[
+    "--user",
+    "--group",
+    "--host",
+    "--prompt",
+    "--chdir",
+    "--close-from",
+    "--role",
+    "--type",
+    "--command-timeout",
+    "--askpass",
+    "--background",
+    "--bell",
+    "--non-interactive",
+    "--preserve-env",
+    "--preserve-groups",
+    "--set-home",
+    "--stdin",
+    "--reset-timestamp",
+];
 
 fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     let mut out: Vec<Finding> = Vec::new();
@@ -3326,7 +3359,13 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     };
     if publishing {
         out.push(Finding {
-            rule: "publishing.release",
+            // `gh` is read by any argument, so `gh pr edit --base release` is found here too: no
+            // switch over publishing takes that out.
+            rule: if program == "gh" && gh_command(&seg.args)[0] != "release" {
+                "publishing.mentioned"
+            } else {
+                "publishing.release"
+            },
             level: RiskLevel::High,
             categories: &[RiskCategory::Publishing, RiskCategory::Network],
             reason: format!("Publishes an artefact with `{program}`."),

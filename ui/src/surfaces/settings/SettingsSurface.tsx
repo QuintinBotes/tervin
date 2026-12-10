@@ -181,9 +181,10 @@ function YourRules({ onChanged }: { onChanged: () => void }) {
         setUnread(null);
       })
       .catch((e) => setUnread(describeError(e)));
+  const rulesAdded = useWorkspace((s) => s.rulesAdded);
   useEffect(() => {
     void reload();
-  }, []);
+  }, [rulesAdded]);
 
   const add = async () => {
     setBusy(true);
@@ -256,7 +257,8 @@ function YourRules({ onChanged }: { onChanged: () => void }) {
             pattern: rulePattern(r.pattern),
             // The name only where it says more than the pattern does.
             name: r.name === rulePattern(r.pattern) ? "" : r.name,
-            effect: ruleEffect(r.effect),
+            // A standing approval answers before the classifier's own checks ask.
+            effect: r.pattern.match === "classified" ? t("settings.rules.effect.classified") : ruleEffect(r.effect),
             enabled: r.enabled,
             whose: t(r.source === "user" ? "settings.rules.whose.yours" : "settings.rules.whose.builtIn"),
             onRemove: r.source === "user" ? () => void change(api.rulesRemove(r.id)) : undefined,
@@ -370,7 +372,7 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
             line={t("settings.fold.approvals.line")}
           >
             <DisclosureField />
-            <RulesSection key={rulesChanged} />
+            <RulesSection key={`${rulesChanged}.${s.rulesAdded}`} />
           </Fold>
         </>
       );

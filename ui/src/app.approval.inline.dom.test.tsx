@@ -216,6 +216,7 @@ describe("an approval drawn in its pane", () => {
   });
 
   it("always_deny_on_the_card_adds_the_rule_and_refuses", async () => {
+    vi.spyOn(api, "rulesList").mockResolvedValue([]);
     const add = vi.spyOn(api, "rulesAdd").mockResolvedValue({} as api.PolicyRule);
     const resolve = vi
       .spyOn(api, "rulesResolve")

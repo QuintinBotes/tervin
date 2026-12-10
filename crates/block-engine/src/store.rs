@@ -2709,18 +2709,19 @@ impl Store {
     ) -> Result<Vec<std::result::Result<(String, String), String>>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
-            "SELECT CAST(key AS BLOB), CAST(value AS BLOB) FROM kv
+            // A key stored as bytes is not the text one a removal would name.
+            "SELECT CAST(key AS BLOB), CAST(value AS BLOB), typeof(key) = 'text' FROM kv
              WHERE substr(CAST(key AS BLOB), 1, length(?1)) = ?1 ORDER BY rowid",
         )?;
         let rows = stmt.query_map(params![prefix.as_bytes()], |r| {
-            let (key, value): (Vec<u8>, Vec<u8>) = (r.get(0)?, r.get(1)?);
+            let (key, value, is_text): (Vec<u8>, Vec<u8>, bool) = (r.get(0)?, r.get(1)?, r.get(2)?);
             let text = |bytes: Vec<u8>| {
                 String::from_utf8(bytes)
                     .map_err(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
             };
             Ok(text(key).and_then(|key| match text(value) {
-                Ok(value) => Ok((key, value)),
-                Err(_) => Err(key),
+                Ok(value) if is_text => Ok((key, value)),
+                _ => Err(key),
             }))
         })?;
         rows.map(|row| row.map_err(StoreError::from)).collect()

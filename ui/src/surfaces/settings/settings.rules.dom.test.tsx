@@ -87,6 +87,10 @@ describe("your rules", () => {
     expect(builtIn.textContent).toContain("sudo (any use)");
     expect(builtIn.textContent).toContain("Ask every time");
     expect(view.getByTestId("settings-rule-b1-whose").textContent).toBe("Built in");
+    // The delete rule is the classifier's, which a standing approval answers before.
+    const classified = view.getByTestId("settings-rule-b3").textContent;
+    expect(classified).toContain("Ask unless you approved it");
+    expect(classified).not.toContain("Ask every time");
     const mine = view.getByTestId("settings-rule-u1");
     expect(mine.textContent).toContain("rm -rf*");
     expect(mine.textContent).toContain("Always deny");
@@ -163,6 +167,20 @@ describe("your rules", () => {
       fireEvent.click(view.getByTestId("settings-rule-u1-remove"));
     });
     await waitFor(() => expect(view.queryByText("No recursive deletes")).toBeNull());
+  });
+
+  it("a_rule_added_from_an_approval_is_drawn_in_settings_already_open", async () => {
+    vi.mocked(api.rulesList).mockResolvedValue(ALL);
+    const view = await open();
+    expect(view.queryByTestId("settings-rule-u1")).toBeNull();
+    vi.spyOn(api, "rulesAdd").mockResolvedValue(MINE);
+    vi.spyOn(api, "rulesResolve").mockRejectedValue({ code: "ipc", message: "lost" });
+    await act(async () => {
+      const added = useWorkspace.getState().alwaysDeny({ id: "q", action: "rm -rf x" } as api.ApprovalRequest);
+      vi.mocked(api.rulesList).mockResolvedValue([...ALL, MINE]);
+      await added;
+    });
+    expect(await view.findByTestId("settings-rule-u1")).not.toBeNull();
   });
 
   it("add_rule_sends_a_deny_draft_with_no_id_and_no_source", async () => {

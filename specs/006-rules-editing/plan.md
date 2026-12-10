@@ -384,7 +384,7 @@ switch over the rule alone would change nothing. Each rule names the classifier'
 for and the line is classified again without them; everything else found on the line still asks.
 What a check hid is why three are narrower than their names: `su`, `pkexec` and a `sudo` whose
 command is not on the line keep asking (`privilege.shell`), and so do the key readers beside
-`ssh-keygen`. `git push` goes with force push, since every push asks for the same reason (D38).
+`ssh-keygen` and a `gh` line that only mentions a release (`publishing.mentioned`). `git push` goes with force push, since every push asks for the same reason (D38).
 
 **Categories (T030).** Seven, in `RuleCategory`. The design's five, with two changes of name so that
 each says what it does (deletes inside the project count; no list of hosts is kept), and one each
