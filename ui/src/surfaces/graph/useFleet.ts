@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
-import { useWorkspace, type FleetView } from "../../lib/store";
+import { historyRead, useWorkspace, type FleetView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { inFlight } from "../../lib/threadstate";
 import { formatElapsed } from "../../lib/time";
@@ -201,7 +201,7 @@ export function useFleet(fixedView?: FleetView) {
   useEffect(() => {
     if (fixedView) return;
     for (const thread of rows) {
-      if (!thread.storedOnly || thread.events.length > 0 || asked.current.has(thread.id)) continue;
+      if (historyRead(thread) || asked.current.has(thread.id)) continue;
       asked.current.add(thread.id);
       // A read that fails leaves the row as it was: a node with an empty track, as before.
       loadThreadEvents(thread.id).catch(() => {});

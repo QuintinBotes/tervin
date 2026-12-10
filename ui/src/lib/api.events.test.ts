@@ -189,3 +189,21 @@ describe("releasing a subscription the webview still knows about", () => {
     expect(unhandled).toEqual([]);
   });
 });
+
+describe("a subscription the host refuses (#396)", () => {
+  it("tells_the_caller_so_and_still_resolves_to_a_release", async () => {
+    const internals = (window as unknown as Record<string, { invoke: (c: string, a: Record<string, unknown>) => Promise<unknown> }>)
+      .__TAURI_INTERNALS__!;
+    const real = internals.invoke;
+    internals.invoke = (command, args) =>
+      command === "plugin:event|listen" ? Promise.reject(new Error("not allowed by ACL")) : real(command, args);
+    let failed = 0;
+
+    const release = await api.on<string>("thread://event", () => {}, () => failed++);
+    release();
+    await settle();
+
+    expect(failed).toBe(1);
+    expect(unhandled).toEqual([]);
+  });
+});
