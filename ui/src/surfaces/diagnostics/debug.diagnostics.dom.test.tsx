@@ -518,14 +518,17 @@ describe("the diagnostics dock", () => {
     // surface rather than on a press, and a notice per unreadable row would be the app
     // shouting about something nobody asked for. This sentence is where that silence
     // stops being invisible, and it is a different fact from "nothing reported one".
-    await waitFor(() =>
-      expect(dock()).toContain("1 command in this list reported an error or a warning and"),
-    );
-    expect(dock()).toContain("could not read it back");
-    expect(dock()).not.toContain("No command in this list reported");
-    // And the way out is the second line of the empty state rather than a dead end: the
-    // redesign splits an empty state into what is absent and what to do about it.
-    expect(dock()).toContain("Leaving this surface and returning asks again.");
+    //
+    // One wait for all of it: the list can change after the first answer, and the dock
+    // reads again, so a second look can land on "Reading 1 command…".
+    await waitFor(() => {
+      expect(dock()).toContain("1 command in this list reported an error or a warning and");
+      expect(dock()).toContain("could not read it back");
+      expect(dock()).not.toContain("No command in this list reported");
+      // And the way out is the second line of the empty state rather than a dead end: the
+      // redesign splits an empty state into what is absent and what to do about it.
+      expect(dock()).toContain("Leaving this surface and returning asks again.");
+    });
   });
 
   it("is_the_band_review_docks_at_rather_than_a_geometry_of_its_own", async () => {
