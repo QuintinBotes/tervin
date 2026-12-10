@@ -2119,9 +2119,7 @@ fn short_path(path: impl AsRef<str>, cwd: &str) -> String {
     if !cwd.is_empty() {
         let base = cwd.trim_end_matches('/');
         if let Some(rest) = path.strip_prefix(base).and_then(|r| r.strip_prefix('/')) {
-            // A rule is matched against this text, where the `/report.txt` left of
-            // `/work//report.txt` is another file (#504).
-            if !rest.is_empty() && !rest.starts_with('/') {
+            if !rest.is_empty() {
                 return rest.to_string();
             }
         }
@@ -3074,11 +3072,6 @@ mod tests {
         assert_eq!(
             short_path("/Users/dev/proj-other/x.rs", "/Users/dev/proj"),
             "/Users/dev/proj-other/x.rs"
-        );
-        // What a doubled slash leaves is not a file at the root (#504).
-        assert_eq!(
-            short_path("/work//report.txt", "/work"),
-            "/work//report.txt"
         );
     }
 

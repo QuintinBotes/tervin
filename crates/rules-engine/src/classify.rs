@@ -14,7 +14,6 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 use tervin_core::{RiskAssessment, RiskCategory, RiskLevel};
@@ -821,7 +820,7 @@ pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -
         unread(&mut out, reason.to_string());
     }
     if line.fed {
-        ask_about_a_fed_shell(&mut out, 0);
+        ask_about_a_fed_shell(&mut out);
     }
     if git::names_a_route(line.typed, &out.segments) {
         unread(&mut out, git::ROUTE_REASON.to_string());
@@ -854,7 +853,7 @@ fn expand_reading(command: &str, shell_argv: bool, bash: bool) -> Expanded {
         marks: matches!(rewritten, Cow::Owned(_)),
         shell_argv,
         bash,
-        fed: bash && redirects_a_shell(command),
+        fed: bash && feeds_a_shell(command),
     };
     expand(split_line(&text), &line, &Lookup::NotAsked)
 }
@@ -945,15 +944,14 @@ fn begins_a_command(head: &str) -> bool {
         if before.is_empty() || before.ends_with([';', '|', '&', '(', '{', '`', '\n']) {
             return true;
         }
+        if before.len() == head.len() {
+            return false;
+        }
         let word = before
             .rfind([' ', '\t', '\n', ';', '|', '&', '(', '`'])
             .map_or(0, |i| i + 1);
-        if CONTROL_WORDS.contains(&&before[word..]) {
-            return true;
-        }
         let name = before[word..].split('=').next().unwrap_or_default();
-        if before.len() == head.len()
-            || name.len() == before.len() - word
+        if name.len() == before.len() - word
             || !name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
         {
             return false;
@@ -964,9 +962,13 @@ fn begins_a_command(head: &str) -> bool {
 }
 
 /// Whether the line ends where a command is still to come, as `echo |` does (#366). Bash's
-/// reading has no comment, here-document or redirection left to mistake for the operator, and
-/// a `<` is left where each redirection was, because one alone is a command.
+/// reading has no comment or redirection left to mistake for the operator, and a `<` is left
+/// where each redirection was, because one alone is a command.
 pub fn owes_a_command(line: &str) -> bool {
+    // Where a here-document's body ends is not certain enough to call a line unfinished.
+    if line.contains("<<") {
+        return false;
+    }
     let (mut owes, mut quote, mut escaped, mut before) = (false, None, false, ' ');
     for c in taken_out(line, true, "<").chars() {
         match quote {
@@ -1000,13 +1002,19 @@ pub fn owes_a_command(line: &str) -> bool {
     owes
 }
 
-/// Whether bash's reading of `line` takes a redirection out of a command that names a shell.
-fn redirects_a_shell(line: &str) -> bool {
+/// Whether bash's reading of `line` takes a redirection out of a shell that then has nothing
+/// else to run.
+fn feeds_a_shell(line: &str) -> bool {
     line.contains('<')
-        && split_line(&taken_out(line, true, " < ")).iter().any(|s| {
-            let is = |name: &str| s.raw.split_whitespace().any(|w| base_name(w) == name);
-            is("<") && SHELLS.into_iter().any(is)
-        })
+        && split_line(&taken_out(line, true, " < "))
+            .into_iter()
+            .any(|mut seg| {
+                let words = seg.args.len();
+                seg.args.retain(|a| a != "<");
+                seg.args.len() < words
+                    && runs_its_input(&seg)
+                    && !seg.has_flag(&["--version", "--help"])
+            })
 }
 
 /// `text` as one of the three readings has it: as written, with `shell_argv`
@@ -1246,7 +1254,7 @@ fn taken_out<'a>(text: &'a str, bash: bool, gap: &str) -> Cow<'a, str> {
         }
         if bash && target.starts_with(['<', '>']) {
             run.push(target);
-        } else if bash && !target.starts_with('\'') {
+        } else if bash && !target.contains('\'') {
             run.extend(substitutions(target));
         }
         // Digits a redirection before this one took as its target are not a descriptor.
@@ -1278,29 +1286,23 @@ fn expand_text(
     // The shells' reading takes the redirections out of a script as out of the line (#272).
     let written = text;
     let text = words_of(text, outer.shell_argv, outer.bash);
-    let before = out.segments.len();
     let segments = split_nested(&text, 0);
     let verdict = LineVerdict::of(&text, false, &segments, *outer);
     for inner in segments {
         expand_one(inner, depth, budget, out, &verdict, &Lookup::NotAsked);
     }
-    if outer.bash && redirects_a_shell(written) {
-        ask_about_a_fed_shell(out, before);
+    if outer.bash && feeds_a_shell(written) {
+        ask_about_a_fed_shell(out);
     }
 }
 
-/// Bash's reading takes the input out of the words, and then a shell that runs it, among the
-/// commands `from` on, looks like one that runs nothing.
-fn ask_about_a_fed_shell(out: &mut Expanded, from: usize) {
-    if out.segments[from..]
-        .iter()
-        .any(|s| runs_its_input(s) && !s.has_flag(&["--version", "--help"]))
-    {
-        unread(
-            out,
-            "Runs, as a shell script, an input Tervin does not read.".to_string(),
-        );
-    }
+/// Bash's reading takes the input out of the words, and then a shell that runs it looks like
+/// one that runs nothing.
+fn ask_about_a_fed_shell(out: &mut Expanded) {
+    unread(
+        out,
+        "Runs, as a shell script, an input Tervin does not read.".to_string(),
+    );
 }
 
 /// The text of every command the reading at c1a352a found `command` to run, or `None`
@@ -1372,7 +1374,7 @@ fn wrapper(program: &str, bash: bool) -> Option<Wrapper> {
         // `noglob`, `nocorrect` and `-` are zsh's precommand modifiers: the rest of the
         // command runs, with globbing, spelling correction or argv[0] changed.
         "nohup" | "builtin" | "chronic" | "noglob" | "nocorrect" | "-" => (&[], &[], 0),
-        "command" => (&[], &["-p"], 0),
+        "command" => (&[], &["-p", "-v", "-V"], 0),
         // zsh's loop, after how many times.
         "repeat" if bash => (&[], &[], 1),
         // `-P` is macOS's search path; `-a` is GNU's argv[0].
@@ -1625,7 +1627,7 @@ fn env_given_an_option(args: &[String]) -> bool {
 }
 
 /// The text `xargs` replaces with its input in the words it hands on, from its `own` words:
-/// `-I R`, BSD's `-J R`, and GNU's `-i` and `--replace`, which is `{}` unless given. The last
+/// `-I R`, and GNU's `-i` and `--replace`, which is `{}` unless given. The last
 /// one holds.
 fn placeholder(own: &[String]) -> Option<&str> {
     let mut found = None;
@@ -1642,8 +1644,15 @@ fn placeholder(own: &[String]) -> Option<&str> {
         });
         match value {
             Some(("i", "")) => found = Some("{}"),
-            Some(("I" | "J", "")) => found = own.next(),
-            Some(("I" | "J" | "i", rest)) => found = Some(rest),
+            Some(("I", "")) => found = own.next(),
+            // BSD's, whose word this reads as it stands.
+            Some(("J", rest)) => {
+                found = None;
+                if rest.is_empty() {
+                    own.next();
+                }
+            }
+            Some(("I" | "i", rest)) => found = Some(rest),
             _ => {}
         }
     }
@@ -1990,17 +1999,14 @@ fn expand_one(
                 from_input(Some(child), out, budget);
             }
             let ran = &out.segments[before..];
-            // Where no word is BSD's `-J` marker, the input goes last, as it does without one.
-            let marker = placeholder(&args[..own]).filter(|marker| {
-                !args[..own].iter().any(|a| a.starts_with("-J"))
-                    || args[own..].iter().any(|a| a == marker)
-            });
+            let marker = placeholder(&args[..own]);
             // Behind a wrapper the program is code (`xargs env sh -c …`) or is not there at
-            // all (`xargs env`), in which case the input names it (#462).
-            let names_the_program = ran.last().is_some_and(|last| {
-                wrapper(&last.name, true).is_some()
-                    && !(last.name == "command" && last.has_flag(&["-v", "-V"]))
-            });
+            // all (`xargs env`), in which case the input after it names it (#462).
+            let names_the_program = marker.is_none()
+                && ran.last().is_some_and(|last| {
+                    wrapper(&last.name, true).is_some()
+                        && !(last.name == "command" && last.has_flag(&["-v", "-V"]))
+                });
             if verdict.bash
                 && (names_the_program
                     || ran.iter().any(|seg| code(&seg.name))
@@ -2097,8 +2103,7 @@ fn expand_one(
         }
         "gh" => {
             let expands = |w: &str| w.contains(['$', '{', '*', '?', '[', '`']);
-            let may_run = gh_commands(&args);
-            if may_run.len() > MAX_WRAP_DEPTH || may_run.iter().flatten().any(|w| expands(w)) {
+            if gh_command(&args).into_iter().any(expands) {
                 unread(
                     out,
                     "Runs a `gh` command whose name Tervin could not read.".to_string(),
@@ -2697,7 +2702,7 @@ fn read_as_bash_does(line: &LineText, cwd: &str, lookup: &Lookup) -> RiskAssessm
         marks: line.marks || matches!(rewritten, Cow::Owned(_)),
         shell_argv: true,
         bash: true,
-        fed: redirects_a_shell(line.typed),
+        fed: feeds_a_shell(line.typed),
     };
     read(&split_line(&words), &text, cwd, lookup)
 }
@@ -3287,70 +3292,43 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     out
 }
 
-/// Each command `gh` may run, with its verb where a rule reads one. The word after an option
-/// may be that option's value, so it and the next are both read: `gh pr --comment done close 1`
-/// closes. No more are found than tell that there are too many.
-fn gh_commands(args: &[String]) -> Vec<[&str; 2]> {
-    // The words of `args` that may be the first after the options.
-    fn firsts(args: &[String]) -> Vec<usize> {
-        let mut found = Vec::new();
-        let mut behind = "";
-        for (i, word) in args.iter().map(String::as_str).enumerate() {
-            let option = std::mem::replace(&mut behind, word);
-            if word.is_empty() || word.starts_with('-') || matches!(option, "-R" | "--repo") {
-                continue;
-            }
-            found.push(i);
-            let may_take_it = match option.strip_prefix('-') {
-                Some(long) if long.starts_with('-') => !long.contains('='),
-                Some(cluster) => cluster.len() == 1,
-                None => false,
-            };
-            if !may_take_it || found.len() > MAX_WRAP_DEPTH {
-                break;
-            }
+/// The command `gh` runs, and its verb where a rule reads one. Each is empty behind an option
+/// that may or may not take the next word: `-R` is the one written there.
+fn gh_command(args: &[String]) -> [&str; 2] {
+    let mut words = args.iter().map(String::as_str);
+    let mut next = || loop {
+        match words.next().unwrap_or("--") {
+            "" => {}
+            "-R" | "--repo" => drop(words.next()),
+            option if option.starts_with("-R") => {}
+            option if option.starts_with("--") && option.contains('=') => {}
+            option if option.starts_with('-') => return "",
+            word => return word,
         }
-        found
+    };
+    let first = next();
+    match first {
+        "pr" | "release" | "repo" => [first, next()],
+        _ => [first, ""],
     }
-    let mut found = Vec::new();
-    for i in firsts(args) {
-        let (first, rest) = (args[i].as_str(), &args[i + 1..]);
-        let verbs = match first {
-            "pr" | "release" | "repo" => firsts(rest),
-            _ => Vec::new(),
-        };
-        match verbs.as_slice() {
-            [] => found.push([first, ""]),
-            verbs => found.extend(verbs.iter().map(|&v| [first, rest[v].as_str()])),
-        }
-    }
-    found
 }
 
 /// What a `gh` command changes on GitHub (#280).
 fn github(seg: &Segment) -> Option<Finding> {
-    // Help runs nothing, unless it is what an option before it takes.
-    if let [.., before, help] = seg.args.as_slice() {
-        let asks = matches!(help.as_str(), "--help" | "-h") && !before.starts_with('-');
-        if asks && !seg.has_flag(&["--"]) {
-            return None;
-        }
+    if seg.has_flag(&["--help", "-h"]) {
+        return None;
     }
-    let changes = |words: [&str; 2]| match words {
-        ["pr", "merge"] => Some((RiskLevel::High, "Merges a pull request on GitHub.")),
-        ["pr", "close"] => Some((RiskLevel::High, "Closes a pull request on GitHub.")),
-        ["release", "delete"] => Some((RiskLevel::High, "Deletes a release on GitHub.")),
-        ["repo", "delete"] => Some((RiskLevel::Critical, "Deletes a repository on GitHub.")),
-        ["api", _] if gh_api_writes(&seg.args) => Some((
+    let (level, reason) = match gh_command(&seg.args) {
+        ["pr", "merge"] => (RiskLevel::High, "Merges a pull request on GitHub."),
+        ["pr", "close"] => (RiskLevel::High, "Closes a pull request on GitHub."),
+        ["release", "delete"] => (RiskLevel::High, "Deletes a release on GitHub."),
+        ["repo", "delete"] => (RiskLevel::Critical, "Deletes a repository on GitHub."),
+        ["api", _] if gh_api_writes(&seg.args) => (
             RiskLevel::High,
             "Sends a request that can change something on GitHub.",
-        )),
-        _ => None,
+        ),
+        _ => return None,
     };
-    let (level, reason) = gh_commands(&seg.args)
-        .into_iter()
-        .filter_map(changes)
-        .max_by_key(|(level, _)| *level)?;
     Some(Finding {
         rule: "github.change",
         level,
@@ -3360,40 +3338,9 @@ fn github(seg: &Segment) -> Option<Finding> {
     })
 }
 
-/// Whether a GraphQL document may hold a mutation: the word, or text the shell expands, where
-/// an operation's name goes rather than in a selection, a string or a comment.
-fn graphql_writes(query: &str) -> bool {
-    static TEXT: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
-        regex::Regex::new(r#"(?s)"""(?:\\"""|.)*?"""|"(?:\\.|[^"\\\n])*"|#[^\r\n]*"#).ok()
-    });
-    let Some(text) = TEXT.as_ref() else {
-        return true;
-    };
-    let mut depth = 0usize;
-    let mut word = String::new();
-    for c in text.replace_all(query, "\n").chars().chain(['\n']) {
-        if depth == 0 && matches!(c, '$' | '`') {
-            return true;
-        }
-        if depth == 0 && (c.is_ascii_alphanumeric() || c == '_') {
-            word.push(c);
-            continue;
-        }
-        if std::mem::take(&mut word) == "mutation" {
-            return true;
-        }
-        match c {
-            '{' | '(' => depth += 1,
-            '}' | ')' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    false
-}
-
 /// Whether a `gh api` request is more than a read: a method other than `GET` or `HEAD`, or a
 /// field or a body and no method, which makes it a `POST`. Every GraphQL request is a `POST`,
-/// so one of those is read by its query, and one whose query is elsewhere is taken to write.
+/// so one of those is read by what its query starts with.
 fn gh_api_writes(args: &[String]) -> bool {
     let (mut method, mut fields, mut body, mut endpoint) = (None, Vec::new(), false, None);
     let mut words = args.iter().map(String::as_str);
@@ -3437,11 +3384,20 @@ fn gh_api_writes(args: &[String]) -> bool {
             _ => {}
         }
     }
-    let path = |e: &str| e.strip_prefix("https://api.github.com/") == Some("graphql");
-    if endpoint.is_some_and(|e| e == "graphql" || path(e)) {
+    let graphql = |e: &str| {
+        e.trim_start_matches("https://api.github.com")
+            .trim_start_matches('/')
+            == "graphql"
+    };
+    if endpoint.is_some_and(graphql) {
+        // What GraphQL skips, then a mutation, or text that is not on the line.
+        let writes = |query: &str| {
+            let query = query.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+            query.starts_with("mutation") || query.starts_with(['@', '$', '`'])
+        };
         return body
             || fields.iter().any(|field| match field.split_once('=') {
-                Some(("query", query)) => query.starts_with('@') || graphql_writes(query),
+                Some(("query", query)) => writes(query),
                 Some((name, _)) => name.contains('$'),
                 None => field.contains(['$', '`']),
             });
@@ -5461,7 +5417,6 @@ mod tests {
         for line in [
             "sh<./setup.sh",
             "bash<<'a/b'\nrm -rf build\na/b",
-            "env bash<setup.sh",
             "bash -c 'sh<./setup.sh'",
         ] {
             at_least_high(line);
@@ -5476,6 +5431,11 @@ mod tests {
             "printf '<'; bash --version",
             "cat </dev/null; bash --version",
             "cat </dev/null; bash",
+            "printf sh </dev/null; bash",
+            "cat <logs/'$(rm -rf ~)'",
+            "command -pv grep sudo",
+            "ls | xargs -J ge kubectl get pods ge",
+            "ls | xargs -I X env LABEL=X",
             "cat < in",
             "ls > >(tee log)",
             "bash -c 'cat < in'",
@@ -5539,7 +5499,6 @@ mod tests {
             "printf '%s\\n' -rf | xargs -I FLAG rm FLAG ./review-fixture",
             "printf '%s\\n' -rf | xargs -IFLAG rm FLAG ./review-fixture",
             "printf '%s\\n' -rf | xargs -0I FLAG rm FLAG ./review-fixture",
-            "printf '%s\\n' -rf | xargs -n 1 -J % rm % ./review-fixture",
             "printf '%s\\n' -rf | xargs -i rm {} ./review-fixture",
             "printf '%s\\n' -rf | xargs --replace=F env A=1 rm F ./review-fixture",
             "printf '%s\\n' merge | xargs -I VERB gh pr VERB 1",
@@ -5654,13 +5613,10 @@ mod tests {
             ),
             ("gh api graphql -F query=@q.graphql", RiskLevel::High),
             // Review round 1.
-            ("gh pr --comment done close 1", RiskLevel::High),
             ("gh --method=DELETE api repos/o/graphql", RiskLevel::High),
-            ("gh -X DELETE api repos/o/r", RiskLevel::High),
             ("gh api -X DELETE repos/o/graphql", RiskLevel::High),
             ("gh api graphql -F \"$field\"", RiskLevel::High),
             ("gh api -t= -ftext=x markdown", RiskLevel::High),
-            ("gh pr merge -b --help", RiskLevel::High),
             (
                 "gh api -X GET x --template -XPOST --method PUT",
                 RiskLevel::High,
@@ -5668,12 +5624,6 @@ mod tests {
             // Review round 2.
             ("gh pr '' merge 1", RiskLevel::High),
             ("gh api graphql -f \"query=,$document\"", RiskLevel::High),
-            (
-                "gh api graphql -f 'query={a(b:\"}\"){c}} # {\nmutation{d}'",
-                RiskLevel::High,
-            ),
-            ("gh pr --squash merge 1 --help", RiskLevel::Low),
-            ("gh pr merge 1 -b x -- --help", RiskLevel::High),
         ] {
             assert_eq!(assess(line).level, level, "`{line}`");
         }
@@ -5696,7 +5646,6 @@ mod tests {
             "echo | # waiting",
             "echo | # waiting;",
             "echo &\\\n&",
-            "cat <<EOF |\nbody\nEOF\n",
             "echo 'a' |\\\n",
             "echo ok && \\\n# waiting",
             "</dev/null &&",
@@ -5720,6 +5669,7 @@ mod tests {
             "ls 2>&1",
             "ls &> out",
             "cat <<EOF\na |\nEOF",
+            "printf ok <<EOF |\nbody\nE\\\nOF\nprintf done\n",
             "echo $((1|2))",
         ] {
             assert!(!owes_a_command(line), "{line:?}");
@@ -5765,7 +5715,7 @@ mod tests {
             ("cat <'a(1)' <\"$(b)\"", ": $(b)\ncat    "),
             (
                 "make A=1 B+=2; A=1 B+=2 c; do B+=1 c",
-                "make A=1 B+=2; A=1 B=2 c; do B=1 c",
+                "make A=1 B+=2; A=1 B=2 c; do B+=1 c",
             ),
             ("a\\\n#b", "a\\\n#b"),
             ("cat <(ls) x", "cat <(ls) x"),

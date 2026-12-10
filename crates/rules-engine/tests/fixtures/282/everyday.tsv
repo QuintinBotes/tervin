@@ -161,3 +161,8 @@
 0	printf ok &|
 0	cat <'report(1).md'
 0	make CFLAGS+=-g
+0	gh pr --search merge list
+0	gh repo delete --help fixture/demo
+0	gh api graphql -f 'query=query mutation {viewer{login}}'
+0	gh api /graphql -f 'query={viewer{login}}'
+0	gh pr -- merge

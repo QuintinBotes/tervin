@@ -37,10 +37,27 @@ a mutation, or a query from a file, does.
 ## C. What a rule matches (#279, #504, #366)
 
 - **#279.** A Deny or Always-ask rule naming a program matches any reading that runs it.
-- **#504.** A Prefix allow rule matches byte for byte, as #461 made an Exact one. A path with a doubled
-  slash is matched as it was typed, not shortened to one at the root.
+- **#504.** A Prefix allow rule matches byte for byte, as #461 made an Exact one. Its path half
+  (`/work//report.txt` read as `/report.txt`) was taken out: see below.
 - **#366.** A line that ends where a command is still to come counts as unparsed: Moderate,
   covered by no allow rule but an exact one, and not a whole line to ACP.
+
+## Taken out after round 3
+
+Round 3 was NO-GO on all three surfaces. By the cap rule, what it found the change to introduce was
+taken out, and what stands was there before. No review has read these removals; each only leaves more
+lines as they were on v3.
+
+- **#504, the path.** The text a rule reads is rated as a command too, so any change to it can lower one.
+- **#504, the space a prefix ends with.** `catalog` is still covered by the prefix `cat `.
+- **#366, a line with a here-document.** It is never taken to be unfinished.
+- **#280.** An option before `gh`'s command or verb leaves the line unrated, unless it is `-R` or holds an
+  `=`. Any `--help` is help. A GraphQL query is a write only where it starts with `mutation` or is not on
+  the line.
+- **#278.** BSD's `-J` replaces nothing. With a marker, the input names no program after a wrapper.
+- **#272.** A redirection's target with a `'` in it has no substitution. Only a shell that is itself the
+  program, with nothing to run but its input, is asked about for it.
+- **#462.** `then LABEL+=x cmd`: what follows a control word is read as before.
 
 ## Not built
 
