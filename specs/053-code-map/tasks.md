@@ -60,16 +60,16 @@ The spec's D1 to D11, each with the default this file builds. An answer that dif
 named.
 
 - [x] D1 [DECIDED by the owner 2026-11-16, through the coordinating session: its own surface, not a dock view] Where the map lives. A surface named Graph under More in the sidebar, full width, with Agents (spec 010) and Code (this spec) as its views and one timeline under both; the Terminal's column stays as a small live preview of the agent graph. Reopened T009, which is rewritten below; the surface itself is spec 010's T069.
-- [ ] D2 [BLOCKED: owner] What opening the view reads. Default: the root listing only. Reopens T009.
-- [ ] D3 [BLOCKED: owner] Which graph files. Default: `graphify-out/graph.json` at the project root, no picker. Reopens T015, T016 and `review-gate.md`.
-- [ ] D4 [BLOCKED: owner] Unknot. Default: not read; no documented file exists. Reopens nothing until Unknot documents one.
-- [ ] D5 [BLOCKED: owner] Links graphify inferred. Default: not drawn, counted. Reopens T017.
-- [ ] D6 [BLOCKED: owner] Which relations make a module edge. Default: the import family. Reopens T016, T017.
-- [ ] D7 [BLOCKED: owner] Whose events the overlay reads. Default: this window's Threads. Reopens T004, T012.
-- [ ] D8 [BLOCKED: owner] Remembering a map across launches. Default: no. A yes that needs a schema change is a new gated task.
-- [ ] D9 [BLOCKED: owner] Rust dev-dependency edges. Default: listed, not drawn. Reopens T008.
-- [ ] D10 [BLOCKED: owner] One source at a time. Default: yes. Reopens T009.
-- [ ] D11 [BLOCKED: owner] Which toolchain reads the workspace. Default: the person's default, cargo started from their home directory. Reopens T007, T008 and `review-gate.md`.
+- [x] D2 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] What opening the view reads. Default: the root listing only. Reopens T009.
+- [x] D3 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Which graph files. Default: `graphify-out/graph.json` at the project root, no picker. Reopens T015, T016 and `review-gate.md`.
+- [x] D4 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Unknot. Default: not read; no documented file exists. Reopens nothing until Unknot documents one.
+- [x] D5 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Links graphify inferred. Default: not drawn, counted. Reopens T017.
+- [x] D6 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Which relations make a module edge. Default: the import family. Reopens T016, T017.
+- [x] D7 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Whose events the overlay reads. Default: this window's Threads. Reopens T004, T012.
+- [x] D8 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Remembering a map across launches. Default: no. A yes that needs a schema change is a new gated task.
+- [x] D9 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Rust dev-dependency edges. Default: listed, not drawn. Reopens T008.
+- [x] D10 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] One source at a time. Default: yes. Reopens T009.
+- [x] D11 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Which toolchain reads the workspace. Default: the person's default, cargo started from their home directory. Reopens T007, T008 and `review-gate.md`.
 
 ---
 
