@@ -650,6 +650,17 @@ fn an_answer_to_a_file_that_changed_since_it_was_drawn_is_refused() {
     let gone = &now.questions[0].id;
     work::resolve_spec_question(&f.board, f.root(), &id, gone, hash, "Yes")
         .expect_err("an answer to what the file no longer asks");
+
+    // And a refusal files nothing, an answer the file holds included.
+    let path = f.root().join(".tervin/specs/asking.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let text = text + "- Unread?\n  resolution: 30 days\n";
+    std::fs::write(&path, &text).unwrap();
+    let rows = f.board.questions(&id).unwrap();
+    let hash = block_engine::run::spec_hash(&text);
+    work::resolve_spec_question(&f.board, f.root(), &id, "specq_none", &hash, "Yes")
+        .expect_err("a question nobody asked");
+    assert_eq!(f.board.questions(&id).unwrap(), rows);
 }
 
 #[test]

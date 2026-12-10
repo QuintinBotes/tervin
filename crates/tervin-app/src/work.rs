@@ -3060,7 +3060,7 @@ pub fn resolve_spec_question(
              answering it with nothing.",
         ));
     }
-    let (spec, snapshot) = open_spec(board, root, id)?;
+    let (_, snapshot) = open_spec(board, root, id)?;
     if let Some(problem) = &snapshot.problem {
         return Err(CommandError::new("spec_unreadable", problem.clone()));
     }
@@ -3071,10 +3071,14 @@ pub fn resolve_spec_question(
              file again, and answer what it asks now.",
         ));
     }
-    // The questions the file asks, and not every one it ever asked.
-    if !questions_for(board, &spec, &snapshot.parsed(), chrono::Utc::now())?
+    // A question the file asks, and not any it ever asked. Read without `questions_for`,
+    // which files an answer it finds in the document: a refusal writes nothing.
+    let asked = snapshot.parsed().questions;
+    if !board
+        .questions(id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
         .iter()
-        .any(|question| question.id == question_id)
+        .any(|row| row.id == question_id && asked.iter().any(|question| question.text == row.text))
     {
         return Err(CommandError::new(
             "no_such_question",
