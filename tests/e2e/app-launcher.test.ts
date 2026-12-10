@@ -14,7 +14,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { writeAppLauncher, type AppLauncherSpec } from "./app-launcher";
 
 /** A launcher wrapping `node`, in a directory that goes away with the test run. */
@@ -50,9 +50,17 @@ function run(spec: AppLauncherSpec, source: string): Promise<Run> {
   });
 }
 
-/** Where a test's launcher and logs live; removed by the OS, not by this file. */
+const scratch: string[] = [];
+
+afterEach(() => {
+  while (scratch.length > 0) fs.rmSync(scratch.pop()!, { recursive: true, force: true });
+});
+
+/** Where a test's launcher and logs live; removed after the case that asked for it (#400). */
 function scratchDir(name: string): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `tervin-launcher-${name}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `tervin-launcher-${name}-`));
+  scratch.push(dir);
+  return dir;
 }
 
 describe("the e2e app launcher", () => {

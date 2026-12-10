@@ -220,7 +220,7 @@ pub fn build_main(app: &tauri::App) -> anyhow::Result<()> {
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("tauri.conf.json declares no `{MAIN_WINDOW}` window"))?;
 
-    tauri::WebviewWindowBuilder::from_config(app, &config)?
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config)?
         .on_navigation(|url| {
             let allowed = navigation_allowed(url);
             if !allowed {
@@ -232,7 +232,56 @@ pub fn build_main(app: &tauri::App) -> anyhow::Result<()> {
             allowed
         })
         .build()?;
+    #[cfg(all(target_os = "macos", any(feature = "e2e", feature = "e2e-live")))]
+    keep_drawing_while_hidden(&window)?;
+    #[cfg(not(all(target_os = "macos", any(feature = "e2e", feature = "e2e-live"))))]
+    let _ = window;
     Ok(())
+}
+
+/// E2E builds only: the page stays visible to WebKit while its window is covered or the
+/// session is locked (#387).
+///
+/// WebKit marks a page `hidden` once its window is occluded, and a hidden page runs no
+/// `requestAnimationFrame` callback, so every enter transition stays on its first frame: the
+/// palette sat at `opacity: 0` and a run with another app in front failed every scenario that
+/// opened it, saying nothing of why. Measured with the session locked on 2026-12-10: `hidden`
+/// and 0 frames a second without this, `visible` and 62 with it. Tauri's
+/// `backgroundThrottling: "disabled"` changed neither, and neither did the switch alone:
+/// setting it re-reads nothing, so the notification AppKit posts on every occlusion change
+/// is posted once more for WebKit to read the state again.
+///
+/// The switch is private WebKit API, which is why only the e2e build carries it; a WebKit
+/// without it is left as it was, and the run says so in its log.
+#[cfg(all(target_os = "macos", any(feature = "e2e", feature = "e2e-live")))]
+fn keep_drawing_while_hidden(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(|webview| {
+        use objc2::runtime::{AnyObject, Bool};
+        use objc2::{class, msg_send, sel};
+        // SAFETY: `inner` is the window's live WKWebView, and this closure runs on the main
+        // thread, where AppKit and WebKit expect every message below.
+        unsafe {
+            let view = &*webview.inner().cast::<AnyObject>();
+            let known: bool = msg_send![
+                view,
+                respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)
+            ];
+            if !known {
+                tracing::warn!(
+                    "this WebKit has no occlusion switch; a covered e2e window stops drawing"
+                );
+                return;
+            }
+            let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: Bool::NO];
+            let ns_window: *mut AnyObject = msg_send![view, window];
+            if ns_window.is_null() {
+                return;
+            }
+            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            let name = objc2_foundation::ns_string!("NSWindowDidChangeOcclusionStateNotification");
+            let _: () = msg_send![center, postNotificationName: name, object: ns_window];
+        }
+    })
 }
 
 #[cfg(test)]
