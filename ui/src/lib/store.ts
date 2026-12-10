@@ -7955,6 +7955,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         [thread.id]: {
           ...s.threads[thread.id],
           ...thread,
+          // A registry answer is newer than a second registration of the same launch (#397).
+          ...(s.threads[thread.id]?.info
+            ? {
+                info: s.threads[thread.id]!.info,
+                capabilities: s.threads[thread.id]!.capabilities,
+                permissions: s.threads[thread.id]!.permissions,
+              }
+            : {}),
           // The host announcement and the composer's response both register a
           // launch. Any live state already observed is newer than their `starting`;
           // a duplicate registration must not restart a completed Thread. A disk

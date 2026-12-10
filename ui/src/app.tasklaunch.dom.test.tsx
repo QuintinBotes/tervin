@@ -177,6 +177,31 @@ describe("a Task's launched Thread reaching the window", () => {
     expect(useWorkspace.getState().heldThreadEvents[THREAD]).toBeUndefined();
   });
 
+  it("a_second_registration_keeps_the_registrys_newer_answer", async () => {
+    // #397. The answer `thread_info` gave after the first registration is newer than the
+    // launch-time values a second registration of the same launch carries.
+    const payload = launched();
+    const answered = { ...payload.permissions, mode: "plan" };
+    const info = {
+      thread_id: THREAD,
+      profile_id: payload.profile_id,
+      runtime_id: payload.runtime_id,
+      running: true,
+      capabilities: payload.capabilities,
+      permissions: answered,
+    } as unknown as api.ThreadInfo;
+    vi.mocked(api.threadInfo).mockResolvedValue(info);
+    await mountApp();
+    await emit("thread://launched", payload);
+    await vi.waitFor(() => expect(useWorkspace.getState().threads[THREAD]?.info).toBe(info));
+
+    vi.mocked(api.threadInfo).mockReturnValue(new Promise(() => {}));
+    await emit("thread://launched", launched());
+    const thread = useWorkspace.getState().threads[THREAD]!;
+    expect(thread.info).toBe(info);
+    expect(thread.permissions?.mode).toBe("plan");
+  });
+
   it("replaces_a_disk_snapshot_with_the_hosts_observed_live_session", async () => {
     await mountApp();
     const payload = launched();
