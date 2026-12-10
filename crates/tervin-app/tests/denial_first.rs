@@ -360,4 +360,28 @@ mod denial_first {
             ["requested", "held", "unanswered", "approved", "unanswered"]
         );
     }
+
+    #[test]
+    fn a_decision_sqlite_will_not_take_is_kept_to_be_shown_and_still_stands() {
+        // #441. A trigger rather than a lock, so it fails at once and every time.
+        let ws = Workspace::open();
+        rusqlite::Connection::open(tervin_core::paths::workspace_db())
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER full BEFORE INSERT ON audit WHEN NEW.phase = 'decided'
+                 BEGIN SELECT RAISE(ABORT, 'no room'); END",
+            )
+            .unwrap();
+        let mut asked = ws.ask(ALLOWED, None);
+
+        let answer = ws.answer(&mut asked, Duration::from_secs(10));
+        assert!(matches!(answer, Some(ArbiterDecision::Allow)), "{answer:?}");
+        assert_eq!(ws.recorded(), ["requested"]);
+        let unrecorded = ws.state.recorder.rows().unrecorded();
+        assert_eq!(unrecorded.len(), 1, "{unrecorded:?}");
+        assert_eq!(unrecorded[0].decision.as_deref(), Some("allowed"));
+        assert_eq!(unrecorded[0].action, ALLOWED);
+        let why = unrecorded[0].unrecorded.as_deref().unwrap();
+        assert!(why.contains("no room"), "{why}");
+    }
 }

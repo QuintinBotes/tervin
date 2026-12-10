@@ -70,6 +70,46 @@ export function DisclosureField() {
   );
 }
 
+/** One row of the audit log. */
+function AuditRow({ row: r }: { row: api.AuditRecord }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
+      {/* Truncated with the whole stamp in a `title`. `toLocaleString` is the
+          reader's locale, and no width settles every one of them, so the column
+          is sized for the two forms this repository can measure, 24-hour and
+          12-hour, and the ellipsis answers the rest. */}
+      <span
+        className="flex-none overflow-hidden text-ellipsis whitespace-nowrap tabular-nums"
+        title={new Date(r.ts).toLocaleString()}
+        style={{ width: AUDIT_TIME_COLUMN }}
+      >
+        {new Date(r.ts).toLocaleString()}
+      </span>
+      {/* The actor is a runtime id, which is `claude-code-acp` for one Tervin
+          ships and whatever a user typed for an agent they registered. */}
+      <span
+        className="flex-none overflow-hidden text-ellipsis whitespace-nowrap"
+        title={r.actor}
+        style={{ width: AUDIT_ACTOR_COLUMN }}
+      >
+        {r.actor}
+      </span>
+      <span className="flex-none" style={{ width: AUDIT_PHASE_COLUMN }}>
+        {r.phase}
+      </span>
+      <span
+        style={{ width: AUDIT_DECISION_COLUMN }}
+        className={r.decision === "denied" ? "flex-none text-destructive" : r.decision === "allowed" ? "flex-none text-success" : "flex-none"}
+      >
+        {r.decision ?? ""}
+      </span>
+      <code className="min-h-0 min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap select-text">
+        {r.action}
+      </code>
+    </div>
+  );
+}
+
 export function RulesSection() {
   const s = useWorkspace();
   const [rules, setRules] = useState<api.PolicyRule[]>([]);
@@ -99,6 +139,9 @@ export function RulesSection() {
       .then(setAudit)
       .catch((e) => setUnread((u) => ({ ...u, audit: describeError(e) })));
   }, []);
+
+  const saved = audit.filter((r) => !r.unrecorded);
+  const unsaved = audit.filter((r) => r.unrecorded);
 
   return (
     <div className="tv flex min-w-0 flex-col">
@@ -184,6 +227,17 @@ export function RulesSection() {
 
       <Group label={t("settings.label.auditLog")} hint={t("settings.auditLog.hint")}>
         <div className="max-h-[260px] overflow-auto rounded-lg border">
+          {unsaved.length > 0 && (
+            <div className="border-b" data-testid="audit-unsaved">
+              <div className="px-4 py-1 text-xs text-foreground">
+                Tervin could not save these to the audit log. What was decided still stood, and
+                this list goes when Tervin quits. {unsaved[0]?.unrecorded}
+              </div>
+              {unsaved.map((r) => (
+                <AuditRow key={r.id} row={r} />
+              ))}
+            </div>
+          )}
           {unread.audit ? (
             // Deliberately not the empty state. "Nothing recorded yet" is a claim about
             // an append-only log, and a read that failed is no evidence for it.
@@ -197,42 +251,7 @@ export function RulesSection() {
               something and when a rule decides about it.
             </div>
           ) : (
-            audit.map((r) => (
-              <div key={r.id} className="flex min-w-0 items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
-                {/* Truncated with the whole stamp in a `title`. `toLocaleString` is the
-                    reader's locale, and no width settles every one of them, so the column
-                    is sized for the two forms this repository can measure, 24-hour and
-                    12-hour, and the ellipsis answers the rest. */}
-                <span
-                  className="flex-none overflow-hidden text-ellipsis whitespace-nowrap tabular-nums"
-                  title={new Date(r.ts).toLocaleString()}
-                  style={{ width: AUDIT_TIME_COLUMN }}
-                >
-                  {new Date(r.ts).toLocaleString()}
-                </span>
-                {/* The actor is a runtime id, which is `claude-code-acp` for one Tervin
-                    ships and whatever a user typed for an agent they registered. */}
-                <span
-                  className="flex-none overflow-hidden text-ellipsis whitespace-nowrap"
-                  title={r.actor}
-                  style={{ width: AUDIT_ACTOR_COLUMN }}
-                >
-                  {r.actor}
-                </span>
-                <span className="flex-none" style={{ width: AUDIT_PHASE_COLUMN }}>
-                  {r.phase}
-                </span>
-                <span
-                  style={{ width: AUDIT_DECISION_COLUMN }}
-                  className={r.decision === "denied" ? "flex-none text-destructive" : r.decision === "allowed" ? "flex-none text-success" : "flex-none"}
-                >
-                  {r.decision ?? ""}
-                </span>
-                <code className="min-h-0 min-w-0 flex-1 overflow-hidden font-mono text-ellipsis whitespace-nowrap select-text">
-                  {r.action}
-                </code>
-              </div>
-            ))
+            saved.map((r) => <AuditRow key={r.id} row={r} />)
           )}
         </div>
       </Group>

@@ -15,13 +15,21 @@ use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 use block_engine::{AuditRecord, Store};
-use tervin_core::ThreadId;
+use parking_lot::Mutex;
+use tervin_core::{RequestId, ThreadId};
 
 type Job = Box<dyn FnOnce(&Rows) + Send>;
+
+/// How many rows SQLite refused are kept to be shown.
+///
+/// Each took a whole busy timeout to fail, so a hundred is over eight minutes in which
+/// nothing could be written. By then the Audit log has said what it can.
+const MOST_UNRECORDED: usize = 100;
 
 /// Where a job writes.
 pub struct Rows {
     pub store: Arc<Store>,
+    unrecorded: Mutex<Vec<AuditRecord>>,
 }
 
 impl Rows {
@@ -29,7 +37,7 @@ impl Rows {
     ///
     /// Said rather than returned: whether a decision nobody could record should stand is the
     /// owner's question (#441), and until it is answered no caller may act on the failure.
-    pub fn audit(&self, row: AuditRecord) {
+    pub fn audit(&self, mut row: AuditRecord) {
         let thread_id = row.thread_id.as_ref().map(ThreadId::from_external);
         if let Err(e) = self.store.append_audit(
             thread_id.as_ref(),
@@ -45,7 +53,18 @@ impl Rows {
             // The verdict and not the action, which can carry whatever was typed into it.
             let verdict = row.decision.as_deref().unwrap_or(&row.phase);
             tracing::warn!("a permission decision ({verdict}) could not be recorded: {e}");
+            row.id = RequestId::new().to_string();
+            row.ts = tervin_core::now().to_rfc3339();
+            row.unrecorded = Some(e.to_string());
+            let mut unrecorded = self.unrecorded.lock();
+            unrecorded.insert(0, row);
+            unrecorded.truncate(MOST_UNRECORDED);
         }
+    }
+
+    /// The rows SQLite refused since launch, newest first.
+    pub fn unrecorded(&self) -> Vec<AuditRecord> {
+        self.unrecorded.lock().clone()
     }
 }
 
@@ -75,7 +94,10 @@ pub struct Recorder {
 
 impl Recorder {
     pub fn new(store: Arc<Store>) -> std::io::Result<Self> {
-        let rows = Arc::new(Rows { store });
+        let rows = Arc::new(Rows {
+            store,
+            unrecorded: Mutex::default(),
+        });
         let (jobs, queue) = mpsc::channel::<Job>();
         let writer = Arc::clone(&rows);
         std::thread::Builder::new()

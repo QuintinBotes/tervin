@@ -3447,11 +3447,13 @@ pub async fn audit_recent(
     state: State<'_, Arc<AppState>>,
     limit: usize,
 ) -> Result<Vec<block_engine::AuditRecord>> {
-    let store = state.store.clone();
+    let app = state.inner().clone();
     blocking(move || {
-        store
-            .recent_audit(limit.min(1000))
-            .map_err(CommandError::from)
+        let mut rows = app.store.recent_audit(limit.min(1000))?;
+        // After the log rather than in it: where one belongs among the rows that were
+        // written is not something a failed write left behind.
+        rows.extend(app.recorder.rows().unrecorded());
+        Ok(rows)
     })
     .await
 }

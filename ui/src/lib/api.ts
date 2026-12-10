@@ -539,6 +539,8 @@ export interface AuditRecord {
   scope: string | null;
   risk: string | null;
   detail: string | null;
+  /** Why the host could not save this row, on one it could not. */
+  unrecorded?: string | null;
 }
 
 export type CapabilityLevel =
