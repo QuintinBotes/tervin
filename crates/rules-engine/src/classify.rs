@@ -1150,6 +1150,144 @@ pub(crate) fn child_of(parent: &Segment, argv: &[String]) -> Option<Segment> {
     })
 }
 
+/// What stands between a wrapper's name and the command it runs.
+#[derive(Default)]
+struct Wrapper {
+    /// Options that take the next word.
+    with_value: &'static [&'static str],
+    /// Options that take none. One in neither list may do either.
+    alone: &'static [&'static str],
+    /// How many plain words the wrapper itself consumes.
+    operands: usize,
+}
+
+fn wrapper(program: &str) -> Option<Wrapper> {
+    let (with_value, alone, operands): (&[&str], &[&str], usize) = match program {
+        // `noglob`, `nocorrect` and `-` are zsh's precommand modifiers: the rest of the
+        // command runs, with globbing, spelling correction or argv[0] changed.
+        "nohup" | "builtin" | "chronic" | "noglob" | "nocorrect" | "-" => (&[], &[], 0),
+        "command" => (&[], &["-p"], 0),
+        // `-P` is macOS's search path; `-a` is GNU's argv[0].
+        "env" => (
+            &["-u", "--unset", "-C", "--chdir", "-P", "-a", "--argv0"],
+            &[
+                "-i",
+                "-v",
+                "-0",
+                "--ignore-environment",
+                "--null",
+                "--debug",
+            ],
+            0,
+        ),
+        "time" => (
+            &["-o", "-f"],
+            &[
+                "-a",
+                "-h",
+                "-l",
+                "-p",
+                "-q",
+                "-v",
+                "--append",
+                "--portability",
+                "--verbose",
+            ],
+            0,
+        ),
+        "timeout" => (
+            &["-s", "-k", "--signal", "--kill-after"],
+            &[
+                "-f",
+                "-p",
+                "-v",
+                "--foreground",
+                "--preserve-status",
+                "--verbose",
+            ],
+            1,
+        ),
+        "nice" => (&["-n", "--adjustment"], &[], 0),
+        "ionice" => (&["-c", "-n", "-p"], &["-t", "--ignore"], 0),
+        "stdbuf" => (&["-i", "-o", "-e"], &[], 0),
+        "caffeinate" => (&["-t", "-w"], &["-d", "-i", "-m", "-s", "-u"], 0),
+        "exec" => (&["-a"], &["-c", "-l"], 0),
+        "sudo" | "doas" => (
+            &["-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U", "-D"],
+            &["-A", "-b", "-E", "-H", "-i", "-k", "-n", "-P", "-S", "-s"],
+            0,
+        ),
+        "xargs" => (
+            &["-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a"],
+            &[
+                "-0",
+                "-e",
+                "-i",
+                "-l",
+                "-o",
+                "-p",
+                "-r",
+                "-t",
+                "-x",
+                "--null",
+                "--interactive",
+                "--verbose",
+                "--no-run-if-empty",
+                "--eof",
+                "--exit",
+                "--max-lines",
+                "--replace",
+                "--open-tty",
+            ],
+            0,
+        ),
+        _ => return None,
+    };
+    Some(Wrapper {
+        with_value,
+        alone,
+        operands,
+    })
+}
+
+impl Wrapper {
+    /// The command after the options. In bash's reading every one it may be (#276): the word
+    /// after an option in neither list is that option's value or the program, and
+    /// `ionice --class 3 rm -rf ~` read as a program called `3` was Low.
+    fn commands(&self, args: &[String], shell_argv: bool, bash: bool) -> Vec<Vec<String>> {
+        let mut found = Vec::new();
+        let mut from = 0;
+        while let Some(command) =
+            after_options(&args[from..], self.with_value, self.operands, shell_argv)
+        {
+            let at = args.len() - command.len() - self.operands;
+            found.push(command);
+            let unsure = at > from && self.may_take_the_next_word(&args[at - 1]);
+            if !bash || !unsure || found.len() > MAX_WRAP_DEPTH {
+                break;
+            }
+            from = at + 1;
+        }
+        found
+    }
+
+    fn may_take_the_next_word(&self, word: &str) -> bool {
+        let Some(cluster) = word.strip_prefix('-') else {
+            return false;
+        };
+        if cluster.starts_with('-') {
+            return word != "--" && !word.contains('=') && !self.alone.contains(&word);
+        }
+        // `nice -5`, and `-n1`, whose value is the rest of the word.
+        let listed = |options: &[&str], c: char| options.contains(&format!("-{c}").as_str());
+        !cluster.chars().all(|c| c.is_ascii_digit())
+            && cluster
+                .chars()
+                .find(|&c| !listed(self.alone, c))
+                .is_some_and(|c| !listed(self.with_value, c))
+    }
+}
+
 /// The arguments after a wrapper's own options: `with_value` are options that take the
 /// next word, `operands` how many plain words the wrapper itself consumes (`timeout`'s
 /// duration). `None` when nothing follows.
@@ -1343,6 +1481,18 @@ fn expand_one(
         }
     };
 
+    let commands = |out: &mut Expanded| {
+        let options = wrapper(&program).unwrap_or_default();
+        let found = options.commands(&args, shell_argv, verdict.bash);
+        if found.len() > MAX_WRAP_DEPTH {
+            unread(
+                out,
+                format!("Gives `{program}` options Tervin does not know, so what it runs is unverified."),
+            );
+        }
+        found
+    };
+
     match program.as_str() {
         p if CONTROL_WORDS.contains(&p) => follow(Some(args.clone()), out, budget),
         // The splitter knows no `pattern)`, so an arm's command is read as its pattern.
@@ -1434,89 +1584,21 @@ fn expand_one(
                 };
                 expand_text(&script, depth + 1, budget, out, &not_a_shell);
             } else {
-                follow(
-                    // `-P` is macOS's search path; `-a` is GNU's argv[0].
-                    after_options(
-                        &args,
-                        &["-u", "--unset", "-C", "--chdir", "-P", "-a", "--argv0"],
-                        0,
-                        shell_argv,
-                    ),
-                    out,
-                    budget,
-                );
+                for argv in commands(out) {
+                    follow(Some(argv), out, budget);
+                }
             }
         }
-        // `noglob`, `nocorrect` and `-` are zsh's precommand modifiers: the rest of the
-        // command runs, with globbing, spelling correction or argv[0] changed.
-        "nohup" | "builtin" | "chronic" | "noglob" | "nocorrect" | "-" => {
-            follow(after_options(&args, &[], 0, shell_argv), out, budget)
-        }
-        "time" => follow(
-            after_options(&args, &["-o", "-f"], 0, shell_argv),
-            out,
-            budget,
-        ),
-        "timeout" => follow(
-            after_options(
-                &args,
-                &["-s", "-k", "--signal", "--kill-after"],
-                1,
-                shell_argv,
-            ),
-            out,
-            budget,
-        ),
-        "nice" => follow(
-            after_options(&args, &["-n", "--adjustment"], 0, shell_argv),
-            out,
-            budget,
-        ),
-        "ionice" => follow(
-            after_options(&args, &["-c", "-n", "-p"], 0, shell_argv),
-            out,
-            budget,
-        ),
-        "stdbuf" => follow(
-            after_options(&args, &["-i", "-o", "-e"], 0, shell_argv),
-            out,
-            budget,
-        ),
-        "caffeinate" => follow(
-            after_options(&args, &["-t", "-w"], 0, shell_argv),
-            out,
-            budget,
-        ),
-        "exec" => follow(after_options(&args, &["-a"], 0, shell_argv), out, budget),
-        "sudo" | "doas" => follow(
-            after_options(
-                &args,
-                &["-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U", "-D"],
-                0,
-                shell_argv,
-            ),
-            out,
-            budget,
-        ),
-        // `command -v` and `-V` describe a program and run nothing.
         // `command -v` and `-V` describe a program and run nothing; only `command`'s own
         // options, the ones before the program, can say that.
         "command"
-            if !args
+            if args
                 .iter()
                 .take_while(|a| a.starts_with('-'))
-                .any(|a| a == "-v" || a == "-V") =>
-        {
-            follow(after_options(&args, &[], 0, shell_argv), out, budget)
-        }
+                .any(|a| a == "-v" || a == "-V") => {}
         "xargs" => {
-            let child = after_options(
-                &args,
-                &["-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a"],
-                0,
-                shell_argv,
-            );
-            let runs_code = child.as_ref().and_then(|c| c.first()).is_some_and(|p| {
+            let children = commands(out);
+            let runs_code = children.iter().filter_map(|c| c.first()).any(|p| {
                 let p = program_name(p);
                 SHELLS.contains(&p.as_str()) || INTERPRETERS.contains(&p.as_str()) || p == "eval"
             });
@@ -1526,7 +1608,9 @@ fn expand_one(
                     "Runs a script built from input Tervin has not seen.".to_string(),
                 );
             }
-            from_input(child, out, budget)
+            for child in children {
+                from_input(Some(child), out, budget);
+            }
         }
         "find" => {
             let mut i = 0;
@@ -1586,6 +1670,11 @@ fn expand_one(
             out,
             "Runs a script file in the current shell, which Tervin does not read.".to_string(),
         ),
+        p if wrapper(p).is_some() => {
+            for argv in commands(out) {
+                follow(Some(argv), out, budget);
+            }
+        }
         p if SHELLS.contains(&p) => shell(&seg, depth, budget, out, verdict),
         p if INTERPRETERS.contains(&p) => {
             if args.iter().any(|a| runs_inline_code(p, a)) {
@@ -4790,6 +4879,32 @@ mod tests {
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
+    }
+
+    #[test]
+    fn the_word_after_an_option_no_wrapper_lists_is_read_as_its_value_and_as_the_program() {
+        // #276, #462, and what any wrapper's next option would be.
+        for line in [
+            "ionice --class 3 rm -rf ~",
+            "ionice -c2 --classdata 3 rm -rf ~",
+            "stdbuf --output L rm -rf ~",
+            "stdbuf --output L --error 0 rm -rf ~",
+            "time --output out rm -rf ~",
+            "time --output out --format %e rm -rf ~",
+            "timeout --new-option x 5 rm -rf ~",
+            "nice --adj 5 rm -rf ~",
+            "nohup --new-option x rm -rf ~",
+            "exec -Z x rm -rf ~",
+            "caffeinate -dz x rm -rf ~",
+            "ls | xargs --max-args 1 rm -rf ~",
+            "ls | xargs -J % rm -rf ~ %",
+            "ls | xargs -R 5 -S 255 rm -rf ~",
+            "ls | xargs --max-pro 4 --max-args 1 env rm -rf ~",
+        ] {
+            as_risky_as(line, "rm -rf ~");
+        }
+        let many = "--a b ".repeat(20_000);
+        at_least_high(&format!("nohup {many} ls"));
     }
 
     #[test]

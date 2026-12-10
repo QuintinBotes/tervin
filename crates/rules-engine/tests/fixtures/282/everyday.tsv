@@ -124,3 +124,6 @@
 0	gh auth status
 0	gh --version
 0	gh search prs merge
+0	ls | xargs -i cp {} dest/
+0	ls | xargs --replace mv {} dest/
+0	ls | xargs -l echo
