@@ -25,7 +25,11 @@ store subtracts that many days from now, before the calendar begins.
 **Test.** `startup_retention.rs` starts on 4294967295; `indication.dom.test.tsx` rejects the read
 and expects the sentence, and every button unmarked.
 
-## #399: a prompt entry is recognised without reading the directory (shell hook)
+## #399: a prompt entry is recognised without reading the directory (shell hook) -- taken out
+
+As last reviewed. Three reviews, NO-GO each: the third found commands newly hidden, or prompt
+entries newly reported, under a readonly `entry`, a readonly and unset `IFS`, and `nocasematch`
+beside an invalid byte. The hook on this branch is unchanged.
 
 **Today.** `__tervin_is_prompt_entry` (`crates/shell-integration/assets/tervin.bash`) splits the
 string form of `PROMPT_COMMAND` with an unquoted `for entry in $PROMPT_COMMAND`, which is also
