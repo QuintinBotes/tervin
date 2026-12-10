@@ -1338,6 +1338,29 @@ async fn a_path_that_names_a_directory_neither_reads_nor_writes_the_file_of_that
 }
 
 #[tokio::test]
+async fn a_fifo_is_neither_read_nor_written() {
+    // #449: opening one waits for its other end, so before the check this test hangs.
+    let fixture = Fixture::new();
+    let pipe = fixture.root().join("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let requests = json!([
+        [1, READ, { "path": pipe }],
+        [2, WRITE, { "path": pipe, "content": "into the pipe" }],
+    ]);
+    let Some((replies, session)) = answers(&fixture, requests, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(replies.len(), 2);
+    for reply in replies {
+        assert_eq!(reply["error"]["code"], json!(-32000), "{reply}");
+        let message = reply["error"]["message"].as_str().unwrap();
+        assert!(message.contains("not a regular file"), "{message}");
+    }
+}
+
+#[tokio::test]
 async fn an_approved_write_through_a_dangling_link_into_the_project_is_made_there() {
     // The other side of #365: a link to a file the project has not made yet still writes,
     // because where it leads is inside.

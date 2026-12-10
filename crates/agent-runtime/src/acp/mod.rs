@@ -2110,6 +2110,13 @@ fn follow_links(path: &Path, hops: usize) -> std::result::Result<PathBuf, PathRe
     Ok(resolved)
 }
 
+fn not_regular(path: &Path, done: &str) -> String {
+    format!(
+        "{} is not a regular file, so it was not {done}.",
+        path.display()
+    )
+}
+
 async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     let Some(raw) = params.get("path").and_then(Value::as_str) else {
         conn.respond_error(id, ERR_INVALID_PARAMS, "`path` is required.")
@@ -2127,9 +2134,15 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
     };
 
     match std::fs::metadata(&path) {
+        // Opening a FIFO waits for whoever has its other end (#449).
+        Ok(meta) if !meta.is_file() => {
+            conn.respond_error(id, ERR_REFUSED, not_regular(&path, "read"))
+                .await;
+            return;
+        }
         // A second name may be outside the project, and confinement checked only this one
-        // (#405). A file's alone: a directory has several by being one.
-        Ok(meta) if meta.is_file() && std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => {
+        // (#405).
+        Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => {
             conn.respond_error(
                 id,
                 ERR_REFUSED,
@@ -2273,18 +2286,22 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         .await;
         return;
     }
-    // A write goes through every name the file has, and confinement checked only this one
-    // (#376). Checked last, beside the write, so a link made while the person decided counts.
-    if std::fs::metadata(&path).is_ok_and(|meta| std::os::unix::fs::MetadataExt::nlink(&meta) > 1) {
-        conn.respond_error(
-            id,
-            ERR_REFUSED,
-            format!(
-                "{display} has another name (a hard link), which may be outside the project, \
-                 so no file was written."
-            ),
-        )
-        .await;
+    // Checked last, beside the write, so what happened while the person decided counts.
+    let refused = match std::fs::metadata(&path) {
+        // Opening a FIFO waits for whoever has its other end, and shutdown behind it (#449).
+        Ok(meta) if !meta.is_file() => Some(not_regular(&path, "written")),
+        // A write goes through every name the file has, and confinement checked only this one
+        // (#376).
+        Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => Some(format!(
+            "{display} has another name (a hard link), which may be outside the project, \
+             so no file was written."
+        )),
+        _ => None,
+    };
+    if let Some(message) = refused {
+        // The person allowed it, so they are told it did not happen.
+        conn.shared.note(Severity::Warning, message.clone());
+        conn.respond_error(id, ERR_REFUSED, message).await;
         return;
     }
     let existed = path.exists();
