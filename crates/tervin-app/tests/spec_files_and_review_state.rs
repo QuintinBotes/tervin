@@ -444,6 +444,26 @@ fn a_spec_stored_with_two_rows_for_one_question_opens_and_rewording_hides_no_ans
 }
 
 #[test]
+fn an_answer_a_bullet_draws_is_not_also_said_to_be_drawn_by_none() {
+    // The read that mints the rows gives two bullets of one text a row each, and draws both.
+    let f = Fixture::new();
+    let id = asking(&f, "");
+    let detail = work::save_spec_text(
+        &f.board,
+        f.root(),
+        &id,
+        "## Open questions\n\n- Q?\n  resolution: A\n- Q?\n  resolution: B\n",
+    )
+    .expect("the save");
+    let answers: Vec<_> = detail.questions.iter().map(|q| &q.resolution).collect();
+    assert_eq!(answers, [&Some("A".to_string()), &Some("B".to_string())]);
+    assert!(!detail
+        .findings
+        .iter()
+        .any(|finding| finding.message.starts_with("Tervin also holds")));
+}
+
+#[test]
 fn approving_a_spec_promotes_its_backlog_tasks_and_records_the_approval_as_the_mover() {
     let f = Fixture::new();
     // No Open questions section at all, so there is nothing to refuse on.

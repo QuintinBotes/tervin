@@ -3910,8 +3910,8 @@ fn findings_for(
         });
     }
 
-    // The owner's decision of 2026-12-10 (#250): a question is its text within its Spec, so two
-    // of one text are one question to everything that answers or draws them.
+    // The owner's decision of 2026-12-10 (#250): a question carries no id in the file, so its
+    // text is all that joins it to its answer, and two of one text cannot be told apart.
     for text in doubled_questions(parsed) {
         out.push(Finding {
             kind: "question".to_string(),
