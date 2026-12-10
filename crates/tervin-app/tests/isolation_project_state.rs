@@ -10,6 +10,8 @@
 //! here may depend on a daemon answering. Nothing it prints is read as an observation of a
 //! container, and no capability is claimed from it.
 
+mod throwaway_home;
+
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -44,8 +46,8 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 }
 
 /// Application state on a home directory of this test's own, which comes back with it.
-fn app_state() -> (Arc<AppState>, tempfile::TempDir) {
-    let home = tempfile::tempdir().unwrap();
+fn app_state() -> (Arc<AppState>, crate::throwaway_home::ThrowawayHome) {
+    let home = crate::throwaway_home::ThrowawayHome::new();
     std::env::set_var("HOME", home.path());
     (AppState::new().expect("application state"), home)
 }

@@ -24,6 +24,8 @@
 //! `Channel`: what it does instead is make the same three calls `pane_sink` makes, in
 //! the same order, which leaves the `app.emit` beside them unexercised here.
 
+mod throwaway_home;
+
 mod secure_input_capture {
     use block_engine::{Block, BlockBuilder, BlockEvent};
     use std::sync::mpsc;
@@ -62,13 +64,13 @@ mod secure_input_capture {
     struct Workspace {
         /// Held for the test's lifetime: dropping it removes the temporary data
         /// directory, and `HOME` names it until then.
-        _home: tempfile::TempDir,
+        _home: crate::throwaway_home::ThrowawayHome,
         state: Arc<AppState>,
     }
 
     impl Workspace {
         fn open() -> Self {
-            let home = tempfile::tempdir().expect("could not make a temporary home");
+            let home = crate::throwaway_home::ThrowawayHome::new();
             std::env::set_var("HOME", home.path());
             let state = AppState::new().expect("could not build application state");
             Self { _home: home, state }

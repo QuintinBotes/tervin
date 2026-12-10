@@ -8,6 +8,8 @@
 //! ordinary `locate`, which does start the login shell, and after which the sentinel exists,
 //! so the test can see a spawn when there is one.
 
+mod throwaway_home;
+
 use std::io::Read;
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,7 +21,7 @@ use tervin_app::state::AppState;
 
 #[test]
 fn the_status_path_spawns_no_shell_and_sends_nothing() {
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::throwaway_home::ThrowawayHome::new();
     let sentinel = home.path().join("login-shell-ran");
     std::env::set_var("HOME", home.path());
 

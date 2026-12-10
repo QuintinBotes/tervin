@@ -10,6 +10,8 @@
 //! after the launch in both `launch_thread` and `task_launch`, which needs an `AppHandle`, and
 //! `task_launch`'s own call of the built-in check, which is the one `resolve_launch` makes.
 
+mod throwaway_home;
+
 use agent_runtime::runtime::AgentRuntime;
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
@@ -189,7 +191,7 @@ model = "fixture"
 "#;
 
 struct World {
-    home: tempfile::TempDir,
+    home: crate::throwaway_home::ThrowawayHome,
     project: PathBuf,
     script: PathBuf,
     state: Arc<AppState>,
@@ -205,7 +207,7 @@ impl World {
             eprintln!("skipped: the ACP argv fixture needs {PYTHON}");
             return None;
         }
-        let home = tempfile::tempdir().unwrap();
+        let home = crate::throwaway_home::ThrowawayHome::new();
         let project = home.path().join("project");
         std::fs::create_dir_all(&project).unwrap();
         let script = project.join("argv_agent.py");
