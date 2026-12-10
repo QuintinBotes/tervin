@@ -120,3 +120,20 @@ test now holds the pump before the exit and attaches meanwhile. Left, there befo
 of a child flushed after its attach; a reap that takes another pane's ended session; a close that
 waits on a child which has let go of its terminal; an exit that reaches the window before its
 attach answers.
+
+## Surface F: an answer names the file it was drawn from (#476)
+
+`spec_resolve_question` gains `reviewed`, the digest of the text the window drew the question from,
+as `spec_approve` has (ruling R17), and is refused (`spec_changed`) where the file on disk has
+another. A question's row is found by its words, so in a file edited since, an answer could land on
+a bullet that has taken them. An edit elsewhere in the file refuses it too: the window says to
+check the file again, and nothing typed is lost. One parameter on one command; nothing is stored.
+
+## Not protected: #356
+
+A Thread the window hears an event or a state from, and has no row for, has the history read again
+a second later (`lookFor` in `store.ts`), unless a start this window asked for is unanswered. The
+host writes the row and the registry entry before the first event, so both are there. A row the
+history installs takes what was heard of it meanwhile. No event, command or ordering in the host
+changes, which is what `fix-threads-2` and `fix-thread-seq` tried; what a read-back row says
+afterwards is what any read-back row says. Left, as both found: a launch whose row write failed.
