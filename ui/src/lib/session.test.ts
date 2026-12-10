@@ -147,6 +147,25 @@ describe("buildSnapshot", () => {
     expect(parseSnapshot(JSON.stringify(written))!.panes[0]).not.toHaveProperty("agentSession");
   });
 
+  it("saves no program for a pane an agent was seen in, whether or not its session can be named", () => {
+    // T040: that program can be `claude --resume <id> "<prompt>"`, and a restore would run it.
+    // Forgetting the Thread, or an id the snapshot refuses, leaves nothing to name and the
+    // same program.
+    const seen: NonNullable<SnapshotSource["threads"]>[] = [
+      { thr_1: { runtimeId: "claude-code", resumeId: "0f3c9a2e" } },
+      { thr_1: { runtimeId: "claude-code", resumeId: "id with spaces" } },
+      {},
+    ];
+    for (const threads of seen) {
+      const state = twoTabs();
+      state.panes.p2 = pane("p2", { threadId: "thr_1", program: "claude", args: ["--resume", "s1", "go"] });
+      state.threads = threads;
+      const p2 = buildSnapshot(state, WHEN).panes.find((p) => p.id === "p2")!;
+      expect(p2).not.toHaveProperty("program");
+      expect(p2).not.toHaveProperty("args");
+    }
+  });
+
   it("drops a tab whose every pane is unrestorable rather than saving it empty", () => {
     const state = twoTabs();
     state.panes.p3 = pane("p3", { tmuxCc: { connectionId: "c1" } });

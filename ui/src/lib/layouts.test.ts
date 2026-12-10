@@ -249,7 +249,7 @@ describe("where a configuration is stored", () => {
     // agent ran in. Which session was seen there is about the pane before a restart, and a
     // layout opened later has no such pane, so the configuration carries none.
     const source = threePanes();
-    source.panes.serve = pane("serve", { threadId: "thr_1" });
+    source.panes.serve = pane("serve", { threadId: "thr_1", program: "ssh", args: ["box"] });
     const config = fromWorkspace(
       { ...source, threads: { thr_1: { runtimeId: "claude-code", resumeId: "s1" } } },
       { id: "layout:9", name: "API service", savedAt: WHEN },
@@ -257,6 +257,8 @@ describe("where a configuration is stored", () => {
 
     expect(config.panes.map((p) => p.id).sort()).toEqual(["build", "edit", "serve"]);
     expect(config.panes.some((p) => "agentSession" in p)).toBe(false);
+    // Opening a layout is a person's press, so what it opens is what the pane was.
+    expect(config.panes.find((p) => p.id === "serve")).toMatchObject({ program: "ssh", args: ["box"] });
   });
 
   it("saves_nothing_for_a_pane_that_could_not_be_reopened", () => {

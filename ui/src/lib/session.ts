@@ -327,8 +327,14 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       const saved: SavedPane = { id, title: pane.title, cwd: pane.cwd };
       // Written only when set, so a snapshot of plain shells stays small and readable.
       if (pane.name) saved.name = pane.name;
-      if (pane.program) saved.program = pane.program;
-      if (pane.args?.length) saved.args = pane.args;
+      // A session never records the program of a pane an agent was seen in (T040, IPC round 3
+      // I9): it can be `claude --resume <id> "<prompt>"`, and a restore would run it with no
+      // press. Asked of `threadId` and not of `agentSession` below, which is absent when the
+      // Thread was forgotten or its id refused, and the program is the same one. A source with
+      // no Threads is a layout, which opens on a press.
+      const agentSeen = Boolean(pane.threadId && state.threads);
+      if (pane.program && !agentSeen) saved.program = pane.program;
+      if (pane.args?.length && !agentSeen) saved.args = pane.args;
       if (pane.env?.length) saved.env = pane.env;
       if (pane.profileId) saved.profileId = pane.profileId;
       if (pane.remote) saved.remote = true;
@@ -504,10 +510,9 @@ export function planRestore(
       // in this tab or another, collapses as a missing pane's does. A pane drawn in two tabs
       // is one terminal mounted twice (spec 051 review round 1, finding 26).
       if (created.has(savedId)) return null;
-      // A pane an agent was seen in comes back as a plain shell (spec 055, T040): its program
-      // can be `claude --resume <id> "<prompt>"`, which run again starts a turn before anyone
-      // types. Live handback is untouched, since `backendId` is kept. The cost: a row saved
-      // under that program no longer matches the pane, so its output is not replayed.
+      // The read side of the rule in `buildSnapshot`, for a file that names a program anyway:
+      // a pane an agent was seen in comes back as a plain shell (spec 055, T040). Live handback
+      // is untouched, since `backendId` is kept.
       const { program: _program, args: _args, ...plain } = saved;
       const base = saved.agentSession ? plain : saved;
       const pane: RestoredPane = { ...base, newId: freshId(base), restoreKey: savedId };
