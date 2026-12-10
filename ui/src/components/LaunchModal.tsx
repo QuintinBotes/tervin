@@ -121,6 +121,7 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   const [retry, setRetry] = useState(0);
   const generation = useRef(0);
   const submitting = useRef(false);
+  const probe = useRef(0);
   // Reset while rendering, so a new Task never paints another Task's launch choices.
   // A project switch closes the local dialog until its owner removes the old Task.
   if (taskId !== openedAt.taskId) {
@@ -161,12 +162,12 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
   // docker answers now rather than what it answered when Settings last asked. The preview
   // that follows reads that answer; a read that fails leaves the host's own sentence.
   useEffect(() => {
+    const mine = ++probe.current;
     if (!active) return;
-    let live = true;
     void api.isolationProbe({ kind: "read" }).catch(() => undefined).then(() => {
-      if (live) setRetry((n) => n + 1);
+      if (mine === probe.current) setRetry((n) => n + 1);
     });
-    return () => { live = false; };
+    return () => { probe.current += 1; };
   }, [active, openedAt.taskId]);
 
   // Every field, including selectors, shares this invalidation. It runs before the next
@@ -183,7 +184,10 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     submitting.current = true;
     setLaunching(true);
     setProblem(null);
-    const mine = generation.current;
+    // A preview still on its way, or one docker's answer would ask for, is of no use to a
+    // launch that has been sent, and drawing it would take the launch's own answer off screen.
+    const mine = ++generation.current;
+    probe.current += 1;
     try {
       const task = await api.taskLaunch({ ...draft, previewId: preview.preview_id });
       if (mine !== generation.current || !sameProject()) return;
