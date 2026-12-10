@@ -421,9 +421,10 @@ export interface Pane {
   /**
    * The agent session seen in the pane this one replaces, before Tervin restarted.
    *
-   * Set only while restoring, as {@link Pane.restoreKey} is, and read once by
+   * Set only while restoring, as {@link Pane.restoreKey} is, and read by
    * `TerminalPane` on the path where no supervisor handed the pane back, to say which
-   * session was not continued and what continues it (spec 055, US6). Never saved: it is
+   * session was not continued and what continues it (spec 055, US6). Cleared once that is
+   * said and offered, or once a supervisor hands the pane back. Never saved: it is
    * about the pane before the restart, and this pane's own shell is not that session.
    */
   restoredAgent?: AgentSession;
@@ -3505,6 +3506,8 @@ interface WorkspaceActions {
    * with a session in it is one this window can see, however it got there.
    */
   markPaneRunning: (paneId: string) => void;
+  /** A shell on this machine started in a pane saved as remote (#409): it is remote no longer. */
+  markPaneLocal: (paneId: string) => void;
   /**
    * Record which session the supervisor is running in this pane, or that none is.
    *
@@ -4049,7 +4052,7 @@ interface WorkspaceActions {
    * reason.
    */
   openLayout: (config: LaunchConfiguration) => void;
-  /** Forget a pane's stored command, once it has been typed or given up on. */
+  /** Forget a pane's stored command and the agent it came from, once offered or given up on. */
   clearPendingCommand: (paneId: string) => void;
   /**
    * Give a pane a command to offer at its prompt, as a launch configuration's is offered.
@@ -6588,6 +6591,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       };
     }),
 
+  markPaneLocal: (paneId) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane?.remote) return {};
+      const { remote: _was, ...rest } = pane;
+      return { panes: { ...s.panes, [paneId]: rest } };
+    }),
+
   setPaneBackend: (paneId, backendId) =>
     set((s) => {
       const pane = s.panes[paneId];
@@ -7782,8 +7793,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   clearPendingCommand: (paneId) =>
     set((s) => {
       const pane = s.panes[paneId];
-      if (!pane?.pendingCommand) return {};
-      const { pendingCommand: _typed, ...rest } = pane;
+      if (!pane?.pendingCommand && !pane?.restoredAgent) return {};
+      const { pendingCommand: _typed, restoredAgent: _said, ...rest } = pane;
       return { panes: { ...s.panes, [paneId]: rest } };
     }),
 

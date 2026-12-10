@@ -2236,11 +2236,11 @@ function newShellBanner(startedAt: string, program: string | null): string {
  * agent no command has been observed here, so none is named. Both strings were checked as short
  * tokens when they were saved and read (`session.ts`), so neither can carry an escape sequence.
  */
-function restoredAgentBanner(agent: AgentSession): string {
-  if (agent.runtimeId === "claude-code") {
+function restoredAgentBanner(agent: AgentSession, resume: string | null): string {
+  if (resume) {
     return (
       paneNote("a Claude Code session was seen in this pane before Tervin restarted; it was not continued") +
-      paneNote(`claude --resume ${agent.sessionId} continues it`)
+      paneNote(`${resume} continues it`)
     );
   }
   return paneNote(
@@ -3994,19 +3994,26 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (handles.disposed) return;
       // Whether or not anything was saved: this path is only reached when no supervisor
       // handed the pane back, so what starts below is new, and the pane says so.
-      const restoredAgent = useWorkspace.getState().panes[paneId]?.restoredAgent;
-      if (restoredAgent) term.write(restoredAgentBanner(restoredAgent));
+      const restored = useWorkspace.getState().panes[paneId];
+      const restoredAgent = restored?.restoredAgent;
+      // Only for a pane that was on this machine: a session seen over ssh is on the other one,
+      // and the shell about to start here is not (#409).
+      const resume =
+        restoredAgent?.runtimeId === "claude-code" && !restored?.remote
+          ? `claude --resume ${restoredAgent.sessionId}`
+          : null;
+      if (restoredAgent) term.write(restoredAgentBanner(restoredAgent, resume));
       // Offered at the new shell's prompt and typed only on a press (#334): a resume starts a
       // process and can spend tokens. Only here, so a pane handed back, where the agent may
       // still be reading its input, is never offered it.
-      if (restoredAgent?.runtimeId === "claude-code") {
-        useWorkspace
-          .getState()
-          .setPendingCommand(paneId, `claude --resume ${restoredAgent.sessionId}`);
+      if (resume) {
+        useWorkspace.getState().setPendingCommand(paneId, resume);
         promptWait ??= setTimeout(() => {
           promptWait = null;
           offerStoredCommand();
         }, PROMPT_WAIT_MS);
+      } else if (restoredAgent) {
+        useWorkspace.getState().clearPendingCommand(paneId);
       }
       term.write(newShellBanner(new Date().toISOString(), program));
     };
@@ -4223,6 +4230,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // was showing. A no-op on a first spawn, which is why it is safe to do here
         // rather than only on the reconnect path.
         markPaneRunning(paneId);
+        // No program is the login shell on this machine, whatever the pane was saved as.
+        if (!(pane?.program ?? program)) useWorkspace.getState().markPaneLocal(paneId);
         // Starting a new session is the other way a lost connection comes back:
         // `Terminals::spawn` reconnects before it spawns, so a daemon that answered
         // here is one this window can reach again. Same reason as the attach path.
@@ -4343,6 +4352,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // — so replaying a saved copy on top would print an overlapping second version
       // of it under a line saying nothing above is running.
       void attachPty().then((attached) => {
+        if (attached) useWorkspace.getState().clearPendingCommand(paneId);
         if (attached || handles.disposed) return;
         // The shell is not made to wait on a database read completing successfully,
         // because a slow restore must not delay a usable prompt.

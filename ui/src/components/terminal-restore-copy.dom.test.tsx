@@ -579,6 +579,16 @@ describe("A Claude Code session offered back after a restart", () => {
 
     resumeOffer()!.action!.onSelect();
     expect(typed()).toEqual([RESUME]);
+
+    // Spent with the offer, so a later stored command is not called a Claude Code session (#409).
+    expect(useWorkspace.getState().panes[OFFERED]!.restoredAgent).toBeUndefined();
+    act(() => useWorkspace.getState().setPendingCommand(OFFERED, "make serve"));
+    act(() => shellOutput.get(`/fixture/${OFFERED}`)!(new TextEncoder().encode("$ \x1b]133;B\x07")));
+    await waitFor(() =>
+      expect(useWorkspace.getState().toasts.some((x) => x.text.includes("make serve"))).toBe(true),
+    );
+    const later = useWorkspace.getState().toasts.find((x) => x.text.includes("make serve"))!;
+    expect(later.text).not.toContain("Claude Code");
   });
 
   it("offers_nothing_for_a_pane_a_supervisor_handed_back", async () => {
@@ -610,6 +620,57 @@ describe("A Claude Code session offered back after a restart", () => {
     await mount(OFFERED);
     await waitFor(() => expect(shellOutput.has(`/fixture/${OFFERED}`)).toBe(true));
     expect(useWorkspace.getState().panes[OFFERED]?.pendingCommand).toBeUndefined();
+  });
+});
+
+/**
+ * #409: an ssh pane an agent was seen in comes back as a shell on this machine (T040), so it
+ * stops saying it is remote once that shell has started, and not before.
+ */
+describe("A remote pane that came back as a local shell", () => {
+  const SESSION = "0f3c9a2e-5b1d-4e7a-9c11-2b6f8d0e4a77";
+  const REMOTE = "pane_remote";
+  const pane = () => useWorkspace.getState().panes[REMOTE]!;
+
+  async function restoreRemote(over: Partial<Pane>) {
+    useWorkspace.setState({
+      toasts: [],
+      panes: { [REMOTE]: restoredPane(REMOTE, { remote: true, ...over }) },
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    render(<TerminalPane paneId={REMOTE} active={false} onFocus={() => {}} />, { container: host });
+    await waitFor(() => expect(pane().backendId).toBeDefined());
+    return host;
+  }
+
+  it("is_not_remote_once_the_local_shell_started", async () => {
+    await restoreRemote({ restoredAgent: { runtimeId: "codex", sessionId: SESSION } });
+    expect(pane().remote).toBeUndefined();
+  });
+
+  it("is_still_remote_when_its_ssh_command_was_started_again", async () => {
+    await restoreRemote({ program: "ssh", args: ["build-box"] });
+    expect(pane().remote).toBe(true);
+  });
+
+  it("is_still_remote_when_a_supervisor_handed_the_session_back", async () => {
+    await restoreRemote({
+      attachId: LIVE_SESSION,
+      restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+    });
+    expect(pane().remote).toBe(true);
+    // Spent either way: nothing later in this pane is about that session.
+    await waitFor(() => expect(pane().restoredAgent).toBeUndefined());
+  });
+
+  it("names_the_session_and_offers_no_command_because_the_session_is_on_the_other_machine", async () => {
+    const host = await restoreRemote({
+      restoredAgent: { runtimeId: "claude-code", sessionId: SESSION },
+    });
+    await waitFor(() => expect(screenOf(host)).toContain(SESSION));
+    expect(screenOf(host)).not.toContain("--resume");
+    expect(pane().pendingCommand).toBeUndefined();
   });
 });
 
