@@ -43,6 +43,7 @@ import {
   isThemeId,
   paletteFileText,
   paletteFromDraft,
+  readGhosttyTheme,
   readPaletteFile,
   themeIdFromName,
   type PaletteDraft,
@@ -118,7 +119,18 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
       setMessage("problem" in built ? built.problem : "This is not a palette yet.");
       return;
     }
-    const refusal = s.saveCustomPalette(palette);
+    // A new palette may not take a saved palette's id. The store replaces by id, so this
+    // Save would silently overwrite a palette the editor never opened (#390); an import
+    // makes that easy, because it brings an id derived from somebody else's file name.
+    if (!editing && s.customPalettes.some((p) => p.id === palette.id)) {
+      setMessage(
+        `A saved palette already has the id ${palette.id}, and saving this one would ` +
+          `replace it. Give this one its own id, or open that palette and edit it.`,
+      );
+      return;
+    }
+    // `base.id` and not the draft's, which is trimmed: a saved id can hold a space.
+    const refusal = s.saveCustomPalette(editing ? { ...palette, id: base.id } : palette);
     if (refusal !== null) {
       setMessage(refusal);
       return;
@@ -157,23 +169,36 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           directory: false,
           // One format, because `theme_import` reads one: Tervin's own JSON export.
           // Offering an extension the host cannot parse turns the refusal into
-          // something the user only discovers after choosing a file.
+          // something the user only discovers after choosing a file. The editor can
+          // read a Ghostty theme as well, which has no extension, and it is not offered
+          // here until the host's gate lets one through.
           filters: [{ name: "Theme", extensions: ["json"] }],
         });
         // Null is the dialog being dismissed, which is not an error and gets no message.
         if (typeof picked !== "string") return;
-        const read = readPaletteFile(await api.themeImport(picked));
+        const text = await api.themeImport(picked);
+        // A Tervin palette file is a JSON object, so anything that does not open with one
+        // is read as a Ghostty theme. That format carries no name, so the file's is used.
+        const read: ReturnType<typeof readPaletteFile> = text.trimStart().startsWith("{")
+          ? readPaletteFile(text)
+          : readGhosttyTheme(text, picked.replace(/^.*\//, ""));
         if ("problem" in read) {
           setMessage(read.problem);
           return;
         }
-        setDraft(draftFrom(read.palette));
+        const imported = draftFrom(read.palette);
+        // While editing, an import brings the colours and nothing else. The id is what
+        // Save and Delete act on and the heading names `base`, so taking the file's id
+        // would point both at whichever saved palette shares it rather than the one on
+        // screen (#390).
+        setDraft(editing ? (d) => ({ ...d, text: imported.text, ansi: imported.ansi }) : imported);
         setMessage(
           // `carried` is present only for a file written before the split, and then it
           // is the more important half of the sentence: something in that file is not
           // in the form, and the person who wrote it is the one who will look for it.
-          `${read.carried ? `${read.carried} ` : ""}Loaded ${read.palette.name} from ` +
-            `${picked}. Nothing is saved until you save it.`,
+          `${read.carried ? `${read.carried} ` : ""}Loaded ` +
+            `${editing ? `the colours of ${read.palette.name}` : read.palette.name} from ` +
+            `${picked}${editing ? ` into ${base.name}` : ""}. Nothing is saved until you save it.`,
         );
       } catch (e) {
         setMessage(describeError(e));
@@ -320,7 +345,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
                 variant="destructive"
                 data-testid="theme-delete-confirm"
                 onClick={() => {
-                  s.deleteCustomPalette(draft.id);
+                  // `base.id`, the palette this button names, and not the form's id field.
+                  s.deleteCustomPalette(base.id);
                   onClose();
                 }}
               >
