@@ -88,7 +88,7 @@ describe.each([
     render(<Rendering />);
     await answer(REACH);
     expect(drawn().querySelector("summary")?.textContent).toBe(
-      "Proofmesh: 12 places depend on parse, within three steps. 1 test runs it. It read commit 01234567.",
+      "Proofmesh, reading commit 01234567: 12 places depend on parse, within three steps. 1 test runs it.",
     );
     expect(drawn().querySelector("details")?.open).toBe(false);
     expect(drawn().textContent).toContain("<b>run</b> src/main.rs:4");
@@ -100,7 +100,19 @@ describe.each([
     render(<Rendering />);
     await answer({ ...REACH, difference: "other_file", subjects: [] });
     expect(drawn().textContent).toContain("depend on this file");
-    expect(drawn().textContent).toContain("where this file is not the one the agent is editing.");
+    expect(drawn().querySelector("summary")?.textContent).toMatch(
+      /^Proofmesh, reading commit 01234567, where this file is not the one being edited: /,
+    );
+  });
+
+  it("cuts_a_long_answer_to_the_two_lines_kept_for_it_and_has_it_whole_behind_it", async () => {
+    render(<Rendering />);
+    const name = "x".repeat(400);
+    await answer({ ...REACH, subjects: [name] });
+    const shown = drawn().querySelector("summary > span")!;
+    expect(shown.className).toContain("line-clamp-2");
+    expect(shown.getAttribute("title")).toContain(`${COMMIT}: 12 places depend on ${name}`);
+    expect(drawn().querySelector("details > div")?.textContent).toContain(name);
   });
 
   it("draws_one_sentence_for_no_answer_and_nothing_at_all_for_no_proofmesh", async () => {

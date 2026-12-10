@@ -9,8 +9,10 @@
 //! checkout the worktree was cut from, so the answer carries the commit it was read at and
 //! whether the agent's copy is something else.
 
+use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use git_service::GitService;
 use serde::Serialize;
@@ -37,8 +39,18 @@ const LIMITATIONS: usize = 8;
 /// The longest string drawn: a path or a limitation, which run to a hundred or two.
 const LONGEST: usize = 300;
 
-/// The most lines asked about one by one. Proofmesh's own ceiling for one question; a change
-/// wider than that is asked about as the whole file.
+/// The longest name in the sentence itself, which has two lines.
+const NAME: usize = 40;
+
+/// The longest an index is taken to run. Proofmesh says when a snapshot was published and not
+/// when it read each file, so a file written this shortly before may be another one.
+const INDEXING: Duration = Duration::from_secs(10 * 60);
+
+/// What Proofmesh calls a test that runs the code, beside the ones that only import or name it.
+const RUNS: [&str; 4] = ["call", "transitive_call", "dispatch", "coverage"];
+
+/// The most lines asked about one by one, and the most replacements looked for. Proofmesh's own
+/// ceiling for one question; a change wider than that is asked about as the whole file.
 const LINES: usize = 100;
 
 /// The most of a file read to find the lines in it. A source file past a megabyte is generated.
@@ -50,9 +62,6 @@ const MOST_TEXT: usize = 64 * 1024;
 /// A file an agent asked to change, as its tool call said it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
-    /// The worktree Tervin gave the Thread, or the project that is open. Tervin's own record:
-    /// the directory a call came with is the agent's word.
-    root: PathBuf,
     file: PathBuf,
     /// Each piece of text taken out, with what goes in its place. Empty where the call did not
     /// say, which is a question about the whole file.
@@ -65,7 +74,7 @@ impl Edit {
     /// Claude Code's four editing tools, ACP's three kinds that change a file, the write an ACP
     /// agent asks Tervin to make, and Muse's file access. A shell command that edits a file is
     /// none of these, and is not read here.
-    pub fn of(tool: &str, input: &Value, cwd: &str, root: &str) -> Option<Self> {
+    pub fn of(tool: &str, input: &Value, cwd: &str) -> Option<Self> {
         let edits = match tool {
             "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => true,
             "edit" | "delete" | "move" | "fs/write_text_file" => true,
@@ -91,9 +100,10 @@ impl Edit {
             })
             .collect();
         let weight: usize = replaced.iter().map(|(a, b)| a.len() + b.len()).sum();
-        let whole = weight > MOST_TEXT || several.is_some_and(|all| all.len() != replaced.len());
+        let whole = weight > MOST_TEXT
+            || replaced.len() > LINES
+            || several.is_some_and(|all| all.len() != replaced.len());
         Some(Self {
-            root: root.into(),
             file: Path::new(cwd).join(file),
             replaced: if whole { Vec::new() } else { replaced },
         })
@@ -101,8 +111,11 @@ impl Edit {
 
     /// The lines of `text` this changes, counted from 1, or `None` where they cannot be told:
     /// the call named no text, or this is not the file it was written against.
-    fn lines_in(&self, text: &str) -> Option<Vec<usize>> {
-        let mut lines = std::collections::BTreeSet::new();
+    ///
+    /// `true` is a line something is put in after. Its neighbour is asked about too, because
+    /// only lines in one function on both sides say the new ones are in it.
+    fn lines_in(&self, text: &str) -> Option<BTreeMap<usize, bool>> {
+        let mut lines = BTreeMap::new();
         for (old, new) in &self.replaced {
             let (was, is): (Vec<_>, Vec<_>) = (old.lines().collect(), new.lines().collect());
             // What a call quotes to say where it is comes back unchanged, and can run into the
@@ -117,13 +130,14 @@ impl Edit {
                 found = true;
                 line += text[last..at].matches('\n').count();
                 last = at;
-                let (mut from, mut to) = (line + above, line + was.len() - below);
-                // An insertion takes nothing out, and is inside whatever the line above it is.
-                if from >= to {
-                    from = (from - 1).max(line);
-                    to = from + 1;
+                let (from, to) = (line + above, line + was.len() - below);
+                for changed in (from..to).take(LINES + 1) {
+                    lines.entry(changed).or_insert(false);
                 }
-                lines.extend((from..to).take(LINES + 1));
+                if from >= to {
+                    lines.insert(from.checked_sub(1).filter(|above| *above > 0)?, true);
+                    lines.entry(from).or_insert(false);
+                }
                 if lines.len() > LINES {
                     return None;
                 }
@@ -132,7 +146,7 @@ impl Edit {
                 return None;
             }
         }
-        (!lines.is_empty()).then(|| lines.into_iter().collect())
+        (!lines.is_empty()).then_some(lines)
     }
 }
 
@@ -162,16 +176,20 @@ pub struct Reach {
     pub limitations: Vec<String>,
 }
 
-/// What Tervin saw of the agent's own copy, beside the commit Proofmesh read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// What Tervin saw of the agent's own copy, beside what Proofmesh read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Difference {
-    /// No difference seen, which is not that there is none: a snapshot can be of work nobody
-    /// committed, and only this one file was compared.
+    /// This file is the one Proofmesh read and the commit is the agent's. Only this one file
+    /// was compared, so it is not that there is no difference.
     NoneSeen,
+    /// The same file, in a copy that is at another commit.
     OtherCommit,
-    /// The file itself is not the one at that commit.
+    /// The file itself is not the one Proofmesh read.
     OtherFile,
+    /// It could not be told: the main checkout's file has been written since Proofmesh read it,
+    /// or one of the two could not be read.
+    NotCompared,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -190,9 +208,9 @@ pub struct Place {
 }
 
 /// What `edit` reaches, as Proofmesh has it, waiting at most `within`.
-pub async fn of(proofmesh: &Proofmesh, edit: Edit, within: Duration) -> Impact {
+pub async fn of(proofmesh: &Proofmesh, edit: Edit, place: Where, within: Duration) -> Impact {
     let deadline = Instant::now() + within;
-    let reached = timeout_at(deadline, reach(proofmesh, edit, deadline))
+    let reached = timeout_at(deadline, reach(proofmesh, edit, place, deadline))
         .await
         .unwrap_or(Err(Unanswered::TimedOut));
     match reached {
@@ -207,11 +225,12 @@ pub async fn of(proofmesh: &Proofmesh, edit: Edit, within: Duration) -> Impact {
 async fn reach(
     proofmesh: &Proofmesh,
     edit: Edit,
+    place: Where,
     deadline: Instant,
 ) -> Result<Option<Reach>, Unanswered> {
     let placed = {
-        let edit = edit.clone();
-        off_thread(move || Checkout::of(&edit)).await?
+        let file = edit.file.clone();
+        off_thread(move || Checkout::of(&file, &place)).await?
     };
     let Some(at) = placed else {
         return Ok(None);
@@ -229,15 +248,15 @@ async fn reach(
             deadline.saturating_duration_since(Instant::now()),
         )
     };
-    let locations = |lines: &[usize]| {
-        let of = |line: &usize| format!("{}:{line}", at.file);
-        json!({ "locations": lines.iter().map(of).collect::<Vec<_>>() })
+    let locations = |lines: &mut dyn Iterator<Item = usize>| {
+        let of = |line| format!("{}:{line}", at.file);
+        json!({ "locations": lines.map(of).collect::<Vec<_>>() })
     };
 
     // Line 1, for the snapshot, and to hear that Proofmesh does not have the file.
-    let known = ask("get_symbols_at", None, locations(&[1])).await?;
+    let known = ask("get_symbols_at", None, locations(&mut [1].into_iter())).await?;
     let first = &known.envelope["data"]["results"][0];
-    if !first["symbol"].is_object() && first["error"]["code"] != "no_symbol" {
+    if first["symbol"]["path"] != at.file && first["reason"] != "no_symbol" {
         let why = first["error"]["message"].as_str().ok_or_else(unreadable)?;
         return Err(Unanswered::Refused(clean_to(why, LONGEST)));
     }
@@ -255,18 +274,27 @@ async fn reach(
         false => Err(unreadable()),
     };
 
-    let (difference, text) = {
+    let published = known.envelope["snapshot"]["published_at"].as_str();
+    let published = published
+        .and_then(|when| chrono::DateTime::parse_from_rfc3339(when).ok())
+        .map(SystemTime::from);
+    let (difference, changed) = {
         let (at, commit) = (at.clone(), commit.clone());
-        off_thread(move || at.compared(&commit)).await?
+        off_thread(move || {
+            let (difference, text) = at.compared(&commit, published);
+            let lines = text.and_then(|text| Some((edit.lines_in(&text)?, text)));
+            (difference, lines)
+        })
+        .await?
     };
-    let lines = text.as_deref().and_then(|text| edit.lines_in(text));
     let mut inside = Vec::new();
-    if let (Some(text), Some(lines)) = (&text, &lines) {
-        let found = ask("get_symbols_at", Some(snapshot), locations(lines)).await?;
+    if let Some((lines, text)) = &changed {
+        let asked = locations(&mut lines.keys().copied());
+        let found = ask("get_symbols_at", Some(snapshot), asked).await?;
         same(&found)?;
         inside = symbols(&found, &at.file, text, lines).unwrap_or_default();
     }
-    let (ids, mut subjects): (Vec<_>, Vec<_>) = inside.into_iter().unzip();
+    let (ids, subjects): (Vec<_>, Vec<_>) = inside.into_iter().unzip();
     let of = if ids.is_empty() {
         json!({ "paths": [at.file] })
     } else {
@@ -298,68 +326,67 @@ async fn reach(
             limitations.push(said);
         }
     }
-    subjects.truncate(SHOWN);
     Ok(Some(Reach {
         commit,
         difference,
         subjects,
         file: clean_to(&at.file, LONGEST),
-        dependents: found(&impact, "dependents", "dependents")?,
+        dependents: found(&impact, "dependents", "dependents", "max_depth")?,
         // The ones that run it. A test that only imports it is in the other count.
-        tests: found(&tests, "tests", "executing")?,
+        tests: found(&tests, "tests", "executing", "")?,
         limitations,
     }))
 }
 
-/// The id and name of every symbol `lines` are inside, or `None` where that cannot be told for
-/// each of them. A line outside every function is in the file's module, which names nothing.
+/// The id and name of every function and type `lines` are inside, or `None` where that cannot
+/// be told for each of them, a line outside every one included.
 fn symbols(
     answer: &Answer,
     file: &str,
     text: &str,
-    lines: &[usize],
+    lines: &BTreeMap<usize, bool>,
 ) -> Option<Vec<(String, String)>> {
     let rows = answer.envelope["data"]["results"].as_array()?;
     let mut inside: Vec<(String, String)> = Vec::new();
-    for (row, line) in rows.iter().zip(lines) {
+    // What the line above is in, where something is put in between it and the next.
+    let mut both: Option<&str> = None;
+    for (row, (line, after)) in rows.iter().zip(lines) {
         let symbol = &row["symbol"];
-        if symbol["kind"] == "module" || row["error"]["code"] == "no_symbol" {
-            continue;
-        }
         let (id, name) = (symbol["id"].as_str()?, symbol["name"].as_str()?);
         let start = usize::try_from(symbol["start_line"].as_u64()?).ok()?;
-        // The snapshot can be of work nobody committed, whose lines are not this commit's: a
-        // symbol this text does not name where Proofmesh has it is not the one being edited.
+        // A second reason to believe the lines are the ones Proofmesh read.
         let named = text
             .lines()
             .take(*line)
             .skip(start.checked_sub(1)?)
             .any(|l| l.contains(name));
-        if symbol["path"] != file || !named {
+        let elsewhere = both.is_some_and(|above| above != id);
+        if symbol["kind"] == "module" || symbol["path"] != file || !named || elsewhere {
             return None;
         }
+        both = after.then_some(id);
         if !inside.iter().any(|(known, _)| known == id) {
-            inside.push((id.to_string(), clean_to(name, LONGEST)));
+            inside.push((id.to_string(), clean_to(name, NAME)));
         }
     }
     (rows.len() == lines.len()).then_some(inside)
 }
 
-/// The rows an answer holds under `key`, as many of them as its total called `count`.
-fn found(answer: &Answer, key: &str, count: &str) -> Result<Found, Unanswered> {
+/// The rows an answer holds under `key`, and its total called `count`. `whole` is the one reason
+/// for stopping that is not stopping short.
+fn found(answer: &Answer, key: &str, count: &str, whole: &str) -> Result<Found, Unanswered> {
     let data = &answer.envelope["data"];
     let total = data["totals"][count].as_u64().ok_or_else(unreadable)?;
     let rows = data[key].as_array().ok_or_else(unreadable)?;
     let stopped = &data["stopped_by"];
     Ok(Found {
         total,
-        // Stopping at the depth it was asked for is the whole of the question.
-        at_least: !stopped.is_null() && stopped != "max_depth"
+        at_least: !stopped.is_null() && stopped != whole
             || answer.envelope["completion"]["timed_out"] == true,
         shown: rows
             .iter()
-            // Strongest first, so the tests that run it come before those that do not.
-            .take(SHOWN.min(usize::try_from(total).unwrap_or(SHOWN)))
+            .filter(|row| key != "tests" || RUNS.iter().any(|runs| row["evidence"] == *runs))
+            .take(SHOWN)
             .filter_map(|row| {
                 Some(Place {
                     name: clean_to(row["name"].as_str()?, LONGEST),
@@ -375,12 +402,32 @@ fn unreadable() -> Unanswered {
     Unanswered::Failed("its answer could not be read".into())
 }
 
+/// How many questions may be reading the disk at once. A `git` that never returns keeps the
+/// thread it is on, and the ones Allow and Deny are answered from are the same ones.
+static READING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
 async fn off_thread<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, Unanswered> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|_| Unanswered::Failed("the project could not be read".into()))
+    let unread = || Unanswered::Failed("the project could not be read".into());
+    let turn = READING.acquire().await.map_err(|_| unread())?;
+    tokio::task::spawn_blocking(move || {
+        let done = work();
+        drop(turn);
+        done
+    })
+    .await
+    .map_err(|_| unread())
+}
+
+/// Where a Thread works, as Tervin recorded it: the directory a call came with is the agent's
+/// word, and so is everything in the checkout itself.
+#[derive(Debug, Clone)]
+pub struct Where {
+    /// The worktree Tervin gave the Thread, or the project that is open.
+    pub root: PathBuf,
+    /// The repository that worktree was cut from, or the same project.
+    pub repo: PathBuf,
 }
 
 /// Where an edit lands: the checkout the agent works in, and the project Proofmesh knows it as.
@@ -395,43 +442,79 @@ struct Checkout {
 }
 
 impl Checkout {
-    /// `None` for a file outside the checkout the Thread runs in. The agent chose the path, and
+    /// `None` for a file outside the checkout the Thread runs in, or a checkout that is no longer
+    /// one of the project's. The agent chose the path and can write the checkout's `.git`, and
     /// another project is not what the person is being asked about.
-    fn of(edit: &Edit) -> Option<Self> {
-        let root = GitService.repo_root(&edit.root)?.canonicalize().ok()?;
+    fn of(file: &Path, place: &Where) -> Option<Self> {
+        let top = |dir: &Path| GitService.repo_root(dir)?.canonicalize().ok();
+        let root = top(&place.root)?;
         // The directory and not the file, which may not be there yet.
-        let dir = edit.file.parent()?.canonicalize().ok()?;
-        let file = dir.join(edit.file.file_name()?);
+        let dir = file.parent()?.canonicalize().ok()?;
+        let file = dir.join(file.file_name()?);
         let file = file.strip_prefix(&root).ok()?.to_str()?.to_string();
         let project = GitService.main_checkout(&root)?;
-        Some(Self {
+        let recorded = GitService.main_checkout(&top(&place.repo)?)?;
+        // Proofmesh reads a backslash as a slash, which is another file here.
+        (project == recorded && !file.contains('\\')).then_some(Self {
             root,
             project,
             file,
         })
     }
 
-    /// How this checkout differs from `commit`, and the file's text where the file does not.
-    fn compared(&self, commit: &str) -> (Difference, Option<String>) {
-        let path = self.root.join(&self.file);
-        // A file and nothing a read could wait on.
-        let readable = std::fs::symlink_metadata(&path)
-            .is_ok_and(|about| about.is_file() && about.len() <= MOST_FILE);
-        if !readable
-            || !matches!(
-                GitService.file_is_at(&self.root, commit, &self.file),
-                Ok(true)
-            )
-        {
+    /// How this checkout differs from what Proofmesh read, and the file's text where the file
+    /// does not.
+    ///
+    /// Proofmesh says which commit it read and not whether the checkout had changes on top, so
+    /// the commit does not say what was in the file. What does is the main checkout's copy, if
+    /// nothing has written it since: Proofmesh read that, and the agent's can be held against it.
+    fn compared(
+        &self,
+        commit: &str,
+        published: Option<SystemTime>,
+    ) -> (Difference, Option<String>) {
+        let ours = text_of(&self.root.join(&self.file));
+        let theirs = text_of(&self.project.join(&self.file))
+            .filter(|(_, written)| published.is_some_and(|at| *written + INDEXING < at));
+        let (Some((ours, _)), Some((theirs, _))) = (ours, theirs) else {
+            return (Difference::NotCompared, None);
+        };
+        if ours != theirs {
             return (Difference::OtherFile, None);
         }
-        let head = GitService.resolve_commit(&self.root, "HEAD").ok();
-        let difference = match head.as_deref() == Some(commit) {
-            true => Difference::NoneSeen,
-            false => Difference::OtherCommit,
+        let difference = match GitService.resolve_commit(&self.root, "HEAD") {
+            Ok(head) if head == commit => Difference::NoneSeen,
+            Ok(_) => Difference::OtherCommit,
+            Err(_) => Difference::NotCompared,
         };
-        (difference, std::fs::read_to_string(path).ok())
+        (difference, Some(ours))
     }
+}
+
+/// A file's text and when it was last written, where it is a file and no longer than
+/// [`MOST_FILE`]. Nothing here waits for a writer that never comes.
+fn text_of(path: &Path) -> Option<(String, SystemTime)> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path).ok()?;
+    let about = file.metadata().ok().filter(std::fs::Metadata::is_file)?;
+    let mut text = String::new();
+    let read = file.take(MOST_FILE + 1).read_to_string(&mut text).ok()?;
+    // Not the time of writing, which a copy or an unpacked archive sets to what it likes.
+    #[cfg(unix)]
+    let written = {
+        use std::os::unix::fs::MetadataExt;
+        let seconds = u64::try_from(about.ctime()).ok()?;
+        SystemTime::UNIX_EPOCH + Duration::from_secs(seconds + 1)
+    };
+    #[cfg(not(unix))]
+    let written = about.modified().ok()?;
+    (read as u64 <= MOST_FILE).then_some((text, written))
 }
 
 #[cfg(test)]
@@ -462,13 +545,15 @@ pub(crate) mod tests {
     /// A Proofmesh that says `parse` is at every line but the first, with `dependents` and
     /// `tests` as the data of the two questions about it.
     pub(crate) fn answering(commit: &str, dependents: &Value, tests: &Value) -> String {
-        let at_top = json!({ "id": "sym_m", "kind": "module", "name": "lib.rs" });
+        let at_top =
+            json!({ "id": "sym_m", "kind": "module", "name": "lib.rs", "path": "src/lib.rs" });
         let parse = json!({ "id": "sym_p", "kind": "function", "name": "parse",
             "path": "src/lib.rs", "start_line": 3 });
         let at = |symbol| json!({ "results": [{ "symbol": symbol }] });
         let said = |data: &Value| {
             json!({
-                "snapshot": { "repository_id": "repo_a", "commit": commit, "id": "snap_1" },
+                "snapshot": { "repository_id": "repo_a", "commit": commit, "id": "snap_1",
+                    "published_at": "2999-01-01T00:00:00Z" },
                 "freshness": { "status": "as_of_snapshot" },
                 "data": data,
                 "limitations": ["Not a safety proof."],
@@ -479,7 +564,7 @@ pub(crate) mod tests {
         };
         format!(
             r#"case "$line" in
-  *get_symbols_at*lib.rs:1\"*) said='{}' ;;
+  *lib.rs:1\"*) said='{}' ;;
   *get_symbols_at*) said='{}' ;;
   *analyze_impact*) said='{}' ;;
   *find_tests*) said='{}' ;;
@@ -506,8 +591,9 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
                 "totals": { "tests": 2, "executing": 1 },
                 "stopped_by": null,
                 "tests": [
-                    { "name": "it_parses", "path": "tests/parse.rs", "line": 1 },
-                    { "name": "imports_it", "path": "tests/other.rs", "line": 1 },
+                    { "name": "imports_it", "path": "tests/other.rs", "line": 1,
+                      "evidence": "import_only" },
+                    { "name": "it_parses", "path": "tests/parse.rs", "line": 1, "evidence": "call" },
                 ],
             }),
         )
@@ -537,9 +623,22 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
             "old_string": "fn parse() {\n    one();\n",
             "new_string": "fn parse() {\n    two();\n",
         });
-        let worktree = worktree.to_str().unwrap();
         // The directory the agent names is its own word, and is not where Tervin looks.
-        Edit::of("Edit", &input, "/", worktree).expect("an edit")
+        Edit::of("Edit", &input, "/").expect("an edit")
+    }
+
+    /// What a Thread in `worktree` is told its `edit` reaches.
+    async fn asked_of(
+        proofmesh: &Scripted,
+        worktree: &Path,
+        edit: Edit,
+        within: Duration,
+    ) -> Impact {
+        let place = Where {
+            root: worktree.into(),
+            repo: proofmesh.project.path().into(),
+        };
+        of(&proofmesh.client, edit, place, within).await
     }
 
     /// What the questions carried, oldest first.
@@ -566,7 +665,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
     #[tokio::test]
     async fn a_worktrees_edit_is_asked_about_its_main_checkout_and_answered_with_the_commit() {
         let (proofmesh, _beside, worktree, commit) = project();
-        let reach = reached(of(&proofmesh.client, edit(&worktree), PLENTY).await);
+        let reach = reached(asked_of(&proofmesh, &worktree, edit(&worktree), PLENTY).await);
         assert_eq!(reach.commit, commit);
         assert_eq!(reach.difference, Difference::NoneSeen);
         assert_eq!(reach.subjects, ["parse"]);
@@ -590,7 +689,9 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
         assert_eq!(asked[1].1["locations"], json!(["src/lib.rs:4"]));
         assert_eq!(asked[2].1["subject_ids"], json!(["sym_p"]));
         assert_eq!(asked[2].1["limits"]["max_depth"], 3);
+        // The test that imports it and does not run it comes first, and is not listed.
         assert_eq!(reach.tests.shown.len(), 1);
+        assert_eq!(reach.tests.shown[0].name, "it_parses");
         assert_eq!(asked[0].1.get("snapshot_id"), None);
         assert!(asked[1..].iter().all(|(_, a)| a["snapshot_id"] == "snap_1"));
     }
@@ -601,27 +702,95 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
         std::fs::write(worktree.join("other.rs"), "").unwrap();
         git(&worktree, &["add", "."]);
         git(&worktree, &["commit", "-qm", "two"]);
-        let moved = reached(of(&proofmesh.client, edit(&worktree), PLENTY).await);
+        let moved = reached(asked_of(&proofmesh, &worktree, edit(&worktree), PLENTY).await);
         assert_eq!(moved.difference, Difference::OtherCommit);
         assert_eq!(moved.subjects, ["parse"]);
 
         std::fs::write(worktree.join("src/lib.rs"), format!("// one\n{BEFORE}")).unwrap();
-        let changed = reached(of(&proofmesh.client, edit(&worktree), PLENTY).await);
+        let changed = reached(asked_of(&proofmesh, &worktree, edit(&worktree), PLENTY).await);
         assert_eq!(changed.difference, Difference::OtherFile);
         assert_eq!(changed.subjects, Vec::<String>::new());
         let asked = asked(&proofmesh);
         assert_eq!(asked[asked.len() - 1].1["paths"], json!(["src/lib.rs"]));
     }
 
-    /// A snapshot of work nobody committed names the commit under it, and its lines are its own.
     #[tokio::test]
-    async fn a_symbol_the_file_does_not_name_at_that_line_is_not_said_to_be_edited() {
+    async fn lines_are_proofmeshs_only_where_its_copy_has_not_been_written_since() {
         let (proofmesh, _beside, worktree, commit) = project();
         let (dependents, tests) = two_callers_and_a_test();
-        let answer = answering(&commit, &dependents, &tests).replace("\"parse\"", "\"refund\"");
-        proofmesh.write("answer", &answer);
-        let reach = reached(of(&proofmesh.client, edit(&worktree), PLENTY).await);
+        let before = answering(&commit, &dependents, &tests).replace("2999-", "1999-");
+        proofmesh.write("answer", &before);
+        let reach = reached(asked_of(&proofmesh, &worktree, edit(&worktree), PLENTY).await);
+        assert_eq!(reach.difference, Difference::NotCompared);
         assert_eq!(reach.subjects, Vec::<String>::new());
+    }
+
+    /// Proofmesh answers for the whole file where what it says of the lines is not all of the
+    /// edit, or is not this file's.
+    #[tokio::test]
+    async fn an_edit_not_wholly_in_functions_of_that_name_in_that_file_is_asked_about_whole() {
+        let (proofmesh, _beside, worktree, commit) = project();
+        let (dependents, tests) = two_callers_and_a_test();
+        let said = answering(&commit, &dependents, &tests);
+        // A name the file does not have there; another file; a line outside every function.
+        for (from, to) in [
+            (r#""name":"parse""#, r#""name":"refund""#),
+            (
+                r#""path":"src/lib.rs","start_line""#,
+                r#""path":"src/b.rs","start_line""#,
+            ),
+            (r#""kind":"function""#, r#""kind":"module""#),
+        ] {
+            assert!(said.contains(from), "{said}");
+            proofmesh.write("answer", &said.replace(from, to));
+            let reach = reached(asked_of(&proofmesh, &worktree, edit(&worktree), PLENTY).await);
+            assert_eq!(reach.subjects, Vec::<String>::new(), "{to}");
+        }
+    }
+
+    #[test]
+    fn what_is_put_in_between_two_functions_is_in_neither() {
+        let said = |ids: [&str; 2]| {
+            let row = |id| {
+                json!({ "symbol": { "id": id, "kind": "function", "name": "parse",
+                    "path": "src/lib.rs", "start_line": 3 } })
+            };
+            let answer = Answer {
+                commit: None,
+                freshness: String::new(),
+                envelope: json!({ "data": { "results": ids.map(row) } }),
+            };
+            let lines = BTreeMap::from([(4, true), (5, false)]);
+            symbols(&answer, "src/lib.rs", BEFORE, &lines)
+        };
+        assert_eq!(said(["p", "p"]), Some(vec![("p".into(), "parse".into())]));
+        assert_eq!(said(["p", "o"]), None);
+    }
+
+    /// The agent can write its worktree's `.git`, and what Proofmesh knows of another project is
+    /// not its to have drawn.
+    #[tokio::test]
+    async fn a_worktree_pointed_at_another_repository_and_an_ambiguous_name_draw_nothing() {
+        let (proofmesh, _beside, worktree, _) = project();
+        let mut backslash = edit(&worktree);
+        backslash.file = worktree.join("src\\lib.rs");
+        let impact = asked_of(&proofmesh, &worktree, backslash, PLENTY).await;
+        assert_eq!(impact, Impact::Nothing);
+
+        let (other, _theirs, theirs, _) = project();
+        proofmesh.register(&[("repo_a", &other.project.path().canonicalize().unwrap())]);
+        std::fs::copy(theirs.join(".git"), worktree.join(".git")).unwrap();
+        assert_eq!(GitService.main_checkout(&worktree), None);
+        let impact = asked_of(&proofmesh, &worktree, edit(&worktree), PLENTY).await;
+        assert_eq!(impact, Impact::Nothing);
+        // And where that repository has it, it is still not the one Tervin cut it from.
+        let place = Where {
+            root: theirs.clone(),
+            repo: worktree,
+        };
+        let impact = of(&proofmesh.client, edit(&theirs), place, PLENTY).await;
+        assert_eq!(impact, Impact::Nothing);
+        assert_eq!(proofmesh.left("pids"), "", "a server was started");
     }
 
     #[tokio::test]
@@ -632,7 +801,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
         let (first, last) = answer.split_once("find_tests").expect("the last question");
         let newer = format!("{first}find_tests{}", last.replace("snap_1", "snap_2"));
         proofmesh.write("answer", &newer);
-        let impact = of(&proofmesh.client, edit(&worktree), PLENTY).await;
+        let impact = asked_of(&proofmesh, &worktree, edit(&worktree), PLENTY).await;
         assert!(matches!(impact, Impact::Unanswered { .. }), "{impact:?}");
     }
 
@@ -643,12 +812,12 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
         outside.file = beside.path().join("other.rs");
         std::fs::write(&outside.file, BEFORE).unwrap();
         assert_eq!(
-            of(&proofmesh.client, outside, PLENTY).await,
+            asked_of(&proofmesh, &worktree, outside, PLENTY).await,
             Impact::Nothing
         );
         proofmesh.register(&[("repo_b", beside.path())]);
         assert_eq!(
-            of(&proofmesh.client, edit(&worktree), PLENTY).await,
+            asked_of(&proofmesh, &worktree, edit(&worktree), PLENTY).await,
             Impact::Nothing
         );
         assert_eq!(proofmesh.left("pids"), "", "a server was started");
@@ -661,12 +830,18 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
         proofmesh.write("answer", &answering(&commit, &wrong, &wrong));
         let why = "Proofmesh did not answer: its answer could not be read.";
         assert_eq!(
-            of(&proofmesh.client, edit(&worktree), PLENTY).await,
+            asked_of(&proofmesh, &worktree, edit(&worktree), PLENTY).await,
             Impact::Unanswered { why: why.into() }
         );
         proofmesh.write("answer", "sleep 600");
         assert_eq!(
-            of(&proofmesh.client, edit(&worktree), Duration::from_secs(2)).await,
+            asked_of(
+                &proofmesh,
+                &worktree,
+                edit(&worktree),
+                Duration::from_secs(2)
+            )
+            .await,
             Impact::Unanswered {
                 why: "Proofmesh did not answer in time.".into()
             }
@@ -676,7 +851,8 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
     #[tokio::test]
     async fn what_proofmesh_wrote_is_cleaned_cut_short_and_bounded() {
         let (proofmesh, _beside, worktree, commit) = project();
-        let row = json!({ "name": "a\u{1b}[2J\u{202e}b", "path": "x".repeat(900), "line": "4" });
+        let row = json!({ "name": "a\u{1b}[2J\u{202e}b", "path": "x".repeat(900), "line": "4",
+            "evidence": "call" });
         let rows = json!({
             "totals": { "dependents": 40, "executing": 40 },
             "stopped_by": "node_budget",
@@ -684,7 +860,8 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
             "tests": vec![row; 40],
         });
         proofmesh.write("answer", &answering(&commit, &rows, &rows));
-        let found = reached(of(&proofmesh.client, edit(&worktree), PLENTY).await).dependents;
+        let found =
+            reached(asked_of(&proofmesh, &worktree, edit(&worktree), PLENTY).await).dependents;
         assert_eq!(found.total, 40);
         assert!(found.at_least);
         assert_eq!(found.shown.len(), SHOWN);
@@ -695,7 +872,7 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
 
     #[test]
     fn only_a_call_that_changes_a_file_is_an_edit() {
-        let given = |tool: &str, input: Value| Edit::of(tool, &input, "/code", "/code");
+        let given = |tool: &str, input: Value| Edit::of(tool, &input, "/code");
         let at = json!({ "path": "src/a.rs" });
         for tool in [
             "Write",
@@ -724,20 +901,22 @@ printf '{{"jsonrpc":"2.0","id":%s,"result":{{"structuredContent":%s}}}}\n' "$id"
     fn the_lines_asked_about_are_the_ones_that_change() {
         let lines = |old: &str, new: &str| {
             let replaced = vec![(old.to_string(), new.to_string())];
-            Edit {
-                root: "/".into(),
-                file: "/a".into(),
-                replaced,
-            }
-            .lines_in(BEFORE)
+            let file = "/a".into();
+            let lines = Edit { file, replaced }.lines_in(BEFORE)?;
+            Some(lines.into_iter().collect::<Vec<_>>())
         };
-        assert_eq!(lines("one()", "two()"), Some(vec![4]));
+        let one = |line| Some(vec![(line, false)]);
+        assert_eq!(lines("one()", "two()"), one(4));
         let quoted = "fn parse() {\n    one();\n}\n\nfn other() {\n";
-        assert_eq!(lines(quoted, &quoted.replace("one", "two")), Some(vec![4]));
-        // Put in after the line it is under, and taken out.
+        assert_eq!(lines(quoted, &quoted.replace("one", "two")), one(4));
+        // Put in between two lines, at the top of the file, and taken out.
         let under = "fn other() {\n";
-        assert_eq!(lines(under, &format!("{under}    two();\n")), Some(vec![7]));
-        assert_eq!(lines("    one();\n", ""), Some(vec![4]));
+        assert_eq!(
+            lines(under, &format!("{under}    two();\n")),
+            Some(vec![(7, true), (8, false)])
+        );
+        assert_eq!(lines("use std::fs;", "use a;\nuse std::fs;"), None);
+        assert_eq!(lines("    one();\n", ""), one(4));
         assert_eq!(lines("absent", "two"), None);
     }
 }

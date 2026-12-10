@@ -2567,14 +2567,11 @@ impl Holds {
         self.waiting.lock().remove(id);
     }
 
-    /// Keep the edit `id` asks for, and drop every one whose request is not in `pending`.
-    pub fn note_edit(
-        &self,
-        id: RequestId,
-        edit: crate::impact::Edit,
-        pending: &[rules_engine::ApprovalRequest],
-    ) {
+    /// Keep the edit `id` asks for, and drop every one whose request is no longer waiting.
+    pub fn note_edit(&self, id: RequestId, edit: crate::impact::Edit, rules: &RulesEngine) {
         let mut edits = self.edits.lock();
+        // Read under the lock, or one noted meanwhile would be missing from it and dropped.
+        let pending = rules.pending_requests();
         edits.retain(|id, _| pending.iter().any(|request| request.id == *id));
         edits.insert(id, edit);
     }
@@ -2707,7 +2704,6 @@ impl PermissionArbiter for TervinArbiter {
         // Gemini session asking to `rm -rf` a directory must not be presented to the
         // user as Claude Code asking.
         let ground = (self.ground)(Some(thread_id), cwd);
-        let root = ground.worktree_root.clone().or(ground.project_root.clone());
         let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true).standing_in(
             ground.worktree_root,
             ground.project_root,
@@ -2721,10 +2717,8 @@ impl PermissionArbiter for TervinArbiter {
         };
         // Before anything slower, because the request is already there to be drawn.
         if let Decision::RequireApproval { request } = &decision {
-            let root = root.unwrap_or_default();
-            if let Some(edit) = crate::impact::Edit::of(tool_name, input, cwd, &root) {
-                self.holds
-                    .note_edit(request.id.clone(), edit, &self.rules.pending_requests());
+            if let Some(edit) = crate::impact::Edit::of(tool_name, input, cwd) {
+                self.holds.note_edit(request.id.clone(), edit, &self.rules);
             }
         }
 
@@ -3448,13 +3442,11 @@ mod tests {
                 .arg(&project)
                 .status();
             assert!(made.expect("git").success());
-            let (mut arbiter, _dir) = arbiter();
-            let root = project.display().to_string();
-            arbiter.ground = Arc::new(move |_, cwd| rules_engine::Ground {
-                cwd: cwd.to_string(),
-                project_root: Some(root.clone()),
-                ..Default::default()
-            });
+            let (arbiter, _dir) = arbiter();
+            let place = crate::impact::Where {
+                root: project.clone(),
+                repo: project.clone(),
+            };
             let input = serde_json::json!({ "path": project.join("lib.rs") });
             let (rules, holds) = (Arc::clone(&arbiter.rules), Arc::clone(&arbiter.holds));
             let person = async {
@@ -3473,7 +3465,7 @@ mod tests {
                         }
                     };
                     tokio::select! {
-                        _ = crate::impact::of(&scripted.client, edit, crate::impact::WITHIN) => {}
+                        _ = crate::impact::of(&scripted.client, edit, place, crate::impact::WITHIN) => {}
                         () = out => {}
                     }
                     assert!(scripted.left("received").contains("tools/call"));

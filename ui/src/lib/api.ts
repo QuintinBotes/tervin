@@ -2354,8 +2354,8 @@ export interface ImpactFound {
  * What an agent's file edit reaches, as the person's own Proofmesh has it (#342).
  *
  * `nothing` is most requests: not an edit, no Proofmesh, or a project it was never given.
- * `difference` is what Tervin saw of the agent's copy beside `commit`, and `none_seen` is not
- * that there is none. An empty `subjects` is a question about the whole of `file`.
+ * `difference` is what Tervin saw of the agent's copy beside what Proofmesh read, and `none_seen`
+ * is not that there is none. An empty `subjects` is a question about the whole of `file`.
  */
 export type EditImpact =
   | { state: "nothing" }
@@ -2363,7 +2363,7 @@ export type EditImpact =
   | {
       state: "reach";
       commit: string;
-      difference: "none_seen" | "other_commit" | "other_file";
+      difference: "none_seen" | "other_commit" | "other_file" | "not_compared";
       subjects: string[];
       file: string;
       dependents: ImpactFound;

@@ -334,6 +334,7 @@ describe("The permission gate", () => {
     await sheet.waitForDisplayed({ timeout: 20_000, timeoutMsg: "the edit was not held" });
     expect(await $('[data-testid="approval-allow-once"]').isEnabled()).toBe(true);
     expect(await $('[data-testid="approval-deny"]').isEnabled()).toBe(true);
+    const before = await $('[data-testid="approval-deny"]').getLocation();
 
     const reach = await $('[data-testid="approval-impact"]');
     await reach.waitUntil(async () => (await reach.getText()) !== "", {
@@ -341,9 +342,11 @@ describe("The permission gate", () => {
       timeoutMsg: "the approval never said what the edit reaches",
     });
     const said = await reach.getText();
-    expect(said).toContain("Proofmesh: 2 places depend on describe, within three steps.");
+    expect(said).toContain("2 places depend on describe, within three steps.");
     expect(said).toContain("1 test runs it.");
-    expect(said).toContain(head().slice(0, 8));
+    expect(said).toContain(`Proofmesh, reading commit ${head().slice(0, 8)}:`);
+    // Where it was when the person could first press it.
+    expect(await $('[data-testid="approval-deny"]').getLocation()).toEqual(before);
 
     await $('[data-testid="approval-deny"]').click();
     await waitFor("the refusal never reached the agent", async () =>

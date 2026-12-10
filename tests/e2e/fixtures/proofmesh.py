@@ -10,6 +10,7 @@ is tested in `crates/tervin-app/src/proofmesh.rs` and `impact.rs`.
 import json
 import os
 import sys
+import time
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "proofmesh.json")) as f:
     about = json.load(f)
@@ -42,12 +43,15 @@ for line in sys.stdin:
     result = {"serverInfo": {"name": "proofmesh"}}
     if message["method"] == "tools/call":
         params = message["params"]
+        # Long enough for the approval to be drawn, and measured, before what it says arrives.
+        time.sleep(0.5)
         result = {
             "structuredContent": {
                 "snapshot": {
                     "id": "snap_e2e",
                     "repository_id": "repo_e2e",
                     "commit": about["commit"],
+                    "published_at": "2999-01-01T00:00:00Z",
                 },
                 "data": data(params["name"], params["arguments"]),
                 "limitations": ["This one is scripted."],

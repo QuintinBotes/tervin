@@ -6,9 +6,11 @@
  *
  * **Its two lines' room is there from the first paint and stays**, whatever comes back, because
  * an answer that pushed the buttons down would move Allow under a pointer already on its way.
+ * What does not fit is cut, and whole in the title and behind the disclosure.
  */
 
 import { useEffect, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import {
   approvalImpact,
   type ApprovalRequest,
@@ -43,17 +45,26 @@ function Asked({ id }: { id: string }) {
   }, [id]);
 
   return (
-    <div className="min-h-8 flex-none text-xs" role="status" data-testid="approval-impact">
-      {impact.state === "unanswered" && impact.why}
+    <div
+      className="min-h-8 flex-none text-xs leading-4 [overflow-wrap:anywhere]"
+      role="status"
+      data-testid="approval-impact"
+    >
+      {impact.state === "unanswered" && (
+        <div className="line-clamp-2" title={impact.why}>
+          {impact.why}
+        </div>
+      )}
       {impact.state === "reach" && (
-        <details>
-          <summary className="cursor-pointer">
-            {sentence(impact)}{" "}
-            <span title={impact.commit}>
-              {t(`impact.read.${impact.difference}`, { commit: impact.commit.slice(0, SHORT) })}
+        <details className="group">
+          <summary className="flex cursor-pointer list-none gap-1 outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden className="size-4 flex-none group-open:rotate-90" />
+            <span className="line-clamp-2" title={sentence(impact, impact.commit)}>
+              {sentence(impact, impact.commit.slice(0, SHORT))}
             </span>
           </summary>
-          <div className="mt-1 flex max-h-48 flex-col gap-1.5 overflow-auto select-text [overflow-wrap:anywhere]">
+          <div className="mt-1 flex max-h-48 flex-col gap-1.5 overflow-auto select-text">
+            <div>{sentence(impact, impact.commit)}</div>
             <Places title={t("impact.list.dependents")} found={impact.dependents} />
             <Places title={t("impact.list.tests")} found={impact.tests} />
             {impact.limitations.length > 0 && (
@@ -72,7 +83,11 @@ function Asked({ id }: { id: string }) {
   );
 }
 
-function sentence({ subjects, dependents, tests }: Extract<Impact, { state: "reach" }>): string {
+/** The commit first: whether this is the code being edited is the part that may not be cut. */
+function sentence(
+  { difference, subjects, dependents, tests }: Extract<Impact, { state: "reach" }>,
+  commit: string,
+): string {
   const [name, ...others] = subjects;
   const what =
     name === undefined
@@ -85,7 +100,8 @@ function sentence({ subjects, dependents, tests }: Extract<Impact, { state: "rea
       n: found.total,
       what,
     });
-  return `${say("impact.dependents", dependents)} ${say("impact.tests", tests)}`;
+  const read = t(`impact.read.${difference}`, { commit });
+  return `${read} ${say("impact.dependents", dependents)} ${say("impact.tests", tests)}`;
 }
 
 function Places({ title, found }: { title: string; found: ImpactFound }) {
