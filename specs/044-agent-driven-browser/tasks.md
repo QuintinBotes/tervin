@@ -72,7 +72,7 @@ agent; spec 034 FR-005 for driving to leave `Partial`.
 ## Phase 7: Interface, documents, and what stays open
 
 - [ ] T019 [US1] [UI: after 048 phase 4] Failing tests in a new `ui/src/surfaces/agents/agents.drive.dom.test.tsx`: `the_main_window_names_the_pane_or_thread_driving_and_draws_stop`, `the_grant_sheet_says_this_page_may_load_from_and_send_to_the_internet`, `a_preview_with_no_channel_is_not_offered_for_driving`, `the_last_action_is_drawn_as_dispatched_refused_or_timed_out`. Then "Open preview for an agent" (palette and Agents), the grant sheet and the session row in `ui/src/surfaces/agents/AgentsSurface.tsx` as 048 T063 redraws it, with a new `useDrive.ts`.
-- [ ] T020 [BLOCKED: owner] Do reads inside a session (console, network, capture) need the person's attach per read, as 034 FR-007 has it, or does the grant cover them until Stop? Default: the grant covers reads for that preview until Stop, each still an audit pair.
+- [ ] T020 **2026-12-10: waits for the browser security design (034 T031).** [BLOCKED: owner] Do reads inside a session (console, network, capture) need the person's attach per read, as 034 FR-007 has it, or does the grant cover them until Stop? Default: the grant covers reads for that preview until Stop, each still an audit pair.
 - [ ] T021 [BLOCKED: spec 034 FR-005] Subresource blocking is not built, so page script may send what an agent typed off this machine. Driving stays `Partial` and the grant sheet says "this page may load from, and send to, the internet" until a remote subresource has been observed refused.
 - [ ] T022 [P] `SECURITY.md`: a "Driving a preview" section (what a session sends to the agent's runtime: page text, summaries, captures, as attached by the person's grant; the secret-field rule and its limit with a field declared `type="text"`; no import, permanently), and its prose row beside `nothing_leaves_this_machine.rs`'s list. `docs/AGENTS.md`: the capability row `Partial` with its note (FR-013).
 - [ ] T023 [P] `docs/ARCHITECTURE.md` beside `:2110`: the control channel, why it is inherited and unnamed, and that the page still has no route to the host.
@@ -81,8 +81,8 @@ agent; spec 034 FR-005 for driving to leave `Partial`.
 
 ## Phase 8: Owner questions
 
-- [ ] T024 [BLOCKED: owner] Is a session bound to the origin it was granted on? Default: yes; a navigation to another port on this machine ends the session and says why.
-- [ ] T025 [BLOCKED: owner] The new action kind's default answers. Default: allow click and wait inside a granted session, ask on the first `type` per session and on every `navigate`; nothing allowed outside a session.
+- [ ] T024 **2026-12-10: waits for the browser security design (034 T031).** [BLOCKED: owner] Is a session bound to the origin it was granted on? Default: yes; a navigation to another port on this machine ends the session and says why.
+- [ ] T025 **2026-12-10: waits for the browser security design (034 T031).** [BLOCKED: owner] The new action kind's default answers. Default: allow click and wait inside a granted session, ask on the first `type` per session and on every `navigate`; nothing allowed outside a session.
 
 ---
 

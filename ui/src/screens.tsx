@@ -390,6 +390,7 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
     { id: "r3", name: "rm -rf /*", pattern: { match: "prefix", prefix: "rm -rf /" }, effect: "deny", reason: "Recursive delete.", enabled: true, source: "user" },
   ],
   audit_recent: () => [],
+  audit_unrecorded: () => [],
   task_list: () => TASKS,
   spec_list: () => [],
   role_list: () => [],

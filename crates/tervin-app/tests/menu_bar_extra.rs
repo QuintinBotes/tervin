@@ -219,7 +219,10 @@ impl Workspace {
                     "Fixture",
                     tervin_core::Tier::Structured,
                 ),
-                cwd: std::path::PathBuf::from(&self.cwd),
+                placement: tervin_app::commands::ThreadPlacement::Shared {
+                    path: std::path::PathBuf::from(&self.cwd),
+                    reason: "fixture".into(),
+                },
             },
         );
         thread.id
@@ -476,6 +479,24 @@ mod menu_bar_extra {
                 .contains_key(&ThreadId::from_external(named)),
             "the menu asked to stop a Thread Tervin holds no session for"
         );
+    }
+
+    /// #427, and here because the registry's fixture is: a window that reloaded is told where
+    /// a Thread was put, and nothing about one that no session is held for.
+    #[test]
+    fn a_running_thread_is_asked_about_with_where_tervin_put_it() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let thread = ws.start_thread("Rewrite the parser");
+        let asked =
+            |id: &str| tervin_app::commands::info_of_running_thread(&ws.state, id.to_string());
+
+        let info = asked(thread.as_str()).expect("the session is held");
+        assert_eq!(
+            serde_json::to_value(&info).unwrap()["placement"],
+            serde_json::json!({ "kind": "shared", "path": ws.cwd, "reason": "fixture" }),
+        );
+        assert!(asked("thr_gone").is_none());
     }
 
     /// #358: a finished Thread whose session Tervin still holds is listed with its Stop,

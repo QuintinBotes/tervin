@@ -86,13 +86,13 @@ one commit; `every_outbound_network_call_site_is_named_and_justified` fails othe
 
 ## Phase 7: Owner questions
 
-- [ ] T032 [BLOCKED: owner] Q1: where do Integrations and Team go on a Settings page of seven fixed sections? Default: rows in Advanced.
-- [ ] T033 [BLOCKED: owner] Q2: the GitHub token's source: a variable name or `gh auth token`? Default: the variable `GITHUB_TOKEN` through the login shell.
-- [ ] T034 [BLOCKED: owner] Q3: may a pane program's notification text go to Slack or email? Default: no; the `program` row is desktop only.
-- [ ] T035 [BLOCKED: owner] Q4: retire FR-009's Bell source, since spec 036 already reads OSC notifications and spec 048 removes the Bell? Default: retire it.
-- [ ] T036 [BLOCKED: owner] Q5: SAML with a POST binding to loopback, or OIDC only? Default: OIDC only.
-- [ ] T037 [BLOCKED: owner] Q6: `prices.toml` (FR-013) against the Codex adapter's refusal of a price list? Default: not built; costs show tokens where money is not reported.
-- [ ] T038 [BLOCKED: owner] Q7: "include the command text" off by default per channel? Default: off (T015).
+- [x] T032 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q1: where do Integrations and Team go on a Settings page of seven fixed sections? Default: rows in Advanced.
+- [x] T033 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q2: the GitHub token's source: a variable name or `gh auth token`? Default: the variable `GITHUB_TOKEN` through the login shell.
+- [x] T034 **Decided 2026-12-10 by the owner: no.** [was BLOCKED: owner] Q3: may a pane program's notification text go to Slack or email? Default: no; the `program` row is desktop only.
+- [x] T035 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q4: retire FR-009's Bell source, since spec 036 already reads OSC notifications and spec 048 removes the Bell? Default: retire it.
+- [x] T036 **Decided 2026-12-10 by the owner: neither: team sign-in is not built.** [was BLOCKED: owner] Q5: SAML with a POST binding to loopback, or OIDC only? Default: OIDC only.
+- [ ] T037 **Decided 2026-12-10 by the owner: yes, cost in money from a price list.** [was BLOCKED: owner] Q6: `prices.toml` (FR-013) against the Codex adapter's refusal of a price list? Default: not built; costs show tokens where money is not reported.
+- [x] T038 **Decided 2026-12-10 by the owner: off, and Slack only: no email.** [was BLOCKED: owner] Q7: "include the command text" off by default per channel? Default: off (T015).
 
 ---
 
