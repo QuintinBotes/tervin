@@ -84,7 +84,8 @@ pub enum Effect {
 pub enum Pattern {
     /// The whole command, after whitespace normalisation.
     Exact { command: String },
-    /// The command begins with this text.
+    /// The command begins with this text, after whitespace normalisation. Byte for byte in an
+    /// [`Effect::Allow`] rule.
     Prefix { prefix: String },
     /// The program being run, ignoring its path.
     Program { program: String },
@@ -159,7 +160,17 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     // that can match every segment of a line it does not match itself, so asking only
     // about segments would let `^…setup\.sh$|^sh$` allow `curl … | sh` — a loosening
     // arriving through the check written to tighten.
-    if !pattern.matches(action) {
+    //
+    // A prefix is held to every byte: `rm "a  b"` begins with `rm "a b"` once its spaces are
+    // collapsed, and removes another file (#504).
+    let covers = |text: &str| {
+        pattern.matches(text)
+            && match pattern {
+                Pattern::Prefix { prefix } => text.trim_start().starts_with(prefix.trim_start()),
+                _ => true,
+            }
+    };
+    if !covers(action) {
         return false;
     }
     if matches!(pattern, Pattern::Exact { .. }) {
@@ -176,7 +187,7 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     // No segments is not "every segment": an empty line, or one that is nothing but
     // `VAR=value` assignments, gives the rule nothing to have read. Such a line falls
     // through to the classifier, which is where a line with no command in it belongs.
-    if segments.is_empty() || !segments.iter().all(|s| pattern.matches(&s.raw)) {
+    if segments.is_empty() || !segments.iter().all(|s| covers(&s.raw)) {
         return false;
     }
     // And as the shells hand each program its words (#269, #272), which the classifier reads
@@ -189,7 +200,7 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
     ] {
         if !reading.fully_read()
             || reading.segments.is_empty()
-            || !reading.segments.iter().all(|s| pattern.matches(&s.raw))
+            || !reading.segments.iter().all(|s| covers(&s.raw))
         {
             return false;
         }
@@ -201,7 +212,7 @@ pub(crate) fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bo
         Pattern::Program { program } => {
             crate::classify::programs_at_c1a352a(text).contains(program)
         }
-        _ => pattern.matches(text),
+        _ => covers(text),
     };
     at_c1a352a(action)
         && crate::classify::commands_at_c1a352a(action)
@@ -1742,6 +1753,30 @@ mod tests {
                 e.evaluate("echo rm # rm x", ActionKind::Command, &ctx()),
                 Decision::Allow { .. }
             ));
+        }
+    }
+
+    #[test]
+    fn a_prefix_allow_matches_no_other_command_a_difference_in_spacing_makes() {
+        // #504, as #461 for an exact rule.
+        let prefix = |text: &str| Pattern::Prefix {
+            prefix: text.to_string(),
+        };
+        for (rule, line) in [
+            ("rm \"a b\"", "rm \"a  b\""),
+            ("rm 'a b'", "rm 'a\tb' c"),
+            ("rm a\\ b", "rm a\\  b"),
+            ("rm 'a b'", "rm 'a b' && rm 'a  b'"),
+        ] {
+            assert!(!covers_everything_that_runs(&prefix(rule), line), "{line}");
+            assert!(prefix(rule).matches(line), "a rule that denies {line}");
+        }
+        for (rule, line) in [
+            ("rm \"a b\"", "rm \"a b\" c"),
+            ("npm run", "npm run a && npm run b"),
+            ("npm run", "  npm run a"),
+        ] {
+            assert!(covers_everything_that_runs(&prefix(rule), line), "{line}");
         }
     }
 
