@@ -131,6 +131,9 @@ describe("a command stored with a launch configuration", () => {
 
     await waitFor(() => expect(offer()).toBeDefined());
     expect(offer()!.text).toContain("serve");
+    // Marked as the file's, so the toast draws it as it will be typed (#416).
+    expect(offer()!.parts).toContainEqual({ untrusted: "npm run dev", ltr: true });
+    expect(offer()!.parts!.map((p) => (typeof p === "string" ? p : p.untrusted)).join("")).toBe(offer()!.text);
     // The mark arranged an offer and typed nothing.
     expect(written()).toEqual([]);
 

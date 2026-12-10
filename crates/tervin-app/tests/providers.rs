@@ -9,6 +9,8 @@
 //! Tests that set a process environment variable take `one_at_a_time`, because the
 //! environment is process-wide and the status reads it.
 
+mod throwaway_home;
+
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex, Mutex as StdMutex, MutexGuard};
 
@@ -1191,7 +1193,7 @@ fn no_provider_type_that_holds_a_value_derives_debug_or_serialize() {
 #[allow(clippy::await_holding_lock)] // As above: the guard covers `HOME` for the whole run.
 async fn a_key_typed_into_the_app_is_in_no_file_under_the_config_dir() {
     let _one = one_at_a_time();
-    let home = tempfile::tempdir().unwrap();
+    let home = crate::throwaway_home::ThrowawayHome::new();
     let (old_home, old_shell) = (std::env::var_os("HOME"), std::env::var_os("SHELL"));
     std::env::set_var("HOME", home.path());
     std::env::remove_var("SHELL");

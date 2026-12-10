@@ -969,6 +969,53 @@ fn a_child_that_exits_is_reported_with_its_status() {
 }
 
 #[test]
+fn a_pty_sessions_child_pid_is_the_shell_it_started() {
+    // Spec 040, Part B: the id the daemon hands across is the pane's own child, which the
+    // shell can say for itself (`$$`), and its parent is this process, which spawned it.
+    let config = PtyConfig::command(
+        PaneId::new(),
+        "/bin/sh",
+        vec!["-c".to_string(), "echo pid=$$; sleep 5".to_string()],
+        None,
+    );
+    let (tx, rx) = mpsc::channel();
+    let session = PtySession::spawn(
+        config,
+        Arc::new(move |e| {
+            let _ = tx.send(e);
+        }),
+    )
+    .unwrap();
+    let child = session
+        .child_process()
+        .expect("the child is read at the spawn");
+
+    let mut text = String::new();
+    let deadline = Instant::now() + TIMEOUT;
+    while Instant::now() < deadline && !text.contains('\n') {
+        if let Ok(PtyEvent::Chunk(chunk)) = rx.recv_timeout(Duration::from_millis(250)) {
+            text.push_str(&String::from_utf8_lossy(&chunk.bytes));
+        }
+    }
+    assert!(
+        text.contains(&format!("pid={}", child.pid)),
+        "the shell said {text:?}, the session named {}",
+        child.pid
+    );
+    let ppid = std::process::Command::new("ps")
+        .args(["-o", "ppid=", "-p", &child.pid.to_string()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&ppid.stdout).trim(),
+        std::process::id().to_string()
+    );
+    // Read again from the kernel, it is the same process: the start time matches.
+    assert_eq!(terminal_core::process::read(child.pid), Some(child));
+    let _ = session.kill();
+}
+
+#[test]
 fn tervin_identifies_itself_to_the_child() {
     // Shell hooks key off TERM_PROGRAM, and truecolor must be advertised or
     // prompts fall back to 256 colours.

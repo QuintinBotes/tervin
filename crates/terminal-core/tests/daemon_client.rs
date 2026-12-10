@@ -483,6 +483,7 @@ fn a_refusal_about_a_resize_is_not_taken_as_the_answer_to_a_spawn() {
             panes: vec![PaneStatus {
                 pane_id: pane_id.clone(),
                 alive: true,
+                child: None,
             }],
         },
     ]);

@@ -7,8 +7,10 @@
  */
 
 import { CircleCheck, CircleX, Info, TriangleAlert, type LucideIcon } from "lucide-react";
+import type { ReviewText } from "@/lib/layouts";
 import type { ToastAction, ToastTone } from "@/lib/toasts";
 import { Button } from "@/components/ui/button";
+import { Said } from "@/design/tervin/Literal";
 import { cn } from "@/lib/utils";
 
 const GLYPH: Record<ToastTone, { icon: LucideIcon; ink: string }> = {
@@ -29,9 +31,11 @@ export interface ToastProps {
   onRelease?: () => void;
   /** Whether a long sentence wraps rather than staying on one line. */
   wrap?: boolean;
+  /** See {@link ToastRecord.parts}: drawn in place of `text`, whole, however long it is. */
+  parts?: ReviewText;
 }
 
-export function Toast({ tone, text, leaving, action, onHold, onRelease, wrap }: ToastProps) {
+export function Toast({ tone, text, leaving, action, onHold, onRelease, wrap, parts }: ToastProps) {
   const { icon: Icon, ink } = GLYPH[tone];
   return (
     <div
@@ -41,11 +45,16 @@ export function Toast({ tone, text, leaving, action, onHold, onRelease, wrap }: 
       role="status"
       onPointerEnter={onHold}
       onPointerLeave={onRelease}
-      className="pointer-events-auto flex min-h-11 max-w-full items-center gap-3 rounded-xl border bg-popover py-1.5 pr-1.5 pl-3.5 text-sm text-popover-foreground shadow-md duration-200 animate-in fade-in-0 slide-in-from-bottom-2 data-[leaving]:animate-out data-[leaving]:fade-out-0 data-[leaving]:fill-mode-forwards"
+      // `shrink-0`: the host is a column bounded in height, and `min-h-11` lets a tall row be
+      // squeezed to one line's height with its words outside it.
+      className="pointer-events-auto flex min-h-11 shrink-0 max-w-full items-center gap-3 rounded-xl border bg-popover py-1.5 pr-1.5 pl-3.5 text-sm text-popover-foreground shadow-md duration-200 animate-in fade-in-0 slide-in-from-bottom-2 data-[leaving]:animate-out data-[leaving]:fade-out-0 data-[leaving]:fill-mode-forwards"
     >
       <Icon aria-hidden className={cn("size-4 flex-none", ink)} />
-      <span data-slot="toast-text" className={cn("min-w-0", wrap ? "text-pretty" : "whitespace-nowrap")}>
-        {text}
+      <span
+        data-slot="toast-text"
+        className={cn("min-w-0", parts ? "[overflow-wrap:anywhere]" : wrap ? "text-pretty" : "whitespace-nowrap")}
+      >
+        {parts ? <Said text={parts} /> : text}
       </span>
       {action ? (
         <Button variant="outline" size="sm" data-testid={action.testId} onClick={action.onSelect}>

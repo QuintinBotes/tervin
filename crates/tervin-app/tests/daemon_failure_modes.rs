@@ -21,6 +21,8 @@
 //! directory in the temp directory, every daemon started is this process's own child and
 //! is killed on the way out, and `HOME` is overridden so no real profile is written to.
 
+mod throwaway_home;
+
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -82,6 +84,8 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
+        // The `HOME` the tests that set one make in here; nothing for the ones that do not.
+        throwaway_home::remove_socket_dir(&self.0.join("h"));
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
