@@ -185,6 +185,9 @@ export function resetWorkspace(): void {
     systemAppearance: null,
     agents: null,
     notices: [],
+    // Every mount here raises one, because no Thread feed can subscribe with no backend, and
+    // it outlives the test that raised it by five seconds (#419).
+    toasts: [],
     // A dismissal left behind by one test would suppress the notice the next one is
     // asserting, and it would do it silently — the rail simply never draws the line.
     dismissedNotices: [],
