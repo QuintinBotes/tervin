@@ -1111,6 +1111,10 @@ pub struct AppState {
     /// edit changes the directory's fingerprint and [`AppState::project_consent`] reads
     /// that fresh.
     project_triggers: RwLock<Arc<Vec<Trigger>>>,
+    /// Held from the read to the swap by whatever puts a set in force, so a save and a
+    /// project reload take turns: one that published what it read before the other's
+    /// write would bring back a trigger just deleted (#474).
+    trigger_change: Mutex<()>,
     /// The last answer [`AppState::project_consent`] read, and when.
     ///
     /// See that method for why an answer that costs a directory walk is reused at all.
@@ -1180,13 +1184,17 @@ impl AppState {
         //
         // Blocks are deliberately exempt: a command and its output are small and stay
         // useful for years, while a transcript is large and stops being useful quickly.
+        let mut notices = Vec::new();
+        // A window that cannot be read may be "for ever", so nothing is deleted on a guess (#482).
         let retention = store
             .kv_get(RETENTION_KEY)
-            .ok()
-            .flatten()
-            .and_then(|v| v.parse::<u32>().ok())
-            .unwrap_or(DEFAULT_RETENTION_DAYS);
-        let mut notices = Vec::new();
+            .and_then(stored_retention)
+            .unwrap_or_else(|e| {
+                notices.push(format!(
+                    "Could not read how long to keep history: {e}. Nothing was deleted."
+                ));
+                0
+            });
         // The registry exists before the state that owns it, because the first task
         // Tervin performs is the prune immediately below.
         let tasks = crate::tasks::Tasks::new();
@@ -1250,7 +1258,11 @@ impl AppState {
         // become a trigger that silently stopped firing, which is indistinguishable from
         // a trigger whose output never arrived. Settings reports the same list when the
         // set is saved; this is for the run where nobody opens Settings.
-        let (stored_triggers, unreadable) = read_triggers(&store);
+        let (stored_triggers, unreadable) = read_triggers(&store).unwrap_or_else(|e| {
+            let sentence =
+                format!("Your saved triggers could not be read, so none are running: {e}.");
+            (Vec::new(), Some(sentence))
+        });
         if let Some(sentence) = unreadable {
             notices.push(sentence);
         }
@@ -1340,6 +1352,7 @@ impl AppState {
             quick_hotkey: crate::hotkey::Hotkey::default(),
             triggers: RwLock::new(Arc::new(triggers)),
             project_triggers: RwLock::new(Arc::new(project_triggers)),
+            trigger_change: Mutex::new(()),
             project_consent: Mutex::new(None),
             captures: crate::trigger_capture::PendingCaptures::default(),
             origins: Arc::new(crate::origin::PendingOrigins::default()),
@@ -1792,6 +1805,18 @@ impl AppState {
         Arc::clone(&self.triggers.read())
     }
 
+    /// Open a pane's record, matching against the trigger set in force.
+    ///
+    /// The set is read with the panes held, as [`put_in_force`](Self::put_in_force)
+    /// reaches them: read any earlier, a set swapped in between would be handed to every
+    /// pane but this one (#475).
+    pub fn open_pane(&self, pane_id: PaneId, mut pane: PaneState) {
+        let mut panes = self.panes.write();
+        pane.builder
+            .set_triggers(Arc::clone(&self.triggers.read().compiled));
+        panes.insert(pane_id, pane);
+    }
+
     /// Store a trigger set and put the compiled result in force.
     ///
     /// The order is the guarantee. Written first, so a store that refused the write
@@ -1803,6 +1828,7 @@ impl AppState {
     /// with one bad pattern in it is what a set looks like while someone is typing one,
     /// and the right outcome is the rest of it running and the bad one named.
     pub fn save_triggers(&self, triggers: &[Trigger]) -> Result<Arc<ActiveTriggers>, StoreError> {
+        let _turn = self.trigger_change.lock();
         write_triggers(&self.store, triggers)?;
         // Composed with the project's, which this call did not touch and must not drop:
         // the user editing their own triggers is not an answer about the directory, and
@@ -1851,16 +1877,19 @@ impl AppState {
     /// a trigger arriving in the compiled set is not a trigger that may run a command;
     /// see [`AppState::project_consent`].
     pub fn reload_project_triggers(&self) -> Arc<ActiveTriggers> {
+        let _turn = self.trigger_change.lock();
         let project = block_engine::workspace_dir::discover(&self.project_root()).triggers();
         // The answer belongs to the directory, and the directory has just been read
         // again; keeping the previous one would answer for bytes nobody looked at.
         *self.project_consent.lock() = None;
-        let (stored, _) = read_triggers(&self.store);
+        let (stored, _) = read_triggers(&self.store).unwrap_or_default();
         *self.project_triggers.write() = Arc::new(project.clone());
         self.put_in_force(&stored, &project)
     }
 
     /// Compile both sets together, swap them in, and hand them to every open pane.
+    ///
+    /// Called with [`trigger_change`](Self::trigger_change) held.
     fn put_in_force(&self, global: &[Trigger], project: &[Trigger]) -> Arc<ActiveTriggers> {
         let (compiled, problems) = compile_composed(global, project);
         let active = Arc::new(ActiveTriggers {
@@ -2024,11 +2053,14 @@ pub struct ActiveTriggers {
 /// error, for the reason `agents.toml` does: a database written by a later version, or
 /// truncated, must not stop Tervin from opening. It must also not be reported as "you
 /// have no triggers" — which is why the reason comes back rather than being logged.
-pub fn read_triggers(store: &Store) -> (Vec<Trigger>, Option<String>) {
-    let Some(raw) = store.kv_get(TRIGGERS_KEY).ok().flatten() else {
-        return (Vec::new(), None);
+///
+/// A read the database refused is the error, and not an empty set: the set is still
+/// there, and a panel that drew none would save none over it (#473).
+pub fn read_triggers(store: &Store) -> Result<(Vec<Trigger>, Option<String>), StoreError> {
+    let Some(raw) = store.kv_get(TRIGGERS_KEY)? else {
+        return Ok((Vec::new(), None));
     };
-    match serde_json::from_str::<Vec<Trigger>>(&raw) {
+    Ok(match serde_json::from_str::<Vec<Trigger>>(&raw) {
         Ok(triggers) => (triggers, None),
         Err(e) => (
             Vec::new(),
@@ -2039,7 +2071,7 @@ pub fn read_triggers(store: &Store) -> (Vec<Trigger>, Option<String>) {
                  Saving in Settings replaces the stored set."
             )),
         ),
-    }
+    })
 }
 
 /// Store a trigger set, replacing whatever was there.
@@ -2178,16 +2210,46 @@ pub fn record_consent(
     project_root: &Path,
     digest: &str,
 ) -> Result<Consent, block_engine::StoreError> {
+    let (at, json) = consent_record(digest);
+    store.kv_set(&consent_key(project_root), &json)?;
+    Ok(Consent::Given { at })
+}
+
+/// An answer given now, as it is stored, and when that is.
+fn consent_record(digest: &str) -> (String, String) {
     let at = chrono::Utc::now().to_rfc3339();
     let record = ConsentRecord {
         digest: digest.to_string(),
         at: at.clone(),
     };
-    // Cannot fail: two owned `String`s. Written this way rather than with `?` so the
-    // error type of this function stays the store's.
-    let json = serde_json::to_string(&record).unwrap_or_default();
-    store.kv_set(&consent_key(project_root), &json)?;
-    Ok(Consent::Given { at })
+    // Cannot fail: two owned `String`s.
+    (at, serde_json::to_string(&record).unwrap_or_default())
+}
+
+/// Where an answer for this project is recorded, if one is, for these files or others.
+pub fn recorded_consent(store: &Store, project_root: &Path) -> Option<String> {
+    let key = consent_key(project_root);
+    matches!(store.kv_get(&key), Ok(Some(_))).then_some(key)
+}
+
+/// [`record_consent`], or `None` and nothing recorded where the answer that was there as
+/// the grant began is not any more: a withdrawal it must not write over (#290).
+///
+/// `earlier` is what [`recorded_consent`] said before the files were read.
+pub fn renew_consent(
+    store: &Store,
+    project_root: &Path,
+    digest: &str,
+    earlier: Option<&str>,
+) -> Result<Option<Consent>, block_engine::StoreError> {
+    let key = consent_key(project_root);
+    let (at, json) = consent_record(digest);
+    if earlier == Some(key.as_str()) {
+        let renewed = store.kv_replace(&key, &json)?;
+        return Ok(renewed.then_some(Consent::Given { at }));
+    }
+    store.kv_set(&key, &json)?;
+    Ok(Some(Consent::Given { at }))
 }
 
 /// Take back an answer, leaving the question open.
@@ -3076,6 +3138,40 @@ mod tests {
         }
         std::fs::create_dir(&spelled).unwrap();
         assert_ne!(consent_key(&raw), consent_key(&spelled));
+    }
+
+    #[test]
+    fn a_grant_under_way_does_not_finish_over_a_withdrawal() {
+        // #290: two windows, so two connections. The first is between comparing the files
+        // and writing its answer when the second withdraws the one on record.
+        let (dir, first) = project_with_workspace_dir(A_WORKFLOW);
+        let root = dir.path().join("project");
+        let second = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let found = block_engine::workspace_dir::discover(&root);
+        let grant = |earlier: Option<String>| {
+            renew_consent(&first, &root, &found.digest, earlier.as_deref()).expect("a write")
+        };
+        record_consent(&first, &root, "what was there before").unwrap();
+        let earlier = recorded_consent(&first, &root);
+        assert!(earlier.is_some());
+
+        forget_consent(&second, &root).expect("withdraw the answer");
+        assert_eq!(grant(earlier), None);
+        assert_eq!(
+            read_consent(&second, &root, &found.digest),
+            Consent::Unasked
+        );
+
+        // One that begins with no answer there is recorded, and so is one over an answer
+        // that is there still.
+        let earlier = recorded_consent(&first, &root);
+        assert_eq!(earlier, None);
+        assert!(grant(earlier).is_some());
+        assert!(grant(recorded_consent(&first, &root)).is_some());
+        assert!(matches!(
+            read_consent(&second, &root, &found.digest),
+            Consent::Given { .. }
+        ));
     }
 
     #[test]

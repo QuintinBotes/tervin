@@ -139,6 +139,16 @@ describe("the list that addresses a live Thread", () => {
       view.container.querySelector('[data-testid="composer-mentions"]')!.textContent,
     ).toContain("Address a live Thread");
 
+    // Read back from disk and still held by the host, as after a reload of the window: it has
+    // a session, whether anybody has opened it or not (#454).
+    const stored = useWorkspace.getState().threads.thr_stored!;
+    act(() =>
+      useWorkspace.setState((st) => ({
+        threads: { ...st.threads, thr_stored: { ...stored, info: { running: true } as ThreadView["info"] } },
+      })),
+    );
+    expect(rows(view).map((row) => row.handle)).toContain("@remembered-work");
+
     // On the terminal route the at sign completes nothing at all — the whole picker is
     // agent-only and always has been — so a Thread list there would be the one list this
     // route must not get. R2's standing half.

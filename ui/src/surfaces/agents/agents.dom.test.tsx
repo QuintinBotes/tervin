@@ -300,6 +300,7 @@ beforeAll(() => {
 beforeEach(seed);
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   // The chrome and the mono face are written on the document root, which outlives a
   // `cleanup()`. Left behind, one test's face would decide what the next one renders.
@@ -369,6 +370,9 @@ function describeElement(el: HTMLElement): string {
 
 describe("the mono face the user chooses cannot reach a fixed column", () => {
   it("draws_the_same_markup_under_every_mono_face_the_picker_offers", () => {
+    // The surfaces draw how long ago the fixture's fixed timestamps were, so a minute that
+    // ticks over between two renderings is a difference the face did not make (#490).
+    vi.useFakeTimers({ toFake: ["Date"] });
     for (const [name, element] of SURFACES) {
       const renderings = MONO_FACES.map((face) => {
         const { container } = mount(element, "dark", face);

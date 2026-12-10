@@ -451,12 +451,10 @@ pub async fn pty_spawn(
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    // The trigger set in force at the moment this pane opened. Later edits reach it
-    // through `AppState::save_triggers`, which pushes the new set into every open pane
-    // rather than leaving each one with whatever was compiled when it started.
-    builder.set_triggers(Arc::clone(&state.triggers().compiled));
-
-    state.panes.write().insert(
+    // Later edits of the trigger set reach this pane through `AppState::save_triggers`,
+    // which pushes the new set into every open one rather than leaving each with whatever
+    // was compiled when it started.
+    state.open_pane(
         pane_id.clone(),
         PaneState {
             builder,
@@ -702,8 +700,7 @@ pub async fn pty_attach(
             .and_then(|s| s.to_str())
             .map(String::from),
     );
-    builder.set_triggers(Arc::clone(&state.triggers().compiled));
-    state.panes.write().insert(
+    state.open_pane(
         id.clone(),
         PaneState {
             builder,
@@ -2649,23 +2646,30 @@ pub async fn rules_evaluate(
     // inside — the `InsideWorktree` reach simply does not arise here, which is honest
     // rather than incomplete.
     let ground = state.ground_for(None, &cwd);
-    // Absent reads as false, which is the arm that records nothing. A caller that forgot
-    // the flag under-claims its gate; one that could not be reached at all would be worse.
-    let asker = match (trigger.as_deref(), sequence.unwrap_or(false)) {
-        (Some(name), _) => Asker::Trigger(name),
-        (None, true) => Asker::Step,
-        (None, false) => Asker::Person,
-    };
-    Ok(evaluate_action(
-        &state.rules,
-        &state.store,
-        &state.origins,
-        &crate::aliases_snapshot(),
-        &command,
-        &cwd,
-        asker,
-        ground,
-    ))
+    let app = state.inner().clone();
+    // Its audit rows can wait seconds for another process's lock on the database, and a
+    // Tokio worker kept waiting is one that cannot carry a denial to an agent (#442).
+    blocking(move || {
+        // Absent reads as false, which is the arm that records nothing. A caller that
+        // forgot the flag under-claims its gate; one that could not be reached at all
+        // would be worse.
+        let asker = match (trigger.as_deref(), sequence.unwrap_or(false)) {
+            (Some(name), _) => Asker::Trigger(name),
+            (None, true) => Asker::Step,
+            (None, false) => Asker::Person,
+        };
+        Ok(evaluate_action(
+            &app.rules,
+            &app.store,
+            &app.origins,
+            &crate::aliases_snapshot(),
+            &command,
+            &cwd,
+            asker,
+            ground,
+        ))
+    })
+    .await
 }
 
 /// The body of [`rules_evaluate`], with the four things it reads passed in.
@@ -5483,7 +5487,11 @@ pub(crate) async fn register_launched_thread(
                 // history rather than only a row on this timeline.
                 let update = app_state.agent_blocks.observe(&thread_id, &event);
                 if update.started.is_some() || update.finished.is_some() {
-                    crate::agent_blocks::apply(&store, &app, update);
+                    let (store, app) = (store.clone(), app.clone());
+                    let _ = tokio::task::spawn_blocking(move || {
+                        crate::agent_blocks::apply(&store, &app, update);
+                    })
+                    .await;
                 }
 
                 // `announces_state` rather than a match on `ThreadState`: the payload
@@ -5492,32 +5500,38 @@ pub(crate) async fn register_launched_thread(
                 // heard was the working state before it. The Deck then showed a finished
                 // agent as still running, and no completion ever reached a notification.
                 if let Some(state) = event.payload.announces_state() {
-                    // Also to disk. The row is written once by `thread_start` and was
-                    // never written again, so every Thread on disk said `starting`
-                    // however far it got — and the window that reads them back listed
-                    // nine finished agents as working. One answer, two destinations.
-                    if let Err(e) = store.set_thread_state(&thread_id, state) {
-                        tracing::warn!("could not persist thread state: {e}");
-                    }
-                    let state = &state;
-                    let _ = app.emit(
-                        "thread://state",
-                        serde_json::json!({
-                            "threadId": thread_id.as_str(),
-                            "state": state,
-                            "label": state.label(),
-                        }),
-                    );
-                    // The agent has stopped, and the person who started it may be in
-                    // another application. `notify_thread_end` returns immediately for
-                    // every state that is not terminal, so this is one comparison on the
-                    // path every state change takes.
-                    notify_thread_end(
-                        &thread_id,
-                        *state,
-                        Some(&task_title),
-                        app_state.notification_prefs(),
-                    );
+                    let (store, app, app_state) = (store.clone(), app.clone(), app_state.clone());
+                    let (thread_id, task_title) = (thread_id.clone(), task_title.clone());
+                    // Off the worker: a write that waits on another process's lock would
+                    // keep this one from carrying a denial to an agent (#442).
+                    let _ = tokio::task::spawn_blocking(move || {
+                        // Also to disk. The row is written once by `thread_start` and was
+                        // never written again, so every Thread on disk said `starting`
+                        // however far it got — and the window that reads them back listed
+                        // nine finished agents as working. One answer, two destinations.
+                        if let Err(e) = store.set_thread_state(&thread_id, state) {
+                            tracing::warn!("could not persist thread state: {e}");
+                        }
+                        let _ = app.emit(
+                            "thread://state",
+                            serde_json::json!({
+                                "threadId": thread_id.as_str(),
+                                "state": state,
+                                "label": state.label(),
+                            }),
+                        );
+                        // The agent has stopped, and the person who started it may be in
+                        // another application. `notify_thread_end` returns immediately for
+                        // every state that is not terminal, so this is one comparison on the
+                        // path every state change takes.
+                        notify_thread_end(
+                            &thread_id,
+                            state,
+                            Some(&task_title),
+                            app_state.notification_prefs(),
+                        );
+                    })
+                    .await;
                 }
                 // Save what the runtime actually said alongside the event. Without
                 // this the pointer on the event names nothing, and the first
@@ -9388,7 +9402,7 @@ pub async fn triggers_list(state: State<'_, Arc<AppState>>) -> Result<TriggerSet
     let reading = Arc::clone(&state);
     // A database read, and for the answer a walk of `.tervin/`, so off the UI thread.
     let (stored, unreadable, consent) = blocking(move || {
-        let (stored, unreadable) = crate::state::read_triggers(&reading.store);
+        let (stored, unreadable) = crate::state::read_triggers(&reading.store)?;
         Ok((stored, unreadable, reading.project_consent()))
     })
     .await?;
@@ -9441,6 +9455,21 @@ pub fn trigger_set_refusal(triggers: &[block_engine::Trigger]) -> Option<Command
                 "Two triggers share the id `{}`, so editing one would edit both. Nothing \
                  was saved.",
                 duplicate.id
+            ),
+        ));
+    }
+    // The ids a project's own triggers are given by their place in its file. One set
+    // answers for both, so a trigger stored under one of those would be told apart from
+    // the project's by nothing that goes by id (#472).
+    if let Some(taken) = triggers.iter().find(|t| {
+        t.id.starts_with(block_engine::workspace_dir::PROJECT_TRIGGER_ID_PREFIX)
+    }) {
+        return Some(CommandError::new(
+            "project_trigger_id",
+            format!(
+                "`{}` has the id of one of the project's own triggers, which Tervin reads \
+                 from its .tervin/. Nothing was saved.",
+                taken.name
             ),
         ));
     }
@@ -9823,6 +9852,8 @@ pub async fn workspace_dir(state: State<'_, Arc<AppState>>) -> Result<WorkspaceD
 /// through a narrower window.
 ///
 /// Withdrawing takes no such check: taking an answer back is safe whatever the files say.
+/// A grant in place of an earlier answer is refused if that is gone by the time it is
+/// written, which is a withdrawal in another window (#290).
 ///
 /// What consent enables is [`workflow_plan`], the only route by which a line out of a
 /// committed workflow or notebook becomes a line the UI will submit, and the `run` and
@@ -9839,7 +9870,10 @@ pub async fn workspace_dir_consent(
     let store = state.store.clone();
     let answered = Arc::clone(&state);
     blocking(move || {
+        let mut overtaken = false;
         if granted {
+            // Read before the files are, so a withdrawal made since is seen.
+            let earlier = crate::state::recorded_consent(&store, &root);
             let found = block_engine::workspace_dir::discover(&root);
             if found.digest != digest {
                 return Err(CommandError::new(
@@ -9848,7 +9882,9 @@ pub async fn workspace_dir_consent(
                      the listing has been re-read so you can look at what is there now.",
                 ));
             }
-            crate::state::record_consent(&store, &root, &found.digest)?;
+            overtaken =
+                crate::state::renew_consent(&store, &root, &found.digest, earlier.as_deref())?
+                    .is_none();
         } else {
             crate::state::forget_consent(&store, &root)?;
         }
@@ -9857,6 +9893,13 @@ pub async fn workspace_dir_consent(
         // Withdrawing reloads for the same reason granting does: a listing is what the
         // panel then shows, and it has to describe the set that is actually matching.
         let active = answered.reload_project_triggers();
+        if overtaken {
+            return Err(CommandError::new(
+                "consent_withdrawn",
+                "The answer for .tervin/ was withdrawn in another window while you were \
+                 enabling it here. Nothing was enabled.",
+            ));
+        }
         Ok(workspace_view(&store, &root, &active))
     })
     .await

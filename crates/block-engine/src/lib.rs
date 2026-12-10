@@ -529,6 +529,38 @@ mod tests {
     }
 
     #[test]
+    fn a_clock_set_back_does_not_list_a_decision_below_the_one_it_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.sqlite3");
+        let store = Store::open(&path).unwrap();
+        let decide = |verdict| {
+            store
+                .append_audit(
+                    None,
+                    "tervin",
+                    "rm -rf build",
+                    "decided",
+                    Some(verdict),
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap()
+        };
+        decide("held");
+        // The same as the clock having been set back between the two.
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute("UPDATE audit SET ts = '2999-01-01T00:00:00.000Z'", [])
+            .unwrap();
+        decide("denied");
+
+        let records = store.recent_audit(10).unwrap();
+        assert_eq!(records[0].decision.as_deref(), Some("denied"));
+    }
+
+    #[test]
     fn a_decision_with_no_thread_is_reachable_by_the_id_of_the_row_it_was_written_to() {
         // A trigger's command and a `send-text --submit` are gated by the same arbiter and
         // write the same pair with `thread_id` NULL. The id is what the dispatcher keeps

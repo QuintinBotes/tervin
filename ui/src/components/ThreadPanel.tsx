@@ -2641,10 +2641,10 @@ function HandoffModal({
 
   const profiles = s.agents?.profiles ?? [];
   // Running Threads that would take a prompt now, other than the one the packet came from.
+  // `info` is the host's word that it holds the session, opened since a reload or not (#454).
   const running = Object.values(s.threads).filter(
     (thread) =>
       thread.id !== from.id &&
-      !thread.storedOnly &&
       thread.info?.accepts_input === true &&
       thread.info?.turn_active !== true,
   );

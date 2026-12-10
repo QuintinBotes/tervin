@@ -652,6 +652,11 @@ describe("A remote pane that came back as a local shell", () => {
     expect(pane().remote).toBeUndefined();
   });
 
+  it("is_not_remote_once_a_program_on_this_machine_started", async () => {
+    await restoreRemote({ program: "/bin/zsh", args: ["-l"] });
+    expect(pane().remote).toBeUndefined();
+  });
+
   it("is_still_remote_when_its_ssh_command_was_started_again", async () => {
     await restoreRemote({ program: "ssh", args: ["build-box"] });
     expect(pane().remote).toBe(true);

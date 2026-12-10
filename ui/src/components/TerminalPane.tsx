@@ -2039,17 +2039,18 @@ export function pasteIntoPane(
 /**
  * The command that reaches a remote pane's host again, or null where this window has none.
  *
- * A held command counts only when it is `ssh`, the one program a remote pane is opened with:
- * the snapshot it came from is a file, and anything else in it would run on this machine.
+ * A command counts only when it is `ssh`, the one program a remote pane is opened with: the
+ * snapshot it came from is a file, and anything else in it would run on this machine (#485).
  */
 function hostCommand(pane: {
   program?: string;
   args?: string[];
   heldCommand?: HeldCommand;
 }): HeldCommand | null {
-  if (pane.program) return { program: pane.program, args: pane.args ?? [] };
-  const held = pane.heldCommand;
-  return held && /(^|\/)ssh$/.test(held.program) ? held : null;
+  const command = pane.program
+    ? { program: pane.program, args: pane.args ?? [] }
+    : pane.heldCommand;
+  return command && /(^|\/)ssh$/.test(command.program) ? command : null;
 }
 
 /**
@@ -4303,8 +4304,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // was showing. A no-op on a first spawn, which is why it is safe to do here
         // rather than only on the reconnect path.
         markPaneRunning(paneId);
-        // No program is the login shell on this machine, whatever the pane was saved as.
-        if (!launched) useWorkspace.getState().markPaneLocal(paneId);
+        // Anything but `ssh` is running on this machine, whatever the pane was saved as.
+        if (!launched || !hostCommand({ program: launched })) {
+          useWorkspace.getState().markPaneLocal(paneId);
+        }
         // Starting a new session is the other way a lost connection comes back:
         // `Terminals::spawn` reconnects before it spawns, so a daemon that answered
         // here is one this window can reach again. Same reason as the attach path.

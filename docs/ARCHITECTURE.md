@@ -1598,7 +1598,8 @@ because a notebook's fenced commands and a layout's panes are not parsed at that
 are `unasked`, `given` and `stale`, with deliberately no `declined`: withdrawal deletes the row,
 because "never asked" and "taken back" have to lead to the same place. An unreadable record reads as
 `unasked`, which errs toward asking twice, and a `git pull` that rewrites a workflow reads as
-`stale`.
+`stale`. A grant given in place of an earlier answer is written only over a row still there: if
+another Tervin withdrew that answer meanwhile, the grant is refused.
 
 **The gate is on submission, not on reading.** `workflow_plan` and `notebook_plan`, the routes that turn
 a committed file into the exact lines a run would submit, and `workspace_layout_read`, the route that
