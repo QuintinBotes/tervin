@@ -76,6 +76,9 @@ function firstPane() {
 
 describe("the pane a new window opens", () => {
   it("is_the_default_terminal_profile_when_one_is_set", async () => {
+    vi.spyOn(api, "agentsOverview").mockResolvedValue({
+      agent_programs: ["claude"],
+    } as unknown as api.AgentsOverview);
     vi.spyOn(api, "terminalProfiles").mockResolvedValue({
       path: "/config/terminals.toml",
       default_profile: "logs",
@@ -101,6 +104,40 @@ describe("the pane a new window opens", () => {
     // shell and quietly drop the half of the profile you can see.
     expect(pane.themeId).toBe("paper");
     expect(pane.fontSize).toBe(15);
+  });
+
+  it.each([
+    ["an_agent", "claude", ["claude"], {}],
+    ["anything_while_the_host_cannot_say", "/usr/bin/ssh", null, {}],
+  ])("starts_no_default_profile_that_is_%s_and_offers_it", async (_what, program, agents, mark) => {
+    // #487: nobody pressed for this pane.
+    const asked = vi.spyOn(api, "agentsOverview");
+    if (agents) asked.mockResolvedValue({ agent_programs: agents } as unknown as api.AgentsOverview);
+    else asked.mockRejectedValue(new Error("gone"));
+    vi.spyOn(api, "terminalProfiles").mockResolvedValue({
+      path: "/config/terminals.toml",
+      default_profile: "logs",
+      profiles: [{ ...LOGS, program }],
+    });
+    vi.spyOn(api, "terminalProfileLaunchSpec").mockResolvedValue({
+      program,
+      args: ["-x"],
+      cwd: null,
+      env: [],
+      description: "",
+    });
+
+    await mountApp();
+    await vi.waitFor(() => expect(api.ptySpawn).toHaveBeenCalled());
+
+    const config = vi.mocked(api.ptySpawn).mock.calls[0]![0];
+    expect(config.program ?? null).toBeNull();
+    expect(config.args).toEqual([]);
+    const pane = firstPane();
+    expect(pane.heldCommand).toEqual({ program, args: ["-x"], ...mark });
+    expect(pane.remote).toBeUndefined();
+    const offered = () => useWorkspace.getState().toasts.map((toast) => toast.text).join();
+    await vi.waitFor(() => expect(offered()).toContain(`${program} -x`), { timeout: 10_000 });
   });
 
   it("is_a_plain_login_shell_when_no_default_is_set", async () => {

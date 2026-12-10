@@ -246,12 +246,13 @@
 //!   [`save_scrollback`] is: a decision only a `#[tauri::command]` could reach is one no
 //!   test can drive.
 
+use crate::recorder::audit_row;
 use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
 use block_engine::{
-    BlockBuilder, BlockEvent, BlockFilter, BlockStatus, BlockSummary, NestedKind, PaneIntegration,
-    PromptFilter,
+    AuditRecord, BlockBuilder, BlockEvent, BlockFilter, BlockStatus, BlockSummary, NestedKind,
+    PaneIntegration, PromptFilter,
 };
 use git_service::{DiffMode, FileDiff, RepoStatus};
 use rules_engine::{
@@ -3036,10 +3037,10 @@ pub async fn rules_resolve(
 /// places that could drift on what a denial means. There is one path and every surface
 /// runs it.
 ///
-/// The two `append_audit` calls stay inside this function rather than moving up to the
-/// caller, and that placement is the point: they are the whole of what makes a decision
-/// reviewable afterwards, and a caller that had to remember to write them is a caller
-/// that can forget. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
+/// Both rows are queued inside this function rather than by the caller, and that placement
+/// is the point: they are the whole of what makes a decision reviewable afterwards, and a
+/// caller that had to remember to write them is a caller that can forget. It returns once
+/// they have been attempted. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
 /// not been decided on yet, and an id the engine is not holding is a surface answering
 /// late, not a decision.
 ///
@@ -3092,43 +3093,50 @@ pub fn resolve_request(
             command,
             scope,
         } => {
-            let _ = state.store.append_audit(
-                request.thread_id.as_ref(),
-                actor,
-                &request.action,
-                "decided",
-                Some("approved"),
-                Some("tervin"),
-                Some(scope.label()),
-                serde_json::to_string(&request.risk).ok().as_deref(),
-                None,
-            );
-            // Wake the agent, if one is blocked on this. Inside the same match arm as
-            // the audit row rather than after the `match`, so the answer an agent is
-            // given and the answer the log records are decided in one place and cannot
-            // come apart — `ReEvaluate` and `Unknown` deliberately wake nothing, because
-            // neither is a decision about the action that was asked about.
-            state.holds.release(&id, crate::state::HeldAnswer::Approved);
+            let row = AuditRecord {
+                scope: Some(scope.label().to_string()),
+                risk: serde_json::to_string(&request.risk).ok(),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    actor,
+                    &request.action,
+                    "decided",
+                    Some("approved"),
+                )
+            };
+            let holds = Arc::clone(&state.holds);
+            // Wake the agent, if one is blocked on this, and in the job that writes the
+            // row: an approval waits for its row to be attempted (the owner's rule of
+            // 2026-12-10), so nothing may run on one Tervin has not tried to record.
+            let recorded = state.recorder.start(move |rows| {
+                rows.audit(row);
+                holds.release(&id, crate::state::HeldAnswer::Approved);
+            });
+            recorded.wait();
             ("approved", Some(command.clone()))
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
-            let _ = state.store.append_audit(
-                request.thread_id.as_ref(),
-                actor,
-                &request.action,
-                "decided",
-                Some("denied"),
-                Some("tervin"),
-                None,
-                None,
-                Some(reason),
-            );
+            let row = AuditRecord {
+                detail: Some(reason.clone()),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    actor,
+                    &request.action,
+                    "decided",
+                    Some("denied"),
+                )
+            };
+            let recorded = state.recorder.start(move |rows| rows.audit(row));
+            // Woken without waiting for that. A denial may reach the agent before it is
+            // recorded, and the row could outlast its hook, which would then let the tool
+            // run.
             state.holds.release(
                 &id,
                 crate::state::HeldAnswer::Denied {
                     reason: reason.clone(),
                 },
             );
+            recorded.wait();
             ("denied", None)
         }
         rules_engine::ResolveResult::ReEvaluate { command, .. } => {
@@ -3196,6 +3204,12 @@ fn confirm_high_risk(
     outcome: &ApprovalOutcome,
 ) -> Option<serde_json::Value> {
     use crate::macos::touch_id::{self, Gate, Requirement, Verdict};
+
+    // `touch_id::gate` never asks for a denial, and reading the setting to find that out
+    // could hold one up behind whoever has the database.
+    if matches!(outcome, ApprovalOutcome::Deny { .. }) {
+        return None;
+    }
 
     let requirement = match state.store.kv_get(touch_id::SETTING_KEY) {
         Ok(stored) => touch_id::requirement(stored.as_deref()),
@@ -3430,6 +3444,15 @@ pub async fn audit_recent(
             .map_err(CommandError::from)
     })
     .await
+}
+
+/// The permission decisions [`audit_recent`] should list and SQLite would not take (#441).
+///
+/// Its own command because whatever kept them out may keep the log from being read, and
+/// because where one belongs among the rows that were written is not known.
+#[tauri::command]
+pub fn audit_unrecorded(state: State<'_, Arc<AppState>>) -> Vec<block_engine::AuditRecord> {
+    state.recorder.rows().unrecorded()
 }
 
 // ============================================================ agents
@@ -5411,9 +5434,7 @@ pub(crate) async fn register_launched_thread(
             profile_id: profile.id.clone(),
             runtime_id: profile.runtime_id.clone(),
             identity: identity.clone(),
-            // The placed directory, not the requested one: for an isolated Thread these
-            // differ, and the one the agent is confined to is the one its edits land in.
-            cwd: PathBuf::from(&cwd),
+            placement: placement.clone(),
         },
     );
 
@@ -5668,10 +5689,17 @@ pub struct ThreadInfo {
     pub permissions: agent_runtime::PermissionState,
     pub capabilities: tervin_core::Capabilities,
     pub diagnostics: Vec<agent_runtime::runtime::RuntimeDiagnostic>,
+    /// Where this Thread's edits go, as [`ThreadStartResponse::placement`] said it at launch.
+    pub placement: ThreadPlacement,
 }
 
 #[tauri::command]
 pub fn thread_info(state: State<'_, Arc<AppState>>, thread_id: String) -> Option<ThreadInfo> {
+    info_of_running_thread(&state, thread_id)
+}
+
+/// The body of [`thread_info`]. `pub` for the test of it, which has no Tauri state.
+pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<ThreadInfo> {
     let id = ThreadId::from_external(thread_id.clone());
     let threads = state.threads.read();
     threads.get(&id).map(|t| ThreadInfo {
@@ -5685,6 +5713,7 @@ pub fn thread_info(state: State<'_, Arc<AppState>>, thread_id: String) -> Option
         permissions: t.session.permissions(),
         capabilities: t.session.capabilities(),
         diagnostics: t.session.diagnostics(),
+        placement: t.placement.clone(),
     })
 }
 
@@ -6192,7 +6221,7 @@ pub struct RetentionInfo {
 #[tauri::command]
 pub fn history_retention(state: State<'_, Arc<AppState>>) -> Result<RetentionInfo> {
     Ok(RetentionInfo {
-        days: state.retention_days(),
+        days: state.read_retention_days().map_err(CommandError::from)?,
         default_days: crate::state::DEFAULT_RETENTION_DAYS,
     })
 }
