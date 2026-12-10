@@ -1459,13 +1459,8 @@ impl AppState {
         Ok(state)
     }
 
-    /// How long agent history is kept, in days. Zero disables pruning.
-    pub fn retention_days(&self) -> u32 {
-        self.read_retention_days().unwrap_or(DEFAULT_RETENTION_DAYS)
-    }
-
-    /// [`Self::retention_days`], for a caller that must not act on the default when the
-    /// setting could not be read.
+    /// How long agent history is kept, in days. Zero disables pruning. An error where the
+    /// setting could not be read, because the default is not what it says.
     pub fn read_retention_days(&self) -> Result<u32, StoreError> {
         stored_retention(self.store.kv_get(RETENTION_KEY)?)
     }

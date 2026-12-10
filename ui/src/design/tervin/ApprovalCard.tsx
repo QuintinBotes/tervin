@@ -133,7 +133,7 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
                 <span>{t("approvalCard.host", { host: request.host })}</span>
               )}
               <span className="text-xs text-terminal-muted" data-testid="approval-card-reaches">
-                {reachSentence(request.blast)}
+                {reachSentence(request)}
               </span>
               {request.blast && leavesTheWorktree(request.blast) && (
                 <span className="text-xs">{t("approval.leavesWorktree")}</span>

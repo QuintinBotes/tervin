@@ -1710,6 +1710,7 @@ dependencies = [
 name = "git-service"
 version = "2.2.0"
 dependencies = [
+ "libc",
  "serde",
  "tempfile",
  "tervin-core",

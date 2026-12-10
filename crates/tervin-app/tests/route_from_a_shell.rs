@@ -190,6 +190,43 @@ fn a_preview_prints_the_agent_rule_directory_binary_and_warnings_and_starts_noth
 }
 
 #[test]
+fn a_preview_of_an_agent_not_on_the_path_does_not_start_the_login_shell() {
+    let shell = Shell::new();
+    let mark = shell.home.path().join("login-shell-ran");
+    let login = shell.bin.join("marking-shell");
+    std::fs::write(
+        &login,
+        format!("#!/bin/sh\necho ran > '{}'\n", mark.display()),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&login, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |verb: &str| {
+        shell
+            .command(&["route", verb, "--agent", "muse", "Fix the failing tests"])
+            .env("SHELL", &login)
+            .output()
+            .unwrap()
+    };
+
+    let preview = run("preview");
+    assert_eq!(preview.status.code(), Some(cli::EXIT_FAILED));
+    let said = String::from_utf8_lossy(&preview.stdout);
+    assert!(
+        said.contains("cannot tell whether it is installed"),
+        "{said}"
+    );
+    assert!(!mark.exists(), "a preview started the login shell");
+
+    // The control: the same lookup on the way to a start does ask it.
+    run("run");
+    assert!(
+        mark.exists(),
+        "this $SHELL is not the login shell Tervin asks"
+    );
+}
+
+#[test]
 fn a_dirty_tree_is_named_with_its_count_of_changed_files() {
     if !git_present() {
         return;
