@@ -373,6 +373,8 @@ pub(crate) struct LineText<'a> {
     /// Whether this is bash's reading of the line (#282), the third [`assess`] takes: see
     /// [`as_bash_reads`].
     pub(crate) bash: bool,
+    /// Whether bash's reading took an input out of the line, which a shell on it may run.
+    pub(crate) fed: bool,
 }
 
 /// [`split_segments`], `depth` substitutions in.
@@ -817,6 +819,13 @@ pub(crate) fn expand(segments: Vec<Segment>, line: &LineText, lookup: &Lookup) -
     if let Some(reason) = git::expansion_reason(line.typed) {
         unread(&mut out, reason.to_string());
     }
+    // The input is gone from the words, so a shell that runs it looks like one that runs nothing.
+    if line.fed && out.segments.iter().any(runs_its_input) {
+        unread(
+            &mut out,
+            "Runs, as a shell script, an input Tervin does not read.".to_string(),
+        );
+    }
     if git::names_a_route(line.typed, &out.segments) {
         unread(&mut out, git::ROUTE_REASON.to_string());
     }
@@ -848,6 +857,7 @@ fn expand_reading(command: &str, shell_argv: bool, bash: bool) -> Expanded {
         marks: matches!(rewritten, Cow::Owned(_)),
         shell_argv,
         bash,
+        fed: bash && command.contains('<'),
     };
     expand(split_line(&text), &line, &Lookup::NotAsked)
 }
@@ -887,9 +897,11 @@ fn words_of(text: &str, shell_argv: bool, bash: bool) -> Cow<'_, str> {
     let char_at = |k: usize| chars.get(k).map(|&(_, c)| c);
     let ends_a_word =
         |c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')' | '<' | '>' | '`');
-    // One word from `from`: where it ends, a quote left open, and its text with quotes removed.
+    // One word from `from`: where it ends, whether a quote or a substitution is left open, and
+    // its text with quotes removed. Only bash's reading takes a substitution as part of a word.
     let scan = |from: usize| {
         let (mut t, mut quote, mut escaped, mut literal) = (from, None, false, String::new());
+        let (mut depth, mut ticked) = (0usize, false);
         while let Some(c) = char_at(t) {
             match quote {
                 _ if escaped => {
@@ -901,12 +913,22 @@ fn words_of(text: &str, shell_argv: bool, bash: bool) -> Cow<'_, str> {
                 Some(_) => literal.push(c),
                 None if c == '\\' => escaped = true,
                 None if matches!(c, '\'' | '"') => quote = Some(c),
+                None if bash && c == '`' => ticked = !ticked,
+                None if depth > 0 || ticked => match c {
+                    '(' => depth += 1,
+                    ')' => depth = depth.saturating_sub(1),
+                    _ => {}
+                },
+                None if bash && matches!(c, '$' | '<' | '>') && char_at(t + 1) == Some('(') => {
+                    depth = 1;
+                    t += 1;
+                }
                 None if ends_a_word(c) => break,
                 None => literal.push(c),
             }
             t += 1;
         }
-        (t, quote, literal)
+        (t, quote.is_some() || depth > 0 || ticked, literal)
     };
     let blanks = |mut t: usize| {
         while matches!(char_at(t), Some(' ' | '\t')) {
@@ -1036,10 +1058,9 @@ fn words_of(text: &str, shell_argv: bool, bash: bool) -> Cow<'_, str> {
         let (t, open, _) = scan(from);
         let target = &text[byte(from)..byte(t)];
         if target.is_empty()
-            || open.is_some()
+            || open
             || matches!(char_at(t), Some('(' | '`'))
-            || target.contains("$(")
-            || target.contains('`')
+            || (!bash && (target.contains("$(") || target.contains('`')))
         {
             k = after;
             continue;
@@ -2023,6 +2044,7 @@ pub(crate) fn classify_with(command: &str, cwd: &str, lookup: &Lookup) -> RiskAs
         marks: matches!(rewritten, Cow::Owned(_)),
         shell_argv: false,
         bash: false,
+        fed: false,
     };
     assess(&split_line(command), &line, cwd, lookup)
 }
@@ -2144,6 +2166,7 @@ fn read_as_the_shells_do(
         marks: matches!(rewritten, Cow::Owned(_)),
         shell_argv: true,
         bash: false,
+        fed: false,
     };
     read(&split_line(&argv_text), &text, cwd, lookup)
 }
@@ -2161,6 +2184,7 @@ fn read_as_bash_does(line: &LineText, cwd: &str, lookup: &Lookup) -> RiskAssessm
         marks: line.marks || matches!(rewritten, Cow::Owned(_)),
         shell_argv: true,
         bash: true,
+        fed: line.typed.contains('<'),
     };
     read(&split_line(&words), &text, cwd, lookup)
 }
@@ -2355,6 +2379,7 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
         marks,
         shell_argv: false,
         bash: false,
+        fed: false,
     };
     let read_segments = split_line(command);
     let segments: Vec<Segment> = read_segments
@@ -2405,6 +2430,7 @@ fn inspect_with(command: &str, cwd: &str, lookup: &Lookup) -> LineParse {
                         marks,
                         shell_argv: false,
                         bash: false,
+                        fed: false,
                     },
                     cwd,
                     if read_segments.first() == Some(seg) {
@@ -3140,6 +3166,7 @@ mod tests {
             marks: false,
             shell_argv: false,
             bash: false,
+            fed: false,
         };
         super::read(segments, &line, cwd, &Lookup::NotAsked)
     }
@@ -4738,6 +4765,34 @@ mod tests {
     }
 
     #[test]
+    fn a_redirection_bash_s_reading_takes_out_hides_neither_a_program_nor_a_script() {
+        // #269 and #272, what stood at their last review: a target that holds a substitution,
+        // and a script on the input of a shell its redirection renames.
+        as_risky_as(
+            "exec -la <$(printf %s /dev/null) custom rm -rf ~",
+            "rm -rf ~",
+        );
+        as_risky_as("exec -la <`echo a b` custom rm -rf ~", "rm -rf ~");
+        as_risky_as("rm> >(tee log) -rf ~", "rm -rf ~");
+        for line in [
+            "sh<./setup.sh",
+            "bash<<'a/b'\nrm -rf build\na/b",
+            "env bash<setup.sh",
+            "bash -c 'sh<./setup.sh'",
+        ] {
+            at_least_high(line);
+        }
+        for line in [
+            "cat < in",
+            "ls > >(tee log)",
+            "bash -c 'cat < in'",
+            "wc -l <$f",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
+        }
+    }
+
+    #[test]
     fn bash_s_reading_takes_out_comments_and_here_documents_and_no_word() {
         for (line, words) in [
             ("ls # it's\nls", "ls \nls"),
@@ -4751,6 +4806,8 @@ mod tests {
             ("cat 3<<'A B' x\nit's\nA B\nls # x", "cat   x\nls "),
             ("cat <<<\"it's\" x", "cat   x"),
             ("ls -l", "ls -l"),
+            ("a <$(b c) >`d e` > >(f (g) h) i", "a       i"),
+            ("cat <(ls) x", "cat <(ls) x"),
         ] {
             assert_eq!(as_bash_reads(line), words, "{line}");
         }
