@@ -1833,6 +1833,19 @@ fn expand_one(
                 lift_literal_commands(&code, depth, budget, out, verdict);
             }
         }
+        "gh" => {
+            let [command, verb] = gh_command(&args);
+            // What follows `api` is a path, often with a variable in it.
+            let verb = verb.filter(|_| command != Some("api"));
+            let expands = |w: &str| w.contains(['$', '{', '*', '?', '[', '`']);
+            if command.into_iter().chain(verb).any(expands) {
+                unread(
+                    out,
+                    "Runs a `gh` command whose name the shell expands and Tervin does not."
+                        .to_string(),
+                );
+            }
+        }
         // Spec 054: git read against its tables; what it did not read is unread here,
         // and its findings are `classify_segment`'s. D4's answer reaches only the line's
         // own first command (FR-029).
@@ -2968,6 +2981,11 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
         });
     }
 
+    // --- GitHub -------------------------------------------------------------
+    if program == "gh" {
+        out.extend(github(seg));
+    }
+
     // --- process control ----------------------------------------------------
     if matches!(program, "killall" | "pkill")
         || (program == "kill" && seg.has_flag(&["-9", "-KILL"]))
@@ -3003,6 +3021,89 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     }
 
     out
+}
+
+/// The first two words `gh` takes for its command: its options removed, and `-R`'s value, the
+/// only one a command may stand behind.
+fn gh_command(args: &[String]) -> [Option<&str>; 2] {
+    let mut words = args.iter().map(String::as_str);
+    let mut next = || loop {
+        match words.next()? {
+            "-R" | "--repo" => drop(words.next()),
+            option if option.starts_with('-') => {}
+            word => return Some(word),
+        }
+    };
+    [next(), next()]
+}
+
+/// What a `gh` command changes on GitHub (#280).
+fn github(seg: &Segment) -> Option<Finding> {
+    let (level, reason) = match gh_command(&seg.args) {
+        [Some("pr"), Some("merge")] => (RiskLevel::High, "Merges a pull request on GitHub."),
+        [Some("pr"), Some("close")] => (RiskLevel::High, "Closes a pull request on GitHub."),
+        [Some("release"), Some("delete")] => (RiskLevel::High, "Deletes a release on GitHub."),
+        [Some("repo"), Some("delete")] => (RiskLevel::Critical, "Deletes a repository on GitHub."),
+        [Some("api"), _] if gh_api_writes(&seg.args) => (
+            RiskLevel::High,
+            "Sends a request that can change something on GitHub.",
+        ),
+        _ => return None,
+    };
+    Some(Finding {
+        rule: "github.change",
+        level,
+        categories: &[RiskCategory::Network],
+        reason: reason.to_string(),
+        side_effects: vec!["Changes what others see, outside this machine.".to_string()],
+    })
+}
+
+/// Whether a `gh api` request is more than a read: a method other than `GET` or `HEAD`, or a
+/// field or a body and no method, which makes it a `POST`. Every GraphQL request is a `POST`,
+/// so one of those is read by its query, and one whose query is elsewhere is taken to write.
+fn gh_api_writes(args: &[String]) -> bool {
+    let (mut method, mut fields, mut body, mut endpoint) = (None, Vec::new(), false, None);
+    let mut words = args.iter().map(String::as_str).skip_while(|a| *a != "api");
+    words.next();
+    while let Some(word) = words.next() {
+        let (option, attached) = if let Some(long) = word.strip_prefix("--") {
+            match long.split_once('=') {
+                Some((option, value)) => (option, Some(value)),
+                None => (long, None),
+            }
+        } else if let Some(cluster) = word.strip_prefix('-').filter(|c| !c.is_empty()) {
+            // `-i` takes no value, so another option may stand behind it.
+            let cluster = cluster.trim_start_matches('i');
+            let width = cluster.chars().next().map_or(0, char::len_utf8);
+            let (option, value) = cluster.split_at(width);
+            let value = value.strip_prefix('=').unwrap_or(value);
+            (option, Some(value).filter(|v| !v.is_empty()))
+        } else {
+            endpoint = endpoint.or(Some(word));
+            continue;
+        };
+        let mut value = || attached.or_else(|| words.next()).unwrap_or_default();
+        match option {
+            "X" | "method" => method = Some(value()),
+            "f" | "F" | "field" | "raw-field" => fields.push(value()),
+            "input" => body |= !value().is_empty(),
+            "H" | "header" | "q" | "jq" | "t" | "template" | "p" | "preview" | "hostname"
+            | "cache" => drop(value()),
+            _ => {}
+        }
+    }
+    if endpoint.is_some_and(|e| e.ends_with("graphql")) {
+        let query = fields.iter().find_map(|f| f.strip_prefix("query="));
+        return body
+            || query.is_some_and(|q| {
+                q.starts_with(['@', '$']) || q.to_ascii_lowercase().contains("mutation")
+            });
+    }
+    match method {
+        Some(m) => !matches!(m.to_ascii_uppercase().as_str(), "GET" | "HEAD"),
+        None => body || !fields.is_empty(),
+    }
 }
 
 /// The rules that no single command triggers.
@@ -5141,6 +5242,54 @@ mod tests {
         ] {
             assert_eq!(assess(line).level, RiskLevel::Low, "{line}");
         }
+    }
+
+    #[test]
+    fn a_gh_command_that_changes_github_asks() {
+        // #280.
+        for (line, level) in [
+            ("gh pr merge 1", RiskLevel::High),
+            ("gh</dev/null pr merge 1", RiskLevel::High),
+            ("gh pr</dev/null merge 1 --squash", RiskLevel::High),
+            ("gh -R o/r pr merge 1", RiskLevel::High),
+            (
+                "gh pr -R o/r merge --admin --delete-branch 1",
+                RiskLevel::High,
+            ),
+            ("gh pr --repo=o/r merge 1", RiskLevel::High),
+            ("gh pr close 1", RiskLevel::High),
+            ("gh release delete v1", RiskLevel::High),
+            ("gh repo delete o/r --yes", RiskLevel::Critical),
+            ("gh repo \\\n delete o/r", RiskLevel::Critical),
+            ("gh pr $verb 1", RiskLevel::High),
+            ("gh pr \"${verb:-merge}\" 1", RiskLevel::High),
+            ("gh {pr,view} 1", RiskLevel::High),
+            ("gh api -X DELETE repos/o/r", RiskLevel::High),
+            ("gh api --method=delete repos/o/r", RiskLevel::High),
+            ("gh api -iXDELETE repos/o/r", RiskLevel::High),
+            ("gh api -X=DELETE repos/o/r", RiskLevel::High),
+            ("gh api -X $m repos/o/r", RiskLevel::High),
+            ("gh api repos/o/r/issues -ftitle=x", RiskLevel::High),
+            ("gh < in api -if text=review markdown", RiskLevel::High),
+            ("gh api repos/o/r/issues --input body.json", RiskLevel::High),
+            (
+                "gh api -X POST graphql -f query='mutation{x}' --template -XGET",
+                RiskLevel::High,
+            ),
+            ("gh api graphql -F query=@q.graphql", RiskLevel::High),
+            (
+                "gh api -X GET x --template -XPOST --method PUT",
+                RiskLevel::High,
+            ),
+        ] {
+            assert_eq!(assess(line).level, level, "`{line}`");
+        }
+        // `gh` with a word it did not read is not what a rule for `gh` allows.
+        let gh = Pattern::Program {
+            program: "gh".to_string(),
+        };
+        assert!(!covers_everything_that_runs(&gh, "gh pr $verb 1"));
+        assert!(covers_everything_that_runs(&gh, "gh pr merge 1"));
     }
 
     #[test]

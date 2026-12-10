@@ -127,3 +127,11 @@
 0	ls | xargs -i cp {} dest/
 0	ls | xargs --replace mv {} dest/
 0	ls | xargs -l echo
+0	gh api repos/o/r -H 'Accept: x' -q .name -p y
+0	gh api -X POST graphql -f query='{viewer{login}}'
+0	gh issue view $N --json title
+0	gh pr edit 5 --add-label merge
+0	gh api --paginate repos/{owner}/{repo}/pulls
+0	gh api notifications --cache 1h
+0	gh alias list
+0	gh api "$url"
