@@ -81,7 +81,7 @@ listing the folders sent.
 
 ## Phase 6: User Story 4 - Fleet status for an agent that asks (Priority: P3)
 
-- [ ] T029 [US4] Failing tests over `converse` in `mcp_server.rs`: `fleet_status_returns_stored_threads_with_the_as_last_written_sentence`, `a_thread_whose_window_closed_is_never_called_live`, `with_the_server_off_fleet_status_answers_switched_off`, `the_ledger_row_is_external_and_ungated`. Then `tervin_fleet_status` in `tools()` over `Store::list_threads`, capped at `MOST_ROWS`.
+- [x] T029 [US4] Failing tests over `converse` in `mcp_server.rs`: `fleet_status_returns_stored_threads_with_the_as_last_written_sentence`, `a_thread_whose_window_closed_is_never_called_live`, `with_the_server_off_fleet_status_answers_switched_off`, `the_ledger_row_is_external_and_ungated`. Then `tervin_fleet_status` in `tools()` over `Store::list_threads`, capped at `MOST_ROWS`.
 
 ---
 

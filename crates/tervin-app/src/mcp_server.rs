@@ -188,6 +188,11 @@ pub const MAX_LINE_BYTES: usize = 1024 * 1024;
 /// mind.
 pub const MOST_ROWS: usize = 100;
 
+/// What every Thread row says of itself. The window watches processes and this one does
+/// not, so a row a crash left at `executing` would otherwise read as an agent at work.
+const AS_LAST_WRITTEN: &str =
+    "as last written; liveness is observed by the window, not by this process";
+
 /// The tools this server offers, as `tools/list` reports them.
 ///
 /// A function rather than a constant because the schemas are `serde_json` values. The
@@ -230,6 +235,15 @@ pub fn tools() -> Value {
                  Tamper-evident, not signed: anything that can write Tervin's database can \
                  also recompute the chain. It is not proof against a determined local \
                  attacker.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "tervin_fleet_status",
+            "description":
+                "The agent Threads Tervin has stored, newest first: which agent, where it \
+                 worked, and the state it was last written in. Not whether any of them is \
+                 running now, which this process cannot see. It contains no prompt and no \
+                 output.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         {
@@ -485,6 +499,30 @@ pub fn call_tool(store: &Store, caller: &Caller, name: &str, arguments: &Value) 
             Answer {
                 result: text(&said),
                 recorded: Some("mcp tervin_verify_ledger".to_string()),
+            }
+        }
+        "tervin_fleet_status" => {
+            let threads = match store.list_threads(MOST_ROWS) {
+                Ok(threads) => threads,
+                Err(e) => return failure(format!("Tervin could not read its Threads: {e}")),
+            };
+            let plans = crate::disclosure::plans_among(store, &threads);
+            let rows: Vec<Value> = threads
+                .iter()
+                .map(|thread| {
+                    let planned = plans.contains(thread.id.as_str());
+                    let mut row = crate::disclosure::thread_row(thread, planned);
+                    row["as_of"] = json!(AS_LAST_WRITTEN);
+                    row
+                })
+                .collect();
+            Answer {
+                result: text(&format!(
+                    "{} Thread(s), newest first, {MOST_ROWS} at most.\n{}",
+                    rows.len(),
+                    serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".into())
+                )),
+                recorded: Some("mcp tervin_fleet_status".to_string()),
             }
         }
         _ if KNOWLEDGE_TOOLS.contains(&name) => knowledge_tool(store, caller, name, arguments),
@@ -943,6 +981,7 @@ mod tests {
             vec![
                 "tervin_recent_runs",
                 "tervin_verify_ledger",
+                "tervin_fleet_status",
                 "tervin_memory_append",
                 "tervin_memory_list",
             ]
@@ -1562,9 +1601,10 @@ mod tests {
         // records its verb's argument. The tools that only read are named here, and
         // `what_it_hands_over_carries_no_output_no_files_and_no_environment` holds what they
         // serve; any other name has to be on the page's record line.
-        const READS: [&str; 3] = [
+        const READS: [&str; 4] = [
             "tervin_recent_runs",
             "tervin_verify_ledger",
+            "tervin_fleet_status",
             "tervin_memory_list",
         ];
         const RECORD: &str = "**Acting MCP tools recorded here:";
@@ -1581,6 +1621,40 @@ mod tests {
                 "{name} is served and EXTENSIBILITY.md records no argument for it"
             );
         }
+    }
+
+    #[test]
+    fn fleet_status_returns_stored_threads_with_the_as_last_written_sentence() {
+        let (store, _dir) = store();
+        for (title, state) in [
+            ("A card", tervin_core::ThreadState::Executing),
+            ("Another", tervin_core::ThreadState::Completed),
+        ] {
+            let agent =
+                tervin_core::AgentIdentity::new("codex", "Codex", tervin_core::Tier::Structured);
+            let mut thread = tervin_core::thread::Thread::new(agent, "/tmp/project", title);
+            thread.state = state;
+            store.upsert_thread(&thread).unwrap();
+        }
+        let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"tervin_fleet_status","arguments":{}}});
+        let replies = converse(&store, std::slice::from_ref(&call));
+        let answer = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+        let rows: Vec<Value> = serde_json::from_str(answer.split_once('\n').unwrap().1).unwrap();
+        let states: Vec<&str> = rows.iter().map(|r| r["state"].as_str().unwrap()).collect();
+        assert_eq!(states, ["completed", "executing"]);
+        // The one still `executing` belongs to no window, and nothing here says it is live.
+        for row in &rows {
+            assert_eq!(row["as_of"], AS_LAST_WRITTEN);
+            assert!(
+                row.get("live").is_none() && row.get("running").is_none(),
+                "{row}"
+            );
+        }
+        let run = &store.recent_runs(1).unwrap()[0].run;
+        assert_eq!(run.intent, "mcp tervin_fleet_status");
+        assert!(matches!(&run.actor, Actor::External { tool } if tool == "mcp"));
+        assert!(matches!(run.gate, Gate::Ungated));
     }
 
     // -------------------------------------------------- spec 014: a project's notes

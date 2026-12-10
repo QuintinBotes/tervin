@@ -870,7 +870,7 @@ configuration.
 ### `tervin mcp`, the other direction
 
 An agent that has `tervin mcp` configured as an MCP server can read what has run on this
-machine and check that the Ledger's seals still agree. The server is off until you switch it on in
+machine, what each agent Thread was last doing, and check that the Ledger's seals still agree. The server is off until you switch it on in
 Settings › Bridge, by its own switch and not external control's.
 
 The switch is read for every request, not once when the client starts the process, and a
