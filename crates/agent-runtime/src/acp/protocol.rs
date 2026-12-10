@@ -99,7 +99,8 @@ pub fn classify(value: &Value) -> Option<Incoming> {
     // An id may be a number or a string; only numeric ids are minted by Tervin,
     // and a string id from an agent is still answerable.
     let id = value.get("id").and_then(|v| {
-        v.as_u64()
+        v.as_number()
+            .and_then(whole)
             .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
     });
 
@@ -137,6 +138,17 @@ pub fn classify(value: &Value) -> Option<Incoming> {
         }
         (None, None) => None,
     }
+}
+
+/// The whole number an id is, however it is spelled: JSON has one kind of number, and `1e0` is 1
+/// (#465). Not one so large that the next one reads the same.
+fn whole(id: &serde_json::Number) -> Option<u64> {
+    const LARGEST: f64 = 9_007_199_254_740_991.0;
+    let float = || {
+        id.as_f64()
+            .filter(|n| n.fract() == 0.0 && (0.0..=LARGEST).contains(n))
+    };
+    id.as_u64().or_else(|| float().map(|n| n as u64))
 }
 
 /// What can be told of a message from the start of it, when the rest was too long to keep.
@@ -185,7 +197,7 @@ impl<'de> serde::de::Visitor<'de> for &mut Seen {
             match key.as_str() {
                 // As a number, so that an id of some other kind is not built to be thrown away.
                 "id" => {
-                    self.id = map.next_value::<serde_json::Number>()?.as_u64();
+                    self.id = whole(&map.next_value()?);
                     continue;
                 }
                 "method" | "params" => self.asks = true,
@@ -590,6 +602,27 @@ impl StopReason {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_number_is_an_id_however_it_is_spelled() {
+        let id = |id: &str| {
+            let request = format!(r#"{{"id":{id},"method":"fs/read_text_file"}}"#);
+            match classify(&serde_json::from_str(&request).unwrap()) {
+                Some(Incoming::Request { id, .. }) => Some(id),
+                _ => None,
+            }
+        };
+        for (spelled, read) in [
+            ("1e0", Some(1)),
+            ("42.0", Some(42)),
+            ("18446744073709551615", Some(u64::MAX)),
+            ("1.5", None),
+            ("-1", None),
+            ("18446744073709551616", None),
+        ] {
+            assert_eq!(id(spelled), read, "{spelled}");
+        }
+    }
 
     #[test]
     fn a_message_cut_short_is_known_by_what_came_first() {
