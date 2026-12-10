@@ -78,6 +78,10 @@ use tokio::sync::{mpsc, oneshot};
 /// read buffer without limit.
 const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
 
+/// The longest text a request may have for an id. Each one waits in memory to be sent back until
+/// the agent reads it, and a name or a UUID is far shorter.
+const MAX_ID_BYTES: usize = 256;
+
 /// How long to wait for a handshake-class request.
 ///
 /// Deliberately not applied to `session/prompt`, which legitimately runs for many
@@ -1703,12 +1707,17 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                 handle_notification(&conn, &method, &params);
             }
             Incoming::Request { id, method, params } => {
-                if !conn.shared.negotiated.load(Ordering::SeqCst) {
-                    if id.is_string() {
-                        // Left as it was, unanswered: a text id is the agent's to choose the
-                        // length of, and it may not read before it has answered itself (#448).
-                        continue;
-                    }
+                let negotiated = conn.shared.negotiated.load(Ordering::SeqCst);
+                // Only a plain number was an id before #448, and this still is not: an answer the
+                // agent may not be reading yet, or with as much in it as the agent likes, and an
+                // update, which needs none.
+                let long = id.as_str().is_some_and(|text| text.len() > MAX_ID_BYTES);
+                let update = method == client_method::SESSION_UPDATE;
+                if !id.is_u64() && (!negotiated || long || update) {
+                    handle_notification(&conn, &method, &params);
+                    continue;
+                }
+                if !negotiated {
                     conn.respond_error(
                         &id,
                         ERR_REFUSED,
@@ -1746,16 +1755,10 @@ fn discarded(conn: &Arc<Conn>, start: &[u8]) {
             });
         }
         Cut::Answer { id } => {
-            let mut pending = conn.shared.pending.lock();
-            let waiting: Vec<u64> = match id {
-                Some(id) => vec![id],
-                // One of these was answered, and which is in the part that was thrown away.
-                None => pending.keys().copied().collect(),
-            };
-            for tx in waiting.iter().filter_map(|id| pending.remove(id)) {
+            if let Some(tx) = conn.shared.pending.lock().remove(&id) {
                 let _ = tx.send(Err(RpcError {
                     code: ERR_INVALID_REQUEST,
-                    message: said.clone(),
+                    message: said,
                     data: Value::Null,
                 }));
             }
@@ -1764,7 +1767,7 @@ fn discarded(conn: &Arc<Conn>, start: &[u8]) {
     }
 }
 
-/// Read the next line into `buf`, keeping the first `max` bytes of it and throwing the rest away
+/// Read the next line into `buf`, keeping little more than `max` bytes of it and throwing the rest away
 /// as it comes (#465). `None` when there is none, and otherwise whether the whole of it was kept.
 async fn read_line(
     reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
@@ -1772,22 +1775,22 @@ async fn read_line(
     max: usize,
 ) -> Option<bool> {
     buf.clear();
-    let mut start = tokio::io::AsyncReadExt::take(&mut *reader, max as u64);
+    let mut start = tokio::io::AsyncReadExt::take(&mut *reader, max as u64 + 1);
     if start.read_until(b'\n', buf).await.ok()? == 0 {
         return None;
     }
-    if buf.len() < max || buf.ends_with(b"\n") {
+    if buf.len() <= max {
         return Some(true);
     }
-    loop {
+    let mut ended = buf.ends_with(b"\n");
+    while !ended {
         let rest = reader.fill_buf().await.ok()?;
         let end = rest.iter().position(|byte| *byte == b'\n');
         let read = end.map_or(rest.len(), |at| at + 1);
         reader.consume(read);
-        if end.is_some() || read == 0 {
-            return Some(false);
-        }
+        ended = end.is_some() || read == 0;
     }
+    Some(false)
 }
 
 /// Handle a one-way message from the agent.
@@ -2322,7 +2325,7 @@ fn read_resolved(
         (ERR_REFUSED, message)
     };
     let failed = |e: std::io::Error| failed(path, &e, ERR_INVALID_PARAMS, "read");
-    let check = |meta: std::fs::Metadata| match unfit(path, &meta, "read") {
+    let check = |meta: &std::fs::Metadata| match unfit(path, meta, "read") {
         Some(message) => Err((ERR_REFUSED, message)),
         None if meta.len() > largest => Err(too_large(
             format!("{} is {} MB", path.display(), meta.len() / (1024 * 1024)),
@@ -2332,29 +2335,34 @@ fn read_resolved(
     };
     // Before it is opened, because only opening a FIFO already lets its other end go on (#449),
     // and again on what was opened, which can be another file by then (#464).
-    check(std::fs::metadata(path).map_err(failed)?)?;
+    check(&std::fs::metadata(path).map_err(failed)?)?;
     let file = open_resolved(path, std::fs::File::options().read(true)).map_err(failed)?;
-    check(file.metadata().map_err(failed)?)?;
+    let meta = file.metadata().map_err(failed)?;
+    check(&meta)?;
 
-    // No more than that of it either, however it has grown since.
-    let mut file = std::io::BufReader::new(file).take(MAX_RANGE_BYTES);
-    for _ in 1..line.unwrap_or(1) {
-        if file.skip_until(b'\n').map_err(failed)? == 0 {
-            break;
-        }
-    }
-    let mut file = file.take(MAX_READ_BYTES + 1);
+    // Only a file too large to read whole is read from the line asked for.
+    let mut skip = line.unwrap_or(1).saturating_sub(1);
+    let limit = limit.unwrap_or(u64::MAX);
+    // One byte more than either limit, to tell a file that has grown past it since.
+    let mut file = std::io::BufReader::new(file).take(largest + 1);
     let mut text = Vec::new();
-    match limit {
-        None => {
-            file.read_to_end(&mut text).map_err(failed)?;
+    if meta.len() <= MAX_READ_BYTES {
+        file.take(MAX_READ_BYTES + 1)
+            .read_to_end(&mut text)
+            .map_err(failed)?;
+    } else {
+        while skip > 0 && file.skip_until(b'\n').map_err(failed)? > 0 {
+            skip -= 1;
         }
-        Some(limit) => {
-            for _ in 0..limit {
-                if file.read_until(b'\n', &mut text).map_err(failed)? == 0 {
-                    break;
-                }
+        let mut lines = file.by_ref().take(MAX_READ_BYTES + 1);
+        for _ in 0..limit {
+            if lines.read_until(b'\n', &mut text).map_err(failed)? == 0 {
+                break;
             }
+        }
+        if file.limit() == 0 {
+            let what = format!("{} has grown", path.display());
+            return Err(too_large(what, largest));
         }
     }
     if text.len() as u64 > MAX_READ_BYTES {
@@ -2368,11 +2376,11 @@ fn read_resolved(
             message,
         ))
     })?;
-    Ok(if range {
-        text.lines().collect::<Vec<_>>().join("\n")
-    } else {
-        text
-    })
+    if !range {
+        return Ok(text);
+    }
+    let lines = text.lines().skip(skip as usize).take(limit as usize);
+    Ok(lines.collect::<Vec<_>>().join("\n"))
 }
 
 /// Put `content` in a file [`resolve_file`] allowed in `root`, if what is there still looks as it
@@ -2454,7 +2462,11 @@ async fn handle_read(conn: Arc<Conn>, id: Value, params: Value) {
     // the whole file (#465).
     let number = |name: &str| match params.get(name) {
         None | Some(Value::Null) => Ok(None),
-        Some(value) => value.as_u64().map(Some).ok_or(()),
+        Some(value) => value
+            .as_number()
+            .and_then(protocol::whole)
+            .map(Some)
+            .ok_or(()),
     };
     let (Ok(line), Ok(limit)) = (number("line"), number("limit")) else {
         conn.respond_error(
@@ -2728,6 +2740,15 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: Value, params: Value) {
             "The session is stopping; no command was started.",
         )
         .await;
+        return;
+    }
+
+    // A command runs where it was rated (#465): a link put in the way since leads elsewhere.
+    if std::fs::canonicalize(&cwd).is_ok_and(|now| now != cwd) {
+        let (code, message) = replaced(&cwd, "used to run a command in");
+        drop(stopping);
+        conn.shared.note(Severity::Warning, message.clone());
+        conn.respond_error(&id, code, message).await;
         return;
     }
 
@@ -3163,14 +3184,14 @@ mod tests {
     #[tokio::test]
     async fn a_line_is_kept_up_to_its_limit_and_the_next_one_is_read_whole() {
         // #465: the limit was looked at only after the whole line was in memory.
-        let stream = format!("12345678\n{}\n1234567\nlast", "x".repeat(50));
+        let stream = format!("12345678\n{}\n1234567\nthe last", "x".repeat(50));
         let mut reader = BufReader::with_capacity(3, stream.as_bytes());
         let mut buf = Vec::new();
         for (kept, whole) in [
-            ("12345678", false),
-            ("xxxxxxxx", false),
+            ("12345678\n", false),
+            ("xxxxxxxxx", false),
             ("1234567\n", true),
-            ("last", true),
+            ("the last", true),
         ] {
             assert_eq!(read_line(&mut reader, &mut buf, 8).await, Some(whole));
             assert_eq!(String::from_utf8_lossy(&buf), kept);
@@ -3395,6 +3416,9 @@ mod tests {
         assert_eq!(read(None, None), Err(ERR_REFUSED));
         assert_eq!(read(Some(1), None), Err(ERR_REFUSED));
         assert_eq!(read(Some(1), Some(3)), Err(ERR_REFUSED));
+        // All of a file that is read whole has to be text, whichever line is asked for.
+        std::fs::write(&path, b"one\n\xff").unwrap();
+        assert_eq!(read(Some(1), Some(1)), Err(ERR_INVALID_PARAMS));
         // Sparse: too much to look through for a line, and it holds no disk.
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_len(MAX_RANGE_BYTES + 1).unwrap();

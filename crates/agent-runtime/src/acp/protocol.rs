@@ -100,8 +100,8 @@ pub fn classify(value: &Value) -> Option<Incoming> {
         let method = method.to_string();
         let params = value.get("params").cloned().unwrap_or(Value::Null);
         let id = match value.get("id") {
-            Some(id @ Value::String(text)) if text.len() <= MAX_ID_BYTES => Some(id.clone()),
-            Some(Value::Number(number)) => whole(number).map(Value::from),
+            Some(id @ Value::String(_)) => Some(id.clone()),
+            Some(id @ Value::Number(number)) => whole(number).map(|_| id.clone()),
             _ => None,
         };
         return Some(match id {
@@ -111,10 +111,8 @@ pub fn classify(value: &Value) -> Option<Incoming> {
     }
 
     // Only numeric ids are minted by Tervin, and an agent may send one back as text.
-    let id = match value.get("id")? {
-        Value::Number(number) => whole(number)?,
-        sent => sent.as_str()?.parse().ok()?,
-    };
+    let id = value.get("id")?;
+    let id = id.as_u64().or_else(|| id.as_str()?.parse().ok())?;
     Some(match value.get("error") {
         Some(error) => Incoming::Error {
             id,
@@ -133,30 +131,26 @@ pub fn classify(value: &Value) -> Option<Incoming> {
     })
 }
 
-/// The longest text taken for a request's id. Each one waits in memory to be sent back until the
-/// agent reads it, and a name, a number or a UUID is far shorter.
-const MAX_ID_BYTES: usize = 256;
-
-/// The whole number an id is, however it is spelled: JSON has one kind of number, and `1e0` is 1
+/// The whole number this is, however it is spelled: JSON has one kind of number, and `1e0` is 1
 /// (#465). Not one so large that the next one reads the same.
-fn whole(id: &serde_json::Number) -> Option<u64> {
+pub fn whole(number: &serde_json::Number) -> Option<u64> {
     const LARGEST: f64 = 9_007_199_254_740_991.0;
     let float = || {
-        id.as_f64()
+        number
+            .as_f64()
             .filter(|n| n.fract() == 0.0 && (0.0..=LARGEST).contains(n))
     };
-    id.as_u64().or_else(|| float().map(|n| n as u64))
+    number.as_u64().or_else(|| float().map(|n| n as u64))
 }
 
 /// What can be told of a message from the start of it, when the rest was too long to keep.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Cut {
-    /// A request, which has to be answered for the agent to go on. Only one whose id is a number:
-    /// a text one could be most of what was kept.
+    /// A request, which has to be answered for the agent to go on.
     Request { id: u64 },
-    /// An answer to something Tervin asked. No id when it was not in the part that was kept.
-    Answer { id: Option<u64> },
-    /// A notification, or nothing Tervin can tell.
+    /// An answer to something Tervin asked.
+    Answer { id: u64 },
+    /// A notification, or a message whose id is not a number or was not in what was kept.
     Other,
 }
 
@@ -166,9 +160,17 @@ pub fn classify_cut(start: &[u8]) -> Cut {
     // It ends in the middle of something, so this fails. What was read by then is what counts.
     let mut json = serde_json::Deserializer::from_slice(start);
     let _ = serde::Deserializer::deserialize_map(&mut json, &mut seen);
-    match (seen.asks, seen.id) {
-        (true, Some(id)) => Cut::Request { id },
-        (false, id) if seen.answers => Cut::Answer { id },
+    match seen {
+        Seen {
+            id: Some(id),
+            asks: true,
+            ..
+        } => Cut::Request { id },
+        Seen {
+            id: Some(id),
+            answers: true,
+            ..
+        } => Cut::Answer { id },
         _ => Cut::Other,
     }
 }
@@ -191,11 +193,14 @@ impl<'de> serde::de::Visitor<'de> for &mut Seen {
         self,
         mut map: A,
     ) -> std::result::Result<(), A::Error> {
+        let mut id = None;
         while let Some(key) = map.next_key::<String>()? {
+            // Only now: what came before another name came whole, and `7` may be the start of 78.
+            self.id = id;
             match key.as_str() {
                 // As a number, so that an id of some other kind is not built to be thrown away.
                 "id" => {
-                    self.id = whole(&map.next_value()?);
+                    id = map.next_value::<serde_json::Number>()?.as_u64();
                     continue;
                 }
                 "method" | "params" => self.asks = true,
@@ -607,14 +612,13 @@ mod tests {
         let id = |id: &str| {
             let request = format!(r#"{{"id":{id},"method":"fs/read_text_file"}}"#);
             match classify(&serde_json::from_str(&request).unwrap()) {
-                Some(Incoming::Request { id, .. }) => id.as_u64(),
+                Some(Incoming::Request { id, .. }) => id.as_f64().map(|n| n as u64),
                 _ => None,
             }
         };
         for (spelled, read) in [
             ("1e0", Some(1)),
-            ("42.0", Some(42)),
-            ("18446744073709551615", Some(u64::MAX)),
+            ("42", Some(42)),
             ("1.5", None),
             ("-1", None),
             ("18446744073709551616", None),
@@ -633,11 +637,14 @@ mod tests {
         );
         assert_eq!(cut(r#"{"method":"m","id":7,"params":[1,2"#), request);
         assert_eq!(cut(r#"{"id":7,"params":{"result":"x"#), request);
-        let answer = |id| Cut::Answer { id };
-        assert_eq!(cut(r#"{"id":7,"result":{"method":"x"#), answer(Some(7)));
-        assert_eq!(cut(r#"{"error":{},"id":7,"x":"y"#), answer(Some(7)));
-        assert_eq!(cut(r#"{"result":{"id":8,"a":"x"#), answer(None));
+        let answer = Cut::Answer { id: 7 };
+        assert_eq!(cut(r#"{"id":7,"result":{"method":"x"#), answer);
+        assert_eq!(cut(r#"{"error":{},"id":7,"x":"y"#), answer);
         for other in [
+            r#"{"result":{"id":8,"a":"x"#,
+            r#"{"result":{},"id":7"#,
+            r#"{"result":{},"id":"7","x":"y"#,
+            r#"{"error":"a diagnostic"#,
             r#"{"jsonrpc":"2.0","method":"m","params":{"a":"x"#,
             r#"{"id":[1,1,1,1,1"#,
             r#"{"id":null,"method":"m","params":"x"#,
@@ -706,26 +713,13 @@ mod tests {
 
     #[test]
     fn a_request_keeps_the_id_it_came_with() {
-        // #448. `"42"` was answered as 42, and `"read-1"` not at all. A name is never this long.
-        let long = "x".repeat(MAX_ID_BYTES);
-        for id in [json!("42"), json!("read-1"), json!(42), json!(long)] {
+        // #448. `"42"` was answered as 42, and `"read-1"` not at all.
+        for id in [json!("42"), json!("read-1"), json!(42), json!(1.0)] {
             let value = json!({"jsonrpc":"2.0","id":id,"method":"fs/read_text_file","params":{}});
             match classify(&value) {
                 Some(Incoming::Request { id: kept, .. }) => assert_eq!(kept, id),
                 other => panic!("expected a request, got {other:?}"),
             }
-        }
-        for id in [
-            json!(format!("{long}x")),
-            json!(null),
-            json!([1]),
-            json!({}),
-        ] {
-            let value = json!({"jsonrpc":"2.0","id":id,"method":"fs/read_text_file","params":{}});
-            assert!(matches!(
-                classify(&value),
-                Some(Incoming::Notification { .. })
-            ));
         }
         // An answer to Tervin's own request is found by its number either way.
         let value = json!({"jsonrpc":"2.0","id":"42","result":{}});

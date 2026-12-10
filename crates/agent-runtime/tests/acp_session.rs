@@ -1495,7 +1495,7 @@ async fn a_read_of_lines_it_cannot_count_is_refused() {
         [1, READ, { "path": notes, "limit": "1" }],
         [2, READ, { "path": notes, "line": 1.5 }],
         [3, READ, { "path": notes, "line": -1 }],
-        [4, READ, { "path": notes, "line": 2, "limit": 1 }],
+        [4, READ, { "path": notes, "line": 2.0, "limit": 1 }],
         [5, READ, { "path": notes, "line": null, "limit": null }],
     ]);
     let Some((replies, session)) = answers(&fixture, requests, arbiter()).await else {
@@ -1589,8 +1589,8 @@ async fn a_write_allowed_after_the_file_changed_is_refused_and_the_change_is_kep
     }
 }
 
-/// Tervin Rules holding a write while the directory it is in becomes a link out of the project,
-/// and then allowing it.
+/// Tervin Rules holding a request while a directory it names becomes a link out of the project, and
+/// then allowing it.
 struct MovedWhileAsked {
     dir: PathBuf,
     outside: PathBuf,
@@ -1637,6 +1637,31 @@ async fn a_directory_swapped_for_a_link_while_a_write_is_approved_writes_nothing
             "the person is told: {told:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_directory_swapped_for_a_link_while_a_command_is_approved_runs_nothing_outside() {
+    // #465: no directory name refuses a command now, so the one it was rated in has to be the
+    // one it runs in.
+    let fixture = Fixture::new();
+    let dir = fixture.root().join("secretariat");
+    std::fs::create_dir(&dir).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let requests = json!([[
+        1,
+        "terminal/create",
+        { "command": "/usr/bin/touch", "args": ["ran"], "cwd": dir }
+    ]]);
+    let moved = MovedWhileAsked {
+        dir: dir.clone(),
+        outside: outside.path().to_path_buf(),
+    };
+    let Some((replies, session)) = answers(&fixture, requests, Arc::new(moved)).await else {
+        return;
+    };
+    let _ = session.session.shutdown_and_wait().await;
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    assert_eq!(replies[0]["error"]["code"], json!(-32000), "{replies:?}");
 }
 
 #[tokio::test]
