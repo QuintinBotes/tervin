@@ -1392,6 +1392,85 @@ async fn a_request_is_answered_under_the_id_it_was_sent_with() {
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "kept\n");
 }
 
+/// Tervin Rules holding a write while the person works on: asked about a file, it does what
+/// the file's name says to it, and then allows the write.
+struct EditedWhileAsked;
+
+#[async_trait]
+impl PermissionArbiter for EditedWhileAsked {
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        let path = Path::new(request.input["path"].as_str().unwrap());
+        match path.file_name().unwrap().to_str().unwrap() {
+            "edited.md" | "made.md" => std::fs::write(path, "the person's\n").unwrap(),
+            "saved.md" => {
+                // As an editor saves: another file, moved over this one.
+                let beside = path.with_extension("tmp");
+                std::fs::write(&beside, "the person's\n").unwrap();
+                std::fs::rename(&beside, path).unwrap();
+            }
+            "deleted.md" => std::fs::remove_file(path).unwrap(),
+            "read.md" => {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::read(path).unwrap();
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            _ => {}
+        }
+        ArbiterDecision::Allow
+    }
+}
+
+#[tokio::test]
+async fn a_write_allowed_after_the_file_changed_is_refused_and_the_change_is_kept() {
+    // #446: the edit a person made while the request waited was replaced when they allowed it.
+    let fixture = Fixture::new();
+    let root = fixture.root();
+    for name in ["edited.md", "saved.md", "deleted.md", "read.md", "left.md"] {
+        std::fs::write(root.join(name), "before\n").unwrap();
+    }
+    let write = |id: u64, name: &str| json!([id, WRITE, { "path": root.join(name), "content": "the agent's\n" }]);
+    let requests = json!([
+        write(1, "edited.md"),
+        write(2, "saved.md"),
+        write(3, "made.md"),
+        write(4, "deleted.md"),
+        write(5, "read.md"),
+        write(6, "left.md"),
+        write(7, "new.md"),
+    ]);
+    let Some((replies, session)) = answers(&fixture, requests, Arc::new(EditedWhileAsked)).await
+    else {
+        return;
+    };
+    let told = session.session.diagnostics();
+    let _ = session.session.shutdown().await;
+    assert_eq!(replies.len(), 7);
+    for reply in &replies[..4] {
+        assert_eq!(reply["error"]["code"], json!(-32000), "{reply}");
+    }
+    for name in ["edited.md", "saved.md", "made.md"] {
+        assert_eq!(
+            std::fs::read_to_string(root.join(name)).unwrap(),
+            "the person's\n",
+            "{name}"
+        );
+        assert!(
+            told.iter().any(|d| d.message.contains(name)),
+            "the person is told about {name}: {told:?}"
+        );
+    }
+    assert!(!root.join("deleted.md").exists());
+    // Looked at, or not touched at all.
+    for (reply, name) in replies[4..].iter().zip(["read.md", "left.md", "new.md"]) {
+        assert!(reply.get("error").is_none(), "{reply}");
+        assert_eq!(
+            std::fs::read_to_string(root.join(name)).unwrap(),
+            "the agent's\n",
+            "{name}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn an_approved_write_through_a_dangling_link_into_the_project_is_made_there() {
     // The other side of #365: a link to a file the project has not made yet still writes,

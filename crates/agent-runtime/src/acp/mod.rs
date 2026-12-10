@@ -2122,6 +2122,20 @@ fn not_regular(path: &Path, done: &str) -> String {
     )
 }
 
+/// What is at `path` now, to tell whether it has changed later. Not the change time, which
+/// opening a file in an editor can move.
+fn revision(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(path).ok()?;
+    Some((
+        meta.dev(),
+        meta.ino(),
+        meta.len(),
+        meta.mtime(),
+        meta.mtime_nsec(),
+    ))
+}
+
 async fn handle_read(conn: Arc<Conn>, id: Value, params: Value) {
     let Some(raw) = params.get("path").and_then(Value::as_str) else {
         conn.respond_error(id, ERR_INVALID_PARAMS, "`path` is required.")
@@ -2244,6 +2258,8 @@ async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
         }
     };
 
+    let asked_about = revision(&path);
+
     // A write is a mutation, so it goes through Tervin Rules like any other.
     let display = path.display().to_string();
     let decision = conn
@@ -2300,6 +2316,11 @@ async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
         Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) > 1 => Some(format!(
             "{display} has another name (a hard link), which may be outside the project, \
              so no file was written."
+        )),
+        // The person's own edit, made while they were being asked (#446).
+        _ if revision(&path) != asked_about => Some(format!(
+            "{display} changed after this write was asked for, so it was not written. Read \
+             it again before writing it."
         )),
         _ => None,
     };
