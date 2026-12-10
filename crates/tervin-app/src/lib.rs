@@ -31,6 +31,7 @@ pub mod connection_profiles;
 pub mod containers;
 pub mod ctl;
 pub mod disclosure;
+pub mod gates;
 pub mod handoff_snapshots;
 pub mod hotkey;
 pub mod isolation_defaults;
@@ -48,6 +49,7 @@ pub mod pull_request;
 pub mod quick;
 pub mod recorder;
 pub mod route_cli;
+pub mod speckit;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
@@ -1274,6 +1276,11 @@ pub fn run() -> anyhow::Result<()> {
             work::task_launch,
             work::isolation_probe,
             work::isolation_defaults_save,
+            work::project_gates_list,
+            work::project_gates_save,
+            work::task_gates_run,
+            work::speckit_import,
+            work::speckit_save_ticks,
             work::task_create,
             work::task_update,
             work::task_move,
@@ -1406,6 +1413,7 @@ pub fn run() -> anyhow::Result<()> {
             // The other: a `proofmesh mcp` ends at the end of its stdin, which this
             // process dying is, unless it is too busy to read.
             link_state.proofmesh.stop_all();
+            gates::stop_all();
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.
             drop(link_state.keep_awake.lock().take());

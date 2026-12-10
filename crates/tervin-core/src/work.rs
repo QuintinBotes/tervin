@@ -73,7 +73,8 @@ define_id!(
     /// A Spec: `.tervin/specs/<slug>.md` plus the review state SQLite holds for
     /// it. The id is minted when the file is created and lives in its
     /// frontmatter, so it is stable across a rename of the slug.
-    SpecId, "spec"
+    SpecId,
+    "spec"
 );
 define_id!(
     /// A card on the board: work that is tracked, approved, launched into a
@@ -86,14 +87,16 @@ define_id!(
     /// window closes. Neither is a rename of the other. A `TaskId` is durable,
     /// has a status with legal transitions, and can be launched; a
     /// `BackgroundTaskId` is none of those.
-    TaskId, "task"
+    TaskId,
+    "task"
 );
 define_id!(
     /// A Role: the name, colour, default execution mode, and instructions a
     /// Task is launched with. Modelled in `tervin-work::model` (phase 3, task
     /// 5); this crate only owns the id, the same way it owns `ProjectId`
     /// without owning a project's file tree.
-    RoleId, "role"
+    RoleId,
+    "role"
 );
 
 /// Where a Spec is in its own lifecycle: a file under review, not yet a board.

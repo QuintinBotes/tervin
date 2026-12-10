@@ -234,8 +234,7 @@ and a creation fire nothing. The guard is ten moves per rule per change, counted
 transaction: a second window's change is a second transaction with its own count, so no count
 held anywhere else could be the bound, and `two_rules_moving_one_card_between_ready_and_ready_for_agent_stop_at_the_first_rules_eleventh_move`
 is the loop it exists for. The table is in the batch with no step of its own, so a file stamped 5
-by an earlier build gains it at step 6, spec 043's, which runs the batch; a file with no
-`board_rules` reads as a board with no rules and refuses a save to it by name. Settings, Advanced, Board rules reads and writes them through
+without it gains it when the stamp rises to 6. Settings, Advanced, Board rules reads and writes them through
 `board_rule_list` and `board_rule_save`, whose draft is not the row: the project, the times
 and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
 trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
@@ -1742,9 +1741,35 @@ the link checks and the size bound stay with the caller that composes the path, 
 `spec_file.rs`. A line that starts like a task line and is not one is counted apart from the rest
 of `raw`, because "1 line not imported" is the number a person acts on, and a T-id written twice
 is counted there too rather than imported twice. A feature is keyed by its directory name, never
-its number, because two directories may share one. No production route reads it yet: the listing,
-the import and the board table spec 001 planned over it did not converge in review and were taken
-out of that build (`specs/001-factory-pipeline/review-gate.md`).
+its number, because two directories may share one. `crates/tervin-app/src/speckit.rs` is the caller:
+it lists the features beside Tervin's own Specs, under the id `speckit:<directory>`, opening each
+directory below the project by descriptor with no link followed. A feature has no board row, and
+every command that writes a Spec refuses that id.
+
+A person may import its `tasks.md`, which files a Task for each unticked line in one transaction
+and starts none. The board's step 7 is the `speckit_tasks` table that remembers which line each
+came from: the feature, the T-id, the line as written and what it waits on. It is a table and not
+columns on `tasks`, so it needs no entry in `UPGRADES`; the step's other tables,
+`project_gates`, `task_gates` and `task_gate_runs`, hold a project's checks and what a Task's last run
+of them said. The guard is in the store, under the
+write lock, in the launch's claim and in every move into In progress that is not a verdict's Send
+back, and it says "T014 waits on T012, T013." Only a Task that is done settles a wait. A tick in
+the file settles one only where the board holds no Task for that line, because an agent ticks its
+own lines and would otherwise release the next Task before a person had looked. A line edited since
+it was imported keeps what its Task waited on, for the same reason. Where the file and
+the board differ the panel says both and merges neither. The one write is a person's press, which
+ticks a line only while it is still the line that was imported, and is refused if the file changed
+under it.
+
+**A project's checks run on a Task's work when its Thread completes**, in
+`tervin-app/src/gates.rs`. A person writes them in Settings, and they are never read from the
+repository, because a clone that could name its checks could run commands here. They run in order in
+the Task's worktree to the first that does not pass, each on a line that passes Rules as a trigger's
+command does; one that needs approval waits for a person, and one that Rules or a person refuses is
+recorded as refused. A card says what Tervin saw, "exit 1", and keeps what the check printed as the
+check's own words. A Task in a container is not checked, because a check would run its code outside
+it. A new launch, a Send back, a prompt to its Thread or an edit of the list clears the results, so none
+is drawn beside work it is not about. Quitting Tervin stops a check that is running.
 
 **`tervin-app/src/work.rs` is where the file and the row meet, and it is the only place they
 do.** The six `spec_*` commands of spec section 8.5 live there, and so do the seven `task_*`
@@ -2094,7 +2119,8 @@ is not in the ledger, which is the honest shape: the fleet view owns live state.
 moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
 Run yet, #303), a gate refusing, an MCP Ledger tool
 answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
-as described above, and a pull request being opened or merged from Review.
+as described above, a pull request being opened or merged from Review, and a project's check
+ending or being refused.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.

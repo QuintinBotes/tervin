@@ -114,7 +114,7 @@ beforeEach(() => {
 describe("the board's wrappers", () => {
   it("every_wrapper_sends_the_arguments_its_command_declares", async () => {
     await api.taskList({ specId: "spec_1", statuses: ["backlog"], includeArchived: true });
-    await api.taskCreate({ title: "Mirror the transition table" });
+    await api.taskCreate("/repo", { title: "Mirror the transition table" });
     await api.taskUpdate("task_1", { title: "Renamed" });
     await api.taskMove("task_1", "in_progress", "starting on this");
     await api.taskArchive("task_1");
@@ -155,7 +155,7 @@ describe("the board's wrappers", () => {
     );
 
     calls.length = 0;
-    await api.taskCreate({
+    await api.taskCreate("/repo", {
       specId: "spec_1",
       title: "Mirror the transition table",
       body: "ui/src/lib/board.ts",

@@ -162,6 +162,10 @@ export interface SpecsView {
   save: () => void;
   approve: () => void;
   resolve: (questionId: string, resolution: string) => void;
+  /** File a Task for each line of the selected spec-kit feature's `tasks.md`. */
+  importTasks: () => void;
+  /** Tick that file's lines for the Tasks that are done. */
+  saveTicks: () => void;
   /**
    * File a proposed plan's Tasks under the selected Spec.
    *
@@ -493,6 +497,57 @@ export function useSpecs(): SpecsView {
     [adopt, currentProject, detail, failed, finished],
   );
 
+  /** Do something to the selected feature's `tasks.md`, say what it did, and read it again. */
+  const withTasksMd = useCallback(
+    (act: (project: string, id: string) => Promise<string>) => {
+      if (!currentProject() || !detail) return;
+      const { id } = detail.summary;
+      // The project of the list it was chosen from, which a detail read after the host moved
+      // on would not name.
+      const listed = specs.find((row) => row.id === id);
+      if (!listed) return;
+      const mine = reading.current;
+      setBusy(true);
+      void act(listed.project_root, id)
+        .then(async (said) => {
+          if (!currentProject()) return;
+          pushNotice(said);
+          adopt(await api.specRead(id), null, mine);
+        })
+        .catch(failed)
+        .finally(finished);
+    },
+    [adopt, currentProject, detail, failed, finished, pushNotice, specs],
+  );
+
+  const importTasks = useCallback(
+    () =>
+      withTasksMd(async (project, id) => {
+        const did = await api.speckitImport(project, id);
+        return [
+          did.created === 1 ? "Filed 1 Task." : `Filed ${did.created} Tasks.`,
+          did.already > 0 && `${did.already} already on the Board.`,
+          did.changed > 0 &&
+            `${did.changed} of them changed in the file since, and left as imported.`,
+          did.done_in_file > 0 && `${did.done_in_file} already ticked in the file.`,
+          did.not_imported > 0 &&
+            `${did.not_imported === 1 ? "1 line" : `${did.not_imported} lines`} not imported.`,
+        ]
+          .filter(Boolean)
+          .join(" ");
+      }),
+    [withTasksMd],
+  );
+
+  const saveTicks = useCallback(
+    () =>
+      withTasksMd(async (project, id) => {
+        const ticked = await api.speckitSaveTicks(project, id);
+        return `Ticked ${ticked === 1 ? "1 line" : `${ticked} lines`} in tasks.md.`;
+      }),
+    [withTasksMd],
+  );
+
   return {
     specs,
     loaded,
@@ -510,6 +565,8 @@ export function useSpecs(): SpecsView {
     approvable,
     notApprovable,
     resolve,
+    importTasks,
+    saveTicks,
     revalidate,
     fileProposedTasks,
     planWasFiled: (plan: ProposedPlan) =>

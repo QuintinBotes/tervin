@@ -112,6 +112,12 @@ function quietRefreshes(): void {
   vi.spyOn(api, "tasksList").mockResolvedValue([]);
   vi.spyOn(api, "gitStatus").mockResolvedValue(null);
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+  // A host asked to follow has moved by the time it is asked this.
+  vi.spyOn(api, "environment").mockResolvedValue({
+    project_root: THERE,
+    project_key: `/private${THERE}`,
+    notices: [],
+  } as unknown as api.ShellEnvironment);
   vi.spyOn(api, "workspaceDir").mockResolvedValue({
     present: false,
     entries: [],
@@ -138,6 +144,8 @@ describe("A pane that walks into another project", () => {
     expect(follow).toHaveBeenCalledWith(`${THERE}/src`);
     // What the host answered, not what it was asked — `adoptProject`'s own contract.
     expect(useWorkspace.getState().environment?.project_root).toBe(THERE);
+    // A Task is filed under this, so a stale one refuses every filing until a restart.
+    expect(useWorkspace.getState().environment?.project_key).toBe(`/private${THERE}`);
   });
 
   it("asks_the_host_nothing_when_the_directory_it_reports_has_not_changed", async () => {

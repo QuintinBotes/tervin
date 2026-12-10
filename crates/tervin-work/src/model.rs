@@ -196,6 +196,39 @@ pub struct Criterion {
     pub met_at: Option<Timestamp>,
 }
 
+/// One of a project's checks: a line a person wrote, run on a Task's branch when its Thread
+/// ends (spec 001). Its place in the list is its place in the project's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectGate {
+    pub name: String,
+    pub command: String,
+}
+
+/// What came of one check. `Unverified` is every ending that is not an exit code: it was
+/// refused, stopped, or never started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GateResult {
+    Pass,
+    Fail,
+    Unverified,
+}
+
+/// One check of a Task's last run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskGate {
+    pub position: i64,
+    /// The check as it was when it ran; the project's list may have changed since.
+    pub name: String,
+    pub command: String,
+    pub result: GateResult,
+    /// What Tervin observed, in words: "exit 1".
+    pub said: String,
+    /// The end of what it printed.
+    pub output: String,
+    pub at: Timestamp,
+}
+
 /// Who moved a Task.
 ///
 /// **A field rather than an assumption**, because decision 25 makes `spec_approve` a
