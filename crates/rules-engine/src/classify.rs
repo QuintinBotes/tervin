@@ -2407,6 +2407,20 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
         out.extend(git::read(seg, &LineVerdict::PLAIN, &Lookup::NotAsked).findings);
     }
 
+    // --- agents -------------------------------------------------------------
+    if crate::agents::starts_with_a_prompt(seg) {
+        out.push(Finding {
+            rule: "agent.prompt",
+            level: RiskLevel::High,
+            categories: &[],
+            reason: format!("Starts another agent with a prompt, through `{program}`."),
+            side_effects: vec![
+                "What that agent does is decided by its own permissions, not by this answer."
+                    .to_string(),
+            ],
+        });
+    }
+
     // --- databases ---------------------------------------------------------
     let db_destructive = [
         "drop database",
@@ -4393,6 +4407,156 @@ mod tests {
             "Moderate" => 1,
             "High" => 2,
             _ => 3,
+        }
+    }
+
+    #[test]
+    fn a_line_that_starts_an_agent_with_a_prompt_asks() {
+        for line in [
+            "claude -p 'fix the login bug'",
+            "claude 'fix the login bug'",
+            "claude -c 'carry on'",
+            "claude --model opus 'fix it'",
+            "claude --resume 0a1b 'carry on'",
+            "claude -- --version",
+            "claude --bg 'fix it'",
+            "codex exec 'fix the login bug'",
+            "codex e 'fix it'",
+            "codex exec resume --last 'carry on'",
+            "codex -C /tmp 'fix it'",
+            "codex review",
+            "codex resume 0a1b 'carry on'",
+            "codex resume --last 'carry on'",
+            "muse exec 'fix it'",
+            "muse 'fix it'",
+            "gemini -p 'fix it'",
+            "gemini --prompt='fix it'",
+            "copilot -p 'fix it'",
+            "copilot --prompt='fix it'",
+            "cursor-agent 'fix it'",
+            "aider -m 'fix it' src/main.py",
+            "aider --message='fix it'",
+            "opencode run 'fix it'",
+            "tervin route run 'fix the login bug'",
+            "tervin route run --agent codex 'fix it'",
+            // What the classifier already sees through for every other command.
+            "FOO=1 claude -p 'fix it'",
+            "env FOO=1 claude -p 'fix it'",
+            "/Users/dev/.local/bin/claude -p 'fix it'",
+            "Claude -p 'fix it'",
+            "sh -c \"claude -p 'fix it'\"",
+            "nohup codex exec 'fix it' &",
+            "cd app && claude -p 'fix it'",
+            "echo $(claude -p 'fix it')",
+            "cat notes.md | claude",
+            "cat notes.md | claude -p",
+            "echo '{}' | claude-agent-acp",
+            "claude < notes.md",
+            "ls | xargs claude",
+            "ls | xargs -n1 claude --model opus",
+            // An option's value that is not one word as written.
+            "A='opus fix'; claude --model $A",
+            "claude --model {opus,fix}",
+            "codex resume $A",
+            // A subcommand's name that is an option's value.
+            "claude --model mcp 'fix it'",
+        ] {
+            let found = assess(line);
+            assert!(
+                found.requires_confirmation(),
+                "`{line}` is {:?}",
+                found.level
+            );
+        }
+        assert_eq!(
+            assess("claude -p x").reasons,
+            ["Starts another agent with a prompt, through `claude`."]
+        );
+        assert_eq!(
+            assess("claude -p x").matched_rule.as_deref(),
+            Some("agent.prompt")
+        );
+    }
+
+    #[test]
+    fn an_agent_cli_given_no_prompt_is_left_alone() {
+        for line in [
+            "claude",
+            "claude --version",
+            "claude --version 2>/dev/null",
+            "claude --help | head -20",
+            "claude --resume",
+            "claude --resume 0a1b-2c3d",
+            "claude -c",
+            "claude --model opus --permission-mode plan",
+            "claude -w feature/login --add-dir ~/notes",
+            "claude --dangerously-skip-permissions",
+            "claude mcp list",
+            "claude mcp add things -- npx -y things",
+            "claude doctor",
+            "claude update && claude --version",
+            "codex",
+            "codex -m gpt-5 -C app",
+            "codex -c model_reasoning_effort=high",
+            "codex login",
+            "echo $KEY | codex login --with-api-key",
+            "codex mcp list",
+            "codex --version",
+            "codex resume",
+            "codex resume --last",
+            "codex resume 0a1b-2c3d",
+            "muse --version",
+            "muse resume --last",
+            "gemini --acp",
+            "aider src/main.py src/lib.rs",
+            "aider --model sonnet",
+            "opencode .",
+            "tervin route preview 'fix the login bug'",
+            "tervin route preview TERV-1",
+            "tervin workspaces",
+            "which claude",
+            "command -v codex",
+            "npm i -g @anthropic-ai/claude-code",
+            "grep -rn 'claude -p' docs",
+            "echo claude -p x",
+            "vim claude.md",
+        ] {
+            let found = assess(line);
+            assert_eq!(found.level, RiskLevel::Low, "`{line}`: {:?}", found.reasons);
+        }
+    }
+
+    #[test]
+    fn an_allow_rule_for_an_agent_cli_still_speaks_for_its_lines() {
+        // The rule asks and hides nothing, so a person who has decided about `claude` is not
+        // asked again by a covering check that no longer sees the whole line.
+        let claude = Pattern::Program {
+            program: "claude".to_string(),
+        };
+        assert!(covers_everything_that_runs(&claude, "claude -p 'fix it'"));
+    }
+
+    /// #274: naming the agent CLIs raises and never lowers. `levels.txt` holds one digit for each
+    /// line of the frozen corpus, its level at `689af73b`, the commit before the rule.
+    #[test]
+    fn asking_about_an_agent_s_prompt_lowers_no_line_of_the_corpus() {
+        let before: Vec<u8> = include_str!("../tests/fixtures/274/levels.txt")
+            .bytes()
+            .filter(u8::is_ascii_digit)
+            .map(|digit| digit - b'0')
+            .collect();
+        let corpus = corpus();
+        assert_eq!(corpus.len(), before.len());
+        let rank =
+            |line: &str| level_rank(&format!("{:?}", classify(line, "/Users/dev/proj").level));
+        for (line, before) in corpus.iter().zip(before) {
+            let now = rank(line);
+            assert!(now >= before, "`{line}` was {before} and is now {now}");
+            let beside = rank(&format!("claude -p x; {line}"));
+            assert!(
+                beside >= before.max(2),
+                "`{line}` was {before} and beside an agent's start is {beside}"
+            );
         }
     }
 

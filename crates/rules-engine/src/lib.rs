@@ -33,6 +33,7 @@
     )
 )]
 
+mod agents;
 pub mod blast;
 pub mod classify;
 pub mod explain;

@@ -840,6 +840,16 @@ a 100 ms wait after which the answer is "not confirmed". Only `classify_in` and 
 and only for a caller that observed both the directory and the absence of `GIT_DIR` and its kin;
 `classify` and `inspect` still read nothing.
 
+### An agent's CLI given a prompt asks
+
+`rules-engine/src/agents.rs` names the agent CLIs `agent-runtime`'s registry names, and a line that
+starts one with a prompt (`claude -p '…'`, `codex exec '…'`, `tervin route run '…'`, anything piped
+in) is High: the agent it starts runs under its own permissions, so otherwise one agent could hand
+another a prompt with nobody asked. An interactive start with no prompt stays as it was, and so do
+the subcommands that start no run. The crate knows no runtime, so the table is its own, and
+`a_prompt_piped_into_any_agent_named_here_is_asked_about` in `agent-runtime` fails when the registry
+gains a CLI it does not name. An ACP agent added in `agents.toml` is not in it.
+
 ### A level cannot say where a command is pointed
 
 `rules-engine/src/blast.rs` answers a different question about the same string, because the risk
