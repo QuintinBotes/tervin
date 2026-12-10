@@ -5,7 +5,8 @@
 //! fails instead of waiting on a question nobody can see.
 //!
 //! **A create and a merge are a person's press.** The four commands over this module are in
-//! `work.rs`, only the window can call a command, and `nothing_but_the_window_can_reach_gh`
+//! `work.rs`, only the window can call a command, and
+//! `tervins_own_create_and_merge_are_reached_only_from_the_window`
 //! holds that no trigger, routine, agent, MCP tool or control-socket verb names it. Each write
 //! carries what the person was shown and is refused where the host no longer finds the same.
 //!
@@ -50,10 +51,13 @@ const MAX_LOG: u64 = 32 * 1024 * 1024;
 /// says why and short enough to read before sending it.
 const LOG_TAIL: usize = 16 * 1024;
 
+/// `gh help exit-codes`: "requires authentication".
+const UNSIGNED: i32 = 4;
+
 /// How much of `gh`'s own words an error carries. Its longest refusals are a few lines.
 const MAX_WORDS: usize = 2000;
 
-const THREADS: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line originalLine comments(first:50){totalCount nodes{author{login} body url diffHunk}}}}}}}";
+const THREADS: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){isMergeQueueEnabled reviewThreads(first:100){totalCount nodes{id isResolved isOutdated path line originalLine comments(first:50){totalCount nodes{author{login} body url diffHunk}}}}}}}";
 
 // ------------------------------------------------------------------------- gh
 
@@ -123,6 +127,10 @@ impl Gh {
             // Each would change where a command goes or what its output looks like.
             .env_remove("GH_REPO")
             .env_remove("GH_HOST")
+            // A token from whatever shell started Tervin outranks the account the person signed
+            // `gh` in to, and a create or a merge would be in another name.
+            .env_remove("GH_TOKEN")
+            .env_remove("GITHUB_TOKEN")
             .env_remove("GH_FORCE_TTY")
             .env_remove("GH_DEBUG")
             .env_remove("CLICOLOR_FORCE")
@@ -201,8 +209,7 @@ fn refusal(ran: &Ran) -> String {
     let all = plain(&ran.stderr);
     let words: String = all.trim().chars().take(MAX_WORDS).collect();
     match ran.code {
-        // `gh help exit-codes`: 4 is "requires authentication".
-        Some(4) => {
+        Some(UNSIGNED) => {
             format!("gh is not signed in to github.com. Run `gh auth login`. It said: {words}")
         }
         Some(code) if words.is_empty() => format!("gh exited {code} and said nothing."),
@@ -285,6 +292,8 @@ pub struct PullRequestView {
     pub problem: Option<String>,
     pub create: Option<CreateOffer>,
     pub pull_request: Option<PullRequest>,
+    /// Whether this read found it merged at the approved commit and finished the Task.
+    pub finished: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -431,6 +440,7 @@ struct ThreadsRepository {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ThreadsPullRequest {
+    is_merge_queue_enabled: bool,
     review_threads: Page<ThreadNode>,
 }
 #[derive(Deserialize)]
@@ -461,6 +471,14 @@ struct CommentNode {
 #[derive(Deserialize)]
 struct Author {
     login: String,
+}
+
+/// What people said on a pull request, and whether its base merges through a queue.
+#[derive(Default)]
+struct Reviews {
+    threads: Vec<ReviewThread>,
+    unread: u64,
+    queue: bool,
 }
 
 impl<T> Page<T> {
@@ -506,6 +524,7 @@ fn merge_refusal(
     pr: &Listed,
     state: PullRequestState,
     checks: std::result::Result<&[Check], &str>,
+    queue: std::result::Result<bool, &str>,
     approved: Option<&Approval>,
 ) -> Option<String> {
     let short = |sha: &str| sha.chars().take(8).collect::<String>();
@@ -533,6 +552,22 @@ fn merge_refusal(
             ))
         }
     }
+    match queue {
+        Ok(false) => {}
+        // `gh` would hand it to the queue, which can merge a later commit than the approved one.
+        Ok(true) => {
+            return Some(format!(
+                "{} has a merge queue, which could merge a later commit than the one approved. Merge it on GitHub.",
+                pr.base_ref_name
+            ))
+        }
+        Err(why) => {
+            return Some(format!(
+                "Whether {} has a merge queue could not be read. {why}",
+                pr.base_ref_name
+            ))
+        }
+    }
     let checks = match checks {
         Ok(checks) => checks,
         Err(why) => return Some(format!("Its checks could not be read. {why}")),
@@ -543,17 +578,20 @@ fn merge_refusal(
             .filter(|c| wanted(&c.bucket))
             .map(|c| c.name.as_str())
             .collect::<Vec<_>>()
-            .join(", ")
     };
     let failed = named(&|b| !matches!(b, "pass" | "skipping" | "pending"));
     if !failed.is_empty() {
         return Some(format!(
-            "GitHub does not report these checks as passing: {failed}."
+            "GitHub does not report these checks as passing: {}.",
+            failed.join(", ")
         ));
     }
     let pending = named(&|b| b == "pending");
     if !pending.is_empty() {
-        return Some(format!("These checks have not finished: {pending}."));
+        return Some(format!(
+            "These checks have not finished: {}.",
+            pending.join(", ")
+        ));
     }
     None
 }
@@ -613,12 +651,30 @@ pub struct Created {
     pub problem: Option<String>,
 }
 
+/// Why Create is not offered.
+enum NotOffered {
+    Unread(String),
+    Absent(String),
+}
+
+const MOVED: &str = "The pull request is no longer as it was shown. Refresh and read it again.";
+
+/// What the person was shown when they pressed Merge.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MergeShown {
+    pub repo: String,
+    pub number: u32,
+    pub head: String,
+    pub base: String,
+}
+
 /// What the person was shown when they pressed Create.
 #[derive(Debug, Clone, Deserialize)]
 pub struct CreateDraft {
     pub title: String,
     pub body: String,
     pub repo: String,
+    pub branch: String,
     pub base: String,
 }
 
@@ -691,6 +747,9 @@ impl PullRequests {
                 branch,
                 "--state",
                 "all",
+                // Its own bound is 30, past which an open one could be missed.
+                "--limit",
+                "1000",
                 "--json",
                 "number,url,title,state,isDraft,headRefOid,baseRefName,isCrossRepository",
             ]))
@@ -730,17 +789,13 @@ impl PullRequests {
             }
             return Ok(checks);
         }
-        if plain(&ran.stderr).contains("no checks reported") {
+        if plain(&ran.stderr).starts_with("no checks reported") {
             return Ok(Vec::new());
         }
         Err(refusal(&ran))
     }
 
-    async fn threads(
-        &self,
-        repo: &str,
-        number: u32,
-    ) -> std::result::Result<(Vec<ReviewThread>, u64), String> {
+    async fn reviews(&self, repo: &str, number: u32) -> std::result::Result<Reviews, String> {
         let (owner, name) = repo.split_once('/').unwrap_or((repo, ""));
         let found: Threads = self
             .gh()?
@@ -759,9 +814,17 @@ impl PullRequests {
                 &format!("number={number}"),
             ]))
             .await?;
-        let page = found.data.repository.pull_request.review_threads;
-        let unread = page.unread();
-        Ok((page.nodes.into_iter().map(Into::into).collect(), unread))
+        let found = found.data.repository.pull_request;
+        Ok(Reviews {
+            queue: found.is_merge_queue_enabled,
+            unread: found.review_threads.unread(),
+            threads: found
+                .review_threads
+                .nodes
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        })
     }
 
     /// Keep what GitHub said on the board, where Approve reads it.
@@ -791,6 +854,7 @@ impl PullRequests {
             problem: None,
             create: None,
             pull_request: None,
+            finished: false,
         };
         match &facts.place {
             Err(absent) => view.absent = Some(absent.clone()),
@@ -831,45 +895,46 @@ impl PullRequests {
         Ok(view)
     }
 
-    async fn offer_create(&self, view: &mut PullRequestView, repo: &str, branch: &str) {
+    /// What Create would do, or why it is not offered.
+    async fn offer(
+        &self,
+        repo: &str,
+        branch: &str,
+    ) -> std::result::Result<CreateOffer, NotOffered> {
         let at = format!("github.com/{repo}");
-        let read: std::result::Result<Repository, String> = match self.gh() {
-            Ok(gh) => {
-                gh.json(&args(&[
-                    "repo",
-                    "view",
-                    &at,
-                    "--json",
-                    "isFork,defaultBranchRef",
-                ]))
-                .await
-            }
-            Err(why) => Err(why),
-        };
-        match read {
-            Err(problem) => view.problem = Some(problem),
-            Ok(repository) if repository.is_fork => {
-                view.absent = Some(format!(
-                    "{repo} is a fork. Tervin does not open a pull request from a fork; open it on GitHub."
-                ));
-            }
-            Ok(Repository {
-                default_branch_ref: None,
-                ..
-            }) => {
-                view.absent = Some(format!(
-                    "{repo} has no default branch to open a pull request into."
-                ));
-            }
-            Ok(Repository {
-                default_branch_ref: Some(base),
-                ..
-            }) => {
-                view.create = Some(CreateOffer {
-                    command: line(&create_args(repo, &base.name, branch, "the title above")),
-                    base: base.name,
-                });
-            }
+        let read: Repository = self
+            .gh()
+            .map_err(NotOffered::Unread)?
+            .json(&args(&[
+                "repo",
+                "view",
+                &at,
+                "--json",
+                "isFork,defaultBranchRef",
+            ]))
+            .await
+            .map_err(NotOffered::Unread)?;
+        if read.is_fork {
+            return Err(NotOffered::Absent(format!(
+                "{repo} is a fork. Tervin does not open a pull request from a fork; open it on GitHub."
+            )));
+        }
+        let base = read.default_branch_ref.map(|b| b.name).ok_or_else(|| {
+            NotOffered::Absent(format!(
+                "{repo} has no default branch to open a pull request into."
+            ))
+        })?;
+        Ok(CreateOffer {
+            command: line(&create_args(repo, &base, branch, "the title above")),
+            base,
+        })
+    }
+
+    async fn offer_create(&self, view: &mut PullRequestView, repo: &str, branch: &str) {
+        match self.offer(repo, branch).await {
+            Ok(offer) => view.create = Some(offer),
+            Err(NotOffered::Unread(why)) => view.problem = Some(why),
+            Err(NotOffered::Absent(why)) => view.absent = Some(why),
         }
     }
 
@@ -882,19 +947,20 @@ impl PullRequests {
     ) -> PullRequest {
         let open = state == PullRequestState::Open;
         // A finished pull request's checks and threads are nobody's work any more.
-        let (checks, threads) = if open {
-            tokio::join!(self.checks(repo, pr.number), self.threads(repo, pr.number))
+        let (checks, reviews) = if open {
+            tokio::join!(self.checks(repo, pr.number), self.reviews(repo, pr.number))
         } else {
-            (Ok(Vec::new()), Ok((Vec::new(), 0)))
+            (Ok(Vec::new()), Ok(Reviews::default()))
         };
         let refusal = merge_refusal(
             &pr,
             state,
             checks.as_deref().map_err(String::as_str),
+            reviews.as_ref().map(|r| r.queue).map_err(String::as_str),
             newest,
         );
         let (checks, checks_problem) = or_problem(checks);
-        let ((threads, threads_unread), threads_problem) = or_problem(threads);
+        let (reviews, threads_problem) = or_problem(reviews);
         PullRequest {
             merge: match refusal {
                 Some(reason) => Merge::Absent { reason },
@@ -911,8 +977,8 @@ impl PullRequests {
             base: pr.base_ref_name,
             checks,
             checks_problem,
-            threads,
-            threads_unread,
+            threads: reviews.threads,
+            threads_unread: reviews.unread,
             threads_problem,
         }
     }
@@ -975,6 +1041,38 @@ impl PullRequests {
         Ok((facts, repo, branch))
     }
 
+    /// Where the pull request the person was shown is, or why it cannot be merged.
+    async fn mergeable(&self, id: &TaskId, shown: &MergeShown) -> Result<(String, String)> {
+        let (facts, repo, branch) = self.in_review(id).await?;
+        let gh = |why: String| CommandError::new("gh", why);
+        let pr = self
+            .listed(&repo, &branch)
+            .await
+            .map_err(gh)?
+            .filter(|pr| {
+                repo == shown.repo
+                    && pr.number == shown.number
+                    && pr.head_ref_oid == shown.head
+                    && pr.base_ref_name == shown.base
+            })
+            .ok_or_else(|| CommandError::new("pull_request_moved", MOVED))?;
+        let state = pr.state().map_err(gh)?;
+        let (checks, reviews) = tokio::join!(
+            self.checks(&repo, pr.number),
+            self.reviews(&repo, pr.number)
+        );
+        match merge_refusal(
+            &pr,
+            state,
+            checks.as_deref().map_err(String::as_str),
+            reviews.as_ref().map(|r| r.queue).map_err(String::as_str),
+            facts.newest.as_ref(),
+        ) {
+            Some(reason) => Err(CommandError::new("merge_refused", reason)),
+            None => Ok((repo, branch)),
+        }
+    }
+
     async fn permitted(&self, command: String) -> Result<Gate> {
         let permit = self.permit.clone();
         blocking(move || permit(&command)).await
@@ -1004,7 +1102,10 @@ impl PullRequests {
             }
             Err(Unrun::TimedOut) => (Outcome::Unobserved, None),
             Ok(ran) if ran.code == Some(0) => (Outcome::Ok, Some(0)),
-            Ok(ran) => (Outcome::Failed, ran.code),
+            // Only a missing sign-in says nothing was sent. Any other end can follow a request
+            // GitHub took, whose answer was lost on the way back.
+            Ok(ran) if ran.code == Some(UNSIGNED) => (Outcome::Failed, ran.code),
+            Ok(ran) => (Outcome::Unobserved, ran.code),
         };
         let run = Run {
             id: RunId::new(),
@@ -1046,7 +1147,16 @@ impl PullRequests {
     }
 
     /// Open the pull request the person was shown, once.
-    pub async fn create(&self, id: &TaskId, shown: &CreateDraft) -> Result<Created> {
+    ///
+    /// `serial` is the lock every verdict takes: an Approve waiting on it finds the pull
+    /// request open, rather than squashing a branch GitHub is being handed.
+    pub async fn create(
+        &self,
+        id: &TaskId,
+        shown: &CreateDraft,
+        serial: &tokio::sync::Mutex<()>,
+    ) -> Result<Created> {
+        let _serial = serial.lock().await;
         let _one = ONE.lock().await;
         let (_, repo, branch) = self.in_review(id).await?;
         let title = shown.title.trim();
@@ -1056,11 +1166,16 @@ impl PullRequests {
                 "A pull request needs a title of one line.",
             ));
         }
-        if repo != shown.repo {
-            return Err(CommandError::new(
-                "pull_request_moved",
-                "This repository's `origin` is no longer the one shown. Refresh and read it again.",
-            ));
+        let gh = |why: String| CommandError::new("gh", why);
+        let already = self.listed(&repo, &branch).await.map_err(gh)?;
+        let offer = self
+            .offer(&repo, &branch)
+            .await
+            .map_err(|(NotOffered::Unread(why) | NotOffered::Absent(why))| gh(why))?;
+        if already.is_some_and(|pr| pr.state == "OPEN")
+            || (&repo, &branch, &offer.base) != (&shown.repo, &shown.branch, &shown.base)
+        {
+            return Err(CommandError::new("pull_request_moved", MOVED));
         }
         let command = create_args(&repo, &shown.base, &branch, title);
         let gate = self.permitted(line(&command)).await?;
@@ -1104,45 +1219,20 @@ impl PullRequests {
 
     /// Merge the pull request the person was shown, at the commit they approved.
     ///
-    /// `serial` is the lock every verdict takes, so the Approve read here is still the newest
-    /// when `gh` runs.
-    pub async fn merge(
-        &self,
-        id: &TaskId,
-        number: u32,
-        head: &str,
-        serial: &tokio::sync::Mutex<()>,
-    ) -> Result<Merged> {
+    /// The caller holds the lock every verdict takes, so the Approve read here is still the
+    /// newest when `gh` runs.
+    pub async fn merge(&self, id: &TaskId, shown: &MergeShown) -> Result<Merged> {
         let _one = ONE.lock().await;
-        let _serial = serial.lock().await;
-        let (facts, repo, branch) = self.in_review(id).await?;
-        let gh = |why: String| CommandError::new("gh", why);
-        let pr = self
-            .listed(&repo, &branch)
-            .await
-            .map_err(gh)?
-            .filter(|pr| pr.number == number && pr.head_ref_oid == head)
-            .ok_or_else(|| {
-                CommandError::new(
-                    "pull_request_moved",
-                    "The pull request is no longer the one shown. Refresh and read it again.",
-                )
-            })?;
-        let state = pr.state().map_err(gh)?;
-        let checks = self.checks(&repo, number).await;
-        if let Some(reason) = merge_refusal(
-            &pr,
-            state,
-            checks.as_deref().map_err(String::as_str),
-            facts.newest.as_ref(),
-        ) {
-            return Err(CommandError::new("merge_refused", reason));
-        }
-        let command = merge_args(&repo, number, &pr.head_ref_oid);
+        self.mergeable(id, shown).await?;
+        let command = merge_args(&shown.repo, shown.number, &shown.head);
         let gate = self.permitted(line(&command)).await?;
+        // Again, because a rule that asks for a fingerprint can wait minutes for one, and a
+        // check can be run again meanwhile.
+        let (repo, branch) = self.mergeable(id, shown).await?;
+        let number = shown.number;
         let intent = format!(
             "Merge pull request #{number} on github.com/{repo} at {}, through gh",
-            pr.head_ref_oid
+            shown.head
         );
         let (_, unrecorded) = self.write(&command, b"", intent, &branch, gate).await?;
         // A success can mean "queued" where the branch has a merge queue, so it is asked again.
@@ -1152,10 +1242,14 @@ impl PullRequests {
         }) {
             Ok(noted) => {
                 let merged = noted.state == PullRequestState::Merged;
-                self.note(id, Some(noted)).await?;
+                // GitHub has it either way, so a board that could not be written is said and
+                // is not a failed merge.
+                let unnoted = self.note(id, Some(noted)).await.err();
                 Ok(Merged {
                     merged,
-                    problem: unrecorded,
+                    problem: unnoted
+                        .map(|e| format!("The board could not record it: {}", e.message))
+                        .or(unrecorded),
                 })
             }
             Err(why) => Ok(Merged {

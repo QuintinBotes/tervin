@@ -32,7 +32,7 @@ function reviewTask(row = task(), gated = true, live = false, seen: Partial<api.
 const noPullRequest = (): api.PullRequestView => ({
   read_at: "2026-12-10T09:41:00Z", repo: null, branch: null, local_head: null, pushed_head: null,
   recorded: null, absent: "This repository has no `origin` remote, so there is nowhere to open a pull request.",
-  problem: null, create: null, pull_request: null,
+  problem: null, create: null, pull_request: null, finished: false,
 });
 function deferred<T>() {
   let resolve!: (value: T) => void;

@@ -7,7 +7,7 @@ leaves the branch alone; Merge is its own button; no timer.
 ## Protected surfaces
 
 - **IPC, four commands in `work.rs`.** `pr_status(task_id)` reads. `pr_check_log(task_id, link)`
-  reads one failed job's log. `pr_create(task_id, shown)` and `pr_merge(task_id, number, head)` write,
+  reads one failed job's log. `pr_create(task_id, shown)` and `pr_merge(task_id, shown)` write,
   each carrying what the person was shown, and each refused when the host no longer finds the same.
   `task_verdict` and `gate_answer` gain `head`, the commit the window showed beside Approve.
 - **Board schema, one step (6), one function `pull_request_step`.** `verdicts.head` and a
@@ -24,7 +24,7 @@ leaves the branch alone; Merge is its own button; no timer.
 ## Merge, in order
 
 Task in Review; the pull request open, not a draft, and the one shown; the newest verdict an
-Approve on the pull request's current commit; every check passed or skipped; Rules; then
+Approve on the pull request's current commit; every check passed or skipped; no merge queue; Rules; all of that again; then
 `gh pr merge N --repo github.com/o/r --squash --match-head-commit <approved commit>`, so GitHub
 itself refuses any other commit. Never `--auto`, `--admin` or `--delete-branch`.
 

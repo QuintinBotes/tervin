@@ -1116,13 +1116,18 @@ before it goes.
 While a pull request is open, Approve records the verdict on the branch's current commit and changes
 nothing else. Merge is a separate button, offered once that commit is approved and every check
 GitHub lists has passed or been skipped. It squashes on GitHub and marks the Task Done, and keeps the
-worktree and branch here. An agent, a trigger, a script and `tervin ctl` can do neither.
+worktree and branch here. Tervin's own Create and Merge are reached only from its window. A `gh`
+typed in a shell, yours or an agent's under Tervin Rules, is a command like any other, and the rules
+decide it. Tervin reads the checks last thing before it merges; only checks GitHub itself requires
+hold at the moment of the merge.
 
 This is **Partial**: it is tested against a stand-in for `gh`, and nobody has seen it work with the
 real one or in a running window. Unobserved, from `gh`'s own help: how it reports review-thread
-resolution, what it prints for a check that has not finished, and what Merge does on a repository
-with a merge queue, where Tervin expects to say that GitHub does not report it merged yet. A fork has
-no Create.
+resolution, and what it prints for a check that has not finished. A fork has no Create, and a
+branch that merges through a queue has no Merge, because the queue could merge a later commit than
+the one you approved. Which checks count as passed or skipped is `gh`'s own sorting, which puts a
+neutral one with the skipped. Where the branch has been pushed and GitHub cannot be read, Approve
+waits: approving would merge here and delete a branch that may be under review there.
 
 ## Driving Tervin from outside
 

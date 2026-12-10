@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use block_engine::run::{Actor, Gate, Outcome};
 use parking_lot::RwLock;
 use tervin_app::commands::CommandError;
-use tervin_app::pull_request::{CreateDraft, Gh, Merge, PullRequestView, PullRequests};
+use tervin_app::pull_request::{CreateDraft, Gh, Merge, MergeShown, PullRequestView, PullRequests};
 use tervin_app::work::{self, TaskDraft, VerdictHost};
 use tervin_core::binaries::Located;
 use tervin_core::{ThreadId, Verdict};
@@ -22,7 +22,7 @@ use tervin_work::{PullRequestState, Task, TaskStatus};
 
 const REPO: &str = "owner/repo";
 const BRANCH: &str = "task/change";
-const THREADS: &str = r#"{"data":{"repository":{"pullRequest":{"reviewThreads":{"totalCount":101,"nodes":[
+const THREADS: &str = r#"{"data":{"repository":{"pullRequest":{"isMergeQueueEnabled":false,"reviewThreads":{"totalCount":101,"nodes":[
   {"id":"T1","isResolved":false,"isOutdated":false,"path":"src/a.rs","line":12,"originalLine":12,
    "comments":{"totalCount":1,"nodes":[{"author":{"login":"alice"},"body":"This drops the last row.","url":"https://github.com/owner/repo/pull/7#r1","diffHunk":"@@ -1 +1 @@\n-a\n+b"}]}},
   {"id":"T2","isResolved":true,"isOutdated":true,"path":"src/b.rs","line":null,"originalLine":4,
@@ -129,7 +129,7 @@ impl Fixture {
                  n=0; until /bin/mkdir \"$d/calls/$n\" 2>/dev/null; do n=$((n+1)); done\n\
                  printf '%s\\n' \"$@\" > \"$d/calls/$n.args\"\n\
                  /bin/cat > \"$d/calls/$n.stdin\"\n\
-                 printf '%s\\n' \"$0\" \"prompts=$GH_PROMPT_DISABLED\" \"terminal=$GIT_TERMINAL_PROMPT\" \"repo=$GH_REPO\" \"in=$PWD\" > \"$d/calls/$n.env\"\n\
+                 printf '%s\\n' \"$0\" \"prompts=$GH_PROMPT_DISABLED\" \"terminal=$GIT_TERMINAL_PROMPT\" \"repo=$GH_REPO\" \"token=$GH_TOKEN$GITHUB_TOKEN\" \"in=$PWD\" > \"$d/calls/$n.env\"\n\
                  [ -f \"$d/$name.err\" ] && /bin/cat \"$d/$name.err\" >&2\n\
                  [ -f \"$d/$name.out\" ] && /bin/cat \"$d/$name.out\"\n\
                  [ \"$name\" = pr-merge ] && [ -f \"$d/after-merge\" ] && /bin/cp \"$d/after-merge\" \"$d/pr-list.out\"\n\
@@ -241,7 +241,9 @@ impl Fixture {
     }
 
     async fn status(&self) -> PullRequestView {
-        self.requests().status(&self.task.id).await.unwrap()
+        work::read_pull_request(&self.requests(), self.host(), &self.task.id)
+            .await
+            .unwrap()
     }
 
     async fn verdict(&self, verdict: Verdict, head: Option<&str>) -> Result<Task, CommandError> {
@@ -250,7 +252,23 @@ impl Fixture {
     }
 
     async fn merge(&self) -> Result<tervin_app::pull_request::Merged, CommandError> {
-        work::merge_pull_request(&self.requests(), self.host(), &self.task.id, 7, &self.head).await
+        self.merge_shown(self.shown()).await
+    }
+
+    fn shown(&self) -> MergeShown {
+        MergeShown {
+            repo: REPO.into(),
+            number: 7,
+            head: self.head.clone(),
+            base: "main".into(),
+        }
+    }
+
+    async fn merge_shown(
+        &self,
+        shown: MergeShown,
+    ) -> Result<tervin_app::pull_request::Merged, CommandError> {
+        work::merge_pull_request(&self.requests(), self.host(), &self.task.id, &shown).await
     }
 
     fn calls(&self) -> Vec<Call> {
@@ -284,6 +302,7 @@ fn draft() -> CreateDraft {
         title: "Open the change".into(),
         body: "What it is for\n\n$(touch /tmp/no) `and` \"quotes\"\n".into(),
         repo: REPO.into(),
+        branch: BRANCH.into(),
         base: "main".into(),
     }
 }
@@ -296,7 +315,7 @@ fn refusal(view: &PullRequestView) -> String {
 }
 
 #[tokio::test]
-async fn opening_a_pull_request_runs_one_gh_command_the_sheet_showed_in_full() {
+async fn opening_a_pull_request_runs_one_gh_command_holding_the_draft_it_was_given() {
     let Some(f) = Fixture::new() else { return };
     let view = f.status().await;
     let offer = view.create.expect("Create is offered");
@@ -309,7 +328,11 @@ async fn opening_a_pull_request_runs_one_gh_command_the_sheet_showed_in_full() {
         "reading must not create"
     );
 
-    let made = f.requests().create(&f.task.id, &draft()).await.unwrap();
+    let made = f
+        .requests()
+        .create(&f.task.id, &draft(), &f.serial)
+        .await
+        .unwrap();
     assert_eq!(made.url, "https://github.com/owner/repo/pull/7");
     assert_eq!(made.problem, None);
     assert_eq!(f.ran(["pr", "create"]).len(), 1);
@@ -334,10 +357,13 @@ async fn opening_a_pull_request_runs_one_gh_command_the_sheet_showed_in_full() {
 }
 
 #[tokio::test]
-async fn the_recording_gh_sees_no_argument_and_no_stdin_the_sheet_did_not_show() {
+async fn the_recording_gh_sees_no_argument_and_no_stdin_the_draft_did_not_hold() {
     let Some(f) = Fixture::new() else { return };
-    f.requests().create(&f.task.id, &draft()).await.unwrap();
-    let calls = f.calls();
+    f.requests()
+        .create(&f.task.id, &draft(), &f.serial)
+        .await
+        .unwrap();
+    let calls = f.ran(["pr", "create"]);
     assert_eq!(calls.len(), 1);
     assert_eq!(
         calls[0].args,
@@ -361,6 +387,9 @@ async fn the_recording_gh_sees_no_argument_and_no_stdin_the_sheet_did_not_show()
 
 #[tokio::test]
 async fn gh_is_spawned_by_absolute_path_with_prompts_disabled() {
+    // What a shell that started Tervin may hold, which is not the person's own sign-in.
+    std::env::set_var("GH_TOKEN", "from-the-shell");
+    std::env::set_var("GITHUB_TOKEN", "from-the-shell");
     let Some(f) = Fixture::new() else { return };
     f.open();
     f.status().await;
@@ -370,7 +399,14 @@ async fn gh_is_spawned_by_absolute_path_with_prompts_disabled() {
         let program = f.dir.path().join("gh").display().to_string();
         assert_eq!(
             call.env.lines().collect::<Vec<_>>(),
-            [program.as_str(), "prompts=1", "terminal=0", "repo=", "in=/"]
+            [
+                program.as_str(),
+                "prompts=1",
+                "terminal=0",
+                "repo=",
+                "token=",
+                "in=/"
+            ]
         );
     }
     let why = Gh::of(&Located::OnPath("gh".into())).expect_err("a relative gh");
@@ -452,6 +488,11 @@ async fn an_unresolved_review_thread_is_listed_with_its_author_as_github_reports
     let Some(f) = Fixture::new() else { return };
     f.open();
     let pr = f.status().await.pull_request.unwrap();
+    let list = &f.ran(["pr", "list"])[0].args;
+    assert!(
+        list.windows(2).any(|w| w == ["--limit", "1000"]),
+        "gh stops at 30 unless told, past which an open one is missed"
+    );
     assert_eq!(pr.threads_problem, None);
     assert_eq!(pr.threads_unread, 99);
     let (one, two) = (&pr.threads[0], &pr.threads[1]);
@@ -552,17 +593,46 @@ async fn no_sequence_of_commands_without_approve_on_the_current_head_reaches_gh_
     f.merge().await.expect_err("only refused approvals");
 
     f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
-    work::merge_pull_request(&f.requests(), f.host(), &f.task.id, 8, &f.head)
-        .await
-        .expect_err("another pull request");
-    work::merge_pull_request(&f.requests(), f.host(), &f.task.id, 7, &"c".repeat(40))
-        .await
-        .expect_err("another commit");
+    for other in [
+        MergeShown {
+            number: 8,
+            ..f.shown()
+        },
+        MergeShown {
+            head: "c".repeat(40),
+            ..f.shown()
+        },
+        MergeShown {
+            base: "release".into(),
+            ..f.shown()
+        },
+        MergeShown {
+            repo: "owner/fork".into(),
+            ..f.shown()
+        },
+    ] {
+        f.merge_shown(other.clone())
+            .await
+            .expect_err(&format!("not what was shown: {other:?}"));
+    }
     f.answer("pr-list", &f.listed("OPEN", &"d".repeat(40)));
     f.merge().await.expect_err("GitHub has moved on");
     f.open();
     f.verdict(Verdict::SendBack, None).await.unwrap();
     f.merge().await.expect_err("sent back since");
+    for status in [TaskStatus::InProgress, TaskStatus::InReview] {
+        work::move_task(
+            &f.board,
+            f.root().to_str().unwrap(),
+            &f.task.id,
+            status,
+            None,
+        )
+        .unwrap();
+    }
+    f.merge()
+        .await
+        .expect_err("back in Review at the same commit, with the older Approve");
     assert!(f.ran(["pr", "merge"]).is_empty());
     assert!(f.asked.lock().unwrap().is_empty());
 }
@@ -605,6 +675,151 @@ async fn merging_runs_one_command_finishes_the_task_and_keeps_the_checkout() {
 }
 
 #[tokio::test]
+async fn a_base_with_a_merge_queue_has_no_merge_because_it_could_merge_a_later_commit() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
+    f.answer(
+        "api-graphql",
+        &THREADS.replace(
+            r#""isMergeQueueEnabled":false"#,
+            r#""isMergeQueueEnabled":true"#,
+        ),
+    );
+    assert!(refusal(&f.status().await).contains("merge queue"));
+    f.merge().await.expect_err("a queue");
+    f.refuse("api-graphql", 1, "error connecting to api.github.com");
+    assert!(refusal(&f.status().await).contains("could not be read"));
+    f.merge().await.expect_err("an unread queue");
+    assert!(f.ran(["pr", "merge"]).is_empty());
+}
+
+#[tokio::test]
+async fn a_check_run_again_while_rules_waits_for_an_answer_stops_the_merge() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
+    let mut requests = f.requests();
+    let checks = f.dir.path().join("pr-checks.out");
+    requests.permit = Arc::new(move |_| {
+        std::fs::write(
+            &checks,
+            r#"[{"name":"","state":"PENDING","bucket":"pending"}]"#,
+        )
+        .unwrap();
+        Ok(Gate::EnforcedAllow)
+    });
+    let why = work::merge_pull_request(&requests, f.host(), &f.task.id, &f.shown())
+        .await
+        .expect_err("a check is running")
+        .message;
+    assert!(why.contains("have not finished"), "{why}");
+    assert!(f.ran(["pr", "merge"]).is_empty());
+}
+
+#[tokio::test]
+async fn a_verdict_given_while_a_pull_request_is_being_opened_finds_it_open() {
+    let Some(f) = Fixture::new() else { return };
+    // The permit runs in the middle of Create, with everything Create holds held.
+    let (entered, entering) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let mut requests = f.requests();
+    requests.permit = Arc::new(move |_| {
+        entered.send(()).unwrap();
+        released.lock().unwrap().recv().unwrap();
+        Ok(Gate::Ungated)
+    });
+    let (made, approved) = tokio::join!(
+        async { requests.create(&f.task.id, &draft(), &f.serial).await },
+        async {
+            while entering.try_recv().is_err() {
+                tokio::task::yield_now().await;
+            }
+            let approve = f.verdict(Verdict::Approve, None);
+            tokio::pin!(approve);
+            // It has to be waiting before Create goes on.
+            assert!(
+                tokio::time::timeout(std::time::Duration::from_millis(50), &mut approve)
+                    .await
+                    .is_err()
+            );
+            release.send(()).unwrap();
+            approve.await
+        }
+    );
+    made.unwrap();
+    approved.expect_err("a squash of a branch that has just been handed to GitHub");
+    assert_eq!(f.task_now().status, TaskStatus::InReview);
+}
+
+#[tokio::test]
+async fn a_verdict_waiting_behind_a_merge_finds_the_task_finished() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
+    let (entered, entering) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let mut requests = f.requests();
+    requests.permit = Arc::new(move |_| {
+        entered.send(()).unwrap();
+        released.lock().unwrap().recv().unwrap();
+        Ok(Gate::EnforcedAllow)
+    });
+    let shown = f.shown();
+    let (merged, returned) = tokio::join!(
+        work::merge_pull_request(&requests, f.host(), &f.task.id, &shown),
+        async {
+            while entering.try_recv().is_err() {
+                tokio::task::yield_now().await;
+            }
+            let back = f.verdict(Verdict::SendBack, None);
+            tokio::pin!(back);
+            assert!(
+                tokio::time::timeout(std::time::Duration::from_millis(50), &mut back)
+                    .await
+                    .is_err()
+            );
+            release.send(()).unwrap();
+            back.await
+        }
+    );
+    let merged = merged.unwrap();
+    assert!(merged.merged && merged.problem.is_none(), "{merged:?}");
+    returned.expect_err("sent back after GitHub merged it");
+    assert_eq!(f.task_now().status, TaskStatus::Done);
+}
+
+#[tokio::test]
+async fn a_read_that_finds_the_approved_commit_merged_finishes_the_task_and_no_other() {
+    let Some(f) = Fixture::new() else { return };
+    f.open();
+    f.status().await;
+    f.answer("pr-list", &f.listed("MERGED", &f.head));
+    assert!(!f.status().await.finished, "nobody approved it");
+    assert_eq!(f.task_now().status, TaskStatus::InReview);
+
+    f.open();
+    f.status().await;
+    f.verdict(Verdict::Approve, Some(&f.head)).await.unwrap();
+    f.answer("pr-list", &f.listed("MERGED", &"e".repeat(40)));
+    assert!(
+        !f.status().await.finished,
+        "merged at a commit nobody approved"
+    );
+
+    f.answer("pr-list", &f.listed("MERGED", &f.head));
+    assert!(f.status().await.finished);
+    assert_eq!(f.task_now().status, TaskStatus::Done);
+    assert_eq!(f.board.verdicts(&f.task.id).unwrap().len(), 1);
+    assert!(!f.status().await.finished, "and only once");
+}
+
+#[tokio::test]
 async fn a_merge_github_queued_leaves_the_task_in_review() {
     let Some(f) = Fixture::new() else { return };
     f.open();
@@ -617,7 +832,7 @@ async fn a_merge_github_queued_leaves_the_task_in_review() {
 }
 
 #[tokio::test]
-async fn a_merge_github_refuses_says_why_in_ghs_words_and_is_recorded_failed() {
+async fn a_merge_gh_fails_says_why_in_ghs_words_and_is_recorded_unobserved() {
     let Some(f) = Fixture::new() else { return };
     f.open();
     f.status().await;
@@ -634,7 +849,20 @@ async fn a_merge_github_refuses_says_why_in_ghs_words_and_is_recorded_failed() {
     let rows = f.store.list_runs(None, None, 10, None).unwrap();
     assert_eq!(
         (rows[0].run.outcome, rows[0].run.exit_code),
-        (Outcome::Failed, Some(1))
+        (Outcome::Unobserved, Some(1)),
+        "GitHub can have taken a request whose answer was lost"
+    );
+    f.refuse(
+        "pr-merge",
+        4,
+        "To get started with GitHub CLI, please run:  gh auth login",
+    );
+    f.merge().await.expect_err("not signed in");
+    let rows = f.store.list_runs(None, None, 10, None).unwrap();
+    let outcomes: Vec<_> = rows.iter().map(|row| row.run.outcome).collect();
+    assert!(
+        outcomes.contains(&Outcome::Failed),
+        "nothing was sent: {outcomes:?}"
     );
 }
 
@@ -643,7 +871,7 @@ async fn a_rule_that_stops_the_command_stops_gh() {
     let Some(f) = Fixture::new() else { return };
     *f.denied.lock().unwrap() = true;
     f.requests()
-        .create(&f.task.id, &draft())
+        .create(&f.task.id, &draft(), &f.serial)
         .await
         .expect_err("stopped");
     f.open();
@@ -671,18 +899,26 @@ async fn a_pull_request_that_is_not_the_one_shown_is_not_opened() {
             title: "two\nlines".into(),
             ..draft()
         },
+        CreateDraft {
+            branch: "task/other".into(),
+            ..draft()
+        },
+        CreateDraft {
+            base: "release".into(),
+            ..draft()
+        },
     ] {
         f.requests()
-            .create(&f.task.id, &other)
+            .create(&f.task.id, &other, &f.serial)
             .await
             .expect_err("refused");
     }
     f.verdict(Verdict::SendBack, None).await.unwrap();
     f.requests()
-        .create(&f.task.id, &draft())
+        .create(&f.task.id, &draft(), &f.serial)
         .await
         .expect_err("the Task has left Review");
-    assert!(f.calls().is_empty());
+    assert!(f.ran(["pr", "create"]).is_empty());
 }
 
 #[tokio::test]
@@ -747,7 +983,11 @@ async fn a_fork_or_a_repository_with_no_origin_has_no_create_and_says_why() {
         let absent = view.absent.expect("a reason");
         assert!(absent.contains(word), "{absent}");
         assert!(view.create.is_none());
-        assert!(f.requests().create(&f.task.id, &draft()).await.is_err());
+        assert!(f
+            .requests()
+            .create(&f.task.id, &draft(), &f.serial)
+            .await
+            .is_err());
         assert!(f.calls().is_empty(), "gh was run for {origin:?}");
     }
     let Some(f) = Fixture::new() else { return };
@@ -758,6 +998,22 @@ async fn a_fork_or_a_repository_with_no_origin_has_no_create_and_says_why() {
     let view = f.status().await;
     assert!(view.absent.expect("a reason").contains("is a fork"));
     assert!(view.create.is_none());
+    assert!(f
+        .requests()
+        .create(&f.task.id, &draft(), &f.serial)
+        .await
+        .is_err());
+    f.answer(
+        "repo-view",
+        r#"{"isFork":false,"defaultBranchRef":{"name":"main"}}"#,
+    );
+    f.open();
+    assert!(f
+        .requests()
+        .create(&f.task.id, &draft(), &f.serial)
+        .await
+        .is_err());
+    assert!(f.ran(["pr", "create"]).is_empty());
 }
 
 #[tokio::test]
@@ -792,9 +1048,10 @@ fn gh_pr_merge_auto_is_never_run() {
 }
 
 /// A command only the window can call is a person's press only while nothing else in the
-/// process calls what is behind it.
+/// process calls what is behind it. It says nothing of a `gh` somebody runs in a shell, which
+/// Tervin Rules decides.
 #[test]
-fn nothing_but_the_window_can_reach_gh() {
+fn tervins_own_create_and_merge_are_reached_only_from_the_window() {
     fn files(dir: &Path, found: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();

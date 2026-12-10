@@ -110,7 +110,7 @@ export function VerdictBar({ verdict }: { verdict: ReturnType<typeof useVerdict>
   const quiet = (verdict.empty || verdict.loading) && !verdict.problem && !verdict.picker && !verdict.chosen;
   return (
     <section
-      className={quiet ? "sr-only" : "tv flex flex-none flex-col gap-2 border-b px-3 py-2 select-text"}
+      className={quiet ? "sr-only" : "tv flex max-h-[60vh] flex-none flex-col gap-2 overflow-y-auto border-b px-3 py-2 select-text"}
       aria-label="Task verdict"
     >
       <div className="flex min-w-0 items-center gap-2">

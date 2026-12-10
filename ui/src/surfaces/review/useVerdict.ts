@@ -85,10 +85,12 @@ export function useVerdict(chooseRoot: (path: string) => void) {
   }
   const github = usePullRequest({
     task: chosen?.task ?? null, here, sameProject, busy,
-    onMerged: (line) => {
+    onMerged: (id, line) => {
       pushNotice(line);
-      clearSelection();
-      chooseRoot("");
+      if (selection.current === id) {
+        clearSelection();
+        chooseRoot("");
+      }
       void read();
     },
   });
@@ -106,7 +108,7 @@ export function useVerdict(chooseRoot: (path: string) => void) {
   const incompleteLaunch = chosen !== null && !(chosen.task.branch && chosen.task.worktree) &&
     (chosen.task.branch !== null || chosen.task.worktree !== null || chosen.task.thread_id !== null);
   function disabled(verdict: api.Verdict): Disabled {
-    const reason = busy ? "Recording the verdict" : loading ? "Reading pending verdicts" : !chosen
+    const reason = busy ? "Recording the verdict" : github.writing ? "Waiting for GitHub" : loading ? "Reading pending verdicts" : !chosen
       ? "Choose the Task this verdict is about" : verdict === "approve" && github.waiting ? github.waiting : verdict === "approve" && incompleteLaunch
         ? "Reconcile the incomplete launch before Approve and merge" : verdict !== "approve" && !note.trim()
         ? "Write a note before Send back or Reject" : null;

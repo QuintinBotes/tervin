@@ -5164,18 +5164,20 @@ export interface PullRequestView {
     threads_problem: string | null;
     merge: { kind: "offered"; command: string } | { kind: "absent"; reason: string };
   } | null;
+  /** Whether this read found it merged at the approved commit and finished the Task. */
+  finished: boolean;
 }
 
 /** Read a Task's pull request through `gh`. */
 export const prStatus = (taskId: string) => invoke<PullRequestView>("pr_status", { taskId });
 /** Open the pull request the person read. One press, one `gh pr create`. */
-export const prCreate = (taskId: string, draft: { title: string; body: string; repo: string; base: string }) =>
+export const prCreate = (taskId: string, draft: { title: string; body: string; repo: string; branch: string; base: string }) =>
   invoke<{ url: string; problem: string | null }>("pr_create", { taskId, draft });
 /** The end of a failed check's log. */
 export const prCheckLog = (taskId: string, link: string) => invoke<string>("pr_check_log", { taskId, link });
-/** Merge the pull request at the commit shown, and finish the Task. */
-export const prMerge = (taskId: string, number: number, head: string) =>
-  invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, number, head });
+/** Merge the pull request shown, at the commit shown, and finish the Task. */
+export const prMerge = (taskId: string, shown: { repo: string; number: number; head: string; base: string }) =>
+  invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, shown });
 
 /** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
 export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string) =>

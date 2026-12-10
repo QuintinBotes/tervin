@@ -295,7 +295,9 @@
 //! `spec_hash`: a save that never started leaves `Approved` with a digest, and one that
 //! was interrupted leaves `Clarifying` with none.
 use crate::commands::{blocking, CommandError, Result};
-use crate::pull_request::{CreateDraft, Created, Gh, Merged, PullRequestView, PullRequests};
+use crate::pull_request::{
+    CreateDraft, Created, Gh, MergeShown, Merged, PullRequestView, PullRequests,
+};
 use crate::state::AppState;
 use block_engine::run::Gate;
 use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
@@ -1068,10 +1070,12 @@ pub fn pr_destination(url: Option<&str>) -> PrDestination {
             return PrDestination::Github { repo };
         }
     }
-    if let Some(rest) = host_and_path
+    // With no scheme it is a path on this machine that happens to be named like the host.
+    let host_and_github_path = host_and_path
         .strip_prefix("github.com/")
         .or_else(|| host_and_path.strip_prefix("www.github.com/"))
-    {
+        .filter(|_| url.contains("://"));
+    if let Some(rest) = host_and_github_path {
         if let Some(repo) = github(rest) {
             return PrDestination::Github { repo };
         }
@@ -1202,10 +1206,59 @@ pub async fn pr_status(
     state: State<'_, Arc<AppState>>,
     task_id: String,
 ) -> Result<PullRequestView> {
-    pull_requests(&state)
-        .await?
-        .status(&TaskId::from_external(task_id))
-        .await
+    let requests = pull_requests(&state).await?;
+    read_pull_request(
+        &requests,
+        verdict_host(&state),
+        &TaskId::from_external(task_id),
+    )
+    .await
+}
+
+/// The body of [`pr_status`]. One that GitHub merged at the commit the newest Approve is of,
+/// after a press that could not see it land or on GitHub itself, finishes its Task: the person
+/// has already said yes to that commit.
+pub async fn read_pull_request(
+    requests: &PullRequests,
+    host: VerdictHost<'_>,
+    id: &TaskId,
+) -> Result<PullRequestView> {
+    let mut view = requests.status(id).await?;
+    let Some(head) = view
+        .pull_request
+        .as_ref()
+        .filter(|pr| pr.state == PullRequestState::Merged)
+        .map(|pr| pr.head.clone())
+    else {
+        return Ok(view);
+    };
+    let _serial = host.serial.lock().await;
+    let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
+    let approved = blocking(move || {
+        let task = task_row(&board, &project, &of)?;
+        let newest = board
+            .verdicts(&of)
+            .map_err(|e| CommandError::new("board_unreadable", e))?
+            .pop();
+        Ok(task.status == TaskStatus::InReview
+            && task.archived_at.is_none()
+            && newest.is_some_and(|v| v.verdict == Verdict::Approve && v.head == Some(head)))
+    })
+    .await?;
+    if approved {
+        match finish_merged(&host, id).await {
+            Ok(()) => view.finished = true,
+            Err(e) => view.problem = Some(not_finished(&e)),
+        }
+    }
+    Ok(view)
+}
+
+fn not_finished(e: &CommandError) -> String {
+    format!(
+        "GitHub merged it, and the Task is still in Review: {} Approve finishes it.",
+        e.message
+    )
 }
 
 /// Open a Task's pull request, as it was shown.
@@ -1217,7 +1270,7 @@ pub async fn pr_create(
 ) -> Result<Created> {
     pull_requests(&state)
         .await?
-        .create(&TaskId::from_external(task_id), &draft)
+        .create(&TaskId::from_external(task_id), &draft, &state.verdicts)
         .await
 }
 
@@ -1239,44 +1292,40 @@ pub async fn pr_check_log(
 pub async fn pr_merge(
     state: State<'_, Arc<AppState>>,
     task_id: String,
-    number: u32,
-    head: String,
+    shown: MergeShown,
 ) -> Result<Merged> {
     let requests = pull_requests(&state).await?;
     merge_pull_request(
         &requests,
         verdict_host(&state),
         &TaskId::from_external(task_id),
-        number,
-        &head,
+        &shown,
     )
     .await
 }
 
-/// The body of [`pr_merge`].
+/// The body of [`pr_merge`]. One hold of the verdict lock to the end, so no verdict lands
+/// between GitHub merging and the Task finishing.
 pub async fn merge_pull_request(
     requests: &PullRequests,
     host: VerdictHost<'_>,
     id: &TaskId,
-    number: u32,
-    head: &str,
+    shown: &MergeShown,
 ) -> Result<Merged> {
-    let mut merged = requests.merge(id, number, head, host.serial).await?;
+    let _serial = host.serial.lock().await;
+    let mut merged = requests.merge(id, shown).await?;
     if merged.merged {
         if let Err(e) = finish_merged(&host, id).await {
-            merged.problem = Some(format!(
-                "GitHub merged it, and the Task is still in Review: {} Approve finishes it.",
-                e.message
-            ));
+            merged.problem = Some(not_finished(&e));
         }
     }
     Ok(merged)
 }
 
 /// Move a Task whose pull request GitHub merged to Done. Its worktree and branch stay: GitHub
-/// has the work, and nothing here has checked that it has all of it.
+/// has the work, and nothing here has checked that it has all of it. The caller holds the
+/// verdict lock.
 async fn finish_merged(host: &VerdictHost<'_>, id: &TaskId) -> Result<()> {
-    let _serial = host.serial.lock().await;
     let (board, project, of) = (host.board.clone(), project_key(&host.root), id.clone());
     let task = blocking(move || task_row(&board, &project, &of)).await?;
     stop_task_thread(host, &task, live_thread(host, &task).as_ref()).await?;

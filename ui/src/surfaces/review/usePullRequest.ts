@@ -23,6 +23,8 @@ type Disabled = { disabled: true; disabledReason: string } | { disabled: false }
 const off = (disabledReason: string): Disabled => ({ disabled: true, disabledReason });
 const ON: Disabled = { disabled: false };
 
+type Working = "create" | "merge" | "send";
+
 /** Everything held about one Task; choosing another starts an empty one. */
 interface Held {
   key: string | null;
@@ -35,17 +37,19 @@ interface Held {
   ticked: Record<string, boolean>;
   /** A ticked check's log, `null` while it is read; `missing` is why there is none. */
   logs: Record<string, { text: string } | { missing: string } | null>;
-  working: "create" | "merge" | "send" | null;
   said: string | null;
   problem: string | null;
 }
 
 const nothing = (key: string | null): Held => ({
   key, view: null, unread: null, reading: key !== null, draft: null, drafting: false,
-  ticked: {}, logs: {}, working: null, said: null, problem: null,
+  ticked: {}, logs: {}, said: null, problem: null,
 });
 
 export const short = (sha: string) => sha.slice(0, 8);
+
+const mergedLine = (key: string, number: number) =>
+  `${key}: GitHub merged pull request #${number}. The worktree and branch are kept.`;
 
 /** Where a draft would go, in a sentence. */
 function destinationLine(destination: api.PrDestination): string {
@@ -84,7 +88,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged }: {
   sameProject: () => boolean;
   /** Whether a verdict is being recorded. */
   busy: boolean;
-  onMerged: (line: string) => void;
+  onMerged: (taskId: string, line: string) => void;
 }) {
   const pushNotice = useWorkspace((s) => s.pushNotice);
   const thread = useWorkspace((s) => task?.thread_id ? s.threads[task.thread_id] : undefined);
@@ -92,8 +96,18 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged }: {
   const key = taskId === null ? null : `${here}\u0000${taskId}`;
   const [held, setHeld] = useState(() => nothing(key));
   if (held.key !== key) setHeld(nothing(key));
+  // Of the window and not of the Task: the host takes one at a time.
+  const [working, setWorking] = useState<Working | null>(null);
   const reads = useRef(0);
   const writing = useRef(false);
+  const drawn = useRef(key);
+  useEffect(() => { drawn.current = key; }, [key]);
+
+  // Read through a ref: it is a new function each render, and a read must not start on one.
+  const merged = useRef((_number: number) => {});
+  useEffect(() => {
+    merged.current = (number) => { if (task) onMerged(task.id, mergedLine(task.key, number)); };
+  });
 
   /** Change what is held, unless it is about another Task by now. */
   const patch = useCallback((change: Partial<Held> | ((h: Held) => Partial<Held>)) => {
@@ -101,16 +115,19 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged }: {
   }, [key]);
 
   const read = useCallback(async () => {
-    if (taskId === null || !sameProject()) return;
+    // A write about a Task since left must not read over the answer about the one chosen.
+    if (taskId === null || drawn.current !== key || !sameProject()) return;
     const mine = ++reads.current;
     patch({ reading: true });
     try {
       const view = await api.prStatus(taskId);
-      if (mine === reads.current && sameProject()) patch({ view, unread: null, reading: false });
+      if (mine !== reads.current || !sameProject()) return;
+      patch({ view, unread: null, reading: false });
+      if (view.finished && view.pull_request) merged.current(view.pull_request.number);
     } catch (error) {
       if (mine === reads.current && sameProject()) patch({ view: null, unread: describeError(error), reading: false });
     }
-  }, [taskId, sameProject, patch]);
+  }, [taskId, key, sameProject, patch]);
 
   useEffect(() => {
     if (taskId === null) return;
@@ -142,39 +159,41 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged }: {
   }
 
   /** One write at a time, with its failure kept beside the button that made it. */
-  async function write(working: NonNullable<Held["working"]>, act: () => Promise<Partial<Held>>) {
+  async function write(kind: Working, act: () => Promise<Partial<Held>>) {
     if (writing.current || busy || !sameProject()) return;
     writing.current = true;
-    patch({ working, said: null, problem: null });
+    setWorking(kind);
+    patch({ said: null, problem: null });
     try {
       patch(await act());
     } catch (error) {
       patch({ problem: describeError(error) });
     } finally {
       writing.current = false;
-      patch({ working: null });
+      setWorking(null);
       // A refused or interrupted write can follow one GitHub took.
-      if (working !== "send") void read();
+      if (kind !== "send") void read();
     }
   }
 
   const create = () => {
     const { draft } = held;
-    if (!draft || !view?.repo || !view.create || taskId === null) return;
-    const { repo, create: { base } } = view;
+    if (!draft || !view?.repo || !view.branch || !view.create || taskId === null) return;
+    const { repo, branch, create: { base } } = view;
     void write("create", async () => {
-      const made = await api.prCreate(taskId, { title: draft.title, body: draft.body, repo, base });
+      const made = await api.prCreate(taskId, { title: draft.title, body: draft.body, repo, branch, base });
       return { said: made.url ? `Opened ${made.url}.` : null, problem: made.problem, draft: null };
     });
   };
 
   const merge = () => {
-    if (!pr || pr.merge.kind !== "offered" || taskId === null || !task) return;
+    if (!pr || pr.merge.kind !== "offered" || !view?.repo || taskId === null || !task) return;
+    const { repo } = view;
     void write("merge", async () => {
-      const done = await api.prMerge(taskId, pr.number, pr.head);
+      const done = await api.prMerge(taskId, { repo, number: pr.number, head: pr.head, base: pr.base });
       if (done.merged) {
         if (done.problem) pushNotice(`${task.key}: ${done.problem}`);
-        if (sameProject()) onMerged(`${task.key}: GitHub merged pull request #${pr.number}. The worktree and branch are kept.`);
+        if (sameProject()) onMerged(taskId, mergedLine(task.key, pr.number));
       }
       return {
         said: done.merged ? null : "GitHub took the merge and does not report it merged yet. Refresh reads it again.",
@@ -185,7 +204,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged }: {
 
   const failures = pr?.checks.filter(failed) ?? [];
   const tickedChecks = failures.filter((check) => held.ticked[checkKey(check)]);
-  const tickedThreads = pr?.threads.filter((t) => held.ticked[t.id]) ?? [];
+  const tickedThreads = pr?.threads.filter((t) => !t.resolved && held.ticked[t.id]) ?? [];
   const ticks = tickedChecks.length + tickedThreads.length;
 
   function tickCheck(check: api.PullRequestCheck, on: boolean) {
@@ -206,8 +225,8 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged }: {
     : thread.paneId ? "Tervin observes this Thread in a pane and cannot send to it."
     : null;
   const sendOff = target
-    ?? (held.working === "send" ? "Sending"
-      : held.working || busy ? "Another action is running"
+    ?? (working === "send" ? "Sending"
+      : working || busy ? "Another action is running"
       : ticks === 0 ? "Tick a failed check or a review thread to send it"
       : tickedChecks.some((check) => held.logs[checkKey(check)] === null) ? "Reading the log"
       : null);
@@ -232,7 +251,7 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged }: {
     });
   };
 
-  const writeOff = held.working ? off(held.working === "create" ? "Opening the pull request" : held.working === "merge" ? "Merging" : "Sending")
+  const writeOff = working ? off(working === "create" ? "Opening the pull request" : working === "merge" ? "Merging" : "Sending")
     : busy ? off("Recording the verdict") : held.reading ? off("Reading the pull request") : ON;
 
   const unpushed = view?.repo && view.branch && view.local_head && view.pushed_head !== view.local_head
@@ -242,9 +261,13 @@ export function usePullRequest({ task, here, sameProject, busy, onMerged }: {
     : null;
 
   return {
+    /** Whether a create or a merge is out, which every verdict waits for. */
+    writing: working === "create" || working === "merge",
     /** Why Approve has to wait: which Approve this is turns on whether one is open. */
-    waiting: held.working === "create" || held.working === "merge" ? "Waiting for GitHub"
-      : task?.branch && view === null && held.reading ? "Reading the pull request"
+    waiting: task?.branch && view === null && held.reading ? "Reading the pull request"
+      : task?.branch && held.unread ? "The pull request could not be read"
+      // A branch nobody pushed has no pull request, so a Task with one is approved as ever.
+      : view?.problem && view.pushed_head && !view.recorded ? "The branch is on origin, and whether it has an open pull request could not be read"
       : open && !view?.local_head ? "The Task's branch could not be read" : null,
     onGithub,
     /** The commit an Approve records, sent only where a pull request is open. */

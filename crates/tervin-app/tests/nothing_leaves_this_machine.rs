@@ -310,8 +310,8 @@ const OUTBOUND: &[Site] = &[
                   about the one repository `origin` names. Reads run when a person chooses \
                   a Task in Review whose `origin` is on github.com, when the window regains \
                   focus with one chosen, on Refresh, and on ticking a failed check. Create \
-                  and Merge run on their own press. Nothing at startup and nothing on a \
-                  timer; no agent, trigger, script or control-socket verb reaches it.",
+                  and Merge run on their own press, and only the window reaches them. \
+                  Nothing at startup and nothing on a timer.",
         carries: "on a read, the repository's name, the Task's branch name and a pull \
                   request or job number. On Create, the title, body, base and branch on \
                   screen at the press, the body on stdin. On Merge, the number and the \

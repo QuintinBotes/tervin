@@ -34,7 +34,7 @@ const status = (pr: Pr | null, over: Partial<api.PullRequestView> = {}): api.Pul
   read_at: new Date(2026, 11, 10, 9, 41).toISOString(), repo: "owner/repo", branch: "task/change",
   local_head: HEAD, pushed_head: HEAD,
   recorded: pr && { number: pr.number, url: pr.url, state: pr.state },
-  absent: null, problem: null, create: null, pull_request: pr, ...over,
+  absent: null, problem: null, create: null, pull_request: pr, finished: false, ...over,
 });
 const task = (over: Partial<api.Task> = {}): api.Task => ({
   id: "task_a", project_root: "/repo", spec_id: null, key: "TERV-1", title: "Open the change", body: "", status: "in_review",
@@ -149,6 +149,35 @@ it("send_to_agent_sends_only_ticked_rows", async () => {
   await within(group).findByText(/^Sent 2 items to the agent at/);
 });
 
+it("a_thread_resolved_since_it_was_ticked_is_not_sent", async () => {
+  const threads = [reviewThread(), reviewThread({ id: "T3", path: "src/c.rs" })];
+  vi.mocked(api.prStatus).mockResolvedValue(status(pull({ threads })));
+  const { group } = await choose();
+  fireEvent.click(within(group).getByRole("checkbox", { name: "Send the thread on src/a.rs:12" }));
+  vi.mocked(api.prStatus).mockResolvedValue(status(pull({ threads: [{ ...threads[0]!, resolved: true }, threads[1]!] })));
+  fireEvent.click(button(group, "Refresh pull request"));
+  await waitFor(() => expect(group.textContent).toContain("alice on src/a.rs:12, resolved"));
+  expect(button(group, "Send ticked to the agent").disabled).toBe(true);
+});
+
+it("a_merge_that_ends_after_another_task_is_chosen_leaves_that_one_alone", async () => {
+  const [row] = await api.gateList();
+  vi.mocked(api.gateList).mockResolvedValue([row!, { ...row!, task: task({ id: "task_b", key: "TERV-2", title: "The other" }) }]);
+  vi.mocked(api.prStatus).mockResolvedValue(status(pull({ merge: { kind: "offered", command: "gh pr merge" } })));
+  let merged!: (value: { merged: boolean; problem: string | null }) => void;
+  vi.mocked(api.prMerge).mockReturnValue(new Promise((done) => { merged = done; }));
+  const { view, group } = await choose();
+  fireEvent.click(button(group, "Merge pull request"));
+  fireEvent.click(view.getByRole("button", { name: "Task awaiting verdict" }));
+  fireEvent.click(await view.findByRole("option", { name: "TERV-2: The other" }));
+  fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "about the other" } });
+  await waitFor(() => expect(api.prStatus).toHaveBeenLastCalledWith("task_b"));
+  merged({ merged: true, problem: null });
+  await waitFor(() => expect(useWorkspace.getState().notices.join(" ")).toContain("TERV-1: GitHub merged"));
+  expect((view.getByLabelText("Verdict note") as HTMLInputElement).value).toBe("about the other");
+  expect(api.prStatus).toHaveBeenLastCalledWith("task_b");
+});
+
 it("a_log_still_being_read_holds_send", async () => {
   vi.mocked(api.prStatus).mockResolvedValue(status(pull({ checks: [check()] })));
   vi.mocked(api.prCheckLog).mockReturnValue(new Promise(() => {}));
@@ -173,7 +202,7 @@ it("merge_is_absent_with_the_sentence_saying_which_verdict_is_missing", async ()
   expect(group.textContent).toContain("Merge is not offered. The newest verdict is not an Approve of aaaaaaaa.");
 });
 
-it("merge_is_offered_with_approve_on_the_current_head_and_passing_checks", async () => {
+it("an_offered_merge_is_drawn_with_its_command_and_sends_what_was_drawn", async () => {
   const command = `gh pr merge 7 --repo github.com/owner/repo --squash --match-head-commit ${HEAD}`;
   vi.mocked(api.prStatus).mockResolvedValue(status(pull({ merge: { kind: "offered", command } })));
   vi.mocked(api.prMerge).mockResolvedValue({ merged: true, problem: null });
@@ -182,7 +211,7 @@ it("merge_is_offered_with_approve_on_the_current_head_and_passing_checks", async
   expect(api.prMerge).not.toHaveBeenCalled();
   const merge = button(group, "Merge pull request");
   fireEvent.click(merge); fireEvent.click(merge);
-  await waitFor(() => expect(api.prMerge).toHaveBeenCalledExactlyOnceWith("task_a", 7, HEAD));
+  await waitFor(() => expect(api.prMerge).toHaveBeenCalledExactlyOnceWith("task_a", { repo: "owner/repo", number: 7, head: HEAD, base: "main" }));
   // The Task is Done, so it is let go of.
   await waitFor(() => expect(view.queryByRole("group", { name: "Pull request" })).toBeNull());
   expect(useWorkspace.getState().notices.join(" ")).toContain("GitHub merged pull request #7");
@@ -194,6 +223,14 @@ it("a_merge_github_has_only_queued_keeps_the_task_and_says_so", async () => {
   const { group } = await choose();
   fireEvent.click(button(group, "Merge pull request"));
   await within(group).findByText(/does not report it merged yet/);
+});
+
+it("a_read_that_finds_the_approved_commit_merged_lets_go_of_the_finished_task", async () => {
+  const { view, group } = await choose();
+  vi.mocked(api.prStatus).mockResolvedValue(status(pull({ state: "merged" }), { finished: true }));
+  fireEvent.click(button(group, "Refresh pull request"));
+  await waitFor(() => expect(view.queryByRole("group", { name: "Pull request" })).toBeNull());
+  expect(useWorkspace.getState().notices.join(" ")).toContain("TERV-1: GitHub merged pull request #7");
 });
 
 it("a_refused_merge_is_drawn_and_the_pull_request_read_again", async () => {
@@ -224,8 +261,26 @@ it("approve_waits_for_the_first_read_because_it_decides_which_approve_it_is", as
   expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-it("a_read_that_fails_leaves_approve_on_and_says_what_gh_said", async () => {
-  vi.mocked(api.prStatus).mockResolvedValue(status(null, { problem: "`gh` is not installed: it is on neither PATH." }));
+it("an_unread_github_holds_approve_where_the_branch_was_pushed", async () => {
+  vi.mocked(api.prStatus).mockResolvedValue(status(null, { problem: "gh is not signed in" }));
+  const { view } = await choose();
+  expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(view.getByRole("region", { name: "Task verdict" }).textContent).toContain("whether it has an open pull request could not be read");
+});
+
+it("a_read_tervin_could_not_make_holds_approve", async () => {
+  vi.mocked(api.prStatus).mockRejectedValue(new Error("the board could not be read"));
+  const { view } = await choose();
+  expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("a_long_pull_request_scrolls_inside_the_bar", async () => {
+  const { view } = await choose();
+  expect(view.getByRole("region", { name: "Task verdict" }).className).toMatch(/max-h-.*overflow-y-auto/);
+});
+
+it("an_unread_github_leaves_approve_on_where_the_branch_was_never_pushed", async () => {
+  vi.mocked(api.prStatus).mockResolvedValue(status(null, { pushed_head: null, problem: "`gh` is not installed: it is on neither PATH." }));
   const { view, group } = await choose();
   expect(group.textContent).toContain("is not installed");
   expect((view.getByRole("button", { name: "Approve and merge" }) as HTMLButtonElement).disabled).toBe(false);
@@ -242,6 +297,6 @@ it("create_is_offered_only_once_the_draft_is_read_and_sends_what_was_drawn", asy
   fireEvent.click(button(group, "Draft pull request"));
   fireEvent.click(await within(group).findByRole("button", { name: "Create pull request" }));
   await waitFor(() => expect(api.prCreate).toHaveBeenCalledExactlyOnceWith("task_a",
-    { title: "TERV-1: Open the change", body: "Why\n", repo: "owner/repo", base: "main" }));
+    { title: "TERV-1: Open the change", body: "Why\n", repo: "owner/repo", branch: "task/change", base: "main" }));
   await within(group).findByText("Opened https://github.com/owner/repo/pull/7.");
 });

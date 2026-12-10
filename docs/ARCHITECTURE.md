@@ -355,7 +355,8 @@ the end of one failed job's log, `pr_create` opens what the draft showed and `pr
 Tervin holds no token, pushes nothing and reads on a Task being chosen, on focus and on Refresh, with
 no timer. Create and Merge are each a person's press in Review: the press goes to the Rules engine as
 the person's own command, each carries what was on screen and is refused when the host finds
-something else, and `nothing_but_the_window_can_reach_gh` names every file that may mention either.
+something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
+either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
 
 **With a pull request open, Approve is about a commit.** The board's `pull_requests` table holds what
 GitHub last reported for a Task, and Approve reads it: with one open, it records the verdict with the
@@ -363,8 +364,13 @@ branch's tip in `verdicts.head` and changes nothing else, so the Task stays in R
 and worktree stay put. An Approve that names no commit, or one that is not the tip, is refused, so a
 window that has not read GitHub yet cannot squash a branch that is under review there. Merge is
 offered when the newest verdict is an Approve of the pull request's own commit, and every check
-GitHub lists passed or was skipped; `--match-head-commit` then has GitHub refuse any other commit.
-Once GitHub reports it merged the Task is Done, with its worktree and branch kept. With no open pull
+GitHub lists passed or was skipped, and the base has no merge queue, which could merge a later
+commit; `--match-head-commit` then has GitHub refuse any other. All of it is read again after Rules
+has answered, and what is left after that read only GitHub's own required checks hold. Once GitHub
+reports it merged at the approved commit, at the press or on a later read, the Task is Done with its
+worktree and branch kept; merged at any other commit, it is finished by an Approve that merges
+nothing here. A create
+and a merge hold the lock verdicts take. With no open pull
 request, Approve squashes here as it always has. Both writes are Ledger Runs by `Actor::Human` naming
 the repository and not the text, with no Task on them, because a Task's newest Run is what a draft's
 trace and Review's runtime are read from.
