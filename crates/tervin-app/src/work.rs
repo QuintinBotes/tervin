@@ -3060,7 +3060,10 @@ pub fn resolve_spec_question(
              answering it with nothing.",
         ));
     }
-    let (_, snapshot) = open_spec(board, root, id)?;
+    let (spec, snapshot) = open_spec(board, root, id)?;
+    if let Some(problem) = &snapshot.problem {
+        return Err(CommandError::new("spec_unreadable", problem.clone()));
+    }
     if snapshot.hash().as_deref() != Some(reviewed) {
         return Err(CommandError::new(
             "spec_changed",
@@ -3068,9 +3071,8 @@ pub fn resolve_spec_question(
              file again, and answer what it asks now.",
         ));
     }
-    if !board
-        .questions(id)
-        .map_err(|e| CommandError::new("board_unreadable", e))?
+    // The questions the file asks, and not every one it ever asked.
+    if !questions_for(board, &spec, &snapshot.parsed(), chrono::Utc::now())?
         .iter()
         .any(|question| question.id == question_id)
     {

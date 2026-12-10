@@ -643,6 +643,13 @@ fn an_answer_to_a_file_that_changed_since_it_was_drawn_is_refused() {
     let hash = now.summary.hash.as_deref().unwrap();
     work::resolve_spec_question(&f.board, f.root(), &id, &now.questions[0].id, hash, "Yes")
         .expect("an answer to what is asked now");
+
+    asking(&f, "- Something else?\n");
+    let last = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    let hash = last.summary.hash.as_deref().unwrap();
+    let gone = &now.questions[0].id;
+    work::resolve_spec_question(&f.board, f.root(), &id, gone, hash, "Yes")
+        .expect_err("an answer to what the file no longer asks");
 }
 
 #[test]
