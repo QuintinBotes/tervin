@@ -1658,7 +1658,7 @@ export const STRINGS = {
   "settings.notice.rendererAutomatic":
     "Renderer choice returned to automatic, and any record of an earlier step down has been cleared.",
   "settings.notice.sessionDeleted":
-    "Saved layout and terminal output have been deleted. New sessions will not be saved.",
+    "Saved layout and terminal output have been deleted.",
   "settings.notice.sessionNotDeleted":
     "Saved layout and terminal output were not all deleted, so some may still be on this Mac. Tervin tries again whenever it would have saved. The reason: {reason}",
   "settings.profile.loginShell": "your login shell",

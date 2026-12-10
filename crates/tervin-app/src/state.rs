@@ -1444,11 +1444,7 @@ impl AppState {
     /// [`Self::retention_days`], for a caller that must not act on the default when the
     /// setting could not be read.
     pub fn read_retention_days(&self) -> Result<u32, StoreError> {
-        Ok(self
-            .store
-            .kv_get(RETENTION_KEY)?
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_RETENTION_DAYS))
+        stored_retention(self.store.kv_get(RETENTION_KEY)?)
     }
 
     /// Record that a pane started, or stopped, reading input it does not echo.
@@ -1931,6 +1927,18 @@ pub const INJECTION_KEY: &str = "shell_injection";
 /// A month: long enough to answer "what did I ask about this recently", short enough
 /// that a year of transcripts does not accumulate silently. Zero disables pruning.
 pub const DEFAULT_RETENTION_DAYS: u32 = 30;
+
+/// The retention window a stored setting names: the default only where none is stored.
+fn stored_retention(stored: Option<String>) -> Result<u32, StoreError> {
+    let Some(days) = stored else {
+        return Ok(DEFAULT_RETENTION_DAYS);
+    };
+    days.parse().map_err(|_| {
+        StoreError::Invalid(format!(
+            "the history window `{days}` is not a number of days"
+        ))
+    })
+}
 
 /// Where the retention window is stored.
 pub const RETENTION_KEY: &str = "history.retention_days";
@@ -2944,6 +2952,13 @@ mod tests {
     }
 
     const A_WORKFLOW: &str = "name: Cut a release\ncommand: cargo test --workspace\n";
+
+    #[test]
+    fn a_history_window_that_is_no_number_is_not_read_as_the_default() {
+        assert_eq!(stored_retention(None).unwrap(), DEFAULT_RETENTION_DAYS);
+        assert_eq!(stored_retention(Some("7".into())).unwrap(), 7);
+        assert!(stored_retention(Some("7 ".into())).is_err());
+    }
 
     #[test]
     fn consent_survives_being_written_and_read_back() {
