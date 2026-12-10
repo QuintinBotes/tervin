@@ -10,6 +10,7 @@
 
 use crate::osc::TerminalQuery;
 use crate::osc::{ModeChange, OscScanner, PendingMarker, PrivateMode};
+use crate::process::ChildProcess;
 use crate::signals::{self, ShellSignal};
 use parking_lot::{Condvar, Mutex};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
@@ -680,6 +681,9 @@ pub struct PtySession {
     /// its gate.
     input: Input,
     child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
+    /// The child as the kernel described it just after the spawn, read once, so a later
+    /// reader can tell it from a process that reused its id (spec 040, Part B).
+    child_process: Option<ChildProcess>,
     alive: Arc<AtomicBool>,
     size: Mutex<(u16, u16)>,
 }
@@ -780,6 +784,7 @@ impl PtySession {
             .take_writer()
             .map_err(|e| PtyError::Open(e.to_string()))?;
 
+        let child_process = child.process_id().and_then(crate::process::read);
         let alive = Arc::new(AtomicBool::new(true));
         let child = Arc::new(Mutex::new(child));
 
@@ -1020,9 +1025,16 @@ impl PtySession {
             master,
             input,
             child,
+            child_process,
             alive,
             size: Mutex::new((config.cols, config.rows)),
         })
+    }
+
+    /// The process this session started, with its start time, or `None` when it could not be
+    /// read. Still the value read at the spawn after the child exits: it names that process.
+    pub fn child_process(&self) -> Option<ChildProcess> {
+        self.child_process
     }
 
     pub fn pane_id(&self) -> &PaneId {
