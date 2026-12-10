@@ -40,16 +40,16 @@ export function PromptsAbout() {
         </p>
         <div className="mt-4 text-xs text-muted-foreground">
           {/* The label names the subject, and the two sentences under it carry the
-              difference: one history is never deleted, the other expires. */}
+              difference: one history is kept, the other expires. */}
           <div className="mb-1 font-medium">Retention</div>
           <div>
-            <strong>Commands</strong> are never deleted. A command and its output are
-            small and stay useful for years.
+            <strong>Commands</strong>, and the output recorded in their blocks, are kept.
+            They are small and stay useful for years.
           </div>
           <div className="mt-1">
-            <strong>Prompts</strong> expire after a window, thirty days by default,
-            because a transcript is large and stops being useful quickly. The control is
-            at the bottom of the list.
+            <strong>Prompts</strong>, with the rest of the agent history, and saved pane
+            output expire after a window, thirty days by default, because a transcript is
+            large and stops being useful quickly. The control is at the bottom of the list.
           </div>
         </div>
       </div>

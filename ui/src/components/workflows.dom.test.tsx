@@ -314,7 +314,7 @@ async function settle(): Promise<void> {
 
 describe("running a committed workflow", () => {
   it("a_three_step_workflow_runs_every_step_and_leaves_three_blocks", async () => {
-    const { getByTestId, findAllByTestId, getByText } = await open();
+    const { getByTestId, getAllByTestId, findAllByTestId, getByText } = await open();
 
     fireEvent.click(getByText("Cut a release"));
     // The lines, in order, before any of them is submitted. This list is what the run
@@ -354,9 +354,61 @@ describe("running a committed workflow", () => {
     ]);
     expect(new Set(run.done.map((d) => d.blockId)).size).toBe(3);
     expect(run.outcome).toEqual({ kind: "completed" });
+    expect(getAllByTestId("workflow-run-step").map((s) => s.textContent)).toEqual([
+      "1 · Formatsucceeded · exit 0cargo fmt --check",
+      "2 · Testsucceeded · exit 0cargo test --workspace",
+      "3 · Buildsucceeded · exit 0cargo build --release",
+    ]);
     expect(getByTestId("workflow-run-status").textContent).toContain(
       "3 steps ran, and each one succeeded",
     );
+  });
+
+  it("a_tab_and_a_zero_width_space_are_named_in_place_in_both_step_rows", async () => {
+    const { getByTestId, findByTestId, getByText } = await open(
+      listing({
+        workflows: [{ ...RELEASE, steps: [{ name: "Print", command: "echo\ta\u200Bb" }] }],
+      }),
+    );
+
+    fireEvent.click(getByText("Cut a release"));
+    expect((await findByTestId("workflow-plan-step")).textContent).toBe(
+      "1 · PrintechoU+0009aU+200Bb",
+    );
+
+    fireEvent.click(getByTestId("workflow-run"));
+    expect((await findByTestId("workflow-run-step")).textContent).toBe(
+      "1 · Printnot submittedechoU+0009aU+200Bb",
+    );
+    expect(written).toEqual([]);
+  });
+
+  it.each([
+    ["U+0009", "\t"],
+    ["U+000D", "\r"],
+    ["U+001B", "\x1b"],
+    ["U+007F", "\x7f"],
+    ["U+0085", "\u0085"],
+    ["U+00A0", "\u00a0"],
+    ["U+200B", "\u200b"],
+    ["U+2028", "\u2028"],
+    ["U+3164", "\u3164"],
+  ])("both_step_rows_name_the_refused_character_%s", async (code, character) => {
+    const { getByTestId, findByTestId, getByText } = await open(
+      listing({
+        workflows: [{ ...RELEASE, steps: [{ name: null, command: `echo a${character}b` }] }],
+      }),
+    );
+
+    fireEvent.click(getByText("Cut a release"));
+    expect((await findByTestId("workflow-plan-step")).textContent).toBe(`1echo a${code}b`);
+
+    fireEvent.click(getByTestId("workflow-run"));
+    expect((await findByTestId("workflow-run-step")).textContent).toBe(
+      `1not submittedecho a${code}b`,
+    );
+    expect(getByTestId("workflow-run-status").textContent).toContain(` ${code},`);
+    expect(written).toEqual([]);
   });
 
   it("a_step_that_exits_non_zero_halts_the_run_and_names_which_step", async () => {
@@ -431,6 +483,9 @@ describe("running a committed workflow", () => {
     await settle();
     expect(written).toEqual([]);
     expect(getByTestId("workflow-run-status").textContent ?? "").toContain("2 command lines");
+    expect(getByTestId("workflow-run-step").textContent).toBe(
+      "1not submittedgit push -d origin spike/parser\ngit branch -d spike/parser",
+    );
   });
 
   it("a_run_started_from_the_overlay_is_filed_against_the_file_it_came_from", async () => {
