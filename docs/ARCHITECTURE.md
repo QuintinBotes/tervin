@@ -5,8 +5,9 @@ load-bearing and what the alternatives cost.
 
 > **Tervin v2.2.0 was the last published release.** The repository is private and built from
 > source, this tree builds v2.2.0, the `curl` installer, Homebrew and the `.dmg` were removed
-> on 2026-09-01, and local data formats are not stable. This document describes the code as
-> it stands, including the parts that are deliberately incomplete.
+> on 2026-09-01. See [Local formats and their stability](#local-formats-and-their-stability)
+> for what the readers accept and what is not yet a compatibility promise. This document
+> describes the code as it stands, including the parts that are deliberately incomplete.
 > See the [status notice](../README.md#status) in the README.
 
 ## What is in here
@@ -652,6 +653,49 @@ again.
   `BlockBuilder` records the command. Two windows in two processes would each record it into one
   database; two in one process would collide, because `AppState::panes` is keyed on the pane id alone.
   An ownership rule on the socket is what a second window would take.
+
+
+## Local formats and their stability
+
+A schema stamp says what the reader understands, not that the format is stable from
+that version. No stable baseline has been declared. The
+[formats survey](../specs/046-distribution/formats-survey.md) names the readers
+and explains what they do with unfamiliar input. The tests listed here exercise
+the named readers or fixtures. They do not promise forward compatibility.
+
+| Format | Current format version | Stable since | Test |
+| --- | --- | --- | --- |
+| Workspace SQLite | schema 2 | not stable | `block-engine/tests/schema_fixtures.rs` |
+| Board SQLite | schema 5 | not stable | `tervin-work/tests/schema_fixtures.rs` |
+| SQLite sidecars | — | not stable | No format compatibility test |
+| Agent profiles | — | not stable | `agent-runtime/src/profile.rs` parser tests |
+| Terminal profiles | — | not stable | `session-manager/src/terminal_profile.rs` parser tests |
+| ACP MCP configuration | — | not stable | `agent-runtime/src/mcp.rs` parser tests |
+| Isolation defaults | — | not stable | `tervin-app/src/isolation_defaults.rs` reader tests |
+| Container records | — | not stable | `agent-runtime/src/isolation.rs` record reader tests |
+| Imported terminal themes | — | not stable | `tervin-app/src/commands.rs` theme reader tests |
+| Generated shell scripts | — | not stable | No format compatibility test |
+| Saved session | JSON version 1 | not stable | `ui/src/lib/session.test.ts` |
+| Saved local layouts | JSON version 1 | not stable | `ui/src/lib/layouts.test.ts` |
+| Saved pane scrollback | — | not stable | No format compatibility test |
+| Workspace scalar settings | — | not stable | No format compatibility test |
+| Workspace JSON settings | — | not stable | No format compatibility test |
+| Saved connection profiles | — | not stable | `tervin-app/tests/connection_profiles.rs` |
+| Project workspace consent | — | not stable | `tervin-app/src/state.rs` consent tests |
+| Block output spill | — | not stable | `block-engine/src/builder.rs` spill tests |
+| Tervin-managed worktrees | — | not stable | No format compatibility test |
+| Daemon socket | — | not stable | No format compatibility test |
+| Control and hook sockets | — | not stable | No format compatibility test |
+| Generated Claude hook configuration | — | not stable | No format compatibility test |
+| Daemon log | — | not stable | No format compatibility test |
+| Renderer recovery markers | — | not stable | No format compatibility test |
+| Project workflows | — | not stable | `block-engine/src/workflow.rs` parser tests |
+| Project notebooks | — | not stable | `block-engine/src/notebook.rs` parser tests |
+| Project saved commands | — | not stable | `block-engine/src/workspace_dir.rs` reader tests |
+| Project layouts | JSON version 1 | not stable | `ui/src/lib/layouts.test.ts` |
+| Project triggers | — | not stable | `block-engine/src/workspace_dir.rs` trigger reader tests |
+| Project Dockerfile | — | not stable | `block-engine/src/workspace_dir.rs` Dockerfile reader tests |
+| Project specs | — | not stable | `block-engine/src/spec_file.rs` parser tests |
 
 ## Blocks
 

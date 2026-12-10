@@ -1,0 +1,21 @@
+# The writer is always an archived commit's Store::open and row APIs, never
+# the checkout that runs the reader tests. Each file is checkpointed before copying.
+
+[[fixture]]
+version = 0
+file = "v0.sqlite3"
+commit = "4d33e50715f4f311b7d29422ddfc639e1476505e"
+reason = "Last versionless workspace build before 60131a3f introduced the schema-1 stamp."
+unavailable = "cargo test --offline could not resolve kdl (required by the historical session-manager workspace member). No database was produced."
+
+[[fixture]]
+version = 1
+file = "v1.sqlite3"
+commit = "e3ebbd23189390e76ced77c5daa231e4582a4e87"
+reason = "Last build before c2153385 bumped the stamp to 2. Schema 1 was actually stamped, not just used as the adoption baseline. This fixture is separate from tests/fixtures/ledger-schema-1.sqlite3."
+
+[[fixture]]
+version = 2
+file = "v2.sqlite3"
+commit = "9f699dffb0ffd6ac183a8d81b1d06982ae494d1c"
+reason = "Latest commit affecting the workspace store at fixture selection, still stamping 2. The fixture includes rows with the optional task id and spec hash in the seal."

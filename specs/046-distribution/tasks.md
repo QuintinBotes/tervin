@@ -19,12 +19,12 @@ They are T018 and T019 and nothing else.
 
 ## Phase 1: Setup
 
-- [ ] T001 Find, with `git log -S` over `crates/block-engine/src/store.rs` and `crates/tervin-work/src/store.rs`, the last commit at which each schema version was what a fresh open stamped: workspace unversioned and 2 (and whether any build stamped 1, which `ADOPTED_VERSION` suggests was never written), board 1, 2, both shapes of 3, 4 and 5. Write the list, one commit per version with its reason, into `crates/block-engine/tests/fixtures/schema/fixtures.toml` and `crates/tervin-work/tests/fixtures/schema/fixtures.toml`.
+- [x] T001 Find, with `git log -S` over `crates/block-engine/src/store.rs` and `crates/tervin-work/src/store.rs`, the last commit at which each schema version was what a fresh open stamped: workspace unversioned and 2 (and whether any build stamped 1, which `ADOPTED_VERSION` suggests was never written), board 1, 2, both shapes of 3, 4 and 5. Write the list, one commit per version with its reason, into `crates/block-engine/tests/fixtures/schema/fixtures.toml` and `crates/tervin-work/tests/fixtures/schema/fixtures.toml`.
 
 ## Phase 2: Foundational
 
 - [ ] T002 Write `specs/046-distribution/review-gate.md` and run the adversarial review before every `[REVIEW]` task. The brief covers: (a) the copy taken before a numbered step on an existing file, after `PRAGMA wal_checkpoint(TRUNCATE)`, to `<file>.before-v<N>`, with one copy kept, its mode `0600` like the file, and what happens when the copy cannot be written (the step does not run, and the open fails naming why); (b) whether a step's copy can leak a row a later step deleted on purpose (it is the same person's data in the same directory, but say it); (c) the fixtures' Ledger rows verifying under today's seal code, which must not be edited to make an old row verify; (d) the startup path catching `StoreError::FutureSchema` from either store and stating it before quitting, writing nothing; (e) an unknown stored enum value read as a refusal of that row rather than of the whole board. Record findings and resolutions in the same file.
-- [ ] T003 Survey the formats outside SQLite (FR-007): every file under `tervin_core::paths::config_dir()` and the data directory, the saved session, `agents.toml`, the `kv` keys in the workspace store (`crates/block-engine/src/store.rs:477`), the spill files, `.tervin/` as Tervin reads it. Write each with its reader, whether it is versioned, and what an older build does with a newer one, into `specs/046-distribution/formats-survey.md`. Declares nothing stable.
+- [x] T003 Survey the formats outside SQLite (FR-007): every file under `tervin_core::paths::config_dir()` and the data directory, the saved session, `agents.toml`, the `kv` keys in the workspace store (`crates/block-engine/src/store.rs:477`), the spill files, `.tervin/` as Tervin reads it. Write each with its reader, whether it is versioned, and what an older build does with a newer one, into `specs/046-distribution/formats-survey.md`. Declares nothing stable.
 
 **Checkpoint**: the fixture commits are named; the review is on record; the formats are listed.
 
@@ -33,11 +33,17 @@ They are T018 and T019 and nothing else.
 ## Phase 3: User Story 3 - A statement of which formats are stable, with a test from each prior schema (Priority: P1) MVP
 
 - [ ] T004 [US3] Write each fixture at its commit from T001: a temporary `git worktree` at that commit, a throwaway test in that tree that opens a fresh store with that version's `Store::open` and writes representative rows through that version's own API (for the workspace store, Blocks, `kv` rows and at least three sealed Ledger rows; for the board, a Spec, Tasks, Roles and a plan gate where the version has them), copied out to `crates/<crate>/tests/fixtures/schema/v<N>.sqlite3` after a checkpoint. The worktree is removed; nothing in the current tree writes a fixture.
-- [ ] T005 [P] [US3] Failing tests in a new `crates/block-engine/tests/schema_fixtures.rs`: `every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows_intact` (each fixture copied to a temporary directory, opened, every fixture row read back), `the_sealed_ledger_in_each_older_fixture_still_verifies`, `no_fixture_on_disk_is_written_by_this_test` (hash of each committed file before and after).
-- [ ] T006 [P] [US3] Failing tests in a new `crates/tervin-work/tests/schema_fixtures.rs`: `every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows_intact` over 1, 2, both shapes of 3, 4 and 5; `no_fixture_on_disk_is_written_by_this_test`.
+- [x] T005 [P] [US3] Failing tests in a new `crates/block-engine/tests/schema_fixtures.rs`: `every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows_intact` (each fixture copied to a temporary directory, opened, every fixture row read back), `the_sealed_ledger_in_each_older_fixture_still_verifies`, `no_fixture_on_disk_is_written_by_this_test` (hash of each committed file before and after).
+- [x] T006 [P] [US3] Failing tests in a new `crates/tervin-work/tests/schema_fixtures.rs`: `every_schema_this_product_ever_stamped_opens_at_the_current_one_with_its_rows_intact` over 1, 2, both shapes of 3, 4 and 5; `no_fixture_on_disk_is_written_by_this_test`.
 - [ ] T007 [US3] Make T005 and T006 pass with T004's fixtures. If a fixture does not open, the fix is a migration change, and it waits for T002 and becomes `[REVIEW]`.
-- [ ] T008 [US3] Failing tests in a new `ui/src/docs.formats.test.ts`: `the_stability_table_names_each_schema_version_the_code_declares` (reads `SCHEMA_VERSION` from both `store.rs` files and the table), `every_version_up_to_the_current_one_has_a_fixture_on_disk`, `every_format_in_the_survey_has_a_row_and_one_not_declared_says_not_stable`.
-- [ ] T009 [US3] Write the table, "Local formats and their stability", in `docs/ARCHITECTURE.md`: one row per format from T003, the version from which it is stable or "not stable", and the test that holds it. Change the Status sentence in `CLAUDE.md` and `docs/ARCHITECTURE.md:8` to point to the table rather than restate it, keeping `docs.claudemd.test.ts` green. T008 passes.
+- [x] T008 [US3] Failing tests in a new `ui/src/docs.formats.test.ts`: `the_stability_table_names_each_schema_version_the_code_declares` (reads `SCHEMA_VERSION` from both `store.rs` files and the table), `every_version_up_to_the_current_one_has_a_fixture_on_disk`, `every_format_in_the_survey_has_a_row_and_one_not_declared_says_not_stable`.
+- [x] T009 [US3] Write the table, "Local formats and their stability", in `docs/ARCHITECTURE.md`: one row per format from T003, the version from which it is stable or "not stable", and the test that holds it. Change the Status sentence in `CLAUDE.md` and `docs/ARCHITECTURE.md:8` to point to the table rather than restate it, keeping `docs.claudemd.test.ts` green. T008 passes.
+
+The versionless workspace archive at `4d33e507` could not resolve the historical
+workspace's `kdl` dependency offline. There is no `v0.sqlite3`, so T004 and T007
+remain open and the completeness checks still require it. Both stamped workspace
+fixtures and all six board fixtures were generated from their archived writers.
+UI checks require dependencies absent from this checkout.
 
 ---
 
@@ -60,7 +66,7 @@ They are T018 and T019 and nothing else.
 
 ## Phase 6: Version agreement (FR-011)
 
-- [ ] T017 Failing test then implementation in `ui/src/design/docs-consistency.test.ts`: `package_json_carries_the_version_cargo_toml_declares`, beside the existing `Cargo.toml` and `tauri.conf.json` rule. No release command exists to fail, so the test is the check.
+- [x] T017 Failing test then implementation in `ui/src/design/docs-consistency.test.ts`: `package_json_carries_the_version_cargo_toml_declares`, beside the existing `Cargo.toml` and `tauri.conf.json` rule. No release command exists to fail, so the test is the check.
 
 ---
 

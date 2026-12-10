@@ -597,12 +597,17 @@ describe("one version, in both places a build takes one from", () => {
     expect(versionDisagreement(read) ?? "").toBe("");
   });
 
+  it("package_json_carries_the_version_cargo_toml_declares", () => {
+    const pkg = JSON.parse(read("package.json")) as { version?: string };
+    expect(pkg.version, "Move package.json's version with Cargo.toml's version").toBe(builtVersion());
+  });
+
   it("the_workspace_package_json_publishes_nothing_so_its_version_is_not_in_that_set", () => {
     // Deliberately outside the rule above. `versionSites` is the files a *build* is composed
     // from, and this is not one of them: nothing reads this number to name an artefact. It
     // used to be held to the other two by the workflow that refused to cut a tag until all
-    // three agreed, and that workflow went with the release pipeline on 2026-09-01, so
-    // nothing holds it now and nothing needs to.
+    // three agreed. The check above keeps that agreement without treating package.json
+    // as a version source for the binary or bundle.
     //
     // `private` is what keeps it reaching no registry. The npm channel was retired on
     // 2026-08-29 and this flag outlived it, because what it prevents is an accidental
@@ -1006,47 +1011,12 @@ describe("the rules catch the contradiction coming back", () => {
   });
 });
 
-/**
- * The board's schema number, which `CLAUDE.md` states in prose and `tervin-work` decides.
- *
- * **It said schema 4 for the length of one afternoon while the crate wrote 5**, and nothing
- * went red — the migration that added the Roles columns bumped `SCHEMA_VERSION` and the
- * sentence in `CLAUDE.md` stayed where it was. It was caught by the agent that wrote the
- * migration listing it as a handover, which is to say: by somebody remembering, which is the
- * thing this repository's consistency web exists to stop relying on.
- *
- * Read out of the constant rather than pinned here, so the test never has to be edited when
- * the schema moves — only the sentence does, which is the point.
- */
-describe("what CLAUDE.md says about the board's schema", () => {
-  const SCHEMA = /const SCHEMA_VERSION: i64 = (\d+);/;
-  const SENTENCE = /board's SQLite file is separate from the workspace's and is at schema (\d+)/;
-
-  function written(source: Reader = read): number {
-    const found = SCHEMA.exec(source("crates/tervin-work/src/store.rs"));
-    expect(found, "crates/tervin-work/src/store.rs no longer declares SCHEMA_VERSION").not.toBeNull();
-    return Number(found![1]);
-  }
-
-  function claimed(source: Reader = read): number {
-    const found = SENTENCE.exec(flat("CLAUDE.md", source));
-    expect(found, "CLAUDE.md stopped naming the board's schema at all").not.toBeNull();
-    return Number(found![1]);
-  }
-
-  it("names_the_schema_the_crate_actually_writes", () => {
-    expect(claimed(), `crates/tervin-work writes schema ${written()}`).toBe(written());
-  });
-
-  it("goes_red_when_the_crate_moves_and_the_sentence_does_not", () => {
-    // The positive control, in the shape this file already uses: run the rule over a tree
-    // that is not this one. Without it the rule above passes forever on two numbers that
-    // happen to agree today, which is exactly how the stale sentence survived.
-    const bumped: Reader = (file) =>
-      file === "crates/tervin-work/src/store.rs"
-        ? read(file).replace(SCHEMA, "const SCHEMA_VERSION: i64 = 99;")
-        : read(file);
-    expect(written(bumped)).toBe(99);
-    expect(claimed(bumped)).not.toBe(written(bumped));
+describe("what CLAUDE.md says about local formats", () => {
+  it("the_status_notice_points_to_the_checked_stability_table", () => {
+    const status = read("CLAUDE.md").split("\n## Status\n")[1]?.split("\n## ")[0];
+    expect(status).toContain(
+      "[Local formats and their stability](docs/ARCHITECTURE.md#local-formats-and-their-stability)",
+    );
+    expect(status).not.toMatch(/\bschema\s+\d+\b/);
   });
 });

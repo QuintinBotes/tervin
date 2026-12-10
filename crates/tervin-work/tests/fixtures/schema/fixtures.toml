@@ -1,0 +1,37 @@
+# Each file was written and checkpointed using the Store from its archived commit.
+
+[[fixture]]
+version = 1
+file = "v1.sqlite3"
+commit = "9b61bbc60ba63a36d45d37e27d22b6b071c4c1a3"
+reason = "Last build before 437ba7db scoped Specs to a project and stamped 2."
+
+[[fixture]]
+version = 2
+file = "v2.sqlite3"
+commit = "e33bf5110b54cbe82a3616b0965ecfe57701eece"
+reason = "Last build before d5f1aaa4 scoped Tasks to a project and stamped 3."
+
+[[fixture]]
+version = 3
+file = "v3.sqlite3"
+commit = "d5f1aaa4645d34142d5be4cd73f2d1ff23de6719"
+reason = "Last build stamping the first shape of 3, without plan_approvals or tasks.plan_id."
+
+[[fixture]]
+version = 3
+file = "v3-plan.sqlite3"
+commit = "f878172b162c3250f9b9e214d73d9796027eb3e9"
+reason = "Last build stamping the second shape of 3, which could file a plan but did not store its task digest."
+
+[[fixture]]
+version = 4
+file = "v4.sqlite3"
+commit = "1d1e6cfc37cde2c8ff5a89e07bb9ac61013a4a03"
+reason = "Last build before bc999743 scoped Roles to a project and stamped 5. This shape already stores plan digests."
+
+[[fixture]]
+version = 5
+file = "v5.sqlite3"
+commit = "392c39fb9790baa3395dd951021c9bcfe7c62cd7"
+reason = "Latest commit affecting the board store at fixture selection, still stamping 5. This shape supports scoped Roles and glyphs."
