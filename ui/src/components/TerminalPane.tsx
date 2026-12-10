@@ -2052,6 +2052,9 @@ export function pasteIntoPane(
  * to look for that session first, and says what starting a new one leaves behind — this
  * is the answer for someone who has read that and wants a prompt anyway.
  *
+ * Refused, too, for a pane that reached another host and has lost the command that did: the
+ * only shell left to start is on this machine.
+ *
  * Returns whether a spawn was sent, so a caller outside React can say why nothing
  * happened rather than appearing to do nothing.
  */
@@ -2060,6 +2063,8 @@ export function reconnectPane(paneId: string): boolean {
   if (!handles || handles.disposed || !handles.respawn) return false;
   const pane = useWorkspace.getState().panes[paneId];
   if (!pane?.exited && !pane?.supervisorLost) return false;
+  // Nothing here reaches the host any more, and a spawn without it is a local shell (#435).
+  if (pane.remote && !pane.program && !pane.heldCommand) return false;
   // The session that ended. Cleared before the spawn so `startPty`'s own guard lets
   // it through, and so a late event naming the old session is ignored rather than
   // acted on as though it were about the new one.
@@ -3307,6 +3312,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const program = useWorkspace((s) => s.panes[paneId]?.program ?? null);
   const paneArgs = useWorkspace((s) => s.panes[paneId]?.args);
   const paneEnv = useWorkspace((s) => s.panes[paneId]?.env);
+  const heldCommand = useWorkspace((s) => s.panes[paneId]?.heldCommand);
   // The pane id this one is standing in for, set only by session restore. Read once at
   // mount rather than subscribed to: history is written before the shell starts and
   // must not be replayed if the value changes later.
@@ -3323,6 +3329,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // so the strip points at Connections instead of offering to look for a session
   // this window can name.
   const isTmuxCc = useWorkspace((s) => Boolean(s.panes[paneId]?.tmuxCc));
+  // What starting a session again on the other host would run, or null where it is gone.
+  const reachesHost = program
+    ? [program, ...(paneArgs ?? [])].join(" ")
+    : heldCommand
+      ? [heldCommand.program, ...heldCommand.args].join(" ")
+      : null;
   // Whether a program has claimed the grid in this pane, from the terminal rather than
   // from the store: xterm's buffer type is the fact, and `publishAltScreen` is what
   // makes it something React can subscribe to.
@@ -4225,6 +4237,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const startPty = (again = false) => {
       if (handles.disposed || handles.backendPaneId) return;
       const pane = useWorkspace.getState().panes[paneId];
+      // What a restore held back runs here only on a press, and only where it is how the pane
+      // reached its host (#435). `again` is that press; a first start never reads it.
+      const runs = pane?.program ?? program;
+      const held = again && !runs && pane?.remote ? pane.heldCommand : undefined;
+      const launched = runs ?? held?.program ?? null;
 
       if (again) {
         setPaneConnecting(paneId, true);
@@ -4251,8 +4268,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           cols: term.cols,
           rows: term.rows,
           // Absent for a plain shell; set for SSH, tmux and agent panes.
-          program: pane?.program ?? program,
-          args: pane?.args ?? paneArgs ?? [],
+          program: launched,
+          args: held?.args ?? pane?.args ?? paneArgs ?? [],
           env: pane?.env ?? paneEnv ?? [],
           thread_id: threadId,
         },
@@ -4273,7 +4290,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // rather than only on the reconnect path.
         markPaneRunning(paneId);
         // No program is the login shell on this machine, whatever the pane was saved as.
-        if (!(pane?.program ?? program)) useWorkspace.getState().markPaneLocal(paneId);
+        if (!launched) useWorkspace.getState().markPaneLocal(paneId);
         // Starting a new session is the other way a lost connection comes back:
         // `Terminals::spawn` reconnects before it spawns, so a daemon that answered
         // here is one this window can reach again. Same reason as the attach path.
@@ -4302,7 +4319,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // is not: Tervin declined to reconfigure something that is not its shell, the
           // rail says so, and the far side may load a hook of its own within one
           // command, at which point all of this is withdrawn.
-          if (!(pane?.program ?? program)) pushNotice(handles.noBlocksReason);
+          if (!launched) pushNotice(handles.noBlocksReason);
         }
       })
       .catch((e) => {
@@ -6169,7 +6186,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           <ConnectionStrip
             connecting={connecting}
             exitCode={exitCode}
-            command={[program, ...(paneArgs ?? [])].filter(Boolean).join(" ")}
+            command={reachesHost}
             onReconnect={() => reconnectPane(paneId)}
           />
         )}
@@ -6185,6 +6202,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           <SupervisorLostStrip
             reason={supervisorLost}
             connecting={connecting}
+            {...(remote ? { hostCommand: reachesHost } : {})}
             onReattach={() => reattachPane(paneId)}
             onNewSession={() => reconnectPane(paneId)}
           />
@@ -6947,7 +6965,8 @@ function ConnectionStrip({
 }: {
   connecting: boolean;
   exitCode: number | null;
-  command: string;
+  /** What Reconnect would run, or null where this window no longer has it. */
+  command: string | null;
   onReconnect: () => void;
 }) {
   return (
@@ -6978,10 +6997,14 @@ function ConnectionStrip({
           {connecting ? "Connecting" : "Disconnected"}
         </span>
         <span className="meta" style={{ textWrap: "pretty" }}>
-          {connecting ? connectingDetail(command) : disconnectedDetail(command, exitCode)}
+          {command === null
+            ? COMMAND_GONE
+            : connecting
+              ? connectingDetail(command)
+              : disconnectedDetail(command, exitCode)}
         </span>
       </div>
-      {!connecting && (
+      {!connecting && command !== null && (
         <button className="btn" onClick={onReconnect}>
           Reconnect
         </button>
@@ -7057,11 +7080,17 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
 function SupervisorLostStrip({
   reason,
   connecting,
+  hostCommand,
   onReattach,
   onNewSession,
 }: {
   reason: string;
   connecting: boolean;
+  /**
+   * What New session would run on a pane that reached another host, null where this window no
+   * longer has it, and absent on a local pane, whose new session is a shell.
+   */
+  hostCommand?: string | null;
   onReattach: () => void;
   onNewSession: () => void;
 }) {
@@ -7095,8 +7124,12 @@ function SupervisorLostStrip({
               "this window cannot see it."
             : `${reason} Nothing above is updating. The session may still be running where ` +
               "this window cannot see it, so nothing is reported as exited. Reattach asks a " +
-              "supervisor for it; New session starts a fresh shell, leaving whatever was " +
-              "running where it is."}
+              "supervisor for it" +
+              (hostCommand === null
+                ? `. ${COMMAND_GONE}`
+                : `; New session ${
+                    hostCommand === undefined ? "starts a fresh shell" : `runs ${hostCommand}`
+                  }, leaving whatever was running where it is.`)}
         </span>
       </div>
       {/* Withdrawn rather than disabled while a spawn is in flight. A greyed button with
@@ -7107,14 +7140,21 @@ function SupervisorLostStrip({
           <button className="btn" onClick={onReattach}>
             Reattach
           </button>
-          <button className="btn" onClick={onNewSession}>
-            New session
-          </button>
+          {hostCommand !== null && (
+            <button className="btn" onClick={onNewSession}>
+              New session
+            </button>
+          )}
         </>
       )}
     </div>
   );
 }
+
+/** Said in place of Reconnect, on a remote pane with nothing left that reaches its host. */
+const COMMAND_GONE =
+  "Tervin no longer has the command that reached the host, so it cannot reconnect. Open the " +
+  "host again from Connections.";
 
 /**
  * What ended, and what Reconnect would actually do.

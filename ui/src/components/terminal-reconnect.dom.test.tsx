@@ -260,3 +260,83 @@ describe("Reconnect refuses where there is nothing to reconnect", () => {
     expect(useWorkspace.getState().panes[PANE]?.exited).toBe(true);
   });
 });
+
+/**
+ * #435: a pane an agent was seen in comes back with no program (spec 055, T040), so a session a
+ * supervisor hands back has none to run again. What it was opened with is in `heldCommand`.
+ */
+describe("Reconnect on a remote pane that was handed back", () => {
+  const handedBack = (over: Partial<Pane> = {}) => {
+    useWorkspace.setState({
+      panes: {
+        [PANE]: remotePane({ program: undefined, args: undefined, attachId: "held", ...over }),
+      },
+    });
+    vi.spyOn(api, "ptyAttach").mockResolvedValue({
+      pane_id: "backend_1",
+      alive: true,
+    } as Awaited<ReturnType<typeof api.ptyAttach>>);
+  };
+  const heldCommand = { program: "ssh", args: ["-t", "prod"] };
+
+  it("shows_the_command_that_reached_the_host_and_runs_it", async () => {
+    handedBack({ heldCommand });
+    const { container, getByRole } = await openPane();
+    expect(spawns).toEqual([]);
+
+    await endSession(255);
+    expect(container.textContent).toContain("ssh -t prod exited with status 255");
+
+    fireEvent.click(getByRole("button", { name: "Reconnect" }));
+    await waitFor(() => expect(spawns).toHaveLength(1));
+    expect(spawns[0]).toMatchObject({ program: "ssh", args: ["-t", "prod"] });
+    // Still on the host, and still not what a restore would run (T040).
+    await waitFor(() => expect(useWorkspace.getState().panes[PANE]?.exited).toBe(false));
+    expect(useWorkspace.getState().panes[PANE]?.remote).toBe(true);
+    expect(useWorkspace.getState().panes[PANE]?.program).toBeUndefined();
+  });
+
+  it("says_it_cannot_and_opens_nothing_where_the_command_is_gone", async () => {
+    handedBack();
+    const { container, queryByRole } = await openPane();
+    await endSession(255);
+
+    expect(container.textContent).toContain("Disconnected");
+    expect(container.textContent).toContain("no longer has the command that reached the host");
+    expect(queryByRole("button", { name: "Reconnect" })).toBeNull();
+    expect(reconnectPane(PANE)).toBe(false);
+    expect(spawns).toEqual([]);
+  });
+
+  it.each([
+    ["shows_what_new_session_would_run", heldCommand, "New session runs ssh -t prod"],
+    ["offers_no_new_session_without_it", undefined, "no longer has the command that reached"],
+  ])("after_losing_its_supervisor_it_%s", async (_name, held, says) => {
+    handedBack({ heldCommand: held });
+    const { container, getByRole, queryByRole } = await openPane();
+    act(() => useWorkspace.getState().markPaneSupervisorLost(PANE, "It went away."));
+
+    expect(container.textContent).toContain(says);
+    expect(getByRole("button", { name: "Reattach" })).toBeTruthy();
+    const start = queryByRole("button", { name: "New session" });
+    if (!held) {
+      expect(start).toBeNull();
+      expect(reconnectPane(PANE)).toBe(false);
+      expect(spawns).toEqual([]);
+      return;
+    }
+    fireEvent.click(start!);
+    await waitFor(() => expect(spawns).toHaveLength(1));
+    expect(spawns[0]).toMatchObject({ program: "ssh", args: ["-t", "prod"] });
+  });
+
+  it("starts_a_local_shell_as_before_in_a_pane_that_reached_no_host", async () => {
+    // A press may run only what the strip says, and a local pane's says "a fresh shell".
+    handedBack({ remote: false, heldCommand: { program: "claude", args: ["go"] } });
+    const { getByRole } = await openPane();
+    act(() => useWorkspace.getState().markPaneSupervisorLost(PANE, "It went away."));
+    fireEvent.click(getByRole("button", { name: "New session" }));
+    await waitFor(() => expect(spawns).toHaveLength(1));
+    expect(spawns[0]?.program ?? null).toBeNull();
+  });
+});
