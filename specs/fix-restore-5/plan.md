@@ -8,7 +8,7 @@ No command is added, and the schema, hooks, rules and ledger are not touched.
 
 ## After round 3
 
-Every surface but F reached its third round, and each was a NO-GO. Under the cap rule:
+Every surface reached its third round, and each was a NO-GO. Under the cap rule:
 
 - **#489 is out** (`review-a-round3-489.md`): five of its P1s are its own. Running a held command
   later, on its own, needs everything the hold was taken for to be unchanged, and the snapshot does
@@ -28,6 +28,7 @@ Every surface but F reached its third round, and each was a NO-GO. Under the cap
 
 - **#503 is out** (`review-d-round3.md`): an exit remembered for an id in use again answered for the
   new one, and what a child printed before letting go of its terminal was no longer replayed.
+- **#476 stays**: every standing finding was there before (`review-f-round3.md`).
 
 What follows is the plan as it was built and reviewed, with what is named above taken out.
 
