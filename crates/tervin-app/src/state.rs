@@ -1800,6 +1800,18 @@ impl AppState {
         Arc::clone(&self.triggers.read())
     }
 
+    /// Open a pane's record, matching against the trigger set in force.
+    ///
+    /// The set is read with the panes held, as [`put_in_force`](Self::put_in_force)
+    /// reaches them: read any earlier, a set swapped in between would be handed to every
+    /// pane but this one (#475).
+    pub fn open_pane(&self, pane_id: PaneId, mut pane: PaneState) {
+        let mut panes = self.panes.write();
+        pane.builder
+            .set_triggers(Arc::clone(&self.triggers.read().compiled));
+        panes.insert(pane_id, pane);
+    }
+
     /// Store a trigger set and put the compiled result in force.
     ///
     /// The order is the guarantee. Written first, so a store that refused the write

@@ -296,6 +296,48 @@ fn a_trigger_deleted_while_the_project_reloads_stays_deleted() {
 }
 
 #[test]
+fn a_pane_opened_during_a_save_matches_the_set_that_was_saved() {
+    // #475. The pane is built before the save and recorded after it, so the save's own
+    // walk of the open panes cannot reach it.
+    let _lock = one_at_a_time();
+    let (state, _home) = app_state();
+    let pane_id = tervin_core::PaneId::new();
+    let mut builder = block_engine::BlockBuilder::new(
+        pane_id.clone(),
+        tervin_core::SessionId::new(),
+        "/",
+        state.spill_dir.clone(),
+    );
+    builder.set_triggers(Arc::clone(&state.triggers().compiled));
+    state
+        .save_triggers(&[named("t_1", "Build failed", "^error:")])
+        .expect("a set saves");
+    state.open_pane(
+        pane_id.clone(),
+        state::PaneState {
+            builder,
+            thread_id: None,
+            title: None,
+            exited: false,
+            supervisor_lost: None,
+            window: "main".to_string(),
+        },
+    );
+
+    let mut output = terminal_core::ChunkAssembler::new();
+    output.push(b"error: no\r\n");
+    let chunk = output.take(pane_id.clone(), false, false);
+    let mut panes = state.panes.write();
+    let events = panes.get_mut(&pane_id).unwrap().builder.consume(&chunk);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, block_engine::BlockEvent::TriggerFired { .. })),
+        "the pane kept the set from before the save: {events:?}"
+    );
+}
+
+#[test]
 fn testing_a_pattern_reports_the_positions_the_scanner_would_produce() {
     // The panel's whole question is "what would this trigger do", so the answer has to
     // come from the engine a pane runs rather than from a second matcher that agrees
