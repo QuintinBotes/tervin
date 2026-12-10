@@ -182,6 +182,17 @@ describe("buildSnapshot", () => {
     expect(p2.heldCommand).toEqual({ program: "ssh", args: ["box"] });
   });
 
+  it("keeps the ssh profile a pane was launched from, and only as words", () => {
+    const state = twoTabs();
+    state.panes.p2 = pane("p2", { program: "ssh", args: ["box"], remote: true, sshProfile: "box" });
+    const saved = buildSnapshot(state, WHEN);
+    const back = (snap: unknown) =>
+      planRestore(parseSnapshot(JSON.stringify(snap))!, fresh).panes.map((p) => p.sshProfile);
+    expect(back(saved).filter(Boolean)).toEqual(["box"]);
+    const wrong = saved.panes.map((p) => ({ ...p, sshProfile: 7 }));
+    expect(back({ ...saved, panes: wrong }).filter(Boolean)).toEqual([]);
+  });
+
   it("drops a held command that names nothing to run", () => {
     for (const heldCommand of [null, "claude", { program: "" }, { program: 1 }, { args: ["x"] }]) {
       const read = parseSnapshot(

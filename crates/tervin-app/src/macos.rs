@@ -285,9 +285,9 @@ fn notification_rows() -> Vec<MacosRow> {
              program in Tervin asked to notify you\" and the program's words are in the \
              body, with control and text-direction characters removed and each field cut \
              to 80 characters. It carries no buttons, so it cannot ask you to approve \
-             anything, and clicking it goes to the pane. It does not say which tab or SSH \
-             profile the pane belongs to, because the part of Tervin that posts it is not \
-             told. Delivery is observed from the built Tervin.app only. Nobody has \
+             anything, and clicking it goes to the pane. Its first line is Tervin's: the \
+             tab and pane it came from and, for a pane opened from an SSH profile, that \
+             profile's name. Delivery is observed from the built Tervin.app only. Nobody has \
              observed one from the built app.",
         ),
         MacosRow::absent(
@@ -2174,14 +2174,42 @@ pub mod notify {
         /// puts them.
         pub const TITLE: &str = "A program in Tervin asked to notify you";
 
+        /// Where a pane sits, as the window last said it.
+        ///
+        /// Two positions and the name of the SSH profile the pane was launched from.
+        /// None of it can be set by the program in the pane, and that is why there is no
+        /// title here: a pane's title and a tab's are the program's own words, through
+        /// OSC 0 and 2.
+        #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct Place {
+            /// The host's own id for the pane's session.
+            pub pane_id: String,
+            /// Counted from 1, as "Go to tab 2" and a pane's "pane 1" count them.
+            pub tab: u32,
+            pub pane: u32,
+            /// The profile Tervin launched the pane's `ssh` from, and only that: absent says
+            /// nothing about where the pane's program runs.
+            pub ssh_profile: Option<String>,
+        }
+
         /// The first line of the body: where it came from, in Tervin's words.
         ///
-        /// Only "a pane", because that is all the host knows about where a pane sits.
-        /// Tabs and their order live in the webview, and the SSH profile a pane was
-        /// launched from is a webview fact the host is never told, so a tab number or a
-        /// profile name here would be a guess. The pane's title is known and is the
-        /// program's own word, which is exactly what this line must not be.
-        pub const PROVENANCE: &str = "From a pane in Tervin. Clicking this goes to that pane.";
+        /// "A pane" where the window has not said, which is the quick terminal's and any
+        /// pane's first moment.
+        pub fn provenance(place: Option<&Place>) -> String {
+            let at = place.map_or_else(
+                || "a pane".to_string(),
+                |p| format!("tab {}, pane {}", p.tab, p.pane),
+            );
+            let launched = place
+                .and_then(|p| p.ssh_profile.as_deref())
+                .map(clean)
+                .filter(|name| !name.is_empty())
+                .map(|name| format!(", launched from the SSH profile `{name}`"))
+                .unwrap_or_default();
+            format!("From {at} in Tervin{launched}. Clicking this goes to that pane.")
+        }
 
         /// How long one pane's banner keeps the next one from that pane on the rail.
         ///
@@ -2256,9 +2284,14 @@ pub mod notify {
             }
         }
 
-        /// The banner for one program notification from `pane`.
-        pub fn banner(pane: &str, title: &str, body: &str) -> super::Notification {
-            let mut lines = vec![PROVENANCE.to_string()];
+        /// The banner for one program notification from `pane`, which sits at `place`.
+        pub fn banner(
+            pane: &str,
+            place: Option<&Place>,
+            title: &str,
+            body: &str,
+        ) -> super::Notification {
+            let mut lines = vec![provenance(place)];
             lines.extend(
                 [clean(title), clean(body)]
                     .into_iter()

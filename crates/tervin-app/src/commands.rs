@@ -1169,6 +1169,18 @@ fn notify_thread_end(
     });
 }
 
+/// Where every open pane of the main window sits, sent whenever that changes (#151).
+///
+/// The whole list each time, so a closed pane leaves it and no attach path has to carry a
+/// place of its own. Its one reader is [`notify_program`].
+#[tauri::command]
+pub fn pane_places(
+    state: State<'_, Arc<AppState>>,
+    places: Vec<crate::macos::notify::program::Place>,
+) {
+    *state.pane_places.lock() = places;
+}
+
 /// Raise a program's notification as a banner, when the person switched that on.
 ///
 /// The rule is [`crate::macos::notify::program::should_notify_program`] and the banner
@@ -1196,7 +1208,19 @@ fn notify_program(state: &AppState, app: &AppHandle, pane_id: &PaneId, title: &s
     }
     last.insert(pane_id.clone(), std::time::Instant::now());
     drop(last);
-    let _ = notify::post(&program::banner(pane_id.as_str(), title, body));
+    let place = {
+        let places = state.pane_places.lock();
+        places
+            .iter()
+            .find(|p| p.pane_id == pane_id.as_str())
+            .cloned()
+    };
+    let _ = notify::post(&program::banner(
+        pane_id.as_str(),
+        place.as_ref(),
+        title,
+        body,
+    ));
 }
 
 /// Persist finished Blocks and forward Block activity to the UI.

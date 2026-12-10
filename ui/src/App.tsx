@@ -40,6 +40,7 @@ import {
   inspectorVisible,
   keyContextFor,
   newPaneCwd,
+  panePlaces,
   profileAppearance,
   runningInPanes,
   tabDisplayTitle,
@@ -680,6 +681,7 @@ export default function App() {
         fontSize: undefined,
         ...profileAppearance(useWorkspace.getState().terminalProfiles, saved.profileId),
         remote: saved.remote,
+        sshProfile: saved.sshProfile,
       }));
       if (!restored) s.ensureFirstPane(await heldIfAgent(makePane()));
 
@@ -1246,6 +1248,15 @@ export default function App() {
   useEffect(() => {
     void api.dockBadgeSet(waiting.length).catch(() => {});
   }, [waiting.length]);
+
+  // Where each pane sits, for the line a program's banner starts with. Sent from here rather
+  // than with each spawn and attach, because a pane also moves: a place told once is wrong
+  // after the first drag. Best-effort for the reason above, and a pane the host has not been
+  // told of is "a pane".
+  const places = JSON.stringify(panePlaces(s));
+  useEffect(() => {
+    void api.panePlacesSet(JSON.parse(places) as api.PanePlace[]).catch(() => {});
+  }, [places]);
 
   return (
     <>
@@ -3361,6 +3372,7 @@ function duplicateOf(source: Pane): Pane {
     fontFamily: source.fontFamily,
     fontSize: source.fontSize,
     remote: source.remote,
+    sshProfile: source.sshProfile,
   };
 }
 

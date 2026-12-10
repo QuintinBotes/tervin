@@ -356,6 +356,8 @@ export const COMMITTED_PANE_FIELDS = {
   env: "dropped",
   profileId: "dropped",
   remote: "dropped",
+  // What a banner would say the pane was launched from, which a file does not decide (#151).
+  sshProfile: "dropped",
   backendId: "dropped",
   // A record of an agent seen in a pane before a restart (spec 055), which only a session
   // snapshot writes. A file has no business carrying one, so it is named and not opened.

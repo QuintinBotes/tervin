@@ -2504,8 +2504,10 @@ held in `AppState::program_banners`). The banner's title is a fixed sentence and
 `None`, so a program can neither name it nor give it buttons. The pane id travels in the
 notification id, and a click comes back through `commands::answer_from_banner` as
 `BannerAnswer::FocusPane`, which `lib.rs` turns into the emitted event `pane://focus-request`; the
-window translates the backend id and moves the keyboard. The banner says only "a pane": tab order
-and the SSH profile a pane was opened from are webview state the host is never sent.
+window translates the backend id and moves the keyboard. The banner's first line says which tab
+and pane, and the SSH profile a pane was launched from: the window sends its whole list
+(`pane_places`, held in `AppState::pane_places`) whenever a pane starts, is taken back, moves or
+closes. No title is in it, because a title is the program's own words.
 
 **The menu bar extra lists what programs said and reaches the window only through its own
 actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest

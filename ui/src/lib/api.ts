@@ -1386,6 +1386,22 @@ export async function ptySpawn(
 }
 
 /**
+ * Where one pane sits, for a program's banner. Mirrors `macos::notify::program::Place`.
+ *
+ * No title: a pane's and a tab's can both be the program's own words.
+ */
+export interface PanePlace {
+  /** The host's id for the pane's session. */
+  paneId: string;
+  tab: number;
+  pane: number;
+  sshProfile?: string;
+}
+
+/** Every pane's place, replacing what the host last had. */
+export const panePlacesSet = (places: PanePlace[]) => invoke<void>("pane_places", { places });
+
+/**
  * Where a reattached pane's replay stopped and its live stream started.
  *
  * Arrives on the pane's own output channel rather than as an event, and that is not

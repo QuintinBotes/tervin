@@ -142,6 +142,8 @@ export interface SavedPane {
   command?: string;
   /** True when the pane reaches beyond this machine. */
   remote?: boolean;
+  /** The SSH profile it was launched from, so a session taken back still says it. */
+  sshProfile?: string;
   /**
    * The supervisor's own id for the session this pane was running.
    *
@@ -273,6 +275,7 @@ export interface SnapshotSource {
       env?: [string, string][];
       profileId?: string;
       remote?: boolean;
+      sshProfile?: string;
       backendId?: string;
       threadId: string | null;
       heldCommand?: HeldCommand;
@@ -367,6 +370,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       if (pane.env?.length) saved.env = pane.env;
       if (pane.profileId) saved.profileId = pane.profileId;
       if (pane.remote) saved.remote = true;
+      if (pane.sshProfile) saved.sshProfile = pane.sshProfile;
       if (pane.backendId) saved.backendId = pane.backendId;
       const thread = pane.threadId ? state.threads?.[pane.threadId] : undefined;
       const agent = thread ? agentSessionOf(thread.runtimeId, thread.resumeId) : null;
@@ -437,6 +441,7 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         ...(typeof p.command === "string" && p.command ? { command: p.command } : {}),
         // A pane saved before a profile's `ssh` was marked says so by its program (#486).
         ...(p.remote === true || runsSsh(p.program) ? { remote: true } : {}),
+        ...(typeof p.sshProfile === "string" && p.sshProfile ? { sshProfile: p.sshProfile } : {}),
         // A string and nothing else. It is handed straight back to `pty_attach`,
         // which asks a supervisor about it — so a value that is not text has no
         // meaning here and dropping it costs a replay rather than a session.

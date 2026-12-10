@@ -85,9 +85,9 @@ answer to it. No round 3 is on record for unit A or for the built US2 and US3.
 - **US2 and US3's tests are in `ui/src/app.attention.dom.test.tsx`**, not in
   `app.zones.dom.test.tsx` and `accessibility.dom.test.tsx` as the stories name; the spec's foot
   records it. The two named tests do not exist.
-- **US4 AS2 and AS4 are not built.** The host is told neither the pane's tab and number nor the SSH
-  profile it was launched from, so the banner body begins "From a pane in Tervin. Clicking this
-  goes to that pane." and names no profile (#151).
+- **US4 AS2 and AS4 were not built here** (they were on 2026-12-10, #151). The host was told neither the pane's tab and number nor the SSH
+  profile it was launched from, so the banner body began "From a pane in Tervin. Clicking this
+  goes to that pane." and named no profile.
 - **The banner is withheld while any Tervin window has focus**, the quick terminal's included,
   because the host cannot see which pane has the keyboard.
 - **The handover of 2026-11-19 lists the program banner as observed through spec 039 T046 (#207).**

@@ -1166,6 +1166,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_write,
             commands::pty_resize,
             commands::pty_close,
+            commands::pane_places,
             // tmux control mode
             commands::tmux_cc_attach,
             commands::tmux_cc_open_pane,
