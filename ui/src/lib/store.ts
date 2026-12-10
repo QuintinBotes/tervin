@@ -9348,10 +9348,6 @@ export function answerStillReaches(request: api.ApprovalRequest, now: number): b
  * How long a held request was held for, as a person reads it: whole seconds, or a half
  * where the hold is short enough for the half to matter. Read off the request rather than
  * a constant, because the hold depends on the runtime that asked.
- *
- * shortcut: `created_at` is stamped before the audit write and `holds_until` after it, so a
- * slow write makes this read a little long; "about" carries that, and a hold length stored
- * on the request would be exact if the difference ever matters.
  */
 export function holdSeconds(request: api.ApprovalRequest): string {
   const held =

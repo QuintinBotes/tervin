@@ -2239,6 +2239,7 @@ impl Store {
                 scope: r.get(8)?,
                 risk: r.get(9)?,
                 detail: r.get(10)?,
+                unrecorded: None,
             })
         })?;
         let mut out = Vec::new();
@@ -2683,7 +2684,7 @@ impl Store {
 }
 
 /// One row of the audit log.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct AuditRecord {
     pub id: String,
     pub ts: String,
@@ -2696,6 +2697,9 @@ pub struct AuditRecord {
     pub scope: Option<String>,
     pub risk: Option<String>,
     pub detail: Option<String>,
+    /// Why this row is not in the database, for one that is not. No row read from it has one.
+    #[serde(default)]
+    pub unrecorded: Option<String>,
 }
 
 // ------------------------------------------------------------------ helpers

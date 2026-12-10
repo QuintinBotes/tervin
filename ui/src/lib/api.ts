@@ -539,6 +539,8 @@ export interface AuditRecord {
   scope: string | null;
   risk: string | null;
   detail: string | null;
+  /** Why the host could not save this row, on one it could not. */
+  unrecorded?: string | null;
 }
 
 export type CapabilityLevel =
@@ -2447,6 +2449,9 @@ export const THREAD_STOPPED_EVENT = "menu://thread-stopped";
 
 export const auditRecent = (limit: number) =>
   invoke<AuditRecord[]>("audit_recent", { limit });
+
+/** The decisions the host could not save, since it started (#441). */
+export const auditUnrecorded = () => invoke<AuditRecord[]>("audit_unrecorded");
 
 // ----------------------------------------------------------------- agents
 

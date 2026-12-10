@@ -448,6 +448,37 @@ describe("Tervin Rules in Settings", () => {
     expect(view.getByTestId("audit-unread").textContent).toContain("could not read the audit log");
   });
 
+  it("a_decision_that_could_not_be_saved_is_said_even_when_the_log_cannot_be_read", async () => {
+    // #441. Said whether or not the log can be read: what kept it out may keep it shut.
+    const row = (id: string, decision: string, unrecorded: string) => ({
+      id,
+      ts: "2026-12-10T10:00:00Z",
+      thread_id: null,
+      actor: "tervin",
+      action: `rm -rf ${id}`,
+      phase: "decided",
+      decision,
+      authority: "tervin",
+      scope: null,
+      risk: null,
+      detail: null,
+      unrecorded,
+    });
+    vi.spyOn(api, "rulesList").mockResolvedValue([]);
+    vi.spyOn(api, "auditRecent").mockRejectedValue(new Error("no such table"));
+    vi.spyOn(api, "auditUnrecorded").mockResolvedValue([
+      row("lost", "allowed", "database is locked"),
+    ]);
+
+    const view = await rulesSection();
+
+    const said = (await view.findByTestId("audit-unsaved")).textContent ?? "";
+    expect(said).toContain("could not save these");
+    expect(said).toContain("database is locked");
+    expect(said).toContain("rm -rf lost");
+    expect(view.getByTestId("audit-unread").textContent).toContain("no such table");
+  });
+
   it("says_nothing_about_a_read_that_worked", async () => {
     // The other half. A panel that always carries a caveat teaches people to skip it.
     vi.spyOn(api, "rulesList").mockResolvedValue([]);
@@ -458,6 +489,7 @@ describe("Tervin Rules in Settings", () => {
     await waitFor(() => expect(api.auditRecent).toHaveBeenCalled());
     expect(view.queryByTestId("rules-unread")).toBeNull();
     expect(view.queryByTestId("audit-unread")).toBeNull();
+    expect(view.queryByTestId("audit-unsaved")).toBeNull();
     expect(view.container.textContent).toContain("Nothing recorded yet");
   });
 });
