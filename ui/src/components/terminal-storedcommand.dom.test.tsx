@@ -16,10 +16,10 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { PROMPT_WAIT_MS, TerminalPane, currentLine, paneObservability } from "./TerminalPane";
+import { PROMPT_WAIT_MS, TerminalPane, currentLine, paneObservability, reconnectPane } from "./TerminalPane";
 
 const PANE = "pane_stored";
 const BACKEND_PANE = "backend_stored";
@@ -165,6 +165,35 @@ describe("a command stored with a launch configuration", () => {
     await waitFor(() => expect(offer()).toBeDefined());
 
     cleanup();
+    expect(offer()?.leaving ?? true).toBe(true);
+  });
+
+  it("is_withdrawn_when_the_shell_it_was_offered_to_ends", async () => {
+    // Or Type it puts it into whatever is started in the pane next.
+    const heard = new Map<string, (payload: unknown) => void>();
+    vi.spyOn(api, "on").mockImplementation((event, handler) => {
+      heard.set(event, handler as (payload: unknown) => void);
+      return Promise.resolve(() => {});
+    });
+    paneWith("npm run dev");
+    await openPane();
+    output(PROMPT + PROMPT_END);
+    await waitFor(() => expect(offer()).toBeDefined());
+
+    act(() => heard.get("pane://exited")!({ paneId: BACKEND_PANE, exitCode: 0 }));
+    expect(offer()?.leaving ?? true).toBe(true);
+  });
+
+  it("is_withdrawn_when_a_new_session_replaces_a_shell_this_window_lost", async () => {
+    paneWith("npm run dev");
+    await openPane();
+    output(PROMPT + PROMPT_END);
+    await waitFor(() => expect(offer()).toBeDefined());
+
+    act(() => {
+      useWorkspace.getState().markPaneSupervisorLost(PANE, "It went away.");
+      reconnectPane(PANE);
+    });
     expect(offer()?.leaving ?? true).toBe(true);
   });
 

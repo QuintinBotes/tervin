@@ -296,8 +296,11 @@ describe("Reconnect on a remote pane that was handed back", () => {
     expect(useWorkspace.getState().panes[PANE]?.program).toBeUndefined();
   });
 
-  it("says_it_cannot_and_opens_nothing_where_the_command_is_gone", async () => {
-    handedBack();
+  it.each([
+    ["is_gone", undefined],
+    ["reaches_no_host", { program: "/bin/zsh", args: ["-l"] }],
+  ])("says_it_cannot_and_opens_nothing_where_the_command_%s", async (_name, held) => {
+    handedBack({ heldCommand: held });
     const { container, queryByRole } = await openPane();
     await endSession(255);
 

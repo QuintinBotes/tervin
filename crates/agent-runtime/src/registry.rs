@@ -134,6 +134,8 @@ pub fn agent_programs() -> Vec<String> {
             crate::codex::runtime::DEFAULT_BINARY.to_string(),
             crate::muse::BINARY.to_string(),
         ])
+        // `TERVIN_CLAUDE_BINARY` can be a whole path, and a saved program is told by its name.
+        .map(|program| program.rsplit('/').next().unwrap_or_default().to_string())
         .collect();
     programs.sort();
     programs.dedup();

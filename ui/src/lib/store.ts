@@ -439,7 +439,7 @@ export interface Pane {
   heldCommand?: HeldCommand;
   offerHeld?: boolean;
   /** Held only because the host could not say what it is, so the next restore asks again. */
-  heldUnknown?: boolean;
+  heldUnknown?: { remote: boolean };
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
@@ -5848,7 +5848,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const agents = snapshot.panes.some((pane) => pane.program || pane.heldCommand)
       ? await api
           .agentsOverview()
-          .then((overview) => overview.agent_programs)
+          .then(({ agent_programs: names }) =>
+            // The host always names the ones Tervin ships, so an empty list is no answer.
+            names?.length && names.every((name) => typeof name === "string") ? names : null,
+          )
           .catch(() => null)
       : [];
     const created: Pane[] = [];
@@ -5859,7 +5862,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         created.push(pane);
         return pane.id;
       },
-      (command) => (Array.isArray(agents) ? startsAgent(command, agents) : null),
+      (command) => agents && startsAgent(command, agents),
     );
     // Nothing usable in the file, so the caller opens a fresh pane instead.
     if (plan.tabs.length === 0) return false;
@@ -5883,7 +5886,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         ...(planned.agentSession ? { restoredAgent: planned.agentSession } : {}),
         ...(planned.heldCommand ? { heldCommand: planned.heldCommand } : {}),
         ...(planned.offerHeld ? { offerHeld: true } : {}),
-        ...(planned.heldUnknown ? { heldUnknown: true } : {}),
+        ...(planned.heldUnknown ? { heldUnknown: planned.heldUnknown } : {}),
       };
     }
 

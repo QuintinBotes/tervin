@@ -199,7 +199,7 @@ import {
 } from "../surfaces/terminal/panefacts";
 import { PaneChromeContext } from "./panechrome";
 import { formatClock } from "../lib/time";
-import { heldCommandLine, type AgentSession } from "../lib/session";
+import { heldCommandLine, type AgentSession, type HeldCommand } from "../lib/session";
 
 interface Props {
   paneId: string;
@@ -1140,6 +1140,8 @@ export class ImageAddonGate {
    */
   private pending: Uint8Array | null = null;
   private disposed = false;
+  /** Called once bytes held for the addon have been written, which is after they arrived. */
+  onReleased: () => void = () => {};
 
   constructor(
     private readonly term: Terminal,
@@ -1227,6 +1229,7 @@ export class ImageAddonGate {
     this.held = [];
     if (!this.disposed) {
       for (const chunk of held) this.term.write(chunk);
+      this.onReleased();
     }
   }
 }
@@ -2034,6 +2037,22 @@ export function pasteIntoPane(
 }
 
 /**
+ * The command that reaches a remote pane's host again, or null where this window has none.
+ *
+ * A held command counts only when it is `ssh`, the one program a remote pane is opened with:
+ * the snapshot it came from is a file, and anything else in it would run on this machine.
+ */
+function hostCommand(pane: {
+  program?: string;
+  args?: string[];
+  heldCommand?: HeldCommand;
+}): HeldCommand | null {
+  if (pane.program) return { program: pane.program, args: pane.args ?? [] };
+  const held = pane.heldCommand;
+  return held && /(^|\/)ssh$/.test(held.program) ? held : null;
+}
+
+/**
  * Start a new session in a pane whose own has ended.
  *
  * **This is not a reconnection**, and no copy in this file says it is. Tervin cannot
@@ -2064,7 +2083,7 @@ export function reconnectPane(paneId: string): boolean {
   const pane = useWorkspace.getState().panes[paneId];
   if (!pane?.exited && !pane?.supervisorLost) return false;
   // Nothing here reaches the host any more, and a spawn without it is a local shell (#435).
-  if (pane.remote && !pane.program && !pane.heldCommand) return false;
+  if (pane.remote && !hostCommand(pane)) return false;
   // The session that ended. Cleared before the spawn so `startPty`'s own guard lets
   // it through, and so a late event naming the old session is ignored rather than
   // acted on as though it were about the new one.
@@ -3330,11 +3349,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // this window can name.
   const isTmuxCc = useWorkspace((s) => Boolean(s.panes[paneId]?.tmuxCc));
   // What starting a session again on the other host would run, or null where it is gone.
-  const reachesHost = program
-    ? [program, ...(paneArgs ?? [])].join(" ")
-    : heldCommand
-      ? [heldCommand.program, ...heldCommand.args].join(" ")
-      : null;
+  const reaching = hostCommand({ program: program ?? undefined, args: paneArgs, heldCommand });
+  const reachesHost = reaching && [reaching.program, ...reaching.args].join(" ");
   // Whether a program has claimed the grid in this pane, from the terminal rather than
   // from the store: xterm's buffer type is the fact, and `publishAltScreen` is what
   // makes it something React can subscribe to.
@@ -4240,7 +4256,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // What a restore held back runs here only on a press, and only where it is how the pane
       // reached its host (#435). `again` is that press; a first start never reads it.
       const runs = pane?.program ?? program;
-      const held = again && !runs && pane?.remote ? pane.heldCommand : undefined;
+      const held = again && !runs && pane?.remote ? hostCommand(pane) : null;
       const launched = runs ?? held?.program ?? null;
 
       if (again) {
@@ -4332,7 +4348,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
     // Reassigned on every mount, so a pane that moved between tabs reconnects into
     // the terminal it is drawn in now.
-    handles.respawn = () => startPty(true);
+    handles.respawn = () => {
+      // Made to the shell this one replaces.
+      withdrawOffer();
+      startPty(true);
+    };
+    handles.images.onReleased = noteOutput;
     handles.reattach = () => {
       const sessionId = handles.backendPaneId;
       if (!sessionId) return;
@@ -5510,6 +5531,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       (payload) => {
         if (payload.paneId !== handles.backendPaneId) return;
         markPaneExited(paneId, payload.exitCode);
+        withdrawOffer();
         // The supervisor's id goes with the session it named. A snapshot that kept it
         // would send the next launch to ask a daemon about a pane it has finished
         // with, and the answer would be a refusal in place of a restored shell.

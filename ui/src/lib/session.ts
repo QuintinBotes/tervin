@@ -271,7 +271,7 @@ export interface SnapshotSource {
       backendId?: string;
       threadId: string | null;
       heldCommand?: HeldCommand;
-      heldUnknown?: boolean;
+      heldUnknown?: { remote: boolean };
       /** Present on a tmux control-mode pane, which a snapshot never keeps. */
       tmuxCc?: { connectionId: string };
     }
@@ -362,6 +362,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
           // Saved as it was, so the next restore asks again what it is.
           saved.program = held.program;
           saved.args = held.args;
+          if (pane.heldUnknown.remote) saved.remote = true;
         } else if (held) saved.heldCommand = held;
       }
       if (pane.env?.length) saved.env = pane.env;
@@ -507,8 +508,11 @@ export interface RestoredPane extends SavedPane {
   restoreKey: string;
   /** Whether `heldCommand` can start an agent, and so is offered in place of being run. */
   offerHeld?: boolean;
-  /** Whether it is held only because the host could not say which programs are agents. */
-  heldUnknown?: boolean;
+  /**
+   * Set when it is held only because the host could not say which programs are agents. Whether
+   * the pane was remote is kept with it, because the shell started in its place is not.
+   */
+  heldUnknown?: { remote: boolean };
 }
 
 export interface RestoredTab {
@@ -575,16 +579,31 @@ export function startsAgent({ program, args }: HeldCommand, agents: string[]): b
     return names.some(
       (name) =>
         file(word) === name ||
-        parts.some((part) => part === name || part.startsWith(`${name}-`)) ||
+        parts.some(
+          (part) =>
+            part === name ||
+            part.startsWith(`${name}-`) ||
+            // An option with its value attached, as `env -Sclaude` has.
+            (part.startsWith("-") && part.endsWith(name)),
+        ) ||
         // A name the split above cuts apart, such as one holding a space.
         (/[^a-z0-9._-]/.test(name) && plain.includes(name)),
     );
   });
 }
 
-/** A held command as one line a shell reads back as the same words. */
+/**
+ * A held command as one line a shell reads back as the same words.
+ *
+ * `env` goes first where the program itself has to be quoted: PowerShell and nushell take a
+ * quoted word in that place for a string and print it.
+ *
+ * shortcut: a word holding a single quote is written the POSIX way, which those two misread.
+ * Quote for the pane's own shell once that is known here.
+ */
 export function heldCommandLine({ program, args }: HeldCommand): string {
-  return [program, ...args].map(shellQuote).join(" ");
+  const line = [program, ...args].map(shellQuote).join(" ");
+  return shellQuote(program) === program ? line : `env ${line}`;
 }
 
 /**
@@ -633,7 +652,9 @@ export function planRestore(
         newId: freshId(base),
         restoreKey: savedId,
         ...(offerHeld ? { offerHeld } : {}),
-        ...(program && verdict === null && !saved.agentSession ? { heldUnknown: true } : {}),
+        ...(program && verdict === null && !saved.agentSession 
+          ? { heldUnknown: { remote: saved.remote === true } }
+          : {}),
       };
       created.set(savedId, pane);
       idsInTab.push(pane.newId);

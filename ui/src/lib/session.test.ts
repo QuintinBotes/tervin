@@ -14,6 +14,7 @@ import {
   parseSnapshot,
   planRestore,
   restoreClaim,
+  heldCommandLine,
   startsAgent,
   SESSION_VERSION,
   type SavedPane,
@@ -617,6 +618,8 @@ describe("startsAgent", () => {
     ["claude-work"],
     ["/opt/tools/Review Assistant", "go"],
     ["env", "X=1", "claude"],
+    ["/usr/bin/env", "-Sclaude", "-p", "status"],
+    ["env", "-vSclaude -p status"],
     ["npx", "-y", "@openai/codex@latest", "exec", "x"],
     ["npx", "@google/gemini-cli"],
     ["sudo", "-u", "me", "timeout", "5", "codex"],
@@ -648,5 +651,15 @@ describe("startsAgent", () => {
     ["tmux", "new-session", "-A", "-s", "work"],
   ])("is false of %s %s %s %s %s %s", (...command) => {
     expect(starts(...(command as [string, ...string[]]))).toBe(false);
+  });
+});
+
+describe("heldCommandLine", () => {
+  it("is_a_command_and_not_a_string_where_the_program_needs_quoting", () => {
+    // PowerShell prints a quoted word in command position rather than running it.
+    expect(heldCommandLine({ program: "/opt/tools/Review Assistant", args: ["go on"] })).toBe(
+      "env '/opt/tools/Review Assistant' 'go on'",
+    );
+    expect(heldCommandLine({ program: "claude", args: [] })).toBe("claude");
   });
 });

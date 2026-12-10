@@ -3510,11 +3510,15 @@ pub fn model_selection_by_runtime(
 /// `None` where the profile file is there and cannot be read: the profiles held then are the
 /// bootstrap's, and an agent only that file names would be missing from the list.
 fn agent_programs_for_restore(profiles: &[AgentProfile], file: &Path) -> Option<Vec<String>> {
-    if !matches!(file.try_exists(), Ok(false)) && ProfileConfig::read(file).is_err() {
-        return None;
-    }
+    // What the file says now as well as what was loaded, which can be older than it.
+    let on_disk = match ProfileConfig::read(file) {
+        Ok(config) => config.profiles,
+        Err(_) if matches!(file.try_exists(), Ok(false)) => Vec::new(),
+        Err(_) => return None,
+    };
     let own = profiles
         .iter()
+        .chain(&on_disk)
         .filter_map(|profile| Path::new(&profile.binary).file_name())
         .map(|name| name.to_string_lossy().into_owned());
     Some(
@@ -13003,6 +13007,15 @@ mod tests {
         for name in ["claude", "codex", "gemini", "Review Assistant"] {
             assert!(names.iter().any(|n| n == name), "{name}: {names:?}");
         }
+
+        // A file put right since it was loaded names its own agents, not only the loaded ones.
+        let written = toml::to_string(&ProfileConfig {
+            profiles: vec![own.clone()],
+            ..Default::default()
+        });
+        std::fs::write(&file, written.unwrap()).unwrap();
+        let names = agent_programs_for_restore(&[], &file).unwrap();
+        assert!(names.iter().any(|n| n == "Review Assistant"), "{names:?}");
 
         std::fs::write(&file, "[[profile]\nid = ").unwrap();
         assert_eq!(agent_programs_for_restore(&[own], &file), None);

@@ -772,14 +772,21 @@ describe("A saved program that can start an agent", () => {
       "does not know its own agents",
       () => vi.mocked(api.agentsOverview).mockResolvedValue({ profiles: [], agent_programs: null } as unknown as api.AgentsOverview),
     ],
+    ...[[], [null]].map((agent_programs): [string, () => unknown] => [
+      `answers_${JSON.stringify(agent_programs)}`,
+      () => vi.mocked(api.agentsOverview).mockResolvedValue({ profiles: [], agent_programs } as unknown as api.AgentsOverview),
+    ]),
   ])("is_anything_while_the_host_%s", async (_what, arrange) => {
     arrange();
-    const { config } = await restoreOne({ program: "/opt/bin/mystery", args: ["x"] });
+    const { config, id } = await restoreOne({ program: "/opt/bin/mystery", args: ["x"], remote: true });
     expect(config.program ?? null).toBeNull();
+    // The shell started in its place is on this machine, and what is saved is the pane it was.
+    await waitFor(() => expect(useWorkspace.getState().panes[id]!.remote).toBeUndefined());
     // Only until the host can say: the next restart asks again, rather than never running it.
     expect(buildSnapshot(useWorkspace.getState(), "").panes[0]).toMatchObject({
       program: "/opt/bin/mystery",
       args: ["x"],
+      remote: true,
     });
   });
 
