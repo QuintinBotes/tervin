@@ -4,6 +4,17 @@ Branch `fix-owner-policy`, cut from `origin/v3-p4-models` at `689af73b`. Two ind
 each ships or is dropped on its own. Both are protected surfaces (`CLAUDE.md`), so each is reviewed
 by Codex, at most three rounds.
 
+## Where it stands after round 3
+
+**Part 2 (#250) ships.** Round 3 is GO (`review-250-round3.md`). What it leaves open was there before.
+
+**Part 1 (#274) is taken out.** Round 3, the last, is NO-GO (`review-274-round3.md`), and one of its
+findings is introduced by the change: two starts with no prompt that ask, `claude --resume 'release
+planning'` and `codex app .`. The owner's rule is that a part with an introduced P1 or P2 past the
+cap comes out, so none of its code is on this branch. `5e964370` is the tree the round reviewed, and
+the plan below is what it was built to. No round found a line rated lower or a rule that lets more
+through.
+
 ## Part 1: a line that starts a known agent CLI with a prompt asks (#274)
 
 **Decision (owner, 2026-12-10):** "A line that starts a known agent CLI with a prompt asks."

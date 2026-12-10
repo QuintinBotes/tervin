@@ -852,26 +852,6 @@ mod tests {
         );
     }
 
-    /// #274: `rules-engine` knows no runtime, so its table of agent CLIs is its own, and this is
-    /// what stops an agent added here from being started with a prompt unasked. A pipe, because
-    /// it is the one way every CLI takes a prompt.
-    #[test]
-    fn a_prompt_piped_into_any_agent_named_here_is_asked_about() {
-        let mut binaries: Vec<String> = GENERIC_AGENTS.iter().map(|a| a.binary.into()).collect();
-        binaries.extend(known_acp_agents().into_iter().map(|a| a.binary));
-        binaries.extend(["claude", "codex", crate::muse::BINARY].map(String::from));
-        for binary in binaries {
-            let line = format!("echo 'fix it' | {binary}");
-            assert_eq!(
-                rules_engine::classify(&line, "/tmp")
-                    .matched_rule
-                    .as_deref(),
-                Some("agent.prompt"),
-                "`{line}` is not asked about: name `{binary}` in rules-engine's agents.rs"
-            );
-        }
-    }
-
     #[test]
     fn a_generic_agent_answers_the_tier_its_discovery_row_carries() {
         // The other half of `discover_snapshot`. A `GENERIC_AGENTS` entry has no adapter
