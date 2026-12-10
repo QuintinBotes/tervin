@@ -811,6 +811,29 @@ directory, resolved through links; a task grant keys on the text, the actor and 
 approving `rm -rf build` never licenses `rm -rf /`, nor `rm -rf build` in another project or from
 another runtime.
 
+### A rule is changed in the window, and is recorded before it decides anything
+
+Spec 006 lets a person add rules from the window, and narrows that to the one direction that cannot
+let anything through: `rules_add` takes a `RuleDraft` (no id, no source; `deny_unknown_fields`
+refuses one that carries either) and refuses every effect but `deny`, because a deny rule decides
+before grants and holds nothing, while an ask rule can seed a standing grant that outlives it and an
+allow rule answers before the classifier. `rules_remove` takes only a rule whose `RuleSource` is
+`user`.
+
+`rules_switch` takes only a built-in rule that asks (`PolicyRule::can_be_switched`). The classifier
+asks about what the built-in rules match, on purpose, so a switch over the rule alone would change
+nothing: each rule names the classifier's `checks` it stands for, and with it off the line is
+classified again without them (`classify_without`). Everything else found still asks, the c1a352a
+floor included, unless each of its reasons was found again by a reading where the check has a name.
+The rating a person is shown stays the whole one.
+
+`RulesEngine::edit_rules` is the order of every change: the `kv` row and its audit row are one
+transaction (`Store::record_settings`), under a mutex of its own, and the set is swapped in only
+once that returned, so no evaluation sees a change without its row and none waits on the write. A
+rule is one row whose key is its id, `rules.user:<id>` or `rules.switch:<id>`; `stored_rules` puts
+back at launch only what Settings could have written, and says what it left out. `settings_set`
+refuses both prefixes, and `rules_remove` and `rules_switch` refuse any window but the main one.
+
 ### Git is read as an allowlist
 
 `rules-engine/src/git.rs` reads a git command against git 2.54.0's own option tables (spec 054),
@@ -996,7 +1019,7 @@ stage Muse's own rules did not pass. The answer is one of Muse's own `availableC
 matched on the exact words `approved` and `once`, or `denied`; no code path sends a session or
 policy grant, and with neither on offer nothing is sent. A request that is not a shell command
 with a command line is rated from its kind by `classify_subject`, never by reading its JSON as
-a shell line (`RulesEngine::evaluate_subject`). **At quit nothing is decided**: an open request
+a shell line (`RulesEngine::evaluate_waiting`). **At quit nothing is decided**: an open request
 stays parked in Muse's durable session, and its row says so without promising it comes back,
 because no session has shown the re-issue the schema describes. Muse is not beside Codex in
 `RuntimeRegistry::new` yet, for the profile reason above, and the trust consent over `.agents/`,
@@ -2248,16 +2271,13 @@ re-checks the line, the pane and the cancellation flag *after* the answer, and a
 run with nothing written, so an origin filed on the allow would wait there with a trigger's name on
 it for the command the user then types. An origin is therefore born **gated**, not claimable at any
 age, and only a write to a pane promotes it to **dispatched**: `ctl::send_text` writes the pane
-itself, and a trigger is promoted by `pty_write`. What tells that write apart from somebody typing
-is CLAUDE.md's own invariant, *"`steprunner` appends the carriage return; nothing else in `ui/src`
-does"*.
+itself, and a trigger is promoted by `pty_write`. What tells that write apart from somebody typing,
+and from another trigger's write of the same line, is the id the gate's answer carried, which
+`steprunner` hands back with the bytes.
 
-Three residual cases remain, each bounded by the window, the pane and consumption, and none of them
-zero: a person typing the byte-identical line at that same prompt inside the gap between the write
-and the shell announcing it; another single write of that line arriving first, from a paste with a
-trailing newline or a workflow step in the same directory; and two triggers proposing one line whose
-writes land in the opposite order to their gates, which swaps their two names. Nothing on this path
-may be described as attribution that cannot be wrong.
+One residual case remains, bounded by the window, the pane and consumption, and not zero: a person
+typing the byte-identical line at that same prompt inside the gap between the write and the shell
+announcing it. Nothing on this path may be described as attribution that cannot be wrong.
 
 ### The third unattended route is a person, and that is the answer
 
@@ -2548,6 +2568,19 @@ confirmation asked after that point would already have destroyed the thing a ref
 standing. Putting it in the sheet would also make the banner and the menu bar extra two ways around
 it, so both inherit it instead; the prompt blocks on the thread that draws every window, so the menu
 handler hops off it before calling in.
+
+**A denial does not wait to be recorded; an approval waits for its row** (the owner's
+decision, 2026-12-10). A Claude Code hook older than 2.1.295 lets the tool run once its five seconds
+are up, and one audit row can wait that long behind another process's lock on the database. So the
+arbiter and `resolve_request` write nothing themselves: they queue their rows on
+`tervin-app/src/recorder.rs`, one thread and one queue, which is also what keeps a request's rows in
+the order they were decided. A denial, a rule's or a person's, and a hold that ran out go to the
+agent without waiting for any of it. That is this path's half only: other work that keeps a Tokio
+worker busy can still delay the reply. An allow waits for its own row to be *attempted*, and an
+approval is handed to the agent by the job that attempted its row. A row SQLite refuses is said and
+changes no answer: whether it should is not decided. The agent's waiter is registered, and its
+`held` row queued, in `RulesEngine::evaluate_waiting`'s callback, before the request is where
+anything can answer it.
 
 **A `tervin://` link may say what to look at, and may not say what to do.** macOS hands one to this
 process from whatever produced it, with no gesture behind it beyond a click on text that need not

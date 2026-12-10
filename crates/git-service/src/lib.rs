@@ -50,7 +50,9 @@ pub use model::{
 
 use model::{change_kind_from_code, is_null_oid};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
@@ -95,6 +97,10 @@ pub enum GitError {
         "this repository is a partial clone and git needed an object it does not hold. Tervin does not fetch from the remote on its own behalf; fetch it in a terminal, or run git there. git said: {stderr}"
     )]
     NotFetched { stderr: String },
+    /// A `git` still running after [`GIT_LIMIT`], for example on a network filesystem that
+    /// stopped answering.
+    #[error("git {args:?} had not finished after {limit:?}, so Tervin stopped it")]
+    TimedOut { args: Vec<String>, limit: Duration },
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -200,6 +206,63 @@ pub(crate) fn git(cwd: &Path) -> Command {
     command
 }
 
+/// How long a `git` started on Tervin's own behalf may run before it is stopped (#511).
+/// Long, because a first `status` or a worktree's checkout on a large repository is slow
+/// and is not stalled.
+const GIT_LIMIT: Duration = Duration::from_secs(5 * 60);
+
+/// `command`'s output, or [`GitError::TimedOut`] once it has run for `limit`.
+fn output_within(cwd: &Path, mut command: Command, limit: Duration) -> Result<Output> {
+    fn drain(pipe: Option<impl std::io::Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+        let (sent, read) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let all = pipe.map(|mut pipe| pipe.read_to_end(&mut bytes));
+            // A read that broke off sends nothing, so half an answer is never a whole one.
+            if matches!(all, Some(Ok(_))) {
+                let _ = sent.send(bytes);
+            }
+        });
+        read
+    }
+
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| spawn_failed(cwd, e))?;
+    let deadline = Instant::now() + limit;
+    let (stdout, stderr) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let read = |pipe: mpsc::Receiver<Vec<u8>>| {
+        pipe.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+    };
+    match (read(stdout), read(stderr)) {
+        // Both pipes ended, so git has exited or is about to.
+        (Ok(stdout), Ok(stderr)) => Ok(Output {
+            status: child.wait()?,
+            stdout,
+            stderr,
+        }),
+        (Err(mpsc::RecvTimeoutError::Timeout), _) | (_, Err(mpsc::RecvTimeoutError::Timeout)) => {
+            // SIGTERM, on which git removes its lock files; SIGKILL would leave an
+            // `index.lock` every later git refuses on. Waited for elsewhere, because a
+            // process stuck in a filesystem call does not die until the call returns.
+            // SAFETY: the child has not been waited for, so its pid is still its own.
+            unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+            std::thread::spawn(move || child.wait());
+            Err(GitError::TimedOut {
+                args: command
+                    .get_args()
+                    .map(|arg| arg.to_string_lossy().into_owned())
+                    .collect(),
+                limit,
+            })
+        }
+        _ => Err(std::io::Error::other("git's output could not be read").into()),
+    }
+}
+
 /// The start of every diff Review reads. No external diff or textconv, whose output cannot
 /// be applied back as a hunk. Prefixes named, because `diff.noprefix` drops `a/` and `b/`
 /// while `git apply` strips one component regardless, which applied a hunk of `docs/a.txt`
@@ -250,7 +313,12 @@ struct Contained {
 /// reading or writing that file unconverted. `config_from` is every directory whose
 /// configuration the command reads: `cwd`, and for `worktree remove` the worktree its
 /// `status` child runs in.
-fn contained(cwd: &Path, args: &[&str], config_from: &[&Path]) -> Contained {
+fn contained(
+    cwd: &Path,
+    args: &[&str],
+    config_from: &[&Path],
+    limit: Duration,
+) -> Result<Contained> {
     use std::os::unix::ffi::OsStrExt as _;
 
     let mut settings: Vec<(Vec<u8>, &str)> = NO_PROGRAMS
@@ -262,7 +330,11 @@ fn contained(cwd: &Path, args: &[&str], config_from: &[&Path]) -> Contained {
         .first()
         .is_some_and(|verb| RUNS_PROGRAMS.contains(verb))
     {
-        for (scope, key) in config_from.iter().flat_map(|dir| program_keys(dir)) {
+        let mut configured = Vec::new();
+        for dir in config_from {
+            configured.extend(program_keys(dir, limit)?);
+        }
+        for (scope, key) in configured {
             if let Some(name) = key
                 .strip_prefix(b"hook.")
                 .and_then(|rest| rest.strip_suffix(b".command"))
@@ -286,10 +358,10 @@ fn contained(cwd: &Path, args: &[&str], config_from: &[&Path]) -> Contained {
     let mut command = git(cwd);
     command
         .env("GIT_OPTIONAL_LOCKS", "0")
-        // A partial clone fetches a missing object from its remote on demand, and a
-        // refresh is nobody asking to reach the network. Read by git 2.44 and later; an
-        // older git still fetches.
-        .env("GIT_NO_LAZY_FETCH", "1")
+        // Even Git versions without GIT_NO_LAZY_FETCH honor an empty transport allowlist.
+        // Let Git report a refused transport rather than silently skipping the fetch.
+        .env("GIT_ALLOW_PROTOCOL", "")
+        .env_remove("GIT_NO_LAZY_FETCH")
         .env("GIT_CONFIG_COUNT", settings.len().to_string());
     // As variables rather than `-c`, which splits at the first `=` and so cannot name a
     // driver with `=` in it. git hands them on to the git processes it starts itself.
@@ -302,29 +374,31 @@ fn contained(cwd: &Path, args: &[&str], config_from: &[&Path]) -> Contained {
             .env(format!("GIT_CONFIG_VALUE_{i}"), value);
     }
     command.args(args);
-    Contained { command, emptied }
+    Ok(Contained { command, emptied })
 }
 
 /// Every setting under [`PROGRAM_KEYS`] in `dir`'s configuration, as `(scope, key)`.
 ///
 /// Read through git with includes followed, so a key set in an included file is found
 /// under its includer's scope. A read that fails answers nothing: the command that follows
-/// reads the same configuration and fails on it the same way. A git older than 2.26 has no
+/// reads the same configuration and fails on it the same way. One past `limit` is an error,
+/// because the command after it may get through and run what was not read. A git older than 2.26 has no
 /// `--show-scope`, and one older than 2.31 does not read `GIT_CONFIG_COUNT`; on either,
-/// [`contained`] turns nothing off.
-fn program_keys(dir: &Path) -> Vec<(Vec<u8>, Vec<u8>)> {
-    let Ok(output) = git(dir)
-        .args([
-            "config",
-            "--show-scope",
-            "--includes",
-            "--null",
-            "--get-regexp",
-            PROGRAM_KEYS,
-        ])
-        .output()
-    else {
-        return Vec::new();
+/// [`contained`] cannot turn off repository-configured programs.
+fn program_keys(dir: &Path, limit: Duration) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    let mut config = git(dir);
+    config.args([
+        "config",
+        "--show-scope",
+        "--includes",
+        "--null",
+        "--get-regexp",
+        PROGRAM_KEYS,
+    ]);
+    let output = match output_within(dir, config, limit) {
+        Ok(output) => output,
+        Err(stalled @ GitError::TimedOut { .. }) => return Err(stalled),
+        Err(_) => return Ok(Vec::new()),
     };
     // `--null` writes each setting as `scope NUL key LF value NUL`.
     let mut fields = output.stdout.split(|b| *b == 0);
@@ -333,14 +407,17 @@ fn program_keys(dir: &Path) -> Vec<(Vec<u8>, Vec<u8>)> {
         let key = setting.split(|b| *b == b'\n').next().unwrap_or_default();
         keys.push((scope.to_vec(), key.to_vec()));
     }
-    keys
+    Ok(keys)
 }
 
 /// git stopping at something [`contained`] turned off, said as what it is: a filter it
 /// emptied (git writes `clean filter 'x' failed` and `smudge filter x failed`), or an
 /// object a partial clone would have fetched.
 fn contained_refusal(emptied: &[String], stderr: &str) -> Option<GitError> {
-    if stderr.contains("lazy fetching disabled") {
+    if stderr
+        .lines()
+        .any(|line| line.starts_with("fatal: transport '") && line.ends_with("' not allowed"))
+    {
         return Some(GitError::NotFetched {
             stderr: stderr.to_string(),
         });
@@ -460,11 +537,18 @@ impl GitService {
     /// [`Self::run`]'s output as git wrote it, reading the configuration of every
     /// directory in `config_from` for the programs [`contained`] turns off.
     fn run_bytes(&self, cwd: &Path, args: &[&str], config_from: &[&Path]) -> Result<Vec<u8>> {
-        let Contained {
-            mut command,
-            emptied,
-        } = contained(cwd, args, config_from);
-        let output = command.output().map_err(|e| spawn_failed(cwd, e))?;
+        self.run_bytes_within(cwd, args, config_from, GIT_LIMIT)
+    }
+
+    fn run_bytes_within(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        config_from: &[&Path],
+        limit: Duration,
+    ) -> Result<Vec<u8>> {
+        let Contained { command, emptied } = contained(cwd, args, config_from, limit)?;
+        let output = output_within(cwd, command, limit)?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -678,11 +762,8 @@ impl GitService {
         }
         let mut args = DIFF.to_vec();
         args.extend(["--no-index", "--", "/dev/null", path]);
-        let Contained {
-            mut command,
-            emptied,
-        } = contained(root, &args, &[root]);
-        let output = command.output().map_err(|e| spawn_failed(root, e))?;
+        let Contained { command, emptied } = contained(root, &args, &[root], GIT_LIMIT)?;
+        let output = output_within(root, command, GIT_LIMIT)?;
         // `--no-index` exits 1 when the files differ, which is the normal case here. Past
         // that, git stopped: a file it could not read, or a filter it was not let run.
         if !matches!(output.status.code(), Some(0 | 1)) {
@@ -1110,7 +1191,6 @@ impl GitService {
         cached: bool,
     ) -> Result<()> {
         use std::io::Write as _;
-        use std::process::Stdio;
 
         // `nowarn` over whatever `apply.whitespace` says: `fix` would stage bytes other than
         // the ones Review drew.
@@ -1125,7 +1205,7 @@ impl GitService {
         let Contained {
             mut command,
             emptied,
-        } = contained(root, &args, &[root]);
+        } = contained(root, &args, &[root], GIT_LIMIT)?;
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1374,6 +1454,37 @@ mod tests {
     /// A contributor without git installed should not see a red suite.
     fn have_git() -> bool {
         svc().is_available()
+    }
+
+    #[test]
+    fn a_git_that_stalls_is_stopped_and_the_caller_is_told() {
+        // git opens `HEAD` to find the repository, and opening a fifo nobody writes to
+        // blocks for ever.
+        let repo = TempRepo::new();
+        let head = repo.path().join(".git/HEAD");
+        std::fs::remove_file(&head).unwrap();
+        let made = Command::new("mkfifo").arg(&head).status().unwrap();
+        assert!(made.success());
+
+        // `status` stalls one `git` earlier, reading which programs to turn off: that read
+        // must not answer "none" and let the status through.
+        for (args, stalled) in [
+            (["rev-parse", "HEAD"], "rev-parse"),
+            (["status", "-z"], "config"),
+        ] {
+            let err = GitService
+                .run_bytes_within(
+                    repo.path(),
+                    &args,
+                    &[repo.path()],
+                    Duration::from_millis(300),
+                )
+                .unwrap_err();
+            assert!(
+                matches!(&err, GitError::TimedOut { args, .. } if args[0] == stalled),
+                "{err}"
+            );
+        }
     }
 
     #[test]
@@ -3193,6 +3304,57 @@ mod tests {
             !ran(marks.path(), "configured-hook"),
             "a hook.<name>.command ran"
         );
+    }
+
+    #[test]
+    fn a_missing_commit_is_not_fetched_even_without_the_lazy_fetch_switch() {
+        let source = TempRepo::new();
+        source.commit_file("a.txt", "one\n", "first");
+        source.git(&["config", "uploadpack.allowFilter", "true"]);
+        source.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+        let place = scratch();
+        let clone = place.path().join("clone");
+        let url = format!("file://{}", source.path().display());
+        source.git(&[
+            "clone",
+            "--no-checkout",
+            "--filter=blob:none",
+            &url,
+            clone.to_str().unwrap(),
+        ]);
+        source.commit_file("a.txt", "two\n", "only on the remote");
+        let missing = source.read_git(&["rev-parse", "HEAD"]);
+        std::fs::write(clone.join(".git/HEAD"), format!("{missing}\n")).unwrap();
+        source.git(&[
+            "-C",
+            clone.to_str().unwrap(),
+            "config",
+            "protocol.file.allow",
+            "always",
+        ]);
+
+        let args = ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"];
+        let Contained {
+            mut command,
+            emptied,
+        } = contained(&clone, &args, &[&clone], GIT_LIMIT).unwrap();
+        let output = command.env_remove("GIT_NO_LAZY_FETCH").output().unwrap();
+        assert!(
+            !output.status.success(),
+            "a contained read fetched {missing}"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            matches!(
+                contained_refusal(&emptied, &stderr),
+                Some(GitError::NotFetched { .. })
+            ),
+            "{stderr}"
+        );
+        assert!(matches!(
+            svc().resolve_commit(&clone, "HEAD"),
+            Err(GitError::NotFetched { .. })
+        ));
     }
 
     #[test]

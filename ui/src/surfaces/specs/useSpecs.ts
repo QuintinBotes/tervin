@@ -19,6 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
+import { placementNote } from "../../lib/placement";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 
 /** The word a `SpecStatus` is drawn as. A status is a word, never only a tint. */
@@ -48,15 +49,18 @@ export function specsHeader(
   proposedBy: string,
 ): { title: string; line: string } {
   const placement = thread?.placement ?? null;
+  const note = placementNote(placement, thread?.info?.metadata?.cwd);
   const provenance = [
     thread ? proposedBy : "Specs are the files under .tervin/specs in this project",
     !thread
       ? "Tervin reads them and writes one only when you press Save"
-      : placement?.kind === "isolated"
-        ? `${placement.worktree.branch} · its own copy of the repo; it cannot see your uncommitted work`
-        : placement?.kind === "shared"
-          ? "your project directory; it edits the files you are looking at"
-          : "where its edits land was not recorded for this Thread",
+      : note?.disagrees
+        ? note.claim
+        : placement?.kind === "isolated"
+          ? `${placement.worktree.branch} · its own copy of the repo; your uncommitted work is not in it`
+          : placement?.kind === "shared"
+            ? `${placement.path}; it edits the files there directly`
+            : "where its edits land was not recorded for this Thread",
   ].join(" · ");
   return { title: thread?.title ?? "Specs", line: provenance };
 }
@@ -482,7 +486,7 @@ export function useSpecs(): SpecsView {
       const mine = reading.current;
       setBusy(true);
       void api
-        .specResolveQuestion(detail.summary.id, questionId, resolution)
+        .specResolveQuestion(detail.summary.id, questionId, detail.summary.hash ?? "", resolution)
         // The draft is the reader's and a resolution did not touch it, so `null` here
         // means "clear nothing": an answer to a question is not an answer about the
         // text in the box.

@@ -137,11 +137,11 @@ caller is a `[UI: after 048 phase N]` task commits with it.
 
 ## Phase 11: Owner questions
 
-- [ ] T040 [BLOCKED: owner] Q1: wait for spec 015 US1's GitHub transport, or pull two calls into this spec? Default: wait (T015).
-- [ ] T041 [BLOCKED: owner] Q2: a spec-kit Spec's criteria are its `SC-###` lines, or its acceptance scenarios? Default: the `SC-###` lines (T006).
-- [ ] T042 [BLOCKED: owner] Q3: the New task sheet, the Launchpad list and the queue's `stopped` state are composed, not drawn. Default: composed, listed in 048's `seen.md`.
-- [x] T043 Q4: does a gate run pass Rules before it starts? Default: yes, classified like a trigger's command; a `RequireApproval` waits for a person (T018).
-  - Decided 2026-12-10: yes, as the default says. Built in T018.
+- [x] T040 **Decided 2026-12-10 by the owner: GitHub goes through `gh` (spec 043), so nothing waits on 015.** [was BLOCKED: owner] Q1: wait for spec 015 US1's GitHub transport, or pull two calls into this spec? Default: wait (T015).
+- [x] T041 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q2: a spec-kit Spec's criteria are its `SC-###` lines, or its acceptance scenarios? Default: the `SC-###` lines (T006).
+- [x] T042 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q3: the New task sheet, the Launchpad list and the queue's `stopped` state are composed, not drawn. Default: composed, listed in 048's `seen.md`.
+- [x] T043 **Decided 2026-12-10 by the coordinator, as the owner asked: as the default says.** [was BLOCKED: owner] Q4: does a gate run pass Rules before it starts? Default: yes, classified like a trigger's command; a `RequireApproval` waits for a person (T018).
+  - Built 2026-12-10 in T018 (`feat-factory`).
 
 ---
 

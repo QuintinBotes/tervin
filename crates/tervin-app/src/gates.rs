@@ -22,12 +22,14 @@ use std::sync::{mpsc, Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use block_engine::run::{Actor, Gate, Outcome, Run};
+use block_engine::AuditRecord;
 use parking_lot::Mutex;
-use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine};
+use rules_engine::{ActionContext, ActionKind, ApprovalRequest, Decision, RulesEngine};
 use tauri::Emitter;
 use tervin_core::{RunId, ThreadId, Timestamp};
 use tervin_work::{GateResult, Isolation, ProjectGate, Store as Board, Task, TaskGate, TaskId};
 
+use crate::recorder::{audit_row, Recorder};
 use crate::state::{AppState, HeldAnswer, Holds};
 
 /// How long one check may run. A hung one would otherwise hold its Task's checks for ever.
@@ -46,13 +48,13 @@ static RUNNING: LazyLock<Mutex<HashMap<TaskId, bool>>> = LazyLock::new(Mutex::de
 /// What a run reads and writes.
 pub struct Host {
     pub board: Arc<Board>,
-    pub store: Arc<block_engine::Store>,
+    pub recorder: Arc<Recorder>,
     pub rules: Arc<RulesEngine>,
     pub holds: Arc<Holds>,
     /// Called when the board or the pending approvals changed.
     pub changed: Box<dyn Fn() + Send>,
     /// Called with a request a person has to answer.
-    pub asked: Box<dyn Fn(&rules_engine::ApprovalRequest) + Send>,
+    pub asked: Box<dyn Fn(&ApprovalRequest) + Send>,
 }
 
 /// Whether this process is running a Task's checks.
@@ -115,7 +117,7 @@ pub fn start(state: &Arc<AppState>, app: &tauri::AppHandle, id: TaskId) {
     let store = state.store.clone();
     let host = Host {
         board: state.work.clone(),
-        store: state.store.clone(),
+        recorder: state.recorder.clone(),
         rules: state.rules.clone(),
         holds: state.holds.clone(),
         changed: Box::new({
@@ -237,7 +239,7 @@ fn check(
     let started = tervin_core::now();
     let record = |outcome, exit_code, held| {
         let run = run_of(task, gate, &cwd, started, outcome, exit_code, held);
-        if let Err(e) = host.store.append_run(&run) {
+        if let Err(e) = host.recorder.rows().store.append_run(&run) {
             tracing::warn!("a check could not be recorded in the ledger: {e}");
         }
     };
@@ -293,55 +295,63 @@ fn allowed(
         Some(task.project_root.clone()),
         std::env::var("HOME").ok().filter(|home| !home.is_empty()),
     );
-    let audit = |actor: &str, event: &str, verdict: Option<&str>, why: Option<&str>| {
-        let _ = host.store.append_audit(
+    let decided = |verdict, why: String| AuditRecord {
+        detail: Some(why),
+        ..audit_row(
             Some(thread),
-            actor,
+            "tervin",
             &gate.command,
-            event,
-            verdict,
-            Some("tervin"),
-            None,
-            None,
-            why,
-        );
+            "decided",
+            Some(verdict),
+        )
+    };
+    let requested = audit_row(Some(thread), &ctx.actor, &gate.command, "requested", None);
+    host.recorder.queue(move |rows| rows.audit(requested));
+    let mut answer = None;
+    // Before anything can answer it, or an answer could arrive to nobody.
+    let held = |request: &mut ApprovalRequest| {
+        answer = Some(host.holds.hold(request.id.clone(), None));
+        let row = AuditRecord {
+            risk: serde_json::to_string(&request.risk).ok(),
+            ..decided("held", format!("Held for a person: {}", request.reason))
+        };
+        host.recorder.queue(move |rows| rows.audit(row));
     };
     // The line itself and not what the person's aliases would make of it: `/bin/sh` reads no
     // aliases, so what is classified has to be what will run.
-    let decision = host
-        .rules
-        .evaluate(&gate.command, ActionKind::Command, &ctx);
-    audit(&ctx.actor, "requested", None, None);
+    let decision = host.rules.evaluate_waiting(
+        &gate.command,
+        ActionKind::Command,
+        None,
+        &ctx,
+        tervin_core::Answering::Policy,
+        held,
+    );
     match decision {
         Decision::Allow { reason, .. } => {
-            audit("tervin", "decided", Some("allowed"), Some(&reason));
+            let row = decided("allowed", reason);
+            // Nothing runs on an approval Tervin has not tried to record.
+            host.recorder.start(move |rows| rows.audit(row)).wait();
             Ok(())
         }
         Decision::Deny { reason, .. } => {
-            audit("tervin", "decided", Some("denied"), Some(&reason));
+            let row = decided("denied", reason.clone());
+            host.recorder.queue(move |rows| rows.audit(row));
             Err((
                 Gate::EnforcedDeny,
                 format!("Tervin Rules refused it: {reason}"),
             ))
         }
         Decision::RequireApproval { request } => {
-            // Before anybody can see the request, or an answer could arrive to nobody.
-            let answer = host.holds.hold(request.id.clone());
-            host.rules.note_hold(&request.id, None);
-            audit(
-                "tervin",
-                "decided",
-                Some("held"),
-                Some(&format!("Held for a person: {}", request.reason)),
-            );
             (host.asked)(&request);
             (host.changed)();
-            match answer.blocking_recv() {
-                Ok(HeldAnswer::Approved) => Ok(()),
-                Ok(HeldAnswer::Denied { reason }) => {
-                    Err((Gate::EnforcedDeny, format!("A person refused it: {reason}")))
+            match answer.and_then(|answer| answer.blocking_recv().ok()) {
+                Some(HeldAnswer::Approved) => Ok(()),
+                // Not "a person": a tool on the control socket may answer too.
+                Some(HeldAnswer::Denied { reason }) => {
+                    Err((Gate::EnforcedDeny, format!("It was refused: {reason}")))
                 }
-                Err(_) => Err((
+                None => Err((
                     Gate::EnforcedUnanswered,
                     "It needed a person's approval and nobody answered.".to_string(),
                 )),

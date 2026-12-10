@@ -12,6 +12,7 @@ use rules_engine::{
     ApprovalOutcome, ApprovalRequest, ApprovalScope, Effect, Pattern, PolicyRule, RulesEngine,
 };
 use tervin_app::gates::{self, Host};
+use tervin_app::recorder::Recorder;
 use tervin_app::state::{HeldAnswer, Holds};
 use tervin_app::work;
 use tervin_core::ThreadId;
@@ -23,7 +24,7 @@ use tervin_work::{
 struct World {
     dir: tempfile::TempDir,
     board: Arc<Store>,
-    ledger: Arc<block_engine::Store>,
+    recorder: Arc<Recorder>,
     rules: Arc<RulesEngine>,
     holds: Arc<Holds>,
     task: Task,
@@ -68,10 +69,11 @@ impl World {
         board
             .save_project_gates(&task.project_root, &gates)
             .unwrap();
+        let ledger = Arc::new(block_engine::Store::open_in_memory().unwrap());
         let world = Self {
             dir,
             board: Arc::new(board),
-            ledger: Arc::new(block_engine::Store::open_in_memory().unwrap()),
+            recorder: Arc::new(Recorder::new(ledger).unwrap()),
             rules: Arc::new(RulesEngine::new()),
             holds: Arc::new(Holds::default()),
             task,
@@ -101,7 +103,7 @@ impl World {
     fn host(&self, asked: impl Fn(&ApprovalRequest) + Send + 'static) -> Host {
         Host {
             board: self.board.clone(),
-            store: self.ledger.clone(),
+            recorder: self.recorder.clone(),
             rules: self.rules.clone(),
             holds: self.holds.clone(),
             changed: Box::new(|| {}),
@@ -133,7 +135,9 @@ impl World {
     /// What the Ledger holds of the Task, oldest first.
     fn runs(&self) -> Vec<SealedRun> {
         let mut runs = self
-            .ledger
+            .recorder
+            .rows()
+            .store
             .list_runs(Some(&self.task.id), None, 100, None)
             .unwrap();
         runs.reverse();
@@ -207,7 +211,7 @@ fn a_check_that_needs_a_person_runs_only_once_one_approves_it() {
     let (gates, asked) = world.run(no());
     assert_eq!(asked, 1);
     assert_eq!(gates[0].result, GateResult::Unverified);
-    assert_eq!(gates[0].said, "Not run. A person refused it: not now");
+    assert_eq!(gates[0].said, "Not run. It was refused: not now");
     assert!(!world.worktree().join("held").exists());
     let runs = world.runs();
     assert_eq!(

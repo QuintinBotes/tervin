@@ -46,6 +46,7 @@ pub mod preview;
 pub mod proofmesh;
 pub mod providers;
 pub mod quick;
+pub mod recorder;
 pub mod route_cli;
 pub mod speckit;
 pub mod state;
@@ -1206,7 +1207,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::rules_resolve,
             commands::rules_add,
             commands::rules_remove,
+            commands::rules_switch,
             commands::audit_recent,
+            commands::audit_unrecorded,
             // agents
             commands::agents_overview,
             commands::runtime_read_models,
@@ -1408,6 +1411,15 @@ pub fn run() -> anyhow::Result<()> {
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.
             drop(link_state.keep_awake.lock().take());
+            // A denial reaches its agent before it is recorded, so a quit can arrive in
+            // between. SQLite's own busy timeout: long enough for a row already waiting
+            // on another process to be taken or refused.
+            if !link_state
+                .recorder
+                .settle(std::time::Duration::from_secs(5))
+            {
+                tracing::warn!("Tervin quit with permission decisions still unrecorded");
+            }
         }
     });
 

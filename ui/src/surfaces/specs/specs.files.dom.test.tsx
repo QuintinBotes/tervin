@@ -437,7 +437,7 @@ describe("the spec files a project holds", () => {
     await act(async () => {
       fireEvent.click(live);
     });
-    expect(resolve).toHaveBeenCalledWith("spec_1", "specq_1", "No, section 6 keeps them apart.");
+    expect(resolve).toHaveBeenCalledWith("spec_1", "specq_1", "digest-on-disk", "No, section 6 keeps them apart.");
   });
 
   /** Open the Spec holding `questions`, and answer how to read it again holding others. */

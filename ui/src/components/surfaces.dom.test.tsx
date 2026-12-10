@@ -2667,12 +2667,17 @@ describe("the project's committed .tervin/ directory", () => {
     vi.spyOn(api, "workspaceDir").mockResolvedValue(
       listing({ consent: { state: "stale", at: "2026-08-01T09:00:00Z" } }),
     );
-    const { findByTestId, getAllByText } = render(<WorkspaceDirectory />);
+    const consent = vi.spyOn(api, "workspaceDirConsent").mockResolvedValue(listing());
+    const { findByTestId, getAllByText, getByTestId } = render(<WorkspaceDirectory />);
     expect((await findByTestId("workspace-dir-stale")).textContent).toContain(
       "no longer covers what is above",
     );
     // And the rows go back to reading as not enabled, because they are.
     expect(getAllByText("found · not enabled").length).toBe(3);
+    // The answer is still there, and can still be taken back (#492).
+    expect(getByTestId("workspace-dir-enable")).toBeTruthy();
+    fireEvent.click(getByTestId("workspace-dir-withdraw"));
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1"));
   });
 
   it("offers to take an answer back once it has been given", async () => {

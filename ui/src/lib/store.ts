@@ -62,6 +62,7 @@ import {
   parseSnapshot,
   planRestore,
   SESSION_ID,
+  runsSsh,
   startsAgent,
   type AgentSession,
   type HeldCommand,
@@ -2746,6 +2747,8 @@ interface WorkspaceState {
    * {@link ApprovalAnswer}.
    */
   lastApprovalAnswer: ApprovalAnswer | null;
+  /** Goes up with each rule an approval adds, for Settings to read its list again. */
+  rulesAdded: number;
   /**
    * The multi-step sequence being run in a pane, or the last one that ran.
    *
@@ -4151,6 +4154,8 @@ interface WorkspaceActions {
     requestId: string,
     outcome: Record<string, unknown>,
   ) => Promise<boolean>;
+  /** Refuse a request, and add a rule that refuses exactly its line from now on. */
+  alwaysDeny: (request: api.ApprovalRequest) => Promise<boolean>;
   /**
    * Take in a decision this window did not make.
    *
@@ -4810,9 +4815,37 @@ export function defaultPaneFields(
     ...(launch.cwd ? { cwd: launch.cwd } : {}),
     ...(launch.program ? { program: launch.program, args: launch.args } : {}),
     ...(launch.env.length > 0 ? { env: launch.env } : {}),
+    ...(runsSsh(launch.program) ? { remote: true } : {}),
     profileId: profile.id,
     ...paneOverrides(profile),
   };
+}
+
+/**
+ * Whether a program Tervin is about to start on its own can start an agent, as a function of
+ * it. It answers null where the host cannot say, and then any might, so none is run (#434).
+ */
+async function askWhichMayStart(): Promise<(command: HeldCommand) => boolean | null> {
+  const agents = await api
+    .agentsOverview()
+    .then(({ agent_programs: names }) =>
+      // The host always names the ones Tervin ships, so an empty list is no answer.
+      names?.length && names.every((name) => typeof name === "string" && name.trim()) ? names : null,
+    )
+    .catch(() => null);
+  return (command) => agents && startsAgent(command, agents);
+}
+
+/**
+ * The pane a window opens for itself, which nobody pressed for: its program, from the default
+ * terminal profile, is held as a restored pane's is (#487).
+ */
+export async function heldIfAgent(pane: Pane): Promise<Pane> {
+  const { program, args = [], ...plain } = pane;
+  if (!program) return pane;
+  const may = (await askWhichMayStart())({ program, args });
+  if (may === false) return pane;
+  return { ...plain, heldCommand: { program, args }, offerHeld: true };
 }
 
 /**
@@ -4895,6 +4928,30 @@ function summarise(text: string, max: number): string {
 const releasing = new Set<string>();
 
 /** Per Thread, the last `thread_info` request issued and the newest one whose answer was written. */
+/** Threads heard from and not known, that the history has been asked about. */
+const lookedFor = new Set<string>();
+/** Long enough for an announcement on its way to land first. */
+const LOOK_AFTER_MS = 1000;
+
+/**
+ * Read the history again for a Thread this window hears from and was never told of: one a
+ * window before a reload asked for, whose start the host answered to that window (#356). Its
+ * row is written before its first event. Once per Thread, or one that was forgotten would be
+ * asked for at every event.
+ */
+function lookFor(threadId: string): void {
+  if (lookedFor.has(threadId)) return;
+  lookedFor.add(threadId);
+  const look = () => {
+    const { threads, loadRecentThreads } = useWorkspace.getState();
+    if (threads[threadId]) return;
+    // It may be this window's own, and that answer says more than the history does.
+    if (api.threadStartsUnanswered() > 0) setTimeout(look, LOOK_AFTER_MS);
+    else void loadRecentThreads();
+  };
+  setTimeout(look, LOOK_AFTER_MS);
+}
+
 const infoAsked = new Map<string, number>();
 const infoApplied = new Map<string, number>();
 
@@ -5350,6 +5407,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   pendingApprovals: [],
   deferredApprovalId: null,
   lastApprovalAnswer: null,
+  rulesAdded: 0,
   stepRun: null,
   workflowRuns: {},
   pendingHandoff: null,
@@ -5793,12 +5851,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
+    // What was heard of a row before it was here, given to it as a registration gives it. What
+    // did not fit is on disk, where opening the row reads it.
+    const heard: Array<[string, api.ThreadState]> = [];
     set((s) => {
       const merged: Record<string, ThreadView> = {};
+      const held = { ...s.heldThreadEvents };
       for (const row of stored) {
         // A live Thread outranks its stored row every time: the row is what was last
         // written to disk and the view is what is happening now.
         if (s.threads[row.id]) continue;
+        const bucket = held[row.id];
+        delete held[row.id];
+        if (bucket?.state) heard.push([row.id, bucket.state]);
         merged[row.id] = {
           id: row.id,
           profileId: "",
@@ -5818,7 +5883,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           // written. A terminal state is believed because both bugs only ever leave a
           // row *behind* its true state, never past it.
           state: storedDeckState(row.state),
-          events: [],
+          events: bucket?.events ?? [],
           capabilities: null,
           permissions: null,
           info: null,
@@ -5840,9 +5905,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       }
       return {
         threads: { ...merged, ...s.threads },
+        heldThreadEvents: held,
         threadsLoaded: "loaded" as const,
       };
     });
+    for (const [threadId, state] of heard) get().setThreadState(threadId, state);
     // A webview reload loses this map and not the host's sessions, so a row can still
     // name a session the registry holds. Asked after the rows are in, so an answer written meanwhile, a stop's `null`
     // included, is ordered against this one by `refreshThreadInfo` rather than lost.
@@ -5863,17 +5930,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }
     if (!snapshot) return false;
 
-    // Which saved programs can start an agent. Where the host cannot say, any might, so none
-    // of them is run (#434).
-    const agents = snapshot.panes.some((pane) => pane.program || pane.heldCommand)
-      ? await api
-          .agentsOverview()
-          .then(({ agent_programs: names }) =>
-            // The host always names the ones Tervin ships, so an empty list is no answer.
-            names?.length && names.every((name) => name && typeof name === "string") ? names : null,
-          )
-          .catch(() => null)
-      : [];
+    const mayStart = snapshot.panes.some((pane) => pane.program || pane.heldCommand)
+      ? await askWhichMayStart()
+      : undefined;
     const created: Pane[] = [];
     const plan = planRestore(
       snapshot,
@@ -5882,7 +5941,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         created.push(pane);
         return pane.id;
       },
-      (command) => !agents || startsAgent(command, agents),
+      mayStart && ((command) => mayStart(command) !== false),
     );
     // Nothing usable in the file, so the caller opens a fresh pane instead.
     if (plan.tabs.length === 0) return false;
@@ -7764,6 +7823,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // session is built from.
       ...(launch.program ? { program: launch.program, args: launch.args } : {}),
       ...(launch.env.length > 0 ? { env: launch.env } : {}),
+      ...(runsSsh(launch.program) ? { remote: true } : {}),
       profileId: profile.id,
       ...paneOverrides(profile),
     });
@@ -8033,6 +8093,36 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }
   },
 
+  alwaysDeny: async (request) => {
+    try {
+      // A press whose answer failed left its rule behind, and a second press needs no second.
+      const denied = (await api.rulesList()).some(
+        (r) =>
+          r.source === "user" &&
+          r.effect === "deny" &&
+          r.pattern.match === "exact" &&
+          r.pattern.command === request.action,
+      );
+      if (!denied) {
+        await api.rulesAdd({
+          name: t("approval.alwaysDeny.name"),
+          pattern: { match: "exact", command: request.action },
+          effect: "deny",
+          reason: t("approval.alwaysDeny.reason"),
+        });
+        set((s) => ({ rulesAdded: s.rulesAdded + 1 }));
+      }
+    } catch (e) {
+      // No rule, so no answer either: the request stays, and the person sees why.
+      get().pushNotice(describeError(e));
+      return false;
+    }
+    return get().resolveApproval(request.id, {
+      outcome: "deny",
+      reason: t("approval.alwaysDeny.reason"),
+    });
+  },
+
   resolveApproval: async (requestId, outcome) => {
     try {
       const answered = await api.rulesResolve(requestId, outcome);
@@ -8226,7 +8316,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     if (held) reportHeld(get(), held, thread.id, thread.task_title.trim() || "Thread");
   },
 
-  appendThreadEvent: (event) =>
+  appendThreadEvent: (event) => {
+    if (event.thread_id && !get().threads[event.thread_id]) lookFor(event.thread_id);
     set((s) => {
       if (!event.thread_id) return {};
       const existing = s.threads[event.thread_id];
@@ -8277,7 +8368,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           [event.thread_id]: { ...existing, events: withEvent(existing.events, event) },
         },
       };
-    }),
+    });
+  },
 
   setThreadState: (threadId, state) => {
     // Held rather than dropped, for the events' reason and one of its own. `thread://state`
@@ -8291,6 +8383,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // for and none to have a prompt queued against it. `reportHeld` calls back into here
     // once there is.
     if (!get().threads[threadId]) {
+      lookFor(threadId);
       set((s) => holdThreadState(s, threadId, state));
       return;
     }
@@ -8593,7 +8686,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // sentence stays on screen for a Thread that is gone. Dropped rather than
       // rewritten, because nothing here knows what those fields became.
       if (!info) {
-        return { threads: { ...s.threads, [threadId]: { ...existing, info: null } } };
+        // A read-back row's placement came from the session that is gone, and its worktree may
+        // be gone with it (#427).
+        const placement = existing.storedOnly ? undefined : existing.placement;
+        return { threads: { ...s.threads, [threadId]: { ...existing, info: null, placement } } };
       }
       // A row read back as cut off by a restart whose session the registry holds was not
       // cut off: a reload of the webview alone. Its stored state is the one this host last
@@ -8612,6 +8708,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
               : {}),
             // A row read back from disk carries no profile; the session names its own.
             profileId: existing.profileId || info.profile_id,
+            placement: existing.placement ?? info.placement,
             info,
             capabilities: info.capabilities,
             permissions: info.permissions,
@@ -9359,10 +9456,6 @@ export function answerStillReaches(request: api.ApprovalRequest, now: number): b
  * How long a held request was held for, as a person reads it: whole seconds, or a half
  * where the hold is short enough for the half to matter. Read off the request rather than
  * a constant, because the hold depends on the runtime that asked.
- *
- * shortcut: `created_at` is stamped before the audit write and `holds_until` after it, so a
- * slow write makes this read a little long; "about" carries that, and a hold length stored
- * on the request would be exact if the difference ever matters.
  */
 export function holdSeconds(request: api.ApprovalRequest): string {
   const held =

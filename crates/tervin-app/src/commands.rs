@@ -246,12 +246,13 @@
 //!   [`save_scrollback`] is: a decision only a `#[tauri::command]` could reach is one no
 //!   test can drive.
 
+use crate::recorder::audit_row;
 use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
 use block_engine::{
-    BlockBuilder, BlockEvent, BlockFilter, BlockStatus, BlockSummary, NestedKind, PaneIntegration,
-    PromptFilter,
+    AuditRecord, BlockBuilder, BlockEvent, BlockFilter, BlockStatus, BlockSummary, NestedKind,
+    PaneIntegration, PromptFilter,
 };
 use git_service::{DiffMode, FileDiff, RepoStatus};
 use rules_engine::{
@@ -1773,16 +1774,22 @@ fn integration_payload_with(
 /// write and only on success: a write that failed sent nothing, and a dispatch filed for
 /// it would be waiting to name whatever the user ran next.
 ///
-/// The cost on a keystroke is one comparison. `PendingOrigins::written_to_a_pane` returns
-/// before it takes its lock for anything that is not a whole command line with its own
-/// carriage return, which every keypress including Return itself is.
+/// `origin` is the dispatch these bytes are, as the gate's answer named it. Absent, as it is
+/// for a keystroke, the write is nobody's but the person's.
 #[tauri::command]
-pub fn pty_write(state: State<'_, Arc<AppState>>, pane_id: String, data: Vec<u8>) -> Result<()> {
+pub fn pty_write(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    data: Vec<u8>,
+    origin: Option<u64>,
+) -> Result<()> {
     let pane = PaneId::from_external(pane_id);
     state
         .pane_write(&pane, &data)
         .map_err(|e| CommandError::new("pty_write", e))?;
-    state.origins.written_to_a_pane(pane.as_str(), &data);
+    if let Some(origin) = origin {
+        state.origins.written_to_a_pane(pane.as_str(), origin);
+    }
     Ok(())
 }
 
@@ -2533,6 +2540,234 @@ pub fn rules_list(state: State<'_, Arc<AppState>>) -> Vec<rules_engine::PolicyRu
     state.rules.rules()
 }
 
+/// What the window sends to add a rule (spec 006).
+///
+/// Never an id or a source: the host assigns both, and `deny_unknown_fields` refuses a
+/// draft that carries either rather than ignoring it, so a window cannot mark its own
+/// rule built in or reuse another rule's id.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleDraft {
+    pub name: String,
+    pub pattern: rules_engine::Pattern,
+    pub effect: rules_engine::Effect,
+    /// Shown when the rule decides; the engine's "Matched rule “name”." when absent.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Why `rule` is not one the window may put in force, or `None`.
+///
+/// **Deny only.** A deny rule decides before grants and holds nothing, so it can neither
+/// answer for a person nor seed a standing grant. An ask rule can do the second (spec 006,
+/// review round 1: a Workspace approval of a line only the rule held outlives the rule as
+/// a grant), and an allow rule answers before the classifier; neither is added here.
+pub fn rule_refusal(rule: &rules_engine::PolicyRule) -> Option<CommandError> {
+    if rule.name.trim().is_empty() {
+        return Some(CommandError::new("rule_name", "A rule needs a name."));
+    }
+    if rule.pattern.text().trim().is_empty() {
+        return Some(CommandError::new("rule_pattern", "A rule needs a pattern."));
+    }
+    if let rules_engine::Pattern::Program { program } = &rule.pattern {
+        if program.contains(char::is_whitespace) {
+            return Some(CommandError::new(
+                "rule_pattern",
+                "A program is one word, such as rm. To deny a command with its options, choose \
+                 Starts with.",
+            ));
+        }
+    }
+    if let Some(error) = rule.pattern.regex_error() {
+        return Some(CommandError::new(
+            "rule_regex",
+            format!("The pattern is not a regular expression this engine can read: {error}"),
+        ));
+    }
+    if rule.effect != rules_engine::Effect::Deny {
+        return Some(CommandError::new(
+            "deny_only",
+            "Rules added here deny. A rule that asks or allows can change what is let \
+             through without asking, so this build does not add one from the window.",
+        ));
+    }
+    None
+}
+
+/// The rule a draft becomes, or why it does not.
+pub fn rule_from_draft(
+    draft: RuleDraft,
+) -> std::result::Result<rules_engine::PolicyRule, CommandError> {
+    let mut pattern = draft.pattern;
+    if let rules_engine::Pattern::Program { program } = &mut pattern {
+        // What a rule is matched against is the program's name, so `/bin/rm` denies `rm`.
+        *program = program
+            .trim()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+    }
+    let mut rule = rules_engine::PolicyRule::new(draft.name.trim(), pattern, draft.effect);
+    if let Some(reason) = draft.reason.filter(|r| !r.trim().is_empty()) {
+        rule.reason = reason.trim().to_string();
+    }
+    match rule_refusal(&rule) {
+        Some(refusal) => Err(refusal),
+        None => Ok(rule),
+    }
+}
+
+/// One change to a rule as the store takes it: the row it is kept in, and the audit row saying
+/// what the rule matches and does, with the rule itself as JSON.
+fn rule_change(
+    rule: &rules_engine::PolicyRule,
+    key: String,
+    value: Option<String>,
+    phase: &'static str,
+) -> std::result::Result<block_engine::RecordedSetting, CommandError> {
+    Ok(block_engine::RecordedSetting {
+        key,
+        value,
+        action: match rule.pattern.text() {
+            "" => rule.name.clone(),
+            text => text.to_string(),
+        },
+        phase,
+        decision: match rule.effect {
+            rules_engine::Effect::Deny => "deny",
+            _ => "ask",
+        },
+        detail: serde_json::to_string(rule)?,
+    })
+}
+
+/// The body of [`rules_add`]: validated, saved with its audit row, and only then in force
+/// (`RulesEngine::edit_rules`). A failed write refuses the change with the store's error, and
+/// nothing is saved, recorded or in force.
+pub fn add_user_rule(
+    state: &AppState,
+    draft: RuleDraft,
+) -> std::result::Result<rules_engine::PolicyRule, CommandError> {
+    let rule = rule_from_draft(draft)?;
+    state.rules.edit_rules(|set| {
+        state.store.record_settings(&[rule_change(
+            &rule,
+            format!("{}{}", crate::state::USER_RULE_PREFIX, rule.id),
+            Some(serde_json::to_string(&rule)?),
+            "rule_added",
+        )?])?;
+        set.push(rule.clone());
+        Ok::<_, CommandError>(())
+    })?;
+    Ok(rule)
+}
+
+/// The body of [`rules_remove`]: `false` for an id this Tervin does not hold, with nothing
+/// written; refused for a built-in rule; otherwise recorded, and only then out of force.
+pub fn remove_user_rule(state: &AppState, id: &str) -> std::result::Result<bool, CommandError> {
+    let Some(rule) = state.rules.rules().into_iter().find(|r| r.id == id) else {
+        return Ok(false);
+    };
+    if rule.source != rules_engine::RuleSource::User {
+        return Err(CommandError::new(
+            "built_in_rule",
+            "This rule ships with Tervin and cannot be removed.",
+        ));
+    }
+    confirm_loosening(
+        state,
+        &format!("remove the rule “{}”", first_line(&rule.name)),
+    )?;
+    state.rules.edit_rules(|set| {
+        let Some(i) = set.iter().position(|r| r.id == id) else {
+            return Ok(false);
+        };
+        state.store.record_settings(&[rule_change(
+            &set[i],
+            format!("{}{id}", crate::state::USER_RULE_PREFIX),
+            None,
+            "rule_removed",
+        )?])?;
+        set.remove(i);
+        Ok(true)
+    })
+}
+
+/// The body of [`rules_switch`]: every one of `ids` switched, or none. Refused for a rule that
+/// is not a built-in one that asks: what always blocks stays on (spec 006 T028).
+pub fn switch_built_in_rules(
+    state: &AppState,
+    ids: &[String],
+    on: bool,
+) -> std::result::Result<(), CommandError> {
+    let switch = |set: &mut Vec<rules_engine::PolicyRule>| {
+        let mut changes = Vec::new();
+        for id in ids {
+            let Some(rule) = set.iter_mut().find(|r| r.id == *id && r.can_be_switched()) else {
+                return Err(CommandError::new(
+                    "not_switchable",
+                    "Only a built-in rule that asks can be switched off or on. Nothing was changed.",
+                ));
+            };
+            // Written even where it is already so here: another Tervin may have stored otherwise.
+            rule.enabled = on;
+            changes.push(rule_change(
+                rule,
+                format!("{}{id}", crate::state::RULE_SWITCH_PREFIX),
+                Some(if on { "on" } else { "off" }.to_string()),
+                if on {
+                    "rule_switched_on"
+                } else {
+                    "rule_switched_off"
+                },
+            )?);
+        }
+        Ok(changes)
+    };
+    // Put to a copy first, so nobody is asked for a fingerprint over a refusal.
+    switch(&mut state.rules.rules())?;
+    if !on {
+        confirm_loosening(state, "switch off a built-in rule")?;
+    }
+    state.rules.edit_rules(|set| {
+        let changes = switch(set)?;
+        state.store.record_settings(&changes)?;
+        Ok(())
+    })
+}
+
+/// Where a person asked for a fingerprint before a risky approval, ask for one before Tervin's
+/// rules hold less back: switching off the rule would otherwise be the way round the approval.
+fn confirm_loosening(state: &AppState, what: &str) -> std::result::Result<(), CommandError> {
+    use crate::macos::touch_id::{self, Requirement, Verdict};
+
+    let why = match touch_id_requirement(state) {
+        Requirement::Off => return Ok(()),
+        Requirement::Unreadable(why) => why,
+        Requirement::On => match touch_id::sensor().confirm(what) {
+            Verdict::Confirmed => return Ok(()),
+            Verdict::Refused(why) | Verdict::Unavailable(why) => why,
+        },
+    };
+    Err(CommandError::new(
+        "unconfirmed",
+        format!("This was not confirmed, so nothing was changed. {why}"),
+    ))
+}
+
+/// Refuses a change that loosens the rules from anywhere but the main window. What calls a
+/// command is a page Tervin ships, and the quick terminal's has no rules on it.
+fn from_the_main_window(window: &tauri::Window) -> Result<()> {
+    if window.label() == crate::window::MAIN_WINDOW {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "not_the_main_window",
+        "Rules are changed in Settings, in Tervin's main window.",
+    ))
+}
+
 #[tauri::command]
 pub fn rules_pending(state: State<'_, Arc<AppState>>) -> Vec<ApprovalRequest> {
     state.rules.pending_requests()
@@ -2547,6 +2782,9 @@ pub struct EvaluationResult {
     pub decision: Decision,
     /// Set when an alias changed what will actually run.
     pub expansion: Option<shell_integration::Expansion>,
+    /// The dispatch this allowed, for the write that carries it out to name. See
+    /// [`crate::origin`].
+    pub origin: Option<u64>,
 }
 
 /// Who is putting a command to Tervin Rules, and whether Tervin will submit it.
@@ -2679,6 +2917,8 @@ pub fn evaluate_action(
     .standing_in(ground.worktree_root, ground.project_root, ground.home);
     let decision = rules.evaluate(effective, ActionKind::Command, &ctx);
 
+    let mut origin = None;
+
     // Written for the two askers whose allow Tervin acts on by writing bytes into a pane,
     // and the asymmetry with the third is the point rather than an omission.
     //
@@ -2765,27 +3005,30 @@ pub fn evaluate_action(
         // nothing for every aliased command.
         if matches!(decision, Decision::Allow { .. }) {
             let at = tervin_core::now();
-            match asker {
+            origin = match asker {
                 // The name is what makes the ledger's *Who* column say something other
                 // than `human` about work nobody was present for.
                 Asker::Trigger(name) => {
-                    origins.gated_for_trigger(name, command, cwd, recorded.as_deref(), at)
+                    Some(origins.gated_for_trigger(name, command, cwd, recorded.as_deref(), at))
                 }
                 // A step is the user and stays the user. The origin it leaves names
                 // `Actor::Human`, which is the value the ledger reaches for a Block
                 // nothing claimed — so this settles the gate and cannot move the name.
-                Asker::Step => origins.gated_for_a_step(command, cwd, recorded.as_deref(), at),
+                Asker::Step => {
+                    Some(origins.gated_for_a_step(command, cwd, recorded.as_deref(), at))
+                }
                 // Nothing was recorded for a person, so nothing reaches here. Spelled out
                 // rather than caught by a wildcard, because a fourth asker added above
                 // has to answer this question too.
-                Asker::Person => {}
-            }
+                Asker::Person => None,
+            };
         }
     }
 
     EvaluationResult {
         decision,
         expansion: expansion.changed().then_some(expansion),
+        origin,
     }
 }
 
@@ -3036,10 +3279,10 @@ pub async fn rules_resolve(
 /// places that could drift on what a denial means. There is one path and every surface
 /// runs it.
 ///
-/// The two `append_audit` calls stay inside this function rather than moving up to the
-/// caller, and that placement is the point: they are the whole of what makes a decision
-/// reviewable afterwards, and a caller that had to remember to write them is a caller
-/// that can forget. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
+/// Both rows are queued inside this function rather than by the caller, and that placement
+/// is the point: they are the whole of what makes a decision reviewable afterwards, and a
+/// caller that had to remember to write them is a caller that can forget. It returns once
+/// they have been attempted. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
 /// not been decided on yet, and an id the engine is not holding is a surface answering
 /// late, not a decision.
 ///
@@ -3092,43 +3335,50 @@ pub fn resolve_request(
             command,
             scope,
         } => {
-            let _ = state.store.append_audit(
-                request.thread_id.as_ref(),
-                actor,
-                &request.action,
-                "decided",
-                Some("approved"),
-                Some("tervin"),
-                Some(scope.label()),
-                serde_json::to_string(&request.risk).ok().as_deref(),
-                None,
-            );
-            // Wake the agent, if one is blocked on this. Inside the same match arm as
-            // the audit row rather than after the `match`, so the answer an agent is
-            // given and the answer the log records are decided in one place and cannot
-            // come apart — `ReEvaluate` and `Unknown` deliberately wake nothing, because
-            // neither is a decision about the action that was asked about.
-            state.holds.release(&id, crate::state::HeldAnswer::Approved);
+            let row = AuditRecord {
+                scope: Some(scope.label().to_string()),
+                risk: serde_json::to_string(&request.risk).ok(),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    actor,
+                    &request.action,
+                    "decided",
+                    Some("approved"),
+                )
+            };
+            let holds = Arc::clone(&state.holds);
+            // Wake the agent, if one is blocked on this, and in the job that writes the
+            // row: an approval waits for its row to be attempted (the owner's rule of
+            // 2026-12-10), so nothing may run on one Tervin has not tried to record.
+            let recorded = state.recorder.start(move |rows| {
+                rows.audit(row);
+                holds.release(&id, crate::state::HeldAnswer::Approved);
+            });
+            recorded.wait();
             ("approved", Some(command.clone()))
         }
         rules_engine::ResolveResult::Denied { request, reason } => {
-            let _ = state.store.append_audit(
-                request.thread_id.as_ref(),
-                actor,
-                &request.action,
-                "decided",
-                Some("denied"),
-                Some("tervin"),
-                None,
-                None,
-                Some(reason),
-            );
+            let row = AuditRecord {
+                detail: Some(reason.clone()),
+                ..audit_row(
+                    request.thread_id.as_ref(),
+                    actor,
+                    &request.action,
+                    "decided",
+                    Some("denied"),
+                )
+            };
+            let recorded = state.recorder.start(move |rows| rows.audit(row));
+            // Woken without waiting for that. A denial may reach the agent before it is
+            // recorded, and the row could outlast its hook, which would then let the tool
+            // run.
             state.holds.release(
                 &id,
                 crate::state::HeldAnswer::Denied {
                     reason: reason.clone(),
                 },
             );
+            recorded.wait();
             ("denied", None)
         }
         rules_engine::ResolveResult::ReEvaluate { command, .. } => {
@@ -3195,17 +3445,15 @@ fn confirm_high_risk(
     request: &ApprovalRequest,
     outcome: &ApprovalOutcome,
 ) -> Option<serde_json::Value> {
-    use crate::macos::touch_id::{self, Gate, Requirement, Verdict};
+    use crate::macos::touch_id::{self, Gate, Verdict};
 
-    let requirement = match state.store.kv_get(touch_id::SETTING_KEY) {
-        Ok(stored) => touch_id::requirement(stored.as_deref()),
-        // Deliberately not folded into "absent means off". A missing row is the user not
-        // having asked for this; a table that will not answer is Tervin not knowing what
-        // it promised, and only one of the two is safe to read as "no gate here".
-        Err(e) => Requirement::Unreadable(e.to_string()),
-    };
+    // `touch_id::gate` never asks for a denial, and reading the setting to find that out
+    // could hold one up behind whoever has the database.
+    if matches!(outcome, ApprovalOutcome::Deny { .. }) {
+        return None;
+    }
 
-    match touch_id::gate(&requirement, request, outcome) {
+    match touch_id::gate(&touch_id_requirement(state), request, outcome) {
         Gate::Proceed => None,
         Gate::Refuse(why) => Some(not_confirmed(UNAVAILABLE, why)),
         Gate::Confirm(reason) => match touch_id::sensor().confirm(&reason) {
@@ -3219,6 +3467,19 @@ fn confirm_high_risk(
                 format!("{why} Nothing has run and the request is still waiting in Tervin."),
             )),
         },
+    }
+}
+
+/// Whether a person asked to be asked for a fingerprint.
+fn touch_id_requirement(state: &AppState) -> crate::macos::touch_id::Requirement {
+    use crate::macos::touch_id::{self, Requirement};
+
+    match state.store.kv_get(touch_id::SETTING_KEY) {
+        Ok(stored) => touch_id::requirement(stored.as_deref()),
+        // Deliberately not folded into "absent means off". A missing row is the user not
+        // having asked for this; a table that will not answer is Tervin not knowing what
+        // it promised, and only one of the two is safe to read as "no gate here".
+        Err(e) => Requirement::Unreadable(e.to_string()),
     }
 }
 
@@ -3408,14 +3669,40 @@ pub fn not_decided(answer: &serde_json::Value) -> Option<&'static str> {
     }
 }
 
+/// Add a deny rule from Settings (spec 006). See [`add_user_rule`].
 #[tauri::command]
-pub fn rules_add(state: State<'_, Arc<AppState>>, rule: rules_engine::PolicyRule) {
-    state.rules.add_rule(rule);
+pub async fn rules_add(
+    state: State<'_, Arc<AppState>>,
+    draft: RuleDraft,
+) -> Result<rules_engine::PolicyRule> {
+    let state = state.inner().clone();
+    blocking(move || add_user_rule(&state, draft)).await
 }
 
+/// Remove a rule the person added (spec 006). See [`remove_user_rule`].
 #[tauri::command]
-pub fn rules_remove(state: State<'_, Arc<AppState>>, id: String) -> bool {
-    state.rules.remove_rule(&id)
+pub async fn rules_remove(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<bool> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || remove_user_rule(&state, &id)).await
+}
+
+/// Switch built-in rules that ask off or on, from Settings (spec 006 T028, T030). See
+/// [`switch_built_in_rules`].
+#[tauri::command]
+pub async fn rules_switch(
+    window: tauri::Window,
+    state: State<'_, Arc<AppState>>,
+    ids: Vec<String>,
+    on: bool,
+) -> Result<()> {
+    from_the_main_window(&window)?;
+    let state = state.inner().clone();
+    blocking(move || switch_built_in_rules(&state, &ids, on)).await
 }
 
 #[tauri::command]
@@ -3430,6 +3717,15 @@ pub async fn audit_recent(
             .map_err(CommandError::from)
     })
     .await
+}
+
+/// The permission decisions [`audit_recent`] should list and SQLite would not take (#441).
+///
+/// Its own command because whatever kept them out may keep the log from being read, and
+/// because where one belongs among the rows that were written is not known.
+#[tauri::command]
+pub fn audit_unrecorded(state: State<'_, Arc<AppState>>) -> Vec<block_engine::AuditRecord> {
+    state.recorder.rows().unrecorded()
 }
 
 // ============================================================ agents
@@ -5411,9 +5707,7 @@ pub(crate) async fn register_launched_thread(
             profile_id: profile.id.clone(),
             runtime_id: profile.runtime_id.clone(),
             identity: identity.clone(),
-            // The placed directory, not the requested one: for an isolated Thread these
-            // differ, and the one the agent is confined to is the one its edits land in.
-            cwd: PathBuf::from(&cwd),
+            placement: placement.clone(),
         },
     );
 
@@ -5671,10 +5965,17 @@ pub struct ThreadInfo {
     pub permissions: agent_runtime::PermissionState,
     pub capabilities: tervin_core::Capabilities,
     pub diagnostics: Vec<agent_runtime::runtime::RuntimeDiagnostic>,
+    /// Where this Thread's edits go, as [`ThreadStartResponse::placement`] said it at launch.
+    pub placement: ThreadPlacement,
 }
 
 #[tauri::command]
 pub fn thread_info(state: State<'_, Arc<AppState>>, thread_id: String) -> Option<ThreadInfo> {
+    info_of_running_thread(&state, thread_id)
+}
+
+/// The body of [`thread_info`]. `pub` for the test of it, which has no Tauri state.
+pub fn info_of_running_thread(state: &AppState, thread_id: String) -> Option<ThreadInfo> {
     let id = ThreadId::from_external(thread_id.clone());
     let threads = state.threads.read();
     threads.get(&id).map(|t| ThreadInfo {
@@ -5688,6 +5989,7 @@ pub fn thread_info(state: State<'_, Arc<AppState>>, thread_id: String) -> Option
         permissions: t.session.permissions(),
         capabilities: t.session.capabilities(),
         diagnostics: t.session.diagnostics(),
+        placement: t.placement.clone(),
     })
 }
 
@@ -6195,7 +6497,7 @@ pub struct RetentionInfo {
 #[tauri::command]
 pub fn history_retention(state: State<'_, Arc<AppState>>) -> Result<RetentionInfo> {
     Ok(RetentionInfo {
-        days: state.retention_days(),
+        days: state.read_retention_days().map_err(CommandError::from)?,
         default_days: crate::state::DEFAULT_RETENTION_DAYS,
     })
 }
@@ -8241,6 +8543,8 @@ const OWNED_PREFIXES: &[(&str, &str)] = &[
         crate::state::WORKSPACE_CONSENT_BYTES_PREFIX,
         "workspace_dir_consent",
     ),
+    (crate::state::USER_RULE_PREFIX, "rules_add"),
+    (crate::state::RULE_SWITCH_PREFIX, "rules_switch"),
 ];
 
 /// What [`settings_set`] does with a key and a value: refuses a key another writer owns,
@@ -14065,17 +14369,17 @@ mod tests {
             block
         }
 
-        /// The write `lib/steprunner.ts` makes after the gate has allowed a step, byte for
-        /// byte: the line it was given and the one carriage return in the product. This is
-        /// the half `evaluate_action` cannot do and must not assume — see
-        /// [`crate::origin`], and `a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing`
-        /// below for what happens when it does not arrive.
+        /// The write `lib/steprunner.ts` makes after the gate has allowed a step. This is
+        /// the half `evaluate_action` cannot do and must not assume, see [`crate::origin`],
+        /// and `a_trigger_the_rules_allowed_and_nobody_submitted_names_nothing` below for
+        /// what happens when it does not arrive.
         fn submitted(
             origins: &crate::origin::PendingOrigins,
             pane: &tervin_core::PaneId,
-            command: &str,
+            allowed: &EvaluationResult,
         ) {
-            origins.written_to_a_pane(pane.as_str(), format!("{command}\r").as_bytes());
+            let origin = allowed.origin.expect("the gate recorded no dispatch");
+            origins.written_to_a_pane(pane.as_str(), origin);
         }
 
         #[test]
@@ -14103,7 +14407,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -14148,7 +14452,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -14205,7 +14509,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -14336,7 +14640,7 @@ mod tests {
             // trigger's own row, arriving second, said `human`. Two rows wrong, and the
             // one that mattered was the person's.
             let (rules, store, origins) = gate();
-            evaluate_action(
+            let result = evaluate_action(
                 &rules,
                 &store,
                 &origins,
@@ -14348,7 +14652,7 @@ mod tests {
             );
 
             let (theirs, mine) = (tervin_core::PaneId::new(), tervin_core::PaneId::new());
-            submitted(&origins, &theirs, "cargo fmt");
+            submitted(&origins, &theirs, &result);
             for pane in [&mine, &theirs] {
                 crate::ledger::record_block(
                     &store,
@@ -14380,7 +14684,7 @@ mod tests {
             // watched a trigger run is the ordinary thing to do, and a queue that answered
             // twice would file their command under the trigger's name.
             let (rules, store, origins) = gate();
-            evaluate_action(
+            let result = evaluate_action(
                 &rules,
                 &store,
                 &origins,
@@ -14392,7 +14696,7 @@ mod tests {
             );
 
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "cargo fmt");
+            submitted(&origins, &pane, &result);
             for _ in 0..2 {
                 crate::ledger::record_block(
                     &store,
@@ -14442,7 +14746,7 @@ mod tests {
             rule.reason = "Deploys are not run unattended.".to_string();
             rules.add_rule(rule);
 
-            evaluate_action(
+            let result = evaluate_action(
                 &rules,
                 &store,
                 &origins,
@@ -14453,11 +14757,10 @@ mod tests {
                 rules_engine::Ground::default(),
             );
 
-            // The write is made anyway, which is the stronger form of the claim: a denial
-            // leaves nothing behind for one to promote, so even the bytes going out — a
-            // person running the refused command by hand — names nobody.
+            // A denial leaves nothing behind for a write to promote, so a person running the
+            // refused command by hand names nobody.
+            assert_eq!(result.origin, None);
             let pane = tervin_core::PaneId::new();
-            submitted(&origins, &pane, "deploy.sh prod");
             crate::ledger::record_block(
                 &store,
                 &origins,
@@ -14717,6 +15020,8 @@ mod tests {
         vec![
             crate::state::consent_key(root),
             format!("{}2f746d70", crate::state::WORKSPACE_CONSENT_BYTES_PREFIX),
+            format!("{}an-id", crate::state::USER_RULE_PREFIX),
+            format!("{}built_in.sudo", crate::state::RULE_SWITCH_PREFIX),
             crate::state::CTL_KEY.to_string(),
             crate::state::TRIGGERS_KEY.to_string(),
             crate::state::RETENTION_KEY.to_string(),

@@ -69,7 +69,8 @@ fn a_window_that_cannot_be_read_deletes_nothing_and_is_said() {
     assert!(said.is_empty(), "{said:?}");
     let (events, output, _) = after_startup(Some(Value::Text("30".into())));
     assert!(!events && !output, "a window that was read pruned nothing");
-    for longer in ["60", "0"] {
+    // The last is further back than the calendar goes, and startup panicked on it (#505).
+    for longer in ["60", "0", "4294967295"] {
         let (events, output, said) = after_startup(Some(Value::Text(longer.into())));
         assert!(
             events && output,

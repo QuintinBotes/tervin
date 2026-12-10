@@ -25,12 +25,14 @@ import {
   Fold,
   ObservedNote,
   OnOff,
+  RuleForm,
   RulesTable,
   Segmented,
   SettingsNote,
   SettingsPage,
   SettingsRow,
   SettingsSection,
+  StopAskingDialog,
   ToolRow,
 } from "../../design/tervin/Settings";
 import * as api from "../../lib/api";
@@ -50,10 +52,15 @@ import { RolesSection } from "./roles";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
 import {
+  RULE_CATEGORIES,
+  RULE_KINDS,
   SETTINGS_SECTIONS,
   groupsOf,
   ruleEffect,
   rulePattern,
+  rulePatternOf,
+  ruleSwitches,
+  type RuleKind,
   systemAppearanceNote,
   type SettingsSectionId,
 } from "./useSettings";
@@ -152,18 +159,95 @@ function ThemeRows() {
   );
 }
 
-/** The rules `rules_list` returns, read only: nothing in this build saves a rule (spec 006). */
-function YourRules() {
+/**
+ * The switches over the built-in rules, the rules `rules_list` returns, and the form that adds
+ * a deny rule (spec 006). What is drawn changes only when the host has answered and the list is
+ * read again, so it is always the engine's. `onChanged` is for what else on the page drew it.
+ */
+function YourRules({ onChanged }: { onChanged: () => void }) {
   const [rules, setRules] = useState<api.PolicyRule[] | null>(null);
   const [unread, setUnread] = useState<string | null>(null);
-  useEffect(() => {
-    void api
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<RuleKind>("prefix");
+  const [text, setText] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  /** The rules a press would switch off, waiting on the warning. */
+  const [stopping, setStopping] = useState<api.PolicyRule[] | null>(null);
+
+  const reload = () =>
+    api
       .rulesList()
-      .then(setRules)
+      .then((read) => {
+        setRules(read);
+        setUnread(null);
+      })
       .catch((e) => setUnread(describeError(e)));
-  }, []);
+  const rulesAdded = useWorkspace((s) => s.rulesAdded);
+  useEffect(() => {
+    void reload();
+  }, [rulesAdded]);
+
+  const add = async () => {
+    setBusy(true);
+    setRefusal(null);
+    try {
+      await api.rulesAdd({ name, pattern: rulePatternOf(kind, text), effect: "deny", reason: reason.trim() || null });
+      setName("");
+      setText("");
+      setReason("");
+      await reload();
+      onChanged();
+    } catch (e) {
+      setRefusal(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const change = async (made: Promise<unknown>) => {
+    setRefusal(null);
+    try {
+      await made;
+    } catch (e) {
+      setRefusal(describeError(e));
+    }
+    await reload();
+    onChanged();
+  };
+  const switchRules = (of: api.PolicyRule[], on: boolean) =>
+    on ? void change(api.rulesSwitch(of.map((r) => r.id), true)) : setStopping(of);
+
   return (
     <>
+      {RULE_CATEGORIES.map(({ id, label, line }) => {
+        const of = (unread === null ? (rules ?? []) : []).filter((r) => r.category === id && ruleSwitches(r));
+        if (of.length === 0) return null;
+        const on = of.filter((r) => r.enabled).length;
+        return (
+          <SettingsRow
+            key={id}
+            label={t(label)}
+            description={on > 0 && on < of.length ? `${t(line)} ${t("settings.rules.category.some")}` : t(line)}
+          >
+            <OnOff
+              label={t(label)}
+              testId={`settings-rules-category-${id}`}
+              checked={on === of.length}
+              onChange={(next) => switchRules(of, next)}
+            />
+          </SettingsRow>
+        );
+      })}
+      <StopAskingDialog
+        names={stopping && stopping.map((r) => r.name).join(", ")}
+        onKeep={() => setStopping(null)}
+        onStop={() => {
+          const of = stopping ?? [];
+          setStopping(null);
+          void change(api.rulesSwitch(of.map((r) => r.id), false));
+        }}
+      />
       <SettingsRow label={t("settings.rules.title")} description={t("settings.rules.readOnly")} />
       {unread !== null ? (
         <SettingsNote testId="settings-rules-unread">{t("settings.rules.unread", { reason: unread })}</SettingsNote>
@@ -176,11 +260,30 @@ function YourRules() {
             pattern: rulePattern(r.pattern),
             // The name only where it says more than the pattern does.
             name: r.name === rulePattern(r.pattern) ? "" : r.name,
-            effect: ruleEffect(r.effect),
+            // A standing approval answers before the classifier's own checks ask.
+            effect: r.pattern.match === "classified" ? t("settings.rules.effect.classified") : ruleEffect(r.effect),
             enabled: r.enabled,
+            whose: t(r.source === "user" ? "settings.rules.whose.yours" : "settings.rules.whose.builtIn"),
+            onRemove: r.source === "user" ? () => void change(api.rulesRemove(r.id)) : undefined,
+            onSwitch: ruleSwitches(r) ? (on) => switchRules([r], on) : undefined,
           }))}
         />
       )}
+      <RuleForm
+        kinds={RULE_KINDS.map((k) => ({ id: k.id, label: t(k.label) }))}
+        kind={kind}
+        onKind={setKind}
+        name={name}
+        onName={setName}
+        text={text}
+        onText={setText}
+        reason={reason}
+        onReason={setReason}
+        onAdd={() => void add()}
+        busy={busy}
+        refusal={refusal}
+      />
+      <SettingsNote testId="settings-rules-contract">{t("settings.rules.contract")}</SettingsNote>
     </>
   );
 }
@@ -246,6 +349,7 @@ function AgentTools() {
 
 function SectionBody({ id }: { id: SettingsSectionId }) {
   const s = useWorkspace();
+  const [rulesChanged, setRulesChanged] = useState(0);
   switch (id) {
     case "appearance":
       return (
@@ -263,7 +367,7 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
     case "approvals":
       return (
         <>
-          <YourRules />
+          <YourRules onChanged={() => setRulesChanged((n) => n + 1)} />
           <ObservedNote />
           <Fold
             id="approvals-more"
@@ -271,7 +375,7 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
             line={t("settings.fold.approvals.line")}
           >
             <DisclosureField />
-            <RulesSection />
+            <RulesSection key={`${rulesChanged}.${s.rulesAdded}`} />
           </Fold>
         </>
       );

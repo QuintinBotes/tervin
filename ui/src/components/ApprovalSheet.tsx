@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 // two helpers and the label table are values this file renders, and a `* as api`
 // here would be the only one in the components directory.
 import {
-  type BlastRadius,
+  type ApprovalRequest,
   ctlStatus,
   leavesTheWorktree,
   REACH_LABEL,
@@ -150,7 +150,7 @@ export function ApprovalSheet() {
   /**
    * Where the command is pointed, when the host had anything to say about it.
    *
-   * Absent for a tool call rather than empty, and the difference matters: the host only
+   * Empty for a tool call, which `reachSentence` tells apart by kind: the host only
    * computes a radius for an `ActionKind::Command`, because `blast_radius` reads a
    * command line and `Write {"file_path":"…"}` is not one. Running the splitter over a
    * JSON rendering would place whatever happened to look path-shaped inside it.
@@ -188,10 +188,13 @@ export function ApprovalSheet() {
   // the edit in the textarea, and whether a decision is in flight. A refused decision
   // keeps the edit, because nothing was decided and it is still the answer the user
   // typed.
-  async function resolve(outcome: Record<string, unknown>) {
+  const asked = request;
+  async function resolve(outcome: Record<string, unknown> | "always deny") {
     setBusy(true);
     setNotConfirmed(null);
-    const answered = await s.resolveApproval(requestId, outcome);
+    const answered = await (outcome === "always deny"
+      ? s.alwaysDeny(asked)
+      : s.resolveApproval(requestId, outcome));
     // Read out of the store rather than out of `answered`, which only says whether the
     // call itself completed. A decision the host declined to put through is a *successful*
     // call carrying a word — the sheet is the one surface that has to react to that word
@@ -334,7 +337,7 @@ export function ApprovalSheet() {
             <div className="contents">
               <dt className="text-muted-foreground">It reaches</dt>
               <dd className="select-text" data-testid="approval-reaches">
-                {reachSentence(blast)}
+                {reachSentence(request)}
               </dd>
             </div>
             <div className="contents">
@@ -532,6 +535,21 @@ export function ApprovalSheet() {
           >
             {request.interceptable ? t("approval.dontRun") : t("approval.recordRefusal")}
           </Button>
+          {/* Only where a refusal refuses: a rule cannot stop what Tervin only watches. And
+              not over an edit, because the rule is for the line that was asked about. */}
+          {request.interceptable && command === request.action && (
+            <Button
+              size="lg"
+              variant="outline"
+              className="px-4"
+              data-testid="approval-always-deny"
+              title={t("approval.alwaysDeny.why")}
+              disabled={busy}
+              onClick={() => void resolve("always deny")}
+            >
+              {t("approval.alwaysDeny")}
+            </Button>
+          )}
 
           {/*
             Not a decision: the request stays pending, the action stays blocked, and the
@@ -674,9 +692,10 @@ export function ApprovalSheet() {
  *
  * Four answers, and the first two are the ones that matter:
  *
- * - **Absent.** The host computes a radius only for an `ActionKind::Command`, because
+ * - **Not a command.** The host computes a radius only for an `ActionKind::Command`, because
  *   `blast_radius` reads a command line and `Write {"file_path":"…"}` is not one. So this
- *   is "not a command line", not "reaches nothing" — an absence nothing measured.
+ *   is "not a command line", not "reaches nothing" — an absence nothing measured. It is
+ *   read off `kind`, because for anything else the host sends an empty radius.
  * - **Widenings and no named path.** A line made entirely of substitutions. Tervin could
  *   not tell where it points, which is the most important thing on the sheet when it is
  *   true and the thing a summary is most tempted to round off to "nothing".
@@ -686,8 +705,8 @@ export function ApprovalSheet() {
  * somebody stop reading. `leavesTheWorktree` is the same predicate the amber line below
  * uses, so the summary and the detail cannot disagree.
  */
-export function reachSentence(blast: BlastRadius | undefined): string {
-  if (blast === undefined) {
+export function reachSentence({ kind, blast }: Pick<ApprovalRequest, "kind" | "blast">): string {
+  if (blast === undefined || kind !== "command") {
     return "Tervin did not work this out: this request is not a command line.";
   }
   if (blast.named.length === 0) {
