@@ -514,8 +514,8 @@ export function useComposer() {
    *
    * `inFlight` is the design's `running || waiting` filter under the product's own name for
    * it, and the heading says *live*. The other two conditions are the honesty rule rather
-   * than the design: a `storedOnly` row is the memory of a Thread read back from the
-   * database with no session behind it, and a row carrying `paneId` is a session Tervin is
+   * than the design: a `storedOnly` row the registry gave no `info` for is the memory of a
+   * Thread read back from the database with no session behind it, and a row carrying `paneId` is a session Tervin is
    * observing in a pane rather than one it started, so it has no channel to send a prompt
    * down. Listing either would offer an address that nothing can be delivered to.
    */
@@ -523,7 +523,9 @@ export function useComposer() {
     () =>
       Object.values(s.threads).filter(
         (candidate) =>
-          inFlight(candidate.state) && !candidate.storedOnly && !candidate.paneId,
+          inFlight(candidate.state) &&
+          !(candidate.storedOnly && !candidate.info) &&
+          !candidate.paneId,
       ),
     [s.threads],
   );
