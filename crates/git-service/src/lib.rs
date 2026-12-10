@@ -510,6 +510,15 @@ impl GitService {
         }
     }
 
+    /// The checkout `root`'s worktree was cut from, or `root`'s own when it is that one. `None`
+    /// for a bare repository and a submodule, whose git directory is not inside the checkout.
+    pub fn main_checkout(&self, root: &Path) -> Option<PathBuf> {
+        let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+        let common = self.run(root, &args).ok()?;
+        let common = Path::new(common.strip_suffix('\n')?);
+        (common.file_name()? == ".git").then(|| common.parent().map(Path::to_path_buf))?
+    }
+
     /// Full repository status.
     pub fn status(&self, root: &Path) -> Result<RepoStatus> {
         let raw = self.run_bytes(
@@ -777,6 +786,21 @@ impl GitService {
             ],
         )
         .map(|sha| sha.trim().to_string())
+    }
+
+    /// Whether the file at `path`, from the top of the repository, is byte for byte the one
+    /// in `commit`. Compared by id, so neither is read here and no filter runs.
+    pub fn file_is_at(&self, root: &Path, commit: &str, path: &str) -> Result<bool> {
+        let there = self.run(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("{commit}:{path}"),
+            ],
+        )?;
+        Ok(there == self.run(root, &["hash-object", "--no-filters", "--", path])?)
     }
 
     pub fn branches(&self, root: &Path) -> Result<Vec<Branch>> {

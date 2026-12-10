@@ -33,6 +33,7 @@ pub mod ctl;
 pub mod disclosure;
 pub mod handoff_snapshots;
 pub mod hotkey;
+pub mod impact;
 pub mod isolation_defaults;
 pub mod ledger;
 pub mod macos;
@@ -1199,6 +1200,7 @@ pub fn run() -> anyhow::Result<()> {
             // rules
             commands::rules_list,
             commands::rules_pending,
+            commands::approval_impact,
             commands::rules_evaluate,
             commands::command_inspect,
             commands::rules_resolve,

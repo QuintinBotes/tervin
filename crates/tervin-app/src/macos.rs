@@ -2240,6 +2240,11 @@ pub mod notify {
         /// read as something Tervin said. Line breaks, including U+2028 and U+2029,
         /// become spaces, so a program cannot start a line of its own under Tervin's.
         pub fn clean(text: &str) -> String {
+            clean_to(text, FIELD_CHARS)
+        }
+
+        /// [`clean`], for a place with room for more than a banner has.
+        pub fn clean_to(text: &str, longest: usize) -> String {
             let kept: String = text
                 .chars()
                 .map(|c| if c.is_whitespace() { ' ' } else { c })
@@ -2249,8 +2254,8 @@ pub mod notify {
                 })
                 .collect();
             let joined = kept.split_whitespace().collect::<Vec<_>>().join(" ");
-            if joined.chars().count() > FIELD_CHARS {
-                joined.chars().take(FIELD_CHARS).collect::<String>() + "…"
+            if joined.chars().count() > longest {
+                joined.chars().take(longest).collect::<String>() + "…"
             } else {
                 joined
             }

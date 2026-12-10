@@ -2330,6 +2330,30 @@ export const STRINGS = {
   "tasks.reindex.failed": "The file index could not be rebuilt: {error}",
 
   // The approval drawn inside the pane where the command would run (spec 048, phase 3).
+  /** What an edit reaches (#342): Proofmesh's word, said as Proofmesh's in every sentence. */
+  "impact.dependents":
+    "Proofmesh: {n, plural, one {# place depends} other {# places depend}} on {what}, within three steps.",
+  "impact.dependents.atLeast":
+    "Proofmesh: at least {n, plural, one {# place depends} other {# places depend}} on {what}.",
+  "impact.dependents.none": "Proofmesh: it found nothing that depends on {what}.",
+  "impact.tests": "{n, plural, one {# test runs} other {# tests run}} it.",
+  "impact.tests.atLeast": "At least {n, plural, one {# test runs} other {# tests run}} it.",
+  "impact.tests.none": "It found no test that runs it.",
+  "impact.what.file": "this file",
+  "impact.what.one": "{name}",
+  "impact.what.more": "{name} and {n} more",
+  "impact.read.none_seen": "It read commit {commit}.",
+  "impact.read.other_commit":
+    "It read commit {commit}, which is not the one the agent is working from.",
+  "impact.read.other_file":
+    "It read commit {commit}, where this file is not the one the agent is editing.",
+  "impact.list.dependents": "Depends on it",
+  "impact.list.tests": "Tests that run it",
+  "impact.list.more": "and {n} more",
+  "impact.list.limits": "What it says it cannot see",
+  "impact.mainCheckout":
+    "Proofmesh reads the project's main checkout, not the agent's copy, and may have read changes nobody has committed. It changes nothing Tervin Rules decide.",
+
   "approvalCard.heading": "Agent is waiting for approval",
   // Not "waiting": Tervin could not have stopped this one, so nothing is held.
   "approvalCard.headingObserved": "Agent action observed",

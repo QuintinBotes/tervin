@@ -28,6 +28,7 @@ import {
 import { leavesTheWorktree, type ApprovalRequest } from "@/lib/api";
 import { answerStillReaches, approvalsForThread, useWorkspace } from "@/lib/store";
 import { t } from "@/lib/strings";
+import { EditImpact } from "@/design/tervin/EditImpact";
 import { NOT_CONFIRMED, reachSentence } from "@/components/ApprovalSheet";
 
 /** The minute clock the wait is read from: a wait in minutes has nothing to say per second. */
@@ -140,6 +141,8 @@ export function ApprovalCard({ request, total }: { request: ApprovalRequest; tot
               )}
             </div>
           </div>
+
+          <EditImpact request={request} />
 
           {!held && (
             <p className="text-xs" data-testid="approval-card-observed">
