@@ -1360,6 +1360,31 @@ async fn a_fifo_is_neither_read_nor_written() {
     }
 }
 
+#[tokio::test]
+async fn a_read_of_lines_it_cannot_count_is_refused() {
+    // #465: `"1"` was no limit at all, and the whole file came back.
+    let fixture = Fixture::new();
+    let notes = fixture.root().join("notes.md");
+    std::fs::write(&notes, "one\ntwo\nthree\n").unwrap();
+    let requests = json!([
+        [1, READ, { "path": notes, "limit": "1" }],
+        [2, READ, { "path": notes, "line": 1.5 }],
+        [3, READ, { "path": notes, "line": -1 }],
+        [4, READ, { "path": notes, "line": 2, "limit": 1 }],
+        [5, READ, { "path": notes, "line": null, "limit": null }],
+    ]);
+    let Some((replies, session)) = answers(&fixture, requests, arbiter()).await else {
+        return;
+    };
+    let _ = session.session.shutdown().await;
+    assert_eq!(replies.len(), 5);
+    for reply in &replies[..3] {
+        assert_eq!(reply["error"]["code"], json!(-32602), "{reply}");
+    }
+    assert_eq!(replies[3]["result"]["content"], json!("two"));
+    assert_eq!(replies[4]["result"]["content"], json!("one\ntwo\nthree\n"));
+}
+
 /// Tervin Rules holding a write while the person works on: asked about a file, it does what
 /// the file's name says to it, and then allows the write.
 struct EditedWhileAsked;

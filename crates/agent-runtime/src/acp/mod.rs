@@ -2342,6 +2342,22 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
         return;
     };
 
+    // ACP allows a 1-based line offset and a limit. One that cannot be read is no reason to send
+    // the whole file (#465).
+    let number = |name: &str| match params.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value.as_u64().map(Some).ok_or(()),
+    };
+    let (Ok(line), Ok(limit)) = (number("line"), number("limit")) else {
+        conn.respond_error(
+            id,
+            ERR_INVALID_PARAMS,
+            "`line` and `limit` are whole numbers, where they are sent.",
+        )
+        .await;
+        return;
+    };
+
     let path = match resolve_file(&conn.shared.project_root, raw) {
         Ok(path) => path,
         Err(refusal) => {
@@ -2359,9 +2375,6 @@ async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
 
-    // ACP allows a 1-based line offset and a limit.
-    let line = params.get("line").and_then(Value::as_u64);
-    let limit = params.get("limit").and_then(Value::as_u64);
     let content = if line.is_some() || limit.is_some() {
         let start = line.unwrap_or(1).saturating_sub(1) as usize;
         let lines: Vec<&str> = content.lines().skip(start).collect();
