@@ -187,10 +187,11 @@ export interface AgentSession {
  *
  * A Claude Code or Codex session id is a UUID, and every runtime id Tervin names is a
  * lowercase slug, so this refuses nothing real. It refuses an escape sequence, a space, a
- * shell metacharacter and anything long, which is what an OSC payload can carry.
+ * shell metacharacter and anything long, which is what an OSC payload can carry. A leading
+ * hyphen too: `claude --resume --some-flag` would hand the CLI a flag the payload chose.
  */
 function agentToken(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(value);
+  return typeof value === "string" && /^[A-Za-z0-9._][A-Za-z0-9._-]{0,127}$/.test(value);
 }
 
 function agentSessionOf(runtimeId: unknown, sessionId: unknown): AgentSession | null {

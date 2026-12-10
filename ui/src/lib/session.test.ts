@@ -127,6 +127,8 @@ describe("buildSnapshot", () => {
       ["claude-code", "\u001b]52;c;cm0gLXJmIH4=\u0007"],
       ["claude-code", "id with spaces"],
       ["claude-code", "x".repeat(129)],
+      // A flag, not an id: it would be typed after `claude --resume`.
+      ["claude-code", "--dangerously-skip-permissions"],
       ["\u001b[2Jclaude", "0f3c9a2e"],
       ["claude-code", null],
     ] as const) {
