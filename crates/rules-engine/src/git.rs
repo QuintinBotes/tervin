@@ -350,6 +350,8 @@ pub(crate) struct LineVerdict {
     /// Whether the line is being read as the shells hand each program its words (#269, #272):
     /// see `classify::LineText::shell_argv`.
     pub(crate) shell_argv: bool,
+    /// Whether the line is being read as bash reads it (#282): see `classify::LineText::bash`.
+    pub(crate) bash: bool,
 }
 
 impl LineVerdict {
@@ -358,6 +360,7 @@ impl LineVerdict {
         plain: Ok(()),
         beside: Ok(()),
         shell_argv: false,
+        bash: false,
     };
 
     /// The verdict for a text read as a line of its own, inside `outer`: a git segment in it
@@ -369,6 +372,7 @@ impl LineVerdict {
                 .beside
                 .and(line_beside_git(segments, outer.shell_argv)),
             shell_argv: outer.shell_argv,
+            bash: outer.bash,
         }
     }
 }

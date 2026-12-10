@@ -45,6 +45,7 @@ import { ThreadPanel } from "./ThreadPanel";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
 import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
+import { PromptsAbout } from "../surfaces/history/PromptsAbout";
 import { PromptHistory } from "./PromptHistory";
 import { BlocksPanel } from "./BlocksPanel";
 import { runAction } from "../App";
@@ -542,6 +543,26 @@ describe("controls that cannot act", () => {
 });
 
 describe("agent history retention", () => {
+  it("both_retention_explanations_distinguish_saved_pane_output_from_command_output", async () => {
+    vi.spyOn(api, "promptsSearch").mockResolvedValue([]);
+    vi.spyOn(api, "historyRetention").mockResolvedValue({ days: 30, default_days: 30 });
+
+    const history = render(<PromptHistory />);
+    await history.findByText(
+      "This covers agent history and saved pane output. Commands, and the output recorded in " +
+        "their blocks, are kept.",
+    );
+    history.unmount();
+
+    const about = render(<PromptsAbout />);
+    fireEvent.click(about.getByRole("button", { name: "About prompt history" }));
+    const text = about.container.textContent;
+    expect(text).toContain(
+      "Commands, and the output recorded in their blocks, are kept.",
+    );
+    expect(text).toContain("the rest of the agent history, and saved pane output expire");
+  });
+
   it("an_unreadable_retention_setting_says_so_rather_than_removing_the_control", async () => {
     // The row is the only place the retention period can be seen or changed, and it
     // used to be conditional on a read whose failure was swallowed — so the control,

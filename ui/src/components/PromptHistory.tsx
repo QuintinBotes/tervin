@@ -304,8 +304,8 @@ export function PromptHistory() {
           <span className="text-xs text-muted-foreground text-pretty">
             {/* The asymmetry is deliberate and worth stating: people assume a retention
                 setting applies to everything. */}
-            This covers agent transcripts only. Commands and their output are never
-            deleted.
+            This covers agent history and saved pane output. Commands, and the output
+            recorded in their blocks, are kept.
           </span>
         </div>
       )}
