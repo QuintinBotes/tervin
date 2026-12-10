@@ -3473,8 +3473,8 @@ pub struct AgentsOverview {
     /// adapter says it can take a model, not because a launch showed it.
     pub model_selection: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
     /// The program names Tervin knows as agents, so a restore can tell a saved pane that may
-    /// start one (#434). `None` is "cannot say", and the window then runs no saved program.
-    pub agent_programs: Option<Vec<String>>,
+    /// start one (#434).
+    pub agent_programs: Vec<String>,
     /// Where the files the UI mentions actually are.
     ///
     /// Resolved rather than written into the interface, because the location differs by
@@ -3507,26 +3507,19 @@ pub fn model_selection_by_runtime(
 
 /// Every agent program Tervin ships an integration for, and every one a profile names.
 ///
-/// `None` where the profile file is there and cannot be read: the profiles held then are the
-/// bootstrap's, and an agent only that file names would be missing from the list.
-fn agent_programs_for_restore(profiles: &[AgentProfile], file: &Path) -> Option<Vec<String>> {
-    // What the file says now as well as what was loaded, which can be older than it.
-    let on_disk = match ProfileConfig::read(file) {
-        Ok(config) => config.profiles,
-        Err(_) if matches!(file.try_exists(), Ok(false)) => Vec::new(),
-        Err(_) => return None,
-    };
+/// What the file says now as well as what was loaded, which can be older than it. A file that
+/// cannot be read adds nothing: an agent only it names is not told from another program.
+fn agent_programs_for_restore(profiles: &[AgentProfile], file: &Path) -> Vec<String> {
+    let on_disk = ProfileConfig::read(file).map_or_else(|_| Vec::new(), |config| config.profiles);
     let own = profiles
         .iter()
         .chain(&on_disk)
         .filter_map(|profile| Path::new(&profile.binary).file_name())
         .map(|name| name.to_string_lossy().into_owned());
-    Some(
-        agent_runtime::agent_programs()
-            .into_iter()
-            .chain(own)
-            .collect(),
-    )
+    agent_runtime::agent_programs()
+        .into_iter()
+        .chain(own)
+        .collect()
 }
 
 /// The user's own configuration. Cheap, local, and cannot fail on a missing binary.
@@ -12996,29 +12989,30 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_file_that_cannot_be_read_names_no_agent_programs() {
+    fn a_restore_is_told_the_agents_tervin_ships_and_those_a_profile_names() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("agents.toml");
         let mut own = AgentProfile::default_claude();
         own.binary = "/opt/tools/Review Assistant".into();
+        let has = |names: &[String], name: &str| names.iter().any(|n| n == name);
 
-        // No file is the first run, where the shipped list is the whole of it.
-        let names = agent_programs_for_restore(&[own.clone()], &file).unwrap();
+        let loaded = agent_programs_for_restore(&[own.clone()], &file);
         for name in ["claude", "codex", "gemini", "Review Assistant"] {
-            assert!(names.iter().any(|n| n == name), "{name}: {names:?}");
+            assert!(has(&loaded, name), "{name}: {loaded:?}");
         }
 
         // A file put right since it was loaded names its own agents, not only the loaded ones.
         let written = toml::to_string(&ProfileConfig {
-            profiles: vec![own.clone()],
+            profiles: vec![own],
             ..Default::default()
         });
         std::fs::write(&file, written.unwrap()).unwrap();
-        let names = agent_programs_for_restore(&[], &file).unwrap();
-        assert!(names.iter().any(|n| n == "Review Assistant"), "{names:?}");
+        let on_disk = agent_programs_for_restore(&[], &file);
+        assert!(has(&on_disk, "Review Assistant"), "{on_disk:?}");
 
+        // One that cannot be read leaves what Tervin ships, so ssh and a shell still run.
         std::fs::write(&file, "[[profile]\nid = ").unwrap();
-        assert_eq!(agent_programs_for_restore(&[own], &file), None);
+        assert!(has(&agent_programs_for_restore(&[], &file), "claude"));
     }
 
     #[test]

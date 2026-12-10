@@ -438,8 +438,6 @@ export interface Pane {
    */
   heldCommand?: HeldCommand;
   offerHeld?: boolean;
-  /** Held only because the host could not say what it is, so the next restore asks again. */
-  heldUnknown?: { remote: boolean };
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
@@ -736,20 +734,37 @@ export function describeBroadcast(
 /** The last write of the appearance that was asked for, until it has answered. */
 let appearanceWrite: Promise<void> | null = null;
 
-/** The last save or delete of the session that was asked for. See {@link afterSessionWrites}. */
-let sessionWrites: Promise<unknown> = Promise.resolve();
+/** Saves of the session on their way, and the last delete of it. See {@link deleteSession}. */
+const sessionSaves = new Set<Promise<unknown>>();
+let sessionDelete: Promise<unknown> | null = null;
 
 /**
- * Save or delete the session after every save and delete already asked for has finished.
+ * Delete the session after every save and delete already asked for has finished; a save asked
+ * for meanwhile waits for it, in {@link saveAfterDelete}.
  *
- * One at a time because they undo each other's rows: a delete that lands late takes a fresh
- * save with it, and a save that lands late leaves output behind a delete that was said to
- * have removed it all (#437).
+ * They undo each other's rows: a delete that lands late takes a fresh save with it, and a save
+ * that lands late leaves output behind a delete that was said to have removed it all (#437).
  */
-function afterSessionWrites<T>(write: () => Promise<T>): Promise<T> {
-  const next = sessionWrites.then(write);
-  sessionWrites = next.catch(() => {});
-  return next;
+function deleteSession(write: () => Promise<void>): Promise<void> {
+  const asked = Promise.all([...sessionSaves, sessionDelete]).then(write);
+  const settled = asked
+    .catch(() => {})
+    .finally(() => {
+      if (sessionDelete === settled) sessionDelete = null;
+    });
+  sessionDelete = settled;
+  return asked;
+}
+
+/**
+ * Save the session, at once unless a delete of it is on its way. Never behind another save: the
+ * last is sent as the window goes, and what is still queued then is lost.
+ */
+function saveAfterDelete(write: () => Promise<void>): Promise<void> {
+  const asked = sessionDelete ? sessionDelete.then(write) : write();
+  const settled: Promise<void> = asked.catch(() => {}).finally(() => sessionSaves.delete(settled));
+  sessionSaves.add(settled);
+  return asked;
 }
 
 /** Delete the saved layout and every pane's saved output. Rejects if either was refused. */
@@ -5567,7 +5582,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // ------------------------------------------------------------------ panes
 
   forgetSession: () =>
-    afterSessionWrites(async () => {
+    deleteSession(async () => {
       if (get().appearance.restoreSession) return;
       try {
         await deleteSavedSession();
@@ -5577,8 +5592,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       }
     }),
 
-  saveSession: (serialisePane, onSaved) => afterSessionWrites(async () => {
-    const state = get();
+  saveSession: async (serialisePane, onSaved) => {
     // Nothing is written until startup has said what this window holds, and this is the
     // only guard that covers both writers: the debounced effect in `App.tsx` and the
     // `pagehide` flush beside it.
@@ -5596,68 +5610,74 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Refusing an *empty* snapshot would have been the smaller change and the wrong one:
     // closing the last tab is a state `closeTab` calls "the empty state, not a broken
     // one", and a window left that way has to come back that way.
-    if (!state.bootstrapped) return;
-    if (!state.appearance.restoreSession) {
+    if (!get().bootstrapped) return;
+    if (!get().appearance.restoreSession) {
       // Switched off: forget what was already saved rather than leaving a stale layout
       // and old terminal output on disk indefinitely. Not said: `forgetSession` is the
       // delete somebody asked for, and this is each later try.
-      await deleteSavedSession().catch(() => {});
+      await deleteSession(async () => {
+        if (!get().appearance.restoreSession) await deleteSavedSession().catch(() => {});
+      });
       return;
     }
+    await saveAfterDelete(async () => {
+      const state = get();
+      // It may have been switched off while this waited.
+      if (!state.appearance.restoreSession) return;
+      const snapshot = buildSnapshot(state, new Date().toISOString());
+      try {
+        await api.workspaceSave(SESSION_ID, "Last session", JSON.stringify(snapshot));
+      } catch {
+        // A failed save costs the next restore, not this session. Not worth a notice.
+        return;
+      }
 
-    const snapshot = buildSnapshot(state, new Date().toISOString());
-    try {
-      await api.workspaceSave(SESSION_ID, "Last session", JSON.stringify(snapshot));
-    } catch {
-      // A failed save costs the next restore, not this session. Not worth a notice.
-      return;
-    }
-
-    // Each pane's visible history, keyed by the id the snapshot recorded.
-    await Promise.all(
-      snapshot.panes.map(async (saved) => {
-        // A pane reading input it does not echo is at a password prompt, and its screen
-        // is the one screen that must not reach the database. Skipped before it is
-        // serialised rather than only refused at the other end — the host refuses it
-        // too, and both are wanted: this one keeps the text out of an IPC payload, and
-        // that one is the last point before the write and knows the pane's real state.
-        //
-        // The cost is stated rather than hidden: this pane keeps whatever row the last
-        // save left, so a restore brings back an older screen. The pane says it is
-        // holding a password prompt while it holds one, which is where the reason is
-        // readable — a capture that stops without saying so is a capability claim in
-        // reverse.
-        if (state.panes[saved.id]?.secureInput) return;
-        const body = serialisePane(saved.id);
-        if (!body) return;
-        await api
-          .scrollbackSave(
-            saved.id,
-            state.panes[saved.id]?.backendId ?? null,
-            saved.program ?? saved.heldCommand?.program ?? null,
-            saved.cwd || null,
-            body,
-          )
-          .then(() => onSaved?.(saved.id))
-          .catch(() => {});
-      }),
-    );
-    // Panes that are gone should not keep their output. Done after the save so a pane
-    // still in the snapshot is never caught by it.
-    //
-    // A pane's `restoreKey` is kept alongside its own id, and that is not tidiness: a
-    // save runs shortly after a restore — the restore *is* a layout change — and a pane
-    // reads the output it is restoring from a moment later still. Retaining only the
-    // new ids deleted the row the pane was about to read, so a restore that was merely
-    // slow became a restore with nothing to show and no way back. One generation is
-    // held at most: the next restart gives each pane a new key and drops the last.
-    const live = Object.values(state.panes)
-      .map((pane) => pane.restoreKey)
-      .filter((key): key is string => Boolean(key));
-    await api
-      .scrollbackRetain([...new Set([...snapshot.panes.map((p) => p.id), ...live])])
-      .catch(() => {});
-  }),
+      // Each pane's visible history, keyed by the id the snapshot recorded.
+      await Promise.all(
+        snapshot.panes.map(async (saved) => {
+          // A pane reading input it does not echo is at a password prompt, and its screen
+          // is the one screen that must not reach the database. Skipped before it is
+          // serialised rather than only refused at the other end — the host refuses it
+          // too, and both are wanted: this one keeps the text out of an IPC payload, and
+          // that one is the last point before the write and knows the pane's real state.
+          //
+          // The cost is stated rather than hidden: this pane keeps whatever row the last
+          // save left, so a restore brings back an older screen. The pane says it is
+          // holding a password prompt while it holds one, which is where the reason is
+          // readable — a capture that stops without saying so is a capability claim in
+          // reverse.
+          if (state.panes[saved.id]?.secureInput) return;
+          const body = serialisePane(saved.id);
+          if (!body) return;
+          await api
+            .scrollbackSave(
+              saved.id,
+              state.panes[saved.id]?.backendId ?? null,
+              saved.program ?? saved.heldCommand?.program ?? null,
+              saved.cwd || null,
+              body,
+            )
+            .then(() => onSaved?.(saved.id))
+            .catch(() => {});
+        }),
+      );
+      // Panes that are gone should not keep their output. Done after the save so a pane
+      // still in the snapshot is never caught by it.
+      //
+      // A pane's `restoreKey` is kept alongside its own id, and that is not tidiness: a
+      // save runs shortly after a restore — the restore *is* a layout change — and a pane
+      // reads the output it is restoring from a moment later still. Retaining only the
+      // new ids deleted the row the pane was about to read, so a restore that was merely
+      // slow became a restore with nothing to show and no way back. One generation is
+      // held at most: the next restart gives each pane a new key and drops the last.
+      const live = Object.values(state.panes)
+        .map((pane) => pane.restoreKey)
+        .filter((key): key is string => Boolean(key));
+      await api
+        .scrollbackRetain([...new Set([...snapshot.panes.map((p) => p.id), ...live])])
+        .catch(() => {});
+    });
+  },
 
   renameThread: async (threadId, title) => {
     // The host trims and bounds, and answers with what it stored — so the row is set from
@@ -5850,7 +5870,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           .agentsOverview()
           .then(({ agent_programs: names }) =>
             // The host always names the ones Tervin ships, so an empty list is no answer.
-            names?.length && names.every((name) => typeof name === "string") ? names : null,
+            names?.length && names.every((name) => name && typeof name === "string") ? names : null,
           )
           .catch(() => null)
       : [];
@@ -5862,7 +5882,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         created.push(pane);
         return pane.id;
       },
-      (command) => agents && startsAgent(command, agents),
+      (command) => !agents || startsAgent(command, agents),
     );
     // Nothing usable in the file, so the caller opens a fresh pane instead.
     if (plan.tabs.length === 0) return false;
@@ -5886,7 +5906,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         ...(planned.agentSession ? { restoredAgent: planned.agentSession } : {}),
         ...(planned.heldCommand ? { heldCommand: planned.heldCommand } : {}),
         ...(planned.offerHeld ? { offerHeld: true } : {}),
-        ...(planned.heldUnknown ? { heldUnknown: planned.heldUnknown } : {}),
       };
     }
 

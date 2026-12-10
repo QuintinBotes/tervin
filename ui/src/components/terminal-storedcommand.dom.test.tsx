@@ -153,9 +153,10 @@ describe("a command stored with a launch configuration", () => {
     await waitFor(() => expect(offer()).toBeDefined());
     expect(offer()!.stays).toBe(true);
 
+    // Typing it is not known to have reached the shell, so only Dismiss takes the toast away.
     offer()!.action!.onSelect();
     expect(written()).toEqual(["npm run dev"]);
-    expect(offer()?.leaving ?? true).toBe(true);
+    expect(offer()!.leaving).toBe(false);
   });
 
   it("is_withdrawn_when_its_pane_is_closed", async () => {
@@ -180,8 +181,12 @@ describe("a command stored with a launch configuration", () => {
     output(PROMPT + PROMPT_END);
     await waitFor(() => expect(offer()).toBeDefined());
 
+    const pressed = offer()!.action!.onSelect;
     act(() => heard.get("pane://exited")!({ paneId: BACKEND_PANE, exitCode: 0 }));
     expect(offer()?.leaving ?? true).toBe(true);
+    // Its button is drawn until the toast has faded.
+    pressed();
+    expect(written()).toEqual([]);
   });
 
   it("is_withdrawn_when_a_new_session_replaces_a_shell_this_window_lost", async () => {

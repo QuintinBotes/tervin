@@ -806,9 +806,9 @@ export interface AgentsOverview {
   model_selection: Record<string, CapabilityLevel>;
   /**
    * The program names the host knows as agents, for telling a saved pane that can start one
-   * (#434). Null or absent is "not known", never "none".
+   * (#434). Absent is "not known", never "none".
    */
-  agent_programs?: string[] | null;
+  agent_programs?: string[];
   /** Resolved paths, because they differ by platform. Never hard-code them. */
   profiles_path: string;
   mcp_path: string;

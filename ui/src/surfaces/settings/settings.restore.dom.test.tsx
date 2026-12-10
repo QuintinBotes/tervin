@@ -142,6 +142,18 @@ describe("Switching off Reopen last session", () => {
     expect(writes).toEqual(["clear"]);
   });
 
+  it("sends_a_save_at_once_while_an_earlier_one_is_still_on_its_way", async () => {
+    // The last one is sent as the window goes, and a window that has gone sends nothing later.
+    const row = answer<void>();
+    vi.mocked(api.scrollbackSave).mockReturnValueOnce(row.promise);
+    const earlier = save();
+    await waitFor(() => expect(api.scrollbackSave).toHaveBeenCalled());
+    const last = save();
+    expect(api.workspaceSave).toHaveBeenCalledTimes(2);
+    row.resolve();
+    await Promise.all([earlier, last]);
+  });
+
   it("deletes_nothing_when_it_is_back_on_before_the_delete_is_sent", async () => {
     const row = answer<void>();
     vi.mocked(api.scrollbackSave).mockReturnValueOnce(row.promise);

@@ -4053,11 +4053,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (restoredAgent) term.write(restoredAgentBanner(restoredAgent, resume));
       // The session's own resume comes first: the pane has one prompt, and the saved command
       // would start the same agent again from its beginning.
-      const held =
-        !resume && restored?.offerHeld && restored.heldCommand
-          ? heldCommandLine(restored.heldCommand)
-          : null;
-      if (held) {
+      const keptBack = resume || !restored?.offerHeld ? undefined : restored.heldCommand;
+      const held = keptBack ? heldCommandLine(keptBack) : null;
+      if (keptBack) {
         term.write(
           paneNote("what this pane was opened with may start an agent, so it was not started again"),
         );
@@ -5464,9 +5462,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         action: {
           label: t("app.toast.storedCommand.type"),
           onSelect: () => {
+            // Withdrawn, and drawn until it has faded.
+            if (!handles.offer) return;
             const wrote = writeToPane(paneId, stored);
-            if (wrote === "written") withdrawOffer();
-            else {
+            if (wrote !== "written") {
               useWorkspace
                 .getState()
                 .pushNotice(paneWriteRefusal(wrote, t("app.notice.storedCommandNoShell")));

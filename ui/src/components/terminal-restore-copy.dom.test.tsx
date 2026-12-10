@@ -29,7 +29,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { beginPaneMove } from "../lib/panemove";
 import { leaf, serialise, splitPane } from "../lib/panes";
-import { buildSnapshot, SESSION_VERSION } from "../lib/session";
+import { SESSION_VERSION } from "../lib/session";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
 import { checkpointSerialiser, TerminalPane } from "./TerminalPane";
 
@@ -751,6 +751,15 @@ describe("A saved program that can start an agent", () => {
     });
   });
 
+  it("is_not_offered_where_no_one_line_is_the_same_words_in_every_shell", async () => {
+    const { config, host } = await restoreOne({ program: "claude", args: ["-p", "don't deploy"] });
+    expect(config.program ?? null).toBeNull();
+    await waitFor(() => expect(screenOf(host)).toContain("was not started again"));
+    prompt();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(offers()).toEqual([]);
+  });
+
   it("is_held_again_at_the_next_restart", async () => {
     const { config } = await restoreOne({ heldCommand: { program: "claude", args: ["go"] } });
     expect(config.program ?? null).toBeNull();
@@ -768,26 +777,16 @@ describe("A saved program that can start an agent", () => {
 
   it.each([
     ["could not answer", () => vi.mocked(api.agentsOverview).mockRejectedValue(new Error("gone"))],
-    [
-      "does not know its own agents",
-      () => vi.mocked(api.agentsOverview).mockResolvedValue({ profiles: [], agent_programs: null } as unknown as api.AgentsOverview),
-    ],
-    ...[[], [null]].map((agent_programs): [string, () => unknown] => [
+    ...[null, [], [null], [""]].map((agent_programs): [string, () => unknown] => [
       `answers_${JSON.stringify(agent_programs)}`,
       () => vi.mocked(api.agentsOverview).mockResolvedValue({ profiles: [], agent_programs } as unknown as api.AgentsOverview),
     ]),
   ])("is_anything_while_the_host_%s", async (_what, arrange) => {
     arrange();
-    const { config, id } = await restoreOne({ program: "/opt/bin/mystery", args: ["x"], remote: true });
+    const { config } = await restoreOne({ program: "/opt/bin/mystery", args: ["x"] });
     expect(config.program ?? null).toBeNull();
-    // The shell started in its place is on this machine, and what is saved is the pane it was.
-    await waitFor(() => expect(useWorkspace.getState().panes[id]!.remote).toBeUndefined());
-    // Only until the host can say: the next restart asks again, rather than never running it.
-    expect(buildSnapshot(useWorkspace.getState(), "").panes[0]).toMatchObject({
-      program: "/opt/bin/mystery",
-      args: ["x"],
-      remote: true,
-    });
+    prompt();
+    await waitFor(() => expect(offers()).toHaveLength(1));
   });
 
   it("is_named_by_the_resume_and_not_twice_where_the_session_was_seen", async () => {

@@ -17,11 +17,11 @@ restore, unless the pane carries an `agentSession` (T040). A pane whose saved pr
 
 **Change.** (Revised after round 1; its findings are named.)
 
-1. Host: `AgentsOverview` gains `agent_programs: Option<Vec<String>>`, the file names of the agent
+1. Host: `AgentsOverview` gains `agent_programs: Vec<String>`, the file names of the agent
    CLIs Tervin knows: `registry::agent_programs()` in `agent-runtime`, built from `GENERIC_AGENTS`,
    `known_acp_agents()` and the built-in adapters' default binaries, plus the binary of each agent
    profile the person saved. No second list: a test fails when a registered adapter's program is
-   missing. `None` when `agents.toml` is there and cannot be read (finding 2).
+   missing. An `agents.toml` that cannot be read adds nothing to it (after round 3, below).
 2. Window: `restoreSession` asks for it when, and only when, a saved pane names a command, before
    any pane is made. `startsAgent({ program, args }, names)` matches a word whose file name is an
    agent's name, or a part of a word, once quotes are dropped, that is the name or the name
@@ -33,7 +33,7 @@ restore, unless the pane carries an `agentSession` (T040). A pane whose saved pr
 4. After no supervisor handed the pane back, the command is offered by #334's toast: typed at the
    prompt on a press, each argument quoted, no Return. A Claude session's own resume comes first
    (finding 9). A T042 command that names no agent is kept and not offered.
-5. If the host does not answer, answers no list, or answers `null`, every saved program is held.
+5. If the host does not answer, or answers no list of names, every saved program is held.
 
 **Covered, and not covered**: spec 055, "Not claimed".
 
@@ -60,8 +60,9 @@ one. A pane that is gone loses its mark.
 
 ## #437: "deleted" is said after the delete answered
 
-1. Saves and the clear run one at a time, in the order asked for, so a clear cannot land after a
-   later save, nor a save already on its way after the clear that says it deleted everything.
+1. A clear waits for every save and clear already asked for, and a save waits for a clear on its
+   way, so a clear cannot land after a later save, nor a save already on its way after the clear
+   that says it deleted everything. A save never waits for a save.
 2. Switching off asks for the clear and says what it answered: deleted, or not deleted and why. If
    the setting is back on by the time the clear's turn comes, nothing is deleted and nothing said.
 3. Host: `scrollback_load` answers nothing for a row older than the retention window, read by the
@@ -71,5 +72,23 @@ one. A pane that is gone loses its mark.
 
 ## #429: a saved command's toast stays until answered
 
-`pushToast({ stays: true })` sets no clock. The toast has a Dismiss beside Type it; Type it takes it
-away when the command was typed, and closing the pane takes it away.
+`pushToast({ stays: true })` sets no clock. The toast has a Dismiss beside Type it; it goes
+away when Dismiss is pressed, and the pane closing or its shell ending or being replaced does too.
+
+## After round 3
+
+Round 3 was a NO-GO at the cap. What it found this change to introduce is out, by removal where
+there was something to remove; none of this has been reviewed again.
+
+- A command held because the host could not be asked was saved as a program again for the next
+  restore (P1 1). Out: it stays held. `agents.toml` that cannot be read no longer holds
+  everything, which would then have been for good; the agents Tervin ships are still held.
+- A save waited for the save before it (P2 1). Out: only a clear and a save wait for each other.
+- Type it took its own toast away on a write nothing had confirmed (P2 2). Out: Dismiss does. A
+  withdrawn toast's button does nothing while it fades.
+- A command holding a quote or a backslash is written differently by different shells (P2 3). It
+  is held and not offered.
+
+Standing, each in the tree before this change, which narrows it: `env -S` with its own escapes (P1
+2), a remote pane whose top-level `program` is local (P1 4), and a preference write that fails
+(round 2, finding 4).

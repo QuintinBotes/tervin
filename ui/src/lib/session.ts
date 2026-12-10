@@ -271,7 +271,6 @@ export interface SnapshotSource {
       backendId?: string;
       threadId: string | null;
       heldCommand?: HeldCommand;
-      heldUnknown?: { remote: boolean };
       /** Present on a tmux control-mode pane, which a snapshot never keeps. */
       tmuxCc?: { connectionId: string };
     }
@@ -358,12 +357,7 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
         const held = pane.program
           ? { program: pane.program, args: pane.args ?? [] }
           : pane.heldCommand;
-        if (held && pane.heldUnknown && !agentSeen) {
-          // Saved as it was, so the next restore asks again what it is.
-          saved.program = held.program;
-          saved.args = held.args;
-          if (pane.heldUnknown.remote) saved.remote = true;
-        } else if (held) saved.heldCommand = held;
+        if (held) saved.heldCommand = held;
       }
       if (pane.env?.length) saved.env = pane.env;
       if (pane.profileId) saved.profileId = pane.profileId;
@@ -508,11 +502,6 @@ export interface RestoredPane extends SavedPane {
   restoreKey: string;
   /** Whether `heldCommand` can start an agent, and so is offered in place of being run. */
   offerHeld?: boolean;
-  /**
-   * Set when it is held only because the host could not say which programs are agents. Whether
-   * the pane was remote is kept with it, because the shell started in its place is not.
-   */
-  heldUnknown?: { remote: boolean };
 }
 
 export interface RestoredTab {
@@ -593,15 +582,17 @@ export function startsAgent({ program, args }: HeldCommand, agents: string[]): b
 }
 
 /**
- * A held command as one line a shell reads back as the same words.
+ * A held command as one line a shell reads back as the same words, or null where it depends on
+ * the shell.
  *
  * `env` goes first where the program itself has to be quoted: PowerShell and nushell take a
  * quoted word in that place for a string and print it.
  *
- * shortcut: a word holding a single quote is written the POSIX way, which those two misread.
+ * shortcut: null for a word holding a quote or a backslash, which shells write differently.
  * Quote for the pane's own shell once that is known here.
  */
-export function heldCommandLine({ program, args }: HeldCommand): string {
+export function heldCommandLine({ program, args }: HeldCommand): string | null {
+  if ([program, ...args].some((word) => /['\\]/.test(word))) return null;
   const line = [program, ...args].map(shellQuote).join(" ");
   return shellQuote(program) === program ? line : `env ${line}`;
 }
@@ -609,9 +600,8 @@ export function heldCommandLine({ program, args }: HeldCommand): string {
 /**
  * Turn a snapshot into the tabs and panes to create.
  *
- * `mayStart` says which saved programs can start an agent, or null where that is not known:
- * those come back as a shell with the program in `heldCommand`. A layout passes nothing, because
- * it opens on a press.
+ * `mayStart` says which saved programs can start an agent: those come back as a shell with the
+ * program in `heldCommand`. A layout passes nothing, because it opens on a press.
  *
  * `freshId` supplies a new pane id per saved pane, because the old ones belong to
  * processes that no longer exist. Tabs whose panes have all been dropped are left out
@@ -620,7 +610,7 @@ export function heldCommandLine({ program, args }: HeldCommand): string {
 export function planRestore(
   snapshot: SessionSnapshot,
   freshId: (savedPane: SavedPane) => string,
-  mayStart: (command: HeldCommand) => boolean | null = () => false,
+  mayStart: (command: HeldCommand) => boolean = () => false,
 ): RestorePlan {
   const bySavedId = new Map(snapshot.panes.map((p) => [p.id, p]));
   const created = new Map<string, RestoredPane>();
@@ -643,8 +633,7 @@ export function planRestore(
       // So does one whose program can start an agent, seen or not (#434).
       const { program, args, ...plain } = saved;
       const command = program ? { program, args: args ?? [] } : saved.heldCommand;
-      const verdict = command ? mayStart(command) : false;
-      const offerHeld = verdict !== false;
+      const offerHeld = command !== undefined && mayStart(command);
       const held = saved.agentSession || (program && offerHeld);
       const base = held ? { ...plain, ...(command ? { heldCommand: command } : {}) } : saved;
       const pane: RestoredPane = {
@@ -652,9 +641,6 @@ export function planRestore(
         newId: freshId(base),
         restoreKey: savedId,
         ...(offerHeld ? { offerHeld } : {}),
-        ...(program && verdict === null && !saved.agentSession 
-          ? { heldUnknown: { remote: saved.remote === true } }
-          : {}),
       };
       created.set(savedId, pane);
       idsInTab.push(pane.newId);
