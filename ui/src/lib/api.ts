@@ -5620,11 +5620,18 @@ export interface PlanGateResult {
 export const taskList = (filter?: TaskQuery) => invoke<TaskCard[]>("task_list", { filter });
 
 /** The open project's checks, in the order they run. */
-export const projectGatesList = () => invoke<ProjectGateRow[]>("project_gates_list");
+export const projectGatesList = (expectedProject: string) =>
+  invoke<ProjectGateRow[]>("project_gates_list", { expectedProject });
 
-/** Replace them. `expectedProject` is checked as `taskCreate` checks it. */
-export const projectGatesSave = (expectedProject: string, gates: ProjectGate[]) =>
-  invoke<ProjectGateRow[]>("project_gates_save", { expectedProject, gates });
+/**
+ * Replace them, where they are still `was`. `expectedProject` is checked as `taskCreate`
+ * checks it.
+ */
+export const projectGatesSave = (
+  expectedProject: string,
+  was: ProjectGate[],
+  gates: ProjectGate[],
+) => invoke<ProjectGateRow[]>("project_gates_save", { expectedProject, was, gates });
 
 /** Run a Task's checks now. `board://checks` says when the card has something new. */
 export const taskGatesRun = (taskId: string) => invoke<void>("task_gates_run", { taskId });

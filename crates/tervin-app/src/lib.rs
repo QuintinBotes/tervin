@@ -1408,6 +1408,7 @@ pub fn run() -> anyhow::Result<()> {
             // The other: a `proofmesh mcp` ends at the end of its stdin, which this
             // process dying is, unless it is too busy to read.
             link_state.proofmesh.stop_all();
+            gates::stop_all();
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.
             drop(link_state.keep_awake.lock().take());

@@ -189,7 +189,7 @@ describe("a card's checks", () => {
     fireEvent.click(screen.getByTestId("board-send-back"));
     const note = screen.getByLabelText("Note") as HTMLTextAreaElement;
     expect(note.value).toBe(
-      'The check "test" did not pass: exit 1\n\nIt ran: run test\n\n' +
+      'The check "test" did not pass: exit 1\n\nIts command: run test\n\n' +
         "The end of what it printed:\n1 failed, 3 passed",
     );
     expect(did).toEqual([]);
@@ -200,6 +200,29 @@ describe("a card's checks", () => {
       ["a", "send_back", "Fix the test."],
     ]);
     expect(screen.queryByLabelText("Note")).toBeNull();
+  });
+
+  it("keep_the_note_somebody_is_writing_and_send_it_to_no_other_agent", async () => {
+    const heard = new Map<string, () => void>();
+    vi.spyOn(api, "on").mockImplementation(async (name, hear) => {
+      heard.set(name, hear as () => void);
+      return () => {};
+    });
+    const move = vi.spyOn(api, "taskMove");
+    const verdict = vi.spyOn(api, "taskVerdict");
+    await open([checked("in_progress")]);
+    fireEvent.click(screen.getByTestId("board-send-back"));
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Fix the test." } });
+    const other = checked("in_progress", { gates_running: true });
+    other.task.thread_id = "th_2";
+    vi.mocked(api.taskList).mockResolvedValue([other]);
+    await act(async () => heard.get("board://checks")!());
+    expect(screen.getByTestId("board-card-checks").textContent).toContain("Checks running");
+    await act(async () => fireEvent.click(screen.getByTestId("board-send-back-confirm")));
+    expect(move).not.toHaveBeenCalled();
+    expect(verdict).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Fix the test.");
+    expect(useWorkspace.getState().notices.at(-1)).toContain("has moved on");
   });
 
   it("keep_the_note_of_a_send_back_that_was_refused", async () => {

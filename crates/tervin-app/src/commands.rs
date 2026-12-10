@@ -5877,6 +5877,7 @@ pub async fn thread_send(
     agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
         .map_err(|e| CommandError::new("send", e))?;
+    crate::gates::thread_sent(&state, &id);
     Ok(notices)
 }
 

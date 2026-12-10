@@ -1724,8 +1724,9 @@ every command that writes a Spec refuses that id.
 A person may import its `tasks.md`, which files a Task for each unticked line in one transaction
 and starts none. The board's step 6 is the `speckit_tasks` table that remembers which line each
 came from: the feature, the T-id, the line as written and what it waits on. It is a table and not
-columns on `tasks`, so it needs no entry in `UPGRADES`; the step's other two tables,
-`project_gates` and `task_gates`, hold a project's checks and what a Task's last run of them said. The guard is in the store, under the
+columns on `tasks`, so it needs no entry in `UPGRADES`; the step's other tables,
+`project_gates`, `task_gates` and `task_gate_runs`, hold a project's checks and what a Task's last run
+of them said. The guard is in the store, under the
 write lock, in the launch's claim and in every move into In progress that is not a verdict's Send
 back, and it says "T014 waits on T012, T013." Only a Task that is done settles a wait. A tick in
 the file settles one only where the board holds no Task for that line, because an agent ticks its
@@ -1742,7 +1743,8 @@ the Task's worktree to the first that does not pass, each on a line that passes 
 command does; one that needs approval waits for a person, and one that Rules or a person refuses is
 recorded as refused. A card says what Tervin saw, "exit 1", and keeps what the check printed as the
 check's own words. A Task in a container is not checked, because a check would run its code outside
-it. A new launch or a Send back clears the results, so none is drawn beside work it is not about.
+it. A new launch, a Send back, a prompt to its Thread or an edit of the list clears the results, so none
+is drawn beside work it is not about. Quitting Tervin stops a check that is running.
 
 **`tervin-app/src/work.rs` is where the file and the row meet, and it is the only place they
 do.** The six `spec_*` commands of spec section 8.5 live there, and so do the seven `task_*`

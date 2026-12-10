@@ -127,7 +127,7 @@ fn nothing_that_writes_a_spec_takes_a_spec_kit_feature() {
     let refusals = [
         work::save_spec_text(&board, dir.path(), &id, "x").map(drop),
         work::approve_spec(&board, dir.path(), &id, "x".into()).map(drop),
-        work::resolve_spec_question(&board, dir.path(), &id, "marker-0", "x").map(drop),
+        work::resolve_spec_question(&board, dir.path(), &id, "marker-0", "", "x").map(drop),
     ];
     for refused in refusals {
         assert_eq!(refused.unwrap_err().code, "speckit_spec");

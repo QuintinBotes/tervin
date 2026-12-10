@@ -256,7 +256,7 @@ function refuseColumn(column: Column, source?: TaskStatus): string | null {
 export function findings(gate: api.TaskGate): string {
   return [
     `The check "${gate.name}" did not pass: ${gate.said}`,
-    `It ran: ${gate.command}`,
+    `Its command: ${gate.command}`,
     gate.output && `The end of what it printed:\n${gate.output}`,
   ]
     .filter(Boolean)
@@ -415,7 +415,17 @@ export function useBoard(): BoardView {
   const [problem, setProblem] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [launching, setLaunching] = useState<BoardView["pendingLaunch"]>(null);
-  const [sendingBack, setSendingBack] = useState<string | null>(null);
+  /**
+   * The Send back somebody is writing, as it was when they pressed. Not read off the cards
+   * again: a check that runs meanwhile would take the note away from under them.
+   */
+  const [sendingBack, setSendingBack] = useState<{
+    id: string;
+    key: string;
+    thread: string | null;
+    note: string;
+    project: string | null;
+  } | null>(null);
   const [focus, setFocus] = useState<BoardFocus | null>(null);
   /** [`sharedOn`]'s answer for the cards on screen, by Task id. */
   const [shared, setShared] = useState<Record<string, string[]>>({});
@@ -462,7 +472,6 @@ export function useBoard(): BoardView {
     // and confirming it would send a delete for a Task the host no longer scopes to.
     setDeletingId(null);
     setLaunching(null);
-    setSendingBack(null);
     setFocus(null);
     setRoleNames(null);
   }
@@ -674,7 +683,7 @@ export function useBoard(): BoardView {
     const task = entry.task;
     return [
       { label: task.status === "in_review" ? "Open verdict bar" : "Start agent run", onSelect: () => launchCard(task.id, "menu") },
-      ...(task.status === "in_progress" && task.thread_id !== null && task.worktree !== null
+      ...((task.status === "in_progress" || task.status === "in_review") && task.thread_id !== null && task.worktree !== null
         ? [{ label: "Run checks", onSelect: () => void runChecks(task.id) }]
         : []),
       {
@@ -765,10 +774,19 @@ export function useBoard(): BoardView {
    * Send a Task back with a note, through Review as any Send back goes: the verdict is what
    * reaches the agent, or keeps the note for the next one, and what records it.
    */
-  const sendBack = async (entry: api.TaskCard, note: string): Promise<void> => {
+  const sendBack = async (
+    { id, key, thread }: NonNullable<typeof sendingBack>,
+    note: string,
+  ): Promise<void> => {
     if (!stillThisProject()) return;
-    const { id, key, status } = entry.task;
     try {
+      // Read again, because the note is for the agent whose work it was and no other.
+      const now = (await api.taskList()).find((entry) => entry.task.id === id)?.task;
+      const status = now?.thread_id === thread ? now.status : null;
+      if (status !== "in_progress" && status !== "in_review") {
+        pushNotice(`${key} has moved on since its checks stopped. Nothing was sent.`);
+        return;
+      }
       if (status === "in_progress") await api.taskMove(id, "in_review");
       await api.taskVerdict(id, "send_back", note);
       setSendingBack(null);
@@ -800,7 +818,15 @@ export function useBoard(): BoardView {
       stoppedAt: at?.name ?? null,
       sendBack: at
         ? () => {
-            if (stillThisProject()) setSendingBack(id);
+            if (stillThisProject()) {
+              setSendingBack({
+                id,
+                key: entry.task.key,
+                thread: entry.task.thread_id,
+                note: findings(at),
+                project,
+              });
+            }
           }
         : null,
       runAgain: running ? null : () => void runChecks(id),
@@ -909,14 +935,13 @@ export function useBoard(): BoardView {
     ? null
     : cards.find((entry) => entry.task.id === deletingId) ?? null;
 
-  const returning = cards.find((entry) => entry.task.id === sendingBack) ?? null;
-  const found = returning && stopped(returning);
+  const returning = sendingBack?.project === project ? sendingBack : null;
 
   return {
     refuseColumn,
-    pendingSendBack: returning && found && {
-      key: returning.task.key,
-      note: findings(found),
+    pendingSendBack: returning && {
+      key: returning.key,
+      note: returning.note,
       cancel: () => setSendingBack(null),
       send: (note) => sendBack(returning, note),
     },

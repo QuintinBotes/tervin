@@ -13,16 +13,30 @@ import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { Group, SettingsButton, TextField } from "./controls";
 
+const plain = (rows: api.ProjectGateRow[]): api.ProjectGate[] =>
+  rows.map(({ name, command }) => ({ name, command }));
+
 export function ChecksSection() {
   // The project the list was read for, sent with the Save so the host can refuse another.
   const [project] = useState(() => useWorkspace.getState().environment?.project_key ?? null);
   const [rows, setRows] = useState<api.ProjectGateRow[] | null>(null);
+  // As they were read, sent with the Save so it cannot write over somebody else's.
+  const [was, setWas] = useState<api.ProjectGate[]>([]);
+  const [saving, setSaving] = useState(false);
   const [changed, setChanged] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const read = (found: api.ProjectGateRow[]) => {
+    setRows(found);
+    setWas(plain(found));
+  };
   useEffect(() => {
-    api.projectGatesList().then(setRows, (e) => setProblem(describeError(e)));
-  }, []);
+    if (project === null) {
+      setProblem(t("settings.checks.noproject"));
+      return;
+    }
+    api.projectGatesList(project).then(read, (e) => setProblem(describeError(e)));
+  }, [project]);
 
   const edit = (next: api.ProjectGateRow[]) => {
     setRows(next);
@@ -31,87 +45,93 @@ export function ChecksSection() {
   const save = async () => {
     if (rows === null || project === null) return;
     setProblem(null);
+    setSaving(true);
     try {
-      setRows(await api.projectGatesSave(project, rows.map(({ name, command }) => ({ name, command }))));
+      read(await api.projectGatesSave(project, was, plain(rows)));
       setChanged(false);
     } catch (e) {
       setProblem(describeError(e));
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
     <div className="tv flex min-w-0 flex-col">
       <Group label={t("settings.label.checks")} hint={t("settings.checks.hint")}>
-        {rows?.map((row, at) => {
-          const put = (over: Partial<api.ProjectGateRow>) =>
-            edit(rows.map((other, i) => (i === at ? { ...other, ...over } : other)));
-          const n = at + 1;
-          return (
-            <div
-              key={at}
-              data-testid={`check-${at}`}
-              className="flex min-w-0 flex-col gap-2 rounded-lg border p-2"
-            >
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2">
-                <TextField
-                  label={`Check ${n}, name`}
-                  value={row.name}
-                  onChange={(name) => put({ name })}
-                />
-                <TextField
-                  label={`Check ${n}, command`}
-                  value={row.command}
-                  spellCheck={false}
-                  // About the command as it was saved, so not once it is being changed.
-                  note={row.note ?? undefined}
-                  onChange={(command) => put({ command, note: null })}
-                />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {at > 0 && (
+        {/* What is drawn is what is being saved. */}
+        <fieldset disabled={saving} className="contents">
+          {rows?.map((row, at) => {
+            const put = (over: Partial<api.ProjectGateRow>) =>
+              edit(rows.map((other, i) => (i === at ? { ...other, ...over } : other)));
+            const n = at + 1;
+            return (
+              <div
+                key={at}
+                data-testid={`check-${at}`}
+                className="flex min-w-0 flex-col gap-2 rounded-lg border p-2"
+              >
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2">
+                  <TextField
+                    label={`Check ${n}, name`}
+                    value={row.name}
+                    onChange={(name) => put({ name })}
+                  />
+                  <TextField
+                    label={`Check ${n}, command`}
+                    value={row.command}
+                    spellCheck={false}
+                    // About the command as it was saved, so not once it is being changed.
+                    note={row.note ?? undefined}
+                    onChange={(command) => put({ command, note: null })}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {at > 0 && (
+                    <SettingsButton
+                      variant="ghost"
+                      size="inline"
+                      label={`Run check ${n} earlier`}
+                      onClick={() => edit([...rows.slice(0, at - 1), row, rows[at - 1]!, ...rows.slice(n)])}
+                    >
+                      Run earlier
+                    </SettingsButton>
+                  )}
                   <SettingsButton
                     variant="ghost"
                     size="inline"
-                    label={`Run check ${n} earlier`}
-                    onClick={() => edit([...rows.slice(0, at - 1), row, rows[at - 1]!, ...rows.slice(n)])}
+                    label={`Remove check ${n}`}
+                    onClick={() => edit(rows.filter((other) => other !== row))}
                   >
-                    Run earlier
+                    Remove
                   </SettingsButton>
-                )}
-                <SettingsButton
-                  variant="ghost"
-                  size="inline"
-                  label={`Remove check ${n}`}
-                  onClick={() => edit(rows.filter((other) => other !== row))}
-                >
-                  Remove
-                </SettingsButton>
+                </div>
               </div>
-            </div>
-          );
-        })}
-        {rows !== null && (
-          <div className="flex flex-wrap items-center gap-2">
-            <SettingsButton
-              variant="ghost"
-              size="band"
-              testId="check-add"
-              onClick={() => edit([...rows, { name: "", command: "", note: null }])}
-            >
-              Add check
-            </SettingsButton>
-            {changed && (
+            );
+          })}
+          {rows !== null && (
+            <div className="flex flex-wrap items-center gap-2">
               <SettingsButton
-                variant="primary"
+                variant="ghost"
                 size="band"
-                testId="checks-save"
-                onClick={() => void save()}
+                testId="check-add"
+                onClick={() => edit([...rows, { name: "", command: "", note: null }])}
               >
-                Save checks
+                Add check
               </SettingsButton>
-            )}
-          </div>
-        )}
+              {changed && (
+                <SettingsButton
+                  variant="primary"
+                  size="band"
+                  testId="checks-save"
+                  onClick={() => void save()}
+                >
+                  Save checks
+                </SettingsButton>
+              )}
+            </div>
+          )}
+        </fieldset>
         {problem && (
           <div className="text-xs text-foreground" data-testid="checks-problem" role="alert">
             {problem}

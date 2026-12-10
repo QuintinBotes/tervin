@@ -67,7 +67,7 @@ impl World {
             })
             .collect();
         board
-            .save_project_gates(&task.project_root, &gates)
+            .save_project_gates(&task.project_root, &[], &gates)
             .unwrap();
         let ledger = Arc::new(block_engine::Store::open_in_memory().unwrap());
         let world = Self {
@@ -225,6 +225,37 @@ fn a_check_that_needs_a_person_runs_only_once_one_approves_it() {
 }
 
 #[test]
+fn a_check_approved_after_its_task_has_gone_does_not_run() {
+    let world = Arc::new(World::with(&["touch held"]));
+    world.rule("touch held", Effect::RequireApproval);
+    let inner = world.clone();
+    let host = world.host(move |request| {
+        inner.board.delete_task(&inner.task.id).unwrap();
+        inner.rules.resolve(&request.id, once());
+        inner.holds.release(&request.id, HeldAnswer::Approved);
+    });
+    gates::run(&host, &world.task.id).unwrap();
+    assert!(!world.worktree().join("held").exists());
+    assert!(world.runs().is_empty());
+}
+
+#[test]
+fn how_long_a_person_took_to_answer_is_not_how_long_the_check_ran() {
+    let world = Arc::new(World::with(&["touch held"]));
+    world.rule("touch held", Effect::RequireApproval);
+    let inner = world.clone();
+    let answered = Arc::new(Mutex::new(None));
+    let at = answered.clone();
+    let host = world.host(move |request| {
+        *at.lock() = Some(tervin_core::now());
+        inner.rules.resolve(&request.id, once());
+        inner.holds.release(&request.id, HeldAnswer::Approved);
+    });
+    gates::run(&host, &world.task.id).unwrap();
+    assert!(world.runs()[0].run.started_at >= answered.lock().unwrap());
+}
+
+#[test]
 fn a_check_rules_refuse_is_not_run_and_nobody_is_asked() {
     let world = World::with(&["touch denied", "touch after"]);
     world.rule("touch denied", Effect::Deny);
@@ -307,7 +338,7 @@ fn another_tervin_checking_the_task_is_left_to_it() {
     let refused = gates::run(&host, &world.task.id).unwrap_err();
     assert_eq!(refused, "Another Tervin is running this Task's checks.");
     assert!(!gates::is_running(&world.task.id));
-    drop(held);
+    held.unlock().unwrap();
     gates::run(&host, &world.task.id).unwrap();
     assert!(world.worktree().join("out").exists());
 }
@@ -338,7 +369,8 @@ fn a_project_saves_only_its_own_checks_and_only_whole_ones() {
             name: name.into(),
             command: command.into(),
         };
-        work::save_gates(&world.board, &root, expected, vec![gate]).map_err(|e| e.code)
+        let was = world.board.project_gates(&key).unwrap();
+        work::save_gates(&world.board, &root, expected, &was, vec![gate]).map_err(|e| e.code)
     };
     assert_eq!(
         save("/elsewhere", "test", "true").unwrap_err(),

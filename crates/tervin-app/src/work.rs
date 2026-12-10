@@ -1665,24 +1665,29 @@ pub struct ProjectGateRow {
     pub note: Option<String>,
 }
 
-/// This project's checks, in the order they run.
+/// This project's checks, in the order they run. `expected_project` is compared as
+/// [`task_create`] does.
 #[tauri::command]
-pub async fn project_gates_list(state: State<'_, Arc<AppState>>) -> Result<Vec<ProjectGateRow>> {
+pub async fn project_gates_list(
+    state: State<'_, Arc<AppState>>,
+    expected_project: String,
+) -> Result<Vec<ProjectGateRow>> {
     let board = state.work.clone();
-    let project = project_key(&state.project_root());
-    blocking(move || list_gates(&board, &project)).await
+    let root = state.project_root();
+    blocking(move || list_gates(&board, &self::expected_project(&root, &expected_project)?)).await
 }
 
-/// Replace this project's checks. `expected_project` is compared as [`task_create`] does.
+/// Replace this project's checks, where they are still `was`, which the form was drawn from.
 #[tauri::command]
 pub async fn project_gates_save(
     state: State<'_, Arc<AppState>>,
     expected_project: String,
+    was: Vec<ProjectGate>,
     gates: Vec<ProjectGate>,
 ) -> Result<Vec<ProjectGateRow>> {
     let board = state.work.clone();
     let root = state.project_root();
-    blocking(move || save_gates(&board, &root, &expected_project, gates)).await
+    blocking(move || save_gates(&board, &root, &expected_project, &was, gates)).await
 }
 
 /// Run a Task's checks now. It answers once they are started; `board://checks` says when
@@ -1724,9 +1729,10 @@ pub fn list_gates(board: &Board, project: &str) -> Result<Vec<ProjectGateRow>> {
 /// Why the program a check starts with was not found, where its first word is one's name. A
 /// word the shell itself runs is not looked for, and neither is anything quoted or assigned.
 fn missing_program(command: &str) -> Option<String> {
-    const THE_SHELLS_OWN: [&str; 14] = [
+    const THE_SHELLS_OWN: [&str; 24] = [
         "cd", "test", "echo", "export", "set", "unset", "exec", "eval", "exit", "if", "for",
-        "while", "case", "command",
+        "while", "case", "command", "read", "printf", "true", "false", ".", "until", "trap",
+        "ulimit", "umask", "wait",
     ];
     let program = command.split_whitespace().next()?;
     let a_name = program
@@ -1742,6 +1748,7 @@ pub fn save_gates(
     board: &Board,
     root: &Path,
     expected: &str,
+    was: &[ProjectGate],
     gates: Vec<ProjectGate>,
 ) -> Result<Vec<ProjectGateRow>> {
     let project = expected_project(root, expected)?;
@@ -1763,7 +1770,7 @@ pub fn save_gates(
         }
     }
     board
-        .save_project_gates(&project, &gates)
+        .save_project_gates(&project, was, &gates)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
     list_gates(board, &project)
 }

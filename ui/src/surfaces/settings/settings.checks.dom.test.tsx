@@ -72,12 +72,21 @@ describe("the project's checks", () => {
       .mockRejectedValueOnce({ code: "bad_check", message: "A check needs a name." })
       .mockResolvedValueOnce(gates.map((gate) => ({ ...gate, note: null })));
     await act(async () => fireEvent.click(screen.getByTestId("checks-save")));
-    expect(save).toHaveBeenCalledWith("/proj", gates);
+    const read = [
+      { name: "lint", command: "pnpm lint" },
+      { name: "test", command: "pnpm test" },
+    ];
+    expect(save).toHaveBeenCalledWith("/proj", read, gates);
     expect(screen.getByTestId("checks-problem").textContent).toBe("A check needs a name.");
     expect(said("Check 2, name")).toBe("build");
 
     await act(async () => fireEvent.click(screen.getByTestId("checks-save")));
     expect(screen.queryByTestId("checks-problem")).toBeNull();
     expect(screen.queryByTestId("checks-save")).toBeNull();
+    // The next Save is against what this one wrote.
+    fireEvent.click(screen.getByLabelText("Remove check 2"));
+    save.mockResolvedValueOnce([{ ...gates[0]!, note: null }]);
+    await act(async () => fireEvent.click(screen.getByTestId("checks-save")));
+    expect(save).toHaveBeenLastCalledWith("/proj", gates, gates.slice(0, 1));
   });
 });

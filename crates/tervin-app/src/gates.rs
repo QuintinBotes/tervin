@@ -45,6 +45,23 @@ const DRAIN: Duration = Duration::from_secs(2);
 /// The Tasks whose checks are running here, and whether to run them again once they end.
 static RUNNING: LazyLock<Mutex<HashMap<TaskId, bool>>> = LazyLock::new(Mutex::default);
 
+/// The process groups of the checks running here.
+static GROUPS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+fn kill_group(group: i32) {
+    // SAFETY: called with `GROUPS` held, on a group that is in it. Its leader is a child
+    // nothing has waited on yet, so the id cannot have been given to anything else.
+    unsafe { libc::kill(-group, libc::SIGKILL) };
+}
+
+/// Stop every check running here, because Tervin is quitting. One left running would be
+/// beside the next launch's run of the same checks, in the same directory.
+pub fn stop_all() {
+    for group in GROUPS.lock().iter() {
+        kill_group(*group);
+    }
+}
+
 /// What a run reads and writes.
 pub struct Host {
     pub board: Arc<Board>,
@@ -82,7 +99,7 @@ pub fn run(host: &Host, id: &TaskId) -> Result<(), String> {
         // finds nothing running and starts its own.
         let mut running = RUNNING.lock();
         match running.get_mut(id) {
-            Some(again) if *again && ended.is_ok() => *again = false,
+            Some(again) if *again => *again = false,
             _ => {
                 running.remove(id);
                 std::mem::forget(claim);
@@ -141,22 +158,50 @@ pub fn start(state: &Arc<AppState>, app: &tauri::AppHandle, id: TaskId) {
 
 /// A Thread finished: check the Task it was working on, where there is one and its project
 /// has checks.
+///
+/// Returns at once: the Thread's events wait behind whatever calls this.
 pub fn thread_finished(state: &Arc<AppState>, app: &tauri::AppHandle, thread: &ThreadId) {
-    let due = state.work.task_on_thread(thread).and_then(|task| {
-        let Some(task) = task else { return Ok(None) };
-        let gates = state.work.project_gates(&task.project_root)?;
-        Ok((!gates.is_empty()).then_some(task.id))
+    let (state, app, thread) = (Arc::clone(state), app.clone(), thread.clone());
+    std::thread::spawn(move || {
+        let due = state.work.task_on_thread(&thread).and_then(|task| {
+            let Some(task) = task else { return Ok(None) };
+            let gates = state.work.project_gates(&task.project_root)?;
+            Ok((!gates.is_empty()).then_some(task.id))
+        });
+        match due {
+            Ok(Some(id)) => start(&state, &app, id),
+            Ok(None) => {}
+            Err(e) => tracing::warn!("could not read a Task's checks: {e}"),
+        }
     });
-    match due {
-        Ok(Some(id)) => start(state, app, id),
-        Ok(None) => {}
-        Err(e) => tracing::warn!("could not read a Task's checks: {e}"),
+}
+
+/// A person gave a Thread more to do, so what the checks said is about work it is changing.
+pub fn thread_sent(state: &Arc<AppState>, thread: &ThreadId) {
+    let (board, thread) = (Arc::clone(&state.work), thread.clone());
+    std::thread::spawn(move || {
+        let forgotten = board
+            .task_on_thread(&thread)
+            .and_then(|task| task.map_or(Ok(()), |task| board.clear_task_gates(&task.id)));
+        if let Err(e) = forgotten {
+            tracing::warn!("could not forget a Task's checks: {e}");
+        }
+    });
+}
+
+/// Let go in so many words: closing the file would leave it held by any process that is
+/// being started at that moment and has not yet closed its copy.
+struct Lock(std::fs::File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
     }
 }
 
 /// The lock that keeps two Tervin processes from checking one Task at once. The system lets
 /// it go when the process ends, however it ends.
-fn lock(board: &Board, id: &TaskId) -> Result<Option<std::fs::File>, String> {
+fn lock(board: &Board, id: &TaskId) -> Result<Option<Lock>, String> {
     let Some(path) = board.path() else {
         return Ok(None);
     };
@@ -171,7 +216,7 @@ fn lock(board: &Board, id: &TaskId) -> Result<Option<std::fs::File>, String> {
     };
     let file = open().map_err(|e| format!("The checks could not be started: {e}"))?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
+        Ok(()) => Ok(Some(Lock(file))),
         Err(std::fs::TryLockError::WouldBlock) => {
             Err("Another Tervin is running this Task's checks.".to_string())
         }
@@ -189,12 +234,20 @@ fn once(host: &Host, id: &TaskId) -> Result<(), String> {
     let (Some(worktree), Some(thread)) = (&task.worktree, &task.thread_id) else {
         return Err(format!("{} has no work to check yet.", task.key));
     };
+    if !still_on(host, id, thread) {
+        return Err(format!("{} has no work to check.", task.key));
+    }
     let _held = lock(&host.board, id)?;
     let gates = host.board.project_gates(&task.project_root).map_err(said)?;
-    host.board.clear_task_gates(id).map_err(said)?;
+    let run = tervin_work::mint_id("checks");
+    host.board.begin_task_gates(id, &run).map_err(said)?;
     (host.changed)();
     for (position, gate) in gates.into_iter().enumerate() {
-        let (result, said_word, output) = check(host, &task, thread, Path::new(worktree), &gate);
+        let Some((result, said_word, output)) =
+            check(host, &task, thread, Path::new(worktree), &gate)
+        else {
+            break;
+        };
         let outcome = TaskGate {
             position: position as i64,
             name: gate.name,
@@ -206,7 +259,7 @@ fn once(host: &Host, id: &TaskId) -> Result<(), String> {
         };
         let recorded = host
             .board
-            .record_task_gate(id, thread, &outcome)
+            .record_task_gate(id, &run, &outcome)
             .map_err(said)?;
         (host.changed)();
         if !recorded || result != GateResult::Pass {
@@ -216,15 +269,22 @@ fn once(host: &Host, id: &TaskId) -> Result<(), String> {
     Ok(())
 }
 
-/// Run one check, and say what came of it.
+/// Whether a Task is still in progress or in review with the Thread whose work this is.
+fn still_on(host: &Host, id: &TaskId, thread: &ThreadId) -> bool {
+    let on = host.board.task_on_thread(thread);
+    matches!(on, Ok(Some(task)) if task.id == *id)
+}
+
+/// Run one check, and say what came of it, or `None` where its work has gone meanwhile and
+/// nothing was run.
 fn check(
     host: &Host,
     task: &Task,
     thread: &ThreadId,
     worktree: &Path,
     gate: &ProjectGate,
-) -> (GateResult, String, String) {
-    let unverified = |said: String| (GateResult::Unverified, said, String::new());
+) -> Option<(GateResult, String, String)> {
+    let unverified = |said: String| Some((GateResult::Unverified, said, String::new()));
     if task.isolation != Isolation::Worktree {
         return unverified(
             "Not run. This Task's agent works in a container, and a check would run its code \
@@ -232,22 +292,33 @@ fn check(
                 .to_string(),
         );
     }
-    let cwd = working_directory(worktree, Path::new(&task.project_root));
-    if !cwd.is_dir() {
-        return unverified(format!("Not run. {} is not there.", cwd.display()));
-    }
-    let started = tervin_core::now();
-    let record = |outcome, exit_code, held| {
+    let project = Path::new(&task.project_root);
+    let cwd = match working_directory(worktree, project) {
+        Ok(cwd) => cwd,
+        Err(why) => return unverified(format!("Not run. {why}")),
+    };
+    let record = |started, outcome, exit_code, held| {
         let run = run_of(task, gate, &cwd, started, outcome, exit_code, held);
         if let Err(e) = host.recorder.rows().store.append_run(&run) {
             tracing::warn!("a check could not be recorded in the ledger: {e}");
         }
     };
     if let Err((held, why)) = allowed(host, task, gate, &cwd, thread) {
-        record(Outcome::Refused, None, held);
+        record(tervin_core::now(), Outcome::Refused, None, held);
         return unverified(format!("Not run. {why}"));
     }
+    // Asking a person can take hours, and the answer was about the work as it was then.
+    if !still_on(host, &task.id, thread) {
+        return None;
+    }
+    if working_directory(worktree, project).as_ref() != Ok(&cwd) {
+        return unverified(format!(
+            "Not run. {} changed while it waited.",
+            cwd.display()
+        ));
+    }
 
+    let started = tervin_core::now();
     let (ended, output) = execute(&gate.command, &cwd, LIMIT);
     let (result, outcome, code, said) = match ended {
         Ok(status) => match (status.code(), status.signal()) {
@@ -270,8 +341,8 @@ fn check(
         },
         Err((outcome, why)) => (GateResult::Unverified, outcome, None, why),
     };
-    record(outcome, code, Gate::EnforcedAllow);
-    (result, said, output)
+    record(started, outcome, code, Gate::EnforcedAllow);
+    Some((result, said, output))
 }
 
 /// Ask Rules about a check, and a person where Rules says to. The error is what the Ledger
@@ -361,16 +432,29 @@ fn allowed(
 }
 
 /// The directory in a worktree that is the project, which is below it where the project is
-/// below its repository.
-fn working_directory(worktree: &Path, project: &Path) -> PathBuf {
+/// below its repository. Its links are resolved, and one that leads out of the worktree is
+/// refused: an agent could have put it there, and a check is for this Task's work.
+fn working_directory(worktree: &Path, project: &Path) -> Result<PathBuf, String> {
     let below = git_service::GitService::new()
         .repo_root(project)
         .and_then(|repo| repo.canonicalize().ok())
         .and_then(|repo| project.strip_prefix(repo).ok().map(Path::to_path_buf))
         .filter(|below| !below.as_os_str().is_empty());
-    match below {
-        Some(below) => worktree.join(below),
-        None => worktree.to_path_buf(),
+    let at = below.map_or(worktree.to_path_buf(), |below| worktree.join(below));
+    let gone = |_| format!("{} is not there.", at.display());
+    let (top, resolved) = (
+        worktree.canonicalize().map_err(gone)?,
+        at.canonicalize().map_err(gone)?,
+    );
+    if !resolved.starts_with(&top) {
+        return Err(format!(
+            "{} leads out of this Task's worktree.",
+            at.display()
+        ));
+    }
+    match resolved.is_dir() {
+        true => Ok(resolved),
+        false => Err(format!("{} is not a directory.", at.display())),
     }
 }
 
@@ -383,6 +467,7 @@ fn run_of(
     exit_code: Option<i32>,
     held: Gate,
 ) -> Run {
+    let git = git_service::GitService::new();
     Run {
         id: RunId::new(),
         parent_id: None,
@@ -391,9 +476,12 @@ fn run_of(
         },
         intent: gate.command.clone(),
         cwd: cwd.display().to_string(),
-        repo_root: Some(task.project_root.clone()),
+        repo_root: git
+            .repo_root(Path::new(&task.project_root))
+            .map(|repo| repo.display().to_string()),
         worktree: task.worktree.clone(),
-        branch: task.branch.clone(),
+        // The branch that is there, since an agent may have left the one it was given.
+        branch: git.status(cwd).ok().and_then(|status| status.branch),
         started_at,
         ended_at: tervin_core::now(),
         exit_code,
@@ -424,9 +512,12 @@ fn execute(
         .stderr(Stdio::piped())
         // A group of its own, so stopping a check stops what it started.
         .process_group(0);
-    if let Ok(path) = std::env::join_paths(tervin_core::binaries::search_dirs()) {
+    // Absolute ones only: a relative entry is a directory of the checkout's own here.
+    let dirs = tervin_core::binaries::search_dirs();
+    if let Ok(path) = std::env::join_paths(dirs.iter().filter(|dir| dir.is_absolute())) {
         child.env("PATH", path);
     }
+    let mut groups = GROUPS.lock();
     let mut child = match child.spawn() {
         Ok(child) => child,
         Err(e) => {
@@ -434,6 +525,9 @@ fn execute(
             return (Err((Outcome::Failed, why)), String::new());
         }
     };
+    let group = child.id() as i32;
+    groups.push(group);
+    drop(groups);
     let tail = Arc::new(Mutex::new(VecDeque::new()));
     let (done, drained) = mpsc::channel();
     let pipes: [Option<Box<dyn Read + Send>>; 2] = [
@@ -449,18 +543,29 @@ fn execute(
     }
     let deadline = Instant::now() + limit;
     let ended = loop {
-        match child.try_wait() {
+        // Under one lock with the list, so a group on it is never one already reaped.
+        let mut groups = GROUPS.lock();
+        let seen = child.try_wait();
+        let late = matches!(seen, Ok(None)) && Instant::now() >= deadline;
+        if late {
+            kill_group(group);
+            // Itself too, in case it left the group it was started in.
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if late || !matches!(seen, Ok(None)) {
+            groups.retain(|held| *held != group);
+        }
+        drop(groups);
+        match seen {
             Ok(Some(status)) => break Ok(status),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
-            other => {
-                // SAFETY: the group is the child's own, and the child has not been waited on,
-                // so its id cannot have been given to anything else.
-                unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
-                let _ = child.wait();
-                let why = match other {
-                    Err(e) => format!("It could not be waited on: {e}"),
-                    _ => format!("stopped after {} minutes", limit.as_secs() / 60),
-                };
+            Ok(None) if !late => std::thread::sleep(Duration::from_millis(25)),
+            Ok(None) => {
+                let why = format!("stopped after {} minutes", limit.as_secs() / 60);
+                break Err((Outcome::Interrupted, why));
+            }
+            Err(e) => {
+                let why = format!("It could not be waited on: {e}");
                 break Err((Outcome::Interrupted, why));
             }
         }
@@ -489,6 +594,28 @@ fn keep_the_end(mut pipe: impl Read, tail: &Mutex<VecDeque<u8>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_project_below_its_repository_is_checked_there_and_nowhere_outside() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        let (repo, worktree) = (top.join("repo"), top.join("worktree"));
+        let project = repo.join("ui");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(worktree.join("ui")).unwrap();
+        let made = Command::new("git").arg("init").arg(&repo).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+        assert_eq!(
+            working_directory(&worktree, &project),
+            Ok(worktree.join("ui"))
+        );
+        std::fs::remove_dir(worktree.join("ui")).unwrap();
+        let gone = working_directory(&worktree, &project).unwrap_err();
+        assert!(gone.ends_with("is not there."), "{gone}");
+        std::os::unix::fs::symlink(&project, worktree.join("ui")).unwrap();
+        let out = working_directory(&worktree, &project).unwrap_err();
+        assert!(out.contains("leads out"), "{out}");
+    }
 
     #[test]
     fn a_check_past_its_time_is_stopped_with_what_it_started() {

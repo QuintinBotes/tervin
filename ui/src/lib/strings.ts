@@ -2112,6 +2112,7 @@ export const STRINGS = {
   "settings.label.checks": "Checks",
   "settings.checks.hint":
     "Run in this order in a Task's worktree each time its agent finishes, to the first that does not pass. Rules reads each command first, and one that needs approval waits for you.",
+  "settings.checks.noproject": "The open project has not been read yet, so its checks cannot be.",
   "settings.roles.hint":
     "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
   "settings.roleForm.hint":

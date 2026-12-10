@@ -1150,6 +1150,13 @@ impl Store {
                 ran_at   TEXT NOT NULL,
                 PRIMARY KEY (task_id, position)
             );
+
+            -- Which run those results are of. Forgotten with them, so a run that is still
+            -- going when its work is sent back has nowhere left to write.
+            CREATE TABLE IF NOT EXISTS task_gate_runs (
+                task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+                run     TEXT NOT NULL
+            );
             "#,
         )?;
         Ok(())
@@ -2296,23 +2303,39 @@ impl Store {
 
     /// A project's checks, in the order they run.
     pub fn project_gates(&self, project_root: &str) -> Result<Vec<ProjectGate>> {
-        let conn = self.conn.lock();
-        let mut stmt = conn.prepare(
-            "SELECT name, command FROM project_gates WHERE project_root = ?1 ORDER BY position",
-        )?;
-        let rows = stmt.query_map([project_root], |row| {
-            Ok(ProjectGate {
-                name: row.get(0)?,
-                command: row.get(1)?,
-            })
-        })?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        project_gates(&self.conn.lock(), project_root)
     }
 
-    /// Replace a project's checks.
-    pub fn save_project_gates(&self, project_root: &str, gates: &[ProjectGate]) -> Result<()> {
+    /// Replace a project's checks, where they are still `was`, and forget what the old ones
+    /// said of its Tasks. Refused where somebody else has saved since `was` was read.
+    pub fn save_project_gates(
+        &self,
+        project_root: &str,
+        was: &[ProjectGate],
+        gates: &[ProjectGate],
+    ) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
+        let now = project_gates(&tx, project_root)?;
+        if now != was {
+            return Err(WorkError::Invalid(
+                "This project's checks were changed somewhere else since they were read. \
+                 Nothing was saved."
+                    .into(),
+            ));
+        }
+        if now == gates {
+            return Ok(());
+        }
+        for table in ["task_gates", "task_gate_runs"] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE task_id IN
+                        (SELECT id FROM tasks WHERE project_root = ?1)"
+                ),
+                [project_root],
+            )?;
+        }
         tx.execute(
             "DELETE FROM project_gates WHERE project_root = ?1",
             [project_root],
@@ -2376,7 +2399,20 @@ impl Store {
         Ok(out)
     }
 
-    /// Forget a Task's last run, because another is starting.
+    /// Start a run of a Task's checks, in place of its last.
+    pub fn begin_task_gates(&self, id: &TaskId, run: &str) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = writing(&mut conn)?;
+        forget_task_gates(&tx, id)?;
+        tx.execute(
+            "INSERT INTO task_gate_runs (task_id, run) VALUES (?1, ?2)",
+            [id.as_str(), run],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Forget what a Task's last run said, and any still going.
     pub fn clear_task_gates(&self, id: &TaskId) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
@@ -2385,24 +2421,19 @@ impl Store {
         Ok(())
     }
 
-    /// Record one check of a run on `thread`'s work, and answer whether it was recorded. It
-    /// is not once the Task is gone or is another Thread's: the result is about work the
-    /// card no longer stands for.
-    pub fn record_task_gate(
-        &self,
-        id: &TaskId,
-        thread: &ThreadId,
-        gate: &TaskGate,
-    ) -> Result<bool> {
+    /// Record one check of a run, and answer whether it was recorded. It is not once that
+    /// run is forgotten: the result is about work the card no longer stands for.
+    pub fn record_task_gate(&self, id: &TaskId, run: &str, gate: &TaskGate) -> Result<bool> {
         let mut conn = self.conn.lock();
         let tx = writing(&mut conn)?;
         let recorded = tx.execute(
             "INSERT OR REPLACE INTO task_gates
                 (task_id, position, name, command, result, said, output, ran_at)
-             SELECT id, ?3, ?4, ?5, ?6, ?7, ?8, ?9 FROM tasks WHERE id = ?1 AND thread_id = ?2",
+             SELECT task_id, ?3, ?4, ?5, ?6, ?7, ?8, ?9 FROM task_gate_runs
+              WHERE task_id = ?1 AND run = ?2",
             params![
                 id.as_str(),
-                thread.as_str(),
+                run,
                 gate.position,
                 gate.name,
                 gate.command,
@@ -3554,7 +3585,24 @@ fn waits_on(conn: &Connection, id: &TaskId) -> Result<Option<String>> {
 
 fn forget_task_gates(conn: &Connection, id: &TaskId) -> Result<()> {
     conn.execute("DELETE FROM task_gates WHERE task_id = ?1", [id.as_str()])?;
+    conn.execute(
+        "DELETE FROM task_gate_runs WHERE task_id = ?1",
+        [id.as_str()],
+    )?;
     Ok(())
+}
+
+fn project_gates(conn: &Connection, project_root: &str) -> Result<Vec<ProjectGate>> {
+    let mut stmt = conn.prepare(
+        "SELECT name, command FROM project_gates WHERE project_root = ?1 ORDER BY position",
+    )?;
+    let rows = stmt.query_map([project_root], |row| {
+        Ok(ProjectGate {
+            name: row.get(0)?,
+            command: row.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
 fn refuse_waiting(conn: &Connection, id: &TaskId) -> Result<()> {
@@ -6261,26 +6309,32 @@ mod tests {
     #[test]
     fn a_projects_checks_keep_their_order_and_are_its_own() {
         let store = Store::open_in_memory().unwrap();
+        let [lint, test, build, other] = ["lint", "test", "build", "other"].map(check);
+        let both = [lint, test];
+        store.save_project_gates("/p", &[], &both).unwrap();
         store
-            .save_project_gates("/p", &[check("lint"), check("test")])
+            .save_project_gates("/q", &[], std::slice::from_ref(&other))
             .unwrap();
-        store.save_project_gates("/q", &[check("other")]).unwrap();
+        // Read before that save, so saving it would lose what the save wrote.
+        let late = store.save_project_gates("/p", &[], std::slice::from_ref(&build));
+        assert!(late.unwrap_err().to_string().contains("somewhere else"));
+        assert_eq!(store.project_gates("/p").unwrap(), both);
         // A shorter list leaves nothing of the longer one.
         store
-            .save_project_gates("/p", &[check("test"), check("build")])
+            .save_project_gates("/p", &both, std::slice::from_ref(&build))
             .unwrap();
-        store.save_project_gates("/p", &[check("build")]).unwrap();
         assert_eq!(store.project_gates("/p").unwrap(), [check("build")]);
         assert_eq!(store.project_gates("/q").unwrap(), [check("other")]);
     }
 
     #[test]
-    fn a_result_is_recorded_only_for_the_thread_that_has_the_task() {
+    fn a_result_is_recorded_only_for_the_run_the_card_stands_for() {
         let (_dir, store) = store();
         let mut task = a_task("T-1", TaskStatus::InReview);
         task.thread_id = Some(ThreadId::new());
         store.create_task(&task, &MoveActor::Person).unwrap();
         let on = task.thread_id.clone().unwrap();
+        let project = task.project_root.clone();
         let gate = TaskGate {
             position: 0,
             name: "test".into(),
@@ -6290,10 +6344,10 @@ mod tests {
             output: "no".into(),
             at: tervin_core::now(),
         };
-        assert!(!store
-            .record_task_gate(&task.id, &ThreadId::new(), &gate)
-            .unwrap());
-        assert!(store.record_task_gate(&task.id, &on, &gate).unwrap());
+        let recorded = |run: &str| store.record_task_gate(&task.id, run, &gate).unwrap();
+        store.begin_task_gates(&task.id, "one").unwrap();
+        assert!(!recorded("another"));
+        assert!(recorded("one"));
         let read = store.task_gates(&task.id).unwrap();
         assert_eq!(read.len(), 1);
         assert_eq!(
@@ -6318,9 +6372,21 @@ mod tests {
             )
             .unwrap();
         assert!(store.task_gates(&task.id).unwrap().is_empty());
+        // The Thread is the same one, and the run that was going is about what it sent back.
+        assert!(!recorded("one"));
+
+        // So are the results of checks that are no longer the project's.
+        store.begin_task_gates(&task.id, "two").unwrap();
+        assert!(recorded("two"));
+        store
+            .save_project_gates(&project, &[], &[check("test")])
+            .unwrap();
+        assert!(store.task_gates(&task.id).unwrap().is_empty());
+        assert!(!recorded("two"));
 
         // A launch that was let go and claimed again is other work too.
-        assert!(store.record_task_gate(&task.id, &on, &gate).unwrap());
+        store.begin_task_gates(&task.id, "three").unwrap();
+        assert!(recorded("three"));
         store.release_task_launch(&task.id, &on, None).unwrap();
         let free = store.task(&task.id).unwrap().unwrap();
         store
@@ -6338,7 +6404,8 @@ mod tests {
         {
             let conn = store.conn.lock();
             conn.execute_batch(
-                "DROP TABLE speckit_tasks; DROP TABLE project_gates; DROP TABLE task_gates;",
+                "DROP TABLE speckit_tasks; DROP TABLE project_gates; DROP TABLE task_gates;
+                 DROP TABLE task_gate_runs;",
             )
             .unwrap();
             conn.pragma_update(None, "user_version", 5).unwrap();
