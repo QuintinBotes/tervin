@@ -852,6 +852,23 @@ describe("SECURITY.md against the code it describes", () => {
     expect(CONFIRMATIONS.length).toBeGreaterThanOrEqual(30);
   });
 
+  it("says_how_much_pane_output_is_stored_unencrypted_and_how_often", () => {
+    const stored = passage(
+      flow(section("## Data handling")),
+      "**A pane's recent output is stored unencrypted on this Mac.**",
+      "**Secrets are named",
+    );
+    const bytes = constant(read("crates/block-engine/src/store.rs"), "MAX_SCROLLBACK_BYTES");
+    const lines = /serialisePane\(paneId: string, lines = (\d+)\)/.exec(
+      read("ui/src/components/TerminalPane.tsx"),
+    );
+    const every = /const CHECKPOINT_MS = ([\d_]+);/.exec(read("ui/src/App.tsx"));
+    expect(stored).toContain(`${bytes / 1024} KiB`);
+    expect(stored).toContain(`${Number(lines![1]).toLocaleString("en-US")} lines`);
+    expect(stored).toContain(`every ${Number(every![1]!.replace(/_/g, "")) / 1000} seconds`);
+    expect(stored).toContain("There is no key, in the Keychain or anywhere else");
+  });
+
   it("every_known_gap_says_what_would_close_it", () => {
     const entries = KNOWN_GAPS.split("\n- ").slice(1);
     // Seven is the number the section had to reach to stop being a list nobody reads;
