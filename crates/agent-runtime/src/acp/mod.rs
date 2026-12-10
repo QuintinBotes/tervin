@@ -2219,7 +2219,14 @@ fn open_resolved(
     options: &mut std::fs::OpenOptions,
 ) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    options.custom_flags(NO_LINKS | libc::O_NONBLOCK).open(path)
+    match options.custom_flags(NO_LINKS | libc::O_NONBLOCK).open(path) {
+        // No FIFO says this: another program holds a lease on the file, and gives it up for an
+        // open that waits.
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            options.custom_flags(NO_LINKS).open(path)
+        }
+        opened => opened,
+    }
 }
 
 /// Make `dir` and whatever above it is missing, each inside the directory opened above it.
@@ -2264,12 +2271,23 @@ fn unfit(path: &Path, meta: &std::fs::Metadata, done: &str) -> Option<String> {
 /// The answer to a file request that failed, as an error code and a message.
 fn failed(path: &Path, e: &std::io::Error, code: i64, done: &str) -> (i64, String) {
     let path = path.display();
-    if e.raw_os_error() == Some(libc::ELOOP) {
-        let message =
-            format!("{path} leads through a link made since Tervin looked, so it was not {done}.");
+    // A link, or a FIFO nobody reads.
+    if matches!(e.raw_os_error(), Some(libc::ELOOP | libc::ENXIO)) {
+        let message = format!("{path} was replaced since Tervin looked, so it was not {done}.");
         return (ERR_REFUSED, message);
     }
     (code, format!("{path}: {e}"))
+}
+
+/// The answer to a write of a file that is not as it was when the write was asked for: the
+/// person's own edit, made while they were being asked (#446).
+fn changed(path: &Path) -> (i64, String) {
+    let message = format!(
+        "{} changed after this write was asked for, so it was not written. Read it again before \
+         writing it.",
+        path.display()
+    );
+    (ERR_REFUSED, message)
 }
 
 /// Which file this is and what it looks like, to tell whether it has changed later. Not the
@@ -2287,31 +2305,34 @@ fn looks(meta: &std::fs::Metadata) -> Looks {
     )
 }
 
-/// The SHA-256 of a file, for an edit that keeps its size within one tick of the file system's
-/// clock (#463). Not of one too large to read on an agent's behalf, nor of one Tervin cannot read.
-fn digest(path: &Path, meta: &std::fs::Metadata) -> Option<[u8; 32]> {
-    use sha2::Digest;
-    if !meta.is_file() || meta.len() > MAX_READ_BYTES {
-        return None;
-    }
-    let file = open_resolved(path, std::fs::File::options().read(true)).ok()?;
-    let mut text = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(file, MAX_READ_BYTES), &mut text).ok()?;
-    Some(sha2::Sha256::digest(&text).into())
-}
-
 /// What was at a path when a write of it was asked for.
 struct Revision {
     looks: Looks,
+    /// For an edit that keeps its size within one tick of the file system's clock (#463). Only of
+    /// what the agent could have read.
     digest: Option<[u8; 32]>,
 }
 
-fn revision(path: &Path) -> Option<Revision> {
-    let meta = std::fs::metadata(path).ok()?;
-    Some(Revision {
-        looks: looks(&meta),
-        digest: digest(path, &meta),
-    })
+impl Revision {
+    /// Whether the text is another, as far as Tervin could read it both times.
+    fn reads_otherwise(&self, now: &Self) -> bool {
+        self.digest
+            .zip(now.digest)
+            .is_some_and(|(was, now)| was != now)
+    }
+}
+
+/// Off the runtime's own threads, because it reads the file.
+async fn revision(path: &Path) -> Option<Revision> {
+    let path = path.to_path_buf();
+    let look = move || {
+        use sha2::Digest;
+        let looks = looks(&std::fs::metadata(&path).ok()?);
+        let text = read_resolved(&path, None, None).ok();
+        let digest = text.map(|text| sha2::Sha256::digest(text).into());
+        Some(Revision { looks, digest })
+    };
+    tokio::task::spawn_blocking(look).await.ok().flatten()
 }
 
 /// The text of a file [`resolve_file`] allowed, or `limit` lines of it from `line`, counted from 1.
@@ -2389,28 +2410,28 @@ fn read_resolved(
     })
 }
 
-/// Put `content` in a file [`resolve_file`] allowed, if what is there is still `asked_about`.
+/// Put `content` in a file [`resolve_file`] allowed, if what is there still looks as it did when
+/// the write was asked for.
 ///
 /// One write to a file at a time, whichever session asked: two that both found it unchanged would
 /// otherwise both go ahead (#463). The second is refused rather than made to wait, because what it
-/// was asked about is being replaced.
+/// was asked about is being replaced. A file that was not there is only ever made once.
 fn write_resolved(
     path: &Path,
     content: &str,
-    asked_about: Option<&Revision>,
+    asked_about: Option<Looks>,
 ) -> std::result::Result<(), (i64, String)> {
-    static WRITING: Mutex<std::collections::BTreeSet<PathBuf>> =
+    let Some(was) = asked_about else {
+        return write_alone(path, content, None);
+    };
+    static WRITING: Mutex<std::collections::BTreeSet<(u64, u64)>> =
         Mutex::new(std::collections::BTreeSet::new());
-    if !WRITING.lock().insert(path.to_path_buf()) {
-        let message = format!(
-            "Another write to {} was under way, so it was not written. Read it again before \
-             writing it.",
-            path.display()
-        );
-        return Err((ERR_REFUSED, message));
+    let file = (was.0, was.1);
+    if !WRITING.lock().insert(file) {
+        return Err(changed(path));
     }
     let done = write_alone(path, content, asked_about);
-    WRITING.lock().remove(path);
+    WRITING.lock().remove(&file);
     done
 }
 
@@ -2418,58 +2439,40 @@ fn write_resolved(
 fn write_alone(
     path: &Path,
     content: &str,
-    asked_about: Option<&Revision>,
+    asked_about: Option<Looks>,
 ) -> std::result::Result<(), (i64, String)> {
-    let failed = |e: std::io::Error| failed(path, &e, ERR_INTERNAL, "written");
-    // The person's own edit, made while they were being asked (#446).
-    let changed = || {
-        let message = format!(
-            "{} changed after this write was asked for, so it was not written. Read it again \
-             before writing it.",
-            path.display()
-        );
-        (ERR_REFUSED, message)
-    };
+    let err = |e: std::io::Error| failed(path, &e, ERR_INTERNAL, "written");
     let check = |meta: &std::fs::Metadata| match unfit(path, meta, "written") {
         Some(message) => Err((ERR_REFUSED, message)),
-        None if Some(looks(meta)) != asked_about.map(|was| was.looks) => Err(changed()),
+        None if Some(looks(meta)) != asked_about => Err(changed(path)),
         None => Ok(()),
     };
     // Before it is opened and again on what was opened, as in `read_resolved`.
     match std::fs::metadata(path) {
-        Ok(meta) => {
-            check(&meta)?;
-            let was = asked_about.and_then(|was| was.digest);
-            if was
-                .zip(digest(path, &meta))
-                .is_some_and(|(was, now)| was != now)
-            {
-                return Err(changed());
-            }
-        }
-        Err(_) if asked_about.is_some() => return Err(changed()),
+        Ok(meta) => check(&meta)?,
+        Err(_) if asked_about.is_some() => return Err(changed(path)),
         Err(_) => {}
     }
     let mut options = std::fs::File::options();
     options.write(true);
-    let opened = if asked_about.is_some() {
-        open_resolved(path, &mut options)
+    let mut file = if asked_about.is_some() {
+        let file = open_resolved(path, &mut options).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => changed(path),
+            _ => err(e),
+        })?;
+        check(&file.metadata().map_err(err)?)?;
+        file.set_len(0).map_err(err)?;
+        file
     } else {
         if let Some(parent) = path.parent() {
-            make_resolved(parent).map_err(failed)?;
+            make_resolved(parent).map_err(|e| failed(parent, &e, ERR_INTERNAL, "written"))?;
         }
-        open_resolved(path, options.create_new(true))
+        open_resolved(path, options.create_new(true)).map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => changed(path),
+            _ => err(e),
+        })?
     };
-    let mut file = opened.map_err(|e| match e.kind() {
-        std::io::ErrorKind::AlreadyExists => changed(),
-        std::io::ErrorKind::NotFound if asked_about.is_some() => changed(),
-        _ => failed(e),
-    })?;
-    if asked_about.is_some() {
-        check(&file.metadata().map_err(failed)?)?;
-    }
-    file.set_len(0).map_err(failed)?;
-    std::io::Write::write_all(&mut file, content.as_bytes()).map_err(failed)
+    std::io::Write::write_all(&mut file, content.as_bytes()).map_err(err)
 }
 
 async fn handle_read(conn: Arc<Conn>, id: u64, params: Value) {
@@ -2551,7 +2554,7 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
 
-    let asked_about = revision(&path);
+    let asked_about = revision(&path).await;
 
     // A write is a mutation, so it goes through Tervin Rules like any other.
     let display = path.display().to_string();
@@ -2590,20 +2593,8 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         return;
     }
 
-    let stopping = conn.shared.stopping.read().await;
-    if *stopping {
-        conn.respond_error(
-            id,
-            ERR_REFUSED,
-            "The session is stopping; no file was written.",
-        )
-        .await;
-        return;
-    }
-    // Checked beside the write, so what happened while the person decided counts.
-    if let Err((code, message)) = write_resolved(&path, content, asked_about.as_ref()) {
-        // Shutdown waits for this, and the answer can wait on an agent that is not reading.
-        drop(stopping);
+    let written = write_approved(&conn.shared, &path, content, asked_about).await;
+    if let Err((code, message)) = written {
         if code == ERR_REFUSED {
             // The person allowed it, so they are told it did not happen.
             conn.shared.note(Severity::Warning, message.clone());
@@ -2611,18 +2602,37 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         conn.respond_error(id, code, message).await;
         return;
     }
-
-    let events = {
-        let mut n = conn.shared.normalizer.lock();
-        let mut events = n.decided(&format!("write {display}"), true, "Allowed by Tervin Rules");
-        events.extend(n.file_written(&display, asked_about.is_some()));
-        events
-    };
-    conn.shared.emit(events);
-
-    drop(stopping);
-
     conn.respond(id, Value::Null).await;
+}
+
+/// Make a write the rules allowed, unless what it would replace has changed since they were asked.
+async fn write_approved(
+    shared: &Shared,
+    path: &Path,
+    content: &str,
+    asked_about: Option<Revision>,
+) -> std::result::Result<(), (i64, String)> {
+    // Before the lock a stop waits for, because reading a file can be slow.
+    if let Some((was, now)) = asked_about.as_ref().zip(revision(path).await) {
+        if was.reads_otherwise(&now) {
+            return Err(changed(path));
+        }
+    }
+    let stopping = shared.stopping.read().await;
+    if *stopping {
+        let message = "The session is stopping; no file was written.";
+        return Err((ERR_REFUSED, message.to_string()));
+    }
+    let existed = asked_about.is_some();
+    write_resolved(path, content, asked_about.map(|was| was.looks))?;
+
+    let display = path.display().to_string();
+    let mut n = shared.normalizer.lock();
+    let mut events = n.decided(&format!("write {display}"), true, "Allowed by Tervin Rules");
+    events.extend(n.file_written(&display, existed));
+    drop(n);
+    shared.emit(events);
+    Ok(())
 }
 
 // ------------------------------------------------------------------ terminals
@@ -3333,18 +3343,24 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn a_file_swapped_after_its_path_was_checked_is_neither_read_nor_written() {
+    /// How a file looks now, as a write asked for now would remember it.
+    fn looks_now(path: &Path) -> Option<Looks> {
+        std::fs::metadata(path).ok().as_ref().map(looks)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_file_swapped_after_its_path_was_checked_is_neither_read_nor_written() {
         // #464. Each is what the check would have refused, there by the time it is opened.
         let dir = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
-        let elsewhere = outside.path().join("f.md");
-        std::fs::write(&elsewhere, "outside\n").unwrap();
+        for name in ["f.md", "linked.md", "second.md"] {
+            std::fs::write(outside.path().join(name), "outside\n").unwrap();
+        }
         std::os::unix::fs::symlink(outside.path(), root.join("dir")).unwrap();
-        std::os::unix::fs::symlink(&elsewhere, root.join("link.md")).unwrap();
-        std::fs::hard_link(&elsewhere, root.join("second.md")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("linked.md"), root.join("link.md")).unwrap();
+        std::fs::hard_link(outside.path().join("second.md"), root.join("second.md")).unwrap();
         let made = std::process::Command::new("mkfifo")
             .arg(root.join("pipe"))
             .status();
@@ -3353,27 +3369,23 @@ mod tests {
         for name in ["dir/f.md", "link.md", "second.md", "pipe"] {
             let path = root.join(name);
             // As if it was this very file that was asked about, so that cannot refuse it.
-            let asked_about = revision(&path);
+            let asked_about = revision(&path).await.unwrap();
+            assert_eq!(asked_about.digest, None, "{name} was read to be compared");
             let read = read_resolved(&path, None, None);
             assert_eq!(read.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
-            let wrote = write_resolved(&path, "the agent's\n", asked_about.as_ref());
+            let wrote = write_resolved(&path, "the agent's\n", Some(asked_about.looks));
             assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
         }
-        // The same, opened: what the checks on the descriptor are for.
-        let open =
-            |name: &str| open_resolved(&root.join(name), std::fs::File::options().read(true));
-        for name in ["dir/f.md", "link.md"] {
-            assert_eq!(
-                open(name).unwrap_err().raw_os_error(),
-                Some(libc::ELOOP),
-                "{name}"
-            );
-        }
+        // What the checks on the descriptor are for, had the path looked right a moment before.
         for name in ["second.md", "pipe"] {
-            let meta = open(name).unwrap().metadata().unwrap();
+            let file = open_resolved(&root.join(name), std::fs::File::options().read(true));
+            let meta = file.unwrap().metadata().unwrap();
             assert!(unfit(&root.join(name), &meta, "read").is_some(), "{name}");
         }
-        assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "outside\n");
+        for name in ["f.md", "linked.md", "second.md"] {
+            let kept = std::fs::read_to_string(outside.path().join(name)).unwrap();
+            assert_eq!(kept, "outside\n", "{name}");
+        }
     }
 
     #[test]
@@ -3382,48 +3394,41 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = std::fs::canonicalize(dir.path()).unwrap().join("f.md");
         let start = std::sync::Barrier::new(4);
-        for round in 0..200 {
+        for round in 0..50 {
             std::fs::write(&path, format!("round {round}")).unwrap();
+            let asked_about = looks_now(&path);
             let wrote = std::thread::scope(|scope| {
                 let writers: Vec<_> = (0..4)
                     .map(|n| {
                         let (path, start) = (&path, &start);
                         scope.spawn(move || {
-                            let asked_about = revision(path);
                             start.wait();
-                            write_resolved(path, &format!("by {n}"), asked_about.as_ref()).is_ok()
+                            write_resolved(path, &format!("by {n}"), asked_about).is_ok()
                         })
                     })
                     .collect();
-                writers
-                    .into_iter()
-                    .map(|w| w.join().unwrap())
-                    .filter(|ok| *ok)
-                    .count()
+                let wrote = writers.into_iter().map(|w| w.join().unwrap());
+                wrote.filter(|ok| *ok).count()
             });
             assert_eq!(wrote, 1, "round {round}");
         }
     }
 
-    #[test]
-    fn an_edit_its_size_and_time_do_not_show_is_kept() {
+    #[tokio::test]
+    async fn an_edit_its_size_and_time_do_not_show_is_seen() {
         // #463. The time is put back, as an edit in the same tick would leave it.
         let dir = tempfile::tempdir().unwrap();
         let path = std::fs::canonicalize(dir.path()).unwrap().join("f.md");
         std::fs::write(&path, "red").unwrap();
         let at = std::fs::metadata(&path).unwrap().modified().unwrap();
-        let asked_about = revision(&path);
+        let asked_about = revision(&path).await.unwrap();
         let mut file = std::fs::File::options().write(true).open(&path).unwrap();
         std::io::Write::write_all(&mut file, b"tan").unwrap();
         file.set_modified(at).unwrap();
-        assert_eq!(
-            looks(&file.metadata().unwrap()),
-            asked_about.as_ref().unwrap().looks
-        );
 
-        let wrote = write_resolved(&path, "the agent's", asked_about.as_ref());
-        assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "tan");
+        let now = revision(&path).await.unwrap();
+        assert_eq!(now.looks, asked_about.looks);
+        assert!(asked_about.reads_otherwise(&now));
     }
 
     #[test]

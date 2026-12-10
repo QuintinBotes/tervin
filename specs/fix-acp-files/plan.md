@@ -36,12 +36,14 @@ directory moved out between its open and the `mkdirat` gets one empty directory.
 
 **Change (#463).**
 
-1. Two approved writes: from the check to the last byte one file has one writer in the process,
-   whichever session asked. A second one meanwhile is refused and the person is told, as for any
-   write that came after a change. One asked for over what the first replaced is refused by #446.
-2. An edit inside one timestamp tick: for a file up to 4 MiB, the SHA-256 of what was there is taken
-   with the rest and compared beside the write. Where the file cannot be read, or is larger, its size
-   and time still decide.
+1. Two approved writes: from the check to the last byte one file, by device and inode, has one
+   writer in the process, whichever session asked. A second one meanwhile is refused and the person
+   is told, as for any write that came after a change. One asked for over what the first replaced is
+   refused by #446. A file that was not there is made once, by `O_EXCL`.
+2. An edit inside one timestamp tick: the SHA-256 of what was there is taken when the request comes
+   and again after the approval, before the lock a stop waits for. It is read as `fs/read_text_file`
+   reads, so only what the agent could have read, text of up to 4 MiB. Otherwise, and between the
+   second reading and the write, the size and time still decide.
 3. **Not done: a full disk.** Nothing simple holds. Free space can be asked for first, but a volume's
    free count leaves out what macOS would purge, and what emptying the file gives back depends on
    snapshots, so a write that works today would be refused. Writing the old text back afterwards can

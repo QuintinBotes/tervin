@@ -202,7 +202,7 @@ SQLite reuses the space.
 
 **Secrets are named, never read.** Tervin identifies credential files to *refuse* them. Under
 ACP, `fs/read_text_file` and `fs/write_text_file` are confined to the session's project root,
-enforced after symlink resolution (on macOS a link put in the path after that is not followed), a regular file that has a second name (a hard link) when Tervin
+enforced after symlink resolution (and on macOS no file is opened through a link put in the path after that), a regular file that has a second name (a hard link) when Tervin
 looks is refused because that name may be outside it, and files matching credential shapes
 (`.env*`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `.netrc`, `.npmrc`, `credentials`, `secret*`, and others) are
 refused even inside the root. If such a file is genuinely needed, the user attaches it explicitly.
