@@ -1520,13 +1520,6 @@ impl PermissionArbiter for EditedWhileAsked {
         let path = Path::new(request.input["path"].as_str().unwrap());
         match path.file_name().unwrap().to_str().unwrap() {
             "edited.md" | "made.md" => std::fs::write(path, "the person's\n").unwrap(),
-            "in-one-tick.md" => {
-                // As an edit in the same tick of the file system's clock leaves it (#463).
-                let at = std::fs::metadata(path).unwrap().modified().unwrap();
-                std::fs::write(path, "edited\n").unwrap();
-                let file = std::fs::File::options().write(true).open(path).unwrap();
-                file.set_modified(at).unwrap();
-            }
             "saved.md" => {
                 // As an editor saves: another file, moved over this one.
                 let beside = path.with_extension("tmp");
@@ -1550,15 +1543,7 @@ async fn a_write_allowed_after_the_file_changed_is_refused_and_the_change_is_kep
     // #446: the edit a person made while the request waited was replaced when they allowed it.
     let fixture = Fixture::new();
     let root = fixture.root();
-    let there = [
-        "edited.md",
-        "saved.md",
-        "deleted.md",
-        "read.md",
-        "left.md",
-        "in-one-tick.md",
-    ];
-    for name in there {
+    for name in ["edited.md", "saved.md", "deleted.md", "read.md", "left.md"] {
         std::fs::write(root.join(name), "before\n").unwrap();
     }
     let write = |id: u64, name: &str| json!([id, WRITE, { "path": root.join(name), "content": "the agent's\n" }]);
@@ -1570,7 +1555,6 @@ async fn a_write_allowed_after_the_file_changed_is_refused_and_the_change_is_kep
         write(5, "read.md"),
         write(6, "left.md"),
         write(7, "new.md"),
-        write(8, "in-one-tick.md"),
     ]);
     let Some((replies, session)) = answers(&fixture, requests, Arc::new(EditedWhileAsked)).await
     else {
@@ -1578,12 +1562,10 @@ async fn a_write_allowed_after_the_file_changed_is_refused_and_the_change_is_kep
     };
     let told = session.session.diagnostics();
     let _ = session.session.shutdown().await;
-    assert_eq!(replies.len(), 8);
-    for reply in replies[..4].iter().chain(&replies[7..]) {
+    assert_eq!(replies.len(), 7);
+    for reply in &replies[..4] {
         assert_eq!(reply["error"]["code"], json!(-32000), "{reply}");
     }
-    let kept = std::fs::read_to_string(root.join("in-one-tick.md")).unwrap();
-    assert_eq!(kept, "edited\n");
     for name in ["edited.md", "saved.md", "made.md"] {
         assert_eq!(
             std::fs::read_to_string(root.join(name)).unwrap(),
@@ -1597,7 +1579,7 @@ async fn a_write_allowed_after_the_file_changed_is_refused_and_the_change_is_kep
     }
     assert!(!root.join("deleted.md").exists());
     // Looked at, or not touched at all.
-    for (reply, name) in replies[4..7].iter().zip(["read.md", "left.md", "new.md"]) {
+    for (reply, name) in replies[4..].iter().zip(["read.md", "left.md", "new.md"]) {
         assert!(reply.get("error").is_none(), "{reply}");
         assert_eq!(
             std::fs::read_to_string(root.join(name)).unwrap(),

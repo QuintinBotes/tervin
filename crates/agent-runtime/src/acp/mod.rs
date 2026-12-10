@@ -2213,46 +2213,24 @@ const NO_LINKS: i32 = libc::O_NOFOLLOW_ANY;
 #[cfg(not(target_os = "macos"))]
 const NO_LINKS: i32 = libc::O_NOFOLLOW;
 
-/// Opens a directory to make something in it, which needs no leave to list it.
-#[cfg(target_os = "macos")]
-const SEARCH: i32 = libc::O_SEARCH;
-#[cfg(not(target_os = "macos"))]
-const SEARCH: i32 = libc::O_DIRECTORY;
-
 /// Open a file [`resolve_file`] allowed, without waiting for a FIFO's other end.
 fn open_resolved(
     path: &Path,
     options: &mut std::fs::OpenOptions,
 ) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    match options.custom_flags(NO_LINKS | libc::O_NONBLOCK).open(path) {
-        // No FIFO says this: another program holds a lease on the file, and gives it up for an
-        // open that waits.
-        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-            options.custom_flags(NO_LINKS).open(path)
+    let options = options.custom_flags(NO_LINKS | libc::O_NONBLOCK);
+    // No FIFO says it would block: another program holds a lease on the file, and has been told
+    // to give it up. An open that waits would wait for that, a minute at most on macOS.
+    let mut tries = 6000;
+    loop {
+        match options.open(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && tries > 0 => {
+                tries -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            opened => return opened,
         }
-        opened => opened,
-    }
-}
-
-/// Make `dir` and whatever above it is missing, each inside the directory opened above it.
-fn make_resolved(dir: &Path) -> std::io::Result<()> {
-    use rustix::fs::{mkdirat, Mode};
-    use std::os::unix::fs::OpenOptionsExt;
-    if dir.is_dir() {
-        return Ok(());
-    }
-    let (Some(above), Some(name)) = (dir.parent(), dir.file_name()) else {
-        return Err(std::io::ErrorKind::NotFound.into());
-    };
-    make_resolved(above)?;
-    let above = std::fs::File::options()
-        .read(true)
-        .custom_flags(NO_LINKS | SEARCH)
-        .open(above)?;
-    match rustix::io::retry_on_intr(|| mkdirat(&above, name, Mode::from_raw_mode(0o777))) {
-        Ok(()) | Err(rustix::io::Errno::EXIST) => Ok(()),
-        Err(e) => Err(e.into()),
     }
 }
 
@@ -2276,13 +2254,20 @@ fn unfit(path: &Path, meta: &std::fs::Metadata, done: &str) -> Option<String> {
 
 /// The answer to a file request that failed, as an error code and a message.
 fn failed(path: &Path, e: &std::io::Error, code: i64, done: &str) -> (i64, String) {
-    let path = path.display();
-    // A link, or a FIFO nobody reads.
-    if matches!(e.raw_os_error(), Some(libc::ELOOP | libc::ENXIO)) {
-        let message = format!("{path} was replaced since Tervin looked, so it was not {done}.");
-        return (ERR_REFUSED, message);
+    match e.raw_os_error() {
+        // A link, or a FIFO nobody reads.
+        Some(libc::ELOOP | libc::ENXIO) => replaced(path, done),
+        _ => (code, format!("{}: {e}", path.display())),
     }
-    (code, format!("{path}: {e}"))
+}
+
+/// The answer to a file request whose path leads somewhere else since it was checked.
+fn replaced(path: &Path, done: &str) -> (i64, String) {
+    let message = format!(
+        "{} was replaced since Tervin looked, so it was not {done}.",
+        path.display()
+    );
+    (ERR_REFUSED, message)
 }
 
 /// The answer to a write of a file that is not as it was when the write was asked for: the
@@ -2300,6 +2285,10 @@ fn changed(path: &Path) -> (i64, String) {
 /// change time, which opening a file in an editor can move.
 type Looks = (u64, u64, u64, i64, i64);
 
+fn looks_now(path: &Path) -> Option<Looks> {
+    std::fs::metadata(path).ok().as_ref().map(looks)
+}
+
 fn looks(meta: &std::fs::Metadata) -> Looks {
     use std::os::unix::fs::MetadataExt;
     (
@@ -2309,36 +2298,6 @@ fn looks(meta: &std::fs::Metadata) -> Looks {
         meta.mtime(),
         meta.mtime_nsec(),
     )
-}
-
-/// What was at a path when a write of it was asked for.
-struct Revision {
-    looks: Looks,
-    /// For an edit that keeps its size within one tick of the file system's clock (#463). Only of
-    /// what the agent could have read.
-    digest: Option<[u8; 32]>,
-}
-
-impl Revision {
-    /// Whether the text is another, as far as Tervin could read it both times.
-    fn reads_otherwise(&self, now: &Self) -> bool {
-        self.digest
-            .zip(now.digest)
-            .is_some_and(|(was, now)| was != now)
-    }
-}
-
-/// Off the runtime's own threads, because it reads the file.
-async fn revision(path: &Path) -> Option<Revision> {
-    let path = path.to_path_buf();
-    let look = move || {
-        use sha2::Digest;
-        let looks = looks(&std::fs::metadata(&path).ok()?);
-        let text = read_resolved(&path, None, None).ok();
-        let digest = text.map(|text| sha2::Sha256::digest(text).into());
-        Some(Revision { looks, digest })
-    };
-    tokio::task::spawn_blocking(look).await.ok().flatten()
 }
 
 /// The text of a file [`resolve_file`] allowed, or `limit` lines of it from `line`, counted from 1.
@@ -2416,69 +2375,72 @@ fn read_resolved(
     })
 }
 
-/// Put `content` in a file [`resolve_file`] allowed, if what is there still looks as it did when
-/// the write was asked for.
-///
-/// One write to a file at a time, whichever session asked: two that both found it unchanged would
-/// otherwise both go ahead (#463). The second is refused rather than made to wait, because what it
-/// was asked about is being replaced. A file that was not there is only ever made once.
+/// Put `content` in a file [`resolve_file`] allowed in `root`, if what is there still looks as it
+/// did when the write was asked for.
 fn write_resolved(
+    root: &Path,
     path: &Path,
     content: &str,
     asked_about: Option<Looks>,
 ) -> std::result::Result<(), (i64, String)> {
-    let Some(was) = asked_about else {
-        return write_alone(path, content, None);
-    };
-    static WRITING: Mutex<std::collections::BTreeSet<(u64, u64)>> =
-        Mutex::new(std::collections::BTreeSet::new());
-    let file = (was.0, was.1);
-    if !WRITING.lock().insert(file) {
-        return Err(changed(path));
-    }
-    let done = write_alone(path, content, asked_about);
-    WRITING.lock().remove(&file);
-    done
-}
-
-/// [`write_resolved`], of a file nothing else here is writing.
-fn write_alone(
-    path: &Path,
-    content: &str,
-    asked_about: Option<Looks>,
-) -> std::result::Result<(), (i64, String)> {
+    use std::io::{ErrorKind, Write};
+    use std::os::unix::fs::MetadataExt;
     let err = |e: std::io::Error| failed(path, &e, ERR_INTERNAL, "written");
     let check = |meta: &std::fs::Metadata| match unfit(path, meta, "written") {
         Some(message) => Err((ERR_REFUSED, message)),
-        None if Some(looks(meta)) != asked_about => Err(changed(path)),
+        None if asked_about.is_some_and(|was| was != looks(meta)) => Err(changed(path)),
         None => Ok(()),
     };
     // Before it is opened and again on what was opened, as in `read_resolved`.
-    match std::fs::metadata(path) {
-        Ok(meta) => check(&meta)?,
-        Err(_) if asked_about.is_some() => return Err(changed(path)),
-        Err(_) => {}
+    match (std::fs::metadata(path), asked_about) {
+        (Ok(meta), _) => {
+            check(&meta)?;
+            if asked_about.is_none() {
+                return Err(changed(path));
+            }
+        }
+        (Err(_), Some(_)) => return Err(changed(path)),
+        (Err(_), None) => {}
     }
     let mut options = std::fs::File::options();
     options.write(true);
-    let mut file = if asked_about.is_some() {
-        let file = open_resolved(path, &mut options).map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => changed(path),
-            _ => err(e),
-        })?;
-        check(&file.metadata().map_err(err)?)?;
-        file.set_len(0).map_err(err)?;
-        file
-    } else {
-        if let Some(parent) = path.parent() {
-            make_resolved(parent).map_err(|e| failed(parent, &e, ERR_INTERNAL, "written"))?;
+    if asked_about.is_none() {
+        // Making a directory follows a link to it, so where the path leads is asked again.
+        if !follow_links(path, 32).is_ok_and(|now| now.starts_with(root)) {
+            return Err(replaced(path, "written"));
         }
-        open_resolved(path, options.create_new(true)).map_err(|e| match e.kind() {
-            std::io::ErrorKind::AlreadyExists => changed(path),
-            _ => err(e),
-        })?
-    };
-    std::io::Write::write_all(&mut file, content.as_bytes()).map_err(err)
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| failed(parent, &e, ERR_INTERNAL, "written"))?;
+        }
+        options.create_new(true);
+    }
+    let mut file = open_resolved(path, &mut options).map_err(|e| match e.kind() {
+        ErrorKind::AlreadyExists => changed(path),
+        ErrorKind::NotFound if asked_about.is_some() => changed(path),
+        _ => err(e),
+    })?;
+    let meta = file.metadata().map_err(err)?;
+    check(&meta)?;
+
+    // One write to a file at a time, whichever session asked: two that both found it unchanged
+    // would otherwise both go ahead (#463). The second is refused rather than made to wait,
+    // because what it was asked about is being replaced.
+    static WRITING: Mutex<std::collections::BTreeSet<(u64, u64)>> =
+        Mutex::new(std::collections::BTreeSet::new());
+    let this = (meta.dev(), meta.ino());
+    if !WRITING.lock().insert(this) {
+        return Err(changed(path));
+    }
+    let done = (|| {
+        check(&file.metadata().map_err(err)?)?;
+        if asked_about.is_some() {
+            file.set_len(0).map_err(err)?;
+        }
+        file.write_all(content.as_bytes()).map_err(err)
+    })();
+    WRITING.lock().remove(&this);
+    done
 }
 
 async fn handle_read(conn: Arc<Conn>, id: Value, params: Value) {
@@ -2560,7 +2522,7 @@ async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
         }
     };
 
-    let asked_about = revision(&path).await;
+    let asked_about = looks_now(&path);
 
     // A write is a mutation, so it goes through Tervin Rules like any other.
     let display = path.display().to_string();
@@ -2611,31 +2573,25 @@ async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
     conn.respond(&id, Value::Null).await;
 }
 
-/// Make a write the rules allowed, unless what it would replace has changed since they were asked.
+/// Make a write the rules allowed, and say so on the Thread. Its answer is sent after this, because
+/// a stop waits for this and an answer can wait on an agent that is not reading.
 async fn write_approved(
     shared: &Shared,
     path: &Path,
     content: &str,
-    asked_about: Option<Revision>,
+    asked_about: Option<Looks>,
 ) -> std::result::Result<(), (i64, String)> {
-    // Before the lock a stop waits for, because reading a file can be slow.
-    if let Some((was, now)) = asked_about.as_ref().zip(revision(path).await) {
-        if was.reads_otherwise(&now) {
-            return Err(changed(path));
-        }
-    }
     let stopping = shared.stopping.read().await;
     if *stopping {
         let message = "The session is stopping; no file was written.";
         return Err((ERR_REFUSED, message.to_string()));
     }
-    let existed = asked_about.is_some();
-    write_resolved(path, content, asked_about.map(|was| was.looks))?;
+    write_resolved(&shared.project_root, path, content, asked_about)?;
 
     let display = path.display().to_string();
     let mut n = shared.normalizer.lock();
     let mut events = n.decided(&format!("write {display}"), true, "Allowed by Tervin Rules");
-    events.extend(n.file_written(&display, existed));
+    events.extend(n.file_written(&display, asked_about.is_some()));
     drop(n);
     shared.emit(events);
     Ok(())
@@ -3350,14 +3306,9 @@ mod tests {
         );
     }
 
-    /// How a file looks now, as a write asked for now would remember it.
-    fn looks_now(path: &Path) -> Option<Looks> {
-        std::fs::metadata(path).ok().as_ref().map(looks)
-    }
-
     #[cfg(target_os = "macos")]
-    #[tokio::test]
-    async fn a_file_swapped_after_its_path_was_checked_is_neither_read_nor_written() {
+    #[test]
+    fn a_file_swapped_after_its_path_was_checked_is_neither_read_nor_written() {
         // #464. Each is what the check would have refused, there by the time it is opened.
         let dir = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
@@ -3376,13 +3327,15 @@ mod tests {
         for name in ["dir/f.md", "link.md", "second.md", "pipe"] {
             let path = root.join(name);
             // As if it was this very file that was asked about, so that cannot refuse it.
-            let asked_about = revision(&path).await.unwrap();
-            assert_eq!(asked_about.digest, None, "{name} was read to be compared");
             let read = read_resolved(&path, None, None);
             assert_eq!(read.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
-            let wrote = write_resolved(&path, "the agent's\n", Some(asked_about.looks));
+            let wrote = write_resolved(&root, &path, "the agent's\n", looks_now(&path));
             assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED), "{name}");
         }
+        // A directory is made through no link either.
+        let wrote = write_resolved(&root, &root.join("dir/new/f.md"), "the agent's\n", None);
+        assert_eq!(wrote.map_err(|(code, _)| code), Err(ERR_REFUSED));
+        assert!(!outside.path().join("new").exists());
         // What the checks on the descriptor are for, had the path looked right a moment before.
         for name in ["second.md", "pipe"] {
             let file = open_resolved(&root.join(name), std::fs::File::options().read(true));
@@ -3399,7 +3352,8 @@ mod tests {
     fn of_two_approved_writes_of_one_file_one_is_refused() {
         // #463. Each round, every thread asks about the same file and then writes at once.
         let dir = tempfile::tempdir().unwrap();
-        let path = std::fs::canonicalize(dir.path()).unwrap().join("f.md");
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let path = root.join("f.md");
         let start = std::sync::Barrier::new(4);
         for round in 0..50 {
             std::fs::write(&path, format!("round {round}")).unwrap();
@@ -3407,10 +3361,10 @@ mod tests {
             let wrote = std::thread::scope(|scope| {
                 let writers: Vec<_> = (0..4)
                     .map(|n| {
-                        let (path, start) = (&path, &start);
+                        let (root, path, start) = (&root, &path, &start);
                         scope.spawn(move || {
                             start.wait();
-                            write_resolved(path, &format!("by {n}"), asked_about).is_ok()
+                            write_resolved(root, path, &format!("by {n}"), asked_about).is_ok()
                         })
                     })
                     .collect();
@@ -3419,23 +3373,6 @@ mod tests {
             });
             assert_eq!(wrote, 1, "round {round}");
         }
-    }
-
-    #[tokio::test]
-    async fn an_edit_its_size_and_time_do_not_show_is_seen() {
-        // #463. The time is put back, as an edit in the same tick would leave it.
-        let dir = tempfile::tempdir().unwrap();
-        let path = std::fs::canonicalize(dir.path()).unwrap().join("f.md");
-        std::fs::write(&path, "red").unwrap();
-        let at = std::fs::metadata(&path).unwrap().modified().unwrap();
-        let asked_about = revision(&path).await.unwrap();
-        let mut file = std::fs::File::options().write(true).open(&path).unwrap();
-        std::io::Write::write_all(&mut file, b"tan").unwrap();
-        file.set_modified(at).unwrap();
-
-        let now = revision(&path).await.unwrap();
-        assert_eq!(now.looks, asked_about.looks);
-        assert!(asked_about.reads_otherwise(&now));
     }
 
     #[test]
@@ -3462,19 +3399,6 @@ mod tests {
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_len(MAX_RANGE_BYTES + 1).unwrap();
         assert_eq!(read(Some(1), Some(1)), Err(ERR_REFUSED));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_new_file_is_made_where_a_person_may_write_and_not_list() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let unlisted = std::fs::canonicalize(dir.path()).unwrap().join("unlisted");
-        std::fs::create_dir(&unlisted).unwrap();
-        std::fs::set_permissions(&unlisted, std::fs::Permissions::from_mode(0o300)).unwrap();
-        let made = unlisted.join("new/deep/f.md");
-        assert_eq!(write_resolved(&made, "text", None), Ok(()));
-        assert_eq!(std::fs::read_to_string(&made).unwrap(), "text");
     }
 
     #[test]

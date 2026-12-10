@@ -18,7 +18,8 @@ writing beside the file and renaming. Each brought something the code did not ha
 directory that is moved out takes the write with it, and a rename can replace a file a write could
 not open.
 
-**Change (#464, #214).** Still by path and still in place, with no descriptor held across a check:
+**Change (#464, #214), revision 3.** Still by path and still in place, with no descriptor held
+across a check:
 
 - A resolved path has no link in it, so it is opened with `O_NOFOLLOW_ANY`, which makes macOS refuse
   a link in any part of the path, above the project's root included. Nothing is walked. Elsewhere
@@ -26,24 +27,26 @@ not open.
 - What was opened is then checked again through its descriptor, before it is emptied: a regular
   file, one name, under the read limit, and for a write the same file with the same size and
   modification time as when the request came. `O_NONBLOCK` keeps a FIFO from being waited on.
-- A file that was not there is made with `O_EXCL`. A missing directory is made with `mkdirat` inside
-  the directory above it, opened the same way and for search only.
+- A file that was not there is made with `O_EXCL`. Making its directories follows links, so where
+  the path leads is asked again first.
 - The checks before the open stay, because opening a FIFO lets its other end go on.
 
-**What is left, as before.** The file or its directory moved out of the project, or a second name
-given to the file, between the last check and the write: no call on macOS ties a write to a place. A
-directory moved out between its open and the `mkdirat` gets one empty directory.
+**What is left, as before and over less time.** Whatever happens between the last check and the
+write: the file or its directory moved out of the project, a second name given to the file, or an
+edit. The check was of the path and the next call opened and emptied the file; now it is of the open
+file and the next call empties it. No call on macOS ties a write to a place or to a revision. A
+directory swapped for a link between the last look and the making of one gets an empty directory.
 
 **Change (#463).**
 
-1. Two approved writes: from the check to the last byte one file, by device and inode, has one
-   writer in the process, whichever session asked. A second one meanwhile is refused and the person
+1. Two approved writes: one open file, by device and inode, has one writer in the process, whichever
+   session asked, and is checked again once it has. A second one meanwhile is refused and the person
    is told, as for any write that came after a change. One asked for over what the first replaced is
-   refused by #446. A file that was not there is made once, by `O_EXCL`.
-2. An edit inside one timestamp tick: the SHA-256 of what was there is taken when the request comes
-   and again after the approval, before the lock a stop waits for. It is read as `fs/read_text_file`
-   reads, so only what the agent could have read, text of up to 4 MiB. Otherwise, and between the
-   second reading and the write, the size and time still decide.
+   refused by #446.
+2. **Taken out: an edit inside one timestamp tick.** Rounds 1 and 2 reviewed a digest of the file.
+   It has to read the file before anybody is asked, which a write did not, so a denied write reads
+   and a server that answers for a file but not with its text holds up the question. Nothing else
+   tells such an edit. On APFS, whose clock counts nanoseconds, it takes a time put back by hand.
 3. **Not done: a full disk.** Nothing simple holds. Free space can be asked for first, but a volume's
    free count leaves out what macOS would purge, and what emptying the file gives back depends on
    snapshots, so a write that works today would be refused. Writing the old text back afterwards can
