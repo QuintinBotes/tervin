@@ -9781,6 +9781,8 @@ pub async fn workspace_dir(state: State<'_, Arc<AppState>>) -> Result<WorkspaceD
 /// through a narrower window.
 ///
 /// Withdrawing takes no such check: taking an answer back is safe whatever the files say.
+/// A grant in place of an earlier answer is refused if that is gone by the time it is
+/// written, which is a withdrawal in another window (#290).
 ///
 /// What consent enables is [`workflow_plan`], the only route by which a line out of a
 /// committed workflow or notebook becomes a line the UI will submit, and the `run` and
@@ -9797,7 +9799,10 @@ pub async fn workspace_dir_consent(
     let store = state.store.clone();
     let answered = Arc::clone(&state);
     blocking(move || {
+        let mut overtaken = false;
         if granted {
+            // Read before the files are, so a withdrawal made since is seen.
+            let earlier = crate::state::recorded_consent(&store, &root);
             let found = block_engine::workspace_dir::discover(&root);
             if found.digest != digest {
                 return Err(CommandError::new(
@@ -9806,7 +9811,9 @@ pub async fn workspace_dir_consent(
                      the listing has been re-read so you can look at what is there now.",
                 ));
             }
-            crate::state::record_consent(&store, &root, &found.digest)?;
+            overtaken =
+                crate::state::renew_consent(&store, &root, &found.digest, earlier.as_deref())?
+                    .is_none();
         } else {
             crate::state::forget_consent(&store, &root)?;
         }
@@ -9815,6 +9822,13 @@ pub async fn workspace_dir_consent(
         // Withdrawing reloads for the same reason granting does: a listing is what the
         // panel then shows, and it has to describe the set that is actually matching.
         let active = answered.reload_project_triggers();
+        if overtaken {
+            return Err(CommandError::new(
+                "consent_withdrawn",
+                "The answer for .tervin/ was withdrawn in another window while you were \
+                 enabling it here. Nothing was enabled.",
+            ));
+        }
         Ok(workspace_view(&store, &root, &active))
     })
     .await

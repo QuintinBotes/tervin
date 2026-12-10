@@ -2193,16 +2193,46 @@ pub fn record_consent(
     project_root: &Path,
     digest: &str,
 ) -> Result<Consent, block_engine::StoreError> {
+    let (at, json) = consent_record(digest);
+    store.kv_set(&consent_key(project_root), &json)?;
+    Ok(Consent::Given { at })
+}
+
+/// An answer given now, as it is stored, and when that is.
+fn consent_record(digest: &str) -> (String, String) {
     let at = chrono::Utc::now().to_rfc3339();
     let record = ConsentRecord {
         digest: digest.to_string(),
         at: at.clone(),
     };
-    // Cannot fail: two owned `String`s. Written this way rather than with `?` so the
-    // error type of this function stays the store's.
-    let json = serde_json::to_string(&record).unwrap_or_default();
-    store.kv_set(&consent_key(project_root), &json)?;
-    Ok(Consent::Given { at })
+    // Cannot fail: two owned `String`s.
+    (at, serde_json::to_string(&record).unwrap_or_default())
+}
+
+/// Where an answer for this project is recorded, if one is, for these files or others.
+pub fn recorded_consent(store: &Store, project_root: &Path) -> Option<String> {
+    let key = consent_key(project_root);
+    matches!(store.kv_get(&key), Ok(Some(_))).then_some(key)
+}
+
+/// [`record_consent`], or `None` and nothing recorded where the answer that was there as
+/// the grant began is not any more: a withdrawal it must not write over (#290).
+///
+/// `earlier` is what [`recorded_consent`] said before the files were read.
+pub fn renew_consent(
+    store: &Store,
+    project_root: &Path,
+    digest: &str,
+    earlier: Option<&str>,
+) -> Result<Option<Consent>, block_engine::StoreError> {
+    let key = consent_key(project_root);
+    let (at, json) = consent_record(digest);
+    if earlier == Some(key.as_str()) {
+        let renewed = store.kv_replace(&key, &json)?;
+        return Ok(renewed.then_some(Consent::Given { at }));
+    }
+    store.kv_set(&key, &json)?;
+    Ok(Some(Consent::Given { at }))
 }
 
 /// Take back an answer, leaving the question open.
@@ -3061,6 +3091,40 @@ mod tests {
         }
         std::fs::create_dir(&spelled).unwrap();
         assert_ne!(consent_key(&raw), consent_key(&spelled));
+    }
+
+    #[test]
+    fn a_grant_under_way_does_not_finish_over_a_withdrawal() {
+        // #290: two windows, so two connections. The first is between comparing the files
+        // and writing its answer when the second withdraws the one on record.
+        let (dir, first) = project_with_workspace_dir(A_WORKFLOW);
+        let root = dir.path().join("project");
+        let second = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let found = block_engine::workspace_dir::discover(&root);
+        let grant = |earlier: Option<String>| {
+            renew_consent(&first, &root, &found.digest, earlier.as_deref()).expect("a write")
+        };
+        record_consent(&first, &root, "what was there before").unwrap();
+        let earlier = recorded_consent(&first, &root);
+        assert!(earlier.is_some());
+
+        forget_consent(&second, &root).expect("withdraw the answer");
+        assert_eq!(grant(earlier), None);
+        assert_eq!(
+            read_consent(&second, &root, &found.digest),
+            Consent::Unasked
+        );
+
+        // One that begins with no answer there is recorded, and so is one over an answer
+        // that is there still.
+        let earlier = recorded_consent(&first, &root);
+        assert_eq!(earlier, None);
+        assert!(grant(earlier).is_some());
+        assert!(grant(recorded_consent(&first, &root)).is_some());
+        assert!(matches!(
+            read_consent(&second, &root, &found.digest),
+            Consent::Given { .. }
+        ));
     }
 
     #[test]
