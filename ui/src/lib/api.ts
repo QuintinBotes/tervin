@@ -1212,6 +1212,8 @@ export interface ShellEnvironment {
   integration: IntegrationStatus[];
   aliases: ShellAliases;
   project_root: string;
+  /** What the board calls this project. Sent back with a new Task (`taskCreate`). */
+  project_key: string;
   home: string | null;
   notices: string[];
   /**
@@ -5091,6 +5093,15 @@ export type SpecStatus = "draft" | "clarifying" | "approved" | "executing" | "do
 /** How many agents a Task launched under a Spec runs with. */
 export type ExecutionMode = "single_agent" | "supervised_multi_agent";
 
+/** What a spec-kit feature's directory holds (spec 001). */
+export interface SpeckitFacts {
+  /** The `Status` in the file's own header, as written. Not a `SpecStatus`. */
+  status: string | null;
+  plan: boolean;
+  tasks: boolean;
+  checklists: boolean;
+}
+
 /**
  * One Spec, as a row in the list.
  *
@@ -5153,6 +5164,12 @@ export interface SpecSummary {
   approved_hash: string | null;
   updated_at: string;
   approved_at: string | null;
+  /**
+   * What spec-kit's directory holds, for a row that is one of its features under `specs/`
+   * rather than a file under `.tervin/specs/`. Absent or null is Tervin's own Spec. A
+   * feature is read and never written: every command that writes a Spec refuses its id.
+   */
+  speckit?: SpeckitFacts | null;
 }
 
 /** One acceptance criterion, as the checklist item the file holds. */
@@ -5208,6 +5225,8 @@ export interface SpecDetail {
   findings: SpecFinding[];
   /** How many Tasks the board holds under this Spec. The rows are the Board's. */
   task_count: number;
+  /** The `tasks.md` of a spec-kit feature that has one. Absent for Tervin's own Specs. */
+  tasks_md?: TasksMd | null;
 }
 
 /** What `specApprove` did, or why it did nothing. */
@@ -5229,6 +5248,56 @@ export interface SpecApproval {
  * the database follows them rather than the other way round.
  */
 export const specList = () => invoke<SpecSummary[]>("spec_list");
+
+/** One check of a Task's last run. */
+export interface TaskGate {
+  position: number;
+  name: string;
+  command: string;
+  /** `unverified` is every ending that is not an exit code: refused, stopped, not started. */
+  result: "pass" | "fail" | "unverified";
+  /** What Tervin observed, in words: "exit 1". */
+  said: string;
+  /** The end of what it printed. */
+  output: string;
+  at: string;
+}
+
+/** One of a project's checks, run on a Task's branch when its Thread finishes. */
+export interface ProjectGate {
+  name: string;
+  command: string;
+}
+
+export interface ProjectGateRow extends ProjectGate {
+  /** Why the program it starts with was not found, or null. */
+  note: string | null;
+}
+
+/** A spec-kit feature's `tasks.md` beside the Tasks imported from it. */
+export interface TasksMd {
+  lines: number;
+  /** Lines that look like a Task's and could not be read. */
+  unreadable: number;
+  /** How many of its lines the board holds a Task for. */
+  imported: number;
+  /** Where the file and the board say different things, a sentence each. */
+  differences: string[];
+  /** How many of its lines `speckitSaveTicks` would tick. */
+  to_tick: number;
+}
+
+/** What importing a `tasks.md` did. */
+export interface SpeckitImported {
+  created: number;
+  already: number;
+  /** How many of those are no longer the line that was imported. */
+  changed: number;
+  done_in_file: number;
+  not_imported: number;
+  /** Whether the board already held everything, so nothing was filed. */
+  replayed: boolean;
+}
 
 /** One Spec in full, including everything validation has to say about it. */
 export const specRead = (specId: string) => invoke<SpecDetail>("spec_read", { specId });
@@ -5368,12 +5437,80 @@ export interface PrDraft {
   destination: PrDestination;
 }
 
-/** A pull-request draft for a Task, composed on this machine. Nothing sends it. */
+/** A pull-request draft for a Task, composed on this machine and sent nowhere. */
 export const prCompose = (taskId: string) => invoke<PrDraft>("pr_compose", { taskId });
-export const gateAnswer = (id: string, outcome: Verdict, note?: string) =>
-  invoke<Task>("gate_answer", { id, outcome, note });
-export const taskVerdict = (taskId: string, verdict: Verdict, note?: string) =>
-  invoke<Task>("task_verdict", { taskId, verdict, note });
+
+export type PullRequestState = "open" | "closed" | "merged";
+
+/** Mirrors `Check` in `crates/tervin-app/src/pull_request.rs`, in GitHub's words. */
+export interface PullRequestCheck {
+  name: string;
+  workflow: string;
+  state: string;
+  bucket: string;
+  link: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface PullRequestThread {
+  id: string;
+  path: string;
+  line: number | null;
+  resolved: boolean;
+  outdated: boolean;
+  hunk: string;
+  comments: { author: string | null; body: string; url: string }[];
+  comments_unread: number;
+}
+
+/** Mirrors `PullRequestView`: a Task's pull request as `gh` reported it at `read_at`. */
+export interface PullRequestView {
+  read_at: string;
+  repo: string | null;
+  branch: string | null;
+  local_head: string | null;
+  pushed_head: string | null;
+  /** What the board holds, which decides which Approve this is. */
+  recorded: { number: number; url: string; state: PullRequestState } | null;
+  absent: string | null;
+  problem: string | null;
+  create: { base: string; command: string } | null;
+  pull_request: {
+    number: number;
+    url: string;
+    title: string;
+    state: PullRequestState;
+    draft: boolean;
+    head: string;
+    base: string;
+    checks: PullRequestCheck[];
+    checks_problem: string | null;
+    threads: PullRequestThread[];
+    threads_unread: number;
+    threads_problem: string | null;
+    merge: { kind: "offered"; command: string } | { kind: "absent"; reason: string };
+  } | null;
+  /** Whether this read found it merged at the approved commit and finished the Task. */
+  finished: boolean;
+}
+
+/** Read a Task's pull request through `gh`. */
+export const prStatus = (taskId: string) => invoke<PullRequestView>("pr_status", { taskId });
+/** Open the pull request the person read. One press, one `gh pr create`. */
+export const prCreate = (taskId: string, draft: { title: string; body: string; repo: string; branch: string; base: string }) =>
+  invoke<{ url: string; problem: string | null }>("pr_create", { taskId, draft });
+/** The end of a failed check's log. */
+export const prCheckLog = (taskId: string, link: string) => invoke<string>("pr_check_log", { taskId, link });
+/** Merge the pull request shown, at the commit shown, and finish the Task. */
+export const prMerge = (taskId: string, shown: { repo: string; number: number; head: string; base: string }) =>
+  invoke<{ merged: boolean; problem: string | null }>("pr_merge", { taskId, shown });
+
+/** `head` is the commit an Approve is of, sent only where Review drew an open pull request. */
+export const gateAnswer = (id: string, outcome: Verdict, note?: string, head?: string) =>
+  invoke<Task>("gate_answer", { id, outcome, note, head });
+export const taskVerdict = (taskId: string, verdict: Verdict, note?: string, head?: string) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note, head });
 
 // -------------------------------------------------------------- insights (spec 011)
 
@@ -5636,6 +5773,15 @@ export interface Criterion {
 export interface TaskCard {
   task: Task;
   criteria: Criterion[];
+  /**
+   * What it waits on, as the host's sentence, where it came from a `tasks.md` whose earlier
+   * Tasks are not done. A launch of it is refused with the same words.
+   */
+  waits_on?: string | null;
+  /** What its last run of the project's checks said, to the first that did not pass. */
+  gates?: TaskGate[];
+  /** Whether Tervin is running them now. */
+  gates_running?: boolean;
 }
 
 /**
@@ -5735,13 +5881,47 @@ export interface PlanGateResult {
  */
 export const taskList = (filter?: TaskQuery) => invoke<TaskCard[]>("task_list", { filter });
 
+/** The open project's checks, in the order they run. */
+export const projectGatesList = (expectedProject: string) =>
+  invoke<ProjectGateRow[]>("project_gates_list", { expectedProject });
+
 /**
- * File a new card.
+ * Replace them, where they are still `was`. `expectedProject` is checked as `taskCreate`
+ * checks it.
+ */
+export const projectGatesSave = (
+  expectedProject: string,
+  was: ProjectGate[],
+  gates: ProjectGate[],
+) => invoke<ProjectGateRow[]>("project_gates_save", { expectedProject, was, gates });
+
+/** Run a Task's checks now. `board://checks` says when the card has something new. */
+export const taskGatesRun = (taskId: string) => invoke<void>("task_gates_run", { taskId });
+
+/**
+ * File a Task for every line of a spec-kit feature's `tasks.md` the board holds none for.
  *
- * The status it lands in is the host's answer and not the caller's: `ready_for_agent` under
+ * Nothing is started. `expectedProject` is checked as `taskCreate` checks it.
+ */
+export const speckitImport = (expectedProject: string, specId: string) =>
+  invoke<SpeckitImported>("speckit_import", { expectedProject, specId });
+
+/** Tick the lines of a feature's `tasks.md` whose Tasks are done, and answer how many. */
+export const speckitSaveTicks = (expectedProject: string, specId: string) =>
+  invoke<number>("speckit_save_ticks", { expectedProject, specId });
+
+/**
+ * File a new card and its criteria, in one write: both, or neither.
+ *
+ * `expectedProject` is the `project_key` of the environment the form was drawn for. The
+ * host files nothing once another project is open. The status it lands in is the host's answer and not the caller's: `ready_for_agent` under
  * an approved Spec or under no Spec at all, `backlog` under a Spec nobody has approved.
  */
-export const taskCreate = (draft: TaskDraft) => invoke<TaskCard>("task_create", { draft });
+export const taskCreate = (
+  expectedProject: string,
+  draft: TaskDraft,
+  criteria: Pick<CriterionDraft, "text" | "testName">[] = [],
+) => invoke<TaskCard>("task_create", { expectedProject, draft, criteria });
 
 /** Edit a card, without moving it. */
 export const taskUpdate = (taskId: string, patch: TaskPatch) =>

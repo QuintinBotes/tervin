@@ -173,6 +173,12 @@ fn the_destination_is_parsed_from_the_remote_and_a_file_remote_is_named_as_such(
             },
         ),
         (
+            "github.com/team/repo",
+            PrDestination::Other {
+                url: "github.com/team/repo".into(),
+            },
+        ),
+        (
             "https://user:<password>@git.example.com/team/repo.git",
             PrDestination::Other {
                 url: "https://git.example.com/team/repo.git".into(),

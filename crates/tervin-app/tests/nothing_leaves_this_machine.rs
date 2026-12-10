@@ -135,6 +135,11 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          and scanned for so that a second place that starts it has to say what for.",
     ),
     (
+        "locate(\"gh\")",
+        "resolving gh in order to ask it, which is asking a program to reach GitHub. The \
+         spawn itself is `Command::new` on this answer.",
+    ),
+    (
         "\"fetch\"",
         "git's verb for reading from a remote, as the argv literal a `git` spawn is built \
          from. `GitService::run` takes its program from one place and its verb from the \
@@ -168,7 +173,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Twelve rows, eight of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// Thirteen rows, nine of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -197,6 +202,8 @@ struct Site {
 ///
 /// The twelfth is #341's Proofmesh client, which reaches nothing either: a program on this
 /// machine, asked over a pipe. Its row is the owner's condition for starting it at all.
+///
+/// The thirteenth is spec 043's `gh`, the person's own, asked about a Task's pull request.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
@@ -295,6 +302,21 @@ const OUTBOUND: &[Site] = &[
         carries: "over a pipe: the name of one of five read tools, and paths, lines and \
                   symbol names in the project. Its environment is cleared down to `PATH` \
                   and `PROOFMESH_DATA_DIR`.",
+    },
+    Site {
+        path: "crates/tervin-app/src/pull_request.rs",
+        constructs: &["locate(\"gh\")"],
+        reaches: "github.com, through the person's own `gh` and the sign-in it already has, \
+                  about the one repository `origin` names. Reads run when a person chooses \
+                  a Task in Review whose `origin` is on github.com, when the window regains \
+                  focus with one chosen, on Refresh, and on ticking a failed check. Create \
+                  and Merge run on their own press, and only the window reaches them. \
+                  Nothing at startup and nothing on a timer.",
+        carries: "on a read, the repository's name, the Task's branch name and a pull \
+                  request or job number. On Create, the title, body, base and branch on \
+                  screen at the press, the body on stdin. On Merge, the number and the \
+                  approved commit. `gh` adds its own token, which Tervin never reads. \
+                  Nothing is pushed.",
     },
     Site {
         path: "crates/session-manager/src/sshd_fixture.rs",
@@ -741,9 +763,9 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 13] = [
+    const NUMERAL: [&str; 14] = [
         "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-        "Eleven", "Twelve",
+        "Eleven", "Twelve", "Thirteen",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

@@ -22,6 +22,86 @@ function Action({ onClick, disabled, children }: {
   );
 }
 
+const PRE = "m-0 max-h-64 overflow-auto rounded-md border bg-background p-3 font-mono text-xs break-words whitespace-pre-wrap select-text";
+
+function Tick({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return <input type="checkbox" aria-label={label} checked={checked} onChange={(event) => onChange(event.target.checked)} />;
+}
+
+/** A line of words, or nothing where there is none. */
+function Line({ children }: { children: string | null }) {
+  return children && <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{children}</p>;
+}
+
+function PullRequestPanel({ panel }: { panel: NonNullable<ReturnType<typeof useVerdict>["pullRequest"]> }) {
+  const { draft, create, merge, send } = panel;
+  return (
+    <div className="flex max-w-3xl flex-col gap-2" aria-label="Pull request" role="group">
+      <Action onClick={panel.refresh.onClick} disabled={panel.refresh.disabled}>{panel.refresh.label}</Action>
+      <Line>{panel.readLine}</Line>
+      <Line>{panel.absent}</Line>
+      {panel.problem && <p className="text-xs [overflow-wrap:anywhere] text-destructive">{panel.problem}</p>}
+      <Line>{panel.lastKnown}</Line>
+      {panel.title && <p className="text-xs font-medium">{panel.title}</p>}
+      <Line>{panel.meta}</Line>
+      <Line>{panel.unpushed}</Line>
+      <Line>{panel.checksLine}</Line>
+      {panel.checks.length > 0 && <ul aria-label="Checks" className="m-0 flex list-none flex-col gap-1 p-0">
+        {panel.checks.map((check) => (
+          <li key={check.id} className="flex flex-col gap-1 text-xs">
+            <span className="flex flex-wrap items-baseline gap-2">
+              {check.tick && <Tick {...check.tick} />}
+              <span>{check.name}</span>
+              <span className={check.failed ? "text-destructive" : "text-muted-foreground"}>{check.state}</span>
+              <span className="[overflow-wrap:anywhere] text-muted-foreground">{check.link}</span>
+            </span>
+            <Line>{check.note}</Line>
+            {check.log && <pre className={PRE}>{check.log}</pre>}
+          </li>
+        ))}
+      </ul>}
+      <Line>{panel.threadsLine}</Line>
+      {panel.threads.length > 0 && <ul aria-label="Review threads" className="m-0 flex list-none flex-col gap-2 p-0">
+        {panel.threads.map((thread) => (
+          <li key={thread.id} className="flex flex-col gap-1 text-xs">
+            <span className="flex flex-wrap items-baseline gap-2">
+              {thread.tick && <Tick {...thread.tick} />}
+              <span className="[overflow-wrap:anywhere]">{thread.title}</span>
+            </span>
+            {thread.hunk && <pre className={PRE}>{thread.hunk}</pre>}
+            {thread.comments.map((comment, i) => (
+              <p key={i} className="[overflow-wrap:anywhere] whitespace-pre-wrap">{`${comment.author}: ${comment.body}`}</p>
+            ))}
+            <Line>{thread.unread}</Line>
+          </li>
+        ))}
+      </ul>}
+      {send && <Action onClick={send.onClick} disabled={send.disabled}>{send.label}</Action>}
+      <Action onClick={draft.onClick} disabled={draft.disabled}>Draft pull request</Action>
+      {draft.shown && <>
+        <p className="text-xs font-medium">{draft.shown.title}</p>
+        <p className="text-xs">{draft.shown.destination}</p>
+        <pre className={PRE}>{draft.shown.body}</pre>
+      </>}
+      <Line>{panel.createLine}</Line>
+      {create && <>
+        <p className="text-xs">{create.line}</p>
+        <pre className={PRE}>{create.command}</pre>
+        <Action onClick={create.onClick} disabled={create.disabled}>Create pull request</Action>
+      </>}
+      <Line>{panel.mergeLine}</Line>
+      {merge && <>
+        <p className="text-xs">Merge runs this, and Tervin cannot undo it:</p>
+        <pre className={PRE}>{merge.command}</pre>
+        <Action onClick={merge.onClick} disabled={merge.disabled}>Merge pull request</Action>
+      </>}
+      {panel.said && <p className="text-xs" role="status">{panel.said}</p>}
+      {panel.failure && <p className="text-xs [overflow-wrap:anywhere] text-destructive" role="alert">{panel.failure}</p>}
+      <Line>{panel.launchpad}</Line>
+    </div>
+  );
+}
+
 export function VerdictBar({ verdict }: { verdict: ReturnType<typeof useVerdict> }) {
   const noteId = useId();
   const noteHint = useId();
@@ -30,7 +110,7 @@ export function VerdictBar({ verdict }: { verdict: ReturnType<typeof useVerdict>
   const quiet = (verdict.empty || verdict.loading) && !verdict.problem && !verdict.picker && !verdict.chosen;
   return (
     <section
-      className={quiet ? "sr-only" : "tv flex flex-none flex-col gap-2 border-b px-3 py-2 select-text"}
+      className={quiet ? "sr-only" : "tv flex max-h-[60vh] flex-none flex-col gap-2 overflow-y-auto border-b px-3 py-2 select-text"}
       aria-label="Task verdict"
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -59,16 +139,7 @@ export function VerdictBar({ verdict }: { verdict: ReturnType<typeof useVerdict>
           {verdict.actions.map((action) => <Action key={action.verdict}
             onClick={action.onClick} disabled={action.disabled}>{action.label}</Action>)}
         </div>
-        {verdict.pullRequest && <div className="flex max-w-3xl flex-col gap-1" aria-label="Pull request draft" role="group">
-          <Action onClick={verdict.pullRequest.onDraft} disabled={verdict.pullRequest.disabled}>Draft pull request</Action>
-          {verdict.pullRequest.draft && <>
-            <p className="text-xs font-medium">{verdict.pullRequest.draft.title}</p>
-            <p className="text-xs">{verdict.pullRequest.draft.destination}</p>
-            <pre className="m-0 max-h-64 overflow-auto rounded-md border bg-background p-3 font-mono text-xs break-words whitespace-pre-wrap select-text">{verdict.pullRequest.draft.body}</pre>
-          </>}
-          <p className="text-xs text-muted-foreground">{verdict.pullRequest.absent}</p>
-          <p className="text-xs text-muted-foreground">{verdict.pullRequest.launchpad}</p>
-        </div>}
+        {verdict.pullRequest && <PullRequestPanel panel={verdict.pullRequest} />}
       </>}
     </section>
   );

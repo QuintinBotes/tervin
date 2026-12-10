@@ -233,10 +233,8 @@ through the same transaction-scoped move a person's does, with every refusal it 
 and a creation fire nothing. The guard is ten moves per rule per change, counted in that
 transaction: a second window's change is a second transaction with its own count, so no count
 held anywhere else could be the bound, and `two_rules_moving_one_card_between_ready_and_ready_for_agent_stop_at_the_first_rules_eleventh_move`
-is the loop it exists for. The table is in the batch with no step yet: the board's next schema
-number is fixed when the first of specs 012, 030 and 031 lands, so until then a file stamped 5
-by an earlier build holds no `board_rules`, and the store reads that as a board with no rules
-and refuses a save to it by name. Settings, Advanced, Board rules reads and writes them through
+is the loop it exists for. The table is in the batch with no step of its own, so a file stamped 5
+without it gains it when the stamp rises to 6. Settings, Advanced, Board rules reads and writes them through
 `board_rule_list` and `board_rule_save`, whose draft is not the row: the project, the times
 and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
 trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
@@ -346,10 +344,35 @@ nothing in `ui/src` guesses a Role.
 
 `pr_compose` (spec 013 US5) drafts a pull request for a Task from its Spec, its newest Run's trace
 and `origin`'s configured URL, read with `git remote get-url`, which contacts nothing; a user and
-password in that URL are left out of what is shown. It is offline and sends nothing: there is no
-Create, because sending is spec 015's connector behind its own sheet, and `nothing_leaves_this_machine.rs`
-has no row for it. `pr_compose_makes_no_network_call` holds that with a loopback proxy and an SSH
-command that would each record a connection.
+password in that URL are left out of what is shown. It is offline and sends nothing:
+`pr_compose_makes_no_network_call` holds that with a loopback proxy and an SSH command that would
+each record a connection.
+
+`tervin-app/src/pull_request.rs` (spec 043 US3) is everything after the draft, through the person's
+own `gh`: `pr_status` reads the pull request, its checks and its review threads, `pr_check_log` reads
+the end of one failed job's log, `pr_create` opens what the draft showed and `pr_merge` merges.
+Tervin holds no token, pushes nothing and reads on a Task being chosen, on focus and on Refresh, with
+no timer. Create and Merge are each a person's press in Review: the press goes to the Rules engine as
+the person's own command, each carries what was on screen and is refused when the host finds
+something else, and `tervins_own_create_and_merge_are_reached_only_from_the_window` names every file that may mention
+either. A `gh` run in a shell, a person's or an agent's, is a command like any other and Rules decides it.
+
+**With a pull request open, Approve is about a commit.** The board's `pull_requests` table holds what
+GitHub last reported for a Task, and Approve reads it: with one open, it records the verdict with the
+branch's tip in `verdicts.head` and changes nothing else, so the Task stays in Review and its branch
+and worktree stay put. An Approve that names no commit, or one that is not the tip, is refused, so a
+window that has not read GitHub yet cannot squash a branch that is under review there. Merge is
+offered when the newest verdict is an Approve of the pull request's own commit, and every check
+GitHub lists passed or was skipped, and the base has no merge queue, which could merge a later
+commit; `--match-head-commit` then has GitHub refuse any other. All of it is read again after Rules
+has answered, and what is left after that read only GitHub's own required checks hold. Once GitHub
+reports it merged at the approved commit, at the press or on a later read, the Task is Done with its
+worktree and branch kept; merged at any other commit, it is finished by an Approve that merges
+nothing here. A create
+and a merge hold the lock verdicts take. With no open pull
+request, Approve squashes here as it always has. Both writes are Ledger Runs by `Actor::Human` naming
+the repository and not the text, with no Task on them, because a Task's newest Run is what a draft's
+trace and Review's runtime are read from.
 
 Entering `in_review` creates a Pr gate in the same immediate transaction. While it is open,
 moves, launch claims and launch completions cannot take the card out; archive cannot hide it.
@@ -361,8 +384,8 @@ both at the host and in the controls.
 The host serializes verdicts with Stop Thread and archive. `Store::decide_verdict` rereads the
 reviewed Task under an immediate transaction, checks the exact open gate, writes the Person
 verdict and transition, and calls the host's squash only after those SQL writes succeeded.
-The commit follows the squash; cleanup follows the commit. Neither a schema step nor a sealed
-Ledger entry is added. Git and SQLite cannot commit atomically: a crash or database commit
+The commit follows the squash; cleanup follows the commit. A verdict adds no sealed Ledger
+entry. Git and SQLite cannot commit atomically: a crash or database commit
 failure after the Git commit requires explicit reconciliation, not an automatic retry.
 
 Approve waits for a live managed process to be reaped before merging its recorded source tip.
@@ -1753,9 +1776,35 @@ the link checks and the size bound stay with the caller that composes the path, 
 `spec_file.rs`. A line that starts like a task line and is not one is counted apart from the rest
 of `raw`, because "1 line not imported" is the number a person acts on, and a T-id written twice
 is counted there too rather than imported twice. A feature is keyed by its directory name, never
-its number, because two directories may share one. No production route reads it yet: the listing,
-the import and the board table spec 001 planned over it did not converge in review and were taken
-out of that build (`specs/001-factory-pipeline/review-gate.md`).
+its number, because two directories may share one. `crates/tervin-app/src/speckit.rs` is the caller:
+it lists the features beside Tervin's own Specs, under the id `speckit:<directory>`, opening each
+directory below the project by descriptor with no link followed. A feature has no board row, and
+every command that writes a Spec refuses that id.
+
+A person may import its `tasks.md`, which files a Task for each unticked line in one transaction
+and starts none. The board's step 7 is the `speckit_tasks` table that remembers which line each
+came from: the feature, the T-id, the line as written and what it waits on. It is a table and not
+columns on `tasks`, so it needs no entry in `UPGRADES`; the step's other tables,
+`project_gates`, `task_gates` and `task_gate_runs`, hold a project's checks and what a Task's last run
+of them said. The guard is in the store, under the
+write lock, in the launch's claim and in every move into In progress that is not a verdict's Send
+back, and it says "T014 waits on T012, T013." Only a Task that is done settles a wait. A tick in
+the file settles one only where the board holds no Task for that line, because an agent ticks its
+own lines and would otherwise release the next Task before a person had looked. A line edited since
+it was imported keeps what its Task waited on, for the same reason. Where the file and
+the board differ the panel says both and merges neither. The one write is a person's press, which
+ticks a line only while it is still the line that was imported, and is refused if the file changed
+under it.
+
+**A project's checks run on a Task's work when its Thread completes**, in
+`tervin-app/src/gates.rs`. A person writes them in Settings, and they are never read from the
+repository, because a clone that could name its checks could run commands here. They run in order in
+the Task's worktree to the first that does not pass, each on a line that passes Rules as a trigger's
+command does; one that needs approval waits for a person, and one that Rules or a person refuses is
+recorded as refused. A card says what Tervin saw, "exit 1", and keeps what the check printed as the
+check's own words. A Task in a container is not checked, because a check would run its code outside
+it. A new launch, a Send back, a prompt to its Thread or an edit of the list clears the results, so none
+is drawn beside work it is not about. Quitting Tervin stops a check that is running.
 
 **`tervin-app/src/work.rs` is where the file and the row meet, and it is the only place they
 do.** The six `spec_*` commands of spec section 8.5 live there, and so do the seven `task_*`
@@ -2101,11 +2150,12 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are four
+is not in the ledger, which is the honest shape: the fleet view owns live state. There are five
 moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
 Run yet, #303), a gate refusing, an MCP Ledger tool
-answering (as `external tool "mcp"`, whoever the client was), and a Board launch's completed attempt,
-as described above.
+answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
+as described above, a pull request being opened or merged from Review, and a project's check
+ending or being refused.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.

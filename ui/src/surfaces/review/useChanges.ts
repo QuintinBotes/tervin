@@ -375,7 +375,7 @@ export function useChanges() {
     refreshLabel: loading ? t("review.refresh.busy") : t("review.refresh"),
     // One Refresh for the diff and the verdicts: the verdict bar's own is drawn only while
     // a Task waits, so this is the route back to it when none does.
-    onRefresh: () => { void load(); verdict.reread(); },
+    onRefresh: () => { void load(); verdict.reread(); void verdict.pullRequest?.read(); },
     leftovers: leftovers.length > 0 ? {
       text: `${leftovers.length} ${leftovers.length === 1 ? "copy" : "copies"} of the repo from an earlier session ${leftovers.length === 1 ? "is" : "are"} still on disk, and Tervin does not read ${leftovers.length === 1 ? "it" : "them"} here. Remove one with git worktree remove.`,
       rows: leftovers.slice(0, LISTED_LEFTOVERS).map((w) => ({ path: w.path, text: `${w.branch}${w.uncommitted === null ? "" : ` · ${w.uncommitted} changed`} · ${w.path}` })),

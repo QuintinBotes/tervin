@@ -52,7 +52,7 @@ const sameHunk = (a: api.Hunk, b: api.Hunk) => JSON.stringify(a) === JSON.string
 const address = (c: Pick<LineComment, "path" | "line" | "side">) => `${c.path}:${c.line} (${c.side})`;
 
 /** "09:41", in the reader's own clock. */
-function clock(date: Date): string {
+export function clock(date: Date): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 

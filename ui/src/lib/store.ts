@@ -7552,7 +7552,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Everything a move means — the three reads, and the line the rail gets when a Thread
     // is running — belongs to the one adoption path, so a root reached by `cd` and a root
     // reached from the picker cannot come to differ in what they do or in what they say.
-    await get().adoptProject(root);
+    //
+    // The host is asked what the board calls this project as well, because the other routes
+    // read the whole environment first and a Task filed under the last project's key is
+    // refused. Its answer is taken only while it is about the root in force.
+    const adopted = get().adoptProject(root);
+    const read = await api.environment().catch(() => null);
+    set((st) =>
+      st.environment && read?.project_root === st.environment.project_root
+        ? { environment: { ...st.environment, project_key: read.project_key } }
+        : {},
+    );
+    await adopted;
   },
 
   withdrawRootMove: () => {

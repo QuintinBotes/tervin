@@ -6004,6 +6004,9 @@ pub(crate) async fn register_launched_thread(
                             Some(&task_title),
                             app_state.notification_prefs(),
                         );
+                        if state == tervin_core::ThreadState::Completed {
+                            crate::gates::thread_finished(&app_state, &app, &thread_id);
+                        }
                     })
                     .await;
                 }
@@ -6084,6 +6087,7 @@ pub async fn thread_send(
     agent_runtime::runtime::dispatch_prompt(&*session, content, attachments)
         .await
         .map_err(|e| CommandError::new("send", e))?;
+    crate::gates::thread_sent(&state, &id);
     Ok(notices)
 }
 
@@ -6905,6 +6909,9 @@ pub struct ShellEnvironment {
     pub integration: Vec<IntegrationStatus>,
     pub aliases: ShellAliases,
     pub project_root: String,
+    /// What the board calls this project: `project_root` with its links resolved. A window
+    /// sends it back with a Task, so one filed after a switch is refused.
+    pub project_key: String,
     pub home: Option<String>,
     pub notices: Vec<String>,
     /// The shell there is no completion driver for, when the user runs one.
@@ -6954,6 +6961,7 @@ pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnviron
             shell: Shell::from_env(),
             integration,
             aliases: crate::aliases_snapshot(),
+            project_key: crate::work::project_key(Path::new(&project_root)),
             project_root,
             home: dirs::home_dir().map(|p| p.display().to_string()),
             notices: app.startup_notices.read().clone(),

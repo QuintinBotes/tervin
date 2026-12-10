@@ -807,6 +807,8 @@ describe("Pane layouts in the real window (spec 051)", () => {
       defaultProfile: default_profile,
     });
     const card = await ipc<{ task: { id: string } }>("task_create", {
+      expectedProject: (await ipc<{ project_key: string }>("environment")).project_key,
+      criteria: [],
       draft: { title: `T034 ${RUN}`, body: "Say hello. Change nothing." },
     });
     console.log(`[e2e] T034 filed ${card.task.id} under ${repo}; launching with ${profileIdFor(name)}`);

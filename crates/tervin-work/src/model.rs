@@ -196,6 +196,39 @@ pub struct Criterion {
     pub met_at: Option<Timestamp>,
 }
 
+/// One of a project's checks: a line a person wrote, run on a Task's branch when its Thread
+/// ends (spec 001). Its place in the list is its place in the project's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectGate {
+    pub name: String,
+    pub command: String,
+}
+
+/// What came of one check. `Unverified` is every ending that is not an exit code: it was
+/// refused, stopped, or never started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GateResult {
+    Pass,
+    Fail,
+    Unverified,
+}
+
+/// One check of a Task's last run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskGate {
+    pub position: i64,
+    /// The check as it was when it ran; the project's list may have changed since.
+    pub name: String,
+    pub command: String,
+    pub result: GateResult,
+    /// What Tervin observed, in words: "exit 1".
+    pub said: String,
+    /// The end of what it printed.
+    pub output: String,
+    pub at: Timestamp,
+}
+
 /// Who moved a Task.
 ///
 /// **A field rather than an assumption**, because decision 25 makes `spec_approve` a
@@ -398,8 +431,28 @@ pub struct VerdictRecord {
     /// The note the verdict bar carried. A Send back's note becomes the next prompt when
     /// the Thread is alive and is attached to the Task when it is not.
     pub note: Option<String>,
+    /// The commit an Approve on an open pull request was given on. `None` on every other
+    /// verdict, and on one from before the column: neither is an approval of any commit.
+    pub head: Option<String>,
     pub actor: MoveActor,
     pub created_at: Timestamp,
+}
+
+/// The pull request GitHub last reported for a Task's branch (spec 043 US3). It decides what
+/// Approve does, so it is kept here rather than asked for at the press.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskPullRequest {
+    pub number: u32,
+    pub url: String,
+    pub state: PullRequestState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PullRequestState {
+    Open,
+    Closed,
+    Merged,
 }
 
 /// What is waiting on a person, and what happens while it waits.
