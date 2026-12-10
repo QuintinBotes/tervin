@@ -1624,19 +1624,14 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
     let mut buf: Vec<u8> = Vec::with_capacity(8 * 1024);
 
     loop {
-        buf.clear();
-        // `read_until` rather than `lines()` so an absurd line can be rejected
-        // instead of buffered without limit.
-        match reader.read_until(b'\n', &mut buf).await {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
-        if buf.len() > MAX_LINE_BYTES {
+        let Some(whole) = read_line(&mut reader, &mut buf, MAX_LINE_BYTES).await else {
+            break;
+        };
+        if !whole {
             conn.shared.note(
                 Severity::Error,
                 format!(
-                    "Discarded a {} MB protocol line, which exceeds the {} MB limit.",
-                    buf.len() / (1024 * 1024),
+                    "Discarded a protocol line, which exceeds the {} MB limit.",
                     MAX_LINE_BYTES / (1024 * 1024)
                 ),
             );
@@ -1711,6 +1706,32 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     handle_request(conn, id, method, params).await;
                 });
             }
+        }
+    }
+}
+
+/// Read the next line into `buf`, keeping the first `max` bytes of it and throwing the rest away
+/// as it comes (#465). `None` when there is none, and otherwise whether the whole of it was kept.
+async fn read_line(
+    reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
+    buf: &mut Vec<u8>,
+    max: usize,
+) -> Option<bool> {
+    buf.clear();
+    let mut start = tokio::io::AsyncReadExt::take(&mut *reader, max as u64);
+    if start.read_until(b'\n', buf).await.ok()? == 0 {
+        return None;
+    }
+    if buf.len() < max || buf.ends_with(b"\n") {
+        return Some(true);
+    }
+    loop {
+        let rest = reader.fill_buf().await.ok()?;
+        let end = rest.iter().position(|byte| *byte == b'\n');
+        let read = end.map_or(rest.len(), |at| at + 1);
+        reader.consume(read);
+        if end.is_some() || read == 0 {
+            return Some(false);
         }
     }
 }
@@ -3078,6 +3099,24 @@ mod tests {
             .find(|a| a.binary == "gemini")
             .expect("no gemini entry");
         assert!(gemini.args.iter().any(|a| a == "--acp"));
+    }
+
+    #[tokio::test]
+    async fn a_line_is_kept_up_to_its_limit_and_the_next_one_is_read_whole() {
+        // #465: the limit was looked at only after the whole line was in memory.
+        let stream = format!("12345678\n{}\n1234567\nlast", "x".repeat(50));
+        let mut reader = BufReader::with_capacity(3, stream.as_bytes());
+        let mut buf = Vec::new();
+        for (kept, whole) in [
+            ("12345678", false),
+            ("xxxxxxxx", false),
+            ("1234567\n", true),
+            ("last", true),
+        ] {
+            assert_eq!(read_line(&mut reader, &mut buf, 8).await, Some(whole));
+            assert_eq!(String::from_utf8_lossy(&buf), kept);
+        }
+        assert_eq!(read_line(&mut reader, &mut buf, 8).await, None);
     }
 
     // --- the filesystem boundary ------------------------------------------------
