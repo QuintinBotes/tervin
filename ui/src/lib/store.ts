@@ -8582,7 +8582,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // sentence stays on screen for a Thread that is gone. Dropped rather than
       // rewritten, because nothing here knows what those fields became.
       if (!info) {
-        return { threads: { ...s.threads, [threadId]: { ...existing, info: null } } };
+        // A read-back row's placement came from the session that is gone, and its worktree may
+        // be gone with it (#427).
+        const placement = existing.storedOnly ? undefined : existing.placement;
+        return { threads: { ...s.threads, [threadId]: { ...existing, info: null, placement } } };
       }
       // A row read back as cut off by a restart whose session the registry holds was not
       // cut off: a reload of the webview alone. Its stored state is the one this host last
@@ -8601,6 +8604,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
               : {}),
             // A row read back from disk carries no profile; the session names its own.
             profileId: existing.profileId || info.profile_id,
+            placement: existing.placement ?? info.placement,
             info,
             capabilities: info.capabilities,
             permissions: info.permissions,

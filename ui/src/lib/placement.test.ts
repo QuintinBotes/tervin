@@ -59,6 +59,18 @@ describe("what Tervin will say about a Thread's checkout", () => {
     ).toBeNull();
   });
 
+  it("does not claim the project directory for a runtime that reports another", () => {
+    const shared: ThreadPlacement = { kind: "shared", path: "/repo/a", reason: "You asked for it." };
+    const note = placementNote(shared, "/repo/b");
+    expect(note?.claim).toBe(
+      "Tervin started this Thread in /repo/a, and the runtime reports working in /repo/b instead.",
+    );
+    expect(note?.disagrees).toBe(true);
+    expect(note?.detail).not.toContain("You asked for it");
+    expect(placementNote(shared, "/repo/a/crates")?.disagrees).toBe(false);
+    expect(placementNote(shared, "/repo/a/../b")?.disagrees).toBe(true);
+  });
+
   it("says nothing at all for a Thread with no placement", () => {
     expect(placementNote(null, "/Users/dev/Projects/tervin")).toBeNull();
   });

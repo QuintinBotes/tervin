@@ -1088,6 +1088,8 @@ export interface ThreadInfo {
   permissions: PermissionState;
   capabilities: Capabilities;
   diagnostics: { severity: Severity; message: string; at: string }[];
+  /** Where Tervin put this Thread, as `thread_start` answered it. */
+  placement: ThreadPlacement;
 }
 
 export interface Expansion {

@@ -114,7 +114,7 @@ function info(
     },
     permissions: { mode: "", tervin_can_intercept: true, explanation: "", denials: [] },
     capabilities: capabilities(cost),
-    diagnostics: [],
+    diagnostics: [], placement: { kind: "shared", path: "/fixture", reason: "asked" },
   };
 }
 

@@ -769,7 +769,10 @@ async fn container_session(
                 "Fixture",
                 tervin_core::Tier::Structured,
             ),
-            cwd: PathBuf::from(task.worktree.as_ref().unwrap()),
+            placement: tervin_app::commands::ThreadPlacement::Shared {
+                path: PathBuf::from(task.worktree.as_ref().unwrap()),
+                reason: "fixture".into(),
+            },
         },
     );
     Some((session, path, launched.events))
