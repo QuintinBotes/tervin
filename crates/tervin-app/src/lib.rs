@@ -31,6 +31,7 @@ pub mod connection_profiles;
 pub mod containers;
 pub mod ctl;
 pub mod disclosure;
+pub mod gates;
 pub mod handoff_snapshots;
 pub mod hotkey;
 pub mod isolation_defaults;
@@ -47,7 +48,10 @@ pub mod providers;
 pub mod pull_request;
 pub mod quick;
 pub mod recorder;
+pub mod review_git;
 pub mod route_cli;
+mod sleepy_mode;
+pub mod speckit;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
@@ -398,6 +402,10 @@ fn handle_menu_bar_item(
                     macos::menu_bar::MENU_ACTION_EVENT,
                     serde_json::json!({ "action": action }),
                 );
+                return;
+            }
+            MenuAnswer::SleepyMode => {
+                sleepy_mode::start(&app);
                 return;
             }
             MenuAnswer::KeepAwake(Ok(())) => {}
@@ -1008,6 +1016,7 @@ pub fn run() -> anyhow::Result<()> {
         // it. `window::close_intent` holds the whole of the decision; everything here is
         // the two lines that carry it out.
         .on_window_event(|window, event| {
+            sleepy_mode::window_event(window, event);
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
@@ -1065,6 +1074,7 @@ pub fn run() -> anyhow::Result<()> {
             // permission when the window is not on screen, so it has to be there before
             // the window has been anywhere.
             install_menu_bar_extra(&handle, &menu_bar_state);
+            sleepy_mode::install(&handle);
 
             // And beside those two: a service message can be the launch that started
             // this process — somebody chose "Open in Tervin" with Tervin not running —
@@ -1195,6 +1205,21 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_unstage,
             commands::git_apply_hunks,
             commands::review_attribution,
+            commands::overlap_report,
+            commands::git_conflicts,
+            commands::git_resolve_conflict,
+            commands::git_operation_continue,
+            commands::git_operation_abort,
+            commands::git_checkouts,
+            commands::git_graph,
+            commands::git_blame_with_agent,
+            commands::git_stash_list,
+            commands::git_stash_show,
+            commands::git_stash_apply,
+            commands::git_stash_pop,
+            commands::git_stash_drop,
+            commands::git_rebase_plan,
+            commands::git_rebase_run,
             commands::code_map_read,
             // universal search
             commands::search_all,
@@ -1274,6 +1299,11 @@ pub fn run() -> anyhow::Result<()> {
             work::task_launch,
             work::isolation_probe,
             work::isolation_defaults_save,
+            work::project_gates_list,
+            work::project_gates_save,
+            work::task_gates_run,
+            work::speckit_import,
+            work::speckit_save_ticks,
             work::task_create,
             work::task_update,
             work::task_move,
@@ -1406,8 +1436,10 @@ pub fn run() -> anyhow::Result<()> {
             // The other: a `proofmesh mcp` ends at the end of its stdin, which this
             // process dying is, unless it is too busy to read.
             link_state.proofmesh.stop_all();
+            gates::stop_all();
             // macOS drops a process's assertions when it exits; released here rather than
             // left to that.
+            sleepy_mode::shutdown();
             drop(link_state.keep_awake.lock().take());
             // A denial reaches its agent before it is recorded, so a quit can arrive in
             // between. SQLite's own busy timeout: long enough for a row already waiting

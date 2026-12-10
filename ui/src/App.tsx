@@ -783,6 +783,11 @@ export default function App() {
         (p) => store().setThreadState(p.threadId, p.state),
         threadFeedLost,
       ),
+      // A check may be waiting on a person, whichever surface is open.
+      api.on<{ taskId: string; problem: string | null }>("board://checks", (p) => {
+        void store().refreshApprovals();
+        if (p.problem) store().pushNotice(p.problem);
+      }),
       // What the tmux side of a control-mode attach did on its own: a rename follows
       // the window, a close ends the tab, and the stream ending marks every mapped
       // pane as having lost its connection — never as exited, because no exit was
@@ -913,6 +918,7 @@ export default function App() {
         const s = store();
         runAction(p.action, s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId ?? null);
       }),
+      api.on<string>(api.SLEEPY_MODE_NOTICE_EVENT, (why) => store().pushNotice(why)),
       // Spec 050: Mark Program Notifications Read in the menu bar extra.
       api.on<void>(api.ATTENTION_CLEARED_EVENT, () => store().clearPaneBells()),
       // A Stop from the menu bar extra: the registry's answer, as after the Deck's own (#358).

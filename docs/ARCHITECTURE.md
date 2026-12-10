@@ -234,8 +234,7 @@ and a creation fire nothing. The guard is ten moves per rule per change, counted
 transaction: a second window's change is a second transaction with its own count, so no count
 held anywhere else could be the bound, and `two_rules_moving_one_card_between_ready_and_ready_for_agent_stop_at_the_first_rules_eleventh_move`
 is the loop it exists for. The table is in the batch with no step of its own, so a file stamped 5
-by an earlier build gains it at step 6, spec 043's, which runs the batch; a file with no
-`board_rules` reads as a board with no rules and refuses a save to it by name. Settings, Advanced, Board rules reads and writes them through
+without it gains it when the stamp rises to 6. Settings, Advanced, Board rules reads and writes them through
 `board_rule_list` and `board_rule_save`, whose draft is not the row: the project, the times
 and the trip are the host's, and a tripped rule turns on again only from a draft carrying the
 trip its row showed. Both read the stamp first in their own transaction, as the cascade does.
@@ -1333,14 +1332,49 @@ worktree's files per Block that writes nothing the person owns, runs none of the
 programs and leaves with the worktree (`specs/017-checkpoints/review-round3.md`). Nothing in this
 tree writes a checkpoint.
 
-### Review's conflicts, history, rebase and stashes were built and taken out (spec 013)
+### Review's git sections, and which checkouts they touch (spec 013)
 
-The git half of them (`git-service/src/conflict.rs` and about fifteen functions in `lib.rs`) was
-written and tested in `6b69a0e3` and removed in the commit after it. Three rounds of design review
-of the commands that would call them did not converge (`specs/013-review-in-full/reviews/ipc-round3.md`):
-what stays open is binding a write to exactly what the person was shown when git or another process
-can change the file, the index, a ref or a replacement object between the read and the write.
-Nothing in this tree resolves a conflict, rebases, or applies a stash.
+`tervin-app/src/review_git.rs` decides which working trees Review's git commands may read or write:
+the project's own checkout, and the worktrees Tervin cut and still holds. Each is checked by git's
+answer (`GitService::is_checkout_of`), so a `.git` file an agent rewrote is not a checkout of this
+project, and a command that takes a root takes exactly one of those and never a directory inside
+one. **Overlap** (`overlap_report`, which takes no argument) is the paths more than one of them
+changed: a worktree's since it forked, committed or not, and the project's uncommitted ones. It is
+read from git rather than from recorded events, so an edit an agent made through a shell counts,
+and a Task's checkout git could not read is named rather than dropped. The Board card, Review and the
+Thread panel draw that one report. 
+
+**Conflicts** are read and settled by `git-service/src/conflict.rs`, one block and one choice at a
+time. Every write is bound to what was drawn: a file's `snapshot` is its bytes and its index
+stages, the patch is built from those same bytes with every line as context so `git apply` refuses
+it if one moved, and Continue and Abort name a token over the operation, HEAD, the index and the
+content of everything tracked that differs. A file git could convert on its way to the index, or
+whose markers are not the default seven characters, is not resolved by block; taking one whole side
+of it is left to git. A resolution holds git's own index lock from its first read to its last
+write, so a `git add` in a pane is either seen or refused, and a file that a side replaces is moved
+aside and compared before it goes. Where a rebase's remaining steps name commands, Continue says
+them. Only a press in the window reaches any of it: the control socket and the
+agents' tools have no such command.
+
+**The commit graph and Blame** are `git-service/src/history.rs`. Both read objects as they are
+stored, with no replacement ref, and split a commit's fields on NUL, the one byte its message cannot
+hold. Blame reads the file as HEAD has it rather than the one on disk, which a link could stand in
+for. A commit is tied to a Task only by its own message, the subject and trailer `merge_squash`
+writes, so the window says "per the commit message"; a commit without both is "no Tervin record",
+and the Run offered is that Task's newest, because a Run records no commit.
+
+**Stashes and Rebase**, `git-service/src/rewrite.rs`, are the two that can lose work, and refuse
+rather than guess. A stash is named by its commit, never by its position; git drops by position
+alone, so the list is read again afterwards and whatever went that was not asked for is put back.
+A rebase runs only the command line that was on screen: that line holds the target, the branch, its
+tip and every step, and it is worked out again and compared before it runs. Its steps are a shell
+function in `GIT_SEQUENCE_EDITOR` rather than a file, and that function checks the tip and branch
+git itself recorded once it holds its own lock, so a commit made in between ends the rebase before
+anything is replayed. A file on disk that git ignores and would write over refuses a rebase, a
+Continue and an Abort, because git does not. The target is the commit the project's checkout stands on, which the host
+finds; only a worktree Tervin holds is rebased, never with uncommitted changes, and never while its
+agent says it is mid-turn (not every runtime says). What was replaced stays reachable by the id the
+answer carries.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 
@@ -1742,9 +1776,35 @@ the link checks and the size bound stay with the caller that composes the path, 
 `spec_file.rs`. A line that starts like a task line and is not one is counted apart from the rest
 of `raw`, because "1 line not imported" is the number a person acts on, and a T-id written twice
 is counted there too rather than imported twice. A feature is keyed by its directory name, never
-its number, because two directories may share one. No production route reads it yet: the listing,
-the import and the board table spec 001 planned over it did not converge in review and were taken
-out of that build (`specs/001-factory-pipeline/review-gate.md`).
+its number, because two directories may share one. `crates/tervin-app/src/speckit.rs` is the caller:
+it lists the features beside Tervin's own Specs, under the id `speckit:<directory>`, opening each
+directory below the project by descriptor with no link followed. A feature has no board row, and
+every command that writes a Spec refuses that id.
+
+A person may import its `tasks.md`, which files a Task for each unticked line in one transaction
+and starts none. The board's step 7 is the `speckit_tasks` table that remembers which line each
+came from: the feature, the T-id, the line as written and what it waits on. It is a table and not
+columns on `tasks`, so it needs no entry in `UPGRADES`; the step's other tables,
+`project_gates`, `task_gates` and `task_gate_runs`, hold a project's checks and what a Task's last run
+of them said. The guard is in the store, under the
+write lock, in the launch's claim and in every move into In progress that is not a verdict's Send
+back, and it says "T014 waits on T012, T013." Only a Task that is done settles a wait. A tick in
+the file settles one only where the board holds no Task for that line, because an agent ticks its
+own lines and would otherwise release the next Task before a person had looked. A line edited since
+it was imported keeps what its Task waited on, for the same reason. Where the file and
+the board differ the panel says both and merges neither. The one write is a person's press, which
+ticks a line only while it is still the line that was imported, and is refused if the file changed
+under it.
+
+**A project's checks run on a Task's work when its Thread completes**, in
+`tervin-app/src/gates.rs`. A person writes them in Settings, and they are never read from the
+repository, because a clone that could name its checks could run commands here. They run in order in
+the Task's worktree to the first that does not pass, each on a line that passes Rules as a trigger's
+command does; one that needs approval waits for a person, and one that Rules or a person refuses is
+recorded as refused. A card says what Tervin saw, "exit 1", and keeps what the check printed as the
+check's own words. A Task in a container is not checked, because a check would run its code outside
+it. A new launch, a Send back, a prompt to its Thread or an edit of the list clears the results, so none
+is drawn beside work it is not about. Quitting Tervin stops a check that is running.
 
 **`tervin-app/src/work.rs` is where the file and the row meet, and it is the only place they
 do.** The six `spec_*` commands of spec section 8.5 live there, and so do the seven `task_*`
@@ -2094,7 +2154,8 @@ is not in the ledger, which is the honest shape: the fleet view owns live state.
 moments and `ledger.rs`'s header names each: a pane's Block closing (a managed agent's Blocks get no
 Run yet, #303), a gate refusing, an MCP Ledger tool
 answering (as `external tool "mcp"`, whoever the client was), a Board launch's completed attempt,
-as described above, and a pull request being opened or merged from Review.
+as described above, a pull request being opened or merged from Review, and a project's check
+ending or being refused.
 The header said "two moments, and no others" after the last two had landed, and was corrected
 against every `append_run` call site in spec 001's review (section D). A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.
@@ -2563,6 +2624,14 @@ is pressed, marked read, or its pane closes. Every other item that needs the win
 marks. No command was added. `macos::keep_awake` is Keep Mac Awake: an IOKit
 `PreventUserIdleSystemSleep` assertion held in `AppState::keep_awake`, the choice stored under
 `power.keep_awake`, and the checkmark reads the assertion held rather than the choice.
+
+**Sleepy Mode owns a separate fullscreen window and no saved settings** (spec 050, T020).
+`tervin-app/src/sleepy_mode.rs` opens it from the menu bar or from the palette's request on
+Tauri's existing, already-permitted event channel. The window has no capability grants.
+AppKit consumes the dismissing press before either webview or a native menu shortcut can
+receive it. The session owns a `PreventUserIdleDisplaySleep` assertion, which also prevents
+idle system sleep. Dismissal, close and exit release it without touching Keep Mac Awake.
+The bundled CSS enables motion only when the system has no reduced-motion preference.
 
 **Touch ID lives in `commands::resolve_request`, not in the approval sheet.** It runs before
 `RulesEngine::resolve`, whose first act is to take the request out of the pending set, and a

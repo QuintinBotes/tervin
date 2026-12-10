@@ -1494,6 +1494,28 @@ this spec's plan, and nothing else draws `deadline_kind`.
 - `pnpm e2e` was not run, `program-status.e2e.ts` included.
 - No container launch was made, so a pane header reading "Container" has not been seen.
 
+## Spec 013's git views (2026-12-10)
+
+The design draws no page for Overlap, Conflicts, Commit graph, Blame, Stashes or Rebase, so each is
+composed from what it does draw. None was opened in a running Tervin; jsdom holds them. What to look
+at first: whether the Overlap and Conflicts bands leave the change sets enough room, and whether the
+Commit graph's lines meet from one row to the next.
+
+## The factory loop (spec 001, `feat-factory`), 2026-12-10
+
+Screens no design board draws, composed from the components already here. None was opened in a
+running Tervin; jsdom holds them.
+
+| Screen | Composed from |
+| --- | --- |
+| New task, from the Board's header | `Dialog`, `Input`, `Picker` (the launch dialog's own), the textarea classes `Triggers` uses |
+| A spec-kit feature's row and its panel, in Specs | the Spec row and its facts line, the Spec panel's question and document blocks, read only |
+| A feature's `tasks.md`, below its document in Specs: the count, where it and the Board differ, Import and Save | the Spec panel's label, note and `Button` |
+| What a card waits on | one muted line under the card's facts |
+| A card's checks: what each said, the one it stopped at, Send back and Run checks again | a bordered block of the card's muted text, `Button` |
+| Send back, from a card stopped at a check | `Dialog`, the textarea classes New task uses, `Button` |
+| Settings, Advanced, Checks | Settings' `Group`, `TextField` and `SettingsButton` |
+
 ## Spec 043 US3, the pull request group (2026-12-10)
 
 Review's verdict bar gained a Pull request group: its read line, checks, review threads, Send, Draft,

@@ -136,7 +136,128 @@ describe("the four columns", () => {
   });
 });
 
+describe("a card's checks", () => {
+  const gate = (name: string, result: api.TaskGate["result"], said: string): api.TaskGate => ({
+    position: 0,
+    name,
+    command: `run ${name}`,
+    result,
+    said,
+    output: "1 failed, 3 passed",
+    at: "2026-12-10T09:00:00Z",
+  });
+  const checked = (status: api.TaskStatus, over: Partial<api.TaskCard> = {}): api.TaskCard => ({
+    ...card("a", status, { thread_id: "th_1", worktree: "/wt" }),
+    gates: [gate("lint", "pass", "exit 0"), gate("test", "fail", "exit 1")],
+    ...over,
+  });
+
+  it("say_what_was_seen_of_each_and_where_they_stopped", async () => {
+    await open([checked("in_progress")]);
+    const drawn = screen.getByTestId("board-card-checks").textContent;
+    expect(drawn).toContain("lint: exit 0");
+    expect(drawn).toContain("test: exit 1");
+    expect(drawn).toContain("Stopped at test");
+    // What it printed is not said as Tervin's own.
+    expect(drawn).not.toContain("passed");
+  });
+
+  it("claim_no_stop_while_they_run_and_draw_nothing_once_the_task_has_ended", async () => {
+    await open([
+      checked("in_review", { gates_running: true }),
+      { ...checked("done"), task: card("b", "done").task },
+    ]);
+    const drawn = screen.getAllByTestId("board-card-checks");
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]!.textContent).toContain("Checks running");
+    expect(drawn[0]!.textContent).not.toContain("Stopped");
+    expect(screen.queryByTestId("board-send-back")).toBeNull();
+    expect(screen.queryByTestId("board-run-checks")).toBeNull();
+  });
+
+  it("send_the_work_back_with_what_they_found_once_a_person_has_read_it", async () => {
+    const did: unknown[] = [];
+    vi.spyOn(api, "taskMove").mockImplementation(async (...args) => {
+      did.push(args);
+      return checked("in_review");
+    });
+    vi.spyOn(api, "taskVerdict").mockImplementation(async (...args) => {
+      did.push(args);
+      return checked("in_progress").task;
+    });
+    await open([checked("in_progress")]);
+    fireEvent.click(screen.getByTestId("board-send-back"));
+    const note = screen.getByLabelText("Note") as HTMLTextAreaElement;
+    expect(note.value).toBe(
+      'The check "test" did not pass: exit 1\n\nIts command: run test\n\n' +
+        "The end of what it printed:\n1 failed, 3 passed",
+    );
+    expect(did).toEqual([]);
+    fireEvent.change(note, { target: { value: "Fix the test." } });
+    await act(async () => fireEvent.click(screen.getByTestId("board-send-back-confirm")));
+    expect(did).toEqual([
+      ["a", "in_review"],
+      ["a", "send_back", "Fix the test."],
+    ]);
+    expect(screen.queryByLabelText("Note")).toBeNull();
+  });
+
+  it("keep_the_note_somebody_is_writing_and_send_it_to_no_other_agent", async () => {
+    const heard = new Map<string, () => void>();
+    vi.spyOn(api, "on").mockImplementation(async (name, hear) => {
+      heard.set(name, hear as () => void);
+      return () => {};
+    });
+    const move = vi.spyOn(api, "taskMove");
+    const verdict = vi.spyOn(api, "taskVerdict");
+    await open([checked("in_progress")]);
+    fireEvent.click(screen.getByTestId("board-send-back"));
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Fix the test." } });
+    const other = checked("in_progress", { gates_running: true });
+    other.task.thread_id = "th_2";
+    vi.mocked(api.taskList).mockResolvedValue([other]);
+    await act(async () => heard.get("board://checks")!());
+    expect(screen.getByTestId("board-card-checks").textContent).toContain("Checks running");
+    await act(async () => fireEvent.click(screen.getByTestId("board-send-back-confirm")));
+    expect(move).not.toHaveBeenCalled();
+    expect(verdict).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Fix the test.");
+    expect(useWorkspace.getState().notices.at(-1)).toContain("has moved on");
+  });
+
+  it("keep_the_note_of_a_send_back_that_was_refused", async () => {
+    vi.spyOn(api, "taskVerdict").mockRejectedValue(new Error("The Task changed."));
+    await open([checked("in_review")]);
+    fireEvent.click(screen.getByTestId("board-send-back"));
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Fix the test." } });
+    await act(async () => fireEvent.click(screen.getByTestId("board-send-back-confirm")));
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Fix the test.");
+    expect(useWorkspace.getState().notices).toContain("The Task changed.");
+  });
+
+  it("run_again_on_a_press_and_a_refusal_is_said", async () => {
+    const run = vi.spyOn(api, "taskGatesRun").mockRejectedValue({
+      code: "no_checks",
+      message: "This project has no checks.",
+    });
+    await open([checked("in_review")]);
+    await act(async () => fireEvent.click(screen.getByTestId("board-run-checks")));
+    expect(run).toHaveBeenCalledWith("a");
+    expect(useWorkspace.getState().notices).toContain("This project has no checks.");
+  });
+});
+
 describe("the card", () => {
+  it("says_what_it_waits_on_until_it_is_settled", async () => {
+    const said = "T014 waits on T012, T013.";
+    const waiting = card("a", "ready_for_agent");
+    const done = card("b", "done");
+    waiting.waits_on = said;
+    done.waits_on = said;
+    await open([waiting, done]);
+    expect(screen.getAllByTestId("board-card-waits").map((el) => el.textContent)).toEqual([said]);
+  });
+
   it("says_criteria_met_as_a_count_only_where_somebody_wrote_criteria", async () => {
     const measured = card("a", "backlog");
     measured.criteria = [
@@ -1157,23 +1278,19 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
   const live = (id: string, over: Partial<api.Task> = {}) =>
     card(id, "in_progress", { thread_id: `thr_${id}`, worktree: `/wt/${id}`, ...over });
 
-  /** The one file each worktree's Thread recorded changing, by runtime name. */
-  function attributed(byRoot: Record<string, { path: string; thread: string; runtime: string }[]>) {
-    vi.spyOn(api, "reviewAttribution").mockImplementation(async (root) =>
-      (byRoot[root ?? ""] ?? []).map(({ path, thread, runtime }) => ({
+  /** The paths git found changed in more than one checkout, by the Tasks they belong to. */
+  function overlapping(rows: { path: string; by: { task: string; role?: string; runtime?: string }[] }[]) {
+    vi.spyOn(api, "overlapReport").mockResolvedValue({
+      observed_at: "2026-12-10T10:42:00Z",
+      unread: [],
+      rows: rows.map(({ path, by }) => ({
         path,
-        author: {
-          thread_id: thread,
-          runtime_id: runtime,
-          runtime_name: runtime,
-          ts: "2026-11-19T09:00:00Z",
-          task_key: null,
-          role_name: null,
-          role_colour: null,
-        },
-        also: [],
+        changed_in: by.map(({ task, role, runtime }) => ({
+          root: `/wt/${task}`, task_id: task, task_key: `TERV-${task}`, thread_id: `thr_${task}`,
+          role_name: role ?? null, runtime_name: runtime ?? null, live: false,
+        })),
       })),
-    );
+    });
   }
 
   /** The Blocks each Thread ran, with the ports their output mentioned. */
@@ -1187,7 +1304,7 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
     container.querySelector(`[data-testid="board-card-${id}"] [data-testid="board-card-shared"]`)?.textContent ?? null;
 
   it("the_card_draws_its_recorded_port_on_its_own_line", async () => {
-    attributed({});
+    overlapping([]);
     blocks({});
     const measured = card("a", "in_progress", { port: 4001 });
     measured.criteria = [{ id: "c1", task_id: "a", text: "x", test_name: null, met_at: null }];
@@ -1197,19 +1314,18 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
     expect(body.querySelector('[data-testid="board-card-facts"]')?.textContent).toBe("0 of 1 criteria met");
   });
 
-  it("two_live_tasks_whose_threads_changed_one_file_each_draw_the_overlap_with_the_others_key", async () => {
-    attributed({
-      "/wt/a": [{ path: "src/chain.rs", thread: "thr_a", runtime: "Claude Code" }],
-      "/wt/b": [{ path: "src/chain.rs", thread: "thr_b", runtime: "Codex" }],
-    });
+  it("a_card_draws_n_files_also_changed_by_role_on_key_from_the_same_overlap_report", async () => {
+    overlapping(["src/chain.rs", "src/seal.rs"].map((path) => ({
+      path, by: [{ task: "a", runtime: "Claude Code" }, { task: "b", role: "Builder", runtime: "Codex" }],
+    })));
     blocks({});
     const view = await open([live("a"), live("b")]);
-    await waitFor(() => expect(shared(view.container, "a")).toContain("1 file also changed by Codex on TERV-b"));
-    expect(shared(view.container, "b")).toContain("1 file also changed by Claude Code on TERV-a");
+    await waitFor(() => expect(shared(view.container, "a")).toContain("2 files also changed by Builder on TERV-b"));
+    expect(shared(view.container, "b")).toContain("2 files also changed by Claude Code on TERV-a");
   });
 
   it("two_tasks_recorded_on_one_port_each_say_recorded_and_never_in_use", async () => {
-    attributed({});
+    overlapping([]);
     blocks({});
     const view = await open([live("a", { port: 3001 }), card("b", "ready", { port: 3001 })]);
     await waitFor(() => expect(shared(view.container, "a")).toContain("Port 3001 is also recorded on TERV-b"));
@@ -1218,7 +1334,7 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
   });
 
   it("a_port_mentioned_in_another_tasks_block_says_mentioned_and_names_the_block", async () => {
-    attributed({});
+    overlapping([]);
     blocks({ thr_b: [{ id: "b17", ports: [3001] }] });
     const view = await open([card("a", "ready", { port: 3001 }), live("b")]);
     await waitFor(() =>
@@ -1229,7 +1345,7 @@ describe("ports and shared files on the card (spec 012, US7)", () => {
 
   it("a_task_alone_draws_neither_warning", async () => {
     // Its own file and its own port in its own Block are not shared with anybody.
-    attributed({ "/wt/a": [{ path: "src/chain.rs", thread: "thr_a", runtime: "Claude Code" }] });
+    overlapping([]);
     blocks({ thr_a: [{ id: "a1", ports: [3001] }] });
     const view = await open([live("a", { port: 3001 }), card("b", "backlog")]);
     await waitFor(() => expect(api.blocksQuery).toHaveBeenCalled());
