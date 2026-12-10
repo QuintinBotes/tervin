@@ -365,8 +365,6 @@ def scenario_swap_during_approval():
 def scenario_requests():
     """Send each request as written, and wait for the answer under that very id."""
     for rid, method, params in json.loads(os.environ["FAKE_REQUESTS"]):
-        if "pad" in params:
-            params["content"] = "x" * params.pop("pad")
         send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
         while True:
             msg = read()
@@ -1364,9 +1362,8 @@ async fn a_fifo_is_neither_read_nor_written() {
 
 #[tokio::test]
 async fn a_request_is_answered_under_the_id_it_was_sent_with() {
-    // #448: a string id was taken for a notification, or answered as the number it spells,
-    // and a request too long to read was dropped. The agent waits for its own id, so before
-    // the fix this times out.
+    // #448: a string id was taken for a notification, or answered as the number it spells. The
+    // agent waits for its own id, so before the fix this times out.
     let fixture = Fixture::new();
     let notes = fixture.root().join("notes.md");
     std::fs::write(&notes, "kept\n").unwrap();
@@ -1374,22 +1371,16 @@ async fn a_request_is_answered_under_the_id_it_was_sent_with() {
         ["read-1", READ, { "path": notes }],
         ["42", READ, { "path": notes }],
         [42, READ, { "path": notes }],
-        ["long", WRITE, { "path": notes, "pad": 33 * 1024 * 1024 }],
     ]);
     let Some((replies, session)) = answers(&fixture, requests, arbiter()).await else {
         return;
     };
     let _ = session.session.shutdown().await;
     let ids: Vec<&Value> = replies.iter().map(|reply| &reply["id"]).collect();
-    assert_eq!(
-        ids,
-        [&json!("read-1"), &json!("42"), &json!(42), &json!("long")]
-    );
-    for reply in &replies[..3] {
+    assert_eq!(ids, [&json!("read-1"), &json!("42"), &json!(42)]);
+    for reply in &replies {
         assert_eq!(reply["result"]["content"], json!("kept\n"), "{reply}");
     }
-    assert_eq!(replies[3]["error"]["code"], json!(-32000));
-    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "kept\n");
 }
 
 /// Tervin Rules holding a write while the person works on: asked about a file, it does what

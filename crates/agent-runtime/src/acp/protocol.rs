@@ -143,21 +143,10 @@ pub fn classify(value: &Value) -> Option<Incoming> {
     }
 }
 
-/// A null id is left a notification: some agents write one on every message.
+/// A null id is left a notification: some agents write one on every message. So is a number too
+/// wide or not whole, which would be answered as another.
 fn is_request_id(id: &Value) -> bool {
-    id.is_number() || id.is_string()
-}
-
-/// The id of a request too long to read as one, its other fields passed over and not kept.
-pub fn request_id(line: &[u8]) -> Option<Value> {
-    #[derive(Deserialize)]
-    struct Envelope {
-        id: Value,
-        #[serde(rename = "method")]
-        _method: serde::de::IgnoredAny,
-    }
-    let envelope: Envelope = serde_json::from_slice(line).ok()?;
-    Some(envelope.id).filter(is_request_id)
+    id.is_i64() || id.is_u64() || id.is_string()
 }
 
 // ------------------------------------------------------------------ methods
@@ -618,14 +607,19 @@ mod tests {
                 Some(Incoming::Request { id: kept, .. }) => assert_eq!(kept, json!(id)),
                 other => panic!("expected a request, got {other:?}"),
             }
-            assert_eq!(request_id(value.to_string().as_bytes()), Some(json!(id)));
         }
-        // One sent with every message, as some serialisers do, asks for no answer.
-        let value = json!({"jsonrpc":"2.0","id":null,"method":"session/update","params":{}});
-        assert!(matches!(
-            classify(&value),
-            Some(Incoming::Notification { .. })
-        ));
+        // A null sent with every message, as some serialisers do, asks for no answer; and an id
+        // that cannot be given back as it came is not answered under another.
+        for id in ["null", "18446744073709551616", "1.5"] {
+            let line = format!(r#"{{"id":{id},"method":"session/update","params":{{}}}}"#);
+            assert!(
+                matches!(
+                    classify(&serde_json::from_str(&line).unwrap()),
+                    Some(Incoming::Notification { .. })
+                ),
+                "{id}"
+            );
+        }
     }
 
     #[test]

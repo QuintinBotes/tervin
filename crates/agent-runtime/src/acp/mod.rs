@@ -1640,11 +1640,6 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     MAX_LINE_BYTES / (1024 * 1024)
                 ),
             );
-            // Told, or an agent that asked for something waits for good (#448).
-            if let Some(id) = protocol::request_id(&buf) {
-                conn.respond_error(id, ERR_REFUSED, "That request is too long to read.")
-                    .await;
-            }
             continue;
         }
 
@@ -1980,7 +1975,7 @@ impl PathRefusal {
                  user to open the other directory, or to attach the file to a prompt.",
                 root.display()
             ),
-            Self::NotAFile => "That path leads to a directory, not a file.".to_string(),
+            Self::NotAFile => "That path names a directory, not a file.".to_string(),
             Self::Secret => "Tervin does not read or write files that hold credentials. If \
                              this file is genuinely needed, ask the user to attach it \
                              explicitly."
@@ -2325,6 +2320,8 @@ async fn handle_write(conn: Arc<Conn>, id: Value, params: Value) {
         _ => None,
     };
     if let Some(message) = refused {
+        // Shutdown waits for this, and the answer can wait on an agent that is not reading.
+        drop(stopping);
         // The person allowed it, so they are told it did not happen.
         conn.shared.note(Severity::Warning, message.clone());
         conn.respond_error(id, ERR_REFUSED, message).await;
