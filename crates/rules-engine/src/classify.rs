@@ -1944,10 +1944,10 @@ fn may_start_an_agent(seg: &Segment) -> bool {
     // leaves a here-document's.
     match seg.name.split(['<', '>']).next() {
         Some("tervin") => match args.as_slice() {
-            [] => seg.continues_from_input,
             ["route", "preview", ..] => !as_written,
-            // A word the shell rewrites may be `route`.
-            [word, ..] => *word == "route" || word.contains(['$', '{']),
+            // A word the shell or `xargs` supplies may be `route`.
+            [word, ..] if *word == "route" || word.contains(['$', '{', '*', '?', '[']) => true,
+            _ => seg.continues_from_input,
         },
         Some(cli) if AGENT_CLIS.contains(&cli) => {
             // The bridge serves ACP whatever it is given.
@@ -4488,6 +4488,7 @@ mod tests {
             "tervin route",
             "verb=route; tervin $verb run x",
             "tervin {route,run,x}",
+            "tervin rout[e] run x",
             // What the classifier already sees through for every other command.
             "FOO=1 claude",
             "env FOO=1 claude",
@@ -4515,6 +4516,7 @@ mod tests {
             "ls | xargs env claude --version",
             "ls | xargs -I preview tervin route preview x",
             "ls | xargs tervin",
+            "ls | xargs -I WORD tervin WORD",
             "ls | xargs tervin route",
             "find . -exec codex {} +",
             "claude $A",

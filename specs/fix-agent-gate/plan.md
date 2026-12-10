@@ -16,8 +16,8 @@ each CLI's grammar to find the prompt and failed three rounds on it; nothing her
 option's value or a pipe.
 
 **What does not ask.** `--version` or `--help` as the only word, for each but the ACP server, and
-`tervin route preview …`; neither with a variable set in front, nor where `xargs` or `find -exec` adds
-words the line does not show. Revision 1 also had `mcp list` and `login`: round 1 found `claude mcp list`
+`tervin route preview …`; neither with a variable set right in front, nor where `xargs` or `find -exec` adds
+words the line does not show (a `sh -c` script in between is a line of its own, and hides both). Revision 1 also had `mcp list` and `login`: round 1 found `claude mcp list`
 starts the approved servers and `codex login` a browser, so they ask. To tell a command `xargs` reaches
 through `env`, `child_of` now keeps `continues_from_input`, which the git reader reads too and which
 only makes it ask more.
@@ -32,8 +32,10 @@ level at `689af73b`, and to that and High with `claude; ` before it.
 `#`, in a here-document's body, under `sh -n`, `cat</tmp/claude`).
 
 **Not covered, as for every other command:** a way the classifier does not look through (`npx`, `setsid`,
-`tmux`, `ssh`, a script file, an alias or another name, `xargs -J`, `eval --`, `repeat`, a `+` in `find -exec`),
-and an ACP agent added in `agents.toml`, which this crate cannot know.
+`tmux`, `ssh`, a script file, an alias or another name, `xargs -J`, `xargs env` with the program on
+standard input, `eval --`, `repeat`, a `+` in `find -exec`, a here-document with a slash in its
+delimiter written against the program), what a login shell's startup files do when `tervin route preview`
+asks one for its `PATH`, and an ACP agent added in `agents.toml`, which this crate cannot know.
 
 **Who else reads the rating.** A person's own typing is not gated. A workflow or notebook step and a
 trigger's `run` are: a step that starts an agent now asks after the person presses Run, unless their

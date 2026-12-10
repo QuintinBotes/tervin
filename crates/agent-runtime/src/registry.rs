@@ -853,7 +853,7 @@ mod tests {
     }
 
     /// #274: `rules-engine` knows no runtime, so its list of agent CLIs is its own, and this is
-    /// what stops an agent added here from being started unasked.
+    /// what stops a generic or ACP agent added here from being started unasked.
     #[test]
     fn starting_any_agent_named_here_is_asked_about() {
         let mut binaries: Vec<String> = GENERIC_AGENTS.iter().map(|a| a.binary.into()).collect();

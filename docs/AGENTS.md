@@ -59,7 +59,7 @@ with `-` is refused, because the agent would read it as an option. Started in a 
 agent is a bare process there: observed, not gated. Because of that, Tervin Rules rate a
 command that uses a known agent CLI (`claude`, `codex exec`, `tervin route run`) High, so wherever
 Tervin holds the gate it asks, unless a rule or grant of yours already answers. `preview` starts
-nothing, and is rated as any other command. A profile's
+no agent, and is rated as any other command. A profile's
 `permission_mode` is not passed, so the agent runs under its own settings.
 
 What is not built, after three rounds of design review that did not converge
