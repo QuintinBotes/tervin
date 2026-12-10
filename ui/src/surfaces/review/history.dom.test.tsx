@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * The git views inside Review: Commit graph and Blame (spec 013).
+ * The git views inside Review: Commit graph, Blame, Stashes and Rebase (spec 013).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -112,5 +112,130 @@ describe("Blame", () => {
     fireEvent.click(view.getByRole("button", { name: "Read" }));
     await view.findAllByTestId("blame-row");
     expect(api.gitBlame).toHaveBeenCalledWith(null, "src/a.rs");
+  });
+});
+
+describe("Stashes", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "gitStashList").mockResolvedValue([{ sha: "5a5a", date: "2026-12-10T10:00:00Z", subject: "On main: one change" }]);
+    vi.spyOn(api, "gitStashShow").mockResolvedValue([{
+      path: "src/a.rs", old_path: null, kind: "modified", binary: false, hunks: [], added_lines: 1, removed_lines: 0, raw_header: [],
+    }]);
+    act(() => useWorkspace.getState().showReview("stashes"));
+  });
+
+  it("a_stash_shows_what_it_holds_and_pops_into_the_checkout_chosen", async () => {
+    const pop = vi.spyOn(api, "gitStashPop").mockResolvedValue();
+    const view = render(<ReviewSurface />);
+    fireEvent.click(await view.findByRole("button", { name: "On main: one change" }));
+    await view.findByText("src/a.rs");
+    fireEvent.click(view.getByRole("button", { name: /^Apply to/ }));
+    fireEvent.click(await view.findByText("TERV-2 Builder on Codex"));
+    fireEvent.click(view.getByRole("button", { name: "Pop" }));
+    await waitFor(() => expect(pop).toHaveBeenCalledWith("/wt/2", "5a5a"));
+    await view.findByText(/taken off the list\. git stash store 5a5a puts it back\./);
+  });
+
+  it("drop_is_confirmed_in_place_like_revert_hunk", async () => {
+    const drop = vi.spyOn(api, "gitStashDrop").mockResolvedValue();
+    const view = render(<ReviewSurface />);
+    fireEvent.click(await view.findByRole("button", { name: "Drop" }));
+    const confirm = view.getByRole("group", { name: "Confirm" });
+    expect(confirm.textContent).toContain("This takes “On main: one change” off the list without applying it.");
+    expect(drop).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(view.getByRole("button", { name: "Drop" }));
+    fireEvent.click(within(view.getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Drop" }));
+    await waitFor(() => expect(drop).toHaveBeenCalledWith("5a5a", true));
+    await view.findByText("Dropped. Until git cleans up, git stash store 5a5a puts it back.");
+  });
+
+  it("a_refusal_is_drawn_in_the_hosts_words", async () => {
+    vi.spyOn(api, "gitStashApply").mockRejectedValue({ code: "error", message: "5a5a is not a stash here any more." });
+    const view = render(<ReviewSurface />);
+    fireEvent.click(await view.findByRole("button", { name: "Apply" }));
+    expect((await view.findByRole("alert")).textContent).toContain("5a5a is not a stash here any more.");
+  });
+});
+
+describe("Rebase", () => {
+  /** The plan as the host answers it: its line says what the steps came to. */
+  function plan(steps: api.RebaseStep[] | null): api.RebasePlan {
+    const all = steps?.every((s) => s.verb === "drop") ?? false;
+    return {
+      branch: "refs/heads/tervin/terv-2", head_sha: "f".repeat(40), target_sha: "e".repeat(40),
+      rows: [{ sha: "a1", subject: "first", message: "first\n\nbody" }, { sha: "b2", subject: "second", message: "second" }],
+      command_line: all ? null : `git rebase ${(steps ?? []).map((s) => `${s.verb} ${s.sha} ${s.verb === "reword" ? s.message : ""}`).join("; ")}`,
+      problem: all ? "Dropping every commit would leave nothing to rebase." : null,
+    };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(api, "gitRebasePlan").mockImplementation(async (_, steps) => plan(steps));
+    act(() => useWorkspace.getState().showReview("rebase", { root: "/wt/2", path: null }));
+  });
+
+  it("each_rebase_row_offers_pick_squash_reword_and_drop_and_the_command_line_updates", async () => {
+    const run = vi.spyOn(api, "gitRebaseRun").mockResolvedValue({ before: "f".repeat(40), stopped: null });
+    const view = render(<ReviewSurface />);
+    const rows = await view.findAllByTestId("rebase-row");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Pick", "Squash", "Reword", "Drop"]);
+      expect(within(row).getByRole("button", { name: "Pick" }).getAttribute("aria-pressed")).toBe("true");
+    }
+    const line = () => view.queryByTestId("rebase-command")?.textContent;
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: "Drop" }));
+    await waitFor(() => expect(line()).toBe("git rebase pick a1 ; drop b2 "));
+    fireEvent.click(within(rows[0]!).getByRole("button", { name: "Reword" }));
+    const box = await view.findByRole("textbox");
+    expect((box as HTMLTextAreaElement).value).toBe("first\n\nbody");
+    fireEvent.change(box, { target: { value: "better" } });
+    fireEvent.blur(box);
+    await waitFor(() => expect(line()).toBe("git rebase reword a1 better; drop b2 "));
+
+    fireEvent.click(view.getByRole("button", { name: "Run the rebase" }));
+    const confirm = view.getByRole("group", { name: "Confirm" });
+    expect(confirm.textContent).toContain("This rewrites tervin/terv-2 and leaves out “second”.");
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Run the rebase" }));
+    await waitFor(() => expect(run).toHaveBeenCalledWith("/wt/2",
+      [{ sha: "a1", verb: "reword", message: "better" }, { sha: "b2", verb: "drop", message: "second" }],
+      "git rebase reword a1 better; drop b2 "));
+    await view.findByText(`Rebased. git branch <name> ${"f".repeat(40)} brings back what it replaced.`);
+  });
+
+  it("steps_that_are_no_rebase_say_why_and_cannot_be_run", async () => {
+    const view = render(<ReviewSurface />);
+    for (const row of await view.findAllByTestId("rebase-row")) {
+      fireEvent.click(within(row).getByRole("button", { name: "Drop" }));
+    }
+    await view.findByText("Dropping every commit would leave nothing to rebase.");
+    expect(view.queryByRole("button", { name: "Run the rebase" })).toBeNull();
+  });
+
+  it("run_on_a_conflict_opens_conflicts", async () => {
+    vi.spyOn(api, "gitRebaseRun").mockResolvedValue({ before: "f".repeat(40), stopped: "CONFLICT (content): a.txt" });
+    vi.spyOn(api, "gitDiff").mockResolvedValue([]);
+    vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
+    vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
+    vi.spyOn(api, "gateList").mockResolvedValue([]);
+    vi.spyOn(api, "overlapReport").mockResolvedValue({ observed_at: "2026-12-10T10:42:00Z", rows: [], unread: [] });
+    vi.spyOn(api, "gitConflicts").mockResolvedValue({
+      unread: [],
+      checkouts: [{ checkout: THERE, conflicts: { operation: { label: "Rebase in progress", token: "t" }, files: [], changed: [] } }],
+    });
+    const view = render(<ReviewSurface />);
+    fireEvent.click(await view.findByRole("button", { name: "Run the rebase" }));
+    fireEvent.click(within(view.getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Run the rebase" }));
+    await view.findByText("Rebase in progress in the copy of the repo Builder on TERV-2 works in");
+    expect(useWorkspace.getState().notices.at(-1)).toContain("CONFLICT (content): a.txt");
+  });
+
+  it("no_checkout_chosen_reads_no_plan", async () => {
+    act(() => useWorkspace.getState().showReview("rebase"));
+    const view = render(<ReviewSurface />);
+    await view.findByText("Choose whose copy of the repo to rebase onto your project directory.");
+    expect(api.gitRebasePlan).not.toHaveBeenCalled();
   });
 });

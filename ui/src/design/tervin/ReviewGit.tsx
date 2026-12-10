@@ -10,8 +10,9 @@ import type { ReactNode } from "react";
 import { Files } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { Press, useConflicts } from "@/surfaces/review/useConflicts";
+import type { useConflicts } from "@/surfaces/review/useConflicts";
 import type { useOverlap } from "@/surfaces/review/useOverlap";
+import type { Press } from "@/surfaces/review/usePresses";
 
 /** A titled band above the change sets, scrolling inside itself so it never hides them. */
 function Section({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
@@ -52,18 +53,37 @@ export function OverlapSection({ overlap }: { overlap: ReturnType<typeof useOver
 }
 
 /** A button, and the sentence that stands in front of it once it is pressed. */
-function Asks({ press, busy, destructive = true }: { press: Press; busy: boolean; destructive?: boolean }) {
+export function Asks({ press, busy }: { press: Press; busy: boolean }) {
   if (!press.confirm) {
     return <Button variant="outline" size="sm" disabled={busy} onClick={press.onPress}>{press.label}</Button>;
   }
   return (
     <div role="group" aria-label="Confirm" className="flex w-full flex-wrap items-center gap-2">
-      <span className={destructive ? "text-destructive" : undefined}>{press.confirm.text}</span>
-      <Button variant={destructive ? "destructive" : "default"} size="sm" disabled={busy} onClick={press.confirm.onConfirm}>
+      <span className="text-destructive">{press.confirm.text}</span>
+      <Button variant="destructive" size="sm" disabled={busy} onClick={press.confirm.onConfirm}>
         {press.label}
       </Button>
       <Button variant="outline" size="sm" onClick={press.confirm.onCancel}>Cancel</Button>
     </div>
+  );
+}
+
+/** Text of several lines, as tall as it is up to a point. */
+export function EditBox({ label, text, onText, onLeave }: {
+  label: string;
+  text: string;
+  onText: (text: string) => void;
+  onLeave?: () => void;
+}) {
+  return (
+    <textarea
+      aria-label={label}
+      value={text}
+      rows={Math.min(16, text.split("\n").length + 1)}
+      onChange={(event) => onText(event.target.value)}
+      onBlur={onLeave}
+      className="w-full rounded-md border bg-background px-2 py-1 font-mono text-xs"
+    />
   );
 }
 
@@ -102,13 +122,7 @@ export function ConflictsSection({ conflicts }: { conflicts: ReturnType<typeof u
                   </div>
                   {block.edit ? (
                     <div className="flex flex-col gap-1.5">
-                      <textarea
-                        aria-label={block.edit.label}
-                        value={block.edit.text}
-                        rows={Math.min(16, block.edit.text.split("\n").length + 1)}
-                        onChange={(event) => block.edit?.onText(event.target.value)}
-                        className="w-full rounded-md border bg-background px-2 py-1 font-mono text-xs"
-                      />
+                      <EditBox label={block.edit.label} text={block.edit.text} onText={block.edit.onText} />
                       <div className="flex gap-2">
                         <Button size="sm" disabled={busy} onClick={block.edit.onSave}>Use this</Button>
                         <Button variant="outline" size="sm" onClick={block.edit.onCancel}>Cancel</Button>

@@ -617,19 +617,18 @@ items are at the end of the note.
 
 ## Phase 7: Review in full (spec 10)
 
-Spec 013 on 2026-11-19: the graph, blame, conflict resolution, rebase and stashes were built in
-`git-service` (`6b69a0e3`) and taken out (`81f3594c`) when the IPC review's third round was NO-GO
-for every command that would call them; overlap and the merge queue did not reach GO either. The
-findings are in `specs/013-review-in-full/reviews/`. None of the lines below is done.
+Spec 013: overlap, conflicts, the graph, blame, stashes and rebase were built on 2026-12-10 (#108),
+after the IPC review's third round refused the first build of them
+(`specs/013-review-in-full/reviews/`). The merge queue is not built.
 
-- [-] Commit graph. moved to spec 013 T025 and T026 (DEFERRED: IPC piece C, the history and blame reads, NO-GO at review round 3, `specs/013-review-in-full/reviews/ipc-round3.md`; a re-plan unblocks it).
-- [-] Three-way merge editor. moved to spec 013 T004 and T005 (DEFERRED: built and tested in `6b69a0e3`, taken out in `81f3594c` when IPC piece B was NO-GO at round 3; a design that binds a write to what the person was shown unblocks it).
-- [-] Interactive rebase through `GIT_SEQUENCE_EDITOR`. moved to spec 013 T027 to T029 (DEFERRED: IPC pieces D and E NO-GO at round 3).
-- [-] Blame naming the agent and Task. moved to spec 013 T023, T025 and T026 (DEFERRED: IPC piece C NO-GO at round 3).
-- [-] Stashes. moved to spec 013 T027 to T029 (DEFERRED: IPC pieces D and E NO-GO at round 3).
+- [x] Commit graph. done 2026-12-10, spec 013 T025 and T026.
+- [x] Three-way merge editor. done 2026-12-10, spec 013 T004, T005, T007 and T009: a side, both or an edit per block.
+- [x] Interactive rebase through `GIT_SEQUENCE_EDITOR`. done 2026-12-10, spec 013 T027 to T029.
+- [x] Blame naming the agent and Task. done 2026-12-10, spec 013 T023, T025 and T026.
+- [x] Stashes. done 2026-12-10, spec 013 T027 to T029.
 - [-] Pull requests through the GitHub App, with the network notice. moved: the offline draft is built (spec 013 T030, T031, #291); Create waits on spec 043 T023 and T031 (BLOCKED: owner, `gh` or spec 015's token adapter) and spec 015 US1.
 - [-] Launchpad. moved to spec 013 T033 (BLOCKED: spec 015 US1 and US3, the connectors it lists from).
-- [-] Conflict prevention: `overlap_report` on card, Changes and Thread panel. moved to spec 013 T006 and T007 (DEFERRED: IPC piece A NO-GO at round 3; spec 012's shared-files box on the card is built, #244).
+- [x] Conflict prevention: `overlap_report` on card, Changes and Thread panel. done 2026-12-10, spec 013 T006, T009, T011 and T012.
 - [-] A comment on a diff line, sent to the Thread that wrote the change (spec 043 US1). moved: built for the visit in spec 043 T007, T009 and T010 (#293); holding comments across visits is 043 T005, T006 and T008 (DEFERRED: a schema step not attempted).
 - [-] Outside reviewers on a Run's diff, findings in one shape (spec 043 US2). moved: the findings shape is built (043 T003, T004, #293); running a reviewer is 043 T011 to T016 (DEFERRED: `reviewer_run` NO-GO at round 3) and T017 (BLOCKED: spec 026).
 - [-] The pull request loop through `gh`: checks, review threads, back to the agent, merge on approve (spec 043 US3). moved to spec 043 T018 to T029 (BLOCKED: owner, T031, whether Tervin drives `gh`, which reaches GitHub).

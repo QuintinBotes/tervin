@@ -2407,6 +2407,60 @@ export interface BlameReport {
 export const gitBlame = (root: string | null, path: string) =>
   invoke<BlameReport>("git_blame_with_agent", { root, path });
 
+/** One stash, newest first. Mirrors `Stash` in `crates/git-service/src/rewrite.rs`. */
+export interface Stash {
+  sha: string;
+  date: string;
+  subject: string;
+}
+
+export const gitStashList = () => invoke<Stash[]>("git_stash_list");
+
+export const gitStashShow = (sha: string) => invoke<FileDiff[]>("git_stash_show", { sha });
+
+/** Put a stash's changes into one checkout, and keep it. */
+export const gitStashApply = (root: string | null, sha: string) => invoke<void>("git_stash_apply", { root, sha });
+
+/** The same, and drop it once all of it has applied. */
+export const gitStashPop = (root: string | null, sha: string) => invoke<void>("git_stash_pop", { root, sha });
+
+/** Refused without `confirm`. */
+export const gitStashDrop = (sha: string, confirm: boolean) => invoke<void>("git_stash_drop", { sha, confirm });
+
+/** What becomes of one commit. `message` is read for `reword` alone. */
+export interface RebaseStep {
+  sha: string;
+  verb: "pick" | "squash" | "reword" | "drop";
+  message: string;
+}
+
+/** Mirrors `RebasePlan`: the commits a rebase would replay, oldest first. */
+export interface RebasePlan {
+  branch: string;
+  head_sha: string;
+  target_sha: string;
+  rows: { sha: string; subject: string; message: string }[];
+  /** The one command that runs these steps; null where `problem` says why none does. */
+  command_line: string | null;
+  problem: string | null;
+}
+
+export interface Rebased {
+  /** The branch's tip before it ran. */
+  before: string;
+  /** git's words where it stopped partway. */
+  stopped: string | null;
+}
+
+/** What rebasing one agent's branch onto the project would replay; every commit picked where
+ * `steps` is null. */
+export const gitRebasePlan = (root: string, steps: RebaseStep[] | null) =>
+  invoke<RebasePlan>("git_rebase_plan", { root, steps });
+
+/** Run `steps`, refused unless they still come to the command line `shown`. */
+export const gitRebaseRun = (root: string, steps: RebaseStep[], shown: string) =>
+  invoke<Rebased>("git_rebase_run", { root, steps, shown });
+
 // ------------------------------------------------------------------ code map
 
 /** Mirrors `CodeMapSource` in `crates/tervin-app/src/code_map.rs`. */

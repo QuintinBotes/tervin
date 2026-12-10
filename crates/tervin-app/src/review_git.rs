@@ -25,6 +25,9 @@ pub struct Seen {
     pub worktrees: Vec<(ThreadId, PathBuf)>,
     /// The Threads whose session another prompt can continue.
     pub live: HashSet<ThreadId>,
+    /// The Threads whose session says a turn is running. Not every runtime says
+    /// (`AgentSession::turn_active`), so absence is not idleness.
+    pub busy: HashSet<ThreadId>,
     /// What each Thread this window holds runs, by the name the runtime calls itself.
     pub runtimes: HashMap<ThreadId, String>,
 }
@@ -40,6 +43,13 @@ impl Seen {
                 .map(|(id, worktree)| (id.clone(), worktree.path.clone()))
                 .collect(),
             live: crate::work::live_review_threads(&state.threads),
+            busy: state
+                .threads
+                .read()
+                .iter()
+                .filter(|(_, runtime)| runtime.session.turn_active())
+                .map(|(id, _)| id.clone())
+                .collect(),
             runtimes: state
                 .threads
                 .read()
@@ -71,6 +81,8 @@ pub struct Checkout {
     pub path: PathBuf,
     #[serde(skip)]
     pub ended: bool,
+    #[serde(skip)]
+    pub busy: bool,
 }
 
 /// This project's Tasks, archived ones included, and its Roles.
@@ -110,6 +122,7 @@ pub fn checkouts(
         live: false,
         path: repo.clone(),
         ended: false,
+        busy: false,
     }];
     for (thread, path) in &seen.worktrees {
         if !git.is_checkout_of(path, &repo) {
@@ -130,6 +143,7 @@ pub fn checkouts(
             runtime_name: seen.runtimes.get(thread).cloned(),
             live: seen.live.contains(thread),
             path: path.clone(),
+            busy: seen.busy.contains(thread),
             ended: task.is_some_and(|t| t.status.is_terminal()),
             root: Some(shown),
         });
@@ -406,6 +420,76 @@ pub fn blame(
         binary: found.binary,
         capped: found.capped,
     })
+}
+
+/// Refused while the agent in this checkout says it is mid-turn: what it is about to write
+/// was worked out from the files as they are.
+fn not_mid_turn(checkout: &Checkout) -> Result<()> {
+    if checkout.busy {
+        return Err(CommandError::new(
+            "thread_busy",
+            "The agent in this copy of the repo is in the middle of a turn. Wait for it to finish, or stop it.",
+        ));
+    }
+    Ok(())
+}
+
+/// What a Task's branch is rebased onto: the commit the project's own checkout stands on,
+/// found here and never taken from the window. Only a copy Tervin cut is rebased.
+fn rebase_target(git: &GitService, project_root: &Path, checkout: &Checkout) -> Result<String> {
+    if checkout.root.is_none() {
+        return Err(CommandError::new(
+            "outside_project",
+            "Tervin rebases an agent's copy of the repo, and not your project directory.",
+        ));
+    }
+    not_mid_turn(checkout)?;
+    Ok(git.resolve_commit(project_root, "HEAD")?)
+}
+
+/// What rebasing `checkout`'s branch onto the project would replay under `steps`.
+pub fn rebase_plan(
+    git: &GitService,
+    project_root: &Path,
+    checkout: &Checkout,
+    steps: Option<&[git_service::RebaseStep]>,
+) -> Result<git_service::RebasePlan> {
+    let target = rebase_target(git, project_root, checkout)?;
+    Ok(git.rebase_plan(&checkout.path, &target, steps)?)
+}
+
+/// Run `steps`, where they still come to the command line that was `shown`.
+pub fn rebase_run(
+    git: &GitService,
+    project_root: &Path,
+    checkout: &Checkout,
+    steps: &[git_service::RebaseStep],
+    shown: &str,
+) -> Result<git_service::Rebased> {
+    let target = rebase_target(git, project_root, checkout)?;
+    Ok(git.rebase_run(&checkout.path, &target, steps, shown)?)
+}
+
+/// Put a stash's changes into `checkout`, and with `pop` take it off the list once they
+/// are all there.
+pub fn stash_apply(git: &GitService, checkout: &Checkout, sha: &str, pop: bool) -> Result<()> {
+    not_mid_turn(checkout)?;
+    Ok(if pop {
+        git.stash_pop(&checkout.path, sha)?
+    } else {
+        git.stash_apply(&checkout.path, sha)?
+    })
+}
+
+/// Take a stash off the list, where the person was asked and said yes.
+pub fn stash_drop(git: &GitService, checkout: &Checkout, sha: &str, confirm: bool) -> Result<()> {
+    if !confirm {
+        return Err(CommandError::new(
+            "unconfirmed",
+            "A stash is dropped only once that has been confirmed.",
+        ));
+    }
+    Ok(git.stash_drop(&checkout.path, sha)?)
 }
 
 /// Which paths are changed in more than one checkout, per git rather than per recorded

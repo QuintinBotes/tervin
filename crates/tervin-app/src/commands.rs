@@ -65,7 +65,8 @@
 //!   only way the surface says anything true while isolated worktrees are the default.
 //!   The `path` arguments beside it stay bounded by git, as below.
 //!
-//! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`] and
+//! - [`git_resolve_conflict`], [`git_operation_continue`], [`git_operation_abort`],
+//!   [`git_stash_apply`], [`git_stash_pop`], [`git_rebase_plan`], [`git_rebase_run`] and
 //!   [`git_blame_with_agent`]: their `root` is exactly one of the checkouts
 //!   [`crate::review_git`] lists. The `path` of the first is one git lists as unmerged
 //!   there, and of the last one HEAD holds, so neither reaches a file outside it.
@@ -2496,6 +2497,91 @@ pub async fn git_blame_with_agent(
     let runs = state.store.clone();
     in_checkout(&state, root, move |git, checkout| {
         crate::review_git::blame(git, &board, &runs, &project, checkout, &path)
+    })
+    .await
+}
+
+/// Every stash in this repository, newest first: they belong to it and not to a checkout.
+#[tauri::command]
+pub async fn git_stash_list(state: State<'_, Arc<AppState>>) -> Result<Vec<git_service::Stash>> {
+    in_checkout(&state, None, |git, checkout| {
+        Ok(git.stash_list(&checkout.path)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_stash_show(state: State<'_, Arc<AppState>>, sha: String) -> Result<Vec<FileDiff>> {
+    in_checkout(&state, None, move |git, checkout| {
+        Ok(git.stash_show(&checkout.path, &sha)?)
+    })
+    .await
+}
+
+/// Put a stash's changes into one checkout, and keep it.
+#[tauri::command]
+pub async fn git_stash_apply(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    sha: String,
+) -> Result<()> {
+    in_checkout(&state, root, move |git, checkout| {
+        crate::review_git::stash_apply(git, checkout, &sha, false)
+    })
+    .await
+}
+
+/// [`git_stash_apply`], and drop it once all of it has applied.
+#[tauri::command]
+pub async fn git_stash_pop(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+    sha: String,
+) -> Result<()> {
+    in_checkout(&state, root, move |git, checkout| {
+        crate::review_git::stash_apply(git, checkout, &sha, true)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_stash_drop(
+    state: State<'_, Arc<AppState>>,
+    sha: String,
+    confirm: bool,
+) -> Result<()> {
+    in_checkout(&state, None, move |git, checkout| {
+        crate::review_git::stash_drop(git, checkout, &sha, confirm)
+    })
+    .await
+}
+
+/// What rebasing one agent's branch onto the project would replay, and the command that
+/// would do it (spec 013 US4).
+#[tauri::command]
+pub async fn git_rebase_plan(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+    steps: Option<Vec<git_service::RebaseStep>>,
+) -> Result<git_service::RebasePlan> {
+    let project = state.project_root();
+    in_checkout(&state, Some(root), move |git, checkout| {
+        crate::review_git::rebase_plan(git, &project, checkout, steps.as_deref())
+    })
+    .await
+}
+
+/// Run the rebase that was shown, and no other.
+#[tauri::command]
+pub async fn git_rebase_run(
+    state: State<'_, Arc<AppState>>,
+    root: String,
+    steps: Vec<git_service::RebaseStep>,
+    shown: String,
+) -> Result<git_service::Rebased> {
+    let project = state.project_root();
+    in_checkout(&state, Some(root), move |git, checkout| {
+        crate::review_git::rebase_run(git, &project, checkout, &steps, &shown)
     })
     .await
 }

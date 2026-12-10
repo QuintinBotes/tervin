@@ -1314,8 +1314,17 @@ for. A commit is tied to a Task only by its own message, the subject and trailer
 writes, so the window says "per the commit message"; a commit without both is "no Tervin record",
 and the Run offered is that Task's newest, because a Run records no commit.
 
-Rebase and stashes were built in `6b69a0e3` and taken out in `81f3594c`; nothing in this tree
-rebases or applies a stash.
+**Stashes and Rebase**, `git-service/src/rewrite.rs`, are the two that can lose work, and refuse
+rather than guess. A stash is named by its commit, never by its position; git drops by position
+alone, so what it says it dropped is compared with what was asked and put back where it differs.
+A rebase runs only the command line that was on screen: that line holds the target, the branch, its
+tip and every step, and it is worked out again and compared before it runs. Its steps are a shell
+function in `GIT_SEQUENCE_EDITOR` rather than a file, and that function checks the tip and branch
+git itself recorded once it holds its own lock, so a commit made in between ends the rebase before
+anything is replayed. The target is the commit the project's checkout stands on, which the host
+finds; only a worktree Tervin holds is rebased, never with uncommitted changes, and never while its
+agent says it is mid-turn (not every runtime says). What was replaced stays reachable by the id the
+answer carries.
 
 ### Who a commit here would be signed with, and why git is asked rather than read
 

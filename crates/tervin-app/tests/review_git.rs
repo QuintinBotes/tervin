@@ -437,3 +437,85 @@ fn a_line_from_an_external_commit_reads_no_tervin_record_for_this_commit() {
         assert!(report.rows.iter().all(|row| row.record.is_none()));
     }
 }
+
+#[test]
+fn a_rebase_plan_outside_a_confined_root_is_refused() {
+    let Some(mut f) = Fixture::new() else { return };
+    let (task, tree) = f.task("Rebase me", None);
+    std::fs::write(tree.join("a.txt"), "agent\n").unwrap();
+    git(&tree, &["commit", "-qam", "agent work"]);
+    let held = |f: &Fixture, root: Option<&str>| {
+        review_git::checkout(&f.git, &f.board, &f.root(), &f.seen, root)
+    };
+    // Not the project's own checkout, nor a worktree git lists and Tervin does not hold.
+    let project = held(&f, None).unwrap();
+    assert!(review_git::rebase_plan(&f.git, &f.root(), &project, None).is_err());
+    let loose = f.dir.path().join("loose");
+    git(
+        &f.root(),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "loose",
+            loose.to_str().unwrap(),
+        ],
+    );
+    assert!(held(&f, loose.to_str()).is_err());
+
+    let root = tree.display().to_string();
+    let there = held(&f, Some(&root)).unwrap();
+    let plan = review_git::rebase_plan(&f.git, &f.root(), &there, None).unwrap();
+    assert_eq!(plan.rows.len(), 1);
+    assert_eq!(plan.target_sha, git(&f.root(), &["rev-parse", "main"]));
+
+    // Nor while its agent says it is working.
+    f.seen.busy.insert(task.thread_id.unwrap());
+    let there = held(&f, Some(&root)).unwrap();
+    assert!(review_git::rebase_plan(&f.git, &f.root(), &there, None).is_err());
+    let line = plan.command_line.unwrap();
+    assert!(review_git::rebase_run(&f.git, &f.root(), &there, &[], &line).is_err());
+}
+
+/// One change in the project, stashed.
+fn stashed(f: &Fixture) -> String {
+    std::fs::write(f.root().join("a.txt"), "stashed\n").unwrap();
+    git(&f.root(), &["stash", "push", "-q", "-m", "one change"]);
+    let list = f.git.stash_list(&f.root()).unwrap();
+    assert!(list[0].subject.contains("one change"));
+    list[0].sha.clone()
+}
+
+#[test]
+fn a_stash_of_one_change_is_listed_shown_popped_and_gone() {
+    let Some(mut f) = Fixture::new() else { return };
+    let (_, tree) = f.task("Stash", None);
+    let sha = stashed(&f);
+    let shown = f.git.stash_show(&f.root(), &sha).unwrap();
+    assert_eq!((shown.len(), shown[0].path.as_str()), (1, "a.txt"));
+    // Into the checkout it was pointed at, which is not the one it was made in.
+    let root = tree.display().to_string();
+    let there = review_git::checkout(&f.git, &f.board, &f.root(), &f.seen, Some(&root)).unwrap();
+    review_git::stash_apply(&f.git, &there, &sha, true).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(tree.join("a.txt")).unwrap(),
+        "stashed\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.root().join("a.txt")).unwrap(),
+        "one\ntwo\nthree\n"
+    );
+    assert!(f.git.stash_list(&f.root()).unwrap().is_empty());
+}
+
+#[test]
+fn drop_without_the_confirm_flag_drops_nothing() {
+    let Some(f) = Fixture::new() else { return };
+    let sha = stashed(&f);
+    let here = review_git::checkout(&f.git, &f.board, &f.root(), &f.seen, None).unwrap();
+    assert!(review_git::stash_drop(&f.git, &here, &sha, false).is_err());
+    assert_eq!(f.git.stash_list(&f.root()).unwrap().len(), 1);
+    review_git::stash_drop(&f.git, &here, &sha, true).unwrap();
+    assert!(f.git.stash_list(&f.root()).unwrap().is_empty());
+}

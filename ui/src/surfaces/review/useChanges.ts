@@ -400,7 +400,12 @@ export function useChanges() {
         ? "All in your project directory, not in a copy of the repo an agent is editing."
         : "All inside the agent's own copy of the repo.",
       // The git views, on this tree where the view is about one.
-      views: [{ label: "Commit graph", onPress: () => showReview("graph") }],
+      views: [
+        { label: "Commit graph", onPress: () => showReview("graph") },
+        { label: "Stashes", onPress: () => showReview("stashes") },
+        // Tervin rebases an agent's copy of the repo, and not the project directory.
+        ...(selectedKey ? [{ label: "Rebase", onPress: () => showReview("rebase", { root: selectedKey, path: null }) }] : []),
+      ],
       none: files.length === 0 ? t("review.empty.worktree", { branch: name.where ?? name.title }) : null,
       tests,
       acceptAll: actionable.length > 0 ? {

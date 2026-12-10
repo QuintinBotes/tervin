@@ -1493,3 +1493,10 @@ this spec's plan, and nothing else draws `deadline_kind`.
   were not opened in a running Tervin; jsdom holds them.
 - `pnpm e2e` was not run, `program-status.e2e.ts` included.
 - No container launch was made, so a pane header reading "Container" has not been seen.
+
+## Spec 013's git views (2026-12-10)
+
+The design draws no page for Overlap, Conflicts, Commit graph, Blame, Stashes or Rebase, so each is
+composed from what it does draw. None was opened in a running Tervin; jsdom holds them. What to look
+at first: whether the Overlap and Conflicts bands leave the change sets enough room, and whether the
+Commit graph's lines meet from one row to the next.

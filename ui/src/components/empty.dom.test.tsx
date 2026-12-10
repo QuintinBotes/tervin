@@ -1376,7 +1376,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/review/ReviewSurface.tsx": { sites: true },
   "surfaces/review/GitViews.tsx": {
     sites: false,
-    because: "The Commit graph's and Blame's lists say in their first line what they hold or why they hold nothing, in a sentence from useGitHistory.ts; a view opened on purpose needs no route to itself.",
+    because: "Each view's list says in its first line what it holds or why it holds nothing, in a sentence from useGitHistory.ts or useRewrite.ts; a view opened on purpose needs no route to itself.",
   },
   "surfaces/review/VerdictBar.tsx": {
     sites: false,

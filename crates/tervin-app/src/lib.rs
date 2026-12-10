@@ -1202,6 +1202,13 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_checkouts,
             commands::git_graph,
             commands::git_blame_with_agent,
+            commands::git_stash_list,
+            commands::git_stash_show,
+            commands::git_stash_apply,
+            commands::git_stash_pop,
+            commands::git_stash_drop,
+            commands::git_rebase_plan,
+            commands::git_rebase_run,
             commands::code_map_read,
             // universal search
             commands::search_all,

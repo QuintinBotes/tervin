@@ -1,15 +1,8 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import * as api from "../../lib/api";
 import { placeOf } from "../../lib/overlap";
-import { describeError } from "../../lib/store";
 import { useHostRead } from "./useHostRead";
-
-/** A button, and what it says before it acts where it asks first. */
-export interface Press {
-  label: string;
-  onPress: () => void;
-  confirm: { text: string; onConfirm: () => void; onCancel: () => void } | null;
-}
+import { usePresses, type Press } from "./usePresses";
 
 // Enough of them to know what is at stake; the rest are counted.
 const NAMED = 12;
@@ -35,47 +28,17 @@ function asLines(typed: string, block: string): string {
  */
 export function useConflicts(onWritten: () => void) {
   const report = useHostRead(api.gitConflicts);
-  const [confirming, setConfirming] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const acting = useRef(false);
-
-  async function act(run: () => Promise<string>) {
-    if (acting.current) return;
-    acting.current = true;
-    setBusy(true);
-    setConfirming(null);
-    setDone(null);
-    setProblem(null);
-    try {
-      setDone(await run());
-      setEditing(null);
-    } catch (e) {
-      setProblem(describeError(e));
-    }
-    acting.current = false;
-    setBusy(false);
-    report.again();
-    onWritten();
-  }
-
-  function asks(key: string, label: string, text: string, run: () => Promise<string>): Press {
-    return {
-      label,
-      onPress: () => setConfirming(key),
-      confirm: confirming !== key ? null
-        : { text, onConfirm: () => { void act(run); }, onCancel: () => setConfirming(null) },
-    };
-  }
+  const { busy, done, problem, act, asks } = usePresses(() => { report.again(); onWritten(); });
 
   function fileRow(checkout: api.Checkout, file: api.ConflictedFile) {
     const key = `${checkout.root ?? ""}\u0000${file.path}\u0000${file.snapshot}`;
-    const settle = (resolution: api.Resolution) => async () =>
-      await api.gitResolveConflict(checkout.root, file.path, file.snapshot, resolution)
-        ? `${file.path} is marked resolved.`
-        : `Written. ${file.path} still has something to settle.`;
+    const settle = (resolution: api.Resolution) => async () => {
+      const settled = await api.gitResolveConflict(checkout.root, file.path, file.snapshot, resolution);
+      // Not before: what was typed outlives a refusal.
+      setEditing(null);
+      return settled ? `${file.path} is marked resolved.` : `Written. ${file.path} still has something to settle.`;
+    };
     const side = (kind: "ours" | "theirs") => {
       const exists = kind === "ours" ? file.ours_exists : file.theirs_exists;
       return asks(`${key}\u0000${kind}`,

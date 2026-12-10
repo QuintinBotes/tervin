@@ -42,6 +42,7 @@ pub mod diff;
 pub mod history;
 pub mod identity;
 pub mod model;
+pub mod rewrite;
 
 pub use conflict::{Choice, ConflictBlock, ConflictedFile, Conflicts, Operation, Resolution};
 pub use diff::parse_unified_diff;
@@ -51,6 +52,8 @@ pub use model::{
     Branch, ChangeKind, Commit, DiffLine, DiffLineKind, DiffMode, FileDiff, FileStatus, Hunk,
     RepoStatus, StageState, Worktree,
 };
+
+pub use rewrite::{RebasePlan, RebaseRow, RebaseStep, RebaseVerb, Rebased, Stash};
 
 use model::{change_kind_from_code, is_null_oid};
 use std::path::{Path, PathBuf};
