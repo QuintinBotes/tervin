@@ -6,7 +6,6 @@ version = 0
 file = "v0.sqlite3"
 commit = "4d33e50715f4f311b7d29422ddfc639e1476505e"
 reason = "Last versionless workspace build before 60131a3f introduced the schema-1 stamp."
-unavailable = "cargo test --offline could not resolve kdl (required by the historical session-manager workspace member). No database was produced."
 
 [[fixture]]
 version = 1
